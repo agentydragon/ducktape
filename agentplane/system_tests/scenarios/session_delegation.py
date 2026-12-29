@@ -19,7 +19,7 @@ from agentplane.app.testing.client import Client
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
-from agentplane.system_tests.driver.action_cli import CLI, json_command, submission
+from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, CLI, json_command, submission
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, Environments
@@ -99,6 +99,7 @@ async def an_identity_drives_a_session_it_was_granted(
         "sessions",
         "CreateSession",
         {**session, "spec": spec, "identity": execution},
+        profile=CALLER_PROFILE,
         title="Create a test Session",
         wait=True,
     )
@@ -110,6 +111,7 @@ async def an_identity_drives_a_session_it_was_granted(
         "sessions",
         "SubmitInput",
         {**session, "command_id": command_id, "text": "Run the test command."},
+        profile=CALLER_PROFILE,
         title="Send test input",
         wait=True,
     )
@@ -119,7 +121,12 @@ async def an_identity_drives_a_session_it_was_granted(
     own = await play_cli_turn(
         scripted.model(worker_view.uid, harness),
         *submission(
-            "history", "ListSessionTurns", {**session, "limit": 1}, title="List a test Session's turns", wait=True
+            "history",
+            "ListSessionTurns",
+            {**session, "limit": 1},
+            profile=CALLER_PROFILE,
+            title="List a test Session's turns",
+            wait=True,
         ),
     )
     assert own.state == action_service_pb2.ACTION_STATE_SUCCEEDED, own
@@ -132,6 +139,7 @@ async def an_identity_drives_a_session_it_was_granted(
         "history_wait",
         "wait_for_turn",
         {**session, "wait_seconds": 30},
+        profile=CALLER_PROFILE,
         title="Wait for a test Session's turn",
         wait=True,
     )
@@ -143,7 +151,12 @@ async def an_identity_drives_a_session_it_was_granted(
     # The delegator has read the worker's History through its grant. The Gateway integration
     # test checks turn selection and event contents through the CLI for both worker types.
     receipt = await delegator.submit(
-        "sessions", "GetDispatch", {"command_id": command_id}, title="Check input delivery", wait=True
+        "sessions",
+        "GetDispatch",
+        {"command_id": command_id},
+        profile=CALLER_PROFILE,
+        title="Check input delivery",
+        wait=True,
     )
     assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, receipt
     dispatch = json_format.MessageToDict(receipt.execution.result)["dispatch"]
@@ -155,7 +168,12 @@ async def an_identity_drives_a_session_it_was_granted(
     async for attempt in exception_attempts(timeout=POLICY_SYNC_SECONDS, interval=1):
         with attempt:
             revoked = await delegator.submit(
-                "history", "GetSessionSummary", session, title="Check revoked History read", wait=True
+                "history",
+                "GetSessionSummary",
+                session,
+                profile=CALLER_PROFILE,
+                title="Check revoked History read",
+                wait=True,
             )
             assert revoked.state == action_service_pb2.ACTION_STATE_SUCCEEDED, revoked
             assert json_format.MessageToDict(revoked.execution.result).get("rpc_error", {}).get("code") == "NOT_FOUND"

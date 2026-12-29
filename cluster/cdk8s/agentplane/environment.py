@@ -208,14 +208,11 @@ class WebPushProps:
 
 @dataclass(frozen=True)
 class ServiceActionGroupProps:
-    """Reflected group defaults; explicit Action profiles replace the defaults."""
+    """The profiles a service-backed group offers each of its Actions under. Its backend authorizes each call, so it
+    refuses the combinations it grants no one."""
 
-    caller_profile_id: Key | None = None
-    service_profile_id: Key | None = None
-
-    direct_tools: frozenset[Key] | None = None
-    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
-    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
+    caller_profile_id: Key
+    service_profile_id: Key
 
 
 @dataclass(frozen=True)

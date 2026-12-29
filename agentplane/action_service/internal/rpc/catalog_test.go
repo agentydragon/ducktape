@@ -214,7 +214,7 @@ func wantGroupUpsert(t *testing.T, what string, stream groupStream, want *action
 }
 
 func TestOpenGroupWatchFollowsDiscoveryByAnotherRequest(t *testing.T) {
-	groups := newCatalog(t, `{"threads":{"title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_THREADS","description":"rpc"}}}`)
+	groups := newCatalog(t, `{"threads":{"title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"rpc"}}}`)
 	group, _ := groups.Group("threads")
 	var reads atomic.Int32
 	group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {

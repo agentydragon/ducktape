@@ -73,9 +73,9 @@ class ScriptedAgent:
             return await play_cli_turn(self.model, *args)
 
     async def submit(
-        self, group: str, action: str, arguments: dict[str, Any], *, title: str, wait: bool
+        self, group: str, action: str, arguments: dict[str, Any], *, profile: str | None, title: str, wait: bool
     ) -> action_service_pb2.ActionRequest:
-        return await self.run(*submission(group, action, arguments, title=title, wait=wait))
+        return await self.run(*submission(group, action, arguments, profile=profile, title=title, wait=wait))
 
     async def read_action_policy(self) -> action_service_pb2.CallerActionPolicy:
         """Read the Action policy resolved for this session's Identity."""

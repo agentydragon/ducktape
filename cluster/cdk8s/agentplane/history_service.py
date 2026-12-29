@@ -146,8 +146,9 @@ class HistoryService(Construct):
             target=policy_controller.tls_service(env.namespace).authority,
             tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
         )
+        # History groups offer each Action as the Action Service as well as the caller.
         reader_service_callers = {APP_URI} | (
-            {ACTIONS_URI} if "session_service_history" in actions.service_profile_peers(env) else set()
+            {ACTIONS_URI} if actions.history_service_delegation_enabled(env) else set()
         )
         # Settings with schema defaults are written out too, so the ConfigMap states every value the service runs with.
         settings = config_pb2.Settings(

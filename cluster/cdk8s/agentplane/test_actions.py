@@ -14,8 +14,6 @@ from cdk8s_plus_34 import EnvValue
 from jsonschema import Draft202012Validator
 from more_itertools import one
 
-from agentplane.action_service import config_pb2
-from agentplane.action_service.api import execution_profile_mode_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -24,17 +22,18 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
     SESSION_DISPATCHER_URI,
+    THREADS_URI,
 )
 from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
-    environment_service,
     github_observer,
     history_service,
     mcp_edge,
     mounted_settings,
     session_dispatcher,
     staging,
+    threads,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
@@ -71,7 +70,6 @@ def _render_actions(app: App, env: Environment, *, connect_github_observer: bool
         database_url=EnvValue.from_value("postgres://unused"),
         history=history_service.service(env.namespace),
         dispatcher=session_dispatcher.sessions_service(env.namespace),
-        environment_service_endpoint=environment_service.peer(env.namespace),
         connect_github_observer=connect_github_observer,
         placement=None,
         registry_secret_name=None,
@@ -290,36 +288,33 @@ def test_disabling_sampler_delegation_removes_its_caller_and_ingress_rule(
     )
 
 
-def test_staging_session_delegation_tools_and_peer_credentials(
+def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
     staging_manifests: list[dict[str, Any]], staging_settings: dict[str, Any]
 ) -> None:
     namespace = staging.ENV.namespace
-    groups = staging_settings["action_groups"]
-    for key in ("threads", "sessions", "history", "history_wait", "environments"):
-        group = groups[key]
-        assert group["caller_profile_id"] == "caller_identity"
-        assert "direct_tools" not in group
-        if key != "environments":
-            assert "actions" not in group
-        if key == "threads":
-            assert "service_profile_id" not in group
-        else:
-            assert group["service_profile_id"] == "action_service"
-    assert groups["environments"]["executor"]["executor_kind"] == "EXECUTOR_KIND_ENVIRONMENTS"
-    environments = groups["environments"]
-    pools = {"GetStoragePool", "ListStoragePools"}
-    for name in pools:
-        assert environments["actions"][name]["allowed_profiles"] == ["caller_identity"]
-    for name in ("CreateEnvironment", "DeleteEnvironment", "CreateVolume", "GetVolume", "ListVolumes", "DeleteVolume"):
-        assert environments["actions"][name] == {"allowed_profiles": ["action_service"]}
-    assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
-    assert groups[actions.HISTORY_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
-    assert groups[actions.HISTORY_WAIT_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY_WAIT"
     dispatcher = session_dispatcher.sessions_service(namespace)
     history = history_service.service(namespace)
-    environments = session_dispatcher.sessions_service(namespace)
-    assert staging_settings["environment_service"]["target"] == environments.authority
-    assert staging_settings["environment_service"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
+    # The Deployment that serves each group's service, and its server identity.
+    servers = {
+        actions.ENVIRONMENTS_GROUP: (dispatcher, SESSION_DISPATCHER_URI),
+        actions.SESSIONS_GROUP: (dispatcher, SESSION_DISPATCHER_URI),
+        actions.HISTORY_GROUP: (history, HISTORY_SERVICE_URI),
+        actions.HISTORY_WAIT_GROUP: (history, HISTORY_SERVICE_URI),
+        actions.THREADS_GROUP: (threads.service(namespace), THREADS_URI),
+    }
+    endpoints = staging_settings["grpc_endpoints"]
+    service_groups = {
+        key: group["executor"]
+        for key, group in staging_settings["action_groups"].items()
+        if "endpoint" in group["executor"]
+    }
+    assert set(service_groups) == set(servers)
+    assert {executor["endpoint"] for executor in service_groups.values()} == set(endpoints)
+    peers = [
+        ("github_observer", GITHUB_OBSERVER_URI, github_observer.service(namespace).authority),
+        ("subscription_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
+        *((key, server_uri, server.authority) for key, (server, server_uri) in servers.items()),
+    ]
     deployment = find_resource(staging_manifests, "Deployment", actions.NAME)
     pod = deployment["spec"]["template"]["spec"]
     container = one(item for item in pod["containers"] if item["name"] == actions.NAME)
@@ -327,30 +322,20 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     mounts = {mount["mountPath"]: volumes[mount["name"]] for mount in container["volumeMounts"]}
     certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert certificate["spec"]["uris"] == [ACTIONS_URI]
-    for peer_name, server_uri, target in [
-        ("github_observer", GITHUB_OBSERVER_URI, github_observer.service(namespace).authority),
-        ("subscription_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
-        ("session_delegation_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
-        ("session_delegation_history", HISTORY_SERVICE_URI, history.authority),
-        ("session_service_history", HISTORY_SERVICE_URI, history.authority),
-        ("session_service_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
-    ]:
-        peer = staging_settings[peer_name]
-        assert peer["target"] == target
+    for name, server_uri, target in peers:
+        peer = endpoints[service_groups[name]["endpoint"]] if name in service_groups else staging_settings[name]
+        assert peer["target"] == target, name
         tls = peer["tls"]
-        assert tls["server_uri"] == server_uri
+        assert tls["server_uri"] == server_uri, name
         assert certificate["spec"]["uris"] == [tls["client_uri"]]
         for path_key in ["cert_file", "key_file"]:
             mount = mounts[tls[path_key].rsplit("/", 1)[0]]
             assert mount["secret"]["secretName"] == certificate["spec"]["secretName"]
         trust_mount = mounts[tls["ca_file"].rsplit("/", 1)[0]]
         assert trust_mount["configMap"]["name"] == "agentplane-workload-ca-bundle"
-        timeout_seconds = (
-            actions._DELEGATED_PEER_TIMEOUT_SECONDS
-            if peer_name.startswith("session_delegation_")
-            else actions._PEER_TIMEOUT_SECONDS
-        )
-        assert peer["request_timeout"] == f"{timeout_seconds}s"
+
+
+_TEST_GROUP = ServiceActionGroupProps(caller_profile_id="test-caller", service_profile_id="test-service")
 
 
 def test_session_delegation_network_caller_requires_the_group() -> None:
@@ -362,13 +347,11 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
     )
     assert actions.history_service_callers(env_without_actions) == {}
 
-    env_with_sessions = replace(
-        env_without_actions, actions=replace(env_without_actions.actions, sessions=ServiceActionGroupProps())
-    )
+    env_with_sessions = replace(env_without_actions, actions=replace(env_without_actions.actions, sessions=_TEST_GROUP))
     assert actions.history_service_callers(env_with_sessions) == {}
     for with_history in (
-        replace(env_without_actions.actions, history=ServiceActionGroupProps()),
-        replace(env_without_actions.actions, history_wait=ServiceActionGroupProps()),
+        replace(env_without_actions.actions, history=_TEST_GROUP),
+        replace(env_without_actions.actions, history_wait=_TEST_GROUP),
     ):
         env_with_history = replace(env_without_actions, actions=with_history)
         caller = one(actions.history_service_callers(env_with_history))
@@ -377,102 +360,55 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
 
 
 @pytest.mark.parametrize(
-    ("group_key", "expected_group_services", "expected_peers"),
+    ("group_key", "expected_group_services"),
     [
-        (actions.ENVIRONMENTS_GROUP, {session_dispatcher.NAME}, {"environment_service"}),
-        (actions.SESSIONS_GROUP, {session_dispatcher.NAME}, {"environment_service", "session_delegation_dispatcher"}),
-        (actions.HISTORY_GROUP, {history_service.NAME}, {"session_delegation_history"}),
+        (actions.ENVIRONMENTS_GROUP, {session_dispatcher.NAME}),
+        (actions.SESSIONS_GROUP, {session_dispatcher.NAME}),
+        (actions.HISTORY_GROUP, {history_service.NAME}),
+        (actions.HISTORY_WAIT_GROUP, {history_service.NAME}),
+        # Threads adds the Action Service's egress itself.
+        (actions.THREADS_GROUP, set()),
     ],
 )
-def test_service_action_groups_scope_peers_and_egress(
-    scratch_app: App, group_key: str, expected_group_services: set[str], expected_peers: set[str]
+def test_service_action_groups_scope_endpoints_and_egress(
+    scratch_app: App, group_key: str, expected_group_services: set[str]
 ) -> None:
-    group_action = {
-        actions.ENVIRONMENTS_GROUP: "GetEnvironment",
-        actions.SESSIONS_GROUP: "GetSession",
-        actions.HISTORY_GROUP: "GetSessionSummary",
-    }[group_key]
-    group = ServiceActionGroupProps(direct_tools=frozenset({group_action}))
+    group = staging.ENV.actions.sessions
+    assert group is not None
     env = replace(
         staging.ENV,
-        namespace=f"only-{group_key}",
+        namespace=f"only-{group_key.replace('_', '-')}",
         actions=replace(
             staging.ENV.actions,
             environments=group if group_key == actions.ENVIRONMENTS_GROUP else None,
             sessions=group if group_key == actions.SESSIONS_GROUP else None,
-            threads=None,
+            threads=group if group_key == actions.THREADS_GROUP else None,
             history=group if group_key == actions.HISTORY_GROUP else None,
-            history_wait=None,
+            history_wait=group if group_key == actions.HISTORY_WAIT_GROUP else None,
         ),
     )
     docs = _render_actions(scratch_app, env)
     settings = mounted_settings.actions(docs)
-    assert set(settings["action_groups"]) & {
-        actions.ENVIRONMENTS_GROUP,
-        actions.SESSIONS_GROUP,
-        actions.HISTORY_GROUP,
-    } == {group_key}
-    assert settings["action_groups"][group_key]["direct_tools"] == [group_action]
-    assert {
-        key
-        for key in settings
-        if key in {"environment_service", "session_delegation_dispatcher", "session_delegation_history"}
-    } == expected_peers
+    service_groups = {key for key, group in settings["action_groups"].items() if "endpoint" in group["executor"]}
+    assert service_groups == {group_key}
+    assert set(settings["grpc_endpoints"]) == {settings["action_groups"][group_key]["executor"]["endpoint"]}
 
     policy = find_resource(docs, "CiliumNetworkPolicy", actions.NAME)["spec"]
     service_egress = {
         endpoint["matchLabels"].get("app.kubernetes.io/name")
         for rule in policy["egress"]
         for endpoint in rule.get("toEndpoints", [])
-        if endpoint["matchLabels"].get("app.kubernetes.io/name")
-        in {environment_service.NAME, session_dispatcher.NAME, history_service.NAME}
+        if endpoint["matchLabels"].get("app.kubernetes.io/name") in {session_dispatcher.NAME, history_service.NAME}
     }
     # Subscribed Action events go to the Dispatcher whatever the groups.
     assert service_egress == expected_group_services | {session_dispatcher.NAME}
     assert actions.session_dispatcher_delegation_enabled(env) == (group_key == actions.SESSIONS_GROUP)
-    assert bool(actions.history_service_callers(env)) == (group_key == actions.HISTORY_GROUP)
-    assert actions.environment_service_delegation_enabled(env) == (group_key != actions.HISTORY_GROUP)
-
-
-def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
-    profiles = dict(staging.ENV.actions.execution_profiles) | {
-        "caller": config_pb2.ExecutionProfile(
-            execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
-            description="Use the submitting Identity.",
-        ),
-        "service": config_pb2.ExecutionProfile(
-            execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
-            description="Use History's service reader role.",
-        ),
-    }
-    history_actions = {
-        "GetSessionSummary": frozenset({"caller", "service"}),
-        "ReadSessionEvents": frozenset({"caller", "service"}),
-    }
-    history_group = ServiceActionGroupProps(
-        direct_tools=frozenset(history_actions),
-        action_profiles=history_actions,
-        direct_tool_profiles=dict.fromkeys(history_actions, "caller"),
+    assert bool(actions.history_service_callers(env)) == (
+        group_key in {actions.HISTORY_GROUP, actions.HISTORY_WAIT_GROUP}
     )
-    env = replace(
-        staging.ENV,
-        actions=replace(
-            staging.ENV.actions, execution_profiles=profiles, environments=None, sessions=None, history=history_group
-        ),
+    assert actions.environment_service_delegation_enabled(env) == (
+        group_key in {actions.ENVIRONMENTS_GROUP, actions.SESSIONS_GROUP}
     )
-    docs = _render_actions(scratch_app, env)
-    settings = mounted_settings.actions(docs)
-    group = settings["action_groups"][actions.HISTORY_GROUP]
-    assert "environment_service" not in settings
-    assert group["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
-    assert set(group["actions"]) == set(history_actions)
-    assert group["actions"]["ReadSessionEvents"]["allowed_profiles"] == ["caller", "service"]
-    assert set(group["direct_tools"]) == set(history_actions)
-    assert group["actions"]["ReadSessionEvents"]["direct_tool_profile_id"] == "caller"
-    assert "session_service_history" in settings
-    assert "session_service_dispatcher" not in settings
-    assert "session_delegation_history" in settings
-    assert "session_delegation_dispatcher" not in settings
 
 
 if __name__ == "__main__":

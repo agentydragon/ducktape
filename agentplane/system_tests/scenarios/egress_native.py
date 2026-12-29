@@ -79,6 +79,7 @@ async def a_command_box_presents_its_own_svid(
                     _SANDBOX_GROUP,
                     "create",
                     {"name": box, "template": svid_box.TEMPLATE},
+                    profile=None,
                     title="Create an SVID box",
                     wait=True,
                 ),

@@ -11,7 +11,6 @@ from google.protobuf.json_format import ParseDict
 from more_itertools import one
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.api import execution_profile_mode_pb2
 
 # Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
 from agentplane.app import config_pb2 as app_config
@@ -218,8 +217,7 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     settings = ParseDict(mounted_settings.actions(staging_manifests), config_pb2.Settings())
-    assert settings.HasField("environment_service")
-    peer = settings.environment_service
+    peer = settings.grpc_endpoints[settings.action_groups[actions.ENVIRONMENTS_GROUP].executor.endpoint]
     assert peer.target == _environments_grpc_target(staging_manifests)
     receiver = controller_settings.environment_service
     assert peer.HasField("tls")
@@ -230,46 +228,31 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
     assert settings.HasField("subscription_dispatcher")
-    assert settings.HasField("session_delegation_dispatcher")
-    for dispatcher in (settings.subscription_dispatcher, settings.session_delegation_dispatcher):
+    sessions = settings.grpc_endpoints[settings.action_groups[actions.SESSIONS_GROUP].executor.endpoint]
+    for dispatcher in (settings.subscription_dispatcher, sessions):
         assert dispatcher.target == peer.target
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
 
 
-@pytest.mark.parametrize(
-    ("action", "profiles", "delegated"),
-    [
-        ("CreateEnvironment", {"action_service"}, set()),
-        ("DeleteEnvironment", {"action_service"}, set()),
-        ("GetVolume", {"action_service"}, set()),
-        ("CreateVolume", {"caller_identity"}, set()),
-        ("GetStoragePool", {"action_service"}, set()),
-        ("GetStoragePool", {"caller_identity", "action_service"}, {"GetStoragePool"}),
-        ("ListStoragePools", {"caller_identity"}, {"ListStoragePools"}),
-    ],
-)
-def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: set[str], delegated: set[str]) -> None:
-    env = staging.ENV
-    configured = replace(
-        env.actions,
-        environments=ServiceActionGroupProps(action_profiles={action: frozenset(profiles)}),
-        sessions=None,
-        history=None,
-        history_wait=None,
-    )
-    isolated = replace(
-        env, actions=configured, volume_managers=frozenset(), direct_creators=frozenset(), service_deleters=frozenset()
-    )
-    assert actions.service_profile_peers(isolated) == (
-        {"environment_service"} if "action_service" in profiles else set()
+_TEST_GROUP = ServiceActionGroupProps(caller_profile_id="test-caller", service_profile_id="test-service")
+
+
+def test_environments_group_grants_no_storage_or_lifecycle_authority() -> None:
+    """The group offers every Action under both profiles; the Environment Service refuses the Action Service's pool
+    reads and the caller's Volume, create and delete calls."""
+    env = replace(
+        staging.ENV,
+        actions=replace(staging.ENV.actions, environments=_TEST_GROUP, sessions=None, history=None, history_wait=None),
+        volume_managers=frozenset(),
+        direct_creators=frozenset(),
+        service_deleters=frozenset(),
     )
     authority = environment_controller.environment_service_authority(
-        isolated, operator_service_callers=frozenset(), wake_service_callers=frozenset(), delegate_to_actions=True
+        env, operator_service_callers=frozenset(), wake_service_callers=frozenset(), delegate_to_actions=True
     )
-    assert ACTIONS_URI not in authority.volume_managers
-    assert ACTIONS_URI not in authority.direct_creators
-    assert ACTIONS_URI not in authority.service_deleters
-    assert ACTIONS_URI not in authority.service_managers | authority.service_readers | authority.service_operators
+    assert ACTIONS_URI not in authority.volume_managers | authority.direct_creators | authority.service_deleters
+    assert ACTIONS_URI not in authority.service_managers
+    assert ACTIONS_URI in authority.service_readers & authority.service_operators
     assert authority.service_delegation is not None
     assert {
         method.rsplit("/", 1)[-1]
@@ -277,34 +260,19 @@ def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: s
         if method.endswith(
             ("StoragePool", "StoragePools", "Volume", "Volumes", "CreateEnvironment", "DeleteEnvironment")
         )
-    } == delegated
+    } == {"GetStoragePool", "ListStoragePools"}
 
 
-@pytest.mark.parametrize(("action", "needs_reader"), [("CreateSession", True), ("ChangeModel", False)])
-def test_session_profile_environment_authority(action: str, needs_reader: bool) -> None:
-    env = staging.ENV
-    configured = replace(
-        env.actions,
-        execution_profiles={
-            "operator": config_pb2.ExecutionProfile(
-                execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
-                description="Use service authority",
-            )
-        },
-        environments=None,
-        sessions=ServiceActionGroupProps(action_profiles={action: frozenset({"operator"})}),
-        history=None,
-        threads=None,
+def test_sessions_group_reads_environments_as_the_action_service() -> None:
+    env = replace(
+        staging.ENV,
+        actions=replace(staging.ENV.actions, environments=None, sessions=_TEST_GROUP, history=None, threads=None),
     )
     authority = environment_controller.environment_service_authority(
-        replace(env, actions=configured),
-        operator_service_callers=frozenset(),
-        wake_service_callers=frozenset(),
-        delegate_to_actions=False,
+        env, operator_service_callers=frozenset(), wake_service_callers=frozenset(), delegate_to_actions=False
     )
-    assert (ACTIONS_URI in authority.service_readers) == needs_reader
-    assert ACTIONS_URI not in authority.service_managers
-    assert ACTIONS_URI not in authority.service_operators
+    assert ACTIONS_URI in authority.service_readers
+    assert ACTIONS_URI not in authority.service_managers | authority.service_operators
 
 
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(

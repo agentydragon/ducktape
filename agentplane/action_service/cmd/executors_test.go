@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
@@ -22,10 +20,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -37,6 +37,21 @@ import (
 var kube *kubeapiserver.Server
 
 // TestMain runs one API server for the sandbox groups' tests; each works in a namespace of its own.
+// testEndpoint is the grpc_endpoints entry the tests' groups name. Each test supplies its connections.
+const testEndpoint = `grpc_endpoints:
+  test-endpoint:
+    target: test-endpoint:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
+`
+
+func testProfiles() map[string]*actionconfig.ExecutionProfile {
+	return map[string]*actionconfig.ExecutionProfile{
+		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
+		"svc":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Actions SVID")},
+	}
+}
+
 func TestMain(m *testing.M) {
 	os.Exit(kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
 		kube = started
@@ -171,9 +186,14 @@ func TestGitHubHintIsLossyAndPreservesExecution(t *testing.T) {
 }
 
 func TestReflectedActionRefresh(t *testing.T) {
-	settings, err := settingstest.ActionGroups(`{"threads":{"caller_profile_id":"self","title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_THREADS","description":"rpc"}}}`, map[string]*actionconfig.ExecutionProfile{
-		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
-	})
+	settings, err := settingstest.Settings(`action_groups:
+  threads:
+    title: t
+    description: d
+    caller_profile_id: self
+    service_profile_id: svc
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.thread_service.api.threads.ThreadService}
+`+testEndpoint, testProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,10 +201,11 @@ func TestReflectedActionRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config{actionGroups: groups}
+	cfg := config{settings: settings, actionGroups: groups}
 	group, _ := groups.Group("threads")
-	service := services.ByGroup(cfg.settings)["threads"]
-	cache := newSchemaCache(cfg, "threads", group, service, serviceexec.Connections{}, nil)
+	// No caller connection, so a caller-profile attempt stops before dialing.
+	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
+	cache := endpointGroup(cfg, "threads", group, group.Executor.(catalog.ServiceBinding), endpoint)
 	group.Discover = cache.discover
 	// Simulate fresh replies, including the files imported by the service.
 	files := new(descriptorpb.FileDescriptorSet)
@@ -200,7 +221,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 			add(file.Imports().Get(i).FileDescriptor)
 		}
 	}
-	desc := serviceexec.Local(service.API)
+	desc := serviceexec.Local(&threadspb.ThreadService_ServiceDesc)
 	add(desc.ParentFile())
 	var offline bool
 	cache.fetch = func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
@@ -317,10 +338,14 @@ func TestReflectedActionRefresh(t *testing.T) {
 }
 
 func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
-	settings, err := settingstest.ActionGroups(`{"history_wait":{"caller_profile_id":"self","service_profile_id":"svc","title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_HISTORY_WAIT","description":"local"}}}`, map[string]*actionconfig.ExecutionProfile{
-		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
-		"svc":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Actions SVID")},
-	})
+	settings, err := settingstest.Settings(`action_groups:
+  history_wait:
+    title: t
+    description: d
+    caller_profile_id: self
+    service_profile_id: svc
+    executor: {executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: local, endpoint: test-endpoint}
+`+testEndpoint, testProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,10 +353,11 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config{actionGroups: groups}
+	cfg := config{settings: settings, actionGroups: groups}
 	group, _ := groups.Group("history_wait")
-	// No reflection connection: a hand-written group must never dial one.
-	cache := newSchemaCache(cfg, "history_wait", group, services.ByGroup(cfg.settings)["history_wait"], serviceexec.Connections{Service: new(grpc.ClientConn)}, nil)
+	// An unconnected endpoint: a hand-written group must never read reflection.
+	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
+	cache := endpointGroup(cfg, "history_wait", group, group.Executor.(catalog.ServiceBinding), endpoint)
 	group.Discover = cache.discover
 	current := group.Current(t.Context())
 	if !current.Available || len(current.Actions) != 1 {
@@ -372,15 +398,7 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
     caller_profile_id: self
     service_profile_id: svc
     executor: {executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: local, endpoint: test-endpoint}
-grpc_endpoints:
-  test-endpoint:
-    target: test-endpoint:8080
-    request_timeout: 5s
-    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-`, map[string]*actionconfig.ExecutionProfile{
-		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
-		"svc":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Actions SVID")},
-	})
+`+testEndpoint, testProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,18 +433,8 @@ grpc_endpoints:
 }
 
 func TestSubscriptionRPCNamesAreCanonicalWithLegacyAliases(t *testing.T) {
-	settings, err := settingstest.ActionGroups(`{
-		"sessions": {
-			"title": "Sessions", "description": "Manage inbox subscriptions",
-			"executor": {"executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "Session Dispatcher"}
-		}
-	}`, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service := services.ByGroup(settings)["sessions"]
-	executor, err := service.Compile("sessions", serviceexec.Local(service.API), serviceexec.Connections{}, time.Second)
-	if err != nil {
+	executor := serviceexec.NewGroup(serviceexec.Connections{})
+	if err := executor.AddUnaryMethods(serviceexec.Local(&dispatcherpb.SessionDispatcherService_ServiceDesc), time.Second); err != nil {
 		t.Fatal(err)
 	}
 	actions := executor.Actions()

@@ -2,11 +2,15 @@ package rpc
 
 import (
 	"encoding/json"
-	"fmt"
+	"maps"
 	"os"
 	"testing"
+	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/yamltest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -16,13 +20,10 @@ var catalogGoldenRlocation string
 
 // executorKindNames are the stable values used in the catalog view contract.
 var executorKindNames = map[action_servicepb.ExecutorKind]string{
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:                "mcp",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:                "pod",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:       "environments",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER: "session_dispatcher",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:            "history",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS:            "threads",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT:       "history_wait",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:          "mcp",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:          "pod",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT: "history_wait",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC:         "grpc",
 }
 
 // The explicit view expectations cover settings accepted by both catalog construction and the API projection.
@@ -102,25 +103,46 @@ func viewContract(view *action_servicepb.ActionGroup) map[string]any {
 }
 
 func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
-	for key, want := range map[string]action_servicepb.ExecutorKind{
-		"environments": action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
-		"sessions":     action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
-		"history":      action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY,
-	} {
-		groups, err := parseCatalog(fmt.Sprintf(`%s:
-  title: Service
-  description: Service actions
-  executor: {executor_kind: %s, description: RPC}
-`, key, want))
-		if err != nil {
-			t.Fatal(err)
-		}
-		views, err := groupViews(t.Context(), groups, false, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(views) != 1 || views[0].GetExecutorKind() != want {
-			t.Errorf("%s: got %v, want %v", key, views, want)
-		}
+	settings, err := settingstest.Settings(`action_groups:
+  test-history:
+    title: Service
+    description: Service actions
+    caller_profile_id: test-caller
+    service_profile_id: test-service
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: RPC, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
+  test-waits:
+    title: Service
+    description: Service actions
+    caller_profile_id: test-caller
+    service_profile_id: test-service
+    executor: {executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: RPC, endpoint: test-endpoint}
+grpc_endpoints:
+  test-endpoint:
+    target: test-endpoint:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
+`, map[string]*actionconfig.ExecutionProfile{
+		"test-caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
+		"test-service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, err := groupViews(t.Context(), groups, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]action_servicepb.ExecutorKind{}
+	for _, view := range views {
+		got[view.GetKey()] = view.GetExecutorKind()
+	}
+	if want := map[string]action_servicepb.ExecutorKind{
+		"test-history": action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, "test-waits": action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT,
+	}; !maps.Equal(got, want) {
+		t.Errorf("executor kinds = %v, want %v", got, want)
 	}
 }

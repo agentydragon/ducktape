@@ -10,11 +10,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -145,7 +143,7 @@ func (c *config) validate() error {
 	if err := linkage.Validate(s.GetMcpServers(), s.GetMcpClientMetadata()); err != nil {
 		return err
 	}
-	if err := c.validateServicePeers(); err != nil {
+	if err := c.validateEndpoints(); err != nil {
 		return err
 	}
 	if oidc := s.GetOperatorOidc(); oidc != nil {
@@ -154,63 +152,12 @@ func (c *config) validate() error {
 	return nil
 }
 
-func (c *config) usesMode(group *catalog.Group, mode executionprofile.Mode) bool {
-	if mode == executionprofile.ActionService && group.ServiceProfileID != "" {
-		return true
-	}
-	if mode == executionprofile.CallerIdentity && group.CallerProfileID != "" {
-		return true
-	}
-	for _, ids := range group.ActionProfileOverrides {
-		for _, id := range ids {
-			if profile, ok := c.actionGroups.Profile(id); ok && profile.Mode == mode {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// Validate the same peers startup will dial. More than one group can use a peer; every grpc_endpoints peer needs one.
-func (c *config) validateServicePeers() error {
-	registry := services.ByGroup(c.settings)
-	required := map[string]bool{}
+// validateEndpoints refuses a grpc_endpoints entry that no group names, before startup dials it.
+func (c *config) validateEndpoints() error {
 	unused := maps.Clone(c.settings.GetGrpcEndpoints())
-	for key, group := range c.actionGroups.Groups() {
+	for _, group := range c.actionGroups.Groups() {
 		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
-			if binding.Endpoint != "" {
-				delete(unused, binding.Endpoint)
-				continue
-			}
-			service, ok := registry[key]
-			if !ok {
-				return fmt.Errorf("no service for ActionGroup %s", key)
-			}
-			required[service.Caller.Key] = true
-			if c.usesMode(group, executionprofile.ActionService) {
-				if service.Direct.Key == "" {
-					return fmt.Errorf("ActionGroup %s has no service authority", key)
-				}
-				required[service.Direct.Key] = true
-			}
-		}
-	}
-	// Check missing peers first, in stable order.
-	peers := map[string]*actionconfig.ServicePeer{}
-	for _, service := range registry {
-		peers[service.Caller.Key] = service.Caller.Config
-		if service.Direct.Key != "" {
-			peers[service.Direct.Key] = service.Direct.Config
-		}
-	}
-	for _, key := range slices.Sorted(maps.Keys(required)) {
-		if peers[key] == nil {
-			return fmt.Errorf("%s is required by the configured Actions", key)
-		}
-	}
-	for _, key := range slices.Sorted(maps.Keys(peers)) {
-		if key != "environment_service" && peers[key] != nil && !required[key] {
-			return fmt.Errorf("%s is set, but no Action calls it", key)
+			delete(unused, binding.Endpoint)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(unused)) {

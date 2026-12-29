@@ -21,23 +21,13 @@ import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/actionconfig";
 
-// SPIFFE caller lists, URL shapes, `executor.config.server_id`, unique `presentation_binding_id`s and the peers each
-// profiled Action needs live in the service's Go validation.
+// SPIFFE caller lists, URL shapes, `executor.config.server_id`, unique `presentation_binding_id`s and that each
+// `grpc_endpoints` entry has a group live in the service's Go validation.
 message Settings {
   option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the Action Service's"
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/actions'"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.thread_service"
-    message: "thread_service must target spiffe://agentplane/threads"
-    expression: "!has(this.thread_service) || this.thread_service.tls.server_uri == 'spiffe://agentplane/threads'"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.service_group"
-    message: "service executors serve only their corresponding group"
-    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind == 5 ? k == 'environments' : this.action_groups[k].executor.executor_kind == 6 ? k == 'sessions' : this.action_groups[k].executor.executor_kind == 7 ? k == 'history' : this.action_groups[k].executor.executor_kind == 9 ? k == 'history_wait' : this.action_groups[k].executor.executor_kind != 8 || k == 'threads')"
   };
   option (buf.validate.message).cel = {
     id: "settings.direct_tool_separator"
@@ -65,24 +55,9 @@ message Settings {
     expression: "this.mcp_servers.all(k, this.mcp_servers[k].server_id == k)"
   };
   option (buf.validate.message).cel = {
-    id: "settings.environment_service"
-    message: "environment_service must present the Actions SVID to spiffe://agentplane/sandbox-controller or spiffe://agentplane/session-dispatcher"
-    expression: "!has(this.environment_service) || this.environment_service.tls.server_uri in ['spiffe://agentplane/sandbox-controller', 'spiffe://agentplane/session-dispatcher'] && has(this.environment_service.tls.client_uri)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.session_service_dispatcher"
-    message: "session_service_dispatcher must present the Actions SVID to spiffe://agentplane/session-dispatcher"
-    expression: "!has(this.session_service_dispatcher) || this.session_service_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.session_service_dispatcher.tls.client_uri)"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.subscription_dispatcher"
     message: "subscription_dispatcher must present the Actions SVID to spiffe://agentplane/session-dispatcher"
     expression: "!has(this.subscription_dispatcher) || this.subscription_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.subscription_dispatcher.tls.client_uri)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.session_service_history"
-    message: "session_service_history must present the Actions SVID to spiffe://agentplane/history-ingress"
-    expression: "!has(this.session_service_history) || this.session_service_history.tls.server_uri == 'spiffe://agentplane/history-ingress' && has(this.session_service_history.tls.client_uri)"
   };
 
   // The single gRPC listener; its spiffe auth admits service and workload SVIDs.
@@ -141,20 +116,11 @@ message Settings {
   reserved session_dispatcher, direct_wait;
   reserved 18;
   reserved history_service;
-  // Session Dispatcher peer carrying a forwarded caller Identity, for the environments and sessions groups.
-  ServicePeer session_delegation_dispatcher = 19;
-  // Session Dispatcher peer called with the Actions SVID for action_service profiles.
-  ServicePeer session_service_dispatcher = 20;
-  // History peer called with the Actions SVID for action_service profiles.
-  ServicePeer session_service_history = 21;
-  // The Environment Controller's EnvironmentService; absent, Environment calls go through the Dispatcher peer.
-  ServicePeer environment_service = 22;
-  // History peer carrying a forwarded caller Identity, for the history group.
-  ServicePeer session_delegation_history = 23;
+  reserved 19 to 23, 25;
+  reserved session_delegation_dispatcher, session_service_dispatcher, session_service_history, environment_service,
+    session_delegation_history, thread_service;
   // Anonymous repository evidence for github_public_repository. Absent: require manual review.
   ServicePeer github_observer = 24;
-  // Always carries the caller Identity.
-  ServicePeer thread_service = 25;
 
   WorkerTiming worker_timing = 36 [(buf.validate.field).required = true];
 
@@ -343,8 +309,8 @@ message ActionGroup {
     pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
     max_len: 200
   }];
-  // Reflected groups make delegated methods direct tools pinned to the caller.
-  // Per-method allowed_profiles replace these defaults (e.g. service-only methods).
+  // A grpc or history_wait group offers its Actions under these profiles and makes each a direct tool pinned to the
+  // caller. A history_wait group's per-Action allowed_profiles narrow them.
   string caller_profile_id = 8 [(buf.validate.field).string.min_len = 1];
   string service_profile_id = 9 [(buf.validate.field).string.min_len = 1];
 
@@ -372,9 +338,8 @@ message ActionGroup {
 }
 
 // Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` runs in
-// this service, as the caller; `grpc` exposes one service of a configured endpoint; `environments`,
-// `session_dispatcher` and `history` forward the admitted caller to their owning Session APIs; `history_wait` runs
-// hand-written waits on History.
+// this service, as the caller; `grpc` exposes one service of a configured endpoint; `history_wait` runs hand-written
+// waits on a History endpoint.
 message Executor {
   reserved 1;
   reserved kind;
@@ -406,18 +371,14 @@ message Executor {
   };
   option (buf.validate.message).cel = {
     id: "executor.grpc"
-    message: "a grpc executor names an endpoint and a service; only a history_wait executor also names an endpoint"
-    expression: "this.executor_kind == 10 ? has(this.endpoint) && has(this.service) : !has(this.service) && (this.executor_kind == 9 || !has(this.endpoint))"
+    message: "a grpc executor names an endpoint and a service; a history_wait executor names only an endpoint"
+    expression: "this.executor_kind == 10 ? has(this.endpoint) && has(this.service) : !has(this.service) && has(this.endpoint) == (this.executor_kind == 9)"
   };
 
   agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).required = true, (buf.validate.field).enum = {
     in: [
       1,
       2,
-      5,
-      6,
-      7,
-      8,
       9,
       10
     ]
@@ -470,7 +431,7 @@ message Executor {
   ];
   reserved 10;
   reserved presets;
-  // grpc, history_wait: a key of grpc_endpoints. A history_wait executor without one uses the History peers.
+  // grpc, history_wait: a key of grpc_endpoints.
   string endpoint = 13 [(buf.validate.field).string.min_len = 1];
   // grpc: the full name of the endpoint's service, such as `agentplane.history.HistoryService`. Its methods carrying
   // `(agentplane.proto.action)` are the group's Actions.

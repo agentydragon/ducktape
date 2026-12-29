@@ -404,6 +404,8 @@ py_library(
     deps = [
         "//agentplane/action_service:catalog",
         "//agentplane/action_service:config_pb2",
+        "//agentplane/action_service/api:execution_profile_mode_pb2",
+        "//agentplane/action_service/api:executor_kind_pb2",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/egress/testing:sidecar_process",
@@ -413,6 +415,7 @@ py_library(
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/postgres/background:testing",
         "//agentplane/proto:database_pool_pb2",
+        "//agentplane/system_tests/driver:action_cli",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",

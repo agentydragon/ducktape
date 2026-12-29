@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/history"
 	serviceexec "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -28,16 +28,18 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-func Compile(group string, delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
-	spec := services.ByGroup(nil)[group]
-	var descriptor protoreflect.ServiceDescriptor
-	if spec.API != nil {
-		descriptor = serviceexec.Local(spec.API)
-	}
-	return spec.Compile(group, descriptor, serviceexec.Connections{Delegated: delegated, Service: service}, time.Second)
+// Compile builds api's Actions from its local descriptor, as a grpc group builds them from its endpoint's reflection.
+func Compile(api *grpc.ServiceDesc, delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
+	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated, Service: service})
+	return handlers, handlers.AddUnaryMethods(serviceexec.Local(api), time.Second)
+}
+
+// CompileWait builds a history_wait group's hand-written Actions.
+func CompileWait(delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
+	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated, Service: service})
+	return handlers, history.RegisterWait(handlers, time.Second)
 }
 
 const (
@@ -306,7 +308,25 @@ var (
 	executionID = uuid.MustParse("44444444-4444-4444-8444-444444444444")
 )
 
-func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, group string, opts ...grpc.ServerOption) *serviceexec.Group {
+// NewDelegatedExecutor builds api's Actions on a caller-delegated connection to backend.
+func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc, opts ...grpc.ServerOption) *serviceexec.Group {
+	t.Helper()
+	return delegatedExecutor(t, backend, func(delegated grpc.ClientConnInterface) (*serviceexec.Group, error) {
+		return Compile(api, delegated, nil)
+	}, opts...)
+}
+
+// NewDelegatedWaitExecutor builds a history_wait group's Actions on a caller-delegated connection to backend.
+func NewDelegatedWaitExecutor(t *testing.T, backend *RecordingBackend) *serviceexec.Group {
+	t.Helper()
+	return delegatedExecutor(t, backend, func(delegated grpc.ClientConnInterface) (*serviceexec.Group, error) {
+		return CompileWait(delegated, nil)
+	})
+}
+
+func delegatedExecutor(
+	t *testing.T, backend *RecordingBackend, compile func(grpc.ClientConnInterface) (*serviceexec.Group, error), opts ...grpc.ServerOption,
+) *serviceexec.Group {
 	t.Helper()
 	if backend.T == nil {
 		backend.T = t
@@ -327,14 +347,15 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, group string,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	executor, err := Compile(group, connection, nil)
+	executor, err := compile(connection)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return executor
 }
 
-func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, group string) *serviceexec.Group {
+// NewServiceProfileExecutor builds api's Actions on an Action Service connection to backend.
+func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc) *serviceexec.Group {
 	t.Helper()
 	if backend.T == nil {
 		backend.T = t
@@ -345,7 +366,7 @@ func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, group st
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	historypb.RegisterHistoryServiceServer(server, backend)
 	conn := grpcserver.ConnectInMemory(t, server)
-	executor, err := Compile(group, nil, conn)
+	executor, err := Compile(api, nil, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
