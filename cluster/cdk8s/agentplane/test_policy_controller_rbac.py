@@ -138,7 +138,7 @@ def test_staging_scopes_every_registration_writer(
 ) -> None:
     assert settings.HasField("workload_writer_namespaces")
     writers = settings.workload_writer_namespaces
-    assert set(writers.sandbox_controller) == {STAGING_NAMESPACE}
+    assert set(writers.environment_controller) == {STAGING_NAMESPACE}
     assert set(writers.actions) == {STAGING_NAMESPACE}
     # Every other namespace the issuer serves holds standing declarations.
     assert set(writers.standing) == set(settings.kubernetes.workload_issuance.namespaces) - {STAGING_NAMESPACE}

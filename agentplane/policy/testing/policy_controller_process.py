@@ -288,7 +288,7 @@ async def policy_controller(
                 for caller, namespaces in scoped_readers.items()
             },
             workload_writer_namespaces=config_pb2.WorkloadWriterNamespaces(
-                sandbox_controller=workload_namespaces, standing=workload_namespaces
+                environment_controller=workload_namespaces, standing=workload_namespaces
             )
             if workload_issuer is not None
             else None,

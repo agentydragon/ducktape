@@ -1268,7 +1268,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
     workload_writers = policy_controller_config.WorkloadWriterNamespaces(
-        sandbox_controller=[env.namespace],
+        environment_controller=[env.namespace],
         actions=[env.namespace],
         standing=sorted(set(env.egress.standing_workload_namespaces)),
     )
