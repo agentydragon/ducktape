@@ -850,10 +850,10 @@ py_library(
     srcs = ["staging_config.py"],
     data = [
         "ducktape_container_instructions.md",
-        "ducktape_thread_setup.sh",
+        "ducktape_session_setup.sh",
         "finance_agent_instructions.md",
-        "finance_agent_thread_setup.sh",
-        "haku_thread_setup.sh",
+        "finance_agent_session_setup.sh",
+        "haku_session_setup.sh",
         "threads_instructions.md",
     ],
     visibility = ["//visibility:private"],
