@@ -1,9 +1,12 @@
-// A registry entry for one Action's arguments: the zod schema they must parse with, paired with a
-// widget over the parsed, typed value. The registry (index.tsx) safeParses once per dispatch and
-// hands the widget already-validated data. Leaf module, so index.tsx and every group's module import
-// it without a cycle.
+// A registry entry for one Action's arguments: the decoder they must parse with (a zod schema, or a native RPC's
+// generated message), paired with a widget over the parsed, typed value. The registry (index.tsx) safeParses once per
+// dispatch and hands the widget already-validated data. Leaf module, so index.tsx and every group's module import it
+// without a cycle.
+import type { DescMessage, MessageShape } from "@bufbuild/protobuf";
 import { createContext, type ReactNode, useContext } from "react";
 import type * as z from "zod";
+
+import { type Decoder, messageDecoder } from "../rpc";
 
 const compactPane = createContext(false);
 
@@ -16,7 +19,7 @@ export function useCompactPane(): boolean {
   return useContext(compactPane);
 }
 
-export type ArgumentsPreview<S extends z.ZodType = z.ZodType> = {
+export type ArgumentsPreview<S extends Decoder<unknown> = Decoder<unknown>> = {
   schema: S;
   // Stored with `never` args: the schema-specific type is checked where `definePreview` is called
   // and erased here, so one registry holds every Action's entry. `renderPreview` is the one place
@@ -45,6 +48,15 @@ export function definePreview<S extends z.ZodType>(
 ): ArgumentsPreview<S> {
   const render = (args: z.infer<S>, requestId?: string): ReactNode => <Widget args={args} requestId={requestId} />;
   return { schema, render: render as ArgumentsPreview["render"] };
+}
+
+/** `definePreview` for a native RPC's request, decoded with its generated message. */
+export function defineMessagePreview<D extends DescMessage>(
+  schema: D,
+  Widget: (props: PreviewProps<MessageShape<D>>) => ReactNode
+): ArgumentsPreview {
+  const render = (args: MessageShape<D>, requestId?: string): ReactNode => <Widget args={args} requestId={requestId} />;
+  return { schema: messageDecoder(schema), render: render as ArgumentsPreview["render"] };
 }
 
 /** Bind both sides of a call to one widget, checking each side against its action-local schema. */

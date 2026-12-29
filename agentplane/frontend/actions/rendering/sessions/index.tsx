@@ -1,202 +1,132 @@
 import { Stack, Text } from "@mantine/core";
-import * as z from "zod";
+import type { ReactNode } from "react";
 
 import {
-  dispatch,
-  name,
-  target,
-  sessionId,
-  sessionRecord,
-  sessionSpec,
-  presentation,
-  compactSessionRead,
-} from "../session_action_presentation";
-import { DispatchDetails, EnvironmentName, SessionLink, SessionRecord, SessionSetup } from "../session_widgets";
-import { definePreview } from "../entry";
-import { withCompatibilityAliases } from "../../presentation";
+  type Dispatch,
+  type Session,
+  SessionDispatcherService,
+} from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
+import { DispatchDetails, SessionLink, SessionRecord, SessionSetup } from "../session_widgets";
 import type { ActionPresentation } from "../presentation";
-import { defineResultPreview } from "../result_entry";
-import { sessionReads } from "../../schemas/session_reads";
+import { getDispatchRead, getSessionRead, listSessionsRead } from "../../schemas/session_reads";
 import { TextBlock } from "../../../ui/text_block";
 
-const dispatchResult = defineResultPreview(z.object({ dispatch }), ({ result }) => (
-  <DispatchDetails value={result.dispatch} />
-));
-
-const createSession = definePreview(
-  sessionId.strict().extend({
-    identity: target.strict(),
-    spec: sessionSpec.omit({ harness: true }).extend({
-      instructions: z.string().optional(),
-      placement: z.union([
-        z.strictObject({ environment_hosted: z.strictObject({ environment_uid: name, harness: name }) }),
-        z.strictObject({ central_sampler_v1: z.strictObject({ executor_environment_uid: name }) }),
-      ]),
-    }),
-    setup_script: z.string().nullish(),
-  }),
-  ({ args }) => {
-    const { placement, instructions, ...spec } = args.spec;
-    const { environment_uid, harness } =
-      "environment_hosted" in placement
-        ? placement.environment_hosted
-        : {
-            environment_uid: placement.central_sampler_v1.executor_environment_uid,
-            harness: "HARNESS_CENTRAL_SAMPLER",
-          };
-    return (
-      <Stack gap="xs">
-        <Text size="sm">Identity UID {args.identity.uid}</Text>
-        <span>Environment UID {environment_uid}</span>
-        <SessionSetup spec={{ ...spec, harness }} setupScript={args.setup_script} instructions={instructions} />
-      </Stack>
-    );
-  }
-);
-
-function sessionResult(label: string) {
-  return defineResultPreview(z.object({ session: sessionRecord }), ({ result }) => (
-    <SessionRecord session={result.session} label={label} />
-  ));
+function DispatchResult({ dispatch }: { dispatch: Dispatch | undefined }): ReactNode {
+  return dispatch ? <DispatchDetails value={dispatch} /> : <Text size="sm">No command delivery returned.</Text>;
 }
 
-const dispatchLookup = defineResultPreview(
-  z.object({ dispatch: dispatch.extend({ command_id: name }) }),
-  ({ result }) => (
-    <Stack gap={4}>
-      <Text size="sm">Command {result.dispatch.command_id.slice(0, 8)}</Text>
-      <DispatchDetails value={result.dispatch} />
-    </Stack>
-  )
-);
+function SessionResult({ session, label }: { session: Session | undefined; label: string }): ReactNode {
+  return session ? <SessionRecord session={session} label={label} /> : <Text size="sm">No Session returned.</Text>;
+}
 
-const sessionList = defineResultPreview(
-  z.object({
-    sessions: z
-      .array(z.object({ session_id: name }))
-      .nullable()
-      .optional(),
-    next_page_token: z.string().optional(),
-  }),
-  ({ result }) => (
-    <Stack gap="sm">
-      {result.sessions?.length ? (
-        result.sessions.map((item) => (
-          <SessionLink key={item.session_id} id={item.session_id} label={item.session_id} />
-        ))
-      ) : (
-        <Text size="sm">No Session records are visible.</Text>
-      )}
-      {result.next_page_token && (
-        <Text size="sm" c="dimmed">
-          More Sessions available.
-        </Text>
-      )}
-    </Stack>
-  )
-);
+const methods = SessionDispatcherService.method;
 
-const sessionLookup = definePreview(sessionReads.GetSession, ({ args }) => (
-  <SessionLink id={args.session_id} label={args.session_id} />
-));
-
-const dispatchLookupArgs = definePreview(sessionReads.GetDispatch, ({ args }) => (
-  <Text size="sm">Command {args.command_id}</Text>
-));
-
-const sessionListArgs = definePreview(sessionReads.ListSessions, ({ args }) => (
-  <Text size="sm">
-    {args.limit ? `Up to ${args.limit} Sessions` : "A page of Sessions"}
-    {args.page_token ? " · next page" : ""}
-  </Text>
-));
-const sessionCommand = sessionId.strict().extend({ command_id: name });
-const targetedCommand = sessionCommand.extend({ target: target.strict() });
-
-const sessionRenderers: ReadonlyMap<string, ActionPresentation> = withCompatibilityAliases(
-  new Map([
-    ["CreateSession", presentation("Create Session", createSession, sessionResult("Session created"))],
-    [
-      "GetSession",
-      compactSessionRead("Read Dispatcher Session", sessionLookup, sessionResult("Dispatcher Session record")),
-    ],
-    ["ListSessions", compactSessionRead("List Sessions", sessionListArgs, sessionList)],
-    ["GetDispatch", compactSessionRead("Read command delivery", dispatchLookupArgs, dispatchLookup)],
-    [
-      "SubmitInput",
-      presentation(
-        "Submit Session input",
-        definePreview(targetedCommand.extend({ text: name }), ({ args }) => (
+export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] =
+  rpcPresentationGroup(SessionDispatcherService, [
+    rpcCall(methods.createSession, {
+      label: "Create Session",
+      args: ({ args }) => {
+        const placement = args.spec?.placement?.kind;
+        const environmentUid =
+          placement?.case === "environmentHosted"
+            ? placement.value.environmentUid
+            : placement?.case === "centralSamplerV1"
+              ? placement.value.executorEnvironmentUid
+              : undefined;
+        return (
           <Stack gap="xs">
-            <EnvironmentName value={args.target} />
-            <SessionLink id={args.session_id} />
-            <TextBlock heading="Message" format="prose" text={args.text} />
+            <Text size="sm">Identity UID {args.identity?.uid}</Text>
+            {environmentUid && <span>Environment UID {environmentUid}</span>}
+            {args.spec && <SessionSetup spec={args.spec} setupScript={args.setupScript} />}
           </Stack>
-        )),
-        dispatchResult
+        );
+      },
+      result: ({ result }) => <SessionResult session={result.session} label="Session created" />,
+    }),
+    rpcRead(getSessionRead, {
+      label: "Read Dispatcher Session",
+      args: ({ args }) => <SessionLink id={args.sessionId} label={args.sessionId} />,
+      result: ({ result }) => <SessionResult session={result.session} label="Dispatcher Session record" />,
+    }),
+    rpcRead(listSessionsRead, {
+      label: "List Sessions",
+      args: ({ args }) => (
+        <Text size="sm">
+          {args.limit ? `Up to ${args.limit} Sessions` : "A page of Sessions"}
+          {args.pageToken ? " · next page" : ""}
+        </Text>
       ),
-    ],
-    ["CancelDispatch", presentation("Cancel queued Session command", dispatchLookupArgs, dispatchResult)],
-    [
-      "InterruptTurn",
-      presentation(
-        "Interrupt Session turn",
-        definePreview(targetedCommand.extend({ turn_id: name }), ({ args }) => (
-          <Stack gap={4}>
-            <EnvironmentName value={args.target} />
-            <SessionLink id={args.session_id} />
-            <Text size="sm">Observed turn {args.turn_id}</Text>
-          </Stack>
-        )),
-        dispatchResult
-      ),
-    ],
-    [
-      "ChangeModel",
-      presentation(
-        "Change Session model",
-        definePreview(targetedCommand.extend({ model: name }), ({ args }) => (
-          <Stack gap={4}>
-            <EnvironmentName value={args.target} />
-            <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-              Sandbox UID {args.target.uid}
+      result: ({ result }) => (
+        <Stack gap="sm">
+          {result.sessions.length ? (
+            result.sessions.map((item) => (
+              <SessionLink key={item.sessionId} id={item.sessionId} label={item.sessionId} />
+            ))
+          ) : (
+            <Text size="sm">No Session records are visible.</Text>
+          )}
+          {result.nextPageToken && (
+            <Text size="sm" c="dimmed">
+              More Sessions available.
             </Text>
-            <SessionLink id={args.session_id} />
-            <Text size="sm">Use {args.model} for future turns</Text>
-          </Stack>
-        )),
-        dispatchResult
+          )}
+        </Stack>
       ),
-    ],
-    [
-      "ChangeReasoningEffort",
-      presentation(
-        "Change Session reasoning effort",
-        definePreview(targetedCommand.extend({ effort: name }), ({ args }) => (
-          <Stack gap={4}>
-            <EnvironmentName value={args.target} />
-            <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-              Sandbox UID {args.target.uid}
-            </Text>
-            <SessionLink id={args.session_id} />
-            <Text size="sm">Set reasoning effort to {args.effort} for future turns</Text>
-          </Stack>
-        )),
-        dispatchResult
+    }),
+    rpcRead(getDispatchRead, {
+      label: "Read command delivery",
+      args: ({ args }) => <Text size="sm">Command {args.commandId}</Text>,
+      result: ({ result }) => (
+        <Stack gap={4}>
+          {result.dispatch && <Text size="sm">Command {result.dispatch.commandId.slice(0, 8)}</Text>}
+          <DispatchResult dispatch={result.dispatch} />
+        </Stack>
       ),
-    ],
-  ]),
-  [
-    ["create", "CreateSession"],
-    ["get_session", "GetSession"],
-    ["list_sessions", "ListSessions"],
-    ["get_dispatch", "GetDispatch"],
-    ["submit_input", "SubmitInput"],
-    ["cancel_dispatch", "CancelDispatch"],
-    ["interrupt_turn", "InterruptTurn"],
-    ["change_model", "ChangeModel"],
-    ["change_reasoning_effort", "ChangeReasoningEffort"],
-  ]
-);
-
-export const sessionsPresentationGroup: readonly [string, typeof sessionRenderers] = ["sessions", sessionRenderers];
+    }),
+    rpcCall(methods.submitInput, {
+      label: "Submit Session input",
+      args: ({ args }) => (
+        <Stack gap="xs">
+          <SessionLink id={args.sessionId} />
+          <TextBlock heading="Message" format="prose" text={args.text} />
+        </Stack>
+      ),
+      result: ({ result }) => <DispatchResult dispatch={result.dispatch} />,
+    }),
+    rpcCall(methods.cancelDispatch, {
+      label: "Cancel queued Session command",
+      args: ({ args }) => <Text size="sm">Command {args.commandId}</Text>,
+      result: ({ result }) => <DispatchResult dispatch={result.dispatch} />,
+    }),
+    rpcCall(methods.interruptTurn, {
+      label: "Interrupt Session turn",
+      args: ({ args }) => (
+        <Stack gap={4}>
+          <SessionLink id={args.sessionId} />
+          <Text size="sm">Observed turn {args.turnId}</Text>
+        </Stack>
+      ),
+      result: ({ result }) => <DispatchResult dispatch={result.dispatch} />,
+    }),
+    rpcCall(methods.changeModel, {
+      label: "Change Session model",
+      args: ({ args }) => (
+        <Stack gap={4}>
+          <SessionLink id={args.sessionId} />
+          <Text size="sm">Use {args.model} for future turns</Text>
+        </Stack>
+      ),
+      result: ({ result }) => <DispatchResult dispatch={result.dispatch} />,
+    }),
+    rpcCall(methods.changeReasoningEffort, {
+      label: "Change Session reasoning effort",
+      args: ({ args }) => (
+        <Stack gap={4}>
+          <SessionLink id={args.sessionId} />
+          <Text size="sm">Set reasoning effort to {args.effort} for future turns</Text>
+        </Stack>
+      ),
+      result: ({ result }) => <DispatchResult dispatch={result.dispatch} />,
+    }),
+  ]);

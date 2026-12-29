@@ -1,57 +1,30 @@
-import type * as z from "zod";
-
-import { sessionReads } from "../schemas/session_reads";
-import { withCompatibilityAliases } from "../presentation";
+import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { getDispatchRead, getSessionRead, listSessionsRead } from "../schemas/session_reads";
+import { actionGroup } from "../rpc";
 import { fixedActionNotification, readDecision } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
-const writesRequiringFullReview = new Set([
-  "ChangeModel",
-  "ChangeReasoningEffort",
-  "change_model",
-  "change_reasoning_effort",
+const methods = SessionDispatcherService.method;
+
+export const sessionActionGroup: string = actionGroup(SessionDispatcherService);
+
+const writesRequiringFullReview = new Set([methods.changeModel.name, methods.changeReasoningEffort.name]);
+
+export const sessionNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
+  [methods.createSession.name, fixedActionNotification("Create Session")],
+  [methods.submitInput.name, fixedActionNotification("Submit Session input")],
+  [methods.cancelDispatch.name, fixedActionNotification("Cancel Session command")],
+  [methods.getSession.name, fixedActionNotification("Read Dispatcher Session")],
+  [methods.listSessions.name, fixedActionNotification("List Sessions")],
+  [methods.getDispatch.name, fixedActionNotification("Read command delivery")],
+  [methods.interruptTurn.name, fixedActionNotification("Interrupt Session turn")],
+  [methods.changeModel.name, fixedActionNotification("Change Session model")],
+  [methods.changeReasoningEffort.name, fixedActionNotification("Change Session reasoning effort")],
 ]);
 
-export const sessionNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = withCompatibilityAliases(
-  new Map([
-    ["CreateSession", fixedActionNotification("Create Session")],
-    ["SubmitInput", fixedActionNotification("Submit Session input")],
-    ["CancelDispatch", fixedActionNotification("Cancel Session command")],
-    ["GetSession", fixedActionNotification("Read Dispatcher Session")],
-    ["ListSessions", fixedActionNotification("List Sessions")],
-    ["GetDispatch", fixedActionNotification("Read command delivery")],
-    ["InterruptTurn", fixedActionNotification("Interrupt Session turn")],
-    ["ChangeModel", fixedActionNotification("Change Session model")],
-    ["ChangeReasoningEffort", fixedActionNotification("Change Session reasoning effort")],
-  ]),
-  [
-    ["create", "CreateSession"],
-    ["submit_input", "SubmitInput"],
-    ["cancel_dispatch", "CancelDispatch"],
-    ["get_session", "GetSession"],
-    ["list_sessions", "ListSessions"],
-    ["get_dispatch", "GetDispatch"],
-    ["interrupt_turn", "InterruptTurn"],
-    ["change_model", "ChangeModel"],
-    ["change_reasoning_effort", "ChangeReasoningEffort"],
-  ]
-);
-
-const getSessionScope = sessionReads.GetSession.transform(({ session_id }) => `Session ${session_id}`);
-const getDispatchScope = sessionReads.GetDispatch.transform(({ command_id }) => `Input ${command_id}`);
-const listSessionsScope = sessionReads.ListSessions.transform(
-  ({ limit, page_token }) => `Sessions · up to ${limit || 50}${page_token ? " · next page" : ""}`
-);
-const scopes: Record<string, z.ZodType<string>> = {
-  GetSession: getSessionScope,
-  get_session: getSessionScope,
-  GetDispatch: getDispatchScope,
-  get_dispatch: getDispatchScope,
-  ListSessions: listSessionsScope,
-  list_sessions: listSessionsScope,
-};
+const reads = [getSessionRead, getDispatchRead, listSessionsRead];
 
 export function sessionReadDecision(name: string, input: unknown): ActionReadDecision {
   if (writesRequiringFullReview.has(name)) return { kind: "invalid" };
-  return readDecision(scopes, name, input, "not-read");
+  return readDecision(reads, name, input, "not-read");
 }

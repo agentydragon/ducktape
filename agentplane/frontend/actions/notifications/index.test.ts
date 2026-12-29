@@ -145,22 +145,6 @@ describe("action notification formatting", () => {
     ["history", "GetSessionSummary", "Read Session summary"],
     ["history", "ReadSessionEvents", "Read Session events"],
     ["history", "ListSessionTurns", "List Session turns"],
-    // Retained names keep notifications readable for receipts created before the cutover.
-    ["environments", "list", "List environments"],
-    ["environments", "get", "Inspect environment target-1"],
-    ["environments", "resume", "Resume environment target-1"],
-    ["sessions", "create", "Create Session"],
-    ["sessions", "get_session", "Read Dispatcher Session"],
-    ["sessions", "list_sessions", "List Sessions"],
-    ["sessions", "get_dispatch", "Read command delivery"],
-    ["sessions", "submit_input", "Submit Session input"],
-    ["sessions", "cancel_dispatch", "Cancel Session command"],
-    ["sessions", "interrupt_turn", "Interrupt Session turn"],
-    ["sessions", "change_model", "Change Session model"],
-    ["sessions", "change_reasoning_effort", "Change Session reasoning effort"],
-    ["history", "get_session_summary", "Read Session summary"],
-    ["history", "read_session_events", "Read Session events"],
-    ["history", "list_session_turns", "List Session turns"],
     ["history", "wait_for_turn", "Wait for a Session turn"],
   ])("formats %s / %s", (group, name, title) => {
     expect(

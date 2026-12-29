@@ -1,10 +1,14 @@
-import * as z from "zod";
+import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
+import { nativeRead, type NativeRead } from "../rpc";
 
-export const environmentListArgs: z.ZodType<{ limit: number; page_token?: string | undefined }> = z.strictObject({
-  limit: z.int().min(1).max(100),
-  page_token: z.string().optional(),
-});
+export const listEnvironmentsRead: NativeRead<typeof EnvironmentService.method.listEnvironments> = nativeRead(
+  EnvironmentService.method.listEnvironments,
+  { limit: true, pageToken: true },
+  ({ limit, pageToken }) => `Up to ${limit} environments${pageToken ? " · next page" : ""}`
+);
 
-export const environmentGetArgs: z.ZodType<{ environment_uid: string }> = z.strictObject({
-  environment_uid: z.string().min(1),
-});
+export const getEnvironmentRead: NativeRead<typeof EnvironmentService.method.getEnvironment> = nativeRead(
+  EnvironmentService.method.getEnvironment,
+  { environmentUid: true },
+  ({ environmentUid }) => `UID ${environmentUid}`
+);

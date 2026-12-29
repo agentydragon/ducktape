@@ -56,20 +56,6 @@ export function actionPresentation<T>(
   return registry.get(`contract:${family}`)?.get(operation);
 }
 
-/** Keep pre-cutover receipts readable while the canonical Action names match their RPC methods. */
-export function withCompatibilityAliases<T>(
-  canonical: ReadonlyMap<string, T>,
-  aliases: readonly (readonly [alias: string, name: string])[]
-): ReadonlyMap<string, T> {
-  const result = new Map(canonical);
-  for (const [alias, name] of aliases) {
-    const presentation = canonical.get(name);
-    if (presentation === undefined) throw new Error(`Compatibility alias ${alias} has no Action ${name}.`);
-    result.set(alias, presentation);
-  }
-  return result;
-}
-
 /** Newer caller kinds may be unknown to this UI, so the wire contract can omit both known forms. */
 export type ActionCaller =
   | { kind: "service-account"; account: NonNullable<ActionRequest["caller"]>; uid?: string }

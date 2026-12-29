@@ -6,9 +6,9 @@ import { grocyTitles } from "../schemas/grocy_titles";
 import { homeAssistantTitles } from "../schemas/home_assistant_titles";
 import { tanaTitles } from "../schemas/tana_titles";
 import { fixedActionNotification } from "./common";
-import { environmentNotificationFormatters } from "./environments";
-import { historyNotificationFormatters } from "./history";
-import { sessionNotificationFormatters } from "./sessions";
+import { environmentActionGroup, environmentNotificationFormatters } from "./environments";
+import { historyActionGroup, historyNotificationFormatters } from "./history";
+import { sessionActionGroup, sessionNotificationFormatters } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
 import { pushFilesNotification } from "./github/push_files";
@@ -96,9 +96,9 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
       ["threads_modify_labels", gmailThreadLabelsNotification],
     ]),
   ],
-  ["environments", environmentNotificationFormatters],
-  ["sessions", sessionNotificationFormatters],
-  ["history", historyNotificationFormatters],
+  [environmentActionGroup, environmentNotificationFormatters],
+  [sessionActionGroup, sessionNotificationFormatters],
+  [historyActionGroup, historyNotificationFormatters],
   ["home_assistant", fixedNotifications(homeAssistantTitles)],
   [
     "contract:google_calendar",

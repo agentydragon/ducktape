@@ -1,14 +1,14 @@
 import type { ActionRequest } from "../../../action_service/api/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal, supportsSessionReadProfile } from "../presentation";
-import { environmentReadDecision } from "./environments";
-import { historyReadDecision } from "./history";
-import { sessionReadDecision } from "./sessions";
+import { environmentActionGroup, environmentReadDecision } from "./environments";
+import { historyActionGroup, historyReadDecision } from "./history";
+import { sessionActionGroup, sessionReadDecision } from "./sessions";
 import type { ActionReadDecision } from "./types";
 
 const readDecisions: ReadonlyMap<string, (name: string, input: unknown) => ActionReadDecision> = new Map([
-  ["environments", environmentReadDecision],
-  ["sessions", sessionReadDecision],
-  ["history", historyReadDecision],
+  [environmentActionGroup, environmentReadDecision],
+  [sessionActionGroup, sessionReadDecision],
+  [historyActionGroup, historyReadDecision],
 ]);
 
 /** Profiled requests need a recognized read, its complete scope and a verifiable principal. */
