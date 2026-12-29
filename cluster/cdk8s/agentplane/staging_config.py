@@ -14,7 +14,7 @@ from agentplane.app import config_pb2, public_config_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.proto import session_pb2
 from cluster.cdk8s import agent_access_profiles, headlamp
-from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref
+from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions_staging_policies import (
     ASSIGNABLE_EGRESS_RULES,
     COMMON_GITHUB_READ_SET,
@@ -106,6 +106,8 @@ def config(
             # This preset explicitly grants its Environment Identity the reviewed egress and Action sets,
             # including the write-capable agentydragon-agent GitHub token (operator, 2026-10-24).
             SANDBOX_SELF_SET,
+            # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
+            *llm_route_sets.route_sets(),
             *_launch_sets("public-coder", namespace=namespace),
         ],
         thread_service_enabled=True,

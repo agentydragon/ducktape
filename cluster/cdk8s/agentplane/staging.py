@@ -92,6 +92,7 @@ from cluster.cdk8s.agentplane import (
     history_service,
     kubernetes_account_ref,
     llm_ingress,
+    llm_route_sets,
     mcp_edge,
     policy_controller,
     policy_controller_rbac,
@@ -1165,6 +1166,14 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
+    # Bound through launch presets, not to every Identity.
+    for name, routes in llm_route_sets.route_sets().items():
+        PolicySet(
+            chart,
+            f"policy-set-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.llm_routes(names=routes)])),
+        )
     for name, grants in (
         ("storage-pool-read", [Rule.storage_pool_read()]),
         ("auto-approve-caller-identity", [AutoApproveIf.caller_identity()]),
