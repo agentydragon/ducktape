@@ -44,6 +44,9 @@ var (
 	// ErrSessionClosed refuses new commands, mailbox appends and mailbox acknowledgements while the Session is closed.
 	ErrSessionClosed   = errors.New("Session admission is closed")
 	ErrSessionArchived = errors.New("Session is archived")
+	// ErrHarnessStoreUnavailable refuses a first continuation or a reopen onto a HarnessStore Volume that is
+	// deleting or retired.
+	ErrHarnessStoreUnavailable = errors.New("HarnessStore unavailable")
 )
 
 type WakePolicy struct {

@@ -7,9 +7,11 @@ import (
 	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
 )
 
 func closedSessionFixture(t *testing.T, sessionID string) *Store {
@@ -400,6 +402,39 @@ func TestReopenRefusesDeletedRequiredEnvironment(t *testing.T) {
 	session, err := store.GetSession(ctx, "session-reopen-deleted")
 	if err != nil || session.ClosedAt == nil || session.EnvironmentDeletedAt == nil {
 		t.Fatalf("deleted Session changed: %+v, %v", session, err)
+	}
+}
+
+// HarnessStore deletion admits closed Sessions, so a closed Session must not reopen onto a store being deleted.
+func TestReopenRefusesDeletingHarnessStore(t *testing.T) {
+	ctx := t.Context()
+	const id = "session-reopen-store"
+	store := closedSessionFixture(t, id)
+	caller := testStoreCaller()
+	storeUID := uuid.New()
+	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: storeUID.String(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB, "UPDATE session_record SET native_continuation=$2, harness_store_uid=$3 WHERE session_id=$1", id, pin, storeUID)
+	postgres.Exec(t, store.DB, `CREATE SCHEMA environment_records;
+ CREATE TABLE environment_records.environment_volume(uid uuid PRIMARY KEY, purpose text NOT NULL, deleting bool NOT NULL, retired bool NOT NULL)`)
+	postgres.Exec(t, store.DB, `INSERT INTO environment_records.environment_volume VALUES ($1, 'HarnessStore', false, false)`, storeUID)
+	if _, err := store.CloseSession(ctx, id, caller); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ReopenSession(ctx, id, caller); err != nil {
+		t.Fatalf("reopen onto a live store: %v", err)
+	}
+	if _, err := store.CloseSession(ctx, id, caller); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB, `UPDATE environment_records.environment_volume SET deleting=true WHERE uid=$1`, storeUID)
+	if _, err := store.ReopenSession(ctx, id, caller); !errors.Is(err, ErrHarnessStoreUnavailable) {
+		t.Fatalf("reopen onto a deleting store: %v", err)
+	}
+	if session, err := store.GetSession(ctx, id); err != nil || session.ClosedAt == nil {
+		t.Fatalf("refused reopen changed the Session: %+v, %v", session, err)
 	}
 }
 

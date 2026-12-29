@@ -139,14 +139,14 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	if err := s.RequestDeletion(ctx, box); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginVolumeDeletion(ctx, volume); !errors.Is(err, ErrVolumeConflict) {
+	if err := s.BeginVolumeDeletion(ctx, volume, false); !errors.Is(err, ErrVolumeConflict) {
 		t.Fatalf("deletion before teardown: %v", err)
 	}
 	if err := s.Remove(ctx, box); err != nil {
 		t.Fatal(err)
 	}
 	checkPriorOwner("")
-	if err := s.BeginVolumeDeletion(ctx, volume); err != nil {
+	if err := s.BeginVolumeDeletion(ctx, volume, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Create(ctx, another); !errors.Is(err, ErrVolumeConflict) {
@@ -192,7 +192,7 @@ func TestEnsureClaimRunsOutsideTransactionAndRecoversLostCreateReplyBeforeDeleti
 		provisionID = token
 		// Deletion can read the committed attempt while provider I/O is in flight;
 		// it must refuse to retire until the attempt is resolved.
-		if err := s.BeginVolumeDeletion(ctx, v.UID); !errors.Is(err, ErrVolumeAllocationInProgress) {
+		if err := s.BeginVolumeDeletion(ctx, v.UID, false); !errors.Is(err, ErrVolumeAllocationInProgress) {
 			return ClaimPin{}, errors.New("allocation attempt was not durably visible outside the transaction")
 		}
 		externalClaims[token] = claim
@@ -204,7 +204,7 @@ func TestEnsureClaimRunsOutsideTransactionAndRecoversLostCreateReplyBeforeDeleti
 	if started, err := s.ClaimProvisioningStarted(ctx, v.UID); err != nil || !started {
 		t.Fatalf("allocation attempt state = %t, %v; want started", started, err)
 	}
-	if err := s.BeginVolumeDeletion(ctx, v.UID); !errors.Is(err, ErrVolumeAllocationInProgress) {
+	if err := s.BeginVolumeDeletion(ctx, v.UID, false); !errors.Is(err, ErrVolumeAllocationInProgress) {
 		t.Fatalf("deletion during uncertain allocation = %v", err)
 	}
 	got, err := s.EnsureClaim(ctx, v.UID, func(token uuid.UUID) (ClaimPin, error) {
@@ -219,7 +219,7 @@ func TestEnsureClaimRunsOutsideTransactionAndRecoversLostCreateReplyBeforeDeleti
 	if started, err := s.ClaimProvisioningStarted(ctx, v.UID); err != nil || started {
 		t.Fatalf("completed allocation state = %t, %v; want complete", started, err)
 	}
-	if err := s.BeginVolumeDeletion(ctx, v.UID); err != nil {
+	if err := s.BeginVolumeDeletion(ctx, v.UID, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RetireVolume(ctx, v.UID); err != nil {
@@ -254,35 +254,48 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 		}
 		return uid
 	}
-	uid := newVolume()
-	pin, err := proto.Marshal(&harnesshostpb.NativeContinuation{HarnessStoreUid: uid.String()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO public.session_record
+	// A detached Session of a deleted Environment, closed or still open.
+	retained := func(sessionID string, closed bool) uuid.UUID {
+		t.Helper()
+		uid := newVolume()
+		pin, err := proto.Marshal(&harnesshostpb.NativeContinuation{HarnessStoreUid: uid.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO public.session_record
  (session_id, environment_name, environment_uid, spec, created_at, updated_at, environment_deleted_at,
-  closed_at, archived_at, state_value, harness_store_uid, native_continuation)
- VALUES ('retained', 'gone', gen_random_uuid(), '', now(), now(), now(), now(), now(), 1, $1, $2)`, uid, pin); err != nil {
-		t.Fatal(err)
+  closed_at, state_value, harness_store_uid, native_continuation)
+ VALUES ($1, 'gone', gen_random_uuid(), '', now(), now(), now(), CASE WHEN $2::boolean THEN now() END, 1, $3, $4)`,
+			sessionID, closed, uid, pin); err != nil {
+			t.Fatal(err)
+		}
+		return uid
 	}
-	if err := s.BeginVolumeDeletion(ctx, uid); !errors.Is(err, ErrRetainedStore) {
-		t.Fatalf("retained reference: %v", err)
+	open := retained("open-session", false)
+	if err := s.BeginVolumeDeletion(ctx, open, false); !errors.Is(err, ErrRetainedStore) {
+		t.Fatalf("open Session reference: %v", err)
 	}
-	if err := s.BeginVolumeDeletion(ctx, newVolume()); err != nil {
+	if err := s.BeginVolumeDeletion(ctx, open, true); err != nil {
+		t.Fatalf("open Session reference to a missing claim: %v", err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, retained("closed-session", true), false); err != nil {
+		t.Fatalf("closed Session reference: %v", err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, newVolume(), false); err != nil {
 		t.Fatalf("unrelated store: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session_record DROP CONSTRAINT session_continuation_is_indexed`); err != nil {
 		t.Fatal(err)
 	}
 	unverified := newVolume()
-	if err := s.BeginVolumeDeletion(ctx, unverified); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
+	if err := s.BeginVolumeDeletion(ctx, unverified, false); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
 		t.Fatalf("missing constraint: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session_record ADD CONSTRAINT session_continuation_is_indexed
  CHECK ((native_continuation IS NULL) = (harness_store_uid IS NULL)) NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginVolumeDeletion(ctx, unverified); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
+	if err := s.BeginVolumeDeletion(ctx, unverified, false); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
 		t.Fatalf("unvalidated constraint: %v", err)
 	}
 	if _, deleting, err := s.VolumeReservation(ctx, unverified); deleting || err != nil {

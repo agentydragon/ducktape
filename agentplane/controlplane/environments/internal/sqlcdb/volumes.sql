@@ -75,8 +75,8 @@ FROM environment_volume WHERE uid=$1 AND NOT retired;
 -- name: SharedVolumeSchema :one
 SELECT (current_schema()='environment_records')::boolean;
 
--- name: SessionRetainsVolume :one
-SELECT EXISTS (SELECT 1 FROM public.session_record WHERE harness_store_uid=$1);
+-- name: OpenSessionRetainsVolume :one
+SELECT EXISTS (SELECT 1 FROM public.session_record WHERE harness_store_uid=$1 AND closed_at IS NULL);
 
 -- name: LockSessionTable :exec
 LOCK TABLE public.session_record IN ACCESS SHARE MODE;

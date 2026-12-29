@@ -361,6 +361,8 @@ func apiError(err error) error {
 		return status.Error(codes.FailedPrecondition, "Session is not confirmed")
 	case errors.Is(err, store.ErrSessionArchived):
 		return status.Error(codes.FailedPrecondition, "Session is archived")
+	case errors.Is(err, store.ErrHarnessStoreUnavailable):
+		return status.Error(codes.FailedPrecondition, "the Session's HarnessStore is being deleted or was deleted")
 	case errors.Is(err, store.ErrSessionClosed):
 		return status.Error(codes.FailedPrecondition, "Session admission is closed")
 	case errors.Is(err, store.ErrQueueFull):

@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	"github.com/google/uuid"
 )
 
 // sessionClosedBlocker is the delivery blocker of a command held by a closed Session. Its exact bytes
@@ -24,7 +25,8 @@ func (s *Store) CloseSession(ctx context.Context, sessionID string, caller Calle
 }
 
 // ReopenSession reopens the Session's admission: held commands resume in their original order, notices
-// resume, and the SESSION_CLOSED blockers clear. A deleted required Environment refuses reopening.
+// resume, and the SESSION_CLOSED blockers clear. A deleted required Environment, or a deleting or retired
+// HarnessStore, refuses reopening.
 // Reopening an open Session changes nothing while its required Environment exists.
 func (s *Store) ReopenSession(ctx context.Context, sessionID string, caller Caller) (*Session, error) {
 	return s.setAdmission(ctx, sessionID, caller, reopenSession)
@@ -133,6 +135,16 @@ func (s *Store) setAdmission(ctx context.Context, sessionID string, caller Calle
 		if !changed {
 			result = current
 			return nil
+		}
+		if change == reopenSession && current.Continuation != nil {
+			// Ordered with HarnessStore deletion, which closed Sessions do not block.
+			uid, err := uuid.Parse(current.Continuation.GetHarnessStoreUid())
+			if err != nil {
+				return err
+			}
+			if err := lockHarnessStore(ctx, q, uid); err != nil {
+				return err
+			}
 		}
 		if current.ClosedAt == nil && (change == closeSession || change == archiveSession) {
 			// Closing would release the Identity while a restore may already be running.

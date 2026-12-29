@@ -547,7 +547,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 		t.Fatalf("exact retry = %v, %v; want %v", retry, err, created)
 	}
 	for _, uid := range []string{req.GetSpec().GetWorkspace().GetVolumeUid(), req.GetSpec().GetHarnessStoreUid()} {
-		if err := rows.store.BeginVolumeDeletion(ctx, uuid.MustParse(uid)); !errors.Is(err, recordstore.ErrVolumeConflict) {
+		if err := rows.store.BeginVolumeDeletion(ctx, uuid.MustParse(uid), false); !errors.Is(err, recordstore.ErrVolumeConflict) {
 			t.Fatalf("deleting reserved Volume %s: got %v, want conflict", uid, err)
 		}
 	}

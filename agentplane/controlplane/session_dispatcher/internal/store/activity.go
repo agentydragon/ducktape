@@ -331,7 +331,7 @@ func lockHarnessStore(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) err
 		return err
 	}
 	if !live {
-		return errors.New("HarnessStore unavailable for continuation")
+		return ErrHarnessStoreUnavailable
 	}
 	return nil
 }

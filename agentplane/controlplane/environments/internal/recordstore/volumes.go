@@ -37,7 +37,7 @@ func parsePurpose(value string) (volumepb.VolumePurpose, error) {
 	}
 }
 
-var ErrRetainedStore = errors.New("retained Session depends on this HarnessStore")
+var ErrRetainedStore = errors.New("an open Session depends on this HarnessStore")
 
 var ErrHarnessStoreIndexUnavailable = errors.New("Dispatcher continuation index requires verification")
 
@@ -186,7 +186,9 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 
 // BeginVolumeDeletion excludes concurrent attachments before a Kubernetes delete.
 // Retrying a deletion is safe even after an uncertain Kubernetes response.
-func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
+// claimMissing reports that the caller found the pinned claim gone: such a
+// HarnessStore holds nothing an open Session could resume from, so none blocks it.
+func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID, claimMissing bool) error {
 	return s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		row, err := q.LockVolume(ctx, uid)
 		if errors.Is(err, sql.ErrNoRows) || row.Retired || row.EnvironmentUID != nil {
@@ -202,7 +204,7 @@ func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		if purpose == volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE && !row.Deleting {
+		if purpose == volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE && !row.Deleting && !claimMissing {
 			shared, err := q.SharedVolumeSchema(ctx)
 			if err != nil {
 				return err
@@ -399,9 +401,11 @@ func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid string
 	return row.EnvironmentUID, row.Deleting, err
 }
 
-// Call after locking the Volume. The activity writer takes a conflicting
-// lock before publishing a continuation. Do not filter by current placement,
-// admission or archive status: a detached Session still needs its store.
+// Call after locking the Volume. The activity writer and ReopenSession take a
+// conflicting lock before publishing a continuation or reopening, and refuse a
+// deleting store. Only an open Session blocks: a closed one cannot attach, and
+// cannot reopen once deletion starts. Do not filter by placement: a detached
+// open Session still needs its store.
 func checkSessionReferences(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) error {
 	// Keep the constraint in place through the reference check and the update
 	// of the Volume's deleting flag. An independently deployed reader can reach
@@ -416,7 +420,7 @@ func checkSessionReferences(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUI
 	if !verified {
 		return ErrHarnessStoreIndexUnavailable
 	}
-	retained, err := q.SessionRetainsVolume(ctx, uid)
+	retained, err := q.OpenSessionRetainsVolume(ctx, uid)
 	if err != nil {
 		return err
 	}
