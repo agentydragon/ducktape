@@ -16,7 +16,7 @@ FROM public.service_wake_attempt WHERE attempted_at > sqlc.arg(window_start) AND
 SELECT count(*) AS attempts, COALESCE(min(attempted_at), sqlc.arg(window_start))::timestamptz AS oldest,
     (count(*) FILTER (WHERE sandbox_uid = sqlc.arg(sandbox_uid) AND wake_generation = sqlc.arg(wake_generation)) > 0)::bool AS duplicate
 FROM public.wake_attempt WHERE attempted_at > sqlc.arg(window_start)
-    AND caller_namespace = sqlc.arg(caller_namespace) AND caller_name = sqlc.arg(caller_name) AND caller_uid IN (sqlc.arg(caller_uid), '');
+    AND caller_namespace = sqlc.arg(caller_namespace) AND caller_name = sqlc.arg(caller_name) AND caller_uid = sqlc.arg(caller_uid);
 
 -- name: InsertServiceWakeAttempt :exec
 INSERT INTO public.service_wake_attempt (sandbox_uid, wake_generation, attempted_at, service_spiffe_id) VALUES ($1, $2, $3, $4);
