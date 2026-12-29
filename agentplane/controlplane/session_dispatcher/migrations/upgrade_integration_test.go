@@ -236,3 +236,27 @@ func TestHistoricalSessionRollout(t *testing.T) {
 		t.Fatal("legacy import did not reserve its Session ID")
 	}
 }
+
+func TestDeletedEnvironmentRollout(t *testing.T) {
+	db := openMigrationDatabase(t)
+	ctx := t.Context()
+	if err := schema.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	const legacy = "INSERT INTO deleted_sandbox (sandbox_uid) VALUES ($1) ON CONFLICT DO NOTHING"
+	const current = "INSERT INTO deleted_environment (environment_uid) VALUES ($1) ON CONFLICT DO NOTHING"
+	const first = "00000000-0000-4000-8000-000000000001"
+	const second = "00000000-0000-4000-8000-000000000002"
+	for _, write := range []struct {
+		query, uid string
+		want       int64
+	}{{legacy, first, 1}, {current, first, 0}, {current, second, 1}, {legacy, second, 0}} {
+		result, err := db.ExecContext(ctx, write.query, write.uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := result.RowsAffected(); err != nil || n != write.want {
+			t.Fatalf("%s for %s affected %d rows, want %d: %v", write.query, write.uid, n, write.want, err)
+		}
+	}
+}

@@ -88,7 +88,7 @@ func waitForCreateSessionBlockedByEnvironmentLock(t *testing.T, queueStore *stor
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("CreateSession did not wait on the fixture's Sandbox lock")
+			t.Fatal("CreateSession did not wait on the fixture's Environment lock")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -115,7 +115,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	}
 
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("missing bind_session grant on caller's own Sandbox = %v, want PermissionDenied", err)
+		t.Fatalf("missing bind_session grant on caller's own Environment = %v, want PermissionDenied", err)
 	}
 	addEnvironmentGrant(rules, "resume-only", owner.Identity, resourcepb.EnvironmentAccess_OPERATION_RESUME, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
@@ -202,7 +202,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.NotFound {
-		t.Fatalf("Identity caller created on an unbound Sandbox: %v, want NotFound", err)
+		t.Fatalf("Identity caller created on an unbound Environment: %v, want NotFound", err)
 	}
 	inventory.mu.Lock()
 	inventory.identityMissing = false
@@ -211,7 +211,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	inventory.environment.IdentityUid = new("earlier-identity-uid")
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.NotFound {
-		t.Fatalf("same-name successor created on a Sandbox bound to its predecessor: %v, want NotFound", err)
+		t.Fatalf("same-name successor created on an Environment bound to its predecessor: %v, want NotFound", err)
 	}
 
 	inventory.mu.Lock()
@@ -225,7 +225,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("Identity caller created on a stopped Sandbox: %v, want FailedPrecondition", err)
+		t.Fatalf("Identity caller created on a stopped Environment: %v, want FailedPrecondition", err)
 	}
 }
 
@@ -292,17 +292,17 @@ func TestIdentityNativeCreateHidesEnvironmentDeletedWhileWaitingForLock(t *testi
 	}()
 	// Observe the CreateSession transaction blocked by this fixture's lock before changing the target.
 	waitForCreateSessionBlockedByEnvironmentLock(t, queueStore, gate)
-	if _, err := gate.ExecContext(t.Context(), "INSERT INTO deleted_sandbox (sandbox_uid) VALUES ($1)", environment.UID); err != nil {
+	if _, err := gate.ExecContext(t.Context(), "INSERT INTO deleted_environment (environment_uid) VALUES ($1)", environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gate.ExecContext(t.Context(), "COMMIT"); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-createDone; status.Code(err) != codes.NotFound {
-		t.Fatalf("Identity CreateSession after Sandbox deletion = %v, want NotFound", err)
+		t.Fatalf("Identity CreateSession after Environment deletion = %v, want NotFound", err)
 	}
 	if _, err := queueStore.GetSession(t.Context(), request.GetSessionId()); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("deleted Sandbox left a Session receipt: %v", err)
+		t.Fatalf("deleted Environment left a Session receipt: %v", err)
 	}
 }
 

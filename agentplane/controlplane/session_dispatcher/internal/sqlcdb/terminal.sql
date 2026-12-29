@@ -1,8 +1,8 @@
--- name: InsertDeletedSandbox :exec
-INSERT INTO deleted_sandbox (sandbox_uid) VALUES ($1) ON CONFLICT DO NOTHING;
+-- name: InsertDeletedEnvironment :exec
+INSERT INTO deleted_environment (environment_uid) VALUES ($1) ON CONFLICT DO NOTHING;
 
 -- Inserting an expired placeholder also serializes acquisition of a missing lease row.
--- name: LockSandboxSessionLeases :exec
+-- name: LockEnvironmentSessionLeases :exec
 INSERT INTO session_delivery_lease (session_id, holder, expires_at)
 SELECT session_id, sqlc.arg(holder)::uuid, '-infinity'::timestamptz FROM session WHERE sandbox_uid = sqlc.arg(sandbox_uid)
 ORDER BY session_id ON CONFLICT (session_id) DO UPDATE SET session_id = EXCLUDED.session_id;
@@ -24,7 +24,7 @@ WITH held AS (
 )
 SELECT pg_notify(sqlc.arg(channel)::text, s.session_id) FROM (SELECT DISTINCT held.session_id FROM held) s;
 
--- name: SettleDeletedSandboxDispatches :exec
+-- name: SettleDeletedEnvironmentDispatches :exec
 WITH settled AS (
     UPDATE dispatch SET
         state_value = CASE WHEN delivery_attempted OR state_value = sqlc.arg(admitted_state)::integer
@@ -39,7 +39,7 @@ WITH settled AS (
 )
 SELECT pg_notify(sqlc.arg(channel)::text, s.session_id) FROM (SELECT DISTINCT settled.session_id FROM settled) s;
 
--- name: EndSandboxSessions :exec
+-- name: EndEnvironmentSessions :exec
 UPDATE session SET
     environment_deleted_at = COALESCE(environment_deleted_at, now()),
     state_value = CASE state_value WHEN sqlc.arg(waiting_state)::integer THEN sqlc.arg(failed_state)::integer
@@ -48,12 +48,12 @@ UPDATE session SET
     updated_at = CASE WHEN environment_deleted_at IS NULL THEN now() ELSE updated_at END
 WHERE sandbox_uid = sqlc.arg(sandbox_uid) AND environment_deleted_at IS NULL;
 
--- name: DeleteSandboxSessionLeases :exec
+-- name: DeleteEnvironmentSessionLeases :exec
 DELETE FROM session_delivery_lease WHERE session_id IN (SELECT session_id FROM session WHERE sandbox_uid = $1);
 
--- name: ListSandboxUIDs :many
+-- name: ListEnvironmentUIDs :many
 SELECT d.sandbox_uid::text AS sandbox_uid FROM dispatch d
-WHERE NOT EXISTS (SELECT FROM deleted_sandbox e WHERE e.sandbox_uid = d.sandbox_uid)
+WHERE NOT EXISTS (SELECT FROM deleted_environment e WHERE e.environment_uid = d.sandbox_uid)
 UNION SELECT s.sandbox_uid::text FROM session s WHERE s.environment_deleted_at IS NULL;
 
 -- name: ReadHandoff :one

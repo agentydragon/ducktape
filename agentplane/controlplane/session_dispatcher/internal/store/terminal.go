@@ -15,25 +15,25 @@ import (
 	"github.com/google/uuid"
 )
 
-// EndEnvironment settles delivery for an exact Sandbox UID. Retained Sessions own
+// EndEnvironment settles delivery for an exact Environment UID. Retained Sessions own
 // their original commands and receipts. The UID fence prevents further delivery.
 func (s *Store) EndEnvironment(ctx context.Context, environmentUID string) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		if err := q.AdvisoryXactLock(ctx, "sandbox:"+environmentUID); err != nil {
 			return err
 		}
-		if err := q.InsertDeletedSandbox(ctx, environmentUID); err != nil {
+		if err := q.InsertDeletedEnvironment(ctx, environmentUID); err != nil {
 			return err
 		}
-		// Lock every Session lease before touching delivery rows. The exclusive Sandbox advisory
+		// Lock every Session lease before touching delivery rows. The exclusive Environment advisory
 		// lock above prevents new admission and worker writes until cleanup commits.
-		if err := q.LockSandboxSessionLeases(ctx, uuid.Nil.String(), environmentUID); err != nil {
+		if err := q.LockEnvironmentSessionLeases(ctx, uuid.Nil.String(), environmentUID); err != nil {
 			return err
 		}
 		// Only previously materialized native Sessions have an owner to resume.
 		// Decode the immutable spec rather than guessing from the presence of a
 		// continuation: the watch can lag the materialization receipt.
-		rows, err := q.SandboxAcceptedSessionsForUpdate(ctx, environmentUID, int32(SessionAcceptedState))
+		rows, err := q.EnvironmentAcceptedSessionsForUpdate(ctx, environmentUID, int32(SessionAcceptedState))
 		if err != nil {
 			return err
 		}
@@ -56,25 +56,25 @@ func (s *Store) EndEnvironment(ctx context.Context, environmentUID string) error
 		}); err != nil {
 			return err
 		}
-		if err := q.SettleDeletedSandboxDispatches(ctx, sqlcdb.SettleDeletedSandboxDispatchesParams{
+		if err := q.SettleDeletedEnvironmentDispatches(ctx, sqlcdb.SettleDeletedEnvironmentDispatchesParams{
 			AdmittedState: int32(AdmittedState), UnknownState: int32(UnknownState), FailedState: int32(FailedState),
 			SandboxUID: environmentUID, QueuedState: int32(QueueState), DeliveringState: int32(DeliveringState),
 			SubmitInput: int32(commandpb.Operation_OPERATION_SUBMIT_INPUT), Channel: NotifyChannel,
 		}); err != nil {
 			return err
 		}
-		if err := q.EndSandboxSessions(ctx, sqlcdb.EndSandboxSessionsParams{
+		if err := q.EndEnvironmentSessions(ctx, sqlcdb.EndEnvironmentSessionsParams{
 			WaitingState: int32(SessionWaitingState), FailedState: int32(SessionFailedState),
 			InProgressState: int32(SessionInProgressState), UnknownState: int32(SessionUnknownState), SandboxUID: environmentUID,
 		}); err != nil {
 			return err
 		}
-		return q.DeleteSandboxSessionLeases(ctx, environmentUID)
+		return q.DeleteEnvironmentSessionLeases(ctx, environmentUID)
 	})
 }
 
 func (s *Store) ListEnvironmentUIDs(ctx context.Context) (map[string]struct{}, error) {
-	uids, err := s.q.ListSandboxUIDs(ctx)
+	uids, err := s.q.ListEnvironmentUIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
