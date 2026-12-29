@@ -245,7 +245,7 @@ func TestIdentityNativeCreateRechecksTargetAfterEnvironmentLock(t *testing.T) {
 	client := dial(owner.URI)
 	request := nativeCreateRequest(uuid.NewString(), environment.UID, ownerIdentity)
 
-	gate := acquireEnvironmentAdvisoryLock(t, queueStore, "sandbox:"+environment.UID)
+	gate := acquireEnvironmentAdvisoryLock(t, queueStore, "environment:"+environment.UID)
 	createDone := make(chan error, 1)
 	go func() {
 		_, err := client.CreateSession(t.Context(), request)

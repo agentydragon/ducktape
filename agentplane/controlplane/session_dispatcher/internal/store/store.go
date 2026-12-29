@@ -90,13 +90,8 @@ func sessionLock(ctx context.Context, q *sqlcdb.Queries, sessionID string) error
 	return q.AdvisoryXactLock(ctx, "session:"+sessionID)
 }
 
-// During rollout, admission and deletion must contend with either generation.
-// Take the old key first on both paths; the transaction releases both together.
-func lockEnvironment(ctx context.Context, uid string, lock func(context.Context, string) error) error {
-	if err := lock(ctx, "sandbox:"+uid); err != nil {
-		return err
-	}
-	return lock(ctx, "environment:"+uid)
+func environmentLockKey(uid string) string {
+	return "environment:" + uid
 }
 
 // lockUnendedEnvironment holds the Environment open until commit and refuses one the Dispatcher
@@ -104,7 +99,7 @@ func lockEnvironment(ctx context.Context, uid string, lock func(context.Context,
 // so stale inventory cannot resurrect work. Acquire this before Session, command and
 // ownership locks.
 func lockUnendedEnvironment(ctx context.Context, q *sqlcdb.Queries, environmentUID string) error {
-	if err := lockEnvironment(ctx, environmentUID, q.AdvisoryXactLockShared); err != nil {
+	if err := q.AdvisoryXactLockShared(ctx, environmentLockKey(environmentUID)); err != nil {
 		return err
 	}
 	deleted, err := q.EnvironmentDeleted(ctx, environmentUID)

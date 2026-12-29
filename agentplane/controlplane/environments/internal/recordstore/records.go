@@ -59,20 +59,11 @@ func WriterKey(namespace, name string) string {
 	return "agentplane/environment/" + namespace + "/" + name
 }
 
-// Hold both keys until every writer and claim sync uses the Environment key.
-// A failed attempt rolls back the transaction, releasing any lock already taken.
-func tryWriterKeys(ctx context.Context, namespace, name string, try func(context.Context, string) (bool, error)) (bool, error) {
-	if ok, err := try(ctx, "agentplane/sandbox/"+namespace+"/"+name); err != nil || !ok {
-		return false, err
-	}
-	return try(ctx, WriterKey(namespace, name))
-}
-
 // WriteBinding excludes a concurrent claim sync from the start of registration
 // until the new key is visible to its list. Independent binds can overlap.
 func (r Records) WriteBinding(ctx context.Context, environment *environmentapi.Environment, register func(context.Context) error) error {
 	return r.Store.writeSpec(ctx, environment, func(ctx context.Context, tx *sql.Tx) error {
-		acquired, err := tryWriterKeys(ctx, environment.Namespace, "", r.Store.queries.WithTx(tx).TryBindingLock)
+		acquired, err := r.Store.queries.WithTx(tx).TryBindingLock(ctx, WriterKey(environment.Namespace, ""))
 		if err != nil {
 			return err
 		}
