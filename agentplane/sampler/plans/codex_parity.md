@@ -35,7 +35,7 @@ The gaps below are candidates when the chosen workflow needs them, not a competi
 - **Session fork:** branch a Session's conversation into a new Session. Needs its own design across
   the sampler, History and the executor binding. DAG: `SESSION_FORK`.
 - **Hosted web search:** maybe, depending on what the provider's hosted search offers over fetching
-  from the Sandbox.
+  from the Environment.
 
 ## Low priority
 

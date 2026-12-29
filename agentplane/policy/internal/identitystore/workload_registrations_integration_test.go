@@ -21,7 +21,7 @@ func fixtureRegistration(name, subjectUID string, bound bool) registration.Regis
 		Subject: registration.Identity{Name: "agent", UID: types.UID(subjectUID)},
 	}
 	if bound {
-		record.Holder = registration.Environment{Name: name, UID: "test-sandbox-uid"}
+		record.Holder = registration.Environment{Name: name, UID: "test-environment-uid"}
 		record.Binding = registration.Pod{Name: name, UID: firstUID}
 	}
 	return record
@@ -178,7 +178,7 @@ func TestARegistrationWakesTheProvisioner(t *testing.T) {
 	case <-changes:
 	default:
 	}
-	owner, stop, err := store.SubscribeRegistration("test-sandbox-uid")
+	owner, stop, err := store.SubscribeRegistration("test-environment-uid")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -176,7 +176,9 @@ def create_request(cwd: Path) -> harness_host_pb2.CreateSessionRequest:
         session_id=SESSION_ID,
         spec=session_pb2.SessionSpec(
             placement=session_pb2.SessionPlacement(
-                central_sampler_v1=session_pb2.CentralSamplerV1Placement(executor_environment_uid="test-sandbox-uid")
+                central_sampler_v1=session_pb2.CentralSamplerV1Placement(
+                    executor_environment_uid="test-environment-uid"
+                )
             ),
             cwd=str(cwd),
             model="test-model",

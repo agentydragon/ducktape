@@ -218,7 +218,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                             "operations": ["OPERATION_BIND_SESSION"],
                             "environments": [
                                 {
-                                    "sandbox": {"name": environment.name, "uid": environment.uid},
+                                    "environment": {"name": environment.name, "uid": environment.uid},
                                     "boundIdentity": {"self": True},
                                 }
                             ],
