@@ -1,4 +1,4 @@
-// Package projection keeps each Session's materialized Thread rows current with its stored history.
+// Package projection keeps each Session's materialized Session view rows current with its stored history.
 package projection
 
 import (

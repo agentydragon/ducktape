@@ -1,5 +1,5 @@
 // Package reads serves the History Service's read RPCs over the fold tables and the raw history: Session
-// summaries, Thread entity windows, and the evidence behind an entity. Each method takes an RPC's request and
+// summaries, Session view entity windows, and the evidence behind an entity. Each method takes an RPC's request and
 // returns its response; the gRPC servicer only admits the caller and maps the errors below to status codes.
 package reads
 
@@ -18,12 +18,12 @@ import (
 
 var (
 	// ErrScopeReset means the caller's projection epoch is no longer the Session's current scope.
-	ErrScopeReset = errors.New("thread projection epoch was reset")
+	ErrScopeReset = errors.New("Session view projection epoch was reset")
 	// ErrEvidenceNotFound means the Session has no fold, or its fold has no such entity or observation.
 	ErrEvidenceNotFound = errors.New("entity evidence not found")
 	// ErrInvalidStoredEntity means a stored entity row is outside the published view contract: a fault of the
 	// fold's writer, not of the request.
-	ErrInvalidStoredEntity = errors.New("stored thread entity is invalid")
+	ErrInvalidStoredEntity = errors.New("stored Session view entity is invalid")
 )
 
 // Reader reads a Session's folded state from DB and its retained history from History.

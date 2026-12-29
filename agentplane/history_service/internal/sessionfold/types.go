@@ -1,4 +1,4 @@
-// Package sessionfold folds a Session's Event log into the rows its Thread readers
+// Package sessionfold folds a Session's Event log into the rows its Session view readers
 // synchronize: items, confirmed inputs, lifecycle segments and command summaries, plus the payload
 // bodies they reference.
 //
@@ -104,7 +104,7 @@ func (i Item) Payload(field historypb.SessionViewPayloadField) (*PayloadRef, err
 	case historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT:
 		return i.Output, nil
 	}
-	return nil, fmt.Errorf("field %s does not belong to a thread item", field)
+	return nil, fmt.Errorf("field %s does not belong to a Session view item", field)
 }
 
 type ConfirmedInput struct {

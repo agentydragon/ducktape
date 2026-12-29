@@ -320,7 +320,7 @@ func TestSetOperationalRecordsAndClearsAFeedFailure(t *testing.T) {
 		return changed
 	}
 	if set(historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE, nil, nil) {
-		t.Fatal("a Thread without a fold was changed")
+		t.Fatal("a Session without a fold was changed")
 	}
 
 	mustRecord(t, db, sessionID, pageOf(harnessStarted(1), harnessStarted(2)))

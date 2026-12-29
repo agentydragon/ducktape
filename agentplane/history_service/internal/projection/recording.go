@@ -20,7 +20,7 @@ import (
 
 // ErrInconsistentFold means the stored fold rows disagree with each other or with the history, so the
 // fold cannot advance until they are repaired or rebuilt.
-var ErrInconsistentFold = errors.New("inconsistent thread fold")
+var ErrInconsistentFold = errors.New("inconsistent Session view fold")
 
 // ReplicationError means the journal writer stream conflicts with the archived prefix or skips an entry, or the
 // fold's epoch must be reset.
@@ -87,7 +87,7 @@ func insertEntity(ctx context.Context, tx *sql.Tx, entity *historypb.SessionView
 }
 
 // RecordEmptySessionFold materializes an authenticated writer's empty prefix, without inventing an Event or its
-// source. It reports whether it did: a Thread that already has a fold is left alone.
+// source. It reports whether it did: a Session view that already has a fold is left alone.
 func RecordEmptySessionFold(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, projectionEpoch string) (bool, error) {
 	q := sqlcdb.New(tx)
 	exists, err := q.HasCheckpoint(ctx, sessionID)
@@ -110,7 +110,7 @@ func RecordEmptySessionFold(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID
 	return true, err
 }
 
-// RecordSessionFold folds an archived page into the Thread's rows, in the transaction the caller fences with
+// RecordSessionFold folds an archived page into the Session view's rows, in the transaction the caller fences with
 // its lease. The page must carry entries, all from sourceID.
 func RecordSessionFold(
 	ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, sourceID string,
@@ -135,9 +135,9 @@ func RecordSessionFold(
 		case stored.sourceID == nil && stored.throughCursor != 0:
 			return replication(nil, "nonempty fold has no Event source")
 		case stored.sourceID != nil && *stored.sourceID != sourceID:
-			return replication(&firstCursor, "thread fold source changed at cursor %d", firstCursor)
+			return replication(&firstCursor, "Session view fold source changed at cursor %d", firstCursor)
 		case stored.projectionEpoch != projectionEpoch:
-			return replication(&firstCursor, "thread fold epoch %q must be reset for %q", stored.projectionEpoch, projectionEpoch)
+			return replication(&firstCursor, "Session view fold epoch %q must be reset for %q", stored.projectionEpoch, projectionEpoch)
 		}
 		if state, operational, err = foldState(ctx, tx, sessionID, sourceID, stored); err != nil {
 			return err
@@ -284,7 +284,7 @@ func foldState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, sourceID st
 func readViewState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, projectionEpoch string) (*historypb.SessionViewState, error) {
 	state, err := sqlcdb.New(tx).ViewState(ctx, sessionID, projectionEpoch, string(sessionfold.KindViewState))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("%w: thread checkpoint has no current controls", ErrInconsistentFold)
+		return nil, fmt.Errorf("%w: Session view checkpoint has no current controls", ErrInconsistentFold)
 	}
 	if err != nil {
 		return nil, err
@@ -293,7 +293,7 @@ func readViewState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, project
 }
 
 // SetOperational records the feed's operational state at the fold's checkpoint, and reports whether the
-// stored state changed. A Thread without a fold is left alone.
+// stored state changed. A Session without a fold is left alone.
 func SetOperational(
 	ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, status historypb.SessionViewFeedStatus, message *string, errorCursor *uint64,
 ) (bool, error) {
