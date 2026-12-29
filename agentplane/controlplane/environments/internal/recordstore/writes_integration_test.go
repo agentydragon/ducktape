@@ -261,13 +261,13 @@ func TestWritesNotifyTheirName(t *testing.T) {
 	}
 	defer stop()
 
-	hub, err := wakeups.Listen(ctx, store.databaseURL, environmentChannel)
+	hub, err := wakeups.Listen(ctx, store.databaseURL, legacyChannel)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer hub.Close()
 	payloads := make(chan string, 8)
-	_, unsubscribe, err := hub.SubscribePayload(environmentChannel, func(payload string) { payloads <- payload })
+	_, unsubscribe, err := hub.SubscribePayload(legacyChannel, func(payload string) { payloads <- payload })
 	if err != nil {
 		t.Fatal(err)
 	}

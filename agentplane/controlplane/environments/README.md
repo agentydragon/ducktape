@@ -183,7 +183,7 @@ Each `environment_record` row holds the Environment UID, namespace, name, pins a
 EnvironmentService enforces admission, including requiring a stop before an Identity change.
 Writers check name availability or the observed revision. Each change publishes
 `namespace/name` to both `environment_record_changes` and `sandbox_record_changes` in the
-same transaction. Readers listen on the old channel until all writers publish to both.
+same transaction. Readers listen on `environment_record_changes`.
 The controller updates status, removes records after teardown and relists on LISTEN reconnect.
 
 ### Typed Environment fields

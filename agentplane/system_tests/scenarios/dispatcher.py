@@ -459,7 +459,7 @@ WITH released AS (
     WHERE uid='{UUID(uid)!s}' AND controller_owner<>'{peer}' AND controller_until>clock_timestamp()
     RETURNING namespace,name
 )
-SELECT pg_notify('sandbox_record_changes', namespace || '/' || name) FROM released;
+SELECT pg_notify('environment_record_changes', namespace || '/' || name) FROM released;
 """,
             )
         )
