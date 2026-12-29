@@ -466,7 +466,8 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
 			MaxTimeoutSeconds: int(protosettings.DurationOr(s.GetMaxTimeout(), 30*time.Minute) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_POLICY,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:

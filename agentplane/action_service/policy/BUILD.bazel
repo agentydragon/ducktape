@@ -1,0 +1,16 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
+
+package(default_visibility = ["//agentplane/action_service:__subpackages__"])
+
+go_test(
+    name = "executor_test",
+    srcs = ["executor_test.go"],
+    deps = [
+        "//agentplane/action_service/client/executionprofile",
+        "//agentplane/action_service/internal/store",
+        "//agentplane/action_service/testing/serviceexec",
+        "//agentplane/policy/api:policy_service_go_proto",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

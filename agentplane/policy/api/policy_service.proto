@@ -4,15 +4,19 @@ package agentplane.policy.v1;
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy/api/policypb";
 
 import "agentplane/policy/api/policy_types.proto";
+import "agentplane/proto/action.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/kubernetes.proto";
 import "agentplane/proto/browser_access.proto";
+import "buf/validate/validate.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // PolicyService exposes observed PolicyBindings and PolicySets. A watch opens with one `upsert` per resource, then
 // `caught_up`, then reports resource changes; reconnecting opens again.
 service PolicyService {
+  option (agentplane.proto.action_group) = "policy";
+
   // Revokes an existing Environment-owned operator grant. Create new grants with GrantIdentityPolicyBinding.
   rpc RevokeSandboxPolicyBinding(RevokeSandboxPolicyBindingRequest) returns (RevokeSandboxPolicyBindingResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -67,6 +71,10 @@ service PolicyService {
   // Claim violations carry the owner kind (SandboxClaim, SessionClaim or ConnectionClaim)
   // and claim key. validate_only performs the same checks without deleting anything.
   rpc DeleteIdentity(DeleteIdentityRequest) returns (DeleteIdentityResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Delete the Identity with the exact observed UID and its owned grants. Set validate_only to check blockers without deleting anything."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Creates an Identity in the policy namespace. Nothing owns it: its creator deletes it, through
@@ -76,6 +84,10 @@ service PolicyService {
   // An idempotency_key identifies a create across the catalog. Identical retries return the
   // original live Identity. Changed requests and retries after deletion fail ALREADY_EXISTS.
   rpc CreateIdentity(CreateIdentityRequest) returns (CreateIdentityResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Create an unowned Identity without grants. Supply an idempotency key to retry the same create safely."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Binds PolicySets to one exact Identity incarnation. The binding is owned by the Identity, so
@@ -173,12 +185,12 @@ message SyncIdentityClaimsResponse {
 }
 
 message CreateIdentityRequest {
-  string name = 1;
+  string name = 1 [(buf.validate.field).string.min_len = 1];
   // Who this agent is, for the operator. Required.
-  string description = 2;
+  string description = 2 [(buf.validate.field).string.min_len = 1];
   // Optional, chosen by the caller: 1 to 200 characters. Identical retries return the Identity the
   // first call created.
-  string idempotency_key = 3;
+  string idempotency_key = 3 [(buf.validate.field).string.max_len = 200];
 }
 message CreateIdentityResponse { Identity identity = 1; }
 message GrantIdentityPolicyBindingRequest {
@@ -412,7 +424,7 @@ message WatchIdentitiesResponse {
 message DeleteIdentityRequest {
   string namespace = 1;
   string name = 2;
-  string uid = 3;
+  string uid = 3 [(buf.validate.field).string.uuid = true];
   // Run every check and return the same refusal, but delete nothing (AIP-163).
   bool validate_only = 4;
 }

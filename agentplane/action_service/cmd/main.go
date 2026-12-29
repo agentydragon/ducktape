@@ -241,6 +241,13 @@ func offer(key string, group *catalog.Group, executor interface {
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
+	if rpc, ok := executor.(*serviceexec.Group); ok && !rpc.CanDelegate() {
+		for name, action := range offered {
+			if len(action.AllowedProfiles) == 0 {
+				return fmt.Errorf("ActionGroup %s Action %s requires an execution profile because it has no delegated connection", key, name)
+			}
+		}
+	}
 	if group.CallerProfileID != "" || len(group.ActionProfileOverrides) > 0 {
 		profiled, supportsProfiles := executor.(executionProfileSupport)
 		if !supportsProfiles {
@@ -275,7 +282,7 @@ func newSchemaCache(c config, key string, group *catalog.Group, service services
 		group:  key,
 		groups: c.actionGroups,
 		fetch: func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
-			ctx, cancel := context.WithTimeout(ctx, requestTimeout(service.Caller.Config))
+			ctx, cancel := context.WithTimeout(ctx, requestTimeout(service.Reflection().Config))
 			defer cancel()
 			return discovery.Files(ctx, cc, name)
 		},
@@ -624,7 +631,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			continue
 		}
 		service := registry[key]
-		peer := service.Caller.Config
+		peer := service.Reflection().Config
 		if peer == nil {
 			return fmt.Errorf("ActionGroup %s: missing reflection peer", key)
 		}
@@ -633,12 +640,15 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
 		defer conn.Close()
-		caller, err := dialDelegated(peer)
-		if err != nil {
-			return fmt.Errorf("dial delegated %s: %w", key, err)
+		var connections serviceexec.Connections
+		if service.Caller.Config != nil {
+			caller, err := dialDelegated(service.Caller.Config)
+			if err != nil {
+				return fmt.Errorf("dial delegated %s: %w", key, err)
+			}
+			defer caller.Close()
+			connections.Delegated = caller
 		}
-		defer caller.Close()
-		connections := serviceexec.Connections{Delegated: caller}
 		if c.usesMode(group, executionprofile.ActionService) {
 			if service.Direct.Config == nil {
 				return fmt.Errorf("ActionGroup %s: missing service peer", key)

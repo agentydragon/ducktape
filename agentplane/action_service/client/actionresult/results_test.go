@@ -105,6 +105,7 @@ func TestServiceExecutorsReturnStructuredResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kind := range []pb.ExecutorKind{
+		pb.ExecutorKind_EXECUTOR_KIND_POLICY,
 		pb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
 		pb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER, pb.ExecutorKind_EXECUTOR_KIND_HISTORY, pb.ExecutorKind_EXECUTOR_KIND_THREADS,
 	} {

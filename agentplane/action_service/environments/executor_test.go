@@ -259,7 +259,7 @@ func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
 }
 
 func TestEnvironmentExecutionProfiles(t *testing.T) {
-	executor, err := serviceexectest.Compile("environments", nil, new(grpc.ClientConn))
+	executor, err := serviceexectest.Compile("environments", new(grpc.ClientConn), new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}

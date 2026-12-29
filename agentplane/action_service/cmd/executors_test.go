@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -178,7 +179,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	cfg := config{actionGroups: groups}
 	group, _ := groups.Group("threads")
 	service := services.ByGroup(cfg.settings)["threads"]
-	cache := newSchemaCache(cfg, "threads", group, service, serviceexec.Connections{}, nil)
+	cache := newSchemaCache(cfg, "threads", group, service, serviceexec.Connections{Delegated: new(grpc.ClientConn)}, nil)
 	group.Discover = cache.discover
 	// Simulate fresh replies, including the files imported by the service.
 	files := new(descriptorpb.FileDescriptorSet)
@@ -196,6 +197,12 @@ func TestReflectedActionRefresh(t *testing.T) {
 	}
 	desc := serviceexec.Local(service.API)
 	add(desc.ParentFile())
+	unprofiled := *group
+	unprofiled.CallerProfileID = ""
+	withoutCaller := newSchemaCache(cfg, "threads", &unprofiled, service, serviceexec.Connections{}, nil)
+	if _, err := withoutCaller.build(files); err == nil || !strings.Contains(err.Error(), "no delegated connection") {
+		t.Fatalf("offering unprofiled Actions without a caller connection: %v", err)
+	}
 	var offline bool
 	cache.fetch = func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
 		if offline {

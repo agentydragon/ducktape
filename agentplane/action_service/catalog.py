@@ -14,6 +14,7 @@ DIRECT_ENVIRONMENT_ACTIONS = ("create", "delete")
 
 # config.proto's settings.service_group rule pins each service-backed group to its executor kind.
 EXECUTOR_KIND_BY_GROUP = {
+    "policy": executor_kind_pb2.EXECUTOR_KIND_POLICY,
     "environments": executor_kind_pb2.EXECUTOR_KIND_ENVIRONMENTS,
     "sessions": executor_kind_pb2.EXECUTOR_KIND_SESSION_DISPATCHER,
     "threads": executor_kind_pb2.EXECUTOR_KIND_THREADS,

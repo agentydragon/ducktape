@@ -87,9 +87,12 @@ func (g *Group) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.C
 
 func (g *Group) Actions() map[string]catalog.ActionDefinition { return g.actions }
 
+// CanDelegate reports whether unprofiled and caller_identity requests have a caller connection.
+func (g *Group) CanDelegate() bool { return g.connections.Delegated != nil }
+
 func (g *Group) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
 	_, ok := g.actions[action]
-	return ok && (mode == executionprofile.CallerIdentity || (mode == executionprofile.ActionService && g.connections.Service != nil))
+	return ok && ((mode == executionprofile.CallerIdentity && g.CanDelegate()) || (mode == executionprofile.ActionService && g.connections.Service != nil))
 }
 
 func (g *Group) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
@@ -137,6 +140,9 @@ func (g *Group) selectExecution(ctx context.Context, request store.ExecutionRequ
 		default:
 			return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 		}
+	}
+	if !g.CanDelegate() {
+		return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action has no delegated connection")
 	}
 	delegated, err := delegatedContext(ctx, request)
 	return delegated, g.connections.Delegated, err

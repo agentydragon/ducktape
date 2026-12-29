@@ -443,6 +443,15 @@ name is refused while that box exists. Dispose deletes the record before the Pod
 stops resolving before the Pod has stopped. A new box of the same name gets a fresh credential ID,
 so the earlier box's SVID never resolves against it.
 
+## Identity lifecycle Actions
+
+The optional `policy` group uses `EXECUTOR_KIND_POLICY` and the existing `policy_service` peer.
+Configure `policy_action_timeout` for discovery and execution and allow an `action_service`
+profile on both Actions. PolicyService checks the Action Service's writer access.
+`create_identity` creates an unowned Identity without grants. `delete_identity` requires the
+observed UID and removes the Identity and its owned grants. Set `validate_only` to check
+deletion blockers without deleting anything.
+
 ## Session delegation Actions
 
 Unprofiled Actions and `caller_identity` profiles forward the recorded caller's exact Identity

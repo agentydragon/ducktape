@@ -25,6 +25,7 @@ _DEPS = [
     "//agentplane/canonicaluuid",
     "//agentplane/egress/resources",
     "//agentplane/controlplane/environments/api:environment_service_go_proto",
+    "//agentplane/grpc/discovery",
     "//agentplane/grpc/rpcerror",
     "//agentplane/grpc/streaming",
     "//agentplane/identity/auth",

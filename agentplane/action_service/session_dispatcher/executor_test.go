@@ -233,7 +233,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 }
 
 func TestSessionExecutionProfiles(t *testing.T) {
-	executor, err := serviceexectest.Compile("sessions", nil, new(grpc.ClientConn))
+	executor, err := serviceexectest.Compile("sessions", new(grpc.ClientConn), new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,9 +35,14 @@ message Settings {
     expression: "!has(this.thread_service) || this.thread_service.tls.server_uri == 'spiffe://agentplane/threads'"
   };
   option (buf.validate.message).cel = {
+    id: "settings.policy_action_timeout"
+    message: "configure policy_action_timeout exactly when the policy group is enabled"
+    expression: "this.action_groups.exists(k, this.action_groups[k].executor.executor_kind == 9) == has(this.policy_action_timeout)"
+  };
+  option (buf.validate.message).cel = {
     id: "settings.service_group"
     message: "service executors serve only their corresponding group"
-    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind == 5 ? k == 'environments' : this.action_groups[k].executor.executor_kind == 6 ? k == 'sessions' : this.action_groups[k].executor.executor_kind == 7 ? k == 'history' : this.action_groups[k].executor.executor_kind != 8 || k == 'threads')"
+    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind == 5 ? k == 'environments' : this.action_groups[k].executor.executor_kind == 6 ? k == 'sessions' : this.action_groups[k].executor.executor_kind == 7 ? k == 'history' : this.action_groups[k].executor.executor_kind == 8 ? k == 'threads' : this.action_groups[k].executor.executor_kind != 9 || k == 'policy')"
   };
   option (buf.validate.message).cel = {
     id: "settings.direct_tool_separator"
@@ -166,6 +171,9 @@ message Settings {
 
   // Session Dispatcher that receives the events of subscribed Action requests. Absent delivers none.
   ServicePeer subscription_dispatcher = 39;
+
+  // Deadline for reflection and Action calls on policy_service.
+  google.protobuf.Duration policy_action_timeout = 40 [(buf.validate.field).duration.gt = {}];
 }
 
 message LinkageTiming {
@@ -393,7 +401,8 @@ message Executor {
       5,
       6,
       7,
-      8
+      8,
+      9
     ]
   }];
   // The executor as a caller sees it, such as whose account it acts as.

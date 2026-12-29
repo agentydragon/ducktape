@@ -181,7 +181,7 @@ func (c *config) validateServicePeers() error {
 			if !ok {
 				return fmt.Errorf("no service for ActionGroup %s", key)
 			}
-			required[service.Caller.Key] = true
+			required[service.Reflection().Key] = true
 			if c.usesMode(group, executionprofile.ActionService) {
 				if service.Direct.Key == "" {
 					return fmt.Errorf("ActionGroup %s has no service authority", key)
@@ -193,7 +193,9 @@ func (c *config) validateServicePeers() error {
 	// Check missing peers first, in stable order.
 	peers := map[string]*actionconfig.ServicePeer{}
 	for _, service := range registry {
-		peers[service.Caller.Key] = service.Caller.Config
+		if service.Caller.Key != "" {
+			peers[service.Caller.Key] = service.Caller.Config
+		}
 		if service.Direct.Key != "" {
 			peers[service.Direct.Key] = service.Direct.Config
 		}

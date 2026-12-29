@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
@@ -68,6 +69,11 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 	}
 	settings.PolicyService = &peertlsconfig.PolicyServicePeer{Target: new("test-policy-controller:8443"), Tls: svid("policy-controller")}
 	settings.PolicyNamespace = new(PolicyNamespace)
+	for _, group := range settings.GetActionGroups() {
+		if group.GetExecutor().GetExecutorKind() == action_servicepb.ExecutorKind_EXECUTOR_KIND_POLICY {
+			settings.PolicyActionTimeout = durationpb.New(5 * time.Second)
+		}
+	}
 	return settings, protosettings.Validate(settings)
 }
 

@@ -296,7 +296,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 }
 
 func TestHistoryExecutionProfiles(t *testing.T) {
-	executor, err := serviceexectest.Compile("history", nil, new(grpc.ClientConn))
+	executor, err := serviceexectest.Compile("history", new(grpc.ClientConn), new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}
