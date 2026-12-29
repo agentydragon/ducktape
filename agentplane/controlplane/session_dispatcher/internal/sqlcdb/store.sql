@@ -9,7 +9,7 @@ SELECT EXISTS (SELECT 1 FROM public.deleted_environment WHERE environment_uid = 
 
 -- FOR SHARE also conflicts with non-key updates to the deletion timestamp.
 -- name: LockEnvironmentRecord :one
-SELECT true AS present FROM environment_records.sandbox_record WHERE uid = $1 FOR SHARE;
+SELECT true AS present FROM environment_records.environment_record WHERE uid = $1 FOR SHARE;
 
 -- name: EnvironmentDeleteRequested :one
 SELECT (delete_requested_at IS NOT NULL)::bool AS deleted

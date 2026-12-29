@@ -842,9 +842,9 @@ func testDetachedHandoff(t *testing.T, sealed bool) {
 func createSharedEnvironment(t *testing.T, s *Store, uid string) {
 	t.Helper()
 	postgres.Exec(t, s.DB, `CREATE SCHEMA environment_records;
- CREATE TABLE environment_records.sandbox_record(uid uuid PRIMARY KEY);
+ CREATE TABLE environment_records.environment_record(uid uuid PRIMARY KEY);
  CREATE TABLE environment_records.environment_spec(environment_uid uuid PRIMARY KEY, delete_requested_at timestamptz)`)
-	postgres.Exec(t, s.DB, `INSERT INTO environment_records.sandbox_record VALUES ($1)`, uid)
+	postgres.Exec(t, s.DB, `INSERT INTO environment_records.environment_record VALUES ($1)`, uid)
 }
 
 func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
