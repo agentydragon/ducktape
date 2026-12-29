@@ -479,9 +479,16 @@ py_test(
 )
 
 py_library(
+    name = "case_timing",
+    srcs = ["case_timing.py"],
+    deps = ["@pypi//pytest"],
+)
+
+py_library(
     name = "case_batch",
     srcs = ["case_batch.py"],
     deps = [
+        ":case_timing",
         ":cleanup",
         ":tracing",
         "@pypi//opentelemetry_api",
