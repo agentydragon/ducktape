@@ -148,15 +148,12 @@ class Db(Construct):
                 )
             )
             for database in databases:
-                grant_job(
-                    self,
-                    cluster=cluster,
-                    database=database,
-                    tables=props.database_reader.public[database],
-                    records=props.database_reader.environment_records
-                    if database == Database.SESSION_DISPATCHER
-                    else (),
-                )
+                # Sessions deploys from the delivery chart, which waits for this one to be healthy.
+                # A grant here on a table its next release creates would block that release, so
+                # `staging.delivery_chart` runs this database's Job.
+                if database == Database.SESSION_DISPATCHER:
+                    continue
+                grant_job(self, cluster=cluster, database=database, tables=props.database_reader.public[database])
         if props.http_body_monitor:
             _role_credentials(
                 self,

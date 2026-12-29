@@ -9,6 +9,7 @@ import pytest_bazel
 from more_itertools import one
 from psycopg import sql
 
+from cluster.cdk8s.agentplane import session_dispatcher
 from cluster.cdk8s.agentplane.database_reader import grant_sql
 from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
 from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
@@ -51,10 +52,10 @@ def grant_connections(empty_postgres_url: str) -> Iterator[tuple[psycopg.Connect
         yield owner, reader
 
 
-def test_environment_records_are_granted_in_the_session_dispatcher_database(
-    staging_manifests: list[dict[str, Any]],
-) -> None:
-    job = find_resource(staging_manifests, "Job", "database-reader-grants-session-dispatcher")
+def test_session_dispatcher_grants_deploy_with_sessions(staging_delivery_manifests: list[dict[str, Any]]) -> None:
+    # The root chart must be healthy before Sessions deploys, so it cannot wait on Sessions' tables.
+    assert find_resource(staging_delivery_manifests, "Deployment", session_dispatcher.NAME)
+    job = find_resource(staging_delivery_manifests, "Job", "database-reader-grants-session-dispatcher")
     script = one(one(job["spec"]["template"]["spec"]["containers"])["args"])
     assert "sandbox_record" in READER_TABLES.environment_records
     assert grant_sql(READER_TABLES.environment_records, schema="environment_records") in script
