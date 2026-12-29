@@ -68,8 +68,7 @@ func NewIndex() *Index {
 // the current credential with the same name.
 func (i *Index) credentialFor(ref *resourcepb.CredentialRef) (resources.Credential, bool) {
 	credential, found := i.credentials[ref.GetUid()]
-	// Until old records are migrated, reject a contradictory legacy name.
-	return credential, found && resolution.MatchesUID(ref.GetUid(), credential.UID) && (ref.Name == "" || ref.Name == credential.Name)
+	return credential, found && resolution.MatchesUID(ref.GetUid(), credential.UID)
 }
 
 func (i *Index) PutCredential(credential resources.Credential) {

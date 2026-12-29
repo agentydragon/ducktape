@@ -546,7 +546,7 @@ func TestPolicySetCredentialPinsSurviveReplacementAndUpdates(t *testing.T) {
 		Name: "test-credential-policy", IdempotencyKey: "test-key",
 		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
 			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.example"}, CredentialRef: &resourcepb.CredentialRef{Uid: original}}}},
-			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"later.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-later", Uid: later}}}},
+			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"later.example"}, CredentialRef: &resourcepb.CredentialRef{Uid: later}}}},
 		}},
 	}
 	checkPins := func(set *policypb.PolicySet, credential, later string) {
@@ -582,13 +582,11 @@ func TestPolicySetCredentialPinsSurviveReplacementAndUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkPins(changed.GetPolicySet(), original, later)
-	update.Spec.Grants[0].GetHttp().CredentialRef = &resourcepb.CredentialRef{Name: "test-credential"}
+	update.Spec.Grants[0].GetHttp().CredentialRef = &resourcepb.CredentialRef{}
 	_, err = f.provider.UpdatePolicySet(ctx, update)
-	wantCode(t, "name alone cannot adopt a replacement", err, codes.InvalidArgument)
-	update.Spec.Grants[0].GetHttp().CredentialRef.Name = ""
+	wantCode(t, "an empty reference cannot adopt a replacement", err, codes.InvalidArgument)
 
 	update.Spec.Grants[0].GetHttp().CredentialRef.Uid = successor
-	update.Spec.Grants[1].GetHttp().CredentialRef.Name = ""
 	changed, err = f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
@@ -715,7 +713,7 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 		if err := pinBinding(tx, binding, true); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing set pin: %v", err)
 		}
-		set := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{CredentialRef: &resourcepb.CredentialRef{Name: "missing"}}}}}}
+		set := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{CredentialRef: &resourcepb.CredentialRef{}}}}}}
 		if err := tx.CheckPolicySetCredentials(set, proto.CloneOf(set)); !errors.Is(err, identitystore.ErrCredentialReference) {
 			t.Fatalf("missing credential pin: %v", err)
 		}

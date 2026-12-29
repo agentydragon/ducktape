@@ -92,7 +92,7 @@ it("does not infer accounts from the PolicySet that replaced a pinned one", () =
               case: "http" as const,
               value: {
                 hosts: ["fake.invalid"],
-                credentialRef: { name: "impersonate-shared", uid: "uid-impersonate-shared" },
+                credentialRef: { uid: "uid-impersonate-shared" },
               },
             },
           },
@@ -123,7 +123,7 @@ it("does not infer accounts from a replaced or unpinned credential", () => {
             case: "http" as const,
             value: {
               hosts: ["fake.invalid"],
-              credentialRef: { name: "impersonate-shared", uid: "old-credential-uid" },
+              credentialRef: { uid: "old-credential-uid" },
             },
           },
         },
@@ -145,7 +145,7 @@ it("does not infer accounts from a replaced or unpinned credential", () => {
         {
           permission: {
             case: "http" as const,
-            value: { hosts: ["fake.invalid"], credentialRef: { name: "impersonate-shared" } },
+            value: { hosts: ["fake.invalid"], credentialRef: {} },
           },
         },
       ],

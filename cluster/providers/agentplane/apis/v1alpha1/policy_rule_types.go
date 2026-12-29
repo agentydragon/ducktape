@@ -143,7 +143,8 @@ type BoundIdentitySelector struct {
 // CredentialRef names an EgressCredential in the PolicySet's namespace.
 type CredentialRef struct {
 	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
+	// +kubebuilder:validation:Required
+	Name string `json:"name,omitempty"`
 	// UID pins the referenced record. Crossplane resolves an omitted UID during reconciliation.
 	UID string `json:"uid,omitempty"`
 }

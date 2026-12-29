@@ -18,6 +18,10 @@ import (
 var gitSelectors = goose.NewGoMigration(44, &goose.GoFunc{RunTx: migrateGitSelectors}, nil)
 
 func migrateGitSelectors(ctx context.Context, tx *sql.Tx) error {
+	return rewritePolicySets(ctx, tx, convertGitSelectors)
+}
+
+func rewritePolicySets(ctx context.Context, tx *sql.Tx, convert func(*recordspb.PolicySet) (bool, error)) error {
 	rows, err := tx.QueryContext(ctx, `SELECT uid, record FROM policy_object WHERE kind = 'PolicySet' FOR UPDATE`)
 	if err != nil {
 		return err
@@ -34,7 +38,7 @@ func migrateGitSelectors(ctx context.Context, tx *sql.Tx) error {
 		if err := proto.Unmarshal(record, &set); err != nil {
 			return fmt.Errorf("decode PolicySet %s: %w", uid, err)
 		}
-		changed, err := convertGitSelectors(&set)
+		changed, err := convert(&set)
 		if err != nil {
 			return fmt.Errorf("convert PolicySet %s: %w", uid, err)
 		}
@@ -139,7 +143,15 @@ func convertGitSelectors(set *recordspb.PolicySet) (bool, error) {
 			stacks.ProtoReflect().SetUnknown(nil)
 			changed = true
 		}
-		if err := grants.Check(g); err != nil {
+		// Records crossing both migrations may still have the retired credential name.
+		checked := proto.CloneOf(g)
+		if ref := grants.Credential(checked); ref != nil {
+			if _, err := retiredFields(ref.ProtoReflect().GetUnknown(), 1); err != nil {
+				return false, err
+			}
+			ref.ProtoReflect().SetUnknown(nil)
+		}
+		if err := grants.Check(checked); err != nil {
 			return false, err
 		}
 	}

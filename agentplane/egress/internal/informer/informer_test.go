@@ -108,7 +108,7 @@ func TestAFailingKindKeepsTheIndexUnavailable(t *testing.T) {
 // A malformed definition from a buggy publisher invalidates the last good copy.
 func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index := policy.NewIndex()
-	set := policytest.Set("", "test-egress", &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{host}, CredentialRef: &resourcepb.CredentialRef{Name: "test-cred", Uid: "test-uid"}}}})
+	set := policytest.Set("", "test-egress", &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{host}, CredentialRef: &resourcepb.CredentialRef{Uid: "test-uid"}}}})
 	index.Rules.PutPolicySet(set)
 	index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},

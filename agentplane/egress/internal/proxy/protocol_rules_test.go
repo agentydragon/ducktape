@@ -87,7 +87,7 @@ func TestProtocolFeatureGates(t *testing.T) {
 			}
 			l.index.PutCredential(credential)
 			l.index.PutSecret(resources.NewSecret("scm", map[string]string{"token": "fixture-token"}))
-			ref := &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}
+			ref := &resourcepb.CredentialRef{Uid: credential.UID}
 			l.allow(
 				&resourcepb.Grant{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{CredentialRef: ref, Repository: &resourcepb.GitSmartHTTPRule{
 					RepositoryUrl: origin(portOf(git)) + "/project.git", Fetch: true,

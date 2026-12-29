@@ -24,7 +24,7 @@ func egressDiagnosticRecord(name string, rules ...*resourcepb.Grant) identitysto
 
 func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.T) {
 	postgres := func(port int32) *resourcepb.Grant {
-		return &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: "db-reader"}, Endpoint: &resourcepb.PostgresRule{Host: "db.example.org", Port: port, Username: "app_reader", Databases: []string{"app"}}}}}
+		return &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Uid: "db-reader"}, Endpoint: &resourcepb.PostgresRule{Host: "db.example.org", Port: port, Username: "app_reader", Databases: []string{"app"}}}}}
 	}
 	http := &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.example.org"}}}}
 	invalidHTTP := &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{strings.Repeat("x", 257)}}}}

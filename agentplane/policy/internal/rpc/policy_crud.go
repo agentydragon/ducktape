@@ -614,7 +614,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 
 		}
 		if ref := grants.Credential(rule); ref != nil {
-			valid = valid && canonicaluuid.Valid(ref.Uid) && (ref.Name == "" || len(validation.IsDNS1123Subdomain(ref.Name)) == 0)
+			valid = valid && canonicaluuid.Valid(ref.Uid)
 		}
 		if !valid {
 			return status.Errorf(codes.InvalidArgument, "grants[%d]: invalid %T", i, rule.GetPermission())
