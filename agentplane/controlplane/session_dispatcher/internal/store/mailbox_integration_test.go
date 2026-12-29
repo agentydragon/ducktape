@@ -32,46 +32,6 @@ func ownerCaller() IdentityCaller {
 	return IdentityCaller{Identity: testExecutionIdentity(), Proof: IdentitySVID{}}
 }
 
-func TestMailboxReadsPriorDispatcherSender(t *testing.T) {
-	ctx := t.Context()
-	store := mailboxFixture(t, "prior-writer")
-	if _, err := store.DB.ExecContext(ctx, `INSERT INTO mailbox_entry
-		(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid,
-		 sender_sandbox, sender_sandbox_uid, idempotency_key, body)
-		VALUES ('prior-writer', 1, 2, gen_random_uuid(), 'sender', gen_random_uuid()::text,
-		        'worker', 'original-uid', 'prior-key', 'hello')`); err != nil {
-		t.Fatal(err)
-	}
-	row, err := store.q.GetMailboxEntry(ctx, "prior-writer", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	entry, err := mailboxEntryFrom(row)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if message := entry.Content.(MailboxMessage); message.SenderEnvironmentName != "worker" || message.SenderEnvironmentUID != "original-uid" {
-		t.Fatalf("lost sender attribution: %+v", message)
-	}
-}
-
-func TestPriorDispatcherUpdatesNewEventSubscriptions(t *testing.T) {
-	ctx := t.Context()
-	store := mailboxFixture(t, "prior-update")
-	event := MailboxEvent{Provider: "github", SourceEventKey: "delivery", SubscriptionIDs: []string{"a"}, Payload: []byte("{}")}
-	if _, err := store.AppendMailboxEvent(ctx, "prior-update", event, testStoreCaller()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DB.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = ARRAY['a','b']
-		WHERE session_id = 'prior-update' AND cursor = 1`); err != nil {
-		t.Fatal(err)
-	}
-	_, entries, err := store.MailboxEntriesAfter(ctx, "prior-update", 0, 1, testStoreCaller())
-	if err != nil || len(entries) != 1 || !slices.Equal(entries[0].Content.(MailboxEvent).SubscriptionIDs, []string{"a", "b"}) {
-		t.Fatalf("prior Dispatcher subscription update: %+v %v", entries, err)
-	}
-}
-
 func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.T) {
 	ctx := t.Context()
 	store := mailboxFixture(t, "session-mailbox")

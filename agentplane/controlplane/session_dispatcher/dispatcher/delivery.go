@@ -600,6 +600,7 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 		trace.WithAttributes(
 			attribute.String("session.id", head.SessionID),
 			attribute.String("environment.name", head.EnvironmentName),
+			attribute.String("environment.uid", environment.UID),
 		),
 	)
 	defer span.End()
@@ -672,6 +673,7 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 		trace.WithAttributes(
 			attribute.String("session.id", session.SessionID),
 			attribute.String("environment.name", session.EnvironmentName),
+			attribute.String("environment.uid", environment.UID),
 		),
 	)
 	defer span.End()

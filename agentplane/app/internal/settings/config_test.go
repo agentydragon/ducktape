@@ -93,7 +93,7 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := c.Settings
-	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" || s.GetSandboxNamespace() != "environments" ||
+	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" || s.GetKubevirtConsoleNamespace() != "environments" ||
 		c.EnvironmentServiceRequestTimeout() != 12*time.Second || s.GetHistoryServiceTarget() != "history.test.invalid:9090" {
 		t.Fatalf("settings were not read: %v", s)
 	}
@@ -128,7 +128,7 @@ func TestLegacyConsoleNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Settings.GetSandboxNamespace(); got != "legacy" {
+	if got := c.Settings.GetKubevirtConsoleNamespace(); got != "legacy" {
 		t.Fatalf("console namespace = %q, want legacy", got)
 	}
 }

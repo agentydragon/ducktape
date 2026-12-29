@@ -49,12 +49,12 @@ credential unavailable; `agentplane egress rules` omits its presentation details
 the rules response gives the literal directly.
 
 Preserve proxy settings in child tools. A placeholder forwarded to a different machine or remote
-execution service may remain inert: that process does not inherit your Sandbox's substitution
+execution service may remain inert: that process does not inherit your Environment's substitution
 path or workload identity. Establish a supported authentication path for that execution environment.
 
 ## PostgreSQL
 
-Connect to the local PostgreSQL relay, not the database directly. In a Pod Sandbox the relay is
+Connect to the local PostgreSQL relay, not the database directly. In a Pod Environment the relay is
 `127.0.0.1:15432`; KubeVirt guests use `10.0.2.1:15432`. Use the rule's hostname as `host` so
 TLS sends it as SNI, and its database and username unchanged. For example:
 

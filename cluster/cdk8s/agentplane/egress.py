@@ -613,7 +613,6 @@ class Egress(Construct):
             ca_cert="/etc/agentplane-egress/ca/tls.crt",
             ca_key="/etc/agentplane-egress/ca/tls.key",
             upstream_ca_file=f"{_UPSTREAM_CA_DIR}/{CA_BUNDLE_KEY}",
-            # The proxy's own defaults, kept explicit so the rendered file stays as it was.
             decision_history_size=200,
             decision_retention=duration_pb2.Duration(seconds=7 * 24 * 3600),
             watch_write_timeout=duration_pb2.Duration(seconds=5),
@@ -680,7 +679,7 @@ class Egress(Construct):
         # The interception root the proxy issues leaves from, separate from the cluster's
         # internal CA. Published as a ConfigMap of the same
         # name, which every sandbox Pod mounts over its system bundle and as its Java trust
-        # store (sandbox_pod.py).
+        # store (workload_pod.py).
         interception_root_ca(
             self,
             name="agentplane-egress-root-ca",

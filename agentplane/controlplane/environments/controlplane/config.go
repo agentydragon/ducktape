@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
@@ -15,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
@@ -59,13 +57,6 @@ func LoadControlPlaneConfig(sessions string) (Config, error) {
 	}
 	if settings.HealthProbeBindAddress == nil {
 		settings.HealthProbeBindAddress = proto.String(":8081")
-	}
-	// Older settings files omit these deadlines during a rolling update.
-	if settings.RuntimeWatchHeartbeatTimeout == nil {
-		settings.RuntimeWatchHeartbeatTimeout = durationpb.New(30 * time.Second)
-	}
-	if settings.QuiesceTimeout == nil {
-		settings.QuiesceTimeout = durationpb.New(30 * time.Second)
 	}
 	c := Config{settings: settings, databaseURL: sessions}
 	if err := validateConfig(c); err != nil {
@@ -115,14 +106,10 @@ func identityClaimsOwner(
 	return environmentclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
 }
 
-// ValidateControlPlane prevents starting a second controller without environment_service
-// or for a different set of workloads than the Dispatcher.
-func (c Config) ValidateControlPlane(namespace string) error {
+// ValidateControlPlane prevents starting a second controller without environment_service.
+func (c Config) ValidateControlPlane() error {
 	if c.settings.EnvironmentService == nil {
 		return errors.New("Environments needs environment_service")
-	}
-	if namespace != "" && c.settings.GetNamespace() != namespace {
-		return errors.New("Environments namespace must match sandbox_namespace")
 	}
 	return nil
 }

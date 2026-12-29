@@ -265,9 +265,10 @@ under `frontendConfig`. The browser maps absent settings to `null` in its view m
 `frontend_config.trace_search` is null unless the app configures a Grafana base URL, Tempo datasource
 UID, and deployment environment. When configured, Environment and Session ellipsis menus
 link to Grafana Explore with a Tempo TraceQL search scoped to
-`resource.deployment.environment.name`. Environment links match `span.sandbox.name`; Session
-links match `span.session.id`. Current spans do not carry an Environment UID, so an Environment name reused
-after deletion can match traces from both Environment instances.
+`resource.deployment.environment.name`. Environment links match the Environment's UID as unscoped
+`.environment.uid`, so a same-name replacement's traces stay out: the Environment Runtime sets it as a
+resource attribute; the browser, Session Dispatcher and Environments set it on their spans. Session links
+match `span.session.id`.
 
 `frontend_config.langfuse_search` is null unless the app configures a Langfuse base URL, project ID,
 and metadata keys for the Environment namespace and ServiceAccount. When configured, Environment and active
@@ -770,7 +771,7 @@ access through its valid sets; verify actual access through the proxy in use.
 - **Model credentials:** staging's LLM ingress holds the dedicated Agentplane LiteLLM key;
   direct experiment calls use the isolated `cheap-experiments` key. Environment Pods hold no
   provider key: see [LLM ingress](../llm_ingress/README.md) and the
-  [egress design](../egress/docs/adr_sandbox_proxy_gateway.md).
+  [egress design](../egress/docs/adr_environment_proxy_gateway.md).
 - The browser reads Session titles from `AppService.WatchSessionMetadata`, over binary Connect under
   `/upstream/app`. Each connection opens with every Session and then `caught_up`; the sidebar keeps
   the last titles through a reconnect until the new opening completes.

@@ -54,8 +54,8 @@ message Settings {
     expression: "this.gateway_tls.client_uri == 'spiffe://agentplane/sessions'"
   };
 
-  // Older deployments repeat the backend namespace. Check it when supplied during rollout.
-  string sandbox_namespace = 1 [(buf.validate.field).string.min_len = 1];
+  reserved 1;
+  reserved sandbox_namespace;
   // Namespace of the PolicyService records (Identities a workload SVID may name) this Dispatcher enforces.
   string policy_namespace = 2 [
     (buf.validate.field).required = true,
@@ -85,9 +85,9 @@ message Settings {
   agentplane.identity.auth.listener.Listener rpc = 8 [(buf.validate.field).required = true];
   // Authenticates as Sessions to Runtime Gateway.
   agentplane.net.peertls.ClientTLS gateway_tls = 9 [(buf.validate.field).required = true];
-  // Fixed Runtime gateway address. Keep the deployed YAML key until all readers accept gateway_target.
-  string runner_control_target_template = 10 [
-    json_name = "gateway_target",
+  // Fixed Runtime gateway address.
+  string gateway_target = 10 [
+    json_name = "runner_control_target_template",
     default = "runtime-gateway:8082",
     (buf.validate.field).string.not_contains = "{",
     (buf.validate.field).string.min_len = 1

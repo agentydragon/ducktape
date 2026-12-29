@@ -17,8 +17,8 @@ from cluster.cdk8s.agentplane import (
     launcher_relay,
     llm_ingress,
     platform_routes,
-    sandbox_pod,
     telemetry,
+    workload_pod,
 )
 from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
 from cluster.cdk8s.agentplane.environment import Environment
@@ -38,7 +38,7 @@ def guest_config_data(
 ) -> dict[str, str]:
     resources = env.vm_resources
     if resources is None:
-        raise ValueError("VM Sandboxes require vm_resources")
+        raise ValueError("VM Environmentes require vm_resources")
     namespace = env.namespace
     gateway = launcher_relay.GUEST_GATEWAY
     disks = KUBEVIRT["disks"]
@@ -50,12 +50,12 @@ def guest_config_data(
     def guest_address(port: int) -> str:
         return f"{gateway}:{port}"
 
-    proxy = f"http://{guest_address(sandbox_pod.SIDECAR_LISTEN_PORT)}"
+    proxy = f"http://{guest_address(workload_pod.SIDECAR_LISTEN_PORT)}"
     no_proxy = f"127.0.0.1,localhost,{gateway}"
     network = {
-        **dict.fromkeys(sandbox_pod.PROXY_VAR_NAMES, proxy),
-        **dict.fromkeys(sandbox_pod.NO_PROXY_VAR_NAMES, no_proxy),
-        **dict.fromkeys((*sandbox_pod.CA_BUNDLE_VAR_NAMES, "NIX_SSL_CERT_FILE", "PIP_CERT"), str(CA_BUNDLE)),
+        **dict.fromkeys(workload_pod.PROXY_VAR_NAMES, proxy),
+        **dict.fromkeys(workload_pod.NO_PROXY_VAR_NAMES, no_proxy),
+        **dict.fromkeys((*workload_pod.CA_BUNDLE_VAR_NAMES, "NIX_SSL_CERT_FILE", "PIP_CERT"), str(CA_BUNDLE)),
     }
     llm_url = llm_ingress.proxied_url(namespace)
     config = config_pb2.Configuration(
@@ -83,7 +83,7 @@ def guest_config_data(
         ingress=config_pb2.Endpoint(
             target=history_service.service(namespace).authority,
             svid=config_pb2.SVIDEndpoint(
-                server_uri=HISTORY_SERVICE_URI, proxy_address=guest_address(sandbox_pod.SIDECAR_LISTEN_PORT)
+                server_uri=HISTORY_SERVICE_URI, proxy_address=guest_address(workload_pod.SIDECAR_LISTEN_PORT)
             ),
         ),
         model_config_target=guest_address(PLATFORM_ROUTES_PORT),
@@ -94,7 +94,7 @@ def guest_config_data(
         harness_environment=config_pb2.EnvironmentVariables(
             values={
                 **network,
-                **env.sandbox_workload_env,
+                **env.workload_env,
                 **agent_cli_environment(service_urls(env, egress_host=gateway)),
                 "HOME": f"{state['mount']}/home",
                 "USER": "agent",

@@ -64,7 +64,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     assert env.keys() <= {control_plane_workload.CONFIG_FILE_ENV, control_plane_workload.DATABASE_URL_ENV}
     settings = mounted_settings.sessions(docs)
     assert settings["dispatch_limits"] == {"active": 1024, "recent_per_category": 20, "filter_commands": 1000}
-    assert settings["runner_control_target_template"].startswith("runtime-gateway.")
+    assert settings["gateway_target"].startswith("runtime-gateway.")
 
     rpc = settings["rpc"]
     auth = rpc["spiffe"]

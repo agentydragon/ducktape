@@ -5,15 +5,15 @@ import "k8s.io/apimachinery/pkg/runtime"
 // Grant mirrors the permission oneof. Each item keeps its original position.
 // +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.autoApprove), has(self.sendMessage), has(self.readStoragePoolInventory)].filter(p, p).size() == 1",message="Select exactly one variant."
 type Grant struct {
-	HTTP                     *HTTPAccess        `json:"http,omitempty"`
-	Git                      *GitAccess         `json:"git,omitempty"`
-	GitHub                   *GitHubAccess      `json:"github,omitempty"`
-	Postgres                 *PostgresAccess    `json:"postgres,omitempty"`
-	Session                  *SessionAccess     `json:"session,omitempty"`
-	Environment              *EnvironmentAccess `json:"environment,omitempty"`
-	AutoApprove              *ActionApproval    `json:"autoApprove,omitempty"`
-	SendMessage              *SandboxTargets    `json:"sendMessage,omitempty"`
-	ReadStoragePoolInventory *Marker            `json:"readStoragePoolInventory,omitempty"`
+	HTTP                     *HTTPAccess         `json:"http,omitempty"`
+	Git                      *GitAccess          `json:"git,omitempty"`
+	GitHub                   *GitHubAccess       `json:"github,omitempty"`
+	Postgres                 *PostgresAccess     `json:"postgres,omitempty"`
+	Session                  *SessionAccess      `json:"session,omitempty"`
+	Environment              *EnvironmentAccess  `json:"environment,omitempty"`
+	AutoApprove              *ActionApproval     `json:"autoApprove,omitempty"`
+	SendMessage              *EnvironmentTargets `json:"sendMessage,omitempty"`
+	ReadStoragePoolInventory *Marker             `json:"readStoragePoolInventory,omitempty"`
 }
 
 // Marker selects a permission or evaluator with no additional parameters.
@@ -66,7 +66,7 @@ type SessionAccess struct {
 	TargetIdentity SessionIdentity `json:"targetIdentity"`
 }
 
-// +kubebuilder:validation:XValidation:rule="!self.operations.exists(o, o == 'OPERATION_BIND_SESSION') || self.environments.all(e, !has(e.sandbox) || has(e.boundIdentity))",message="Binding a named Sandbox requires its bound Identity."
+// +kubebuilder:validation:XValidation:rule="!self.operations.exists(o, o == 'OPERATION_BIND_SESSION') || self.environments.all(e, !has(e.sandbox) || has(e.boundIdentity))",message="Binding a named Environment requires its bound Identity."
 type EnvironmentAccess struct {
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1

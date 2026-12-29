@@ -94,9 +94,9 @@ function fail(code: Code, message: string): never {
 }
 
 export const sessionFixtures: EnvironmentSessionFixtureState = {
-  mapSession: (thread) => thread,
-  sessionViewRows: (threadId) =>
-    threadId === SESSIONS[2].metadata.sessionId ? statesRows(threadId) : standardRows(threadId),
+  mapSession: (session) => session,
+  sessionViewRows: (sessionId) =>
+    sessionId === SESSIONS[2].metadata.sessionId ? statesRows(sessionId) : standardRows(sessionId),
 };
 
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
@@ -194,7 +194,7 @@ function droppedBefore(flag: Flag, method: { name: string }, resource = ""): boo
 
 let historyState: FixtureSyncState = "live";
 export const sessionHistorySync: ReturnType<typeof fixtureSessionHistorySync> = fixtureSessionHistorySync({
-  rows: (threadId) => sessionFixtures.sessionViewRows(threadId),
+  rows: (sessionId) => sessionFixtures.sessionViewRows(sessionId),
   body: ({ ownerId, field, generation, chunkCount }) =>
     payloadBodies
       .get(payloadKey(ownerId, field, String(generation)))
@@ -982,7 +982,7 @@ registerRoutes(
   ),
   rpcRoute(AppService.method.watchSessionMetadata, (_input, signal) => {
     if (flags.has("sessionsWaiting")) return rpcWatch([], signal);
-    // Each publish resends every Thread, which is a valid batch of changes.
+    // Each publish resends metadata for every Session, which is a valid batch of changes.
     const frames = () => {
       const updatesConnected = !flags.has("sessionDatabaseDisconnected");
       return [

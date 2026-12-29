@@ -31,7 +31,7 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("Environments: %w", err)
 	}
-	if err := env.ValidateControlPlane(sessions.LegacyNamespace()); err != nil {
+	if err := env.ValidateControlPlane(); err != nil {
 		return config{}, err
 	}
 	return config{sessions: sessions, environments: env}, nil

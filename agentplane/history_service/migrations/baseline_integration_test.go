@@ -151,14 +151,14 @@ func TestBinaryEntities(t *testing.T) {
 		t.Fatal(err)
 	}
 	var raw []byte
-	if err := db.QueryRowContext(t.Context(), "SELECT state FROM thread_entity WHERE entity_kind='item'").Scan(&raw); err != nil {
+	if err := db.QueryRowContext(t.Context(), "SELECT state FROM session_view_entity WHERE entity_kind='item'").Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var item historypb.SessionViewItem
 	if err := proto.Unmarshal(raw, &item); err != nil || item.GetTurnId() != "retained" {
 		t.Fatalf("converted item %v: %v", &item, err)
 	}
-	if postgres.Count(t, db, "SELECT count(*) FROM thread_entity WHERE octet_length(state)=0") != 4 {
+	if postgres.Count(t, db, "SELECT count(*) FROM session_view_entity WHERE octet_length(state)=0") != 4 {
 		t.Fatal("lost empty messages")
 	}
 }
@@ -183,7 +183,7 @@ func TestBinaryEntityBatches(t *testing.T) {
 	if err := Schema().Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := db.QueryContext(t.Context(), "SELECT entity_id,state FROM thread_entity")
+	rows, err := db.QueryContext(t.Context(), "SELECT entity_id,state FROM session_view_entity")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,24 +206,5 @@ func TestBinaryEntityBatches(t *testing.T) {
 	}
 	if seen != count {
 		t.Fatalf("converted %d entities, want %d", seen, count)
-	}
-}
-
-func TestSessionViewRollingWrites(t *testing.T) {
-	db := baselineDB(t)
-	if err := Schema().Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	id := uuid.New()
-	const legacy = `INSERT INTO thread_checkpoint(thread_id,source_id,projection_epoch,through_cursor)
- VALUES($1,'fixture-source','epoch',$2) ON CONFLICT(thread_id) DO UPDATE SET through_cursor=EXCLUDED.through_cursor`
-	postgres.Exec(t, db, legacy, id, 1)
-	postgres.Exec(t, db, `UPDATE session_view_checkpoint SET through_cursor=2 WHERE session_id=$1`, id)
-	if got := postgres.Count(t, db, `SELECT through_cursor FROM thread_checkpoint WHERE thread_id=$1`, id); got != 2 {
-		t.Fatalf("legacy reader saw cursor %d, want 2", got)
-	}
-	postgres.Exec(t, db, legacy, id, 3)
-	if got := postgres.Count(t, db, `SELECT through_cursor FROM session_view_checkpoint WHERE session_id=$1`, id); got != 3 {
-		t.Fatalf("Session view cursor %d, want 3", got)
 	}
 }

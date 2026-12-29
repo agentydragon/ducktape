@@ -34,7 +34,6 @@ def _settings() -> config_pb2.Settings:
             attempts_per_caller=10, window=Duration(seconds=60), deadline=Duration(seconds=600)
         ),
         background_migrations=background_testing.runner(),
-        sandbox_namespace="test-sandboxes",
         policy_namespace="test-policies",
         identity_claims="disabled",
         policy_service=peertls_config_pb2.PolicyServicePeer(
