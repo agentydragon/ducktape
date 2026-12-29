@@ -101,8 +101,10 @@ PolicyBindings of `route_grants.policy_namespace` through PolicyService (`WatchP
 `WatchPolicyBindings`); readiness waits for their first snapshot.
 
 - **HTTP:** the route is the body's top-level `model`, read as LiteLLM reads it: exact key; a repeated `model`, a non-string,
-  trailing data or a `Content-Encoding` makes the body unreadable. The body is held until sent on (at most
-  `route_grants.max_body_bytes`), then forwarded unchanged.
+  trailing data or a `Content-Encoding` makes the body unreadable. The body streams to LiteLLM unchanged as it
+  arrives, except its last byte, which waits until the whole body is read and decided: a refused call fails before
+  LiteLLM has all of it. Only the JSON token being read is held, so a body over `route_grants.max_body_bytes` is
+  refused as too large.
 - **WebSocket:** each client message is held until whole. A `response.create` must name a granted route; a
   `response.interrupt` passes; any other message is refused. Control frames pass at once. The handshake drops
   `Sec-WebSocket-Extensions`, so no frame is compressed.

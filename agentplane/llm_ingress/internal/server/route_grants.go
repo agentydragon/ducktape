@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -131,72 +132,165 @@ func (g *routeGrants) refuses(ctx context.Context, refusal *routeRefusal, route 
 	return g.enforce
 }
 
-// admitBody reads a request body to find its LLM route and leaves the body in place to forward. It returns a
-// refusal that stops the call, or an error when the body cannot be read at all.
-func (g *routeGrants) admitBody(request *http.Request, identityUID string, attrs []any) (*routeRefusal, error) {
-	refusal, route, err := g.checkBody(request, identityUID)
-	if err != nil {
-		return nil, err
+// admitBody checks a call before its body is sent: a call with no body, or an encoded one, is decided here.
+// Any other body is checked as it streams to LiteLLM (checkedBody). It returns a refusal that stops the call.
+func (g *routeGrants) admitBody(request *http.Request, identityUID string, attrs []any) *routeRefusal {
+	var refusal *routeRefusal
+	switch encoding := request.Header.Get("Content-Encoding"); {
+	case request.Body == nil || request.Body == http.NoBody:
+		refusal = g.decide(identityUID, "")
+	case encoding != "" && !strings.EqualFold(encoding, "identity"):
+		refusal = unreadable("the ingress reads a call's LLM route only from an unencoded body")
+	default:
+		request.Body = g.checkedBody(request.Context(), request.Body, identityUID, attrs)
+		return nil
 	}
-	if g.refuses(request.Context(), refusal, route, attrs) {
-		return refusal, nil
+	if g.refuses(request.Context(), refusal, "", attrs) {
+		return refusal
 	}
-	return nil, nil
+	return nil
 }
 
-func (g *routeGrants) checkBody(request *http.Request, identityUID string) (*routeRefusal, string, error) {
-	if request.Body == nil || request.Body == http.NoBody {
-		return g.decide(identityUID, ""), "", nil
-	}
-	if encoding := request.Header.Get("Content-Encoding"); encoding != "" && !strings.EqualFold(encoding, "identity") {
-		return unreadable("the ingress reads a call's LLM route only from an unencoded body"), "", nil
-	}
-	original := request.Body
-	body, err := io.ReadAll(io.LimitReader(original, g.maxBytes+1))
-	if err != nil {
-		return nil, "", err
-	}
-	if int64(len(body)) > g.maxBytes {
-		// Observing, the call is forwarded whole: the bytes read so far, then the rest.
-		request.Body = struct {
-			io.Reader
-			io.Closer
-		}{io.MultiReader(&sentBytes{rest: body}, original), original}
-		return &routeRefusal{status: http.StatusRequestEntityTooLarge, reason: "too_large", detail: fmt.Sprintf("the request body is over %d bytes", g.maxBytes)}, "", nil
-	}
-	request.Body = struct {
-		io.Reader
-		io.Closer
-	}{&sentBytes{rest: body}, original}
-	request.ContentLength = int64(len(body))
-	fields, err := topLevelStrings(body, "model")
-	if err != nil {
-		return unreadable("the request body names no LLM route: " + err.Error()), "", nil
-	}
-	return g.decide(identityUID, fields["model"]), fields["model"], nil
+// errBodyClosed ends the scan of a body its reader closed before reading it all.
+var errBodyClosed = errors.New("request body closed")
+
+// checkedBody forwards a request body as it arrives while a scanner reads its top-level `model`, so the
+// ingress holds no more than the scanner's current JSON token. It keeps back the body's last byte until the
+// whole body is read and decided: LiteLLM never gets a whole call the grants refuse. Refusing, Read fails,
+// and the transport abandons the call; ReverseProxy then answers with the refusal.
+type checkedBody struct {
+	original    io.ReadCloser
+	grants      *routeGrants
+	ctx         context.Context
+	identityUID string
+	attrs       []any
+	// scan feeds the scanner; scanning is whether it still reads the body.
+	scan     *io.PipeWriter
+	scanned  chan scanResult
+	scanning bool
+	closed   atomic.Bool
+	read     int64
+	chunk    []byte
+	// out holds the bytes Read hands out next, in buf; held is the byte kept back, if any.
+	out  []byte
+	buf  []byte
+	held []byte
+	// end is what Read returns once out is empty: io.EOF, a refusal or the original's read error.
+	end error
 }
 
-// sentBytes forwards a read body and lets it go once it is all sent, so a response streaming for minutes
-// after its call does not keep the body in memory.
-type sentBytes struct{ rest []byte }
+type scanResult struct {
+	fields map[string]string
+	err    error
+}
 
-func (b *sentBytes) Read(p []byte) (int, error) {
-	if len(b.rest) == 0 {
-		return 0, io.EOF
+func (g *routeGrants) checkedBody(ctx context.Context, original io.ReadCloser, identityUID string, attrs []any) *checkedBody {
+	reader, writer := io.Pipe()
+	body := &checkedBody{
+		original: original, grants: g, ctx: ctx, identityUID: identityUID, attrs: slices.Clip(attrs),
+		scan: writer, scanned: make(chan scanResult, 1), scanning: true, chunk: make([]byte, 32<<10),
 	}
-	n := copy(p, b.rest)
-	b.rest = b.rest[n:]
-	if len(b.rest) == 0 {
-		b.rest = nil
+	// The scanner ends with the call even if nothing reads or closes the body.
+	context.AfterFunc(ctx, func() { _ = writer.CloseWithError(errBodyClosed) })
+	go func() {
+		fields, err := topLevelStrings(reader, "model")
+		// A write after the scan ends fails instead of blocking.
+		reader.CloseWithError(io.ErrClosedPipe)
+		body.scanned <- scanResult{fields: fields, err: err}
+	}()
+	return body
+}
+
+func (b *checkedBody) Read(p []byte) (int, error) {
+	for len(b.out) == 0 {
+		if b.end != nil {
+			return 0, b.end
+		}
+		b.fill()
 	}
+	n := copy(p, b.out)
+	b.out = b.out[n:]
 	return n, nil
+}
+
+// fill reads the next chunk of the original body, feeds it to the scanner and moves it to out, keeping back
+// the last byte until the body ends.
+func (b *checkedBody) fill() {
+	n, err := b.original.Read(b.chunk)
+	data := b.chunk[:n]
+	if n > 0 && b.scanning {
+		b.read += int64(n)
+		if b.read > b.grants.maxBytes {
+			b.stopScan(&routeRefusal{status: http.StatusRequestEntityTooLarge, reason: "too_large", detail: fmt.Sprintf("the request body is over %d bytes", b.grants.maxBytes)}, "")
+		} else if _, werr := b.scan.Write(data); werr != nil {
+			// The scanner ended before the body did: the body is malformed.
+			b.decide(<-b.scanned)
+		}
+		if b.end != nil {
+			return
+		}
+	}
+	b.buf = append(append(b.buf[:0], b.held...), data...)
+	b.out = b.buf
+	b.held = b.held[:0]
+	switch {
+	case err == io.EOF:
+		if b.scanning {
+			_ = b.scan.Close()
+			if b.decide(<-b.scanned); b.end != nil {
+				b.out = nil
+				return
+			}
+		}
+		b.end = io.EOF
+	case err != nil:
+		b.out, b.end = nil, err
+	case len(b.out) > 0:
+		b.held = append(b.held, b.out[len(b.out)-1])
+		b.out = b.out[:len(b.out)-1]
+	}
+}
+
+// decide records the scanner's verdict on the body; refusing, it sets the refusal as Read's end.
+func (b *checkedBody) decide(result scanResult) {
+	b.scanning = false
+	if b.closed.Load() || b.ctx.Err() != nil {
+		return
+	}
+	if result.err != nil {
+		b.stopScan(unreadable("the request body names no LLM route: "+result.err.Error()), "")
+		return
+	}
+	route := result.fields["model"]
+	if refusal := b.grants.decide(b.identityUID, route); b.grants.refuses(b.ctx, refusal, route, b.attrs) {
+		b.end = refusal
+	}
+}
+
+// stopScan ends the scan with a refusal. Enforcing, Read then fails; observing, the rest of the body passes
+// unread.
+func (b *checkedBody) stopScan(refusal *routeRefusal, route string) {
+	if b.scanning {
+		b.scanning = false
+		_ = b.scan.CloseWithError(errBodyClosed)
+		<-b.scanned
+	}
+	if b.grants.refuses(b.ctx, refusal, route, b.attrs) {
+		b.end = refusal
+	}
+}
+
+func (b *checkedBody) Close() error {
+	b.closed.Store(true)
+	_ = b.scan.CloseWithError(errBodyClosed)
+	return b.original.Close()
 }
 
 // topLevelStrings reads the named members of one JSON object. It refuses a body that is not one JSON object,
 // a named member that is not a string, and a named member given twice: LiteLLM keeps a repeated key's last
 // value, so a second `model` could name another route than the one checked. Keys match exactly, as LiteLLM's do.
-func topLevelStrings(body []byte, names ...string) (map[string]string, error) {
-	decoder := json.NewDecoder(bytes.NewReader(body))
+func topLevelStrings(body io.Reader, names ...string) (map[string]string, error) {
+	decoder := json.NewDecoder(body)
 	decoder.UseNumber()
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return nil, errors.New("not a JSON object")
@@ -263,7 +357,7 @@ func (g *routeGrants) checkSocketMessage(ctx context.Context, identityUID string
 	var route string
 	if !text {
 		refusal = unreadable("a Responses WebSocket carries only text messages")
-	} else if fields, err := topLevelStrings(message, "type", "model"); err != nil {
+	} else if fields, err := topLevelStrings(bytes.NewReader(message), "type", "model"); err != nil {
 		refusal = unreadable("a WebSocket message names no LLM route: " + err.Error())
 	} else {
 		route = fields["model"]

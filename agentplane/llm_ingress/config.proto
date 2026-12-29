@@ -136,8 +136,8 @@ message RouteGrants {
       not_in: [0]
     }
   ];
-  // The most bytes of a request body, or of one WebSocket message, read to find its route. A body is held
-  // in memory until it is sent on, one per forwarding slot at most.
+  // The most bytes of a request body, or of one WebSocket message, read to find its route. A body streams on
+  // while the ingress holds the JSON token it is reading; a WebSocket message is held until whole.
   int32 max_body_bytes = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
