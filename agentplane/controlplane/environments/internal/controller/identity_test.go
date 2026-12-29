@@ -57,7 +57,7 @@ func defaultIdentityOf(t *testing.T, r *Reconciler) auth.Identity {
 // it is empty.
 func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
-	r, c := newReconciler(t, true, testTemplate("test-image:v1"), objects...)
+	r, c := newReconciler(t, true, podSetupConfigMap("test-image:v1"), objects...)
 	if identity != "" && identity != defaultTestIdentity {
 		recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
 			spec.Identity = &environmentapi.IdentityRef{Name: identity}

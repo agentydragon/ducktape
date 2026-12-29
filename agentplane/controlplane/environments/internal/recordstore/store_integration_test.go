@@ -7,6 +7,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
+	"github.com/google/uuid"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -34,7 +38,7 @@ func openMigrated(t *testing.T) *Store {
 func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
-	environment := testEnvironment("locked", firstUID, "pod", "1")
+	environment := testEnvironment("locked", firstUID, "1")
 	put(t, store, environment)
 	if ok, err := store.ClaimController(ctx, environment, "same", time.Minute); err != nil || !ok {
 		t.Fatalf("initial claim: %v %v", ok, err)
@@ -90,11 +94,51 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	}
 }
 
-func testEnvironment(name string, uid types.UID, template, resourceVersion string) *environmentapi.Environment {
+func testEnvironment(name string, uid types.UID, resourceVersion string) *environmentapi.Environment {
 	return &environmentapi.Environment{
 		Namespace: testNamespace, Name: name, UID: uid, Revision: resourceVersion,
-		Spec: environmentapi.EnvironmentSpec{Template: template, Running: true},
+		Spec: environmentapi.EnvironmentSpec{Running: true},
 	}
+}
+
+// attachable records a Volume whose claim is ready in testNamespace.
+func attachable(t *testing.T, store *Store, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) uuid.UUID {
+	t.Helper()
+	uid := uuid.New()
+	if _, err := store.CreateVolume(t.Context(), Volume{
+		UID: uid, Purpose: purpose, Layout: layout, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PinClaim(t.Context(), uid, ClaimPin{Namespace: testNamespace, Name: uid.String(), UID: uid.String()}); err != nil {
+		t.Fatal(err)
+	}
+	return uid
+}
+
+// launchableOn is an Environment on backend with new Volumes, which Create accepts.
+func launchableOn(t *testing.T, store *Store, name string, backend *environmentapi.Backend) *environmentapi.Environment {
+	t.Helper()
+	environment := testEnvironment(name, "", "")
+	environment.Spec.Backend = backend
+	environment.Spec.HarnessStoreUID = attachable(t, store, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, backend.StateLayout()).String()
+	environment.Spec.WorkspaceVolumeUID = attachable(t, store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, backend.WorkspaceLayout()).String()
+	return environment
+}
+
+func podBackend() *environmentapi.Backend {
+	return &environmentapi.Backend{KubernetesPod: &environmentapi.KubernetesPod{Resources: corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{
+			corev1.ResourceCPU: resource.MustParse("250m"), corev1.ResourceMemory: resource.MustParse("1Gi"),
+			corev1.ResourceEphemeralStorage: resource.MustParse("2Gi"),
+		},
+		Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("8Gi")},
+	}}}
+}
+
+func launchable(t *testing.T, store *Store, name string) *environmentapi.Environment {
+	t.Helper()
+	return launchableOn(t, store, name, podBackend())
 }
 
 // recorded is the Environment stored under uid, or nil without a row.

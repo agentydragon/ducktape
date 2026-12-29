@@ -1,7 +1,7 @@
 # Agentplane Crossplane provider
 
-Manages Agentplane Identity, policy and Kubernetes account intent records through PolicyService, and Sandbox templates
-and storage pools through EnvironmentService. The managed kinds are in the `agentplane.m.allegedly.works` group. Build, codegen and image follow
+Manages Agentplane Identity, policy and Kubernetes account intent records through PolicyService, and storage
+pools through EnvironmentService. The managed kinds are in the `agentplane.m.allegedly.works` group. Build, codegen and image follow
 [the BuildBuddy provider](../buildbuddy/README.md); the types are adapted from the
 [Crossplane provider template](https://github.com/crossplane/provider-template), licensed under
 [Apache 2.0](LICENSE-APACHE-2.0).
@@ -11,7 +11,7 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 `crossplane-provider-agentplane`.
 
 Before upgrading the provider, roll out PolicyService and EnvironmentService versions that accept UID-only
-updates and deletes for PolicySet, PolicyBinding, EgressCredential and EnvironmentTemplate. The provider uses
+updates and deletes for PolicySet, PolicyBinding and EgressCredential. The provider uses
 names for creation and discovery and sends the observed record UID for mutations of existing records.
 
 ## Identity
@@ -115,15 +115,6 @@ schema validation alone does not evaluate them.
 
 GitOps owns account RBAC. PolicyBindings grant use of an account through the egress proxy.
 
-## EnvironmentTemplate
-
-- `spec.forProvider` is the `EnvironmentTemplateSpec` of `agentplane/controlplane/environments/templatespec`, with its validation. The template name
-  is `metadata.name`; Sandboxes name their template by it.
-- Name, UID and create recovery follow policy sets. EnvironmentService refuses a spec that cannot start a Sandbox
-  (`INVALID_ARGUMENT`), reported as `Synced=False`.
-- The provider reconciles them only when its settings have the optional `environment_service` block (the Sandbox
-  Controller's EnvironmentService). Environments must list the provider SVID in `environment_service.template_writers`.
-
 ## StoragePool
 
 Roll out the [pool-aware EnvironmentService](../../../agentplane/controlplane/environments/internal/service/SPEC.md#storage-pools)
@@ -192,8 +183,8 @@ after recovery. Removing declarations can request pool deletion.
 ## Layout and adding a kind
 
 - `apis/v1alpha1/`: one `<kind>_types.go` per kind, in the API group `agentplane.m.allegedly.works`.
-- `internal/identity/`, `internal/policy/` and `internal/environmenttemplate/`: Crossplane reconciliation and controller
-  registration. Policy kinds and templates share `internal/records/`: unique names, service-assigned UIDs, keyed
+- `internal/identity/`, `internal/policy/` and `internal/storagepool/`: Crossplane reconciliation and controller
+  registration. Policy kinds share `internal/records/`: unique names, service-assigned UIDs, keyed
   creates, UID-fenced updates and deletes.
 - `internal/policyservice/`: the shared settings file and the PolicyService and EnvironmentService connections.
 

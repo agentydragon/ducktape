@@ -11,12 +11,12 @@ presentations("environments", [
         {
           name: "review-box",
           uid: "environment-1",
-          configuration: { template: "python" },
+          configuration: { spec: { kubernetes_pod: {} } },
           observed_state: { operating_mode: "OPERATING_MODE_RUNNING", readiness: { state: "READINESS_STATE_READY" } },
         },
       ],
     },
-    resultText: "Template python",
+    resultText: "Pod",
     compactCardExpands: false,
   },
   {
@@ -28,11 +28,11 @@ presentations("environments", [
       environment: {
         name: "review-box",
         uid: "environment-1",
-        configuration: { template: "python" },
+        configuration: { spec: { kubernetes_pod: {} } },
         observed_state: { operating_mode: "OPERATING_MODE_RUNNING", readiness: { state: "READINESS_STATE_READY" } },
       },
     },
-    resultText: "Template python",
+    resultText: "Pod",
     compactCardExpands: false,
   },
   {

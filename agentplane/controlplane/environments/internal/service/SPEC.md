@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Own Environment creation, templates, management mutations, discovery and observation in the Environments
+Own Environment creation, management mutations, discovery and observation in the Environments
 binary. List/get/watch return facts needed to choose a target and prepare a Session
 request. All read and watch methods return the same `EnvironmentDescriptor` contract. `ResumeEnvironment`
 delegates guarded mutation to the lifecycle manager. Creation and policy mutations use private
@@ -11,7 +11,7 @@ Kubernetes access; no method attaches a Session or grants authorization.
 ## Descriptor shape
 
 Every list, get, and watch descriptor groups its facts by purpose. `configuration` contains the
-selected template or typed spec, and Session setup values, including workspace guidance, instructions, runtime
+[spec](#environment-specs) and Session setup values, including workspace guidance, instructions, runtime
 choices, preset, wake/idle-suspend policy, desired running state, and the inbox tags
 mailbox sender grants match. `observed_state` contains canonical
 controller-reported readiness, conditions, operating mode, phase, incarnation and quiescence,
@@ -55,8 +55,8 @@ binding, not proof that a current or prior runtime used that Identity.
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
 - Services in `direct_creators` and managers may create under the same
-  storage requirements. The service must authorize the exact acting Identity,
-  template and any supplied Volumes before creation. Identity claims prevent deletion;
+  storage requirements. The service must authorize the exact acting Identity
+  and Volumes before creation. Identity claims prevent deletion;
   they neither confer authority nor exclude another Environment from using the Identity.
   Creation grants no deletion authority.
 - A service in `service_deleters` may request deletion by exact UID regardless of
@@ -112,18 +112,16 @@ ends the stream; reconnecting opens a replacement inventory.
 Use an authorized manager SVID as described by `agentplane environments --help`.
 For example, `agentplane rpc environments ListVolumes '{}'` lists one page (continue with
 `afterUid`). Use `GetVolume` with `uid`, or `CreateVolume` with `uid`, `purpose`, `layout`,
-`poolUid` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
-`template` and optional `workspaceVolumeUid` or `harnessStoreUid`.
+`poolUid` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`
+and a [`spec`](#environment-specs).
 
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
 in `launch.pb`. Suspension preserves the claim.
 A replacement can attach the retained HarnessStore and continue its Sessions.
 
-### Typed specs
+### Environment specs
 
-`CreateEnvironment` takes a `spec`. It accepts a `template` name instead only where
-`environment_service.accept_template_creates` is set, for system tests. An exact retry of an older template
-launch still returns its recorded result.
+`CreateEnvironment` requires a `spec`:
 
 ```yaml
 name: review-1
@@ -138,15 +136,13 @@ spec:
 ```
 
 - Both Volumes are required. They belong to Agentplane, so they are outside the backend's own settings.
-  Omit the top-level `workspaceVolumeUid` and `harnessStoreUid`.
 - `resources` apply to the container where commands run, as Kubernetes quantities. `ephemeralStorage` is
   optional. Quantities must be positive, and no request may exceed its limit. Agentplane fixes everything else
   about the Pod; unknown fields are refused.
 - `kubernetesVm: {}` in place of `kubernetesPod` runs a VM. It has one fixed size, and its workspace needs layout
   `VOLUME_LAYOUT_BLOCK_FILESYSTEM`. Every other workspace, and every harness store, is a
   `VOLUME_LAYOUT_DIRECTORY_TREE`.
-- `configuration.spec` returns the stored spec, with quantities in canonical form. `configuration.template` is then
-  empty. Environments launched from a template were given the spec with the same choices.
+- `configuration.spec` returns the stored spec, with quantities in canonical form.
 
 ### Storage pools
 
@@ -232,22 +228,13 @@ HarnessStore even after the Environment is deleted or the Session is archived.
 HarnessStore deletion returns `Unavailable` until the Dispatcher migration verifies
 the continuation index and enforces it on writes.
 
-Managers and direct creators may set `workspace_volume_uid` and/or `harness_store_uid` on
-`CreateEnvironment`, or name both Volumes in a [typed spec](#typed-specs).
-Supplied UIDs must be canonical and distinct. Each Volume must have a pinned
-claim in the managed namespace and match the purpose and layout of its template
-slot. A typed Pod takes `DIRECTORY_TREE` Volumes. Its own storage class and size apply.
-With `environment_service.independent_volume_defaults` enabled, new Environments
-require `harness_store_uid` and, for a template declaring a workspace,
-`workspace_volume_uid`. Allocate each new Volume in a pool with `CreateVolume`
-or reuse a compatible retained Volume. The service checks the locked template
-before reserving either slot. It never allocates independent Volumes at launch.
-An exact retry of an older launch still returns its recorded result.
+The [spec](#environment-specs) on `CreateEnvironment` names both Volumes.
+Their UIDs must be canonical and distinct. Each Volume must have a pinned
+claim in the managed namespace and the purpose and layout the spec needs.
+Allocate each new Volume in a pool with `CreateVolume`
+or reuse a compatible retained Volume. A launch never allocates Volumes.
 
 Use the app or a reviewed `environments/create` with the required Volume UIDs and an existing Identity.
-
-This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
-migrate existing Environments.
 
 The Environment insert reserves both requested Volumes atomically. Reservations are
 exclusive and immutable through suspension and teardown. Removing the Environment row
@@ -372,12 +359,11 @@ then sample again 30 seconds after each delivery. Each read rechecks authorizati
 - The descriptor's wake generation and opaque resume token bind an ordinary resume precondition to
   the observed Environment UID and generation. The token is not authority; the manager rechecks current
   identity, policy and state at mutation time.
-- Runtime choices and workspace guidance are labeled `DEPLOYMENT_CONFIG` and apply only to an exact
-  template included in EnvironmentService's published runtime catalog.
-- Workspace guidance reports whether the configured root is enforced as a cwd boundary for that
-  template. Discovery does not add a cwd restriction.
-- Unknown custom templates keep workspace and runtime choices `UNAVAILABLE`; known templates with
-  no configured workspace path or runtime choices report `ABSENT`.
+- Runtime choices and workspace guidance are labeled `DEPLOYMENT_CONFIG` and come from `typed_specs` in
+  EnvironmentService's published runtime catalog. Without it they are `UNAVAILABLE`; with no configured workspace path or
+  runtime choices they are `ABSENT`.
+- Workspace guidance reports whether the configured root is enforced as a cwd boundary.
+  Discovery does not add a cwd restriction.
 - Instructions are `ABSENT`; no platform prompt is reclassified as target
   instructions.
 - Workspace guidance does not validate cwd. The Runner's existing behavior creates the requested

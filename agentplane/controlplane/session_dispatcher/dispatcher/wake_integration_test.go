@@ -94,7 +94,7 @@ func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRe
 		caller: caller, wakeCaller: identityRequester(identity),
 		environment: EnvironmentSnapshot{
 			Name: environmentName, UID: environmentUID, Incarnation: "before-wake",
-			Blocker: "sandbox_suspended", WakeOnSend: true, WakeGeneration: 7,
+			Blocker: "environment_suspended", WakeOnSend: true, WakeGeneration: 7,
 		},
 		worker: worker,
 	}
@@ -553,7 +553,7 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	defer worker.queue.ShutDown()
 	_, err = worker.prepareDispatch(ctx, row, EnvironmentSnapshot{
 		Name: "historical-wake-environment", UID: uid,
-		Incarnation: "old-pod", Blocker: "sandbox_suspended", WakeOnSend: true,
+		Incarnation: "old-pod", Blocker: "environment_suspended", WakeOnSend: true,
 	}, deliveryOwner)
 	if err != nil {
 		t.Fatal("prepare unattributed dispatch:", err)
@@ -597,7 +597,7 @@ func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
 	defer worker.queue.ShutDown()
 	ready, err := worker.prepareDispatch(ctx, row, EnvironmentSnapshot{
 		Name: environmentName, UID: environmentUID,
-		Incarnation: "old-pod", Blocker: "sandbox_suspended", WakeOnSend: true,
+		Incarnation: "old-pod", Blocker: "environment_suspended", WakeOnSend: true,
 	}, deliveryOwner)
 	if err != nil || ready {
 		t.Fatalf("prepare the Identity sender's input: ready=%v error=%v", ready, err)

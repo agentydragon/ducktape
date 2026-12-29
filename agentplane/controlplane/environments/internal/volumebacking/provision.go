@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 
@@ -23,7 +23,7 @@ func Provision(ctx context.Context, rows *recordstore.Store, reader client.Reade
 	defer cancel()
 	return rows.EnsureClaim(ctx, v.UID, func(token uuid.UUID) (recordstore.ClaimPin, error) {
 		mode := corev1.PersistentVolumeFilesystem
-		if v.Layout.Type == templatespec.BlockFilesystem {
+		if v.Layout.Type == environmentapi.BlockFilesystem {
 			mode = corev1.PersistentVolumeBlock
 		}
 		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "volume-" + v.UID.String(), Namespace: namespace, Annotations: map[string]string{provisionAnnotation: token.String()}}, Spec: corev1.PersistentVolumeClaimSpec{

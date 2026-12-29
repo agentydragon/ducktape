@@ -95,6 +95,7 @@ py_library(
         "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/policy/testing:workload_registrations",
+        "//agentplane/proto:volume_pb2",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
         "@pypi//grpcio",

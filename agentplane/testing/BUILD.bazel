@@ -284,18 +284,6 @@ py_library(
 )
 
 py_library(
-    name = "crd_admission",
-    srcs = ["crd_admission.py"],
-    visibility = _TEST_VISIBILITY + ["//agentplane/controlplane/environments/templatespec:__pkg__"],
-    deps = [
-        ":kubernetes_apiserver",
-        "//agentplane:crd_group",
-        "@pypi//kubernetes_asyncio",
-        "@pypi//pytest",
-    ],
-)
-
-py_library(
     name = "retry",
     srcs = ["retry.py"],
     visibility = _TEST_VISIBILITY + [

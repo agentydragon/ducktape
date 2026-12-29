@@ -59,7 +59,6 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	environment := &environmentapi.Environment{
 		Namespace: key.Namespace, Name: key.Name, Generation: 1,
 		Spec: environmentapi.EnvironmentSpec{
-			Template: "runner", TemplateUID: "00000000-0000-4000-8000-000000000001",
 			Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 		},
 	}
@@ -77,7 +76,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 			Ownership:  controller.Ownership{Holder: holder, Duration: 2 * time.Minute},
 			WithWriter: (&writerGate{namespace: key.Namespace, locks: db, timeout: time.Minute}).run,
 			Kube:       controller.NewKubernetesBackend(objects, objects, false, rows),
-			Rows:       rows, Templates: rows, Namespace: key.Namespace, Now: time.Now,
+			Rows:       rows, Namespace: key.Namespace, Now: time.Now,
 			Claims: environmentclaims.Disabled(), Credentials: credentials, Identities: policy.View(),
 		}
 	}

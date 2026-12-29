@@ -81,8 +81,6 @@ func TestAdmission(t *testing.T) {
 		"actions":        object{"test_group": object{"names": []any{"test_action"}}},
 		"argumentSchema": object{"properties": object{"testArgument": object{"type": "string"}}, "required": []any{"testArgument"}},
 	}}
-	pod := object{"spec": object{"containers": []any{object{"name": "test-runtime", "image": "test-image:1"}}}}
-	volume := object{"name": "test-state", "claim": object{}, "layout": object{"type": "DirectoryTree"}}
 	for _, tc := range []struct {
 		kind           string
 		valid, invalid object
@@ -91,7 +89,6 @@ func TestAdmission(t *testing.T) {
 		{"StandingWorkloadRegistration", object{"identityName": "test-agent", "identityUid": "identity-uid"}, object{"identityName": ""}},
 		{"PolicySet", object{"grants": []any{action}}, object{"rules": []any{object{"type": "egress", "hosts": []any{"example.com"}}}}},
 		{"StoragePool", object{"kubernetes": object{"storageClass": "ssd"}, "ceilingBytes": int64(0)}, object{"kubernetes": object{"storageClass": "ssd"}, "ceilingBytes": int64(-1)}},
-		{"EnvironmentTemplate", object{"pod": pod, "stateVolume": volume}, object{"pod": pod, "vm": object{}, "stateVolume": volume}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			a := admission{c, tc.kind}
@@ -189,8 +186,8 @@ func checkGrants(t *testing.T, a admission) {
 	a.check(t, "typed", object{"grants": []any{
 		object{"http": object{"hosts": []any{"api.example.com"}}},
 		object{"autoApprove": approve},
-		object{"autoApprove": object{"actionsV2": typed, "homeAssistantEntityControl": object{
-			"entitiesV2": object{"light.office": object{"services": []any{"turn_on", "turn_off"}}},
+		object{"autoApprove": object{"actions": typed, "homeAssistantEntityControl": object{
+			"entities": object{"light.office": object{"services": []any{"turn_on", "turn_off"}}},
 		}}},
 		object{"autoApprove": object{"callerIdentity": object{}}},
 		object{"session": session},
@@ -199,19 +196,17 @@ func checkGrants(t *testing.T, a admission) {
 	}}, nil, true)
 	a.check(t, "empty", object{"grants": []any{}}, nil, false)
 	for name, grant := range map[string]object{
-		"no-permission":        {},
-		"two-permissions":      {"session": session, "autoApprove": approve},
-		"wrong-operation":      {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
-		"two-evaluators":       {"autoApprove": object{"actions": typed, "exactActions": object{}, "argumentSchema": object{}}},
-		"legacy-action-array":  {"autoApprove": object{"actions": object{"g": []any{"a"}}, "exactActions": object{}}},
-		"two-action-maps":      {"autoApprove": object{"actions": typed, "actionsV2": typed, "exactActions": object{}}},
-		"caller-typed-actions": {"autoApprove": object{"actionsV2": typed, "callerIdentity": object{}}},
-		"empty-names":          {"autoApprove": object{"actionsV2": object{"g": object{"names": []any{}}}, "exactActions": object{}}},
-		"empty-entities":       {"autoApprove": object{"actionsV2": typed, "homeAssistantEntityControl": object{}}},
-		"caller-actions":       {"autoApprove": object{"actions": typed, "callerIdentity": object{}}},
-		"caller-profile":       {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
-		"missing-actions":      {"autoApprove": object{"exactActions": object{}}},
-		"missing-evaluator":    {"autoApprove": object{"actions": typed}},
+		"no-permission":       {},
+		"two-permissions":     {"session": session, "autoApprove": approve},
+		"wrong-operation":     {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
+		"two-evaluators":      {"autoApprove": object{"actions": typed, "exactActions": object{}, "argumentSchema": object{}}},
+		"legacy-action-array": {"autoApprove": object{"actions": object{"g": []any{"a"}}, "exactActions": object{}}},
+		"empty-names":         {"autoApprove": object{"actions": object{"g": object{"names": []any{}}}, "exactActions": object{}}},
+		"empty-entities":      {"autoApprove": object{"actions": typed, "homeAssistantEntityControl": object{}}},
+		"caller-actions":      {"autoApprove": object{"actions": typed, "callerIdentity": object{}}},
+		"caller-profile":      {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
+		"missing-actions":     {"autoApprove": object{"exactActions": object{}}},
+		"missing-evaluator":   {"autoApprove": object{"actions": typed}},
 	} {
 		a.check(t, name, object{"grants": []any{grant}}, nil, false)
 	}
@@ -257,7 +252,6 @@ func checkGrants(t *testing.T, a admission) {
 	entities := object{"light.office": object{"services": []any{"turn_on"}}}
 	check("entities", true, action("homeAssistantEntityControl", object{"entities": entities}))
 	check("legacy-entity-array", false, action("homeAssistantEntityControl", object{"entities": object{"light.office": []any{"turn_on"}}}))
-	check("two-entity-maps", false, action("homeAssistantEntityControl", object{"entities": entities, "entitiesV2": entities}))
 	check("missing-repository", false, action("githubRepository", object{"owner": "owner"}))
 	check("missing-entities", false, action("homeAssistantEntityControl", object{}))
 	check("inbox-pinned", true, inbox(object{"sandboxes": []any{pinned}}))

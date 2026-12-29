@@ -14,7 +14,6 @@ const environment = z.object({
   name,
   configuration: z
     .object({
-      template: z.string().optional(),
       spec: z.object({ kubernetes_pod: z.unknown(), kubernetes_vm: z.unknown() }).partial().optional(),
     })
     .optional(),
@@ -36,7 +35,6 @@ function Environment({ value }: { value: z.infer<typeof environment> }): ReactNo
   return (
     <Stack gap={4}>
       <EnvironmentName value={value} />
-      {value.configuration?.template && <Text size="sm">Template {value.configuration.template}</Text>}
       {spec?.kubernetes_pod !== undefined && <Text size="sm">Pod</Text>}
       {spec?.kubernetes_vm !== undefined && <Text size="sm">VM</Text>}
       {state?.operating_mode && (

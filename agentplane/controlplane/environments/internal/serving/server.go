@@ -115,7 +115,7 @@ type PolicyView struct {
 // New validates settings and local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's reconciliation caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-// records holds the Environment records and the templates, and must be listening.
+// records holds the Environment records and must be listening.
 func New(
 	settings *environmentsconfig.EnvironmentService, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme,
 	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *environmentclaims.Owner,
@@ -186,17 +186,14 @@ func New(
 	serviceOptions := environmentservice.Options{
 		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),
 		Claims:            claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
-		ServiceReaders:            sets.New(settings.GetServiceReaders()...),
-		ServiceManagers:           sets.New(settings.GetServiceManagers()...),
-		VolumeManagers:            sets.New(settings.GetVolumeManagers()...),
-		DirectCreators:            sets.New(settings.GetDirectCreators()...),
-		Deleters:                  sets.New(settings.GetServiceDeleters()...),
-		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
-		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
-		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
-		StoragePoolWriters:        sets.New(settings.GetStoragePoolWriters()...),
-		MinimumIdleSuspendAfter:   settings.GetMinimumIdleSuspendAfter().AsDuration(),
-		AcceptTemplateCreates:     settings.GetAcceptTemplateCreates(),
+		ServiceReaders:          sets.New(settings.GetServiceReaders()...),
+		ServiceManagers:         sets.New(settings.GetServiceManagers()...),
+		VolumeManagers:          sets.New(settings.GetVolumeManagers()...),
+		DirectCreators:          sets.New(settings.GetDirectCreators()...),
+		Deleters:                sets.New(settings.GetServiceDeleters()...),
+		WakeExecutors:           sets.New(settings.GetWakeExecutors()...),
+		StoragePoolWriters:      sets.New(settings.GetStoragePoolWriters()...),
+		MinimumIdleSuspendAfter: settings.GetMinimumIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
@@ -217,7 +214,6 @@ func New(
 		Deleters:           settings.GetServiceDeleters(),
 		Operators:          settings.GetServiceOperators(),
 		WakeExecutors:      settings.GetWakeExecutors(),
-		TemplateWriters:    settings.GetTemplateWriters(),
 		StoragePoolWriters: settings.GetStoragePoolWriters(),
 	}.Methods(svids)
 	if err != nil {

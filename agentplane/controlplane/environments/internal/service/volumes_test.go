@@ -6,11 +6,12 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
@@ -94,7 +95,7 @@ func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
 	denied("create pool", err)
 	_, err = rpc.ListStoragePools(ctx, &pb.ListStoragePoolsRequest{})
 	denied("list pools", err)
-	_, err = rpc.CreateEnvironment(ctx, &pb.CreateEnvironmentRequest{Name: "blocked", WorkspaceVolumeUid: r.Uid})
+	_, err = rpc.CreateEnvironment(ctx, &pb.CreateEnvironmentRequest{Name: "blocked", Spec: recordstoretesting.PodSpec(r.Uid, uuid.NewString())})
 	denied("attach volume", err)
 	_, err = rpc.DeleteEnvironment(ctx, &pb.DeleteEnvironmentRequest{EnvironmentUid: uuid.NewString()})
 	denied("delete environment", err)
@@ -575,7 +576,7 @@ func TestUnpooledVolumeKeepsItsUID(t *testing.T) {
 	// Simulate a Volume created before the pool API was available.
 	v, err := objects.rows.CreateVolume(ctx, recordstore.Volume{
 		UID: uuid.MustParse(legacy.Uid), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-		Layout:     templatespec.VolumeLayout{Type: templatespec.DirectoryTree},
+		Layout:     environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree},
 		Kubernetes: recordstore.KubernetesVolume{StorageClass: class}, CapacityBytes: legacy.CapacityBytes,
 	})
 	if err != nil {

@@ -1196,9 +1196,7 @@ async def test_create_environment_captures_the_exact_complete_ack_without_retryi
         )
 
     async with _app(created, requests=observed) as (client, _):
-        target = await client.create_environment(
-            environment_service_pb2.CreateEnvironmentRequest(name="box", template="test-template")
-        )
+        target = await client.create_environment(environment_service_pb2.CreateEnvironmentRequest(name="box"))
 
     assert target == identity_pb2.EnvironmentTarget(name="box", uid=str(uid))
     assert client.opened_environment_uids == {uid}

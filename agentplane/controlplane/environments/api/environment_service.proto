@@ -21,14 +21,11 @@ import "google/protobuf/timestamp.proto";
 service EnvironmentService {
   option (agentplane.proto.action_group) = "environments";
 
-  rpc ListEnvironmentTemplates(ListEnvironmentTemplatesRequest) returns (ListEnvironmentTemplatesResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
-  }
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "create"
-      description: "Create an Environment with an existing acting Identity. Supply spec, which names its Volumes itself; a template is refused unless the deployment still accepts them. With a template, independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
+      description: "Create an Environment with an existing acting Identity. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -172,22 +169,14 @@ service EnvironmentService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // The template CRUD is for template writers only: the services named in `template_writers`.
-  rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
-  rpc CreateEnvironmentTemplate(CreateEnvironmentTemplateRequest) returns (CreateEnvironmentTemplateResponse);
-  rpc UpdateEnvironmentTemplate(UpdateEnvironmentTemplateRequest) returns (UpdateEnvironmentTemplateResponse);
-  // Environments naming a deleted template fail their next start.
-  rpc DeleteEnvironmentTemplate(DeleteEnvironmentTemplateRequest) returns (DeleteEnvironmentTemplateResponse);
 }
 
 // The app resolves presets before sending this complete Environment request. The preset name records the launch choice.
 message CreateEnvironmentRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
-  // Exactly one of template and spec.
-  string template = 2 [(agentplane.proto.agent_field_description) = "Retired: refused unless the deployment still accepts templates. Supply spec."];
-  EnvironmentSpec spec = 20 [(agentplane.proto.agent_field_description) = "What to run and which Volumes to attach. Omit template, workspace_volume_uid and harness_store_uid when supplying this."];
-  reserved 7, 13;
-  reserved "bootstrap", "launch_origin";
+  EnvironmentSpec spec = 20 [(buf.validate.field).required = true, (agentplane.proto.agent_field_description) = "What to run and which Volumes to attach."];
+  reserved 2, 7, 13, 18, 19;
+  reserved "bootstrap", "harness_store_uid", "launch_origin", "template", "workspace_volume_uid";
   string acting_identity_uid = 17 [(buf.validate.field).string.min_len = 1];
   // The app's preset this Environment was made from. The controller never resolves it.
   optional string preset = 9 [(agentplane.proto.action_omit) = true];
@@ -197,10 +186,6 @@ message CreateEnvironmentRequest {
   google.protobuf.Duration idle_suspend_after = 11 [(agentplane.proto.agent_field_description) = "Idle time before suspension, in seconds such as 1800s. Omit to disable automatic suspension."];
   // The Environment's initial `spec.inboxTags`.
   repeated string inbox_tags = 12;
-  // For a template with independent storage, supply a HarnessStore UID and a workspace
-  // UID if the template declares a workspace. Allocate new Volumes before launch.
-  string workspace_volume_uid = 18;
-  string harness_store_uid = 19;
 }
 
 // What an Environment runs on. Workspace and harness store are Agentplane Volumes, whatever backend mounts them.
@@ -251,12 +236,6 @@ message KubernetesResources {
 message CreateEnvironmentResponse {
   string name = 2;
   string uid = 3;
-}
-
-message ListEnvironmentTemplatesRequest {}
-
-message ListEnvironmentTemplatesResponse {
-  repeated string names = 1;
 }
 
 message SuspendEnvironmentRequest {
@@ -570,7 +549,7 @@ message WorkspaceGuidance {
   Provenance provenance = 3;
   // The Runner creates missing cwd directories when opening a Session.
   bool creates_missing_cwd = 4;
-  // True only when the runtime itself enforces root as a cwd boundary for this template.
+  // True only when the runtime itself enforces root as a cwd boundary.
   bool root_enforced = 5;
 }
 
@@ -588,13 +567,12 @@ message RuntimeConfiguration {
 }
 
 message EnvironmentConfiguration {
-  string template = 1;
   WorkspaceGuidance workspace = 2;
   TextFact instructions = 3;
   repeated RuntimeConfiguration configurations = 4;
   Availability configurations_availability = 5;
-  reserved 6;
-  reserved "binding";
+  reserved 1, 6;
+  reserved "binding", "template";
   optional string preset = 7;
   bool wake_on_send = 8;
   google.protobuf.Duration idle_suspend_after = 9;
@@ -605,7 +583,7 @@ message EnvironmentConfiguration {
   bool running = 11;
   // Independently managed state Volume, when configured.
   string harness_store_uid = 12;
-  // What the Environment runs on; template is then empty.
+  // What the Environment runs on.
   EnvironmentSpec spec = 13;
 }
 
@@ -758,47 +736,6 @@ enum EnvironmentPhase {
   ENVIRONMENT_PHASE_TEARING_DOWN = 6;
 }
 
-// What Environments naming the template start from. Names are unique; the UID tells a template from a later one of the
-// same name.
-message EnvironmentTemplate {
-  string name = 1;
-  string uid = 2;
-  // A `EnvironmentTemplateSpec` (agentplane/controlplane/environments/templatespec) as JSON: exactly one of `pod` or `vm`, its
-  // `stateVolume` and an optional `workspaceVolume`. Unknown fields are refused.
-  google.protobuf.Struct spec = 3;
-}
-
-message GetEnvironmentTemplateRequest {
-  string name = 1;
-  // When supplied, answers only with the template this caller's keyed create made, while it exists.
-  string create_idempotency_key = 2;
-}
-message GetEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
-
-message CreateEnvironmentTemplateRequest {
-  string name = 1;
-  google.protobuf.Struct spec = 2;
-  // Optional. An identical retry answers with the template the first attempt made. A taken name, or a key that made
-  // another template or one since deleted, is ALREADY_EXISTS.
-  string idempotency_key = 3;
-}
-message CreateEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
-
-// Applies only while the name holds the template of this UID; otherwise FAILED_PRECONDITION.
-message UpdateEnvironmentTemplateRequest {
-  string name = 1;
-  string uid = 2;
-  google.protobuf.Struct spec = 3;
-}
-message UpdateEnvironmentTemplateResponse { EnvironmentTemplate template = 1; }
-
-// Applies only while the name holds the template of this UID; otherwise FAILED_PRECONDITION.
-message DeleteEnvironmentTemplateRequest {
-  string name = 1;
-  string uid = 2;
-}
-message DeleteEnvironmentTemplateResponse {}
-
 message KubernetesStoragePool {
   string storage_class = 1;
 }
@@ -868,7 +805,7 @@ message Volume {
   int64 capacity_bytes = 14;
   string environment_uid = 6;
   bool deleting = 8;
-  // Absent for unpooled Volumes created before pools existed or by legacy template defaults.
+  // Absent for unpooled Volumes created before pools existed.
   optional string pool_uid = 9;
   oneof backing {
     KubernetesVolumeBacking kubernetes = 10;

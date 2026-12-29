@@ -27,7 +27,6 @@ var (
 var (
 	StandingWorkloadRegistrationGroupVersionKind = SchemeGroupVersion.WithKind("StandingWorkloadRegistration")
 	StoragePoolGroupVersionKind                  = SchemeGroupVersion.WithKind("StoragePool")
-	EnvironmentTemplateGroupVersionKind          = SchemeGroupVersion.WithKind("EnvironmentTemplate")
 	EgressCredentialGroupVersionKind             = SchemeGroupVersion.WithKind("EgressCredential")
 	IdentityKind                                 = reflect.TypeOf(Identity{}).Name()
 	IdentityGroupVersionKind                     = SchemeGroupVersion.WithKind(IdentityKind)
