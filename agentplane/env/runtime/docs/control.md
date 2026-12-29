@@ -1,8 +1,8 @@
 # Environment Runtime control contract
 
-Environment Runtime owns Sandbox identity, external control, Session management,
+Environment Runtime owns Environment identity, external control, Session management,
 journals, History delivery and lifecycle coordination with Execution. The control listener serves
-Session operations through HarnessHost and Sandbox lifecycle and process diagnostics through
+Session operations through HarnessHost and Environment lifecycle and process diagnostics through
 EnvironmentRuntime; an independent Session storage model is deferred.
 
 The control listener serves `HarnessHost` alongside `EnvironmentRuntime`, behind the same peer
@@ -41,7 +41,7 @@ Session configuration cannot override template resource ceilings or executor sel
 
 - The control listener exposes the standard gRPC health API and reports local startup as `SERVING`
   before state observation begins. The Controller's authenticated `observe_only` `WatchState` request
-  supplies the Sandbox UID and current Pod or virt-launcher incarnation UID. Runtime
+  supplies the Environment UID and current Pod or virt-launcher incarnation UID. Runtime
   creates a fresh boot ID at process start, reserves this UID, and completes incarnation adoption
   before publishing the first facts snapshot. This Controller watch is the sole source that may
   establish the UID; an Environments proxy cannot choose or advance it. The UID remains fixed for this Runtime
@@ -50,11 +50,11 @@ Session configuration cannot override template resource ceilings or executor sel
   notifications with unchanged facts do not publish extra snapshots.
   Replacing a launcher Pod while preserving its Runtime process (KubeVirt live migration) is
   unsupported: a new launcher Pod is a new incarnation, fenced by incarnation UID and Runtime boot ID.
-  The Environments proxy may retry observation independently of Sandbox discovery. Every Environments proxy replica
+  The Environments proxy may retry observation independently of Environment discovery. Every Environments proxy replica
   observes the same Controller-bound UID independently; cancellation or loss of one observation
   affects only that stream and does not revoke another replica's calls or Runtime-owned work.
-- The Sandbox Controller presents `spiffe://agentplane/sandbox-controller` and opens independent
-  `WatchState` streams with `observe_only = true`, the Sandbox UID, the current workload
+- The Environment Controller presents `spiffe://agentplane/sandbox-controller` and opens independent
+  `WatchState` streams with `observe_only = true`, the Environment UID, the current workload
   incarnation UID. Responses contain the Runtime boot ID and facts. This authenticated observation
   establishes the process's incarnation UID and invokes
   adoption through Runtime's ordinary lifecycle barriers before the initial response. A replacement
@@ -64,11 +64,11 @@ Session configuration cannot override template resource ceilings or executor sel
   Executor authorization. The Controller cannot invoke control or Executor RPCs, and the Environments proxy
   cannot select passive observation. Explicit insecure fixtures skip peer authentication while
   retaining the request and identity checks.
-- Every unary call and execution-session stream requires the exact Sandbox UID, adopted incarnation
+- Every unary call and execution-session stream requires the exact Environment UID, adopted incarnation
   UID and Environment Runtime boot ID. These calls authorize against the Controller-bound
-  Sandbox/incarnation/boot identity; their admission and execution contexts survive Environments proxy watch
+  Environment/incarnation/boot identity; their admission and execution contexts survive Environments proxy watch
   loss and same-incarnation observer replacement. Any authenticated Environments proxy replica may make such
-  calls. A different Sandbox, incarnation, or boot ID invalidates that authority; the Runtime
+  calls. A different Environment, incarnation, or boot ID invalidates that authority; the Runtime
   lifecycle and caller stream retain their cancellation rules. Stale boot or incarnation metadata
   fails before admission with `UNAVAILABLE`.
   `Executor.OpenSession` holds one local Codex
@@ -82,7 +82,7 @@ Session configuration cannot override template resource ceilings or executor sel
   remain outcome-unknown, and mutations are never automatically replayed. Closing one stream
   releases its connection and detaches its native session. Codex 0.162.1 allows resume for
   30 seconds before expiring that session and terminating its remaining processes. Other
-  sessions are unaffected. See the sandbox-owned [Executor API](../execution/SPEC.md).
+  sessions are unaffected. See the Environment-owned [Executor API](../execution/SPEC.md).
 - `CreateSession` answers with the session's `Attached` snapshot: the spec, setup and harness states,
   `last_cursor`, and the active turn id as of that position. `GetStatus` returns one snapshot with a
   Environment Runtime boot UUID, each harness process (its per-spawn UUID and the Sessions it hosts),
@@ -122,12 +122,12 @@ Session configuration cannot override template resource ceilings or executor sel
 
 ## Teardown quiesce
 
-- `Quiesce` is for Sandbox teardown only. The Environment Runtime first records, durably, that the Sandbox is in
+- `Quiesce` is for Environment teardown only. The Environment Runtime first records, durably, that the Environment is in
   lameduck in this incarnation, naming the incarnation UID from its latest authenticated
   `WatchState`; from then on,
   including after a restart in the same incarnation, it is in lameduck: `CreateSession` and every
   delivered command except an interrupt are refused with `ABORTED`, which a sender reads as "retry
-  after the Sandbox resumes". An admitted command whose dispatch marker was not committed is
+  after the Environment resumes". An admitted command whose dispatch marker was not committed is
   terminally failed before the journal is sealed; a command with a dispatch marker stays pending
   because its native effect is uncertain. The Environment Runtime then interrupts each active turn, waits up to a grace period for it to end, and
   stops every harness. Running Session setup scripts finish naturally before
@@ -158,7 +158,7 @@ Session configuration cannot override template resource ceilings or executor sel
   every entry through the seal's cursor, then `Sealed`.
 - Every persisted seal names the nonempty incarnation UID adopted from the Controller's authenticated
   `WatchState`; a seal without that UID is invalid. An unsealed journal has no seal state.
-- An ordinary stop never seals, since a stopped session can resume. A seal ends this Sandbox's
+- An ordinary stop never seals, since a stopped session can resume. A seal ends this Environment's
   incarnation of the session's history.
 - The state volume outlives incarnations, so when `WatchState` adopts an incarnation UID the Environment Runtime
   drops a lameduck recorded under another incarnation UID before it serves any call: a new incarnation
