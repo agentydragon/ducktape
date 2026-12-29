@@ -13,10 +13,12 @@ import (
 const databaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL=postgres://user:never-print-this@queue/dispatcher"
 
 const (
-	wakeBudget        = "wake_budget: {attempts_per_caller: 2, window: 90s, deadline: 45s}\n"
-	databasePool      = "database_pool: {max_open: 8, max_idle: 4}\n"
+	wakeBudget    = "wake_budget: {attempts_per_caller: 2, window: 90s, deadline: 45s}\n"
+	databasePool  = "database_pool: {max_open: 8, max_idle: 4}\n"
+	durationsFile = "watch_lease: 300s\nmailbox_notice_quiet: 2s\nmailbox_notice_max_wait: 10s\n" +
+		"harness_host_request_timeout: 10s\nwatch_write_timeout: 5s\n"
 	requiredFile      = wakeBudget + withoutWakeBudget
-	withoutWakeBudget = databasePool + `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
+	withoutWakeBudget = databasePool + durationsFile + `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
 policy_namespace: agentplane
 identity_claims: disabled
 gateway_target: 'runtime-gateway.agentplane.svc:8082'
@@ -39,6 +41,23 @@ policy_service:
 const sessionsSVID = "cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key, client_uri: spiffe://agentplane/sessions"
 
 var loadTestConfig = configtest.FileLoader(settingPrefix, LoadConfig, databaseURLEnv)
+
+// withDuration is requiredFile with durationsFile's line for setting's key replaced by setting; an empty value after
+// the key removes the line.
+func withDuration(t *testing.T, setting string) string {
+	t.Helper()
+	key, value, _ := strings.Cut(setting, ":")
+	for line := range strings.Lines(durationsFile) {
+		if strings.HasPrefix(line, key+":") {
+			if strings.TrimSpace(value) == "" {
+				setting = ""
+			}
+			return strings.Replace(requiredFile, line, setting, 1)
+		}
+	}
+	t.Fatalf("durationsFile has no %s", key)
+	return ""
+}
 
 func TestSettingsLoadWithTheirDefaults(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
@@ -147,8 +166,8 @@ func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 		"no migration settings":        strings.Replace(requiredFile, "background_migrations:", "omitted:", 1),
 		"no queue":                     requiredFile + "max_queued_per_session: 0\n",
 		"no message body":              requiredFile + "mailbox_message_body_limit_bytes: 0\n",
-		"negative notice quiet period": requiredFile + "mailbox_notice_quiet: -1s\n",
-		"no notice wait":               requiredFile + "mailbox_notice_max_wait: 0s\n",
+		"negative notice quiet period": withDuration(t, "mailbox_notice_quiet: -1s\n"),
+		"no notice wait":               withDuration(t, "mailbox_notice_max_wait: 0s\n"),
 		"no unacknowledged messages":   requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
 		"empty policy_namespace":       strings.Replace(requiredFile, "policy_namespace: agentplane", `policy_namespace: ""`, 1),
 		"no policy_namespace":          strings.Replace(requiredFile, "policy_namespace: agentplane\n", "", 1),

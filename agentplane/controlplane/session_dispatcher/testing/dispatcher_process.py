@@ -188,6 +188,11 @@ async def run_dispatcher(
                     attempts_per_caller=10, window=Duration(seconds=60), deadline=Duration(seconds=600)
                 ),
                 background_migrations=background_testing.runner(),
+                watch_lease=Duration(seconds=300),
+                mailbox_notice_quiet=Duration(seconds=2),
+                mailbox_notice_max_wait=Duration(seconds=10),
+                harness_host_request_timeout=Duration(seconds=10),
+                watch_write_timeout=Duration(seconds=5),
                 policy_namespace=policy_controller.namespace,
                 identity_claims="disabled",
                 policy_service=policy_controller.peer(runtime_transport.SESSIONS_URI),

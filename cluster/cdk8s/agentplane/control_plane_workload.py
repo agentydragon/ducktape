@@ -286,13 +286,13 @@ class ControlPlane(Construct):
                 window=duration_pb2.Duration(seconds=60),
                 deadline=duration_pb2.Duration(seconds=600),
             ),
-            dispatcher_watch_lease=duration_pb2.Duration(seconds=300),
+            watch_lease=duration_pb2.Duration(seconds=300),
             watch_write_timeout=duration_pb2.Duration(seconds=5),
             mailbox_message_body_limit_bytes=32 * 1024,
             mailbox_notice_quiet=duration_pb2.Duration(seconds=2),
             mailbox_notice_max_wait=duration_pb2.Duration(seconds=10),
             unacknowledged_mailbox_messages_per_sender=128,
-            runner_request_timeout=duration_pb2.Duration(seconds=10),
+            harness_host_request_timeout=duration_pb2.Duration(seconds=10),
             central_sampler=central_sampler_target,
         )
         SettingsFile(

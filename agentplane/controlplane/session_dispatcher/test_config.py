@@ -34,6 +34,11 @@ def _settings() -> config_pb2.Settings:
             attempts_per_caller=10, window=Duration(seconds=60), deadline=Duration(seconds=600)
         ),
         background_migrations=background_testing.runner(),
+        watch_lease=Duration(seconds=300),
+        mailbox_notice_quiet=Duration(seconds=2),
+        mailbox_notice_max_wait=Duration(seconds=10),
+        harness_host_request_timeout=Duration(seconds=10),
+        watch_write_timeout=Duration(seconds=5),
         policy_namespace="test-policies",
         identity_claims="disabled",
         policy_service=peertls_config_pb2.PolicyServicePeer(
@@ -129,7 +134,7 @@ def _violations(change: Change) -> set[str]:
         pytest.param(_gateway_svid("spiffe://agentplane/runtime-proxy"), id="Sessions SVID to Runtime Gateway"),
         pytest.param(_central_sampler(_svid("spiffe://agentplane/central-sampler")), id="SVID sampler"),
         pytest.param(_delegation(), id="Action-provenance delegation"),
-        pytest.param(_set(mailbox_notice_quiet=Duration()), id="no notice quiet period"),
+        pytest.param(lambda settings: settings.mailbox_notice_quiet.CopyFrom(Duration()), id="no notice quiet period"),
         pytest.param(_subscription_limits(active_per_session=1, sessions_per_identity=1), id="subscriptions"),
     ],
 )
@@ -190,13 +195,31 @@ def test_valid_settings(change: Change) -> None:
         pytest.param(
             _set(mailbox_notice_quiet=Duration(seconds=-1)), "duration.gte_lte", id="negative notice quiet period"
         ),
-        pytest.param(_set(mailbox_notice_max_wait=Duration()), "duration.gt_lte", id="no notice wait"),
+        pytest.param(
+            lambda settings: settings.mailbox_notice_max_wait.CopyFrom(Duration()),
+            "duration.gt_lte",
+            id="no notice wait",
+        ),
         pytest.param(_set(max_queued_per_session=0), "int32.gte", id="no queue"),
         pytest.param(_subscription_limits(active_per_session=2), "required", id="partial subscription limits"),
     ],
 )
 def test_invalid_settings(change: Change, rule: str) -> None:
     assert rule in _violations(change)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "watch_lease",
+        "mailbox_notice_quiet",
+        "mailbox_notice_max_wait",
+        "harness_host_request_timeout",
+        "watch_write_timeout",
+    ],
+)
+def test_required_durations(field: str) -> None:
+    assert "required" in _violations(lambda settings: settings.ClearField(field))
 
 
 if __name__ == "__main__":

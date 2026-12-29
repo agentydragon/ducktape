@@ -758,10 +758,10 @@ data:
         client_uri: spiffe://agentplane/sessions
     identity_claim_sync_interval: 60s
     identity_claim_timeout: 5s
-    dispatcher_watch_lease: 300s
+    watch_lease: 300s
     mailbox_notice_quiet: 2s
     mailbox_notice_max_wait: 10s
-    runner_request_timeout: 10s
+    harness_host_request_timeout: 10s
     background_migrations:
       lease: 60s
       lock_timeout: 1s
