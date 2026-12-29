@@ -8,12 +8,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -35,9 +33,6 @@ func (s *HarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSes
 	sessions, err := s.Store.HostSessions(ctx, principal)
 	if err != nil {
 		return nil, samplerError(ctx, err)
-	}
-	if err := grpc.SetHeader(ctx, metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
-		return nil, err
 	}
 	return &harnesshostpb.ListSessionsResponse{Sessions: sessions}, nil
 }
@@ -64,7 +59,8 @@ func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 		return samplerError(stream.Context(), err)
 	}
 	defer unsubscribe()
-	if err := stream.SendHeader(metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
+	// Callers bound their wait for the response headers with a deadline.
+	if err := stream.SendHeader(nil); err != nil {
 		return err
 	}
 	send := func(message *harnesshostpb.WatchSessionsResponse) error {

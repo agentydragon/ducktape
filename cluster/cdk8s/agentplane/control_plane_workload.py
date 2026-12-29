@@ -320,7 +320,6 @@ class ControlPlane(Construct):
             cilium.dns_egress(),
             database.egress(self.env),
             policy_controller.tls_service(namespace).egress(),
-            *([history_service.service(namespace).egress()] if self.env.native_session_handoff else []),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
         ]
         outbound.append(EgressRule.to_entities(Entity.KUBE_APISERVER))

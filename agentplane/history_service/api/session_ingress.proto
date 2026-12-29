@@ -17,24 +17,6 @@ service SessionJournalIngress {
   rpc Push(stream PushRequest) returns (stream PushResponse);
 }
 
-// The Dispatcher alone may commit a native writer handoff after validating
-// termination and destination storage. Does not itself reopen a journal.
-service NativeJournalPlacementService {
-  rpc TransferSealed(TransferSealedRequest) returns (TransferSealedResponse);
-}
-
-message TransferSealedRequest {
-  string session_id = 1;
-  agentplane.proto.Identity execution_identity = 2;
-  string previous_environment_uid = 3;
-  reserved 4;
-  reserved "destination";
-  string destination_environment_uid = 6;
-  agentplane.proto.Sealed seal = 5;
-}
-
-message TransferSealedResponse {}
-
 message PushRequest {
   oneof frame {
     // First frame, exactly once: the Session's snapshot. Its `session_id` is the UUID the client

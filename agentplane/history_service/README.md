@@ -324,8 +324,7 @@ A failed lookup delays uploads. A successor can relay earlier entries: the origi
 generation identifies who produced them, while the binding identifies who uploaded them.
 
 History serves the recorded environment as `SessionSummary.environment_{name,uid}`. The UID
-identifies the Environment. New central Sessions may have no name. A sealed transfer clears the old
-name until the destination Runtime authenticates and exports. Where both sides provide a name it
+identifies the Environment. New central Sessions may have no name. Where both sides provide a name it
 must match. Use `FindSessions` by UID for these Sessions. Name searches cover only recorded names,
 including those of deleted environments. Set `limit` to 1–200 (required)
 and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.

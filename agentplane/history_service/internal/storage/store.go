@@ -705,57 +705,6 @@ func compareReplay(stored, entry *eventlogpb.EventEntry) error {
 	return nil
 }
 
-// TransferSealedNative changes the writer address without reopening the journal.
-// Only a trusted placement writer may call this after verifying host retirement
-// and the destination volume. A seal alone is not proof of either.
-func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Identity, previousUID, destinationUID string, seal *sessionpb.Sealed) error {
-	if !owner.valid() || previousUID == "" || destinationUID == "" ||
-		destinationUID == previousUID || seal.GetIncarnationUid() == "" {
-		return ErrInvalidArgument
-	}
-	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.transfer_native", func(tx *sql.Tx) error {
-		row, err := lockRow(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if row.exporterGeneration != 0 {
-			return ErrEnvironmentMismatch
-		}
-		if row.executionIdentity == nil || row.executionIdentity.UID != owner.UID || !sameWriter(row.writer, IdentityWriter{owner}) {
-			return ErrWriterMismatch
-		}
-		if row.environmentUID == nil || (*row.environmentUID != previousUID && *row.environmentUID != destinationUID) {
-			return ErrEnvironmentMismatch
-		}
-		var feed historypb.SessionFeedState
-		if err := proto.Unmarshal(row.feedState, &feed); err != nil {
-			return err
-		}
-		placement := feed.GetAttached().GetSpec().GetPlacement()
-		if placement.GetEnvironmentHosted() == nil || sessionplacement.TargetUID(placement) != *row.environmentUID || !proto.Equal(seal, feed.GetSealed()) || seal.GetCursor() != row.lastCursor {
-			return conflict("native journal does not end at the expected host seal")
-		}
-		// A lost reply can be retried until the successor opens the journal.
-		if *row.environmentUID == destinationUID {
-			return nil
-		}
-		// The successor announces at the same cursor. Update only the placement
-		// in the current snapshot; prior events and the seal remain intact.
-		placement.GetEnvironmentHosted().EnvironmentUid = destinationUID
-		data, err := marshal(&feed)
-		if err != nil {
-			return err
-		}
-		if err := sqlcdb.New(tx).TransferNative(ctx, id, &destinationUID, data); err != nil {
-			return err
-		}
-		if err := notify(ctx, tx, ChannelSessions, id); err != nil {
-			return err
-		}
-		return notify(ctx, tx, ChannelHistory, id)
-	})
-}
-
 // ReopenSealed drops the seal of an earlier incarnation so incarnationUID can continue the journal.
 //
 // Only a seal that names a different incarnation (or none) is dropped, and only when it ends the

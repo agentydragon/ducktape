@@ -140,9 +140,9 @@ class TestGatewayContinuity:
             )
             assert status.environment_runtime_boot_id
             host = harness_host_pb2_grpc.HarnessHostStub(gateway_channel)
-            host_list = host.ListSessions(harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=5)
-            assert ("x-agentplane-harness-host-session-version", "1") in tuple(await host_list.initial_metadata())
-            host_sessions = await host_list
+            host_sessions = await host.ListSessions(
+                harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=5
+            )
             for session in host_sessions.sessions:
                 assert session.WhichOneof("host") == "environment_hosted"
                 assert session.environment_hosted.harness.state != harness_host_pb2.HarnessAttachment.STATE_UNSPECIFIED
