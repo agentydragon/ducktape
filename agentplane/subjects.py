@@ -6,8 +6,8 @@ admits Identities only: a ServiceAccount subject admits no caller there. This mo
 representation of a ServiceAccount `Subject` in the Crossplane provider's `PolicyBinding`
 (`cluster/providers/agentplane/apis/v1alpha1/policy_rule_types.go`).
 
-ServiceAccount subjects remain useful for platform workloads and external callers. Sandbox workload
-permissions are attached to its named `Identity` instead of a Sandbox-owned ServiceAccount.
+ServiceAccount subjects remain useful for platform workloads and external callers. Environment workload
+permissions are attached to its named `Identity` instead of an Environment-owned ServiceAccount.
 """
 
 from __future__ import annotations
