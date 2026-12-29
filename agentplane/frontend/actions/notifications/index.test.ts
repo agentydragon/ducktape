@@ -211,6 +211,25 @@ describe("action notification formatting", () => {
     `);
   });
 
+  it.each([
+    ["shell.ssh_exec", { group: "ssh", name: "exec" }, { user: "deploy", host: "build-01", command: "df -h" }],
+    [
+      "shell.pods_exec",
+      { group: "kubernetes_admin", name: "pods_exec" },
+      { name: "api-0", namespace: "apps", command: ["df", "-h"] },
+    ],
+  ])("shows the command of a %s request", (contract, action, args) => {
+    const request = actionRequest({
+      action,
+      presentationContract: contract,
+      arguments: args,
+      title: "Check disk space",
+      description: null,
+    });
+
+    expect(formatActionNotification(request).text).toBe("$ df -h");
+  });
+
   it("marks an SSH command that runs as root", () => {
     const request = actionRequest({
       action: { group: "ssh", name: "exec" },

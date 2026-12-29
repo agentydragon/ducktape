@@ -130,6 +130,13 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
+    "contract:shell",
+    new Map([
+      ["ssh_exec", sshExecNotification],
+      ["pods_exec", podsExecNotification],
+    ]),
+  ],
+  [
     "contract:tana",
     new Map([
       ["get_or_create_calendar_node", fixedActionNotification("Get or create calendar node")],
