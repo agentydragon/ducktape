@@ -60,7 +60,7 @@ class EnvironmentCluster(EnvironmentSite):
 
     @property
     def registration_owner(self) -> policy_service_pb2.WorkloadRegistrationOwner:
-        """The runner's workload registration, as the Sandbox Controller names it."""
+        """The runner's workload registration, as the Environment Controller names it."""
         return policy_service_pb2.WorkloadRegistrationOwner(
             namespace=self.namespace, name=self.name, environment_uid=self.uid, subject=self.execution_identity
         )

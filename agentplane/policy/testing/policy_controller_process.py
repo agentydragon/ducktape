@@ -31,10 +31,10 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSIONS_URI,
 )
 from agentplane.policy import config_pb2
@@ -56,7 +56,7 @@ _REQUEST_TIMEOUT_SECONDS = 10.0
 # The services the test launchers start that read PolicyService: the App, the egress proxy, History, the Dispatcher
 # the Environments service and GitHub Observer.
 LAUNCHED_SERVICE_URIS: frozenset[str] = frozenset(
-    {APP_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, SESSIONS_URI, SANDBOX_CONTROLLER_URI, GITHUB_OBSERVER_URI}
+    {APP_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, SESSIONS_URI, ENVIRONMENT_CONTROLLER_URI, GITHUB_OBSERVER_URI}
 )
 
 
@@ -241,7 +241,7 @@ async def policy_controller(
     and holds the certificates and config. `database_url` is the controller's own PostgreSQL database (lib/pq
     syntax), which it migrates at startup. With no kubeconfig it runs the catalog API without starting Kubernetes reconciliation.
 
-    With a `workload_issuer`, it keeps workload registrations in that database, and the Sandbox Controller and the
+    With a `workload_issuer`, it keeps workload registrations in that database, and the Environment Controller and the
     Crossplane provider may request them in every one of `workload_namespaces`. With `environments`, which a
     kubeconfig requires, its Sandbox checks read that EnvironmentService, which serves those records.
     """

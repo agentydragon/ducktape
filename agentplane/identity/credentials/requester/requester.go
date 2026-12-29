@@ -14,7 +14,7 @@ import (
 )
 
 // Requester declares the credential one owner's workload runs with and reports what is issued.
-// The Sandbox Controller and the Action Service call it through PolicyService.
+// The Environment Controller and the Action Service call it through PolicyService.
 type Requester interface {
 	// Ensure creates or updates the owner's registration and returns its current status:
 	// pending until cert-manager is Ready, then the credential ID, URI and Secret name to mount.

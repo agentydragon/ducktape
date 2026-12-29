@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -138,7 +139,7 @@ func (i *Index[R]) replaceBindings(bindings []*policypb.PolicyBinding, removed [
 // putBinding is called with mu held.
 func (i *Index[R]) putBinding(binding *policypb.PolicyBinding) {
 	name := binding.GetIdentity().GetName()
-	if !resolution.ValidGrantOwnership(binding) {
+	if !resolution.ValidGrantOwnership(binding) || grants.CheckBinding(binding.GetSpec()) != nil {
 		// A malformed replacement must also withdraw the previous grant.
 		delete(i.bindings, name)
 		return

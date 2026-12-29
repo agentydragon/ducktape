@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-import { create } from "@bufbuild/protobuf";
-import { ListValueSchema, ValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
+import { create, fromJson } from "@bufbuild/protobuf";
 import { MantineProvider, Stack } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -45,17 +44,6 @@ async function unmount(container: HTMLDivElement, root: ReturnType<typeof create
   container.remove();
 }
 
-function actionNameLists(values: Record<string, string[]>): Record<string, ListValue> {
-  return Object.fromEntries(
-    Object.entries(values).map(([key, names]) => [
-      key,
-      create(ListValueSchema, {
-        values: names.map((value) => create(ValueSchema, { kind: { case: "stringValue", value } })),
-      }),
-    ])
-  );
-}
-
 it("shows structured fields first and the full known rule JSON on request", async () => {
   const { container, root } = await mountRules([
     create(GrantSchema, {
@@ -78,6 +66,26 @@ it("shows structured fields first and the full known rule JSON on request", asyn
   }
 });
 
+it("reads earlier array grants without combining them with typed grants", async () => {
+  const { container, root } = await mountRules([
+    fromJson(GrantSchema, { autoApprove: { exactActions: {}, actions: { github: ["legacy_read"] } } }),
+    fromJson(GrantSchema, {
+      autoApprove: {
+        exactActions: {},
+        actions: { github: ["ignored_write"] },
+        actionsV2: { github: { names: ["typed_read"] } },
+      },
+    }),
+  ]);
+  try {
+    expect(container.textContent).toContain("legacy_read");
+    expect(container.textContent).toContain("typed_read");
+    expect(container.textContent).not.toContain("ignored_write");
+  } finally {
+    await unmount(container, root);
+  }
+});
+
 it("renders every supported rule family with its configured scope and restrictions", async () => {
   const { container, root } = await mountRules([
     create(GrantSchema, {
@@ -85,7 +93,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "exactActions", value: {} },
-          actions: actionNameLists({ test_group: ["read", "write"] }),
+          actionsV2: { test_group: { names: ["read", "write"] } },
         },
       },
     }),
@@ -95,7 +103,7 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           evaluator: { case: "exactActions", value: {} },
           executionProfileId: "action_service",
-          actions: actionNameLists({ test_group: ["profiled_write"] }),
+          actionsV2: { test_group: { names: ["profiled_write"] } },
         },
       },
     }),
@@ -107,7 +115,7 @@ it("renders every supported rule family with its configured scope and restrictio
             case: "argumentSchema",
             value: { type: "object", required: ["value"], properties: { value: { const: "test-value" } } },
           },
-          actions: actionNameLists({ test_group: ["write_value"] }),
+          actionsV2: { test_group: { names: ["write_value"] } },
         },
       },
     }),
@@ -116,7 +124,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "githubRepository", value: { owner: "test-owner", repository: "test-repo" } },
-          actions: actionNameLists({ test_github: ["search"] }),
+          actionsV2: { test_github: { names: ["search"] } },
         },
       },
     }),
@@ -125,7 +133,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "githubPublicRepository", value: {} },
-          actions: actionNameLists({ test_github: ["search"] }),
+          actionsV2: { test_github: { names: ["search"] } },
         },
       },
     }),
@@ -135,9 +143,9 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           evaluator: {
             case: "homeAssistantEntityControl",
-            value: { entities: actionNameLists({ "light.test_room": ["turn_on", "turn_off"] }) },
+            value: { entitiesV2: { "light.test_room": { services: ["turn_on", "turn_off"] } } },
           },
-          actions: actionNameLists({ test_home: ["call_service"] }),
+          actionsV2: { test_home: { names: ["call_service"] } },
         },
       },
     }),
@@ -216,6 +224,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "test-owner/test-repo",
       "unauthenticated GitHub lookup",
       "light.test_room: turn_on, turn_off",
+      "test_home: call_service",
       "inbox tag test-group",
       "bound Identity of the binding subject",
       "bound Identity worker (UID 10000000-0000-4000-8000-000000000001)",
@@ -243,7 +252,7 @@ it("includes the selected execution profile in the policy rule list title", () =
       value: {
         evaluator: { case: "exactActions", value: {} },
         executionProfileId: "action_service",
-        actions: actionNameLists({ test_group: ["profiled_write"] }),
+        actionsV2: { test_group: { names: ["profiled_write"] } },
       },
     },
   });
@@ -264,7 +273,7 @@ it("uses JSON fallback for missing and unsupported Action policy schemas", async
   const { container, root } = await mountRules([
     create(GrantSchema, { permission: { case: "autoApprove", value: {} } }),
     create(GrantSchema, {
-      permission: { case: "autoApprove", value: { actions: actionNameLists({ test_group: ["inspect"] }) } },
+      permission: { case: "autoApprove", value: { actionsV2: { test_group: { names: ["inspect"] } } } },
     }),
   ]);
   try {
@@ -294,7 +303,7 @@ it("labels common argument schema constraints and keeps other serialized keyword
               additionalProperties: false,
             },
           },
-          actions: actionNameLists({ test_jobs: ["rerun_failed_jobs"] }),
+          actionsV2: { test_jobs: { names: ["rerun_failed_jobs"] } },
         },
       },
     }),

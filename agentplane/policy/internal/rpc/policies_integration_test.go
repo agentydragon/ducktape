@@ -36,7 +36,7 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 	store := openListeningStore(t, database)
 	readers := []string{
 		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI,
-		peertls.SandboxControllerURI,
+		peertls.EnvironmentControllerURI,
 	}
 	writers := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
 	service, err := New(policyNS, nil, newTestEnvironments(environments...), readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
@@ -56,11 +56,11 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 	return policyFixture{
 		operator: newClient(peertls.AppURI), provider: newClient(peertls.CrossplaneProviderAgentplaneURI),
 		actions: newClient(peertls.ActionsURI), proxy: newClient(peertls.EgressProxyURI),
-		environmentController: newClient(peertls.SandboxControllerURI), store: store, database: database,
+		environmentController: newClient(peertls.EnvironmentControllerURI), store: store, database: database,
 	}
 }
 
-func TestPolicySetWriteCompletesActionListsAfterHashing(t *testing.T) {
+func TestPolicySetWriteAddsOnlyTypedListsAfterHashing(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := t.Context()
 	legacy := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "inspect", "write")}}
@@ -82,8 +82,17 @@ func TestPolicySetWriteCompletesActionListsAfterHashing(t *testing.T) {
 	typed.Grants[0].GetAutoApprove().Actions = nil
 	update := &policypb.UpdatePolicySetRequest{RecordUid: created.PolicySet.Identity.Uid, Spec: typed}
 	got, err := f.provider.UpdatePolicySet(ctx, update)
-	if err != nil || !proto.Equal(got.GetPolicySet(), created.GetPolicySet()) {
-		t.Fatalf("typed no-op update = %v, %v", got, err)
+	if err != nil || !proto.Equal(got.GetPolicySet().GetSpec(), typed) || !proto.Equal(got.GetPolicySet().GetIdentity(), created.GetPolicySet().GetIdentity()) {
+		t.Fatalf("typed replacement = %v, %v", got, err)
+	}
+	again, err := f.provider.UpdatePolicySet(ctx, update)
+	if err != nil || !proto.Equal(got, again) {
+		t.Fatalf("repeated typed update = %v, %v", again, err)
+	}
+	create.Name, create.IdempotencyKey, create.Spec = "typed", "second", typed
+	fresh, err := f.provider.CreatePolicySet(ctx, create)
+	if err != nil || !proto.Equal(fresh.GetPolicySet().GetSpec(), typed) {
+		t.Fatalf("typed create = %v, %v", fresh, err)
 	}
 	update.Spec = dual
 	slices.Reverse(dual.Grants[0].GetAutoApprove().ActionsV2["group"].Names)

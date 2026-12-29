@@ -44,7 +44,7 @@ func (s *Service) ConfigureWorkloadWriters(namespaces WorkloadWriterNamespaces) 
 func (s *Service) workloadWriterRule() (auth.Rule, error) {
 	var serviceIDs []string
 	if len(s.workloadWriters.Environments) != 0 {
-		serviceIDs = append(serviceIDs, peertls.SandboxControllerURI)
+		serviceIDs = append(serviceIDs, peertls.EnvironmentControllerURI)
 	}
 	if len(s.workloadWriters.Actions) != 0 {
 		serviceIDs = append(serviceIDs, peertls.ActionsURI)
@@ -58,7 +58,7 @@ func (s *Service) environmentWorkloadWriterRule() (auth.Rule, error) {
 	if len(s.workloadWriters.Environments) == 0 {
 		return auth.Services(nil)
 	}
-	return auth.Services([]string{peertls.SandboxControllerURI})
+	return auth.Services([]string{peertls.EnvironmentControllerURI})
 }
 
 func (s *Service) actionWorkloadWriterRule() (auth.Rule, error) {
@@ -80,7 +80,7 @@ func (s *Service) workloadWriter(ctx context.Context, owner *policypb.WorkloadRe
 	caller := service.Caller.SPIFFEID
 	var allowed []string
 	switch caller {
-	case peertls.SandboxControllerURI:
+	case peertls.EnvironmentControllerURI:
 		allowed = s.workloadWriters.Environments
 	case peertls.ActionsURI:
 		allowed = s.workloadWriters.Actions
@@ -100,7 +100,7 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 		return result, status.Error(codes.InvalidArgument, "invalid registration UID")
 	}
 	switch caller {
-	case peertls.SandboxControllerURI:
+	case peertls.EnvironmentControllerURI:
 		if !canonicaluuid.Valid(owner.GetEnvironmentUid()) {
 			return result, status.Error(codes.InvalidArgument, "exact Environment UID is required")
 		}
@@ -187,7 +187,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	if caller == peertls.ActionsURI {
 		resolved.Holder = registration.ActionBox{Caller: subject}
 	}
-	if caller == peertls.SandboxControllerURI {
+	if caller == peertls.EnvironmentControllerURI {
 		environment, err := s.environment(ctx, owner.GetEnvironmentUid())
 		if err != nil {
 			return nil, err
@@ -254,7 +254,7 @@ func registrationBinding(caller string, request *policypb.EnsureWorkloadRegistra
 		}
 		return registration.Pod{Name: podName, UID: types.UID(binding.PodUid)}, nil
 	case *policypb.EnsureWorkloadRegistrationRequest_VmiUid:
-		if caller != peertls.SandboxControllerURI || !canonicaluuid.Valid(binding.VmiUid) || (podName == "") != (launcherUID == "") {
+		if caller != peertls.EnvironmentControllerURI || !canonicaluuid.Valid(binding.VmiUid) || (podName == "") != (launcherUID == "") {
 			return nil, invalid
 		}
 		vmi := registration.VMI{UID: types.UID(binding.VmiUid)}

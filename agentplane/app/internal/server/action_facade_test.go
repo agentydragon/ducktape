@@ -109,7 +109,7 @@ func (s *generatedEnvironmentService) SetEnvironmentIdentity(ctx context.Context
 
 func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	service := &generatedEnvironmentService{}
-	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
+	address, tls := appMTLSPeer(t, peertls.EnvironmentControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
@@ -139,7 +139,7 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 			Processes:                []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-1"}}},
 		},
 	}}}
-	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
+	address, tls := appMTLSPeer(t, peertls.EnvironmentControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
@@ -543,7 +543,7 @@ func (s *generatedEnvironmentService) CreateVolume(_ context.Context, req *envir
 
 func TestVolumeConnectUsesAppCredentialsAndDeadline(t *testing.T) {
 	service := &generatedEnvironmentService{}
-	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
+	address, tls := appMTLSPeer(t, peertls.EnvironmentControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP

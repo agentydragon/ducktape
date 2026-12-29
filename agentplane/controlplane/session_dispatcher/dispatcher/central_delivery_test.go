@@ -267,7 +267,7 @@ func TestCentralDeliveryRequiresConfiguredTarget(t *testing.T) {
 }
 
 func TestHarnessHostPinsRuntimeGateway(t *testing.T) {
-	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.SandboxControllerURI}, TargetTemplate: "runtime-gateway:8082"}
+	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.EnvironmentControllerURI}, TargetTemplate: "runtime-gateway:8082"}
 	if _, err := host.proxyTarget(EnvironmentSnapshot{UID: "existing"}); err == nil {
 		t.Fatal("accepted EnvironmentService peer for HarnessHost")
 	}

@@ -34,17 +34,17 @@ func (a *commands) createSessionCommand() *cobra.Command {
 	var environment, environmentUID, identityUID, specSource, additionalInstructions, setupScript string
 	var setupScriptSet bool
 	command := &cobra.Command{
-		Use:   "create SESSION_ID [--sandbox NAME | --sandbox-uid UID] --spec JSON|@FILE|- --identity-uid UID [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
+		Use:   "create SESSION_ID [--environment NAME | --environment-uid UID] --spec JSON|@FILE|- --identity-uid UID [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
 		Short: "Create a Session in an existing Environment",
 		Long: `Calls SessionDispatcherService.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
---spec is a SessionSpec in ProtoJSON and chooses the placement kind. Pin the Sandbox UID in the
-placement or with --sandbox-uid. Use --sandbox NAME only for discovery without a UID.
+--spec is a SessionSpec in ProtoJSON and chooses the placement kind. Pin the Environment UID in the
+placement or with --environment-uid. Use --environment NAME only for discovery without a UID.
 Always pass --identity-uid UID, even for your own Identity.
 The Dispatcher checks both UIDs under the current caller's authority.
 --additional-instructions appends standing context to spec.instructions, separated by a blank line.
 Send model input separately with submit-input. A setup script may execute during materialization.
 After an unknown outcome, use the sessions/get_session Action with the same SESSION_ID. Use the
-exact Sandbox and Identity UIDs from the original request if a retry is needed.
+exact Environment and Identity UIDs from the original request if a retry is needed.
 The command prints the Session resource and materialization status reported by Dispatcher.`,
 		Args: cobra.ExactArgs(1),
 		PreRunE: func(cmd *cobra.Command, args []string) error {
@@ -52,7 +52,7 @@ The command prints the Session resource and materialization status reported by D
 			if !canonicaluuid.Valid(args[0]) {
 				return invocation.UsageFailure("SESSION_ID must be a canonical UUID")
 			}
-			for _, name := range []string{"sandbox", "sandbox-uid", "identity-uid"} {
+			for _, name := range []string{"environment", "environment-uid", "identity-uid"} {
 				flag := cmd.Flags().Lookup(name)
 				if flag.Changed && flag.Value.String() == "" {
 					return invocation.UsageFailure("--%s must not be empty", name)
@@ -81,13 +81,13 @@ The command prints the Session resource and materialization status reported by D
 			}
 			uid := sessionplacement.TargetUID(placement)
 			if uid != "" && environmentUID != "" && uid != environmentUID {
-				return invocation.UsageFailure("--spec placement UID must match --sandbox-uid")
+				return invocation.UsageFailure("--spec placement UID must match --environment-uid")
 			}
 			if uid == "" {
 				uid = environmentUID
 			}
 			if environment != "" && uid != "" {
-				return invocation.UsageFailure("omit --sandbox when specifying an Environment UID")
+				return invocation.UsageFailure("omit --environment when specifying an Environment UID")
 			}
 			if environment == "" && uid == "" {
 				return invocation.UsageFailure("Environment UID or name is required")
@@ -101,7 +101,7 @@ The command prints the Session resource and materialization status reported by D
 			}
 			discovered := uid == ""
 			if discovered {
-				uid, err = a.discoverSandboxUID(ctx, environment, identityUID)
+				uid, err = a.discoverEnvironmentUID(ctx, environment, identityUID)
 				if err != nil {
 					return err
 				}
@@ -129,9 +129,9 @@ The command prints the Session resource and materialization status reported by D
 			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Session{response.GetSession()}, line, protojson.MarshalOptions{})
 		}),
 	}
-	command.Flags().StringVar(&environment, "sandbox", "", "discover the Environment UID by name")
-	command.Flags().StringVar(&environmentUID, "sandbox-uid", "", "pin the exact Environment UID")
-	command.MarkFlagsMutuallyExclusive("sandbox", "sandbox-uid")
+	command.Flags().StringVar(&environment, "environment", "", "discover the Environment UID by name")
+	command.Flags().StringVar(&environmentUID, "environment-uid", "", "pin the exact Environment UID")
+	command.MarkFlagsMutuallyExclusive("environment", "environment-uid")
 	command.Flags().StringVar(&identityUID, "identity-uid", "", "pin the exact Identity UID")
 	command.Flags().StringVar(&specSource, "spec", "", "SessionSpec ProtoJSON, @FILE or - for stdin")
 	command.Flags().StringVar(&setupScript, "setup-script", "", "setup script text, @FILE or - for stdin; may execute during materialization")
@@ -141,7 +141,7 @@ The command prints the Session resource and materialization status reported by D
 	return command
 }
 
-func (a *commands) discoverSandboxUID(ctx context.Context, name, identityUID string) (string, error) {
+func (a *commands) discoverEnvironmentUID(ctx context.Context, name, identityUID string) (string, error) {
 	connection, err := a.ConnectGRPC("ENVIRONMENTS")
 	if err != nil {
 		return "", err

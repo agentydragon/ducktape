@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
@@ -32,9 +31,9 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	caller := policy.CreateIdentityAndWait(t, "delegated-caller")
 	foreign := policy.CreateIdentityAndWait(t, "foreign-owner")
 	policy.SeedDatabasePolicySet(t, "delegate-reads-and-create", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{
-			"environments": policyspec.ActionNames("list", "get"),
-			"sessions":     policyspec.ActionNames("create"),
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, ActionsV2: map[string]*resourcepb.ActionNames{
+			"environments": {Names: []string{"list", "get"}},
+			"sessions":     {Names: []string{"create"}},
 		},
 	}}}}})
 	policy.GrantIdentityPolicy(t, caller, "delegate-reads-and-create")
@@ -44,7 +43,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 
 	// Resolve the stored Environment through the real inventory service, using the fixture's
 	// reader certificate. The MCP connection will use caller delegation instead.
-	inventoryClient := environmentpb.NewEnvironmentServiceClient(dialSVID(t, environments, ca, peertls.ActionsURI, peertls.SandboxControllerURI))
+	inventoryClient := environmentpb.NewEnvironmentServiceClient(dialSVID(t, environments, ca, peertls.ActionsURI, peertls.EnvironmentControllerURI))
 	dispatcherAddress := delegation.Start(t, integrationDatabase.Clone(t), policy.View(), ca,
 		delegation.Inventory{Client: inventoryClient, Target: created, Identity: foreignIdentity})
 	sessionReader := dispatcherpb.NewSessionDispatcherServiceClient(dialSVID(t, dispatcherAddress, ca, peertls.AppURI, peertls.SessionDispatcherURI))
@@ -62,7 +61,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 				"sessions":     group("EXECUTOR_KIND_SESSION_DISPATCHER", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_dispatch", "interrupt_turn"),
 				"history":      group("EXECUTOR_KIND_HISTORY", "History", "list_session_turns", "wait_for_turn"),
 			}
-			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
+			settings["environment_service"] = actionPeer(leaf, environments, peertls.EnvironmentControllerURI)
 			settings["session_delegation_dispatcher"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
 			// The History executor requires a History address; none of these tools calls it.
 			settings["session_delegation_history"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)

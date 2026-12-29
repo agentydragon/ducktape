@@ -27,8 +27,6 @@ CASE_LIMIT = int(os.environ.get("AGENTPLANE_POD_CASE_LIMIT", "4"))
 
 @asynccontextmanager
 async def _worker(cluster: Cluster, base_url: str, token: str, upstream: ScriptedUpstream) -> AsyncIterator[Worker]:
-    # Workers open after the exclusive cases finish. A port-forward stays pinned to the Pod it
-    # first reached, and the Dispatcher roll case replaces that Pod.
     async with (
         native_client(cluster) as dispatcher,
         Worker.open(cluster, base_url, token, upstream, dispatcher) as worker,

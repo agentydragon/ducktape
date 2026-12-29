@@ -17,7 +17,7 @@ func durationSettings(sweep, timeout map[string]any) map[string]any {
 	for key, value := range sweep {
 		settings[key] = value
 	}
-	peer := environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0)
+	peer := environmentServicePeer(peertls.EnvironmentControllerURI, peertls.PolicyControllerURI, 0)
 	delete(peer, "request_timeout")
 	for key, value := range timeout {
 		peer[key] = value

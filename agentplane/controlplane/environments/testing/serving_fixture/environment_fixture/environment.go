@@ -72,7 +72,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		TLS: peertls.ClientTLS{
 			CAFile: os.Getenv("ENVIRONMENTS_TEST_POLICY_CA"), ServerURI: peertls.PolicyControllerURI,
 			CertFile: os.Getenv("ENVIRONMENTS_TEST_POLICY_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_POLICY_KEY"),
-			ClientURI: peertls.SandboxControllerURI,
+			ClientURI: peertls.EnvironmentControllerURI,
 		},
 	}, identitycache.StandardGrace)
 	if err != nil {
@@ -112,7 +112,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		ServiceDelegation: delegation,
 	}
 	reconcile := os.Getenv("ENVIRONMENTS_TEST_RECONCILE") == "1"
-	if reconcile || (len(callers) == 1 && callers[0] == peertls.SandboxControllerURI) {
+	if reconcile || (len(callers) == 1 && callers[0] == peertls.EnvironmentControllerURI) {
 		settings.TemplateWriters = callers
 	}
 	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, environmentclaims.Disabled(), registrations, records, nil)
@@ -159,7 +159,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 			CAFile: os.Getenv("ENVIRONMENTS_TEST_CA"), CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY"),
 		}
 		gateway, err = runtimecontrol.NewLifecycleGateway(target, &peertls.ClientTLS{
-			ServerURI: peertls.RuntimeProxyURI, ClientURI: peertls.SandboxControllerURI,
+			ServerURI: peertls.RuntimeProxyURI, ClientURI: peertls.EnvironmentControllerURI,
 			CAFile: tls.CAFile, CertFile: tls.CertFile, KeyFile: tls.KeyFile,
 		}, owner, 30*time.Second)
 		if err != nil {
@@ -198,13 +198,13 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 	return mgr.Start(ctx)
 }
 
-// hostAPI serves api as the Sessions listener does, with the fixture's Sandbox Controller SVID, for callers that need
+// hostAPI serves api as the Sessions listener does, with the fixture's Environment Controller SVID, for callers that need
 // no Session Dispatcher. The Dispatcher's readiness gate opens at once.
 func hostAPI(api serving.API) (*grpc.Server, error) {
 	files := peertls.Config{
 		CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY"), CAFile: os.Getenv("ENVIRONMENTS_TEST_CA"),
 	}
-	tlsConfig, err := files.WorkloadServerTLSConfigWithServices(peertls.SandboxControllerURI, true)
+	tlsConfig, err := files.WorkloadServerTLSConfigWithServices(peertls.EnvironmentControllerURI, true)
 	if err != nil {
 		return nil, err
 	}

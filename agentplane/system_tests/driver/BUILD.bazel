@@ -42,6 +42,7 @@ py_library(
     srcs = ["dispatcher_transport.py"],
     deps = [
         ":cluster",
+        ":native_auth",
         ":port_forward",
         ":tls",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",

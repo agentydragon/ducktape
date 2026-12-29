@@ -7,7 +7,6 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	operatorpb "github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
@@ -29,7 +28,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	callerProfile := "caller-inventory"
 	const serviceProfile = "service-inventory"
 	policy.SeedDatabasePolicySet(t, "inventory", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"environments": policyspec.ActionNames("list")},
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, ActionsV2: policyspec.Actions("environments", "list"),
 		ExecutionProfileId: &callerProfile,
 	}}}}})
 	policy.GrantIdentityPolicy(t, caller, "inventory")
@@ -46,7 +45,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 				callerProfile:  map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Read caller-owned records"},
 				serviceProfile: map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_ACTION_SERVICE", "description": "Read service inventory"},
 			}
-			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
+			settings["environment_service"] = actionPeer(leaf, environments, peertls.EnvironmentControllerURI)
 			settings["operator_services"] = []string{peertls.AppURI}
 			settings["operator_oidc"] = map[string]string{
 				"issuer": upstream.server.URL, "audience": operatorAudience, "jwks_uri": upstream.server.URL + "/jwks",

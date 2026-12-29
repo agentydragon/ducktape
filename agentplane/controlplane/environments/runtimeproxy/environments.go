@@ -41,7 +41,7 @@ type environmentView struct {
 	incarnation *environmentapi.Incarnation
 }
 
-// environmentResolver reads current Sandbox records and checks the corresponding
+// environmentResolver reads current Environment records and checks the corresponding
 // workloads only while the Kubernetes informer cache is healthy.
 type environmentResolver struct {
 	namespace string
@@ -52,7 +52,7 @@ type environmentResolver struct {
 
 func newEnvironmentResolver(namespace string, objects client.Reader, rows *recordstore.Store, health *watchhealth.Health) (*environmentResolver, error) {
 	if health == nil || rows == nil || objects == nil {
-		return nil, fmt.Errorf("Kubernetes cache, health and Sandbox records are required")
+		return nil, fmt.Errorf("Kubernetes cache, health and Environment records are required")
 	}
 	return &environmentResolver{namespace: namespace, rows: rows, objects: objects, health: health}, nil
 }
@@ -110,7 +110,7 @@ func (r *environmentResolver) record(ctx context.Context, environmentUID string)
 		return nil, status.Error(codes.InvalidArgument, "environment UID is required")
 	}
 	if !r.health.Available() {
-		return nil, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
+		return nil, status.Error(codes.Unavailable, "Environment inventory is not synchronized")
 	}
 	record, err := r.rows.GetByUID(ctx, r.namespace, environmentUID)
 	if errors.Is(err, recordstore.ErrNotFound) {
@@ -153,7 +153,7 @@ func (r *environmentResolver) readyDestination(ctx context.Context, record *envi
 		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
 	}
 	if err != nil {
-		return environmentView{}, fmt.Errorf("read Sandbox Environment Runtime Pod: %w", err)
+		return environmentView{}, fmt.Errorf("read Environment Runtime Pod: %w", err)
 	}
 	podReady := podIsReadyForEnvironment(&pod, view)
 	span.SetAttributes(attribute.Bool("runtime.proxy.pod_ready", podReady))
@@ -177,8 +177,8 @@ func podIsReadyForEnvironment(pod *corev1.Pod, environment environmentView) bool
 	if !ready {
 		return false
 	}
-	// A virt-launcher Pod is its VMI's, which runtimeDestination follows to the Sandbox's VM; any other Pod of the
-	// Sandbox carries its UID label.
+	// A virt-launcher Pod is its VMI's, which runtimeDestination follows to the Environment's VM; any other Pod of the
+	// Environment carries its UID label.
 	if owner := metav1.GetControllerOf(pod); owner != nil && owner.APIVersion == environmentVMIAPIVer && owner.Kind == environmentVMIKind {
 		return pod.Labels[reference.EnvironmentLabel] == environment.identity.Name
 	}

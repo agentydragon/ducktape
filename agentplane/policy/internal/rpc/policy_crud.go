@@ -287,9 +287,9 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 	case *recordspb.PolicySet:
 		old, editing := previous.(*recordspb.PolicySet)
 		for _, rule := range stored.GetSpec().GetGrants() {
-			// Complete the stored copy only after keyedRequest hashes the submitted spec.
+			// Add typed lists only after keyedRequest hashes the submitted spec.
 			if policy := rule.GetAutoApprove(); policy != nil {
-				if err := grants.CompleteActionLists(policy); err != nil {
+				if err := grants.AddTypedLists(policy); err != nil {
 					return status.Error(codes.InvalidArgument, err.Error())
 				}
 			}
@@ -548,6 +548,9 @@ func checkedPolicyBinding(name string, spec *resourcepb.PolicyBindingSpec) error
 }
 
 func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
+	if err := grants.CheckBinding(spec); err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
 	// Only the policy-manager CRUD methods accept a grant to all Identities.
 	if !resolution.AllIdentities(spec.GetSubject()) {
 		if err := validateSubject(spec.GetSubject()); err != nil {

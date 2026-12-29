@@ -410,7 +410,7 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if environment := c.settings.GetEnvironmentService(); environment.GetTarget() != "sandbox-controller.agentplane.svc:8082" ||
-		requestTimeout(environment) != 12*time.Second || environment.GetTls().GetServerUri() != peertls.SandboxControllerURI ||
+		requestTimeout(environment) != 12*time.Second || environment.GetTls().GetServerUri() != peertls.EnvironmentControllerURI ||
 		environment.GetTls().GetClientUri() != peertls.ActionsURI {
 		t.Fatalf("environment_service = %v", environment)
 	}
@@ -419,7 +419,7 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 		"missing target":    strings.Replace(environment, "  target: sandbox-controller.agentplane.svc:8082\n", "", 1),
 		"missing timeout":   strings.Replace(environment, "  request_timeout: 12s\n", "", 1),
 		"missing SVID":      strings.Replace(environment, "  tls:\n    ca_file: /trust/ca.pem\n    server_uri: spiffe://agentplane/sandbox-controller\n    cert_file: /svid/actions.crt\n    key_file: /svid/actions.key\n    client_uri: spiffe://agentplane/actions\n", "", 1),
-		"wrong server URI":  strings.Replace(environment, peertls.SandboxControllerURI, peertls.GitHubObserverURI, 1),
+		"wrong server URI":  strings.Replace(environment, peertls.EnvironmentControllerURI, peertls.GitHubObserverURI, 1),
 		"wrong caller SVID": strings.Replace(environment, peertls.ActionsURI, peertls.AppURI, 1),
 		"partial SVID":      strings.Replace(environment, "    key_file: /svid/actions.key\n", "", 1),
 	} {
@@ -475,7 +475,7 @@ action_groups:
     client_uri: spiffe://agentplane/actions
 `, key, server)
 	}
-	environment := peer("environment_service", peertls.SandboxControllerURI)
+	environment := peer("environment_service", peertls.EnvironmentControllerURI)
 	dispatcher := peer("session_service_dispatcher", peertls.SessionDispatcherURI)
 	history := peer("session_service_history", peertls.HistoryIngressURI)
 	for _, test := range []struct {

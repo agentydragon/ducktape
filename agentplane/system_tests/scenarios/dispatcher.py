@@ -444,7 +444,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
         await settlement_gate.aclose()
         # End the dead replica's delivery lease, activity lease and Sandbox claim instead of sitting them
         # out. Each peer worker retries a held one only when it was due to expire, so wake them too: the
-        # delivery worker and Sandbox Controller listen for notifications (the claim is released as a
+        # delivery worker and Environment Controller listen for notifications (the claim is released as a
         # clean drain does), and a Session write makes the activity observer rescan. `postgres/lease`
         # tests cover a lease running out on its own.
         await cluster.kubectl(

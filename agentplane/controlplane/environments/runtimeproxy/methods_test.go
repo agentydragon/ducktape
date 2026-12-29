@@ -109,7 +109,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 	f := newEnvironmentFixture(t)
 	g := f.newServer(t)
 	g.config.RuntimeReaders = []string{peertls.AppURI, peertls.GitHubObserverURI}
-	g.config.ControllerServices = []string{peertls.SandboxControllerURI}
+	g.config.ControllerServices = []string{peertls.EnvironmentControllerURI}
 	server := serveServer(t, g, registerStandIns)
 	for _, actor := range proxyCallers {
 		t.Run(actor, func(t *testing.T) {
@@ -125,7 +125,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 					case harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName, harnesshostpb.HarnessHost_InspectHandoff_FullMethodName, harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName, harnesshostpb.HarnessHost_SubmitInput_FullMethodName, harnesshostpb.HarnessHost_ChangeModel_FullMethodName, harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName, harnesshostpb.HarnessHost_InterruptTurn_FullMethodName, harnesshostpb.HarnessHost_WatchSessions_FullMethodName:
 						allowed = actor == peertls.SessionsURI
 					case environmentruntimepb.GatewayLifecycleService_Observe_FullMethodName, environmentruntimepb.GatewayLifecycleService_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:
-						allowed = actor == peertls.SandboxControllerURI
+						allowed = actor == peertls.EnvironmentControllerURI
 					default:
 						if strings.HasPrefix(method.Name, "/"+executorpb.Executor_ServiceDesc.ServiceName+"/") {
 							allowed = actor == peertls.CentralSamplerURI

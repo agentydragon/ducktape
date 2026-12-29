@@ -8,11 +8,11 @@ import (
 )
 
 func TestEnvironmentTextShowsBoundIdentity(t *testing.T) {
-	identityName := "sandbox-identity"
+	identityName := "environment-identity"
 	text := environmentText(&environmentpb.EnvironmentDescriptor{
 		IdentityName: &identityName,
 	})
-	if !strings.Contains(text, "identity=sandbox-identity") {
+	if !strings.Contains(text, "identity=environment-identity") {
 		t.Fatalf("environment text = %q; want bound Identity", text)
 	}
 	if strings.Contains(text, "account=") {

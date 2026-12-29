@@ -263,7 +263,12 @@ service SessionDispatcherService {
   // A message as its sender sees it: where it went and how far the recipient has moved past it, never
   // the mailbox's other entries. Only the sending Identity, or a Dispatcher service caller, may read it;
   // another caller sees `NOT_FOUND`.
-  rpc GetMailboxMessage(GetMailboxMessageRequest) returns (GetMailboxMessageResponse) {}
+  rpc GetMailboxMessage(GetMailboxMessageRequest) returns (GetMailboxMessageResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Look up your sent message by message_id. Covered means a notice was prepared; acknowledged means the inbox advanced. Neither proves the work is done."
+    };
+  }
   // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
   // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
   // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
@@ -273,13 +278,19 @@ service SessionDispatcherService {
   // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
   // many unacknowledged messages fails `RESOURCE_EXHAUSTED`.
   //
+  // A delegated Action sends as the authenticated Identity without Environment attribution.
   // An Identity workload sends as itself: its credential names the sender and its Environment, and the
   // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
   // Identity without a grant; any other Identity needs a `session_inbox_access` rule allowing
   // `send_message` to the Session's Environment, else `PERMISSION_DENIED`. A Dispatcher service caller
   // supplies an already verified sender UID. Names, when supplied with UIDs,
   // are checked labels. A retry retains the first message's attribution.
-  rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
+  rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Send a Session inbox message as yourself. Set session_id and message with body, idempotency_key and optional from_session (unverified reply address). Omit sender and Environment fields. Retry with identical input."
+    };
+  }
 }
 
 // Where a Dispatch is. The one vocabulary of every dispatch.

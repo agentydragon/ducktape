@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.agent import Agent, scripted_turn_with_admission_and_history
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.dispatcher_transport import native_client
 from agentplane.system_tests.driver.environment import POD_TEMPLATE, Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.testing.retry import assertion_attempts
@@ -54,12 +54,19 @@ async def _roll_with_overlap(cluster: Cluster) -> None:
         raise
     await release_overlap()
     await cluster.wait_for_rollout(_DEPLOYMENT)
+    # A terminating Pod can still serve an established gRPC connection after rollout status succeeds.
+    await cluster.kubectl(
+        "wait",
+        "pods",
+        "-l",
+        f"app.kubernetes.io/name=sessions,pod-template-hash={before}",
+        "--for=delete",
+        "--timeout=120s",
+    )
 
 
 async def a_live_session_continues_through_a_dispatcher_roll(
     cluster: Cluster,
-    base_url: str,
-    token: str,
     client: Client,
     dispatcher: SessionDispatcherClient,
     sandboxes: Environments,
@@ -83,24 +90,28 @@ async def a_live_session_continues_through_a_dispatcher_roll(
     )
 
     await _roll_with_overlap(cluster)
-    # A port-forward stays pinned to the Pod it first reached, and the case's App client reads
-    # Sessions through its own forward. Both reached the Pod the roll replaced.
-    async with (
-        native_client(cluster) as rolled,
-        Client.connect(base_url=base_url, token=token, dispatcher=rolled) as rolled_client,
-    ):
-        agent.reconnect(rolled_client, rolled)
-        turn, after_roll, _ = await scripted_turn_with_admission_and_history(
-            rolled_client,
-            agent,
-            model=model,
-            command_id=f"after-roll-{uuid4().hex[:8]}",
-            prompt="Read the marker after the Dispatcher roll.",
-            history_turns=2,
-            shell_command="test $(wc -l < roll-marker) -eq 1 && cat roll-marker",
-            shell_call_id="read-marker",
-            response="Read the marker.",
-        )
+    # kube-proxy can still route to the old Pod after deletion. Wait for the original channel
+    # to reach the replacement with a read before submitting the second command exactly once.
+    current_session = await dispatcher.stub.GetSession(
+        session_dispatcher_pb2.GetSessionRequest(session_id=str(agent.session_id)),
+        wait_for_ready=True,
+        timeout=dispatcher.request_timeout_s,
+    )
+    assert current_session.session.session_id == str(agent.session_id)
+    assert (
+        current_session.session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
+    )
+    turn, after_roll, _ = await scripted_turn_with_admission_and_history(
+        client,
+        agent,
+        model=model,
+        command_id=f"after-roll-{uuid4().hex[:8]}",
+        prompt="Read the marker after the Dispatcher roll.",
+        history_turns=2,
+        shell_command="test $(wc -l < roll-marker) -eq 1 && cat roll-marker",
+        shell_call_id="read-marker",
+        response="Read the marker.",
+    )
 
     # One line: the roll replayed no command.
     assert "once" in turn.tool_outputs[-1].splitlines()

@@ -292,8 +292,8 @@ func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID st
 	if err := limits.validate(); err != nil {
 		return nil, err
 	}
-	if message.SenderIdentityUID == "" || message.IdempotencyKey == "" || (message.SenderEnvironmentName == "" && message.SenderEnvironmentUID == "") {
-		return nil, errors.New("mailbox message requires a sender Identity, sender Environment and idempotency key")
+	if message.SenderIdentityUID == "" || message.IdempotencyKey == "" {
+		return nil, errors.New("mailbox message requires a sender Identity and idempotency key")
 	}
 	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
 		return nil, ErrMailboxMessageBodyInvalid
@@ -334,7 +334,7 @@ func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID st
 				return nil, err
 			}
 		}
-		if message.SenderIdentityName == "" || message.SenderEnvironmentName == "" {
+		if message.SenderIdentityName == "" || (message.SenderEnvironmentUID != "" && message.SenderEnvironmentName == "") {
 			return nil, errors.New("missing verified sender labels")
 		}
 		pending, err := q.CountPendingSenderMessages(ctx, sqlcdb.CountPendingSenderMessagesParams{

@@ -25,7 +25,7 @@ func wantView(t *testing.T, views []*identitycache.Cache, name string, want *aut
 }
 
 func TestHelpersReturnOnlyOnceEveryViewObservedTheWrite(t *testing.T) {
-	f := New(t, testNamespace, peertls.SandboxControllerURI)
+	f := New(t, testNamespace, peertls.EnvironmentControllerURI)
 	views := []*identitycache.Cache{f.View(), f.View()}
 
 	created := f.CreateIdentityAndWait(t, "agent")
@@ -46,11 +46,11 @@ func TestHelpersReturnOnlyOnceEveryViewObservedTheWrite(t *testing.T) {
 }
 
 func TestForTestIsOneFixturePerTest(t *testing.T) {
-	first := ForTest(t, testNamespace, peertls.SandboxControllerURI)
-	if again := ForTest(t, testNamespace, peertls.SandboxControllerURI); again != first {
+	first := ForTest(t, testNamespace, peertls.EnvironmentControllerURI)
+	if again := ForTest(t, testNamespace, peertls.EnvironmentControllerURI); again != first {
 		t.Fatal("ForTest returned a second Fixture to the same test")
 	}
-	if other := ForTest(t, testNamespace+"-other", peertls.SandboxControllerURI); other == first {
+	if other := ForTest(t, testNamespace+"-other", peertls.EnvironmentControllerURI); other == first {
 		t.Fatal("ForTest shared a Fixture across namespaces")
 	}
 	if other := ForTest(t, testNamespace, peertls.GitHubObserverURI); other == first {
@@ -60,7 +60,7 @@ func TestForTestIsOneFixturePerTest(t *testing.T) {
 	wantView(t, []*identitycache.Cache{first.View()}, "for-test", &created)
 
 	t.Run("subtest", func(t *testing.T) {
-		if ForTest(t, testNamespace, peertls.SandboxControllerURI) == first {
+		if ForTest(t, testNamespace, peertls.EnvironmentControllerURI) == first {
 			t.Fatal("a subtest got its parent Fixture")
 		}
 	})
