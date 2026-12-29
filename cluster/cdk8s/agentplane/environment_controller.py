@@ -262,7 +262,7 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             RolePolicyRule(
                 resources=[custom_resource("kubevirt.io", "virtualmachineinstances")], verbs=["get", "list", "watch"]
             ),
-            # Each Sandbox's launch ConfigMap (its identity and storage scope), kept current while it lives.
+            # Each Environment's launch ConfigMap (its identity and storage scope), kept current while it lives.
             RolePolicyRule(
                 resources=[custom_resource("", "configmaps")],
                 verbs=["get", "list", "watch", "create", "patch", "delete"],
@@ -322,8 +322,8 @@ def mount_settings(
             controller_callers=[ENVIRONMENT_CONTROLLER_URI],
         ),
         runtime_catalog=env.runtime_catalog,
-        sandbox_ownership_duration=env.sandbox_ownership.duration,
-        sandbox_writer_timeout=env.sandbox_ownership.writer_timeout,
+        sandbox_ownership_duration=env.environment_ownership.duration,
+        sandbox_writer_timeout=env.environment_ownership.writer_timeout,
         watch_write_timeout=Duration(seconds=5),
         minimum_idle_suspend_after=env.minimum_idle_suspend_after,
         resource_metrics=(

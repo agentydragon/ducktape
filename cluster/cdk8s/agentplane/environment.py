@@ -250,7 +250,7 @@ class GitHubAppProps:
 
 
 @dataclass(frozen=True)
-class SandboxOwnership:
+class EnvironmentOwnership:
     """The Sandbox controller's pass bound, and how long a crashed controller's claims block its successor."""
 
     writer_timeout: duration_pb2.Duration
@@ -293,8 +293,8 @@ class Environment:
         default_factory=lambda: duration_pb2.Duration(seconds=30)
     )
     quiesce_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=30))
-    sandbox_ownership: SandboxOwnership = field(
-        default_factory=lambda: SandboxOwnership(
+    environment_ownership: EnvironmentOwnership = field(
+        default_factory=lambda: EnvironmentOwnership(
             writer_timeout=duration_pb2.Duration(seconds=45), duration=duration_pb2.Duration(seconds=120)
         )
     )
