@@ -1,10 +1,10 @@
-"""Install the Crossplane provider for Agentplane's declared records: Identities, policy records,
-EnvironmentTemplates and StoragePools.
+"""Install the Crossplane provider for Agentplane's declared records: Identities, policy records
+and StoragePools.
 
 The provider authenticates to the Policy Controller and to Environments with its own service SVID from
 the workload CA (`workload_tls`), mounted through a DeploymentRuntimeConfig. The Policy Controller
 permits its Identity RPCs and reserves policy declaration mutations for this service principal;
-Environments lists it in `template_writers` and `storage_pool_writers`.
+Environments lists it in `storage_pool_writers`.
 """
 
 from pathlib import PurePosixPath

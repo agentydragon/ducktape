@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -174,10 +173,10 @@ func hostResourceTarget(target *identitypb.EnvironmentTarget, observed environme
 		hostTarget.Incarnation = &hostresources.Incarnation{Name: incarnation.Name, UID: incarnation.UID}
 	}
 	if volumes := observed.Volumes; volumes != nil {
-		if v := volumes.State; v != nil && v.Layout.Type != templatespec.BlockFilesystem {
+		if v := volumes.State; v != nil && v.Layout.Type != environmentapi.BlockFilesystem {
 			hostTarget.Backings = append(hostTarget.Backings, hostresources.Backing{Role: "State", Name: v.Name, UID: v.UID})
 		}
-		if v := volumes.Workspace; v != nil && v.Layout.Type != templatespec.BlockFilesystem {
+		if v := volumes.Workspace; v != nil && v.Layout.Type != environmentapi.BlockFilesystem {
 			hostTarget.Backings = append(hostTarget.Backings, hostresources.Backing{Role: "Workspace", Name: v.Name, UID: v.UID})
 		}
 	}

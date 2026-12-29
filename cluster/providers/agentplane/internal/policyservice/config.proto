@@ -23,7 +23,7 @@ message Settings {
 
   .agentplane.net.peertls.PolicyServicePeer policy_service = 1 [(buf.validate.field).required = true];
   bool standing_workload_registrations = 2;
-  // Where EnvironmentTemplate declarations are written; without it the provider does not reconcile them.
+  // Where StoragePool declarations are written.
   EnvironmentServicePeer environment_service = 3;
   option (buf.validate.message).cel = {
     id: "settings.storage_pools"

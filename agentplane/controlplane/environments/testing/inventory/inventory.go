@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
@@ -95,14 +96,22 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		if err != nil {
 			t.Fatal(err)
 		}
+		spec := recordstoretesting.NewPodSpec(t, records, namespace)
+		backend, err := environmentapi.ParseBackend(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
 		box := &environmentapi.Environment{
 			Namespace: namespace, Name: name,
-			Spec: environmentapi.EnvironmentSpec{Template: "pod", Identity: &environmentapi.IdentityRef{Name: owner, UID: identityUID}},
+			Spec: environmentapi.EnvironmentSpec{
+				Identity: &environmentapi.IdentityRef{Name: owner, UID: identityUID}, Backend: backend,
+				HarnessStoreUID: spec.GetHarnessStoreUid(), WorkspaceVolumeUID: spec.GetWorkspace().GetVolumeUid(),
+			},
 		}
 		if err := records.Create(t.Context(), box); err != nil {
 			t.Fatal(err)
 		}
-		box.Status = environmentapi.EnvironmentStatus{OperatingMode: environmentapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped}
+		box.Status.OperatingMode, box.Status.StopStage = environmentapi.OperatingModeSuspended, observedstate.StopStageStopped
 		if err := records.WriteStatus(t.Context(), box); err != nil {
 			t.Fatal(err)
 		}

@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -125,7 +124,7 @@ func newCredentialReconciler(t *testing.T, environment *environmentapi.Environme
 	}
 	recordstoretesting.Record(t, db, recorded)
 	*environment = *recorded
-	r := &Reconciler{Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute}, Claims: environmentclaims.Disabled(), Kube: NewKubernetesBackend(c, c, false, rows), Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
+	r := &Reconciler{Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute}, Claims: environmentclaims.Disabled(), Kube: NewKubernetesBackend(c, c, false, rows), Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace}
 	registerIdentities(t, r, policy, identity)
 	return r, c
 }
@@ -154,7 +153,6 @@ func registered(t *testing.T, r *Reconciler, key client.ObjectKey) bool {
 
 func TestPodEnvironmentRuntimeTLSVolumeUsesCredentialSpecificSecret(t *testing.T) {
 	t.Parallel()
-	template := &recordstore.Template{Name: "environment-runtime"}
 	podSpec := corev1.PodSpec{
 		Containers: []corev1.Container{
 			{Name: EnvironmentRuntimeContainer},
@@ -162,7 +160,7 @@ func TestPodEnvironmentRuntimeTLSVolumeUsesCredentialSpecificSecret(t *testing.T
 		},
 		InitContainers: []corev1.Container{{Name: EnvironmentRuntimeEgressSidecar}},
 	}
-	if blocked := withEnvironmentRuntimeTLS(template, &podSpec, runtimeCredentialTestSecret); blocked != nil {
+	if blocked := withEnvironmentRuntimeTLS(&podSpec, runtimeCredentialTestSecret); blocked != nil {
 		t.Fatalf("Environment Runtime TLS projection: %v", blocked)
 	}
 	volume := podSpec.Volumes[0]
@@ -195,10 +193,9 @@ func TestPodEnvironmentRuntimeTLSVolumeUsesCredentialSpecificSecret(t *testing.T
 
 func TestPodEnvironmentRuntimeTLSWithoutEgressSidecarMountsOnlyRuntime(t *testing.T) {
 	t.Parallel()
-	template := &recordstore.Template{Name: "runtime-only"}
 	podSpec := corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer}, {Name: "workload"}}}
-	if blocked := withEnvironmentRuntimeTLS(template, &podSpec, runtimeCredentialTestSecret); blocked != nil {
-		t.Fatalf("runtime-only template was rejected: %v", blocked)
+	if blocked := withEnvironmentRuntimeTLS(&podSpec, runtimeCredentialTestSecret); blocked != nil {
+		t.Fatalf("runtime-only setup was rejected: %v", blocked)
 	}
 	if len(podSpec.Volumes) != 1 || podSpec.Volumes[0].Name != EnvironmentRuntimeTLSVolumeName {
 		t.Fatalf("runtime TLS volume = %+v", podSpec.Volumes)
@@ -213,7 +210,6 @@ func TestPodEnvironmentRuntimeTLSWithoutEgressSidecarMountsOnlyRuntime(t *testin
 
 func TestPodEnvironmentRuntimeTLSRejectsOtherContainersClaimingReservedMount(t *testing.T) {
 	t.Parallel()
-	template := &recordstore.Template{Name: "environment-runtime"}
 	cases := []struct {
 		name          string
 		container     corev1.Container
@@ -228,7 +224,7 @@ func TestPodEnvironmentRuntimeTLSRejectsOtherContainersClaimingReservedMount(t *
 		{
 			name: "init container claims reserved mount path",
 			container: corev1.Container{Name: "setup", VolumeMounts: []corev1.VolumeMount{{
-				Name: "template-volume", MountPath: EnvironmentRuntimeTLSMountPath,
+				Name: "setup-volume", MountPath: EnvironmentRuntimeTLSMountPath,
 			}}},
 			initContainer: true,
 		},
@@ -241,12 +237,12 @@ func TestPodEnvironmentRuntimeTLSRejectsOtherContainersClaimingReservedMount(t *
 			} else {
 				podSpec.Containers = append(podSpec.Containers, test.container)
 			}
-			blocked := withEnvironmentRuntimeTLS(template, &podSpec, runtimeCredentialTestSecret)
-			if blocked == nil || blocked.reason != "TemplateInvalid" {
+			blocked := withEnvironmentRuntimeTLS(&podSpec, runtimeCredentialTestSecret)
+			if blocked == nil || blocked.reason != "SetupInvalid" {
 				t.Fatalf("reserved Environment Runtime TLS mount was accepted: %v", blocked)
 			}
 			if len(podSpec.Volumes) != 0 || len(podSpec.Containers[0].VolumeMounts) != 0 {
-				t.Fatalf("rejected template was mutated before validation: volumes=%v runtime mounts=%v", podSpec.Volumes, podSpec.Containers[0].VolumeMounts)
+				t.Fatalf("rejected setup was mutated before validation: volumes=%v runtime mounts=%v", podSpec.Volumes, podSpec.Containers[0].VolumeMounts)
 			}
 		})
 	}
@@ -338,7 +334,7 @@ func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := requests.Decide(ctx, environment, runtimecredentials.Workload{VM: vm, VMI: vmi}, true, nil)
+	outcome, err := requests.Decide(ctx, environment, runtimecredentials.Workload{VM: vm, VMI: vmi}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -590,7 +586,7 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
-			r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
+			r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 			reconcileOnce(t, r)
 			environment := getEnvironment(t, r)
 			vmi, launcher := startVMI(t, c, kubevirtv1.Running)
@@ -639,7 +635,7 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 			}
 			allow()
 			// Fresh API objects and a new Reconciler model a leader restart after the failed write.
-			recovered := &Reconciler{Ownership: r.Ownership, Claims: environmentclaims.Disabled(), Kube: NewKubernetesBackend(c, c, true, r.Rows), Credentials: r.Credentials, Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
+			recovered := &Reconciler{Ownership: r.Ownership, Claims: environmentclaims.Disabled(), Kube: NewKubernetesBackend(c, c, true, r.Rows), Credentials: r.Credentials, Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: r.Rows, Namespace: r.Namespace, PodSetup: r.PodSetup, VMSetup: r.VMSetup}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

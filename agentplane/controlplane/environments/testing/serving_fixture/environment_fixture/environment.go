@@ -79,7 +79,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		return err
 	}
 	defer stopIdentities()
-	// Environments and templates live in the record store, as in deployment.
+	// Environments live in the record store, as in deployment.
 	records, err := recordstore.Open(ctx, os.Getenv("ENVIRONMENTS_TEST_DATABASE_URL"), 2)
 	if err != nil {
 		return err
@@ -104,7 +104,6 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		EnvironmentOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
-		AcceptTemplateCreates:        proto.Bool(true),
 		PolicyNamespace:              proto.String(namespace),
 		ServiceReaders:               split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
@@ -112,9 +111,6 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		ServiceDelegation: delegation,
 	}
 	reconcile := os.Getenv("ENVIRONMENTS_TEST_RECONCILE") == "1"
-	if reconcile || (len(callers) == 1 && callers[0] == peertls.EnvironmentControllerURI) {
-		settings.TemplateWriters = callers
-	}
 	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, environmentclaims.Disabled(), registrations, records, nil)
 	if err != nil {
 		return err
@@ -176,7 +172,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 	}
 	r := &controller.Reconciler{
 		Kube:      controller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, records),
-		Namespace: namespace, Rows: records, Templates: records, PodSetup: "test-pod-setup", Now: time.Now,
+		Namespace: namespace, Rows: records, PodSetup: "test-pod-setup", Now: time.Now,
 		Ownership: controller.Ownership{Holder: owner, Duration: settings.GetEnvironmentOwnershipDuration().AsDuration()},
 		Claims:    environmentclaims.Disabled(), Identities: identities, Credentials: registrations,
 		RepairInterval: 2 * time.Second, States: states, Quiescer: observedQuiescer{states: states},

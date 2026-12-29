@@ -27,9 +27,8 @@ type ModelOption struct {
 	DefaultReasoningEffort *string
 }
 
-// TemplateRuntimeConfig applies configured offers and path guidance only to
-// the named template. A missing path is unavailable guidance.
-type TemplateRuntimeConfig struct {
+// EnvironmentRuntimeConfig is path guidance for Environments. A missing path is unavailable guidance.
+type EnvironmentRuntimeConfig struct {
 	WorkspaceRoot         string
 	WorkspaceProvenance   Provenance
 	WorkspaceRootEnforced bool
@@ -39,10 +38,9 @@ type TemplateRuntimeConfig struct {
 // Catalog is emitted by deployment config and read by the app and discovery
 // service; it is not loaded from the app database.
 type Catalog struct {
-	Models    ModelCatalog
-	Templates map[string]TemplateRuntimeConfig
-	// TypedSpecs applies to Environments created from a spec; nil is unavailable guidance.
-	TypedSpecs *TemplateRuntimeConfig
+	Models ModelCatalog
+	// TypedSpecs applies to every Environment; nil is unavailable guidance.
+	TypedSpecs *EnvironmentRuntimeConfig
 }
 
 // CatalogFromConfig is the runtime form of a `runtime_catalog` settings block; absent is the empty catalog.
@@ -54,22 +52,14 @@ func CatalogFromConfig(settings *catalogconfig.Catalog) (Catalog, error) {
 	if err != nil {
 		return Catalog{}, fmt.Errorf("runtime_catalog: %w", err)
 	}
-	catalog := Catalog{Models: models, Templates: map[string]TemplateRuntimeConfig{}}
-	for name, template := range settings.GetTemplates() {
-		catalog.Templates[name] = templateRuntimeConfig(template)
-	}
-	if settings.GetTypedSpecs() != nil {
-		typed := templateRuntimeConfig(settings.GetTypedSpecs())
-		catalog.TypedSpecs = &typed
+	catalog := Catalog{Models: models}
+	if typed := settings.GetTypedSpecs(); typed != nil {
+		catalog.TypedSpecs = &EnvironmentRuntimeConfig{
+			WorkspaceRoot: typed.GetWorkspaceRoot(), WorkspaceProvenance: Provenance(typed.GetWorkspaceProvenance()),
+			WorkspaceRootEnforced: typed.GetWorkspaceRootEnforced(), CreatesMissingCWD: typed.GetCreatesMissingCwd(),
+		}
 	}
 	return catalog, nil
-}
-
-func templateRuntimeConfig(settings *catalogconfig.TemplateRuntimeConfig) TemplateRuntimeConfig {
-	return TemplateRuntimeConfig{
-		WorkspaceRoot: settings.GetWorkspaceRoot(), WorkspaceProvenance: Provenance(settings.GetWorkspaceProvenance()),
-		WorkspaceRootEnforced: settings.GetWorkspaceRootEnforced(), CreatesMissingCWD: settings.GetCreatesMissingCwd(),
-	}
 }
 
 // ModelCatalogFromConfig is the runtime form of a `ModelCatalog` settings block. It checks the harness lists, which

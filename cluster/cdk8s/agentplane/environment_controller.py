@@ -3,7 +3,7 @@ PVCs, workload registrations and Pod or VM incarnations for Environments using t
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Set
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from cdk8s import ApiObjectMetadata
@@ -20,7 +20,6 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
-    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     ENVIRONMENT_CONTROLLER_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
@@ -289,16 +288,12 @@ def platform_authority(env: Environment) -> EnvironmentServiceAuthority:
     )
 
 
-PLATFORM_TEMPLATE_WRITERS = frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI})
-
-
 def mount_settings(
     scope: Construct,
     env: Environment,
     workload: ServiceWorkload,
     authority: EnvironmentServiceAuthority,
     runtime_proxy_readers: Iterable[str],
-    template_writers: Set[str],
 ) -> None:
     namespace = env.namespace
     client = workload_tls.mount_client_certificate(scope, container=workload.container, name="environments")
@@ -335,8 +330,6 @@ def mount_settings(
             if env.resource_metrics_enabled
             else None
         ),
-        # Rendered only when set, like the other opt-in keys.
-        template_writers=sorted(template_writers),
         storage_pool_writers=sorted(env.storage_pool_writers),
     )
     environments_settings = config_pb2.Settings(

@@ -204,7 +204,7 @@ func TestIdleSuspendDeadlineRestartsWithControllerMemoryTimer(t *testing.T) {
 		Claims:    environmentclaims.Disabled(),
 		Kube:      r.Kube,
 		Quiescer:  r.Quiescer, Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
-		States: NewRuntimeStates(nil, r.Now), Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
+		States: NewRuntimeStates(nil, r.Now), Rows: r.Rows, Namespace: r.Namespace, PodSetup: r.PodSetup, VMSetup: r.VMSetup,
 	}
 	reconcileOnce(t, restarted)
 	got := getEnvironment(t, r).Status.IdleSuspendAt

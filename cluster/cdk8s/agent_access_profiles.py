@@ -123,10 +123,21 @@ _GRANTS: dict[str, KubernetesGrant] = {
     "ducktape-flux-read": RoleBindingGrant(
         namespace="ducktape-flux", role_ref=RoleRef(kind="Role", name="ducktape-flux-reader")
     ),
+    # Agentplane policy declarations only: the grants they carry name credentials, never
+    # secret values. Defined in cluster/cdk8s/agentplane/actions_staging_policies.py.
+    "agentplane-policy-read": RoleBindingGrant(
+        namespace="agentplane-staging", role_ref=RoleRef(kind="Role", name="agentplane-policy-reader")
+    ),
 }
 
 
-SHARED_DIAGNOSTICS = (*_NAMESPACE_READ_GRANTS, "haku-console-metadata", "clickhouse-diagnostics", "ducktape-flux-read")
+SHARED_DIAGNOSTICS = (
+    *_NAMESPACE_READ_GRANTS,
+    "haku-console-metadata",
+    "clickhouse-diagnostics",
+    "ducktape-flux-read",
+    "agentplane-policy-read",
+)
 PUBLIC_INVENTORY = ("public-coder-node-read", "public-coder-cluster-metadata-read")
 HAKU_EXTRAS = ("cluster-diagnostics", "haku-sandbox-write")
 # Shared grant membership for PolicySets. Each deployment chart composes these Kubernetes rules with

@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
@@ -29,7 +29,7 @@ func (unavailable) Get(context.Context, client.ObjectKey, client.Object, ...clie
 func TestCheckPinnedVolume(t *testing.T) {
 	ctx := t.Context()
 	s, _ := recordstoretesting.Listening(t)
-	v := recordstore.Volume{UID: uuid.New(), Kubernetes: recordstore.KubernetesVolume{StorageClass: "piraeus-ssd-local"}, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}}
+	v := recordstore.Volume{UID: uuid.New(), Kubernetes: recordstore.KubernetesVolume{StorageClass: "piraeus-ssd-local"}, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}}
 	if _, err := s.CreateVolume(ctx, v); err != nil {
 		t.Fatal(err)
 	}

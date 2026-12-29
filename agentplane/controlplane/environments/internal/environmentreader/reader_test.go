@@ -64,7 +64,6 @@ func (f fixture) environment(name string) *environmentapi.Environment {
 	f.t.Helper()
 	resource := &environmentapi.Environment{
 		Namespace: f.namespace, Name: name,
-		Spec: environmentapi.EnvironmentSpec{Template: "test-template"},
 	}
 	recordstoretesting.Record(f.t, f.db, resource)
 	return resource
@@ -158,15 +157,15 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveEnvironment(t *test
 	f := newFixture(t)
 	named := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "names-identity",
-		Spec: environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
 	}
 	nameOnly := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "name-only-identity",
-		Spec: environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
 	}
 	dangling := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "names-missing-identity",
-		Spec: environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "missing-identity"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
 	named.Spec.Identity.UID = identity.UID

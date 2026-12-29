@@ -9,9 +9,9 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
@@ -84,11 +84,11 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	}
 	switch r.Layout {
 	case volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE:
-		v.Layout.Type = templatespec.DirectoryTree
+		v.Layout.Type = environmentapi.DirectoryTree
 	case volumepb.VolumeLayout_VOLUME_LAYOUT_RAW_DISK_IMAGE:
-		v.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
+		v.Layout = environmentapi.VolumeLayout{Type: environmentapi.RawDiskImage, Filesystem: "ext4"}
 	case volumepb.VolumeLayout_VOLUME_LAYOUT_BLOCK_FILESYSTEM:
-		v.Layout = templatespec.VolumeLayout{Type: templatespec.BlockFilesystem, Filesystem: "ext4"}
+		v.Layout = environmentapi.VolumeLayout{Type: environmentapi.BlockFilesystem, Filesystem: "ext4"}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unsupported volume layout")
 	}
@@ -144,11 +144,11 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		Backing: &pb.Volume_Kubernetes{Kubernetes: backing},
 	}
 	switch v.Layout.Type {
-	case templatespec.DirectoryTree:
+	case environmentapi.DirectoryTree:
 		out.Layout = volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE
-	case templatespec.RawDiskImage:
+	case environmentapi.RawDiskImage:
 		out.Layout = volumepb.VolumeLayout_VOLUME_LAYOUT_RAW_DISK_IMAGE
-	case templatespec.BlockFilesystem:
+	case environmentapi.BlockFilesystem:
 		out.Layout = volumepb.VolumeLayout_VOLUME_LAYOUT_BLOCK_FILESYSTEM
 	default:
 		return nil, status.Error(codes.Internal, "unknown stored volume layout")

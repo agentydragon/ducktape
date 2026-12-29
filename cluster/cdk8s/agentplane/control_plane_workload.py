@@ -213,12 +213,7 @@ class ControlPlane(Construct):
         api = Construct(sessions, "environment-api")
         environment_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
         environment_controller.mount_settings(
-            api,
-            env,
-            sessions_workload,
-            environment_controller.platform_authority(env),
-            runtime_proxy_readers,
-            environment_controller.PLATFORM_TEMPLATE_WRITERS,
+            api, env, sessions_workload, environment_controller.platform_authority(env), runtime_proxy_readers
         )
         serving_tls = workload_tls.mount_service_certificate(
             sessions, container=sessions_workload.container, name="sessions"

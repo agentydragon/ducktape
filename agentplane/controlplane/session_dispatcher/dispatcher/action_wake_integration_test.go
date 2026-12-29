@@ -45,11 +45,10 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 			identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
 			generation := int64(19)
 			records := servicetest.NewRecords(t)
-			records.SeedTemplate(t, "fake-template")
 			seeded := records.Seed(t, types.NamespacedName{Namespace: namespace, Name: "fake-action-environment"},
 				servicetest.SeedSpec{
-					Template: "fake-template", Identity: identity,
-					Running: true, WakeOnSend: true, IdleWakeGeneration: &generation,
+					Identity: identity,
+					Running:  true, WakeOnSend: true, IdleWakeGeneration: &generation,
 				})
 
 			queueStore := testStore(t, 3)

@@ -331,14 +331,14 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 }
 
 func (f *environmentFixture) CreateEnvironment(_ context.Context, r *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
-	if r.ActingIdentityUid != "owner" || r.HarnessStoreUid != "state" || r.WorkspaceVolumeUid != "tree" || r.Template != "pod" {
+	if r.ActingIdentityUid != "owner" || r.GetSpec().GetHarnessStoreUid() != "state" || r.GetSpec().GetWorkspace().GetVolumeUid() != "tree" || r.GetSpec().GetKubernetesVm() == nil {
 		return nil, status.Error(codes.InvalidArgument, "wrong attachment request")
 	}
 	return &environmentpb.CreateEnvironmentResponse{Name: r.Name, Uid: "new"}, nil
 }
 
-func TestCreateWithIndependentVolumes(t *testing.T) {
-	code, out, stderr := invoke(environmentVars(environmentEndpoint(t, &environmentFixture{})), "rpc", "environments", "CreateEnvironment", `{"name":"box","actingIdentityUid":"owner","template":"pod","harnessStoreUid":"state","workspaceVolumeUid":"tree"}`)
+func TestCreateFromSpec(t *testing.T) {
+	code, out, stderr := invoke(environmentVars(environmentEndpoint(t, &environmentFixture{})), "rpc", "environments", "CreateEnvironment", `{"name":"box","actingIdentityUid":"owner","spec":{"harnessStoreUid":"state","workspace":{"volumeUid":"tree"},"kubernetesVm":{}}}`)
 	if code != 0 || !strings.Contains(out, `"new"`) {
 		t.Fatalf("%d: %s %s", code, out, stderr)
 	}

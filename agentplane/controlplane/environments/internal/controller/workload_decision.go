@@ -2,23 +2,18 @@ package controller
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
 	corev1 "k8s.io/api/core/v1"
-	kubevirtv1 "kubevirt.io/api/core/v1"
 )
 
 type workloadAction int
 
 const (
 	keepWorkload workloadAction = iota
-	loadTemplate
 	stopWorkload
 	replaceIncarnation
-	removeHaltedVM
 	launchVM
 	launchPod
 )
@@ -29,9 +24,12 @@ type workloadDecision struct {
 	status         *unready
 }
 
-// decideWorkload requests a template only when the current incarnation needs
-// replacement or storage validation.
-func decideWorkload(environment *environmentapi.Environment, w workload, running bool, gate *unready, template *recordstore.Template, kubeVirt bool) workloadDecision {
+// specMissing holds an Environment being deleted since before specs whose Runtime went away with Sessions unsealed.
+func specMissing() *unready {
+	return &unready{reason: "SpecMissing", message: "an Environment without a spec cannot start again to seal its Sessions"}
+}
+
+func decideWorkload(environment *environmentapi.Environment, w workload, running bool, gate *unready, kubeVirt bool) workloadDecision {
 	if !running {
 		return workloadDecision{action: stopWorkload}
 	}
@@ -43,12 +41,7 @@ func decideWorkload(environment *environmentapi.Environment, w workload, running
 	}
 
 	vmRunning := runtimecredentials.VMRunning(w.vm)
-	checkWorkspace := gate == nil && (sealed || ended || (w.pod == nil && !vmRunning && w.vmi == nil))
-	if template == nil && checkWorkspace {
-		return workloadDecision{action: loadTemplate}
-	}
-
-	d := workloadDecision{checkWorkspace: checkWorkspace}
+	d := workloadDecision{checkWorkspace: gate == nil && (sealed || ended || (w.pod == nil && !vmRunning && w.vmi == nil))}
 	switch {
 	case sealed:
 		d.action = replaceIncarnation
@@ -59,18 +52,13 @@ func decideWorkload(environment *environmentapi.Environment, w workload, running
 	// KubeVirt replaces a running VM's instance. Wait for any stopping instance.
 	case gate != nil:
 		d.status = gate
-	case template.Spec.VM != nil:
+	case environment.Spec.Backend == nil:
+		d.status = specMissing()
+	case environment.Spec.Backend.KubernetesVM != nil:
 		if kubeVirt {
 			d.action = launchVM
 		} else {
 			d.status = &unready{reason: "KubeVirtMissing", message: "the cluster does not serve KubeVirt's API, so a VM Environment cannot run"}
-		}
-	case w.vm != nil:
-		if len(w.vm.Spec.DataVolumeTemplates) != 0 || slices.ContainsFunc(w.vm.Spec.Template.Spec.Volumes, func(v kubevirtv1.Volume) bool { return v.DataVolume != nil }) {
-			d.status = layoutMismatch("a Pod transition cannot discard the retained VM's DataVolume disks")
-		} else {
-			d.action = removeHaltedVM
-			d.status = &unready{reason: "Starting", message: fmt.Sprintf("VM %s is being deleted for the Pod template", w.vm.Name)}
 		}
 	case !runtimecredentials.ValidID(w.credential.ID):
 		d.status = &unready{reason: "RunnerCredentialMissing", message: "no Environment Runtime credential is issued for the next Pod"}

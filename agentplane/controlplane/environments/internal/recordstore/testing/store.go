@@ -23,7 +23,7 @@ const refusal = "ZR001"
 
 var database *postgres.Database
 
-// RunTests migrates the template once per test binary. Each store still runs its normal
+// RunTests migrates the database once per test binary. Each store still runs its normal
 // startup migration check on an isolated clone. Call it from TestMain.
 func RunTests(run func() int) int {
 	return postgres.RunIntegrationTests(run, recordstore.Up, &database)
@@ -100,16 +100,16 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 		t.Fatal(err)
 	}
 	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sandbox_record
-		(uid, namespace, name, resource_version, template_uid, acting_identity_name, acting_identity_uid, backend_proto)
+		(uid, namespace, name, resource_version, acting_identity_name, acting_identity_uid, backend_proto)
 		VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::bigint, nextval('sandbox_record_version')),
-			NULLIF($5, '')::uuid, NULLIF($6, ''), NULLIF($7, '')::uuid, $8)
+			NULLIF($5, ''), NULLIF($6, '')::uuid, $7)
 		ON CONFLICT (namespace, name)
-		DO UPDATE SET resource_version = EXCLUDED.resource_version, template_uid = EXCLUDED.template_uid,
+		DO UPDATE SET resource_version = EXCLUDED.resource_version,
 			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid,
 			backend_proto = EXCLUDED.backend_proto
 		WHERE sandbox_record.uid = EXCLUDED.uid
 		RETURNING resource_version::text`,
-		environment.UID, environment.Namespace, environment.Name, environment.Revision, environment.Spec.TemplateUID, identityName, identityUID, backendProto).Scan(&environment.Revision); err != nil {
+		environment.UID, environment.Namespace, environment.Name, environment.Revision, identityName, identityUID, backendProto).Scan(&environment.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := recordstore.ReplaceFields(t.Context(), tx, environment); err != nil {

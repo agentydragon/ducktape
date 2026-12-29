@@ -35,7 +35,7 @@ message Settings {
   agentplane.net.peertls.PolicyServicePeer policy_service = 4 [(buf.validate.field).required = true];
   // Whether Environments claim the Identities they name, so PolicyService refuses to delete them.
   IdentityClaims identity_claims = 5 [(buf.validate.field).required = true];
-  // Namespace where the Environments, their templates, Pods and state PVCs live.
+  // Namespace where the Environments, their Pods and state PVCs live.
   string namespace = 6 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
@@ -44,7 +44,7 @@ message Settings {
   string metrics_bind_address = 7 [(buf.validate.field).string.min_len = 1];
   // Where /healthz and /readyz are served; absent means `:8081`.
   string health_probe_bind_address = 8 [(buf.validate.field).string.min_len = 1];
-  // Where the controller reads the templates Environments name; the Deployment supplies the database URL.
+  // Where the Environment records live; the Deployment supplies the database URL.
   RecordStore record_store = 11 [(buf.validate.field).required = true];
 
   // GatewayLifecycle uses the controller certificate
@@ -101,7 +101,7 @@ message IdentityClaims {
   reserved mode, request_timeout_s, sync_interval_s, request_timeout, sync_interval;
 }
 
-// The Environments database: the templates Environments name, and every Environment record.
+// The Environments database: every Environment, Volume and storage pool record.
 message RecordStore {
   // Bounds the database pool.
   int32 database_max_connections = 1 [
@@ -127,8 +127,8 @@ message EnvironmentService {
   };
 
   // The Sessions listener serves EnvironmentService.
-  reserved 1, 5, 16;
-  reserved rpc, service_launchers, shared_listener_only;
+  reserved 1, 5, 13, 14, 16, 26;
+  reserved accept_template_creates, independent_volume_defaults, rpc, service_launchers, shared_listener_only, template_writers;
   string policy_namespace = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
@@ -184,21 +184,6 @@ message EnvironmentService {
   // Absent reports no resource measurements.
   ResourceMetrics resource_metrics = 11;
   agentplane.sandboxes.runtimeconfig.Catalog runtime_catalog = 12;
-  // Require explicit UIDs for the template's independent Volume slots.
-  // When disabled, omitted slots use template-owned claims.
-  bool independent_volume_defaults = 13;
-  // Let CreateEnvironment take a template name instead of a spec.
-  // CLEANUP(added 2026-12-28): Delete with templates (agentplane/plans/unified_environment_api.md); only system tests
-  //   set it.
-  bool accept_template_creates = 26;
-  // Exact service SVIDs that may read and write templates through the template RPCs.
-  repeated string template_writers = 14 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-
   // Exact service SPIFFE IDs allowed to create, get, list and delete Volumes.
   // No watch, pool or Environment authority. Managers already have this access.
   repeated string volume_managers = 22 [(buf.validate.field).repeated = {

@@ -107,17 +107,15 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 	policyFixture.SeedPolicies(t, policyBinding)
 	// Each replica holds a store of its own over the one database.
-	stores, _ := recordstoretesting.Replicas(t, 2)
+	stores, db := recordstoretesting.Replicas(t, 2)
 	environment := &environmentapi.Environment{
-		Namespace: servingTestNamespace, Name: environmentName,
+		Namespace: servingTestNamespace, Name: environmentName, Generation: 1, CreationTimestamp: metav1.Now(),
 		Spec: environmentapi.EnvironmentSpec{
-			Template: "test-template", Running: true, WakeGeneration: initialGeneration,
+			Running: true, WakeGeneration: initialGeneration,
 			Identity: &environmentapi.IdentityRef{Name: identityName, UID: created.UID},
 		},
 	}
-	if err := stores[0].Create(t.Context(), environment); err != nil {
-		t.Fatal(err)
-	}
+	recordstoretesting.Record(t, db, environment)
 	idle := observedstate.SuspendedByIdle
 	suspendedAt := initialGeneration
 	environment.Status = environmentapi.EnvironmentStatus{
@@ -452,7 +450,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	recordstoretesting.Record(t, db, &environmentapi.Environment{
 		Namespace: workload.Environment.Namespace, Name: workload.Environment.Name, UID: workload.Environment.UID,
 		Spec: environmentapi.EnvironmentSpec{
-			Template: "test-template", Running: true, Identity: &environmentapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
+			Running: true, Identity: &environmentapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
 		},
 		Status: environmentapi.EnvironmentStatus{
 			RunnerCredential: &environmentapi.RunnerCredential{Kind: environmentapi.RunnerCredentialKindPod, PodUID: workload.Principal.PodUID},

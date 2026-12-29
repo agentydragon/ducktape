@@ -15,8 +15,7 @@ import (
 // Records applies service write policies to the Environment store.
 type Records struct {
 	// WakeDebit is set only on the request-local writer for an automatic wake.
-	WakeDebit                 func(context.Context, *sql.Tx) error
-	IndependentVolumeDefaults bool
+	WakeDebit func(context.Context, *sql.Tx) error
 	// Store holds the rows.
 	Store *Store
 }
@@ -41,11 +40,11 @@ func (r Records) CreateWithReceipt(ctx context.Context, environment *environment
 	receipt := &sqlcdb.ProjectCreateReceiptParams{
 		CreatorSpiffeID: caller, InitialIdentityUID: request.GetActingIdentityUid(), RequestProto: wire,
 	}
-	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, receipt)
+	return r.Store.create(ctx, environment, receipt)
 }
 
 func (r Records) Create(ctx context.Context, environment *environmentapi.Environment) error {
-	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, nil)
+	return r.Store.create(ctx, environment, nil)
 }
 
 // WriteSpec applies change to the spec of environment as read, writes the spec over that record, and sets environment to the

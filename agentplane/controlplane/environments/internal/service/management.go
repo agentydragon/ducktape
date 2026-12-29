@@ -29,7 +29,7 @@ func managementCaller(ctx context.Context) (string, error) {
 }
 
 func (s *Service) managementAccess(caller string) (*management.Access, error) {
-	return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: caller}, s.minimumIdleSuspend, s.acceptTemplateCreates)
+	return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: caller}, s.minimumIdleSuspend)
 }
 
 func (s *Service) authorizeCreate(caller string) error {
@@ -37,34 +37,6 @@ func (s *Service) authorizeCreate(caller string) error {
 		return status.Error(codes.PermissionDenied, "service caller cannot create environments directly")
 	}
 	return nil
-}
-
-// templateLister admits the services that manage Environments to list the templates they can name.
-func (s *Service) templateLister(ctx context.Context) error {
-	admission, err := auth.Admitted(ctx)
-	if err != nil {
-		return err
-	}
-	switch admitted := admission.(type) {
-	case auth.ServiceAdmission:
-		if !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
-			return status.Error(codes.PermissionDenied, "service caller cannot list environment templates")
-		}
-		return nil
-	default:
-		return status.Error(codes.PermissionDenied, "caller cannot list environment templates")
-	}
-}
-
-func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *environmentpb.ListEnvironmentTemplatesRequest) (*environmentpb.ListEnvironmentTemplatesResponse, error) {
-	if err := s.templateLister(ctx); err != nil {
-		return nil, err
-	}
-	names, err := s.records.TemplateNames(ctx)
-	if err != nil {
-		return nil, templateError(ctx, err)
-	}
-	return &environmentpb.ListEnvironmentTemplatesResponse{Names: names}, nil
 }
 
 func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
