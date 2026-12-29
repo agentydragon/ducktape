@@ -102,10 +102,7 @@ class AutoApproveIf:
         """Matches the listed Action and exact profile scope."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
-                exact_actions={},
-                actions=actions,
-                actions_v2=_typed_actions(actions),
-                execution_profile_id=execution_profile_id,
+                exact_actions={}, actions_v2=_typed_actions(actions), execution_profile_id=execution_profile_id
             )
         )
 
@@ -119,7 +116,6 @@ class AutoApproveIf:
                 github_repository=PolicySetSpecForProviderGrantsAutoApproveGithubRepository(
                     owner=owner, repository=repository
                 ),
-                actions=actions,
                 actions_v2=_typed_actions(actions),
                 execution_profile_id=execution_profile_id,
             )
@@ -132,10 +128,7 @@ class AutoApproveIf:
         """Requires a listed Action's arguments to satisfy `schema`."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
-                actions=actions,
-                actions_v2=_typed_actions(actions),
-                argument_schema=schema,
-                execution_profile_id=execution_profile_id,
+                actions_v2=_typed_actions(actions), argument_schema=schema, execution_profile_id=execution_profile_id
             )
         )
 
@@ -148,7 +141,6 @@ class AutoApproveIf:
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
                 github_public_repository={},
-                actions=actions,
                 actions_v2=_typed_actions(actions),
                 execution_profile_id=execution_profile_id,
             )
