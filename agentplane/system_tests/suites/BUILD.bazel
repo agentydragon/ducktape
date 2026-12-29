@@ -550,7 +550,6 @@ OBSERVER_IMAGE_INVENTORY = fixture_runfiles({
     "K3S_POD_PLATFORM_IMAGE_MANIFEST_RLOCATION": ":pod_platform_image_manifest",
     "K3S_VM_FIXTURE_RLOCATION": ":vm_manifests.json",
     "K3S_VM_IMAGE_MANIFEST_RLOCATION": ":vm_image_manifest",
-    "K3S_VM_PROFILE_FIXTURE_RLOCATION": ":vm_manifests.json",
     "K3S_VM_PROFILE_IMAGE_MANIFEST_RLOCATION": ":vm_profile_image_manifest",
     "K3S_REAL_MODEL_FIXTURE_RLOCATION": ":real_model_manifests.json",
     "K3S_REAL_MODEL_IMAGE_MANIFEST_RLOCATION": ":real_model_image_manifest",
