@@ -10,7 +10,7 @@ import {
 } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HarnessSchema, type SessionSpec } from "../../../proto/session_pb";
 import { enumValueName } from "../rpc";
-import { EnvironmentLink, SessionLink } from "../../references/links";
+import { SessionLink } from "../../references/links";
 import { ShellCommandView } from "../../ui/shell_command_view";
 import { TextBlock } from "../../ui/text_block";
 
@@ -23,14 +23,6 @@ export function sentence(value: string): string {
 export function enumLabel(schema: DescEnum, value: number): string | undefined {
   const name = enumValueName(schema, value);
   return name === undefined ? undefined : sentence(name);
-}
-
-export function EnvironmentName({ value }: { value: { name?: string | undefined; uid: string } }): ReactNode {
-  return (
-    <Text size="sm" fw={600}>
-      <EnvironmentLink uid={value.uid} recordedName={value.name} />
-    </Text>
-  );
 }
 
 export function SessionSetup({

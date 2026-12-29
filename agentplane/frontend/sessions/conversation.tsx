@@ -153,7 +153,7 @@ function AutosuspendHint({
         {siblingId && (
           <>
             {"Environment in active use by "}
-            <SessionLink id={siblingId} size="xs" />
+            <SessionLink id={siblingId} />
             {" · "}
           </>
         )}
@@ -174,7 +174,7 @@ function AutosuspendHint({
                   {blocker.sessionId && (
                     <>
                       {" · "}
-                      <SessionLink id={blocker.sessionId} size="sm" />
+                      <SessionLink id={blocker.sessionId} />
                     </>
                   )}
                 </Text>

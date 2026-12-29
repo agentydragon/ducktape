@@ -37,16 +37,8 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
               : undefined;
         return (
           <Stack gap="xs">
-            {args.identity && (
-              <Text size="sm">
-                <IdentityLink uid={args.identity.uid} recordedName={args.identity.name} />
-              </Text>
-            )}
-            {environmentUid && (
-              <Text size="sm">
-                <EnvironmentLink uid={environmentUid} />
-              </Text>
-            )}
+            {args.identity && <IdentityLink uid={args.identity.uid} recordedName={args.identity.name} size="sm" />}
+            {environmentUid && <EnvironmentLink uid={environmentUid} size="sm" />}
             {args.spec && <SessionSetup spec={args.spec} setupScript={args.setupScript} />}
           </Stack>
         );
