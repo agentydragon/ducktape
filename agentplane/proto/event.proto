@@ -51,8 +51,8 @@ message HarnessStderr {
   bytes data = 1;
 }
 
-// A session's one-time workspace setup, before its first harness starts. Output remains in the
-// same durable Thread history as the conversation, without pretending to be harness content.
+// A Session's one-time workspace setup, before its first harness starts. Output remains in the
+// same durable Session history as the conversation, without pretending to be harness content.
 message SetupStarted {}
 
 message SetupOutput {

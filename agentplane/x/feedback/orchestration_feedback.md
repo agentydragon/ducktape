@@ -107,7 +107,7 @@ would let those actions proceed without prompting the operator each time?
 
 ## 2026-12-23 · Open: every message to a worker needs an approval
 
-**Observed.** In [this Session](https://agentplane-staging.allegedly.works/#/threads/d8a517aa-0575-4985-b776-415ed6a9886d),
+**Observed.** In [this Session](https://agentplane-staging.allegedly.works/#/sessions/d8a517aa-0575-4985-b776-415ed6a9886d),
 the orchestrator used the “send message” Action to talk to its workers. The operator had to
 approve each send, even for routine coordination.
 

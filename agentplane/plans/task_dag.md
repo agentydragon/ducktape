@@ -1175,7 +1175,7 @@ and what the successor and History readers observe.
 **Unscheduled; operator requested tracking, 2026-11-21 PDT.** Consider increasing the sampler's
 40-second shutdown drain to let more in-flight model responses finish during rolls, weighing
 sampling durations against rollout latency. A staging roll interrupted a streaming response in
-[this Session](https://agentplane-staging.allegedly.works/#/threads/de396206-d814-4443-8978-34bfbdd242ae)
+[this Session](https://agentplane-staging.allegedly.works/#/sessions/de396206-d814-4443-8978-34bfbdd242ae)
 when the drain deadline expired. Any increase also needs compatible shutdown cleanup budget and Pod
 termination grace; it cannot guarantee every response completes.
 
@@ -1205,7 +1205,7 @@ lists it as needing a design across the sampler, History and the executor bindin
 Hosted harnesses already have the primitive, and Agentplane uses neither
 ([protocol roster](../env/native/docs/protocol_roster.md)): Claude Code's `--fork-session`, and Codex's
 `thread/fork` (`lastTurnId`, `beforeTurnId`). A Codex fork keeps the original thread's dynamic
-tools ([driver tools](../env/native/docs/driver_tools.md)). The Thread view contract leaves forks out
+tools ([driver tools](../env/native/docs/driver_tools.md)). The Session view contract leaves forks out
 ([Session view sync](../docs/session_view_sync.md)). `SAMPLER_RESPONSES_WS_LANES` forks a provider
 lane inside one Session; it is related but not a Session fork.
 
@@ -1434,8 +1434,8 @@ a call (a long shell script, a large file push) that the app offers only on the 
 
 ### `DOCKABLE_PANES` — dockable panes in the web app
 
-**Unscheduled; operator, 2026-10-13 PDT.** Let the operator arrange the app's panes (thread browser,
-Actions queue, several threads at once, Action detail) by dragging them into a layout of their own,
+**Unscheduled; operator, 2026-10-13 PDT.** Let the operator arrange the app's panes (Session browser,
+Actions queue, several Sessions at once, Action detail) by dragging them into a layout of their own,
 with split resizing, a layout that persists, and one selected pane at a time on a phone.
 [#10322](https://github.com/agentydragon/ducktape/pull/10322) (open) adds a dockable workspace at
 `/dock`; the earlier `/#/mosaic` spike [#9721](https://github.com/agentydragon/ducktape/pull/9721)
@@ -1934,7 +1934,7 @@ Coordinate the [database rename](#history_database_rename--name-the-database-for
 
 **Low priority; operator, 2026-12-26: keep `app` for now, rename if a better name comes up.**
 `agentplane/app/` holds the browser's server: operator auth, the plain upstream proxies and frontend
-config, plus features without an owning service yet (drafts, thread titles, notice acknowledgements,
+config, plus features without an owning service yet (drafts, Session titles, notice acknowledgements,
 system status, journal stats). `app` matches the Deployment; a rename covers the directory,
 Deployment, image and SVID together. Considered and not taken: `bff`, `web_edge`, `web_gateway`,
 `console` (already the VM console).
@@ -1979,7 +1979,7 @@ histories. Schedule implementation only if the operator chooses a protocol chang
 
 ## 11. History reads and follows
 
-[History reads](../history_service/README.md#read-and-follow-one-session) · [Browser fold](../docs/session_view_sync.md) · [Thread view budgets](thread_sync/README.md)
+[History reads](../history_service/README.md#read-and-follow-one-session) · [Browser fold](../docs/session_view_sync.md) · [Session view budgets](session_view_budgets/README.md)
 
 ```mermaid
 flowchart TD
@@ -2604,7 +2604,7 @@ the live-use rule in `LINKED_DELETE_RULES`.
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Environment
 
 **After `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`, then `SESSION_ENV_ATTACHMENTS`
-for multiple targets.** Adapt History summaries, Thread views, grouping,
+for multiple targets.** Adapt History summaries, Session views, grouping,
 readiness and [filtered listings](../app/TODO.md#session-and-environment-listings).
 Test visibility and historical reads without a live directory. Retain exact UID
 provenance and access evidence. `SESSION_ATTACHMENT_HISTORY` can follow the UI.
@@ -3157,7 +3157,7 @@ than coupling them to package-directory moves.
   one `executor` attachment. The plan file `central_session_contract.md` burns down with its three decisions.
 - **The observation naming layer** (`Event.observation`, Runtime's observation handling, History's
   `ReadSessionObservations` and `ReadNativeFrames`, the debug UI): squash to "Event" if the operator
-  agrees it is not a deliberate distinction. Source: [frontend TODO](../frontend/TODO.md#thread-view-ux).
+  agrees it is not a deliberate distinction. Source: [frontend TODO](../frontend/TODO.md#session-view-ux).
 - **One result shape for executors:** the MCP edge and sampler share an [Action result formatter](../action_service/client/actionresult/results.go).
   Remove its per-executor dispatch once all executors return MCP tool results. The conditions and retained rationale are in the
   [Action Service follow-up plan](../action_service/plans/followups.md#one-result-shape-for-executors).

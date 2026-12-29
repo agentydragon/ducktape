@@ -49,13 +49,13 @@ Show which policy sets the Identity would gain or lose and which it would retain
 other bindings. For example, if two bindings grant the same policy set, revoking one
 should show the remaining binding and its expiry.
 
-## Thread tool schemas generated from their implementations
+## Session view tool schemas generated from their implementations
 
 `sessions/history/shell_calls.ts` mirrors Claude Code's
 `Bash` input and the arguments `env/runtime/internal/harnesses/codex/adapter.go` records for `commandExecution` by hand, strictly, so
 a field a harness adds sends every such call to the JSON view while the tests still pass.
 
-## Thread view UX
+## Session view UX
 
 The [October disclosure review](../debug/thread_view_weirdness.md) records remaining feedback on
 wrapped output counts, failure indicators, and the raw-frame layout.
@@ -82,7 +82,7 @@ The shared CodeMirror viewer now marks bidi controls, zero-width/default-ignorab
 control characters, and Unicode line separators in code-shaped Action arguments, shell commands,
 results, and fenced Markdown. It keeps the source text intact and distinguishes bidi/control markers
 from quieter formatting markers. Ordinary Action titles and descriptions still render as plain text, and so do a
-thread tool call's one-line summaries other than a shell command's (the model's description, a
+Session tool call's one-line summaries other than a shell command's (the model's description, a
 tool's JSON); decide whether they also need inline markers or an approval-card warning.
 
 ## Multi-operator Action outcome notifications
