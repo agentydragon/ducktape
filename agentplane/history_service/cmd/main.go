@@ -19,7 +19,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	journalpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/journalauthorizationpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
@@ -294,7 +294,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	session_ingresspb.RegisterSamplerJournalRetentionServiceServer(server, &ingress.SamplerJournalRetention{
 		History: ingressHistory, RequestTimeout: c.requestTimeout(), AllowProtect: ingressSettings.GetAllowSamplerProtection(),
 	})
-	var placement dispatcherpb.JournalAuthorizationServiceClient
+	var placement journalpb.JournalAuthorizationServiceClient
 	if cfg := c.settings.GetJournalPlacement(); cfg != nil {
 		tls := peertls.ClientTLSFromConfig(cfg.GetTls())
 		if tls == nil || tls.ServerURI != peertls.SessionDispatcherURI {
@@ -308,7 +308,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 			return err
 		}
 		defer conn.Close()
-		placement = dispatcherpb.NewJournalAuthorizationServiceClient(conn)
+		placement = journalpb.NewJournalAuthorizationServiceClient(conn)
 	}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
 		Placement:           placement,

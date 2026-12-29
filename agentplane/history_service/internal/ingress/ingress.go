@@ -12,7 +12,7 @@ import (
 	"log/slog"
 	"time"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	journalpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/journalauthorizationpb"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
@@ -36,7 +36,7 @@ import (
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
 	History          *storage.Store
-	Placement        dispatcherpb.JournalAuthorizationServiceClient
+	Placement        journalpb.JournalAuthorizationServiceClient
 	CommitEntryLimit int
 	CommitByteLimit  int
 	FrameQueueLimit  int
@@ -135,7 +135,7 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 }
 
 type pushCall struct {
-	exporter     *dispatcherpb.CheckJournalExporterRequest
+	exporter     *journalpb.CheckJournalExporterRequest
 	history      *storage.Store
 	silenceLimit time.Duration
 	stream       pushStream
@@ -257,7 +257,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		if c.service == nil || c.service.Placement == nil {
 			return status.Error(codes.Unavailable, "native placement authorization unavailable")
 		}
-		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: &identitypb.Identity{Uid: announce.GetExecutionIdentity().GetUid()}, EnvironmentUid: environmentUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
+		c.exporter = &journalpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: &identitypb.Identity{Uid: announce.GetExecutionIdentity().GetUid()}, EnvironmentUid: environmentUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
 	}
 	var checkpoint storage.Checkpoint
 	if err := c.revalidateStream(ctx); err != nil {

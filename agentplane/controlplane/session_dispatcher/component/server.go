@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	env "github.com/agentydragon/ducktape/agentplane/controlplane/environments/controlplane"
 
+	journalpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/journalauthorizationpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/wake"
@@ -260,7 +261,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	}
 	methods := auth.HealthMethods()
 	methods[migrationspb.MigrationService_WatchMigrations_FullMethodName] = appOnly
-	methods[dispatcherpb.JournalAuthorizationService_CheckJournalExporter_FullMethodName] = historyOnly
+	methods[journalpb.JournalAuthorizationService_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
 	reflectionRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.ActionsURI})
@@ -298,10 +299,10 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		}),
 	)...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
-	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc, &environmentpb.EnvironmentService_ServiceDesc); err != nil {
+	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc, &environmentpb.EnvironmentService_ServiceDesc, &journalpb.JournalAuthorizationService_ServiceDesc); err != nil {
 		return err
 	}
-	dispatcherpb.RegisterJournalAuthorizationServiceServer(server, dispatcher.JournalAuthorization{Store: queueStore})
+	journalpb.RegisterJournalAuthorizationServiceServer(server, dispatcher.JournalAuthorization{Store: queueStore})
 	migrationspb.RegisterMigrationServiceServer(server, migrationstatus.New(migrationDB, versions, migrations.Background, s.GetBackgroundMigrations(), ctx.Done()))
 	api.Register(server)
 	defer server.Stop()
