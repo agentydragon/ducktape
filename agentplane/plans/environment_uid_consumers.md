@@ -19,7 +19,8 @@ changes generated accessors.
 - **Runtime and app.** Keep the [watch UID tags](../env/api/environment_runtime.proto)
   and [direct-call metadata](../env/runtime/control/server.go) separate.
   The proxy sends `agentplane-environment-uid` and `agentplane-sandbox-uid` until older
-  Runtimes drain. Each supplied header must contain the same single nonempty UID.
+  Runtimes drain. Current Runtimes require the Environment header. If both are present,
+  each must contain the same single nonempty UID.
   [App `CreateSessionRequest.environment_uid`](../app/api/app_service.proto)
   is binary tag 3 (`environmentUid` in JSON), outside the nested SessionSpec Struct.
 - **CLI and Actions.** [Session creation](../cli/internal/session_dispatcher/session_dispatcher.go)

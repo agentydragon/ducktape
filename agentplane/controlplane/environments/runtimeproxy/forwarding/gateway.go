@@ -26,7 +26,7 @@ func NewGatewayProxy(observer *AssignmentObserver) *Gateway {
 }
 
 func (g *Gateway) Methods() (auth.Methods, error) {
-	controller, err := auth.Services([]string{peertls.EnvironmentControllerURI})
+	controller, err := auth.Services([]string{peertls.EnvironmentControllerURI, peertls.ControlPlaneObserverURI})
 	if err != nil {
 		return nil, err
 	}

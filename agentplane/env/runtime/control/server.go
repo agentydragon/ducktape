@@ -97,7 +97,7 @@ func New(config Config, backend environmentruntimepb.EnvironmentRuntimeServer, h
 // Listen opens the configured authenticated control listener and registers the
 // Environment Runtime, HarnessHost, executor stream, and standard gRPC health services.
 func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc.Server, error) {
-	transportCredentials, err := s.config.Security.ServerCredentials(environmentruntimetransport.RuntimeProxyURI, environmentruntimetransport.EnvironmentControllerURI)
+	transportCredentials, err := s.config.Security.ServerCredentials(environmentruntimetransport.RuntimeProxyURI, environmentruntimetransport.EnvironmentControllerURI, environmentruntimetransport.ControlPlaneObserverURI)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -225,15 +225,11 @@ func (s *Server) authorizeProxyPeer(ctx context.Context) error {
 	return nil
 }
 
-// Older proxies send only the legacy header. During rollout a proxy can send
-// both, but neither header can mask an invalid or conflicting value.
+// Require the Environment UID. Proxies still sending both headers for older
+// Runtimes must never supply ambiguous fencing metadata.
 func environmentMetadataValue(md metadata.MD) (string, bool) {
-	current, present := md[EnvironmentMetadata]
+	uid, ok := oneMetadataValue(md[EnvironmentMetadata])
 	legacy, old := md[legacyEnvironmentMetadata]
-	if !present {
-		return oneMetadataValue(legacy)
-	}
-	uid, ok := oneMetadataValue(current)
 	if !old {
 		return uid, ok
 	}
@@ -316,7 +312,8 @@ func (s *Server) passiveWatchContext(req *environmentruntimepb.WatchStateRequest
 }
 
 func (s *Server) authorizeControllerPeer(ctx context.Context) error {
-	if err := s.config.Security.AuthorizePeer(ctx, environmentruntimetransport.EnvironmentControllerURI); err != nil {
+	if s.config.Security.AuthorizePeer(ctx, environmentruntimetransport.ControlPlaneObserverURI) != nil &&
+		s.config.Security.AuthorizePeer(ctx, environmentruntimetransport.EnvironmentControllerURI) != nil {
 		return status.Error(codes.Unauthenticated, "observe-only peer is not authenticated as the Environment Controller")
 	}
 	return nil

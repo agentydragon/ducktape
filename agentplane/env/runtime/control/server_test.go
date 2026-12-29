@@ -304,13 +304,13 @@ func TestCallsRemainBoundToIncarnationAcrossIndependentGatewayWatches(t *testing
 			headers []string
 			want    codes.Code
 		}{
-			{[]string{legacyEnvironmentMetadata, "environment"}, codes.OK},
+			{[]string{legacyEnvironmentMetadata, "environment"}, codes.Unauthenticated},
 			{[]string{EnvironmentMetadata, "environment", legacyEnvironmentMetadata, "environment"}, codes.OK},
 			{[]string{EnvironmentMetadata, "environment", legacyEnvironmentMetadata, "other"}, codes.Unauthenticated},
 			{[]string{EnvironmentMetadata, "", legacyEnvironmentMetadata, "environment"}, codes.Unauthenticated},
 			{[]string{EnvironmentMetadata, "environment", legacyEnvironmentMetadata, ""}, codes.Unauthenticated},
 			{[]string{legacyEnvironmentMetadata, "environment", legacyEnvironmentMetadata, "environment"}, codes.Unauthenticated},
-			{[]string{legacyEnvironmentMetadata, "other"}, codes.PermissionDenied},
+			{[]string{EnvironmentMetadata, "other"}, codes.PermissionDenied},
 		} {
 			md := metadata.Pairs(tc.headers...)
 			md.Set(IncarnationMetadata, "pod")
