@@ -57,7 +57,7 @@ const (
 
 	environmentName = "workspace"
 
-	// A Sandbox row's UID is a UUID.
+	// An Environment row's UID is a UUID.
 	environmentUID            = "00000000-0000-4000-8000-000000000001"
 	otherEnvironmentUID       = "00000000-0000-4000-8000-000000000002"
 	deletingEnvironmentUID    = "00000000-0000-4000-8000-000000000003"
@@ -66,15 +66,15 @@ const (
 	delegatedIdentityName = "delegated-agent"
 )
 
-// testObjects are a namespace's objects: its Sandboxes as rows, and every other kind in a fake API server.
+// testObjects are a namespace's objects: its Environments as rows, and every other kind in a fake API server.
 type testObjects struct {
-	// objects serves every kind but Sandboxes.
+	// objects serves every kind but Environments.
 	objects client.WithWatch
 	rows    *recordstore.Store
 	db      *sql.DB
 }
 
-// readerWithEnvironments records each Sandbox in PostgreSQL.
+// readerWithEnvironments records each Environment in PostgreSQL.
 func readerWithEnvironments(t *testing.T, environments ...*environmentapi.Environment) testObjects {
 	t.Helper()
 	return readerWithWorkloads(t, environments)
@@ -91,7 +91,7 @@ func readerWithWorkloads(t *testing.T, environments []*environmentapi.Environmen
 	return recorded
 }
 
-// record writes sandbox as its row's next version, as another writer would, and sets sandbox's UID and resource
+// record writes environment as its row's next version, as another writer would, and sets environment's UID and resource
 // version to the row's.
 func (o testObjects) record(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
@@ -99,7 +99,7 @@ func (o testObjects) record(t *testing.T, environment *environmentapi.Environmen
 	recordstoretesting.Record(t, o.db, environment)
 }
 
-// environment is the named Sandbox's row.
+// environment is the named Environment's row.
 func (o testObjects) environment(t *testing.T, name string) *environmentapi.Environment {
 	t.Helper()
 	environment, err := o.rows.Get(t.Context(), types.NamespacedName{Namespace: discoveryNamespace, Name: name})
@@ -109,7 +109,7 @@ func (o testObjects) environment(t *testing.T, name string) *environmentapi.Envi
 	return environment
 }
 
-// forget deletes the named Sandbox's row, as its removal does.
+// forget deletes the named Environment's row, as its removal does.
 func (o testObjects) forget(t *testing.T, name string) {
 	t.Helper()
 	recordstoretesting.Forget(t, o.db, types.NamespacedName{Namespace: discoveryNamespace, Name: name})
@@ -120,7 +120,7 @@ func (o testObjects) records() recordstore.Records {
 	return recordstore.Records{Store: o.rows}
 }
 
-// options are options with the rows as the Sandbox records.
+// options are options with the rows as the Environment records.
 func (o testObjects) options(options Options) Options {
 	options.Records = o.rows
 	options.MinimumIdleSuspendAfter = time.Minute
@@ -128,7 +128,7 @@ func (o testObjects) options(options Options) Options {
 	return options
 }
 
-// reading is o with every kind but Sandboxes read through objects, which wraps o's.
+// reading is o with every kind but Environments read through objects, which wraps o's.
 func (o testObjects) reading(objects client.WithWatch) testObjects {
 	o.objects = objects
 	return o
@@ -169,7 +169,7 @@ func serveDiscovery(t *testing.T, objects testObjects, catalog runtimeconfig.Cat
 }
 
 // serveDiscoveryWithDelegation also returns the delegated Identity: created through PolicyService, and acted as by
-// the Sandbox, when delegatedMethods is non-nil.
+// the Environment, when delegatedMethods is non-nil.
 func serveDiscoveryWithDelegation(
 	t *testing.T,
 	objects testObjects,
@@ -449,7 +449,7 @@ func TestRebindWaitsForNewIdentityBeforeCheckingRunningEnvironment(t *testing.T)
 	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, fixtureMethods(t), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) }))
 	request := &environmentpb.SetEnvironmentIdentityRequest{EnvironmentUid: environmentUID, ActingIdentityUid: proto.String(identity.UID)}
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), request); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("expected running Sandbox rejection after Identity propagation, got %v", err)
+		t.Fatalf("expected running Environment rejection after Identity propagation, got %v", err)
 	}
 }
 
@@ -515,13 +515,13 @@ func TestIdentityRecordIsOnlyTheCurrentEnvironmentsRegistration(t *testing.T) {
 	request := &environmentpb.GetEnvironmentIdentityRecordRequest{EnvironmentUid: target.GetUid()}
 	for _, test := range []struct {
 		name string
-		// holder is the UID of the Sandbox the registration is for, which acts as identity; empty registers nothing.
+		// holder is the UID of the Environment the registration is for, which acts as identity; empty registers nothing.
 		holder, identity string
 		expected         string
 	}{
 		{name: "no retained record"},
-		{name: "current Sandbox", holder: environmentUID, identity: "review-agent", expected: "review-agent"},
-		{name: "prior Sandbox of the name", holder: "00000000-0000-4000-8000-000000000099", identity: "old-agent"},
+		{name: "current Environment", holder: environmentUID, identity: "review-agent", expected: "review-agent"},
+		{name: "prior Environment of the name", holder: "00000000-0000-4000-8000-000000000099", identity: "old-agent"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			objects := readerWithEnvironments(t, environmentObject(environmentUID))
@@ -638,7 +638,7 @@ func TestIdentityEnvironmentReadsFollowEnvironmentBindingWithoutActorPrivileges(
 		t.Fatal(err)
 	}
 	if len(listed.Items) != 1 || listed.Items[0].GetName() != environmentName {
-		t.Fatalf("Identity list = %+v; want only the Sandbox bound to agent", listed.Items)
+		t.Fatalf("Identity list = %+v; want only the Environment bound to agent", listed.Items)
 	}
 	descriptor := listed.Items[0]
 	if descriptor.GetActions().GetResumeEligibility() != nil || descriptor.GetActions().GetResumeToken() != "" ||
@@ -646,10 +646,10 @@ func TestIdentityEnvironmentReadsFollowEnvironmentBindingWithoutActorPrivileges(
 		t.Fatalf("Identity descriptor inherited lifecycle authority: %+v", descriptor)
 	}
 	if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: descriptor.GetUid()}); err != nil {
-		t.Fatalf("Identity GetEnvironment own Sandbox: %v", err)
+		t.Fatalf("Identity GetEnvironment own Environment: %v", err)
 	}
 	if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: string(second.UID)}); status.Code(err) != codes.NotFound {
-		t.Fatalf("Identity GetEnvironment other Identity Sandbox = %v, want NotFound", err)
+		t.Fatalf("Identity GetEnvironment other Identity Environment = %v, want NotFound", err)
 	}
 	// An earlier incarnation cannot act for the Environment or pass delegated admission.
 	if _, err := rpc.GetEnvironment(delegatedServiceContext(t, peertls.ActionsURI, auth.Identity{Name: "agent", UID: "agent-uid-old"}), &environmentpb.GetEnvironmentRequest{EnvironmentUid: descriptor.GetUid()}); status.Code(err) != codes.PermissionDenied {
@@ -669,7 +669,7 @@ func TestIdentityEnvironmentReadsFollowEnvironmentBindingWithoutActorPrivileges(
 	// A direct service reader keeps its broad inventory grant.
 	direct, err := rpc.ListEnvironments(serviceContext(t, peertls.ActionsURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
 	if err != nil || len(direct.Items) != 2 {
-		t.Fatalf("direct component reader list = %+v, %v; want both Sandboxes", direct, err)
+		t.Fatalf("direct component reader list = %+v, %v; want both Environments", direct, err)
 	}
 }
 
@@ -855,7 +855,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleEnvironmentAttachments(t *tes
 			_, missing := rpc.GetEnvironmentByName(t.Context(), &environmentpb.GetEnvironmentByNameRequest{Name: "missing"})
 			_, foreign := rpc.GetEnvironmentByName(t.Context(), &environmentpb.GetEnvironmentByNameRequest{Name: unbound.Name})
 			if status.Code(missing) != codes.NotFound || !proto.Equal(status.Convert(foreign).Proto(), status.Convert(missing).Proto()) {
-				t.Fatalf("direct Identity lookup of missing and unbound Sandboxes = %v, %v; want same NotFound status", missing, foreign)
+				t.Fatalf("direct Identity lookup of missing and unbound Environments = %v, %v; want same NotFound status", missing, foreign)
 			}
 			// A workload registration acts as the Identity, so PolicyService would refuse to delete it.
 			policyFixture.DeleteOutOfBandAndWait(t, identity)
@@ -948,7 +948,7 @@ func TestDirectComponentReaderListAndGetWithoutAServiceAccount(t *testing.T) {
 	}
 	unchanged := objects.environment(t, environmentName)
 	if !unchanged.Spec.Running || unchanged.Spec.WakeGeneration != 0 {
-		t.Fatalf("discovery changed Sandbox desired state: running=%t generation=%d", unchanged.Spec.Running, unchanged.Spec.WakeGeneration)
+		t.Fatalf("discovery changed Environment desired state: running=%t generation=%d", unchanged.Spec.Running, unchanged.Spec.WakeGeneration)
 	}
 }
 
@@ -1032,7 +1032,7 @@ func TestDiscoveryReportsResumeDenialAndReadinessFactsWithoutEffects(t *testing.
 	}
 	unchanged := objects.environment(t, environmentName)
 	if !unchanged.Spec.Running || unchanged.Spec.WakeGeneration != 0 {
-		t.Fatalf("discovery changed Sandbox desired state: running=%t generation=%d", unchanged.Spec.Running, unchanged.Spec.WakeGeneration)
+		t.Fatalf("discovery changed Environment desired state: running=%t generation=%d", unchanged.Spec.Running, unchanged.Spec.WakeGeneration)
 	}
 }
 
@@ -1061,7 +1061,7 @@ func TestComponentReaderDoesNotInheritOtherServiceWakeAuthority(t *testing.T) {
 	}
 	unchanged := objects.environment(t, environmentName)
 	if !unchanged.Spec.Running || unchanged.Spec.WakeGeneration != 0 {
-		t.Fatalf("wake assessment changed Sandbox desired state: running=%t generation=%d", unchanged.Spec.Running, unchanged.Spec.WakeGeneration)
+		t.Fatalf("wake assessment changed Environment desired state: running=%t generation=%d", unchanged.Spec.Running, unchanged.Spec.WakeGeneration)
 	}
 }
 
@@ -1118,7 +1118,7 @@ func TestGetReturnsTheCanonicalEnvironmentAndCurrentPodProjection(t *testing.T) 
 	if got.GetObservedState().GetReadiness().GetState() != environmentpb.ReadinessState_READINESS_STATE_READY ||
 		got.GetObservedState().GetPhase() != environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_RUNNING || got.GetObservedState().GetSuspendedBy() != "Idle" ||
 		got.GetConfiguration().GetIdleSuspendAfter().AsDuration() != 3*time.Minute || got.GetObservedState().GetIdleSuspendAt().AsTime() != idleSuspendAt.Time {
-		t.Fatalf("Sandbox status projection = %v", got)
+		t.Fatalf("Environment status projection = %v", got)
 	}
 	if len(got.GetObservedState().GetAutosuspendBlockers()) != 2 || got.GetObservedState().GetAutosuspendBlockers()[0].GetSessionId() != sessionID {
 		t.Fatalf("autosuspend blockers = %v", got.GetObservedState().GetAutosuspendBlockers())
@@ -1159,7 +1159,7 @@ func TestDelegatedIdentityReadsUseLiveBindingAndTargetUIDFences(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(listed.Items) != 1 || listed.Items[0].GetUid() != environmentUID {
-		t.Fatalf("delegated ListEnvironments returned %+v, want the effective caller's current Sandbox", listed.Items)
+		t.Fatalf("delegated ListEnvironments returned %+v, want the effective caller's current Environment", listed.Items)
 	}
 	gotResponse, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: listed.Items[0].GetUid()})
 	got := gotResponse.GetEnvironment()
@@ -1306,7 +1306,7 @@ func TestGetRejectsStaleAndDeletingEnvironmentIncarnations(t *testing.T) {
 		wantGet     bool
 	}{
 		{name: "stale UID", environment: environmentObject(environmentUID), requested: "00000000-0000-4000-8000-000000000099", wantListed: 1},
-		{name: "deleting Sandbox", environment: deletingEnvironment(), requested: environmentUID, wantListed: 1, wantGet: true},
+		{name: "deleting Environment", environment: deletingEnvironment(), requested: environmentUID, wantListed: 1, wantGet: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			reader := readerWithEnvironments(t, test.environment)
@@ -1360,7 +1360,7 @@ func TestDiscoveryValidatesLimitsPageTokensAndExactHandles(t *testing.T) {
 	}
 }
 
-// failingPodReader fails each read of the Sandbox's Pod.
+// failingPodReader fails each read of the Environment's Pod.
 type failingPodReader struct{ client.WithWatch }
 
 func (r failingPodReader) Get(ctx context.Context, key types.NamespacedName, object client.Object, options ...client.GetOption) error {
@@ -1376,7 +1376,7 @@ func TestRecordAndKubernetesReadFailuresReturnUnavailable(t *testing.T) {
 		reader func(t *testing.T) testObjects
 	}{
 		{
-			name: "Sandbox read",
+			name: "Environment read",
 			reader: func(t *testing.T) testObjects {
 				objects := baseReader(t)
 				if _, err := objects.db.ExecContext(t.Context(), `ALTER TABLE sandbox_record RENAME TO unreadable_sandbox_record`); err != nil {
@@ -1524,10 +1524,10 @@ func TestCollectionSnapshotSurvivesDeletionDuringEligibilityRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rows := grpcstream.Opening(t, stream); len(rows) != 0 {
-		t.Fatalf("collection snapshot included the deleted Sandbox: %v", rows)
+		t.Fatalf("collection snapshot included the deleted Environment: %v", rows)
 	}
 	if !reader.changed {
-		t.Fatal("test did not delete the Sandbox during projection")
+		t.Fatal("test did not delete the Environment during projection")
 	}
 }
 
@@ -1551,10 +1551,10 @@ func TestGetFencesEnvironmentReplacementDuringProjection(t *testing.T) {
 		t.Fatalf("GetEnvironment during same-name replacement = %v, want NotFound", err)
 	}
 	if !reader.changed {
-		t.Fatal("test did not install the same-name Sandbox replacement during projection")
+		t.Fatal("test did not install the same-name Environment replacement during projection")
 	}
 	if current := base.environment(t, environmentName); current.UID != replacement.UID {
-		t.Fatalf("current Sandbox UID = %q, want replacement UID %q", current.UID, replacement.UID)
+		t.Fatalf("current Environment UID = %q, want replacement UID %q", current.UID, replacement.UID)
 	}
 }
 
@@ -1582,7 +1582,7 @@ func TestGetUsesRevalidatedIdentityAfterPodProjection(t *testing.T) {
 		t.Fatalf("GetEnvironment after Identity binding changed during Pod projection = %v, want NotFound", err)
 	}
 	if !reader.changed {
-		t.Fatal("test did not change Sandbox Identity during Pod projection")
+		t.Fatal("test did not change Environment Identity during Pod projection")
 	}
 }
 

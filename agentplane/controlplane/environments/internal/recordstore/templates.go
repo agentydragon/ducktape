@@ -29,7 +29,7 @@ var (
 	ErrTemplateExists = errors.New("environment template already exists")
 )
 
-// Template is what the Sandboxes naming it start from. The store assigns its UID when it is created.
+// Template is what the Environments naming it start from. The store assigns its UID when it is created.
 type Template struct {
 	Name string
 	UID  uuid.UUID
@@ -109,7 +109,7 @@ func (s *Store) TemplateNames(ctx context.Context) ([]string, error) {
 // after a change of the LISTEN connection.
 func (s *Store) SubscribeTemplateNames(changed func(name string)) (reconnected <-chan struct{}, stop func(), err error) {
 	if s.changes == nil {
-		return nil, nil, errors.New("Sandbox record store is not listening")
+		return nil, nil, errors.New("Environment record store is not listening")
 	}
 	return s.changes.SubscribePayload(TemplateChannel, changed)
 }
@@ -268,7 +268,7 @@ func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, 
 	return Template{Name: name, UID: uid, Spec: *spec}, err
 }
 
-// DeleteTemplate removes the template of this name and UID. Sandboxes naming it fail their next start.
+// DeleteTemplate removes the template of this name and UID. Environments naming it fail their next start.
 func (s *Store) DeleteTemplate(ctx context.Context, name string, uid uuid.UUID) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		if err := lockTemplate(ctx, q, name, uid); err != nil {

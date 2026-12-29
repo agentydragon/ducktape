@@ -44,16 +44,16 @@ func TestLegacyEnvironmentMetadataAndDeepCopy(t *testing.T) {
  "creationTimestamp":"2026-01-01T00:00:00Z","deletionTimestamp":"2026-01-02T00:00:00Z",
  "labels":{"agentplane.allegedly.works/preset":"legacy","other":"test"},"annotations":{"note":"keep"}},
  "spec":{"template":"pod","inboxTags":["first"]},"status":{"incarnation":{"name":"runner","uid":"pod-uid"}}}`)
-	var sb environmentapi.Environment
-	if err := decodeLegacyEnvironment(raw, &sb); err != nil {
+	var environment environmentapi.Environment
+	if err := decodeLegacyEnvironment(raw, &environment); err != nil {
 		t.Fatal(err)
 	}
-	if sb.Namespace != "placement" || sb.Name != "worker" || sb.UID != "first" || sb.Revision != "13" || sb.Generation != 7 || sb.CreationTimestamp.IsZero() || sb.DeletionTimestamp.IsZero() || sb.Status.Incarnation == nil || len(sb.Spec.InboxTags) != 1 {
-		t.Fatalf("decoded %+v", sb)
+	if environment.Namespace != "placement" || environment.Name != "worker" || environment.UID != "first" || environment.Revision != "13" || environment.Generation != 7 || environment.CreationTimestamp.IsZero() || environment.DeletionTimestamp.IsZero() || environment.Status.Incarnation == nil || len(environment.Spec.InboxTags) != 1 {
+		t.Fatalf("decoded %+v", environment)
 	}
-	clone := sb.DeepCopy()
-	if sb.Preset == nil || *sb.Preset != "legacy" || len(sb.Labels) != 1 {
-		t.Fatalf("legacy preset: %+v", sb)
+	clone := environment.DeepCopy()
+	if environment.Preset == nil || *environment.Preset != "legacy" || len(environment.Labels) != 1 {
+		t.Fatalf("legacy preset: %+v", environment)
 	}
 	*clone.Preset = "other"
 	clone.Labels["other"] = "other"
@@ -61,8 +61,8 @@ func TestLegacyEnvironmentMetadataAndDeepCopy(t *testing.T) {
 	clone.DeletionTimestamp.Time = time.Time{}
 	clone.Spec.InboxTags[0] = "other"
 	clone.Status.Incarnation.Name = "other"
-	if *sb.Preset != "legacy" || sb.Labels["other"] != "test" || sb.Annotations["note"] != "keep" || sb.DeletionTimestamp.IsZero() || sb.Spec.InboxTags[0] != "first" || sb.Status.Incarnation.Name != "runner" {
-		t.Fatalf("copy mutated original %+v", sb)
+	if *environment.Preset != "legacy" || environment.Labels["other"] != "test" || environment.Annotations["note"] != "keep" || environment.DeletionTimestamp.IsZero() || environment.Spec.InboxTags[0] != "first" || environment.Status.Incarnation.Name != "runner" {
+		t.Fatalf("copy mutated original %+v", environment)
 	}
 }
 

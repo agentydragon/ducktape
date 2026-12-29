@@ -60,7 +60,7 @@ func TestMain(m *testing.M) {
 }
 
 type watchFixture struct {
-	// objects serves every kind but Sandboxes, from the API server.
+	// objects serves every kind but Environments, from the API server.
 	objects      client.WithWatch
 	db           *sql.DB
 	rows         *recordstore.Store
@@ -69,7 +69,7 @@ type watchFixture struct {
 	identityName string
 	identityUID  string
 	ctx          context.Context
-	// lookups counts the Identity lookups the service made: each descriptor read of the Sandbox makes some.
+	// lookups counts the Identity lookups the service made: each descriptor read of the Environment makes some.
 	lookups    *atomic.Int64
 	readerCtx  context.Context
 	identities *switchableIdentities
@@ -123,7 +123,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	var reads atomic.Int32
 	pods := watch.NewRaceFreeFake()
 	selected := make(chan struct{}, 2)
-	// Each re-read of the Sandbox reads its incarnation Pod from the API server.
+	// Each re-read of the Environment reads its incarnation Pod from the API server.
 	environment := environmentObject(environmentUID)
 	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "runner", UID: "pod-uid-current"}
 	base := readerWithEnvironments(t, environment)
@@ -184,7 +184,7 @@ func newWatchFixture(t *testing.T) watchFixture {
 }
 
 type watchFixtureOptions struct {
-	// afterLookup runs after each Identity lookup the service makes, which descriptor reads of a Sandbox make.
+	// afterLookup runs after each Identity lookup the service makes, which descriptor reads of an Environment make.
 	afterLookup func(name string, policy *policyservicetesting.Fixture, identities *identitycache.Cache)
 	// authInterval is how often idle watches revalidate their caller and re-read what they show.
 	authInterval time.Duration
@@ -284,7 +284,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 }
 
-// environment is the named Sandbox's row; the fixture's own when name is empty.
+// environment is the named Environment's row; the fixture's own when name is empty.
 func (f watchFixture) environment(t *testing.T) *environmentapi.Environment {
 	t.Helper()
 	environment, err := f.rows.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name})
@@ -294,7 +294,7 @@ func (f watchFixture) environment(t *testing.T) *environmentapi.Environment {
 	return environment
 }
 
-// record writes sandbox as its row's next version, as another writer would, and sets its UID and resource version
+// record writes environment as its row's next version, as another writer would, and sets its UID and resource version
 // to the row's.
 func (f watchFixture) record(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
@@ -302,13 +302,13 @@ func (f watchFixture) record(t *testing.T, environment *environmentapi.Environme
 	recordstoretesting.Record(t, f.db, environment)
 }
 
-// forget deletes sandbox's row, as its removal does.
+// forget deletes environment's row, as its removal does.
 func (f watchFixture) forget(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
 	recordstoretesting.Forget(t, f.db, environment.Key())
 }
 
-// recordAndAwaitRead records sandbox, then waits until the service has read it again: until it has made more
+// recordAndAwaitRead records environment, then waits until the service has read it again: until it has made more
 // Identity lookups since than one descriptor read in flight at the write can account for.
 func (f watchFixture) recordAndAwaitRead(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
@@ -318,7 +318,7 @@ func (f watchFixture) recordAndAwaitRead(t *testing.T, environment *environmenta
 		select {
 		case <-time.After(10 * time.Millisecond):
 		case <-f.ctx.Done():
-			t.Fatal("the service did not read the Sandbox again")
+			t.Fatal("the service did not read the Environment again")
 		}
 	}
 }

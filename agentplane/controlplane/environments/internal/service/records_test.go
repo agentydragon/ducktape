@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// TestRowsServeEnvironmentReadsAndWakeWatches changes Sandboxes only through their rows, and revalidates idle
+// TestRowsServeEnvironmentReadsAndWakeWatches changes Environments only through their rows, and revalidates idle
 // watches hourly, so every frame after the opening comes from a change notice or a listener reconnect.
 func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 	f := newWatchFixtureWith(t, watchFixtureOptions{authInterval: time.Hour})

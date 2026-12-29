@@ -39,7 +39,7 @@ import (
 
 const maxLimit = 100
 
-// Service serves inventory and lifecycle requests for one Sandbox namespace.
+// Service serves inventory and lifecycle requests for one Environment namespace.
 type Service struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 
@@ -47,11 +47,11 @@ type Service struct {
 	objects    client.WithWatch
 	identities auth.IdentityUIDReader
 	claims     *environmentclaims.Owner
-	// records holds the Sandbox records and the templates.
+	// records holds the Environment records and the templates.
 	records            *recordstore.Store
 	watchWriteTimeout  time.Duration
 	assignmentInterval time.Duration
-	// writes reads and writes the Sandboxes management changes.
+	// writes reads and writes the Environments management changes.
 	writes                 recordstore.Records
 	environments           *environmentreader.Reader
 	runtime                runtimeconfig.Catalog
@@ -74,7 +74,7 @@ type Service struct {
 	acceptTemplateCreates  bool
 }
 
-// New serves namespace's Sandboxes; identities resolves the live incarnation of Identities in namespace.
+// New serves namespace's Environments; identities resolves the live incarnation of Identities in namespace.
 func New(
 	namespace string,
 	objects client.WithWatch,
@@ -84,7 +84,7 @@ func New(
 	options Options,
 ) (*Service, error) {
 	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil || options.Records == nil || options.MinimumIdleSuspendAfter <= 0 {
-		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager, Identity claims, Sandbox records and a positive minimum idle suspend duration are required")
+		return nil, errors.New("Environment namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager, Identity claims, Environment records and a positive minimum idle suspend duration are required")
 	}
 	environments, err := environmentreader.New(namespace, options.Records, identities)
 	if err != nil {
@@ -119,15 +119,15 @@ func New(
 // Options supplies independent component roles and the optional replica-local Runtime transport.
 type Options struct {
 	WatchWriteTimeout time.Duration
-	// Claims holds the Identity claims of the Sandboxes the service binds; required.
+	// Claims holds the Identity claims of the Environments the service binds; required.
 	Claims *environmentclaims.Owner
-	// Records holds the Sandbox records and the templates; required, and listening.
+	// Records holds the Environment records and the templates; required, and listening.
 	Records            *recordstore.Store
 	assignmentInterval time.Duration
 	RuntimeDiagnostics RuntimeDiagnostics
 	HostResources      hostresources.Reader
 	GuestResources     GuestResources
-	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
+	// WorkloadInspector reads Environment registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
 	// with Unavailable.
 	WorkloadInspector requester.Inspector
 	RegistrationWatch policypb.PolicyServiceClient
@@ -290,8 +290,8 @@ func (s *Service) ListEnvironments(ctx context.Context, request *environmentpb.L
 }
 
 // listIdentityEnvironments filters by self or explicit read access and then fences
-// every descriptor against the exact Sandbox UID and Identity UID again after projection. The
-// page token is only a lexical cursor; it cannot select or expose a Sandbox outside this Identity's
+// every descriptor against the exact Environment UID and Identity UID again after projection. The
+// page token is only a lexical cursor; it cannot select or expose an Environment outside this Identity's
 // live binding.
 func (s *Service) listIdentityEnvironments(
 	ctx context.Context,
@@ -300,7 +300,7 @@ func (s *Service) listIdentityEnvironments(
 ) (*environmentpb.ListEnvironmentsResponse, error) {
 	items, _, err := s.records.ListPage(ctx, s.namespace, request.GetPageToken(), 0)
 	if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment inventory is unavailable", err)
 	}
 	response := &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{}}
 	for i := range items {
@@ -312,7 +312,7 @@ func (s *Service) listIdentityEnvironments(
 		readable, err := s.canReadEnvironment(ctx, caller.identity, target)
 		if err != nil {
 			slog.ErrorContext(ctx, "Environment inventory acting Identity read failed", "error", err)
-			return nil, status.Error(codes.Unavailable, "Sandbox Identity is unavailable")
+			return nil, status.Error(codes.Unavailable, "Environment Identity is unavailable")
 		}
 		if !readable {
 			continue
@@ -327,7 +327,7 @@ func (s *Service) listIdentityEnvironments(
 		}
 		visible, err := s.revalidateDescriptor(ctx, descriptor, caller, false)
 		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox Identity is unavailable", err)
+			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment Identity is unavailable", err)
 		}
 		if visible {
 			response.Items = append(response.Items, descriptor)
@@ -340,7 +340,7 @@ func (s *Service) listIdentityEnvironments(
 func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnvironmentsRequest, caller environmentCaller) (*environmentpb.ListEnvironmentsResponse, error) {
 	items, next, err := s.records.ListPage(ctx, s.namespace, request.GetPageToken(), int64(request.GetLimit()))
 	if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment inventory is unavailable", err)
 	}
 	response := &environmentpb.ListEnvironmentsResponse{NextPageToken: next}
 	for i := range items {
@@ -351,7 +351,7 @@ func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnviro
 		}
 		visible, err := s.revalidateDescriptor(ctx, descriptor, caller, true)
 		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
+			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment inventory is unavailable", err)
 		}
 		if !visible {
 			continue
@@ -439,8 +439,8 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 		if status.Code(err) == codes.NotFound {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
 		}
-		slog.ErrorContext(ctx, "Environment discovery Sandbox read failed", "error", err)
-		return nil, "", status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
+		slog.ErrorContext(ctx, "Environment discovery Environment read failed", "error", err)
+		return nil, "", status.Error(codes.Unavailable, "Environment inventory is unavailable")
 	}
 	broad := s.broadReader(ctx, identity)
 	if expectedUID != "" && view.Identity.Uid != expectedUID {
@@ -456,7 +456,7 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 		readable, err := s.canReadEnvironment(ctx, identity.identity, view.Identity)
 		if err != nil {
 			slog.ErrorContext(ctx, "Environment discovery owner read failed", "error", err)
-			return nil, "", status.Error(codes.Unavailable, "Sandbox Identity is unavailable")
+			return nil, "", status.Error(codes.Unavailable, "Environment Identity is unavailable")
 		}
 		if !readable {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
@@ -469,7 +469,7 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 	visible, err := s.revalidateDescriptor(ctx, descriptor, identity, broad)
 	if err != nil {
 		slog.ErrorContext(ctx, "Environment discovery authorization recheck failed", "error", err)
-		return nil, "", status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
+		return nil, "", status.Error(codes.Unavailable, "Environment inventory is unavailable")
 	}
 	if !visible {
 		return nil, "", status.Error(codes.NotFound, "environment not found")
@@ -486,7 +486,7 @@ func deleting(object *environmentapi.Environment) bool {
 }
 
 // revalidateDescriptor fences the authorization and target identity again after assembling the
-// Pod-inclusive projection. The extra reads close the window in which the Sandbox or its owner
+// Pod-inclusive projection. The extra reads close the window in which the Environment or its owner
 // could change while the Pod was being fetched.
 func (s *Service) revalidateDescriptor(
 	ctx context.Context,
@@ -540,7 +540,7 @@ func (s *Service) describe(
 		err := s.objects.Get(ctx, types.NamespacedName{Namespace: object.Namespace, Name: incarnation.Name}, candidate)
 		if err != nil && !apierrors.IsNotFound(err) {
 			slog.ErrorContext(ctx, "Environment inventory Pod read failed", "error", err)
-			return nil, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
+			return nil, status.Error(codes.Unavailable, "Environment inventory is unavailable")
 		}
 		if err == nil {
 			pod = candidate
@@ -549,7 +549,7 @@ func (s *Service) describe(
 	descriptor, err := view.View(object, pod)
 	if err != nil {
 		slog.ErrorContext(ctx, "Environment inventory projection failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
+		return nil, status.Error(codes.Unavailable, "Environment inventory is unavailable")
 	}
 	automaticWake := environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_UNSPECIFIED
 	switch object.Status.OperatingMode {

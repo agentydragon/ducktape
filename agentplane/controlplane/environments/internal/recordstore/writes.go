@@ -19,29 +19,29 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// A Sandbox's record goes through Create, any number of WriteSpec and WriteStatus calls, RequestDeletion and, once its
-// teardown ended, Remove. Every write but Create takes the Sandbox as its caller read it, and applies only while the
+// An Environment's record goes through Create, any number of WriteSpec and WriteStatus calls, RequestDeletion and, once its
+// teardown ended, Remove. Every write but Create takes the Environment as its caller read it, and applies only while the
 // record is still that incarnation at that revision. A write that changes the row takes the next
 // revision and notifies Channel in its transaction. Callers validate the content. The store requires an exact acting
 // Identity on create and spec writes.
 
 var (
-	// ErrNameTaken: a Sandbox of that name is recorded, a deleting one included.
-	ErrNameTaken = errors.New("a Sandbox of that name is recorded")
+	// ErrNameTaken: an Environment of that name is recorded, a deleting one included.
+	ErrNameTaken = errors.New("an Environment of that name is recorded")
 	// ErrChanged: another incarnation holds the name, or a later write changed the record since the caller read it.
-	ErrChanged = errors.New("the recorded Sandbox changed since it was read")
-	// ErrTemplateReferenceChanged: a write tried to change the template a recorded Sandbox is pinned to.
-	ErrTemplateReferenceChanged = errors.New("the recorded Sandbox template reference is immutable")
+	ErrChanged = errors.New("the recorded Environment changed since it was read")
+	// ErrTemplateReferenceChanged: a write tried to change the template a recorded Environment is pinned to.
+	ErrTemplateReferenceChanged = errors.New("the recorded Environment template reference is immutable")
 	// ErrBackendChanged: a write tried to change the backend choice an Environment was created with.
 	ErrBackendChanged = errors.New("the recorded Environment's backend choice is immutable")
 	// ErrRuntimeAssignmentChanged: a write would overwrite a newer or conflicting assignment generation.
 	ErrRuntimeAssignmentChanged = errors.New("the recorded Runtime assignment changed since it was read")
-	// ErrNotDeleting: nobody requested the Sandbox's deletion, so its record stays.
-	ErrNotDeleting = errors.New("the Sandbox's deletion was not requested")
+	// ErrNotDeleting: nobody requested the Environment's deletion, so its record stays.
+	ErrNotDeleting = errors.New("the Environment's deletion was not requested")
 )
 
-// Create records a new Sandbox with sandbox's name, labels, annotations and spec, under a new UID, with generation 1,
-// the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
+// Create records a new Environment with environment's name, labels, annotations and spec, under a new UID, with generation 1,
+// the creation time and no status, and sets environment to the record. It resolves the template name once in the insert
 // transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, environment *environmentapi.Environment) error {
 	return s.create(ctx, environment, false, nil)
@@ -81,7 +81,7 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 		})
 		created.Revision, templateUID = insertEnvironmentRow.ResourceVersion, insertEnvironmentRow.TemplateUID
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("create Sandbox %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
+			return fmt.Errorf("create Environment %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
 		if err != nil {
 			return err
@@ -104,7 +104,7 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 	})
 }
 
-// WriteSpec writes sandbox's spec over its record; a changed spec takes the next generation.
+// WriteSpec writes environment's spec over its record; a changed spec takes the next generation.
 func (s *Store) WriteSpec(ctx context.Context, environment *environmentapi.Environment) error {
 	return s.writeSpec(ctx, environment, nil)
 }
@@ -117,14 +117,14 @@ func (s *Store) writeSpec(ctx context.Context, environment *environmentapi.Envir
 	return s.write(ctx, environment, true, debit, func(next *environmentapi.Environment, _ time.Time) { next.Spec = *spec })
 }
 
-// WriteStatus writes sandbox's status over its record.
+// WriteStatus writes environment's status over its record.
 func (s *Store) WriteStatus(ctx context.Context, environment *environmentapi.Environment) error {
 	status := environment.Status.DeepCopy()
 	return s.write(ctx, environment, false, nil, func(next *environmentapi.Environment, _ time.Time) { next.Status = *status })
 }
 
-// RequestDeletion marks the Sandbox deleted at the database's time, with the next generation. Its record stays until
-// Remove. A Sandbox already marked stays as it is.
+// RequestDeletion marks the Environment deleted at the database's time, with the next generation. Its record stays until
+// Remove. An Environment already marked stays as it is.
 func (s *Store) RequestDeletion(ctx context.Context, environment *environmentapi.Environment) error {
 	return s.write(ctx, environment, true, nil, func(next *environmentapi.Environment, now time.Time) {
 		if next.DeletionTimestamp == nil {
@@ -134,7 +134,7 @@ func (s *Store) RequestDeletion(ctx context.Context, environment *environmentapi
 	})
 }
 
-// Remove deletes the record of a Sandbox whose deletion was requested, once its teardown ended.
+// Remove deletes the record of an Environment whose deletion was requested, once its teardown ended.
 func (s *Store) Remove(ctx context.Context, environment *environmentapi.Environment) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		current, _, err := s.lockRead(ctx, q, environment)
@@ -142,7 +142,7 @@ func (s *Store) Remove(ctx context.Context, environment *environmentapi.Environm
 			return err
 		}
 		if current.DeletionTimestamp == nil {
-			return fmt.Errorf("remove Sandbox %s/%s: %w", current.Namespace, current.Name, ErrNotDeleting)
+			return fmt.Errorf("remove Environment %s/%s: %w", current.Namespace, current.Name, ErrNotDeleting)
 		}
 		if err := q.DeleteSandbox(ctx, string(current.UID)); err != nil {
 			return err
@@ -151,14 +151,14 @@ func (s *Store) Remove(ctx context.Context, environment *environmentapi.Environm
 	})
 }
 
-// write stores what change makes of sandbox's record, unless that is the same record, and sets sandbox to the result.
+// write stores what change makes of environment's record, unless that is the same record, and sets environment to the result.
 // It preserves the exact persisted template name and UID pair. With generational, a changed record takes the next
 // generation, as a spec change or deletion does.
 func (s *Store) write(
 	ctx context.Context, environment *environmentapi.Environment, generational bool, debit func(context.Context, *sql.Tx) error, change func(next *environmentapi.Environment, now time.Time),
 ) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		// Lock the caller before the Sandbox, matching rolling-upgrade writers.
+		// Lock the caller before the Environment, matching rolling-upgrade writers.
 		// A failed version check rolls the debit back before policy is retried.
 		if debit != nil {
 			if err := debit(ctx, tx); err != nil {
@@ -180,7 +180,7 @@ func (s *Store) write(
 			return ErrVolumeConflict
 		}
 		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
-			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
+			return fmt.Errorf("write Environment %s changes its template reference: %w",
 				current.Key(), ErrTemplateReferenceChanged)
 		}
 		if !equality.Semantic.DeepEqual(next.Spec.Backend, current.Spec.Backend) {
@@ -213,8 +213,8 @@ func (s *Store) write(
 	})
 }
 
-// lockRead reads sandbox's record for update, with the transaction's time. It fails with ErrChanged unless the record
-// is the incarnation and resource version sandbox was read at.
+// lockRead reads environment's record for update, with the transaction's time. It fails with ErrChanged unless the record
+// is the incarnation and resource version environment was read at.
 func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, environment *environmentapi.Environment) (*environmentapi.Environment, time.Time, error) {
 	name := environment.Key()
 	now, err := q.LockSandbox(ctx, name.Namespace, name.Name)
@@ -230,7 +230,7 @@ func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, environment *en
 		return nil, now, err
 	}
 	if current.UID != environment.UID || current.Revision != environment.Revision {
-		return nil, now, fmt.Errorf("Sandbox %s read as UID %s at version %s is recorded as UID %s at version %s: %w",
+		return nil, now, fmt.Errorf("Environment %s read as UID %s at version %s is recorded as UID %s at version %s: %w",
 			name, environment.UID, environment.Revision, current.UID, current.Revision, ErrChanged)
 	}
 	var columns runtimeAssignmentColumns

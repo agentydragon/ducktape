@@ -12,37 +12,37 @@ type InvalidEnvironmentError struct{ Reason string }
 
 func (e *InvalidEnvironmentError) Error() string { return e.Reason }
 
-// EnvironmentRunningError means teardown is refused until the operator suspends the Sandbox.
+// EnvironmentRunningError means teardown is refused until the operator suspends the Environment.
 type EnvironmentRunningError struct{ Name string }
 
 func (e *EnvironmentRunningError) Error() string {
-	return fmt.Sprintf("sandbox %s is running; suspend it before deleting it", e.Name)
+	return fmt.Sprintf("environment %s is running; suspend it before deleting it", e.Name)
 }
 
-// EnvironmentNotStoppedError means the Sandbox's Identity changes only once nothing runs as it.
+// EnvironmentNotStoppedError means the Environment's Identity changes only once nothing runs as it.
 type EnvironmentNotStoppedError struct{ Name string }
 
 func (e *EnvironmentNotStoppedError) Error() string {
-	return fmt.Sprintf("sandbox %s is not stopped; suspend it before changing its Identity", e.Name)
+	return fmt.Sprintf("environment %s is not stopped; suspend it before changing its Identity", e.Name)
 }
 
 // EnvironmentModeUnknownError means the controller has not reported a usable operating mode.
 type EnvironmentModeUnknownError struct{ Name string }
 
 func (e *EnvironmentModeUnknownError) Error() string {
-	return fmt.Sprintf("sandbox %s has no controller-reported operating mode yet", e.Name)
+	return fmt.Sprintf("environment %s has no controller-reported operating mode yet", e.Name)
 }
 
-// EnvironmentTearingDownError means deletion has started and the Sandbox no longer accepts changes.
+// EnvironmentTearingDownError means deletion has started and the Environment no longer accepts changes.
 type EnvironmentTearingDownError struct{ Name string }
 
 func (e *EnvironmentTearingDownError) Error() string {
-	return fmt.Sprintf("sandbox %s is being deleted", e.Name)
+	return fmt.Sprintf("environment %s is being deleted", e.Name)
 }
 
 // EnvironmentNotFoundError means the requested name is absent or now belongs to another UID.
 type EnvironmentNotFoundError struct{ Name string }
 
 func (e *EnvironmentNotFoundError) Error() string {
-	return fmt.Sprintf("no Agentplane sandbox name='%s'", e.Name)
+	return fmt.Sprintf("no Agentplane environment name='%s'", e.Name)
 }

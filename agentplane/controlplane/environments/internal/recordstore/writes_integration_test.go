@@ -81,7 +81,7 @@ func TestCreatePinsTheTemplateAtAuthoringAndKeepsThatPin(t *testing.T) {
 
 	environment := create(t, store, "test-box")
 	if environment.Spec.TemplateUID != original.UID.String() {
-		t.Fatalf("created Sandbox template UID = %q, want %s", environment.Spec.TemplateUID, original.UID)
+		t.Fatalf("created Environment template UID = %q, want %s", environment.Spec.TemplateUID, original.UID)
 	}
 	if err := store.DeleteTemplate(ctx, original.Name, original.UID); err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestCreatePinsTheTemplateAtAuthoringAndKeepsThatPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := get(t, store, environment).Spec.TemplateUID; got != original.UID.String() || got == successor.UID.String() {
-		t.Fatalf("spec write rebound the Sandbox to template UID %q, original %s, successor %s", got, original.UID, successor.UID)
+		t.Fatalf("spec write rebound the Environment to template UID %q, original %s, successor %s", got, original.UID, successor.UID)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestUnresolvedTemplateReferenceNeverBindsWhenTheNameAppears(t *testing.T) {
 		t.Fatal(err)
 	}
 	if environment.Spec.TemplateUID != "" {
-		t.Fatalf("created unresolved Sandbox has template UID %q", environment.Spec.TemplateUID)
+		t.Fatalf("created unresolved Environment has template UID %q", environment.Spec.TemplateUID)
 	}
 	if _, err := store.CreateTemplate(ctx, environment.Spec.Template, templateSpec("test-state"), nil); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestUnresolvedTemplateReferenceNeverBindsWhenTheNameAppears(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := get(t, store, environment).Spec.TemplateUID; got != "" {
-		t.Fatalf("later template creation or spec write rebound the unresolved Sandbox to %q", got)
+		t.Fatalf("later template creation or spec write rebound the unresolved Environment to %q", got)
 	}
 }
 
@@ -279,14 +279,14 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 	ctx := t.Context()
 	environment := create(t, store, "test-box")
 	if err := store.Remove(ctx, environment.DeepCopy()); !errors.Is(err, ErrNotDeleting) {
-		t.Fatalf("removing a Sandbox nobody deleted returned %v", err)
+		t.Fatalf("removing an Environment nobody deleted returned %v", err)
 	}
 	if err := store.RequestDeletion(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
 	marked := get(t, store, environment)
 	if marked.DeletionTimestamp == nil || marked.Generation != 2 {
-		t.Fatalf("a Sandbox whose deletion was requested read %+v, want it marked with the next generation", marked)
+		t.Fatalf("an Environment whose deletion was requested read %+v, want it marked with the next generation", marked)
 	}
 	again := marked.DeepCopy()
 	if err := store.RequestDeletion(ctx, again); err != nil {
@@ -296,17 +296,17 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 		t.Fatal("requesting the deletion again changed the record")
 	}
 	if err := store.Create(ctx, testEnvironment("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
-		t.Fatalf("creating the name of a deleting Sandbox returned %v", err)
+		t.Fatalf("creating the name of a deleting Environment returned %v", err)
 	}
 
 	if err := store.Remove(ctx, marked); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Get(ctx, environment.Key()); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a removed Sandbox read %v", err)
+		t.Fatalf("a removed Environment read %v", err)
 	}
 	if recreated := create(t, store, "test-box"); recreated.UID == environment.UID {
-		t.Fatal("a Sandbox created under a removed one's name took its UID")
+		t.Fatal("an Environment created under a removed one's name took its UID")
 	}
 }
 
@@ -401,61 +401,61 @@ func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
 
 func TestDeleteDrainsPersistedRuntimeAssignment(t *testing.T) {
 	store := openMigrated(t)
-	sb := create(t, store, "route")
-	sb.Spec.Running = true
-	if err := store.WriteSpec(t.Context(), sb); err != nil {
+	environment := create(t, store, "route")
+	environment.Spec.Running = true
+	if err := store.WriteSpec(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
-	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: environmentapi.RuntimeServing}
-	if err := store.WriteStatus(t.Context(), sb); err != nil {
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: environmentapi.RuntimeServing}
+	if err := store.WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
 
 	var assignmentGeneration int64
-	if err := store.db.QueryRowContext(t.Context(), `SELECT generation FROM runtime_assignment WHERE environment_uid=$1`, sb.UID).Scan(&assignmentGeneration); err != nil || assignmentGeneration != 7 {
+	if err := store.db.QueryRowContext(t.Context(), `SELECT generation FROM runtime_assignment WHERE environment_uid=$1`, environment.UID).Scan(&assignmentGeneration); err != nil || assignmentGeneration != 7 {
 		t.Fatalf("typed assignment generation after status write: %d, %v", assignmentGeneration, err)
 	}
-	if err := store.RequestDeletion(t.Context(), sb); err != nil {
+	if err := store.RequestDeletion(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
-	got := get(t, store, sb).Status.RuntimeAssignment
+	got := get(t, store, environment).Status.RuntimeAssignment
 	if got == nil || got.Generation != 8 || got.Admission != environmentapi.RuntimeDraining || got.IncarnationUID != "pod" {
 		t.Fatal(got)
 	}
 	var typedGeneration int64
 	var typedAdmission string
-	if err := store.db.QueryRowContext(t.Context(), `SELECT generation, admission FROM runtime_assignment WHERE environment_uid=$1`, sb.UID).Scan(&typedGeneration, &typedAdmission); err != nil || typedGeneration != 8 || typedAdmission != "DRAINING" {
+	if err := store.db.QueryRowContext(t.Context(), `SELECT generation, admission FROM runtime_assignment WHERE environment_uid=$1`, environment.UID).Scan(&typedGeneration, &typedAdmission); err != nil || typedGeneration != 8 || typedAdmission != "DRAINING" {
 		t.Fatalf("typed lifecycle assignment = generation %d, admission %q, %v", typedGeneration, typedAdmission, err)
 	}
 }
 
 func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T) {
 	store := openMigrated(t)
-	sb := create(t, store, "assignment-fence")
-	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{
+	environment := create(t, store, "assignment-fence")
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{
 		Generation: 7, IncarnationUID: "pod-7", Host: "10.0.0.7", ExpectedPeerURI: "spiffe://runner/7",
 		Admission: environmentapi.RuntimeServing, AcceptedBootID: "boot-7",
 	}
-	if err := store.WriteStatus(t.Context(), sb); err != nil {
+	if err := store.WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
 
-	version := sb.Revision
-	conflicting := get(t, store, sb)
+	version := environment.Revision
+	conflicting := get(t, store, environment)
 	conflicting.Status.RuntimeAssignment.Host = "10.0.0.99"
 	if err := store.WriteStatus(t.Context(), conflicting); !errors.Is(err, ErrRuntimeAssignmentChanged) {
 		t.Fatalf("same-generation conflicting assignment error = %v", err)
 	}
-	older := get(t, store, sb)
+	older := get(t, store, environment)
 	older.Status.RuntimeAssignment.Generation = 6
 	if err := store.WriteStatus(t.Context(), older); !errors.Is(err, ErrRuntimeAssignmentChanged) {
 		t.Fatalf("older assignment error = %v", err)
 	}
-	if got := get(t, store, sb); got.Revision != version || got.Status.RuntimeAssignment.Generation != 7 || got.Status.RuntimeAssignment.Host != "10.0.0.7" {
+	if got := get(t, store, environment); got.Revision != version || got.Status.RuntimeAssignment.Generation != 7 || got.Status.RuntimeAssignment.Host != "10.0.0.7" {
 		t.Fatalf("rejected writes changed JSON record: %+v", got)
 	}
 
-	withdrawn := get(t, store, sb)
+	withdrawn := get(t, store, environment)
 	withdrawn.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 8, Admission: environmentapi.RuntimeObserveOnly}
 	if err := store.WriteStatus(t.Context(), withdrawn); err != nil {
 		t.Fatal(err)
@@ -464,7 +464,7 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 	var incarnation, host, peer, boot sql.NullString
 	var port sql.NullInt64
 	if err := store.db.QueryRowContext(t.Context(), `SELECT generation, incarnation_uid, host, port, expected_peer_uri, accepted_boot_id
-		FROM runtime_assignment WHERE environment_uid=$1`, sb.UID).Scan(&generation, &incarnation, &host, &port, &peer, &boot); err != nil {
+		FROM runtime_assignment WHERE environment_uid=$1`, environment.UID).Scan(&generation, &incarnation, &host, &port, &peer, &boot); err != nil {
 		t.Fatal(err)
 	}
 	if generation != 8 || incarnation.Valid || host.Valid || port.Valid || peer.Valid || boot.Valid {
@@ -482,23 +482,23 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 
 func TestRuntimeAssignmentWriteRollsBackStatusWhenAssignmentFails(t *testing.T) {
 	store := openMigrated(t)
-	sb := create(t, store, "assignment-transaction")
-	version := sb.Revision
+	environment := create(t, store, "assignment-transaction")
+	version := environment.Revision
 	if _, err := store.db.ExecContext(t.Context(), `CREATE FUNCTION reject_runtime_assignment() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION 'assignment write rejected'; END; $$;
 		CREATE TRIGGER reject_runtime_assignment BEFORE INSERT OR UPDATE ON runtime_assignment
 		FOR EACH ROW EXECUTE FUNCTION reject_runtime_assignment()`); err != nil {
 		t.Fatal(err)
 	}
-	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod", Admission: environmentapi.RuntimeServing}
-	if err := store.WriteStatus(t.Context(), sb); err == nil {
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod", Admission: environmentapi.RuntimeServing}
+	if err := store.WriteStatus(t.Context(), environment); err == nil {
 		t.Fatal("typed assignment trigger unexpectedly allowed the write")
 	}
-	got := get(t, store, sb)
+	got := get(t, store, environment)
 	if got.Revision != version || got.Status.RuntimeAssignment != nil {
 		t.Fatalf("failed assignment update committed status: %+v", got)
 	}
-	if count := postgres.Count(t, store.db, `SELECT count(*) FROM runtime_assignment WHERE environment_uid=$1`, sb.UID); count != 0 {
+	if count := postgres.Count(t, store.db, `SELECT count(*) FROM runtime_assignment WHERE environment_uid=$1`, environment.UID); count != 0 {
 		t.Fatalf("failed transaction left %d typed assignment rows", count)
 	}
 }

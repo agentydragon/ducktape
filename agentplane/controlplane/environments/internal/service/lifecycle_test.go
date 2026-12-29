@@ -61,7 +61,7 @@ func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
 }
 
-// lifecycleObjects is the test Sandbox's row beside the ServiceAccounts objects holds.
+// lifecycleObjects is the test Environment's row beside the ServiceAccounts objects holds.
 type lifecycleObjects struct {
 	objects client.WithWatch
 	db      *sql.DB
@@ -69,7 +69,7 @@ type lifecycleObjects struct {
 	faults  writeFaults
 }
 
-// writeFaults run before and after each Sandbox spec write resume makes; an error from either is the write's.
+// writeFaults run before and after each Environment spec write resume makes; an error from either is the write's.
 type writeFaults struct {
 	before, after func(context.Context) error
 }
@@ -100,13 +100,13 @@ func (o lifecycleObjects) records() lifecycle.Records {
 	return faultyRecords{Records: recordstore.Records{Store: o.rows}, faults: o.faults}
 }
 
-// withFaults is o with before and after, either of which may be nil, around each Sandbox spec write.
+// withFaults is o with before and after, either of which may be nil, around each Environment spec write.
 func (o lifecycleObjects) withFaults(before, after func(context.Context) error) lifecycleObjects {
 	o.faults = writeFaults{before: before, after: after}
 	return o
 }
 
-// environment is the test Sandbox's row.
+// environment is the test Environment's row.
 func (o lifecycleObjects) environment(t *testing.T) *environmentapi.Environment {
 	t.Helper()
 	environment, err := o.rows.Get(t.Context(), environmentKey)
@@ -116,7 +116,7 @@ func (o lifecycleObjects) environment(t *testing.T) *environmentapi.Environment 
 	return environment
 }
 
-// environmentConflict is the Conflict a write over a changed Sandbox row fails with.
+// environmentConflict is the Conflict a write over a changed Environment row fails with.
 func environmentConflict(reason string) error {
 	return fmt.Errorf("%s: %w", reason, recordstore.ErrChanged)
 }
@@ -223,7 +223,7 @@ func suspendedEnvironment(policy *environmentapi.ResumePolicy, running bool, by 
 	return environment
 }
 
-// testObjects records sandbox beside its execution ServiceAccount, which has executionUID.
+// testObjects records environment beside its execution ServiceAccount, which has executionUID.
 func testObjects(t *testing.T, environment *environmentapi.Environment, executionUID string) lifecycleObjects {
 	t.Helper()
 	return recordedObjects(t, environment, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
@@ -231,7 +231,7 @@ func testObjects(t *testing.T, environment *environmentapi.Environment, executio
 	}})
 }
 
-// recordedObjects records sandbox as the test Sandbox's row beside objects.
+// recordedObjects records environment as the test Environment's row beside objects.
 func recordedObjects(t *testing.T, environment *environmentapi.Environment, objects ...client.Object) lifecycleObjects {
 	t.Helper()
 	rows, db := recordstoretesting.Listening(t)
@@ -239,7 +239,7 @@ func recordedObjects(t *testing.T, environment *environmentapi.Environment, obje
 	return lifecycleObjects{objects: clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...).Build(), db: db, rows: rows}
 }
 
-// testIdentityObjects is testObjects with the Sandbox acting as the execution Identity, which the test creates
+// testIdentityObjects is testObjects with the Environment acting as the execution Identity, which the test creates
 // through the PolicyService Fixture: newExecutionIdentity.
 func testIdentityObjects(t *testing.T, environment *environmentapi.Environment, executionUID string) lifecycleObjects {
 	t.Helper()
@@ -247,7 +247,7 @@ func testIdentityObjects(t *testing.T, environment *environmentapi.Environment, 
 	return testObjects(t, environment, executionUID)
 }
 
-// newExecutionIdentity creates the execution Identity and binds its UID to the Sandbox when named.
+// newExecutionIdentity creates the execution Identity and binds its UID to the Environment when named.
 func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservicetesting.Fixture, auth.Identity) {
 	t.Helper()
 	policy := newPolicy(t)
@@ -263,7 +263,7 @@ func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservic
 	return policy, identity
 }
 
-// selfResumeRules lets the execution Identity resume the Sandboxes bound to itself until expiresAt, or
+// selfResumeRules lets the execution Identity resume the Environments bound to itself until expiresAt, or
 // without expiry when it is nil.
 func selfResumeRules(caller auth.Identity, expiresAt *timestamppb.Timestamp) *reader.Index[access.Rule] {
 	return identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}, expiresAt)
@@ -308,7 +308,7 @@ func resumeRequest(uid string, generation int64) *environmentpb.ResumeEnvironmen
 	return &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: uid, ResumeToken: targetToken(uid, generation)}
 }
 
-// delegatedResume has the Actions service resume the Sandbox on behalf of caller.
+// delegatedResume has the Actions service resume the Environment on behalf of caller.
 func (h lifecycleHarness) delegatedResume(t *testing.T, caller auth.Identity, generation int64) error {
 	t.Helper()
 	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContextFor(t, caller), resumeRequest(testEnvironmentUID, generation))
@@ -333,7 +333,7 @@ func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedEnvironment(t *testi
 		t.Fatalf("non-operator service resume = %+v, %v; want PermissionDenied", response, err)
 	}
 	if got := objects.environment(t); !got.Spec.Running || got.Spec.WakeGeneration != 4 {
-		t.Fatalf("denied non-operator service changed Sandbox spec = %+v", got.Spec)
+		t.Fatalf("denied non-operator service changed Environment spec = %+v", got.Spec)
 	}
 }
 
@@ -536,7 +536,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			policyErr = errors.New("policy reader became unavailable")
-			return environmentConflict("Sandbox changed during resume")
+			return environmentConflict("Environment changed during resume")
 		}, nil)
 		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return policyErr })
 		err := h.delegatedResume(t, caller, 5)
@@ -841,8 +841,8 @@ func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
 	}
 }
 
-// A Sandbox acting as an Identity wakes for that Identity's queued work under the existing
-// allowOwnServiceAccount opt-in; another Identity, a replaced incarnation, a Sandbox acting as none
+// An Environment acting as an Identity wakes for that Identity's queued work under the existing
+// allowOwnServiceAccount opt-in; another Identity, a replaced incarnation, an Environment acting as none
 // and a disabled policy are refused.
 func TestAutomaticWakeAuthorizesTheEnvironmentsOwnIdentity(t *testing.T) {
 	allowOwn := &environmentapi.ResumePolicy{AllowOwnServiceAccount: true}
@@ -862,11 +862,11 @@ func TestAutomaticWakeAuthorizesTheEnvironmentsOwnIdentity(t *testing.T) {
 		state  environmentlifecyclepb.WakeState
 		reason environmentlifecyclepb.WakeReason
 	}{
-		"own Identity":         {allowOwn, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED},
-		"policy disabled":      {nil, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED},
-		"another Identity":     {allowOwn, "agent", other("other", "other-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
-		"replaced incarnation": {allowOwn, "agent", other("agent", "old-identity-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
-		"Sandbox acts as none": {allowOwn, "", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
+		"own Identity":             {allowOwn, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED},
+		"policy disabled":          {nil, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED},
+		"another Identity":         {allowOwn, "agent", other("other", "other-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
+		"replaced incarnation":     {allowOwn, "agent", other("agent", "old-identity-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
+		"Environment acts as none": {allowOwn, "", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
 	} {
 		t.Run(name, func(t *testing.T) {
 			environment := suspendedEnvironment(tc.policy, true, observedstate.SuspendedByIdle, 1)
