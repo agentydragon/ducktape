@@ -26,8 +26,6 @@ var samplerActivityLease = lease.Table{
 	Name: "session_activity_watch", Key: []string{"central_sampler"}, Holder: "holder", Until: "expires_at",
 }
 
-type ActivityEnvironment struct{ Name, UID string }
-
 type ActivityOwner struct {
 	lease   lease.Lease
 	Epoch   uuid.UUID
@@ -266,12 +264,13 @@ func writeHostActivity(ctx context.Context, q *sqlcdb.Queries, owner ActivityOwn
 	return nil
 }
 
-func (s *Store) ActivityEnvironments(ctx context.Context, after int64) (map[ActivityEnvironment]struct{}, int64, error) {
+// ActivityEnvironments returns the UIDs of Environments hosting Sessions changed after the version.
+func (s *Store) ActivityEnvironments(ctx context.Context, after int64) (map[string]struct{}, int64, error) {
 	rows, err := s.q.SessionPlacementsAfter(ctx, after)
 	if err != nil {
 		return nil, after, err
 	}
-	keys := map[ActivityEnvironment]struct{}{}
+	keys := map[string]struct{}{}
 	for _, row := range rows {
 		after = row.Version
 		spec := &sessionpb.SessionSpec{}
@@ -279,7 +278,7 @@ func (s *Store) ActivityEnvironments(ctx context.Context, after int64) (map[Acti
 			return nil, after, err
 		}
 		if placement.PlacementOf(spec) == placement.EnvironmentHosted {
-			keys[ActivityEnvironment{Name: row.EnvironmentName, UID: row.EnvironmentUID}] = struct{}{}
+			keys[row.EnvironmentUID] = struct{}{}
 		}
 	}
 	return keys, after, nil

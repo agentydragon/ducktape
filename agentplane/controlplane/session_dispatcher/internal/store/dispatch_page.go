@@ -34,7 +34,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 	result := &dispatcherpb.ListSessionDispatchesResponse{Coverage: dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS}
 	var next DispatchPageCursor
 	err := s.snapshot(ctx, func(q *sqlcdb.Queries) error {
-		name, uid, err := dispatchSessionAddress(ctx, q, sessionID, caller)
+		uid, err := dispatchSessionAddress(ctx, q, sessionID, caller)
 		if err != nil {
 			return err
 		}
@@ -45,7 +45,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 			}
 		}
 		rows, err := q.DispatchPage(ctx, sqlcdb.DispatchPageParams{
-			SessionID: sessionID, EnvironmentName: name, EnvironmentUID: uid, Before: cursor.Before, RowLimit: int32(limit + 1),
+			SessionID: sessionID, EnvironmentUID: uid, Before: cursor.Before, RowLimit: int32(limit + 1),
 		})
 		if err != nil {
 			return err
@@ -73,25 +73,23 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 	return result, next, err
 }
 
-func dispatchSessionAddress(ctx context.Context, q *sqlcdb.Queries, sessionID string, caller Caller) (name, uid string, err error) {
+func dispatchSessionAddress(ctx context.Context, q *sqlcdb.Queries, sessionID string, caller Caller) (string, error) {
 	scope := ScopeOf(caller)
-	row, err := q.SessionAddressForCaller(ctx, sessionID, scope.Privileged, scope.UIDs)
+	uid, err := q.SessionAddressForCaller(ctx, sessionID, scope.Privileged, scope.UIDs)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
-	return row.EnvironmentName, row.EnvironmentUID, err
+	return uid, err
 }
 
 func (s *Store) BatchGetDispatches(ctx context.Context, sessionID string, caller Caller, ids []string) (*dispatcherpb.BatchGetDispatchesResponse, error) {
 	response := &dispatcherpb.BatchGetDispatchesResponse{}
 	err := s.snapshot(ctx, func(q *sqlcdb.Queries) error {
-		name, uid, err := dispatchSessionAddress(ctx, q, sessionID, caller)
+		uid, err := dispatchSessionAddress(ctx, q, sessionID, caller)
 		if err != nil {
 			return err
 		}
-		rows, err := q.BatchGetDispatches(ctx, sqlcdb.BatchGetDispatchesParams{
-			SessionID: sessionID, EnvironmentName: name, EnvironmentUID: uid, CommandIds: ids,
-		})
+		rows, err := q.BatchGetDispatches(ctx, sessionID, uid, ids)
 		if err != nil {
 			return err
 		}

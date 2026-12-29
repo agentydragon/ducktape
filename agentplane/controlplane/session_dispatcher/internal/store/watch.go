@@ -125,7 +125,7 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 func dispatchChangeFrom(row sqlcdb.ListSessionDispatchesRow) (DispatchChange, error) {
 	change := DispatchChange{Version: row.Version}
 	dispatch := Dispatch{
-		CommandID: row.CommandID, SessionID: row.SessionID, EnvironmentName: row.EnvironmentName, EnvironmentUID: row.EnvironmentUID,
+		CommandID: row.CommandID, SessionID: row.SessionID, EnvironmentUID: row.EnvironmentUID,
 		Operation: commandpb.Operation(row.OperationValue), State: dispatcherpb.DeliveryState(row.StateValue),
 		Reason: row.Reason.String, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}

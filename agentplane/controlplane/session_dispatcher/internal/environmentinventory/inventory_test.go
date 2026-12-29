@@ -110,16 +110,12 @@ func (s exactSource) GetEnvironment(_ context.Context, request *environmentpb.Ge
 	return s.result, nil
 }
 
-func TestLiveEnvironmentRequiresExactNameAndUID(t *testing.T) {
+func TestLiveEnvironmentRequiresExactUID(t *testing.T) {
 	inventory := &Inventory{environments: exactSource{result: idleSuspended()}}
-	for _, snapshot := range []dispatcher.EnvironmentSnapshot{
-		{Name: "test-box"}, {UID: environmentTestUID}, {Name: "other", UID: environmentTestUID},
-	} {
-		if _, found, err := inventory.GetEnvironment(t.Context(), snapshot); err == nil || found {
-			t.Fatalf("accepted incomplete or mismatched snapshot %v", snapshot)
-		}
+	if _, found, err := inventory.GetEnvironment(t.Context(), dispatcher.EnvironmentSnapshot{Name: "test-box"}); err == nil || found {
+		t.Fatal("accepted a snapshot without a UID")
 	}
-	snapshot := dispatcher.EnvironmentSnapshot{Name: "test-box", UID: environmentTestUID}
+	snapshot := dispatcher.EnvironmentSnapshot{UID: environmentTestUID}
 	if _, found, err := inventory.GetEnvironment(t.Context(), snapshot); err != nil || !found {
 		t.Fatalf("exact lookup = %v, %v", found, err)
 	}
@@ -127,7 +123,7 @@ func TestLiveEnvironmentRequiresExactNameAndUID(t *testing.T) {
 	replacement.Uid = "replacement"
 	inventory.environments = exactSource{result: replacement}
 	if _, found, err := inventory.GetEnvironment(t.Context(), snapshot); err == nil || found {
-		t.Fatal("accepted a same-name replacement")
+		t.Fatal("accepted an answer for another Environment")
 	}
 }
 

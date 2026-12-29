@@ -33,7 +33,7 @@ UPDATE session_record SET activity = sqlc.arg(activity), activity_epoch = sqlc.a
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: SessionPlacementsAfter :many
-SELECT environment_name, environment_uid::text AS environment_uid, spec, version FROM session_record WHERE version > $1 ORDER BY version;
+SELECT environment_uid::text AS environment_uid, spec, version FROM session_record WHERE version > $1 ORDER BY version;
 
 -- name: EnvironmentSessionSpecs :many
 SELECT spec FROM session_record WHERE environment_uid = $1;

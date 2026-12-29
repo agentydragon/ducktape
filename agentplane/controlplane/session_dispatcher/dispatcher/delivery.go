@@ -54,7 +54,7 @@ type EnvironmentCatalog interface {
 }
 
 // EnvironmentKey addresses one incarnation; an empty key is reserved for a full resync.
-type EnvironmentKey struct{ Name, UID string }
+type EnvironmentKey struct{ UID string }
 
 // WakeRequester asks Environments to wake an Environment at the generation a delivery observed, for the requester the
 // row is attributed to: the Identity it acted as or the service actor. Environments decides the wake.
@@ -266,9 +266,7 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 		return err
 	}
 	for _, session := range sessions {
-		// Look sessions up by UID; the name only confirms the incarnation.
-		environment, live := byUID[session.EnvironmentUID]
-		if live && environment.Name == session.EnvironmentName {
+		if _, live := byUID[session.EnvironmentUID]; live {
 			w.enqueue(session.SessionID)
 		}
 	}
@@ -367,7 +365,7 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 		return nil
 	}
 	environment, live, err := w.Catalog.GetEnvironmentSnapshot(ctx, stored.EnvironmentUID)
-	if err != nil || !live || environment.UID != stored.EnvironmentUID || environment.Name != stored.EnvironmentName {
+	if err != nil || !live || environment.UID != stored.EnvironmentUID {
 		return err
 	}
 	if stored.PlacementGeneration != owner.PlacementGeneration {
@@ -599,7 +597,7 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 		ctx, "Dispatcher Deliver Command",
 		trace.WithAttributes(
 			attribute.String("session.id", head.SessionID),
-			attribute.String("environment.name", head.EnvironmentName),
+			attribute.String("environment.name", environment.Name),
 			attribute.String("environment.uid", environment.UID),
 		),
 	)
@@ -672,7 +670,7 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 		ctx, "Dispatcher Deliver Session",
 		trace.WithAttributes(
 			attribute.String("session.id", session.SessionID),
-			attribute.String("environment.name", session.EnvironmentName),
+			attribute.String("environment.name", environment.Name),
 			attribute.String("environment.uid", environment.UID),
 		),
 	)

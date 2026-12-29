@@ -37,10 +37,8 @@ func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *D
 }
 
 // WakeCommands includes cancelled work that can still have an external wake in flight.
-func (s *Store) WakeCommands(ctx context.Context, sessionID, environmentName, environmentUID string) ([]*Dispatch, error) {
-	rows, err := s.q.WakeCommands(ctx, sqlcdb.WakeCommandsParams{
-		SessionID: sessionID, EnvironmentName: environmentName, EnvironmentUID: environmentUID, QueuedState: int32(QueueState),
-	})
+func (s *Store) WakeCommands(ctx context.Context, sessionID, environmentUID string) ([]*Dispatch, error) {
+	rows, err := s.q.WakeCommands(ctx, sessionID, environmentUID, int32(QueueState))
 	if err != nil {
 		return nil, err
 	}

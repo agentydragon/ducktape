@@ -204,7 +204,7 @@ func (f *deliveryFixture) create(t *testing.T) string {
 func (f *deliveryFixture) command(t *testing.T, session string) string {
 	t.Helper()
 	id := uuid.NewString()
-	_, err := f.queueStore.Enqueue(f.ctx, session, f.environment.Name, f.environment.GetUid(), &commandpb.Command{CommandId: id, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI})
+	_, err := f.queueStore.Enqueue(f.ctx, session, f.environment.GetUid(), &commandpb.Command{CommandId: id, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestEnvironmentDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 		row, err := f.queueStore.GetDispatch(ctx, command)
 		return err == nil && row.State == store.FailedState && row.Reason == "environment_deleted" && row.EnvironmentUID == f.environment.GetUid(), err
 	})
-	if _, err := f.queueStore.Enqueue(f.ctx, session, f.environment.Name, f.environment.GetUid(), &commandpb.Command{CommandId: uuid.NewString(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test stale input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); !errors.Is(err, store.ErrEnvironmentDeleted) {
+	if _, err := f.queueStore.Enqueue(f.ctx, session, f.environment.GetUid(), &commandpb.Command{CommandId: uuid.NewString(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test stale input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); !errors.Is(err, store.ErrEnvironmentDeleted) {
 		t.Fatalf("deleted UID admitted work: %v", err)
 	}
 	if got := f.catalog.scans.Load(); got != scans {

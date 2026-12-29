@@ -204,8 +204,8 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		for key := range keys {
-			queue.Add(EnvironmentKey{Name: key.Name, UID: key.UID})
+		for uid := range keys {
+			queue.Add(EnvironmentKey{UID: uid})
 		}
 		last = high
 		return nil
@@ -251,7 +251,7 @@ func (o *HostActivityObserver) release(ctx context.Context, owner store.Activity
 }
 
 func (o *HostActivityObserver) environmentState(ctx context.Context, key EnvironmentKey) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, EnvironmentSnapshot, error) {
-	snapshot := EnvironmentSnapshot{Name: key.Name, UID: key.UID}
+	snapshot := EnvironmentSnapshot{UID: key.UID}
 	object, found, err := o.Catalog.GetEnvironment(ctx, snapshot)
 	if err != nil {
 		return 0, snapshot, err
@@ -268,7 +268,7 @@ func (o *HostActivityObserver) environmentState(ctx context.Context, key Environ
 	if err != nil {
 		return 0, snapshot, err
 	}
-	if !found || live.UID != key.UID || live.Name != key.Name {
+	if !found || live.UID != key.UID {
 		snapshot.Blocker = "environment_not_ready"
 		return 0, snapshot, nil
 	}
@@ -321,7 +321,7 @@ func (o *HostActivityObserver) observe(ctx context.Context, owner store.Activity
 				return
 			case <-timer.C:
 				if down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
-					current, _, err := o.environmentState(ctx, EnvironmentKey{Name: environment.Name, UID: environment.UID})
+					current, _, err := o.environmentState(ctx, EnvironmentKey{UID: environment.UID})
 					if err != nil || current != down {
 						cancel()
 						return

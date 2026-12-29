@@ -105,7 +105,7 @@ func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*
 	}
 	h := &Handoff{
 		SessionID: id, Generation: generation, PreviousUID: row.PreviousUID,
-		DestinationName: row.DestinationName, DestinationUID: row.DestinationUID, Completed: row.Completed,
+		DestinationName: row.DestinationName.String, DestinationUID: row.DestinationUID, Completed: row.Completed,
 	}
 	return h, nil
 }
@@ -131,7 +131,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		}
 		count, err := q.InsertHandoff(ctx, sqlcdb.InsertHandoffParams{
 			SessionID: h.SessionID, Generation: h.Generation, PreviousUID: h.PreviousUID,
-			DestinationName: h.DestinationName, DestinationUID: h.DestinationUID,
+			DestinationName: nullIfEmpty(h.DestinationName), DestinationUID: h.DestinationUID,
 		})
 		if err != nil {
 			return err
@@ -165,8 +165,7 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 			return ErrHandoff
 		}
 		count, err := q.CompleteHandoff(ctx, sqlcdb.CompleteHandoffParams{
-			SessionID: h.SessionID, Generation: h.Generation, PreviousUID: h.PreviousUID,
-			DestinationName: h.DestinationName, DestinationUID: h.DestinationUID,
+			SessionID: h.SessionID, Generation: h.Generation, PreviousUID: h.PreviousUID, DestinationUID: h.DestinationUID,
 		})
 		if err != nil {
 			return err
@@ -188,12 +187,12 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 			return err
 		}
 		if err := q.MoveSession(ctx, sqlcdb.MoveSessionParams{
-			Spec: data, EnvironmentName: h.DestinationName, EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
+			Spec: data, EnvironmentName: nullIfEmpty(h.DestinationName), EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
 		}); err != nil {
 			return err
 		}
 		if err := q.MoveDispatches(ctx, sqlcdb.MoveDispatchesParams{
-			QueuedState: int32(QueueState), EnvironmentName: h.DestinationName, EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
+			QueuedState: int32(QueueState), EnvironmentName: nullIfEmpty(h.DestinationName), EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
 			PreviousUID: h.PreviousUID,
 		}); err != nil {
 			return err

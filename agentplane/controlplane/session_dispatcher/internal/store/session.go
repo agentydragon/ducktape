@@ -22,13 +22,16 @@ import (
 )
 
 type Session struct {
-	Continuation                               *harnesshostpb.NativeContinuation
-	ActivityLive                               bool
-	Activity                                   []byte
-	Version                                    int64
-	SessionID, EnvironmentName, EnvironmentUID string
-	Placement                                  placement.SessionPlacement
-	PlacementGeneration                        int64
+	Continuation              *harnesshostpb.NativeContinuation
+	ActivityLive              bool
+	Activity                  []byte
+	Version                   int64
+	SessionID, EnvironmentUID string
+	// CLEANUP(added 2026-12-29): Remove once no Dispatcher writes Environment names; only new
+	//   Dispatch rows copy it (migration 00079 made the columns optional).
+	EnvironmentName     string
+	Placement           placement.SessionPlacement
+	PlacementGeneration int64
 	// ExecutionIdentity is the exact Identity incarnation the Session's Environment named at creation.
 	// It is immutable.
 	ExecutionIdentity    *identitypb.Identity
@@ -55,7 +58,7 @@ type Session struct {
 func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	r := row.SessionRecord
 	o := &Session{
-		SessionID: r.SessionID, EnvironmentName: r.EnvironmentName, EnvironmentUID: r.EnvironmentUID,
+		SessionID: r.SessionID, EnvironmentName: r.EnvironmentName.String, EnvironmentUID: r.EnvironmentUID,
 		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
 		SetupScript: optionalString(r.SetupScript), State: dispatcherpb.SessionStatus_Materialization(r.StateValue),
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -105,7 +108,7 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	if o.Placement == "" {
 		return nil, errors.New("stored Session has no placement")
 	}
-	if o.EnvironmentName == "" || sessionplacement.TargetUID(o.Spec.GetPlacement()) != o.EnvironmentUID {
+	if sessionplacement.TargetUID(o.Spec.GetPlacement()) != o.EnvironmentUID {
 		return nil, errors.New("stored Session placement disagrees with executor projection")
 	}
 	return o, nil
@@ -337,7 +340,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 			return err
 		}
 		err = q.InsertSession(ctx, sqlcdb.InsertSessionParams{
-			SessionID: sessionID, EnvironmentName: environmentName, EnvironmentUID: environmentUID, Spec: data,
+			SessionID: sessionID, EnvironmentName: nullIfEmpty(environmentName), EnvironmentUID: environmentUID, Spec: data,
 			SetupScript: ptrString(setupScript), StateValue: int32(SessionWaitingState),
 			Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
 			ExecutionIdentityName: execution.Identity.GetName(), ExecutionIdentityUID: execution.Identity.GetUid(),
