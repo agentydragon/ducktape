@@ -85,8 +85,7 @@ a live Environment return `UNAVAILABLE` without EnvironmentService.
 ### Kubernetes mode
 
 Configure `kubernetes.environment_service` for Environment checks. The
-[leader](cmd/main.go) runs [Environment owner cleanup](internal/controller/database.go)
-and optional workload credential issuance. Its [namespaced permissions](../../cluster/cdk8s/agentplane/policy_controller_rbac.py)
+[leader](cmd/main.go) runs optional workload credential issuance. Its [namespaced permissions](../../cluster/cdk8s/agentplane/policy_controller_rbac.py)
 cover leader election, events and, when configured, workload Certificates
 and Secret cleanup. [RBAC tests](../../cluster/cdk8s/agentplane/test_policy_controller_rbac.py)
 guard against granting it ServiceAccount access or role binding authority.

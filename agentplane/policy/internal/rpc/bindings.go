@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
@@ -110,78 +109,6 @@ func (s *Service) removeBinding(ctx context.Context, read identitystore.PolicyRe
 
 // fluxKustomizationNameLabel marks a binding that Flux applied from Git.
 const fluxKustomizationNameLabel = "kustomize.toolkit.fluxcd.io/name"
-
-// TODO: Remove RevokeEnvironmentPolicyBinding and support for Environment-owned grants
-// once clients stop calling the revocation RPCs and no PolicyBindings or PolicySets
-// with environment_owner remain.
-func (s *Service) RevokeEnvironmentPolicyBinding(ctx context.Context, request *policypb.RevokeEnvironmentPolicyBindingRequest) (*policypb.RevokeEnvironmentPolicyBindingResponse, error) {
-	if request.GetEnvironmentUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "Environment UID is required")
-	}
-	uid := request.GetEnvironmentUid()
-	if request.GetBindingUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "PolicyBinding UID is required")
-	}
-	// API-only controllers cannot verify Environment ownership, even for a known binding.
-	if s.environments == nil {
-		return nil, errEnvironmentEvidenceUnavailable
-	}
-	name, err := s.recordName(ctx, identitystore.Binding, request.GetBindingName(), request.GetBindingUid())
-	if err != nil {
-		return nil, err
-	}
-	record, binding, err := s.getBinding(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if record.UID.String() != request.GetBindingUid() {
-		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Environment policy view")
-	}
-	if _, fromFlux := binding.GetLabels()[fluxKustomizationNameLabel]; fromFlux {
-		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
-	}
-	owner := binding.GetEnvironmentOwner()
-	if owner.GetUid() != uid || owner.GetControllerManaged() {
-		return nil, status.Error(codes.Aborted, "PolicyBinding is not this Environment's operator grant")
-	}
-	identity, err := s.environmentIdentity(ctx, uid)
-	if err != nil {
-		return nil, err
-	}
-	if !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), identity.UID.String()) {
-		return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Identity")
-	}
-	if err := s.removeBinding(ctx, record); err != nil {
-		return nil, err
-	}
-	return &policypb.RevokeEnvironmentPolicyBindingResponse{}, nil
-}
-
-// environmentIdentity is the live Identity the exact Environment incarnation acts as: the one its
-// spec.identity names. An operator grant on an Environment binds that Identity.
-func (s *Service) environmentIdentity(ctx context.Context, uid string) (identitystore.Record, error) {
-	environment, err := s.environment(ctx, uid)
-	if err != nil {
-		return identitystore.Record{}, err
-	}
-	if environment.deleting {
-		return identitystore.Record{}, errEnvironmentNotFound
-	}
-	if environment.identityUID != "" {
-		identity, err := s.selectedIdentity(ctx, "", environment.identityUID)
-		if err != nil {
-			return identitystore.Record{}, err
-		}
-		if !environment.matchesIdentity(identity.Name, identity.UID.String()) {
-			return identitystore.Record{}, errIdentityNotFound
-		}
-		return identity, nil
-	}
-	if environment.identity == "" {
-		return identitystore.Record{}, status.Error(codes.FailedPrecondition, "Environment acts as no Identity")
-	}
-	return s.getIdentity(ctx, environment.identity, status.Error(codes.FailedPrecondition, "the Environment's Identity does not exist"))
-}
 
 func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {
 	records, err := s.policies.Policies(ctx, identitystore.Set)

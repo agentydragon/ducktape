@@ -4,25 +4,23 @@ package agentplane.policy.identitystore;
 
 import "agentplane/policy/api/policy_types.proto";
 import "agentplane/policy/api/policy_service.proto";
-import "agentplane/proto/kubernetes.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records;recordspb";
 
 // The stored form of a `policy_object` row's `record` column. Kind, name, UID, revision and the
 // subject Identity UID are the row's own columns, so these messages leave them out.
-// Environment-owned grants use environment_owner exclusively. Keep owner_references
-// decodable so historical backfills preserve retired owners and grant readers reject them.
+// The retired owner fields are reserved: a stored record that still carries one fails to read.
 
 message PolicyBinding {
   int64 generation = 1;
   map<string, string> labels = 2;
-  repeated agentplane.proto.OwnerReference owner_references = 3;
+  reserved 3, 7;
+  reserved "owner_references", "environment_owner";
   agentplane.policy.resource.v1.PolicyBindingSpec spec = 4;
   agentplane.policy.resource.v1.Status status = 5;
   // The keyed GrantIdentityPolicyBinding request that created the binding. A retry with the same
   // key returns the binding only when its digest matches.
   KeyedRequest grant = 6;
-  agentplane.policy.v1.PolicyEnvironmentOwner environment_owner = 7;
 }
 
 message KeyedRequest {
@@ -32,14 +30,14 @@ message KeyedRequest {
 
 message PolicySet {
   int64 generation = 1;
-  repeated agentplane.proto.OwnerReference owner_references = 2;
+  reserved 2, 4;
+  reserved "owner_references", "environment_owner";
   agentplane.policy.resource.v1.PolicySetSpec spec = 3;
-  agentplane.policy.v1.PolicyEnvironmentOwner environment_owner = 4;
 }
 
 message EgressCredential {
   int64 generation = 1;
-  repeated agentplane.proto.OwnerReference owner_references = 2;
+  reserved 2, 4;
+  reserved "owner_references", "environment_owner";
   agentplane.policy.v1.EgressCredentialSpec spec = 3;
-  agentplane.policy.v1.PolicyEnvironmentOwner environment_owner = 4;
 }

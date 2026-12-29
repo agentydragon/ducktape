@@ -2699,8 +2699,6 @@ flowchart LR
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
     IDENTITY_SUBJECT_AUDIT[Decision: who may send mail without an Environment]
-    POLICY_SUBJECTS_IDENTITY_ONLY[Planned: retire ServiceAccount subjects after grant migration]
-    IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_DECLARATIONS[Unscheduled: declare Environments through Crossplane]
@@ -2878,31 +2876,6 @@ Key ownership, retry deduplication and quotas by Identity UID across Environment
 optional authenticated Environment provenance, including the original on retry. Cover a sender
 without an Environment, two Environments sharing one Identity, same-name replacement, spoofed
 attribution and foreign-Identity denial. Keep recipient authorization separate.
-
-### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Environment-scoped grants and ServiceAccount subjects
-
-**Direction reaffirmed by the operator, 2026-12-12.** Retire ServiceAccount subjects in
-Agentplane PolicyBindings and policy queries once their remaining uses have migrated.
-Keep Kubernetes ServiceAccounts as targets of impersonation and native RBAC grants.
-An Environment can own a grant or scope a rule independently of which Identity receives it.
-
-1. Check deployment of [Identity-only writes](../policy/SPEC.md#grants)
-   including launcher grants. Inventory legacy ServiceAccount subjects,
-   runtime grants, Environment-owned revocations and experimental readers.
-   Separate historical provenance from active access.
-2. Verify each needed [Kubernetes account grant](../policy/SPEC.md#kubernetes-access)
-   through egress. Check access and revocation separately from native GitOps
-   RoleBindings. Preserve a revocation path while migrating remaining holders.
-3. After reader and writer rollout and zero live use, retire legacy subject
-   storage, [binding watch selectors](../policy/api/policy_service.proto)
-   and the ServiceAccount selectors in
-   [Action policy queries](../action_service/api/action_service.proto).
-   Check App fallbacks, catalog joins and fixtures. Reserve removed protobuf
-   fields and preserve historical attribution.
-
-**Exit:** only Identities receive Agentplane policy. Test fresh install, upgrade, expiry,
-revocation and same-name replacement. Coordinate grant lifetimes with
-`AGENT_IDENTITY_PROVISIONING`, `SESSION_ACCESS_GROUPING_DESIGN` and `RECORD_COLOCATION_DESIGN`.
 
 ### `RECORD_COLOCATION_DESIGN` — which records share a database or service
 

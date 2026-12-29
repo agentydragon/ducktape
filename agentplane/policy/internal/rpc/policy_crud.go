@@ -228,7 +228,7 @@ func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.Upd
 	}
 	desired := &recordspb.PolicyBinding{Spec: proto.CloneOf(request.GetSpec())}
 	record, err := updatePolicy(ctx, s, identitystore.Binding, name, request.GetRecordUid(), desired, func(current *recordspb.PolicyBinding) (bool, error) {
-		if (resolution.HasOwner(current) || current.GetLabels()[resolution.IdentityUIDLabel] != "") &&
+		if current.GetLabels()[resolution.IdentityUIDLabel] != "" &&
 			!proto.Equal(current.GetSpec().GetSubject(), desired.GetSpec().GetSubject()) {
 			return false, status.Error(codes.FailedPrecondition, "an owned grant cannot change its subject")
 		}

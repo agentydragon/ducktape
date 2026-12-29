@@ -4,16 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -123,94 +117,4 @@ func expireCatalogBindings(ctx context.Context, store *identitystore.Store, swee
 		}
 	}
 	return delay, errors.Join(failures...)
-}
-
-// OwnerCleanup removes policies left behind when an Environment disappears.
-type OwnerCleanup struct {
-	Policies      *identitystore.Store
-	Environments  rpc.EnvironmentReader
-	SweepInterval time.Duration
-}
-
-func (r *OwnerCleanup) NeedLeaderElection() bool { return true }
-
-func (r *OwnerCleanup) Start(ctx context.Context) error {
-	wake, release, err := r.Policies.SubscribePolicies()
-	if err != nil {
-		return err
-	}
-	defer release()
-	runPolicyLoop(ctx, wake, "checking Environment policy owners", func(ctx context.Context, _ time.Time) (time.Duration, error) {
-		return r.SweepInterval, r.refresh(ctx)
-	})
-	return nil
-}
-
-func (r *OwnerCleanup) refresh(ctx context.Context) error {
-	bindings, err := r.Policies.Policies(ctx, identitystore.Binding)
-	if err != nil {
-		return err
-	}
-	sets, err := r.Policies.Policies(ctx, identitystore.Set)
-	if err != nil {
-		return err
-	}
-	var orphaned []identitystore.PolicyRecord
-	var failures []error
-	for _, record := range slices.Concat(bindings, sets) {
-		owned, ok := record.Proto.(resolution.Ownership)
-		if !ok {
-			return fmt.Errorf("%s %q record is %T", record.Kind, record.Name, record.Proto)
-		}
-		if refs := owned.GetOwnerReferences(); len(refs) != 0 {
-			failures = append(failures, fmt.Errorf("%s %q has unsupported owner %s/%s", record.Kind, record.Name, refs[0].GetKind(), refs[0].GetName()))
-			continue
-		}
-		owner := owned.GetEnvironmentOwner()
-		if owner == nil {
-			continue
-		}
-		live, err := r.environmentLive(ctx, owner.GetUid())
-		if err != nil {
-			failures = append(failures, fmt.Errorf("checking owners of %s %q: %w", record.Kind, record.Name, err))
-		} else if !live {
-			orphaned = append(orphaned, record)
-		}
-	}
-	if len(orphaned) != 0 {
-		if err := r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-			for _, prior := range orphaned {
-				current, err := tx.Policy(prior.Kind, prior.Name)
-				if errors.Is(err, identitystore.ErrPolicyNotFound) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				if prior.UID == current.UID && prior.Revision == current.Revision {
-					if err := tx.Delete(current); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		}); err != nil {
-			failures = append(failures, err)
-		}
-	}
-	return errors.Join(failures...)
-}
-
-// environmentLive asks EnvironmentService whether the Environment incarnation is recorded, a deleting one included.
-func (r *OwnerCleanup) environmentLive(ctx context.Context, uid string) (bool, error) {
-	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		EnvironmentUid: uid,
-	})
-	if status.Code(err) == codes.NotFound {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("read Environment UID %s: %w", uid, err)
-	}
-	return true, nil
 }

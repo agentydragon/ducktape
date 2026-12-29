@@ -8,7 +8,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"google.golang.org/grpc"
@@ -73,8 +72,6 @@ func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.Crea
 	return &policypb.CreateEgressCredentialResponse{Record: out}, nil
 }
 
-var errOwnedCredential = status.Error(codes.FailedPrecondition, "credential definition has a managed owner")
-
 func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.UpdateEgressCredentialRequest) (*policypb.UpdateEgressCredentialResponse, error) {
 	name, err := s.recordName(ctx, identitystore.Credential, req.GetName(), req.GetRecordUid())
 	if err != nil {
@@ -85,9 +82,6 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 	}
 	desired := &recordspb.EgressCredential{Spec: proto.CloneOf(req.GetSpec())}
 	record, err := updatePolicy(ctx, s, identitystore.Credential, name, req.GetRecordUid(), desired, func(current *recordspb.EgressCredential) (bool, error) {
-		if resolution.HasOwner(current) {
-			return false, errOwnedCredential
-		}
 		changed := !proto.Equal(current.GetSpec(), desired.GetSpec())
 		current.Spec = desired.GetSpec()
 		return changed, nil
@@ -121,13 +115,6 @@ func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.Dele
 		}
 		if record.UID != uid {
 			return identitystore.ErrPolicyChanged
-		}
-		stored, err := storedAs[*recordspb.EgressCredential](record)
-		if err != nil {
-			return rpcerror.Fail(ctx, codes.Internal, "invalid stored credential definition", err)
-		}
-		if resolution.HasOwner(stored) {
-			return errOwnedCredential
 		}
 		return tx.Delete(record)
 	})

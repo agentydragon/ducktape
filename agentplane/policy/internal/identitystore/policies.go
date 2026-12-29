@@ -53,19 +53,11 @@ type PolicySetReference struct {
 	UID  uuid.UUID
 }
 
-// Validate on both read and write. Never strip a retired owner and expose
-// the remaining Identity label as an independent grant.
-func (p PolicyRecord) checkOwner() error {
-	record, ok := p.Proto.(resolution.Ownership)
-	if !ok {
-		return fmt.Errorf("%s %q has no ownership fields", p.Kind, p.Name)
-	}
-	valid := resolution.ValidGrantOwnership
-	if p.Kind == Credential {
-		valid = resolution.ValidOwnership
-	}
-	if !valid(record) {
-		return fmt.Errorf("%s %q has invalid or unsupported Environment ownership", p.Kind, p.Name)
+// checkKnownFields refuses a record with a field this binary does not know, on both read and write. A
+// record that still carries a retired owner must not read as an unowned grant.
+func (p PolicyRecord) checkKnownFields() error {
+	if len(p.Proto.ProtoReflect().GetUnknown()) != 0 {
+		return fmt.Errorf("%s %q carries a retired or unknown field", p.Kind, p.Name)
 	}
 	return nil
 }
@@ -93,7 +85,7 @@ func (p PolicyRecord) storedProto() ([]byte, error) {
 	if p.Proto == nil || p.Proto.ProtoReflect().Descriptor() != want.ProtoReflect().Descriptor() {
 		return nil, fmt.Errorf("store %s %q: record proto is %T", p.Kind, p.Name, p.Proto)
 	}
-	if err := p.checkOwner(); err != nil {
+	if err := p.checkKnownFields(); err != nil {
 		return nil, err
 	}
 	return proto.Marshal(p.Proto)
@@ -146,7 +138,7 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 			}
 		}
 	}
-	if err := p.checkOwner(); err != nil {
+	if err := p.checkKnownFields(); err != nil {
 		return PolicyRecord{}, err
 	}
 	return p, nil
@@ -339,7 +331,7 @@ func (p PolicyRecord) checkBinding() (*time.Time, error) {
 	}
 	subject := spec.GetSubject()
 	if subject.GetAllIdentities() {
-		if !resolution.AllIdentities(subject) || p.IdentityUID.Valid || p.IdentityOwned || resolution.HasOwner(binding) || binding.GetLabels()[resolution.IdentityUIDLabel] != "" {
+		if !resolution.AllIdentities(subject) || p.IdentityUID.Valid || p.IdentityOwned || binding.GetLabels()[resolution.IdentityUIDLabel] != "" {
 			return nil, fmt.Errorf("binding %q must have only the allIdentities subject and no owner", p.Name)
 		}
 	} else if identity := subject.GetIdentity(); !p.IdentityUID.Valid {
@@ -488,8 +480,7 @@ func (e *PolicyReferencesError) Error() string {
 }
 
 func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) error {
-	// Validate stored owners under the same lock as DeleteOwned. A retired grant
-	// can carry identity_owned even though its Environment owner is unsupported.
+	// Read the rows under the same lock as DeleteOwned: one that does not read blocks the deletion.
 	rows, err := p.q.PoliciesForIdentity(p.ctx, &uid)
 	if err != nil {
 		return err

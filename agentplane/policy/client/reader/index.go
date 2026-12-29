@@ -138,7 +138,7 @@ func (i *Index[R]) replaceBindings(bindings []*policypb.PolicyBinding, removed [
 // putBinding is called with mu held.
 func (i *Index[R]) putBinding(binding *policypb.PolicyBinding) {
 	name := binding.GetIdentity().GetName()
-	if !resolution.ValidGrantOwnership(binding) || grants.CheckBinding(binding.GetSpec()) != nil {
+	if grants.CheckBinding(binding.GetSpec()) != nil {
 		// A malformed replacement must also withdraw the previous grant.
 		delete(i.bindings, name)
 		return
@@ -311,21 +311,11 @@ func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Identity) bool
 		return false
 	}
 	if bound.GetAllIdentities() {
-		return resolution.AllIdentities(bound) && !resolution.HasOwner(binding) && binding.GetLabels()[resolution.IdentityUIDLabel] == ""
+		return resolution.AllIdentities(bound) && binding.GetLabels()[resolution.IdentityUIDLabel] == ""
 	}
 	if bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
 		return false
 	}
-	// Reject legacy Identity owner references that disagree with the label or subject so a stale
-	// binding cannot become an unowned, name-following grant.
 	ownerUID := binding.GetLabels()[resolution.IdentityUIDLabel]
-	for _, owner := range binding.GetOwnerReferences() {
-		if owner.GetKind() == "Identity" {
-			if owner.GetApiVersion() != resolution.IdentityOwnerAPIVersion ||
-				owner.GetUid() == "" || owner.GetUid() != ownerUID {
-				return false
-			}
-		}
-	}
 	return ownerUID == "" || ownerUID == subject.UID
 }

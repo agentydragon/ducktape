@@ -76,37 +76,6 @@ func TestRetiredAccountCannotBeCreatedByAnOlderWriter(t *testing.T) {
 	constraintViolation(t, err, "23514")
 }
 
-func TestRetiredGrantBlocksIdentityDeletion(t *testing.T) {
-	store := openMigrated(t)
-	identity := create(t, store, "launcher")
-	// Migration 38 must retain the old owner even on an Identity-owned row.
-	message, err := legacyRecord(Binding, []byte(`{"metadata":{
-		"labels":{"agentplane.allegedly.works/identity-uid":"`+identity.UID.String()+`"},
-		"ownerReferences":[{"apiVersion":"agentplane.allegedly.works/v1alpha1","kind":"Sandbox","name":"target","uid":"`+firstUID+`"}]
-	}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	wire, err := proto.Marshal(message)
-	if err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, identity_uid, identity_owned, record)
-		VALUES ('PolicyBinding', 'target.launcher', $1, 1, $2, true, $3)`, secondUID, identity.UID, wire)
-	for _, preview := range []bool{true, false} {
-		if _, err := store.Delete(t.Context(), identity.Name, identity.UID, preview); err == nil {
-			t.Fatalf("accepted retired grant during Identity deletion (preview=%t)", preview)
-		}
-	}
-	if _, err := store.Get(t.Context(), identity.Name); err != nil {
-		t.Fatal(err)
-	}
-	var retained bool
-	if err := store.db.QueryRowContext(t.Context(), `SELECT record = $1 FROM policy_object WHERE uid = $2`, wire, secondUID).Scan(&retained); err != nil || !retained {
-		t.Fatalf("retired grant changed: retained=%v, err=%v", retained, err)
-	}
-}
-
 func TestOpenAgainKeepsMigratedData(t *testing.T) {
 	url := integrationDatabase.Clone(t)
 	first, err := Open(t.Context(), url, 2)

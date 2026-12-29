@@ -2,6 +2,7 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 _SRCS = [
+    "bindings.go",
     "claims.go",
     "conditions.go",
     "egress_credentials.go",
@@ -13,7 +14,6 @@ _SRCS = [
     "policy_objects.go",
     "registration_backend.go",
     "registration_issuer.go",
-    "environment_bindings.go",
     "service.go",
     "standing_workloads.go",
     "watches.go",
@@ -95,7 +95,6 @@ go_test(
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
-        "//agentplane/policy/client/resolution",
         "//agentplane/policy/grants",
         "//agentplane/policy/internal/identitystore",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",

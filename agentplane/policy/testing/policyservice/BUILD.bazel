@@ -27,11 +27,9 @@ go_library(
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/internal/identitystore",
-        "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/rpc",  # keep
         "//agentplane/policy/internal/workloadprovisioner",
         "//agentplane/postgres",
-        "//agentplane/proto:kubernetes_go_proto",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",

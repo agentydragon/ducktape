@@ -2,7 +2,6 @@
 package reference
 
 const (
-	RetiredSandboxKind = "Sandbox"
 	EnvironmentGroup   = "agentplane.allegedly.works"
 	EnvironmentVersion = "v1alpha1"
 

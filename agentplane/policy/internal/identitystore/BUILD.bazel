@@ -37,7 +37,6 @@ go_library(
         "//agentplane/postgres/lease",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
-        "//agentplane/proto:kubernetes_go_proto",
         "@com_github_google_uuid//:uuid",
         "@com_github_pressly_goose_v3//:goose",
         "@io_k8s_apimachinery//pkg/types",
@@ -52,13 +51,11 @@ go_test(
     srcs = ["policies_test.go"],
     embed = [":identitystore"],
     deps = [
-        "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
-        "//agentplane/policy/client/resolution",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/sqlcdb",
-        "//agentplane/proto:kubernetes_go_proto",
         "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
     ],
 )

@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -256,31 +255,6 @@ func testSet(name string, rules int) *policypb.PolicySet {
 	return set
 }
 
-func TestRetiredIdentityOwnerReferenceDoesNotGrantByName(t *testing.T) {
-	index := NewIndex(testRuleType, parseHosts)
-	index.PutPolicySet(testSet("test-own", 1))
-	original := Identity{UID: "first-identity"}
-	index.PutIdentity(original.UID)
-	binding := &policypb.PolicyBinding{
-		Identity: &policypb.PolicyResourceIdentity{Name: "test-launcher"},
-		OwnerReferences: []*kubernetespb.OwnerReference{
-			{ApiVersion: resolution.IdentityOwnerAPIVersion, Kind: "Identity", Name: "test-agent", Uid: original.UID},
-		},
-		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: original.UID}}}, PolicySetRefs: testRefs("test-own"),
-		},
-	}
-	index.PutBinding(binding)
-	if len(index.Grants(original)) != 0 {
-		t.Fatal("a retired Identity owner reference granted access")
-	}
-	replacement := Identity{UID: "replacement-identity"}
-	index.PutIdentity(replacement.UID)
-	if len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
-		t.Fatal("a same-named successor inherited a grant through a retired Identity owner reference")
-	}
-}
-
 func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
@@ -389,50 +363,22 @@ func TestUIDOnlyBindingDoesNotFollowReplacements(t *testing.T) {
 	}
 }
 
-func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) {
+func TestBindingUIDLabelMustMatchItsSubject(t *testing.T) {
 	original := Identity{UID: "identity-uid"}
-	for _, test := range []struct {
-		name       string
-		ownerName  string
-		ownerUID   string
-		apiVersion string
-		wantGrant  bool
-	}{
-		{name: "matching synthetic reference", ownerName: "test-agent", ownerUID: original.UID, apiVersion: resolution.IdentityOwnerAPIVersion, wantGrant: true},
-		{name: "conflicting Identity UID", ownerName: "test-agent", ownerUID: "previous-identity-uid", apiVersion: resolution.IdentityOwnerAPIVersion},
-		{name: "missing Identity UID", ownerName: "test-agent", apiVersion: resolution.IdentityOwnerAPIVersion},
-		{name: "owner name is not consulted", ownerName: "other-agent", ownerUID: original.UID, apiVersion: resolution.IdentityOwnerAPIVersion, wantGrant: true},
-		{name: "malformed Identity API version", ownerName: "test-agent", ownerUID: original.UID, apiVersion: "v1"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			watchBinding := &policypb.PolicyBinding{
-				Identity: &policypb.PolicyResourceIdentity{Namespace: "policies", Name: "test-launcher", Uid: "binding-uid"},
-				Labels:   map[string]string{resolution.IdentityUIDLabel: original.UID},
-				OwnerReferences: []*kubernetespb.OwnerReference{{
-					ApiVersion: test.apiVersion, Kind: "Identity", Name: test.ownerName, Uid: test.ownerUID,
-				}},
-				Spec: &resourcepb.PolicyBindingSpec{
-					Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: original.UID}}},
-					PolicySetRefs: []*resourcepb.SetReference{{Uid: "uid-test-own"}},
-				},
-			}
-			// This is the PolicyBinding wire shape emitted by the PolicyService watch, which the live
-			// reader puts as it arrives.
-			index := NewIndex(testRuleType, parseHosts)
-			index.PutPolicySet(testSet("test-own", 1))
-			index.PutIdentity(original.UID)
-			index.PutBinding(watchBinding)
-			if got := len(index.Grants(original)) == 1; got != test.wantGrant {
-				t.Fatalf("grant from watch binding = %v, want %v", got, test.wantGrant)
-			}
-			if test.wantGrant {
-				replacement := Identity{UID: "replacement-identity-uid"}
-				index.PutIdentity(replacement.UID)
-				if len(index.Grants(replacement)) != 0 {
-					t.Fatal("same-named successor inherited the watch binding")
-				}
-			}
+	for label, wantGrant := range map[string]bool{original.UID: true, "previous-identity-uid": false} {
+		index := NewIndex(testRuleType, parseHosts)
+		index.PutPolicySet(testSet("test-own", 1))
+		index.PutIdentity(original.UID)
+		index.PutBinding(&policypb.PolicyBinding{
+			Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},
+			Labels:   map[string]string{resolution.IdentityUIDLabel: label},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: original.UID}}}, PolicySetRefs: testRefs("test-own"),
+			},
 		})
+		if got := len(index.Grants(original)) == 1; got != wantGrant {
+			t.Errorf("label %q: grant = %v, want %v", label, got, wantGrant)
+		}
 	}
 }
 
@@ -508,34 +454,6 @@ func TestMissingPinsNeverGrant(t *testing.T) {
 		})
 		if grants := index.Grants(caller); len(grants) != 0 {
 			t.Errorf("subject %q references %v granted %+v", tc.subject, tc.refs, grants)
-		}
-	}
-}
-
-func TestEnvironmentGrantRejectsUnsupportedWatchUpdate(t *testing.T) {
-	index := NewIndex(testRuleType, parseHosts)
-	index.PutPolicySet(testSet("test-own", 1))
-	subject := Identity{UID: "subject-uid"}
-	index.PutIdentity(subject.UID)
-	binding := &policypb.PolicyBinding{
-		Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},
-		Labels:   map[string]string{resolution.IdentityUIDLabel: subject.UID},
-		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}}, PolicySetRefs: testRefs("test-own")},
-	}
-	owner := &policypb.PolicyEnvironmentOwner{Uid: "11111111-2222-4333-8444-555555555555"}
-	for _, mixed := range []bool{false, true} {
-		binding.EnvironmentOwner, binding.OwnerReferences = owner, nil
-		index.PutBinding(binding)
-		if len(index.Grants(subject)) != 1 {
-			t.Fatal("typed Environment grant missing")
-		}
-		binding.OwnerReferences = []*kubernetespb.OwnerReference{{Kind: "Sandbox", Name: "target", Uid: owner.Uid}}
-		if !mixed {
-			binding.EnvironmentOwner = nil
-		}
-		index.PutBinding(binding)
-		if len(index.Grants(subject)) != 0 {
-			t.Fatalf("retired ownership left the previous grant active (mixed=%t)", mixed)
 		}
 	}
 }

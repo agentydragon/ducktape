@@ -19,7 +19,6 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/workloadprovisioner"
@@ -347,10 +346,6 @@ func storedBinding(record *identitystore.PolicyRecord) *recordspb.PolicyBinding 
 	return record.Proto.(*recordspb.PolicyBinding)
 }
 
-func testEnvironment(name, uid string) *environmentRecord {
-	return &environmentRecord{namespace: "policies", name: name, uid: uid, identity: "agent-" + name}
-}
-
 func policySet(name string) *identitystore.PolicyRecord {
 	return &identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, UID: uuid.New(), Proto: &recordspb.PolicySet{
 		Generation: 1, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "inspect", "write")}},
@@ -384,77 +379,11 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			api, _ := fixtureWithWriters(
 				t, tc.writers,
-				testEnvironment("worker", "environment-uid"), testIdentity("agent-worker"), policySet("base"),
+				testIdentity("agent-worker"), policySet("base"),
 			)
 			grant := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "agent-worker", IdentityUid: "uid-agent-worker", PolicySets: []string{"base"}}
 			if _, err := api[tc.caller].GrantIdentityPolicyBinding(testContext(t), grant); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("grant: %v", err)
-			}
-			revoke := &policypb.RevokeEnvironmentPolicyBindingRequest{EnvironmentUid: "environment-uid", BindingName: "grant", BindingUid: "binding-uid"}
-			if _, err := api[tc.caller].RevokeEnvironmentPolicyBinding(testContext(t), revoke); status.Code(err) != codes.PermissionDenied {
-				t.Fatalf("revoke: %v", err)
-			}
-		})
-	}
-}
-
-func operatorBinding(environmentUID string) *identitystore.PolicyRecord {
-	operator := binding("operator-grant", "agent-worker", "base")
-	stored := storedBinding(operator)
-	stored.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: environmentUID}
-	return operator
-}
-
-func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
-	uid := uuid.NewString()
-	for _, test := range []struct {
-		name       string
-		binding    func() *identitystore.PolicyRecord
-		bindingUID string
-	}{
-		{name: "stale binding uid", binding: func() *identitystore.PolicyRecord { return operatorBinding(uid) }, bindingUID: uuid.NewString()},
-		{name: "Flux owned", binding: func() *identitystore.PolicyRecord {
-			item := operatorBinding(uid)
-			storedBinding(item).Labels = map[string]string{fluxKustomizationNameLabel: "agentplane-staging"}
-			return item
-		}},
-		{name: "Environment controller owned", binding: func() *identitystore.PolicyRecord {
-			item := operatorBinding(uid)
-			storedBinding(item).EnvironmentOwner.ControllerManaged = true
-			return item
-		}},
-		{name: "another Environment incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding(uuid.NewString()) }},
-		{name: "Identity owned, no Environment owner", binding: func() *identitystore.PolicyRecord {
-			item := binding("operator-grant", "agent-worker", "base")
-			storedBinding(item).Labels = map[string]string{resolution.IdentityUIDLabel: "uid-agent-worker"}
-			return item
-		}},
-		{name: "no owner", binding: func() *identitystore.PolicyRecord {
-			item := operatorBinding(uid)
-			storedBinding(item).EnvironmentOwner = nil
-			return item
-		}},
-		{name: "another Identity", binding: func() *identitystore.PolicyRecord {
-			item := operatorBinding(uid)
-			storedBinding(item).Spec.Subject.GetIdentity().Name = "other"
-			return item
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			seed := test.binding()
-			api, state := fixture(t, testEnvironment("worker", uid), testIdentity("agent-worker"), testIdentity("other"), seed)
-			bindingUID := test.bindingUID
-			if bindingUID == "" {
-				bindingUID = seed.UID.String()
-			}
-			_, err := api["app"].RevokeEnvironmentPolicyBinding(testContext(t), &policypb.RevokeEnvironmentPolicyBindingRequest{
-				EnvironmentUid: uid, BindingName: "operator-grant", BindingUid: bindingUID,
-			})
-			if status.Code(err) != codes.Aborted {
-				t.Fatalf("revoke result = %v", err)
-			}
-			if _, err := state.policies.Policy(t.Context(), identitystore.Binding, "operator-grant"); err != nil {
-				t.Fatalf("refused binding was deleted: %v", err)
 			}
 		})
 	}
@@ -1452,34 +1381,4 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(stream, subject.UID, false)
-}
-
-func TestRevokeEnvironmentGrantByUID(t *testing.T) {
-	ctx := testContext(t)
-	env := testEnvironment("worker", uuid.NewString())
-	identity := testIdentity("agent-worker")
-	api, state := fixture(t, identity)
-	seed := operatorBinding(env.uid)
-	stored := storedBinding(seed)
-	stored.Labels = map[string]string{resolution.IdentityUIDLabel: identity.UID}
-	seedPolicy(t, state.policies, seed)
-	client := api["app"]
-	req := &policypb.RevokeEnvironmentPolicyBindingRequest{EnvironmentUid: env.uid, BindingUid: seed.UID.String()}
-	_, err := client.RevokeIdentityPolicyBinding(ctx, &policypb.RevokeIdentityPolicyBindingRequest{IdentityUid: identity.UID, BindingUid: req.BindingUid})
-	wantCode(t, "Identity cannot revoke an Environment grant", err, codes.Aborted)
-	env.identityUID = uuid.NewString()
-	state.environments.record(env)
-	_, err = client.RevokeEnvironmentPolicyBinding(ctx, req)
-	wantCode(t, "stale Identity UID despite matching name", err, codes.NotFound)
-	env.identity, env.identityUID = "", identity.UID
-	state.environments.record(env)
-	req.EnvironmentUid = uuid.NewString()
-	_, err = client.RevokeEnvironmentPolicyBinding(ctx, req)
-	wantCode(t, "another Environment", err, codes.Aborted)
-	req.EnvironmentUid = env.uid
-	if _, err = client.RevokeEnvironmentPolicyBinding(ctx, req); err != nil {
-		t.Fatal(err)
-	}
-	_, err = client.RevokeEnvironmentPolicyBinding(ctx, req)
-	wantCode(t, "already revoked", err, codes.NotFound)
 }

@@ -9,7 +9,7 @@ PolicyService stores Identity permissions and expires PolicyBindings. Kubernetes
 component service allowlists come from that file. The PostgreSQL URL is supplied through
 `AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL`.
 The optional [Kubernetes configuration](README.md#kubernetes-mode) requires an
-EnvironmentService peer for Environment owner checks. It can also enable
+EnvironmentService peer for Environment checks. It can also enable
 workload certificate issuance. In API-only mode, `policy_namespace` is a
 catalog scope and operations requiring live Environment evidence return `UNAVAILABLE`.
 
@@ -82,7 +82,7 @@ The subject pins one Identity by UID, or is `allIdentities: true`. Only policy m
 `subject: {allIdentities: true}` on CreatePolicyBinding or UpdatePolicyBinding.
 This grants the referenced sets to every live Identity in the policy namespace,
 including future ones. It never matches a ServiceAccount or a direct service peer.
-An all-Identities binding cannot have an owner.
+An all-Identities binding cannot carry the `identity-uid` ownership label.
 The `identity` and `allIdentities` fields are mutually exclusive, and explicit
 `allIdentities: false` is invalid. The retired ServiceAccount `namespace` and `name`
 fields are reserved; a write that carries them is refused.
@@ -95,15 +95,12 @@ An approval does not grant access to resources checked by the receiving service.
 Roll out PolicyService and the relevant readers before writing these bindings.
 Older readers do not recognize the new subject and cannot grant it to an Identity.
 
-New operator grants use `GrantIdentityPolicyBinding`. Use `RevokeEnvironmentPolicyBinding`
-to revoke existing Environment-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;
+Operator grants use `GrantIdentityPolicyBinding`. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
 verify clients against `rpc.spiffe.ca_file`. Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
-identity. Revoke requires the Environment UID and the
-binding's observed UID. The binding must belong to that Environment incarnation and name its acting
-Identity. Revoke refuses Flux-managed bindings. The delete checks the record UID and revision.
+identity.
 
 `PolicyService.CreateIdentity`, behind the same writer allowlist, creates an Identity of the
 requested name and description in the policy namespace, with no owner: its creator deletes it.
@@ -115,33 +112,15 @@ exact Identity incarnation. The service checks the live Identity by name and UID
 that creates the binding, which also records the Identity's foreign key. Deleting an Identity deletes
 its owned grants in one transaction. Other bindings referencing the Identity block its deletion.
 PolicyBinding responses carry the `identity-uid` label so readers can verify the incarnation while
-composing effective grants. Environment ownership is independent of this Identity pin.
+composing effective grants.
 
-PolicySets and PolicyBindings identify an owning Environment only by `environment_owner`.
-It carries the exact Environment UID and a flag for controller management. PolicyBinding
-responses expose both fields. PolicyService rejects a malformed UID, mixed ownership
-encodings or a retired Environment owner reference on either kind of record. It checks the
-stored owner even when previewing or deleting an Identity with owned bindings. A matching
-Identity label cannot turn an unsupported grant into an Identity grant. Watch readers
-withdraw an unsupported binding, including a replacement for a previously valid grant.
-Historical backfills preserve ownership evidence. Credential ownership is unchanged.
+No PolicyBinding, PolicySet or EgressCredential has an Environment owner. Their retired owner
+fields stay reserved. PolicyService refuses to read or write a stored record carrying a field it
+does not know, so a retired owner can never read as an unowned grant.
 
-Only a matching operator grant can be revoked through `RevokeEnvironmentPolicyBinding`.
-Cleanup removes Environment-owned bindings and sets only after EnvironmentService reports
-the exact UID absent and the transaction confirms the same record UID and revision.
-An unavailable service or a deletion in progress leaves the grant in place.
-
-No RPC writes `environment_owner` anymore. A record that carries it keeps this ownership,
-revocation and cleanup.
-
-**Deployment and rollback.** The operator's retirement census found zero PolicySets and
-zero PolicyBindings with legacy Environment owners. Before deploying strict readers to another
-catalog or restoring a backup, confirm both counts are zero. An unsupported record can
-block a catalog read or cleanup sweep. Resolve any remaining grants with dual readers
-before proceeding. This change performs no data conversion.
-
-The rollback floor is #28380 (`b987d0f250`). Earlier PolicyService releases can write legacy
-owners through the launcher grant RPC, which strict readers reject.
+**Restoring a backup.** The retirement census of 2026-12-29 found no record carrying a retired
+owner. Before restoring an older backup or serving another catalog, confirm that is still true:
+such a record blocks catalog reads, watches and the deletion of its Identity.
 
 Workload credential verification already requests exact typed proof and keeps the legacy
 reply for older verifiers. Pod, VMI, Certificate and Secret coordinates retain their
@@ -149,7 +128,7 @@ Kubernetes meaning.
 
 `RevokeIdentityPolicyBinding` removes an Identity-owned grant, after checking the live Identity UID,
 the observed binding UID and revision, its subject and ownership. It refuses Flux-managed records
-and records with other owners. Use `RevokeEnvironmentPolicyBinding` for operator-managed Environment grants.
+and bindings that the Identity does not own.
 
 Both creates take an optional `idempotency_key` of 1 to 200 UTF-8 characters. An identical
 retry returns the original live record, even for concurrent requests. Reusing a key with a
@@ -253,8 +232,7 @@ presentation targets; no secret value is part of an API message or database row.
 reads them through `WatchEgressCredentials` over its SVID connection. Get and the mutating methods
 require a policy manager's SVID. Creation is idempotent per caller and key, and a keyed lookup uses
 the authenticated caller, so a retried create never adopts a same-named foreign record. Update
-and deletion require the exact record UID, and refuse a record with a managed owner
-(`FailedPrecondition`). Never resolve a name collision by copying ownership metadata.
+and deletion require the exact record UID.
 
 ## Workload credentials
 
