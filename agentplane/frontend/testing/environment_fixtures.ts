@@ -196,7 +196,6 @@ export function setRunningEnvironmentConditions(name: string): void {
 
 export function bindEnvironmentIdentity(environmentName: string, identityName: string): void {
   const environment = requiredEnvironment(environmentName);
-  environment.identityName = identityName;
   environment.identityUid =
     identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
 }

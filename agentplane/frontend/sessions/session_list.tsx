@@ -6,6 +6,7 @@ import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
 import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
+import { useIdentityResolution } from "../references/directory";
 import { environmentPath, identityPath } from "../references/paths";
 import { IconArchive, IconArchiveOff, IconChevronDown, IconHistory, IconSearch, IdentityIcon } from "../ui/icons";
 import { type JSX, useId, useState } from "react";
@@ -80,6 +81,35 @@ function GroupStateIcon({
       environment={environment}
       className="agentplane-sidebar-list-state-icon"
     />
+  );
+}
+
+/** The Environment's Identity, once its UID resolves; its name only where it differs from the Environment's. */
+function GroupIdentity({
+  uid,
+  environmentName,
+  onNavigate,
+}: {
+  uid: string;
+  environmentName: string;
+  onNavigate: () => void;
+}): JSX.Element | null {
+  const resolution = useIdentityResolution(uid);
+  if (resolution.kind !== "found" || !resolution.name) return null;
+  const name = resolution.name;
+  return (
+    <Link
+      className="agentplane-session-identity-link"
+      to={identityPath(name)}
+      title={`Identity: ${name}`}
+      aria-label={`Identity: ${name}`}
+      onClick={onNavigate}
+    >
+      <span className="agentplane-session-identity-content">
+        <IdentityIcon />
+        {name !== environmentName && <span>{name}</span>}
+      </span>
+    </Link>
   );
 }
 
@@ -245,21 +275,12 @@ function SessionGroupSection({
             </Link>
           )}
         </div>
-        {group.environment?.identityName && (
-          <Link
-            className="agentplane-session-identity-link"
-            to={identityPath(group.environment.identityName)}
-            title={`Identity: ${group.environment.identityName}`}
-            aria-label={`Identity: ${group.environment.identityName}`}
-            onClick={onNavigate}
-          >
-            <span className="agentplane-session-identity-content">
-              <IdentityIcon />
-              {group.environment.identityName !== group.environmentName && (
-                <span>{group.environment.identityName}</span>
-              )}
-            </span>
-          </Link>
+        {group.environment?.identityUid && (
+          <GroupIdentity
+            uid={group.environment.identityUid}
+            environmentName={group.environmentName}
+            onNavigate={onNavigate}
+          />
         )}
       </div>
       {group.sessionItems.map((sessionItem) => (

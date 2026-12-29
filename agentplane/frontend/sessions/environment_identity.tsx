@@ -11,18 +11,15 @@ import { Placeholder } from "../ui/placeholder";
 
 /** Read-only identity and grants attached to the selected Environment. */
 export function EnvironmentIdentity({
-  identityName,
   identityUid,
   environmentStream,
 }: {
   /** Undefined while the environment is unavailable, null when its descriptor says it has no identity. */
-  identityName: string | null | undefined;
-  /** The descriptor's exact Identity incarnation. */
   identityUid: string | null | undefined;
   /** The stream the descriptor comes from, named while the environment is unavailable. */
   environmentStream: StreamStatus;
 }): JSX.Element {
-  if (identityName === undefined)
+  if (identityUid === undefined)
     return (
       <Placeholder
         waitingFor={environmentStream.name}
@@ -31,7 +28,7 @@ export function EnvironmentIdentity({
         count={2}
       />
     );
-  if (identityName === null) {
+  if (identityUid === null) {
     return (
       <Stack component="section" aria-label="Environment identity" gap="xs">
         <Title order={5}>Environment identity</Title>
@@ -41,26 +38,13 @@ export function EnvironmentIdentity({
       </Stack>
     );
   }
-  return <NamedEnvironmentIdentity identityName={identityName} identityUid={identityUid} />;
+  return <BoundEnvironmentIdentity identityUid={identityUid} />;
 }
 
-function NamedEnvironmentIdentity({
-  identityName,
-  identityUid,
-}: {
-  identityName: string;
-  identityUid: string | null | undefined;
-}): JSX.Element {
+function BoundEnvironmentIdentity({ identityUid }: { identityUid: string }): JSX.Element {
   const identityState = useIdentities();
-  const identity = identityUid
-    ? identityState.identities?.find(
-        (item) => item.identity?.name === identityName && item.identity.uid === identityUid
-      )
-    : undefined;
-  const policyState = usePolicyResources(
-    identityUid ? { case: "identityUid", value: identityUid } : undefined,
-    identityUid ?? undefined
-  );
+  const identity = identityState.identities?.find((item) => item.identity?.uid === identityUid);
+  const policyState = usePolicyResources({ case: "identityUid", value: identityUid }, identityUid);
 
   return (
     <Stack component="section" aria-label="Environment identity" gap="xs">
@@ -72,13 +56,9 @@ function NamedEnvironmentIdentity({
           shape="lines"
           count={2}
         />
-      ) : !identityUid ? (
-        <Alert color="red" role="alert" title="Identity incarnation unavailable">
-          The Environment does not report an Identity UID, so its bindings are not shown.
-        </Alert>
-      ) : !identity ? (
+      ) : !identity?.identity ? (
         <Alert color="red" role="alert" title="Environment identity is missing">
-          Identity {identityName} is no longer available.
+          Identity <IdentityLink uid={identityUid} /> is no longer available.
         </Alert>
       ) : !policyState.resources || !policyState.status ? (
         <Placeholder
@@ -95,11 +75,11 @@ function NamedEnvironmentIdentity({
               {identity.spec?.description ? ` · ${identity.spec.description}` : ""}
             </Text>
             <EffectivePolicySets
-              identityName={identityName}
+              identityName={identity.identity.name}
               bindings={policyState.resources.bindings}
               sets={policyState.resources.sets}
             />
-            <Anchor component={Link} to={identityBindingsPath(identityName)} size="sm">
+            <Anchor component={Link} to={identityBindingsPath(identity.identity.name)} size="sm">
               View full bindings
             </Anchor>
           </Stack>

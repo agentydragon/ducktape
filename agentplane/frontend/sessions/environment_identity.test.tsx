@@ -47,13 +47,13 @@ function binding(name: string, subject: string): PolicyBinding {
   });
 }
 
-function view(identityName: string | null | undefined): JSX.Element {
+// Fake Identities have UID `uid-<name>`; null and undefined pass through.
+function view(subjectName: string | null | undefined): JSX.Element {
   return (
     <MemoryRouter>
       <ReferenceDirectoryProvider>
         <EnvironmentIdentity
-          identityName={identityName}
-          identityUid={identityName ? `uid-${identityName}` : identityName}
+          identityUid={subjectName ? `uid-${subjectName}` : subjectName}
           environmentStream={liveStream("Environments")}
         />
       </ReferenceDirectoryProvider>
@@ -61,8 +61,8 @@ function view(identityName: string | null | undefined): JSX.Element {
   );
 }
 
-async function render(identityName: string | null | undefined): Promise<void> {
-  mounted = await mountWithMantine(view(identityName));
+async function render(subjectName: string | null | undefined): Promise<void> {
+  mounted = await mountWithMantine(view(subjectName));
   container = mounted.container;
 }
 
@@ -103,7 +103,7 @@ it("reports an environment reference whose identity is missing", async () => {
   mocks.resources.mockReturnValue({ resources: null, current: false, status: BINDINGS });
   await render("deleted-agent");
   expect(container.textContent).toContain("Environment identity is missing");
-  expect(container.textContent).toContain("Identity deleted-agent is no longer available.");
+  expect(container.querySelector('[title="Identity uid-deleted-agent no longer exists"]')).not.toBeNull();
   expect(mocks.resources).toHaveBeenCalledWith(
     { case: "identityUid", value: "uid-deleted-agent" },
     "uid-deleted-agent"

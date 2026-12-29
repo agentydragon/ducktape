@@ -91,9 +91,11 @@ visual("test_session_form_shows_when_the_environment_has_no_identity", "both", a
 visual("test_session_form_reports_a_missing_environment_identity", "both", async (page, capture) => {
   await page.evaluate(() => window.display.mountEnvironmentIdentity("missing-visual-identity"));
   const target = page.getByRole("region", { name: "Environment identity" });
-  await expect(target.getByRole("alert", { name: "Environment identity is missing" })).toContainText(
-    "missing-visual-identity"
-  );
+  await expect(
+    target
+      .getByRole("alert", { name: "Environment identity is missing" })
+      .locator('[title="Identity identity-missing-visual-identity no longer exists"]')
+  ).toBeVisible();
   await capture({ target });
 });
 for (const [watch, label] of [

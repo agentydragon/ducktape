@@ -152,7 +152,6 @@ export function EnvironmentPage({
   }, [launch]);
   const [confirmingDelete, setConfirmingDelete] = useState<{
     target: EnvironmentRef;
-    identityName: string;
     identityUid?: string;
   } | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -187,21 +186,15 @@ export function EnvironmentPage({
       ? observation.environment
       : null;
   const displayedEnvironment = environment ?? observation.environment ?? candidate;
-  const identityName = environment?.identityName ?? "";
   const identityUid = environment?.identityUid;
   const identities = useIdentities();
-  const identity =
-    identityName && identityUid
-      ? (identities.identities?.find(
-          (item) => item.identity?.name === identityName && item.identity.uid === identityUid
-        ) ?? null)
-      : null;
+  const identity = identityUid
+    ? (identities.identities?.find((item) => item.identity?.uid === identityUid)?.identity ?? null)
+    : null;
   const langfuseEnvironmentUrl =
-    langfuseSearch && identityName && identityUid
-      ? langfuseEnvironmentTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
-      : null;
+    langfuseSearch && identity ? langfuseEnvironmentTraceUrl(langfuseSearch, identity) : null;
   // Fence policy watches by both the Environment and its verified Identity incarnation.
-  const verifiedUid = identity?.identity?.uid;
+  const verifiedUid = identity?.uid;
   const policySelector = verifiedUid ? { case: "identityUid" as const, value: verifiedUid } : undefined;
   const policyFence = target?.uid && verifiedUid ? `${target.uid}\0${verifiedUid}` : undefined;
   const policy = usePolicyResources(policySelector, policyFence);
@@ -461,7 +454,6 @@ export function EnvironmentPage({
                 onClick={() =>
                   setConfirmingDelete({
                     target: { name: environment.name, uid: environment.uid },
-                    identityName: environment.identityName ?? "",
                     identityUid: environment.identityUid,
                   })
                 }
@@ -480,7 +472,6 @@ export function EnvironmentPage({
       {confirmingDelete && (
         <ConfirmDelete
           target={confirmingDelete.target}
-          identityName={confirmingDelete.identityName}
           identityUid={confirmingDelete.identityUid}
           onCancel={() => setConfirmingDelete(null)}
           onDeleted={() => {
@@ -557,16 +548,8 @@ export function EnvironmentPage({
           {vmConsoleAvailable && <Tabs.Tab value="console">Console</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="egress_log" pt="sm">
-          {target &&
-            identityName &&
-            (identityUid ? (
-              <EgressLog key={`${target.uid}/${identityUid}`} identity={{ name: identityName, uid: identityUid }} />
-            ) : (
-              <Text role="status" size="sm" c="dimmed">
-                The egress log requires a verified Environment Identity binding.
-              </Text>
-            ))}
-          {environment && !environment.identityName && (
+          {target && identityUid && <EgressLog key={`${target.uid}/${identityUid}`} identityUid={identityUid} />}
+          {environment && !environment.identityUid && (
             <Text role="status" size="sm" c="dimmed">
               This Environment has no Identity, so there is no egress log to show.
             </Text>
@@ -574,11 +557,11 @@ export function EnvironmentPage({
         </Tabs.Panel>
         <Tabs.Panel value="identity" pt="sm">
           <Stack gap="md">
-            {verifiedUid && (
+            {identity && (
               <Text size="sm">
-                Policies apply to the Environment&apos;s Identity, <IdentityLink uid={verifiedUid} />, and all workloads
-                using it.{" "}
-                <Anchor component={Link} to={identityBindingsPath(identityName)}>
+                Policies apply to the Environment&apos;s Identity, <IdentityLink uid={identity.uid} />, and all
+                workloads using it.{" "}
+                <Anchor component={Link} to={identityBindingsPath(identity.name)}>
                   Manage Identity bindings
                 </Anchor>
               </Text>
@@ -592,19 +575,19 @@ export function EnvironmentPage({
                 />
               </LastSeen>
             )}
-            {target && identityName && !identity && identities.identities === null && (
+            {target && identityUid && !identity && identities.identities === null && (
               <BindingsPlaceholder status={identities.status} />
             )}
-            {target && identityName && !identity && identities.identities !== null && (
-              <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
+            {target && identityUid && !identity && identities.identities !== null && (
+              <Text role="status">
+                Identity <IdentityLink uid={identityUid} /> is unavailable; policy bindings are not shown.
+              </Text>
             )}
-            {target && environment && !identityName && (
+            {target && environment && !identityUid && (
               <Text role="status">This Environment has no Identity for policy bindings.</Text>
             )}
             {target && !policy.resources && policy.status && <BindingsPlaceholder status={policy.status} />}
-            {tab === "identity" && target && verifiedUid && (
-              <ActionPolicyWatch subject={{ name: identityName, uid: verifiedUid }} fence={target.uid} />
-            )}
+            {tab === "identity" && target && identity && <ActionPolicyWatch subject={identity} fence={target.uid} />}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">
@@ -664,7 +647,6 @@ export function EnvironmentPage({
             <div hidden={!launching}>
               <NewSessionForm
                 target={environment}
-                identityName={environment ? (environment.identityName ?? null) : undefined}
                 identityUid={environment ? (environment.identityUid ?? null) : undefined}
                 environmentStream={statusStream}
                 showIdentity={launching}

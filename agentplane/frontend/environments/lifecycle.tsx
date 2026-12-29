@@ -133,13 +133,11 @@ export function LifecycleFailure({ environment }: { environment: EnvironmentRef 
 /** What deleting asks before it happens; rendered only while the question stands. */
 export function ConfirmDelete({
   target,
-  identityName,
   identityUid,
   onCancel,
   onDeleted,
 }: {
   target: EnvironmentRef;
-  identityName: string;
   identityUid?: string;
   onCancel: () => void;
   onDeleted: () => void;
@@ -159,16 +157,12 @@ export function ConfirmDelete({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const inventory = useRequiredEnvironmentsLive();
   const { identities, current: identitiesCurrent } = useIdentities();
-  const identity = identityUid
-    ? (identities?.find((item) => item.identity?.name === identityName && item.identity.uid === identityUid) ?? null)
-    : null;
+  const identity = identityUid ? (identities?.find((item) => item.identity?.uid === identityUid) ?? null) : null;
   const identityUID = identity?.identity?.uid;
+  const cleanupLabel = `Delete ${identity?.identity ? `identity ${identity.identity.name}` : "its identity"} too`;
   const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const current = inventory.snapshot?.find((item) => item.name === target.name && item.uid === target.uid);
-  const inventoryReady =
-    environmentInventoryFresh(inventory) &&
-    current?.identityName === identityName &&
-    current?.identityUid === identityUid;
+  const inventoryReady = environmentInventoryFresh(inventory) && current?.identityUid === identityUid;
   const references =
     identity && identitiesCurrent && policy.current && policy.resources && sessions && inventoryReady
       ? remainingIdentityReferences(identity, policy.resources.bindings, inventory.snapshot ?? [], sessions, target)
@@ -226,10 +220,7 @@ export function ConfirmDelete({
     const selectedEnvironment = state.inventory.snapshot?.find(
       (item) => item.name === target.name && item.uid === target.uid
     );
-    if (
-      excludingTarget &&
-      (selectedEnvironment?.identityName !== identityName || selectedEnvironment?.identityUid !== identityUid)
-    ) {
+    if (excludingTarget && selectedEnvironment?.identityUid !== identityUid) {
       throw new Error("The selected Environment or its identity changed; cleanup was not attempted");
     }
     if (!excludingTarget && selectedEnvironment) {
@@ -334,14 +325,14 @@ export function ConfirmDelete({
             </Alert>
           )
         )}
-        {identityName && (
+        {identityUid && (
           <Stack gap="xs" component="section" aria-label="Identity cleanup">
             <Checkbox
               // The label holds what cleanup waits for, which is not part of the checkbox's name.
-              aria-label={`Delete identity ${identityName} too`}
+              aria-label={cleanupLabel}
               label={
                 <Group component="span" gap={6} wrap="nowrap" display="inline-flex">
-                  {`Delete identity ${identityName} too`}
+                  {cleanupLabel}
                   {cleanupHeld && "waitingFor" in cleanupHeld && (
                     <SuspensePlaceholder waitingFor={cleanupHeld.waitingFor} shape="dot" />
                   )}
