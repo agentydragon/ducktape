@@ -110,7 +110,6 @@ message Settings {
   agentplane.net.peertls.ClientTLS policy_service_tls = 16 [(buf.validate.field).required = true];
   // Namespace of KubeVirt VM instances. Omit to disable direct console access.
   string kubevirt_console_namespace = 17 [
-    json_name = "sandbox_namespace",
     (buf.validate.field).string.pattern = "\\S"
   ];
   // Session Dispatcher gRPC host:port for commands and app-brokered resume requests.

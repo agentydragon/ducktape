@@ -177,8 +177,8 @@ func TestRunnerGatewayCallerMustBeTheControllerSVID(t *testing.T) {
 }
 
 const environmentServiceSettings = `environment_service:
-  sandbox_ownership_duration: 120s
-  sandbox_writer_timeout: 45s
+  environment_ownership_duration: 120s
+  environment_writer_timeout: 45s
   minimum_idle_suspend_after: 60s
   policy_namespace: test-policy
   service_readers: [spiffe://agentplane/app]
@@ -201,8 +201,8 @@ func TestEnvironmentOwnershipOutlastsTwoWriterPasses(t *testing.T) {
 		{ownership: "90s", writer: "45s", valid: false},
 	} {
 		t.Run(tc.ownership+"/"+tc.writer, func(t *testing.T) {
-			settings := strings.Replace(environmentServiceSettings, "sandbox_ownership_duration: 120s", "environment_ownership_duration: "+tc.ownership, 1)
-			settings = strings.Replace(settings, "sandbox_writer_timeout: 45s", "environment_writer_timeout: "+tc.writer, 1)
+			settings := strings.Replace(environmentServiceSettings, "environment_ownership_duration: 120s", "environment_ownership_duration: "+tc.ownership, 1)
+			settings = strings.Replace(settings, "environment_writer_timeout: 45s", "environment_writer_timeout: "+tc.writer, 1)
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+settings))
 			if _, err := LoadControlPlaneConfig(testDatabaseURL); (err == nil) != tc.valid {
 				t.Fatalf("LoadControlPlaneConfig() error = %v, want valid %v", err, tc.valid)
@@ -229,8 +229,8 @@ func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
 	}
 	for name, invalid := range map[string]string{
 		"absent":                  "",
-		"no duration":             strings.Replace(environmentServiceSettings, "  sandbox_ownership_duration: 120s\n", "", 1),
-		"no writer timeout":       strings.Replace(environmentServiceSettings, "  sandbox_writer_timeout: 45s\n", "", 1),
+		"no duration":             strings.Replace(environmentServiceSettings, "  environment_ownership_duration: 120s\n", "", 1),
+		"no writer timeout":       strings.Replace(environmentServiceSettings, "  environment_writer_timeout: 45s\n", "", 1),
 		"no idle suspend minimum": strings.Replace(environmentServiceSettings, "  minimum_idle_suspend_after: 60s\n", "", 1),
 		"incomplete":              "environment_service: {}\n",
 		"wrong service role":      strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
