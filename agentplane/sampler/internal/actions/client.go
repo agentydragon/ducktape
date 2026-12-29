@@ -169,6 +169,26 @@ func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitAc
 	return receipt, nil
 }
 
+// Get returns a single receipt for the bound Identity, even if a decision is pending.
+func (s *Session) Get(ctx context.Context, id string) (*action_servicepb.ActionRequest, error) {
+	if !canonicaluuid.Valid(id) {
+		return nil, errors.New("Action request ID must be a canonical UUID")
+	}
+	callCtx, err := s.delegatedContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response, err := s.client.service.GetActionRequest(callCtx, &action_servicepb.GetActionRequestRequest{RequestId: id}, grpc.WaitForReady(true))
+	if err != nil {
+		return nil, err
+	}
+	receipt := response.GetActionRequest()
+	if receipt.GetId() != id {
+		return nil, errors.New("Action Service returned a receipt for a different request")
+	}
+	return receipt, nil
+}
+
 // Recover reads the request recorded under exactly key. It never submits or changes the key.
 // A missing receipt returns a gRPC NotFound error.
 func (s *Session) Recover(ctx context.Context, key string) (*action_servicepb.ActionRequest, error) {
