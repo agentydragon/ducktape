@@ -16,7 +16,6 @@ from uuid import UUID, uuid4
 import grpc
 import httpx
 import pytest
-import pytest_bazel
 from google.protobuf.json_format import MessageToDict, ParseDict
 from sqlalchemy import select
 
@@ -1064,7 +1063,3 @@ async def test_standing_instructions_reach_only_the_session_that_set_them(
 
     await check(instructed, has_instruction=True)
     await check(control, has_instruction=False)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()
