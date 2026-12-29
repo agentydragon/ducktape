@@ -12,13 +12,19 @@ from python.runfiles import Runfiles
 
 
 def _read_json(runfiles: Runfiles, variable: str) -> dict[str, Any]:
-    return json.loads((runfiles.root() / os.environ[variable]).read_text())
+    value = json.loads((runfiles.root() / os.environ[variable]).read_text())
+    if not isinstance(value, dict):
+        raise ValueError(f"{variable} did not resolve to a JSON object")
+    return value
 
 
 def _observer_image(fixture: dict[str, Any]) -> str | None:
     for doc in fixture["objects"]:
         if doc["kind"] == "Deployment" and doc["metadata"]["name"] == "github-observer":
-            return doc["spec"]["template"]["spec"]["containers"][0]["image"]
+            image = doc["spec"]["template"]["spec"]["containers"][0]["image"]
+            if not isinstance(image, str):
+                raise ValueError("GitHub Observer deployment image was not a string")
+            return image
     return None
 
 
