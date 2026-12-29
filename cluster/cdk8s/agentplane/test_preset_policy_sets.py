@@ -115,8 +115,9 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract() -> None:
         assert "agent-fork" in thread.setup_script, name
         assert "remote.pushDefault" in thread.setup_script, name
         assert "buildbuddy.remote-bazel-remote-name" in thread.setup_script, name
-    assert environment_preset_named(cfg, "public-coder-ducktape").template == staging.POD_TEMPLATE
-    assert environment_preset_named(cfg, "public-coder-ducktape-ssd").template == staging.SSD_POD_TEMPLATE
+    assert environment_preset_named(cfg, "public-coder-ducktape").workspace.pool_name == "hdd-local"
+    ssd = environment_preset_named(cfg, "public-coder-ducktape-ssd")
+    assert ssd.workspace.pool_name == ssd.harness_store.pool_name == "ssd-local"
 
 
 def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:

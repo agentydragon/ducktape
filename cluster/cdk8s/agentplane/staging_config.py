@@ -58,6 +58,8 @@ from util.urls import HttpEndpointUrl
 
 _SESSION_PRESET_FINANCE_AGENT_CODEX = "finance-agent-codex"
 _SESSION_PRESET_HAKU_CODEX = "haku-codex"
+# The Environment preset whose new Volumes go on SSD.
+SSD_PRESET = "public-coder-ducktape-ssd"
 _HAKU_THREAD_SETUP = Path(__file__).with_name("haku_thread_setup.sh").read_text(encoding="utf-8")
 _DUCKTAPE_THREAD_SETUP = Path(__file__).with_name("ducktape_thread_setup.sh").read_text(encoding="utf-8")
 _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
@@ -71,7 +73,7 @@ _FINANCE_AGENT_THREAD_SETUP = Path(__file__).with_name("finance_agent_thread_set
 # Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Sandboxes carry
 # its inbox tag and hold its `send_to` PolicySet, so they may message one another.
 INBOX_GROUPS = {
-    "public-coder": ("public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"),
+    "public-coder": ("public-coder", "public-coder-ducktape", SSD_PRESET, "public-coder-threads"),
     "haku": ("haku",),
     "finance-agent": ("finance-agent",),
 }
@@ -94,8 +96,6 @@ def _launch_sets(preset: str, *, namespace: str) -> list[str]:
 def config(
     *,
     namespace: str,
-    sandbox_template: str,
-    ssd_sandbox_template: str,
     action_federation: config_pb2.ActionFederation,
     connection_service_url: HttpEndpointUrl,
     runtime: catalog_pb2.Catalog,
@@ -104,7 +104,6 @@ def config(
 ) -> config_pb2.Settings:
     cfg = settings(
         namespace=namespace,
-        sandbox_template=sandbox_template,
         runtime_catalog=runtime,
         session_preset_codex_model=GPT6_LUNA_RESPONSES,
         action_federation=action_federation,
@@ -184,7 +183,6 @@ def config(
     cfg.environment_preset_list.append(
         environment_preset(
             name="haku",
-            template=sandbox_template,
             kubernetes_pod=PRESET_POD,
             # These policies are what a *launch* is granted, independent of which
             # Identity launches it.
@@ -216,7 +214,6 @@ def config(
     cfg.environment_preset_list.append(
         environment_preset(
             name="finance-agent",
-            template=sandbox_template,
             kubernetes_pod=PRESET_POD,
             policy_sets=[
                 PACKAGES_POLICY,
@@ -250,15 +247,14 @@ def config(
     thread.instructions += "\n\n" + Path(__file__).with_name("ducktape_container_instructions.md").read_text().strip()
     sandbox = cfg.environment_preset_list.add()
     sandbox.CopyFrom(public_coder)
-    sandbox.name = sandbox.title = "public-coder-ducktape"
+    sandbox.name = "public-coder-ducktape"
     sandbox.session_preset = "public-coder-ducktape-codex"
     ssd_sandbox = cfg.environment_preset_list.add()
     ssd_sandbox.CopyFrom(sandbox)
-    ssd_sandbox.name = ssd_sandbox.title = "public-coder-ducktape-ssd"
-    ssd_sandbox.template = ssd_sandbox_template
+    ssd_sandbox.name = SSD_PRESET
     threads = cfg.environment_preset_list.add()
     threads.CopyFrom(sandbox)
-    threads.name = threads.title = "public-coder-threads"
+    threads.name = "public-coder-threads"
     threads.session_preset = "public-coder-threads"
     messenger = cfg.session_presets[threads.session_preset]
     messenger.CopyFrom(thread)

@@ -1,12 +1,6 @@
 # Kustomize transformer configuration, not a Kubernetes manifest: teaches `images:` where to find
 # image fields in custom resources, which the transformer does not reach by default.
 images:
-  - path: spec/forProvider/pod/spec/containers[]/image
-    kind: EnvironmentTemplate
-  - path: spec/forProvider/vm/template/spec/volumes[]/containerDisk/image
-    kind: EnvironmentTemplate
-  - path: spec/forProvider/pod/spec/volumes[]/image/reference
-    kind: EnvironmentTemplate
   # Agentplane's part of an Environment Pod or VM (cluster/cdk8s/agentplane/environment_{pod,vm}.py).
   - path: data/pod_tools
     kind: ConfigMap
