@@ -89,21 +89,81 @@ def test_archive_skips_only_successfully_backed_sqlite_sidecars(
     assert "state/durable.txt" in names
 
 
-@pytest.mark.parametrize("filename", ["durable.txt", "notes.sqlite", "unbacked.sqlite-journal"])
+@pytest.mark.parametrize("action", ["rename", "unlink", "replace_before_open"])
+def test_archive_follows_codex_tempfile_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    plan = _plan(tmp_path, [])
+    home = tmp_path / "mount" / "codex"
+    home.mkdir()
+    staging = home / ".tmp65K8aS"
+    staging.write_bytes(b"new contents")
+    stable = home / ".tmpABC123"
+    stable.write_bytes(b"still present")
+    published = home / "models_cache.json"
+    if action == "replace_before_open":
+        published.write_bytes(b"old contents")
+        # The tar must not point a surviving hard link at the vanished name.
+        (home / "alias").hardlink_to(staging)
+        original_open = Path.open
+
+        def publish_before_open(path: Path, *args: Any, **kwargs: Any):
+            if path == staging:
+                staging.replace(published)
+            return original_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", publish_before_open)
+    else:
+        original_iterdir = Path.iterdir
+
+        def publish_during_listing(path: Path):
+            children = list(original_iterdir(path))
+            if staging in children:
+                if action == "rename":
+                    staging.replace(published)
+                else:
+                    staging.unlink()
+            return iter(children)
+
+        monkeypatch.setattr(Path, "iterdir", publish_during_listing)
+    assert runner_data_archive.capture(plan) == 0
+    with tarfile.open(tmp_path / "data.tar") as archive:
+        files = [member.name for member in archive if member.isfile() or member.islnk()]
+        expected = {"state/codex/.tmpABC123": b"still present"}
+        if action != "unlink":
+            expected["state/codex/models_cache.json"] = b"new contents"
+        if action == "replace_before_open":
+            expected["state/codex/alias"] = b"new contents"
+        assert sorted(files) == sorted(expected)
+        for name, payload in expected.items():
+            contents = archive.extractfile(name)
+            assert contents is not None
+            assert contents.read() == payload
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ["durable.txt", "notes.sqlite", "unbacked.sqlite-journal", ".tmp65K8aS", "codex/.tmp-notes", "codex/settings.toml"],
+)
 def test_archive_still_fails_for_unbacked_disappearing_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str
 ) -> None:
     plan = _plan(tmp_path, [])
     mount = tmp_path / "mount"
+    doomed = mount / filename
+    doomed.parent.mkdir(exist_ok=True)
+    doomed.write_bytes(b"present at listing")
+    # A second listing after the staging file vanishes must not hide the loss of a sibling.
+    staging = doomed.parent / ".tmpABC123"
+    if doomed.parent != mount:
+        staging.write_bytes(b"temporary")
     original_iterdir = Path.iterdir
 
     def vanish_during_listing(path: Path):
-        if path != mount:
-            return original_iterdir(path)
-        doomed = mount / filename
-        doomed.write_bytes(b"present at listing")
         children = list(original_iterdir(path))
-        doomed.unlink()
+        if doomed in children:
+            staging.unlink(missing_ok=True)
+            doomed.unlink()
         return iter(children)
 
     monkeypatch.setattr(Path, "iterdir", vanish_during_listing)
