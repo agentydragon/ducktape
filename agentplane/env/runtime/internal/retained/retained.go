@@ -12,7 +12,6 @@ import (
 	persistencepb "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate/persistentpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/google/uuid"
@@ -105,11 +104,8 @@ func Placement(record *Record) *sessionpb.SessionPlacement {
 }
 
 func ReservationSpec(record *Record) *sessionpb.SessionSpec {
-	placement := proto.CloneOf(Placement(record))
-	// Expose a current placement even when the durable reservation predates it.
-	sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement))
 	return &sessionpb.SessionSpec{
-		Placement: placement, Cwd: record.Cwd, Model: record.InitialModel,
+		Placement: proto.CloneOf(Placement(record)), Cwd: record.Cwd, Model: record.InitialModel,
 		ReasoningEffort: record.InitialReasoningEffort, Instructions: record.Instructions,
 	}
 }

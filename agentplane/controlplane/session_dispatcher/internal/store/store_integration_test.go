@@ -709,19 +709,18 @@ func legacyTarget(name, uid string) []byte {
 	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), target)
 }
 
-func TestHistoricalPlacementReceipts(t *testing.T) {
+func TestRejectsRetiredPlacementReceipts(t *testing.T) {
 	ctx := t.Context()
 	queue := testStore(t, 3)
 	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
 		t.Run(harness.String(), func(t *testing.T) {
 			id := uuid.NewString()
 			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, environmentUID), Instructions: "original"}
-			first, err := createSession(queue, ctx, id, "host", environmentUID, spec, nil)
+			_, err := createSession(queue, ctx, id, "host", environmentUID, spec, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			save := func(uid string, mixed bool) *sessionpb.SessionSpec {
-				t.Helper()
+			for _, mixed := range []bool{false, true} {
 				legacy := proto.CloneOf(spec)
 				if !mixed {
 					legacy.Placement = sessionplacement.ForHarness(harness, "")
@@ -730,7 +729,7 @@ func TestHistoricalPlacementReceipts(t *testing.T) {
 				if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
 					target = legacy.Placement.GetCentralSamplerV1()
 				}
-				target.ProtoReflect().SetUnknown(legacyTarget("host", uid))
+				target.ProtoReflect().SetUnknown(legacyTarget("host", environmentUID))
 				data, err := Wire(legacy)
 				if err != nil {
 					t.Fatal(err)
@@ -738,41 +737,20 @@ func TestHistoricalPlacementReceipts(t *testing.T) {
 				if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", data, id); err != nil {
 					t.Fatal(err)
 				}
-				return legacy
-			}
-			legacy := save(environmentUID, false)
-			row, err := queue.GetSession(ctx, id)
-			if err != nil || !proto.Equal(row.Spec, spec) {
-				t.Fatalf("read historical placement: %+v, %v", row, err)
-			}
-			for _, retry := range []*sessionpb.SessionSpec{spec, legacy} {
-				if err := row.MatchRequest(first.Placement, first.ExecutionIdentity, retry, nil); err != nil {
-					t.Fatalf("matching retry: %v", err)
+				if _, err := queue.GetSession(ctx, id); err == nil {
+					t.Fatalf("accepted retired placement (mixed=%t)", mixed)
 				}
-			}
-			changed := proto.CloneOf(spec)
-			changed.Instructions = "different"
-			if err := row.MatchRequest(first.Placement, first.ExecutionIdentity, changed, nil); !errors.Is(err, ErrSessionConflict) {
-				t.Fatalf("changed instructions: %v", err)
-			}
-			save(uuid.NewString(), false)
-			if _, err := queue.GetSession(ctx, id); err == nil {
-				t.Fatal("accepted historical UID inconsistent with SQL projection")
-			}
-			save(environmentUID, true)
-			if _, err := queue.GetSession(ctx, id); err == nil {
-				t.Fatal("accepted ambiguous old and new placement")
 			}
 		})
 	}
 }
 
 func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testing.T) {
-	t.Run("legacy", func(t *testing.T) { testDetachedHandoff(t, true) })
+	t.Run("sealed", func(t *testing.T) { testDetachedHandoff(t, true) })
 	t.Run("local", func(t *testing.T) { testDetachedHandoff(t, false) })
 }
 
-func testDetachedHandoff(t *testing.T, legacy bool) {
+func testDetachedHandoff(t *testing.T, sealed bool) {
 	ctx := t.Context()
 	store := testStore(t, 3)
 	id := uuid.NewString()
@@ -787,20 +765,6 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 	first, err := store.GetSession(ctx, id)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if legacy {
-		// MoveSession saves these original bytes in creation_spec on first handoff.
-		historical := proto.CloneOf(first.Spec)
-		hosted := historical.Placement.GetEnvironmentHosted()
-		hosted.EnvironmentUid = ""
-		hosted.ProtoReflect().SetUnknown(legacyTarget("host", environmentUID))
-		data, err := Wire(historical)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", data, id); err != nil {
-			t.Fatal(err)
-		}
 	}
 	storeUID := uuid.New()
 	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: storeUID.String(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
@@ -818,7 +782,7 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 		t.Fatal(err)
 	}
 	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: environmentUID, DestinationName: "replacement", DestinationUID: uuid.NewString(), Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
-	if !legacy {
+	if !sealed {
 		h.Seal = nil
 	}
 	if err := store.BeginHandoff(ctx, h, caller); err != nil {
@@ -836,7 +800,7 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 	if err != nil || !proto.Equal(retried.Seal, h.Seal) {
 		t.Fatalf("reserved handoff: %+v %v", retried, err)
 	}
-	if legacy {
+	if sealed {
 		if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
 			t.Fatalf("premature completion: %v", err)
 		}

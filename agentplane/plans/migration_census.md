@@ -63,7 +63,7 @@ ROLLBACK;
 
 Live executor calls and new History announcements accept UID-only addresses. Before retiring the
 Session store's [namespace and owner reader](../proto/sessionplacement/target.go) (`ValidExecutorLegacy`)
-or the nested placement reader in the same file, run the
+or rolling out direct-only placement validation, run the
 [census](../sampler/cmd/retained_census/main.go) once per database. Build locally
 without credentials. Run the binary in an authorized environment with `DATABASE_URL`
 set privately to the corresponding read-only database URL for each invocation.
@@ -89,7 +89,8 @@ expected inventory below. Missing buckets count as zero only for a complete scan
 | `central_sampler`    | Every `sampler_session.configuration`, including stopped conversations and missing conversation rows                 | `namespace_owner` requires the matching legacy pair. `named_executor` and `uid_executor` omit both. The placement must be central and match the executor UID.                     |
 | `sandbox_service`    | Every `session_history.feed_state` and every `session_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
 
-Keep the corresponding reader while any `namespace_owner` or `nested` bucket remains,
+For PostgreSQL records, only the census decodes nested placement targets. Block the corresponding rollout
+while any `namespace_owner` or `nested` bucket remains,
 including on closed or stopped records. Investigate decode errors, invalid or mixed
 targets, mismatches, missing conversations and UID gaps before drawing conclusions.
 Distinguish absent History snapshots and pre-placement attachments (`no_placement`)
@@ -120,6 +121,64 @@ Runtime storage, launch files, checkpoints and restartable images separately. Do
 rewrite receipts, executor bytes or journal pins to clear a count. Before selecting Sessions,
 follow the [executor migration checks](../sampler/README.md#running). The sampler census
 does not inspect `sampler_journal_protection.binding` or verify external routing labels.
+
+### Restartable Runtime volumes
+
+Older Runtimes stored the hosted placement in a COSI SessionRecord in `session-resources.db`.
+The [restore path](../env/runtime/internal/retained/resources.go) upgrades a complete nested
+Environment name and canonical UID to that same direct UID. It never looks up a name. Mixed,
+duplicate or incomplete targets and unrecognized nested fields block restore. Other placement fields,
+Identity and HarnessStore pins, receipts and seals survive. The load validates every record before
+writing changes. A restart can safely resume a partially written upgrade.
+
+Launch files carry Environment and scope pins. SQLite journal entries carry events and placement generation.
+Neither contains the Session placement to migrate. Before rollout, verify a seeded old database reopens
+twice and that an invalid record prevents upgrades from being written. For rollback use the preceding
+reader that accepts direct UIDs. Do not reconstruct names or rewrite the journal.
+
+### Action receipts
+
+In `actions`, count both requests and executions. One result can contain placements for many Sessions.
+This check finds literal ProtoJSON placement keys, including the snake-case spellings of the variants.
+It does not decode opaque strings or prove the identity behind a UID. Limit JSONB conversion to candidate
+documents because unrelated JSON strings can contain escaped NULs. Treat conversion errors as unresolved.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+WITH documents AS (
+    SELECT 'arguments' AS source, id, state, arguments::jsonb AS doc FROM public.action_request
+    WHERE arguments::text LIKE '%"placement"%'
+    UNION ALL
+    SELECT 'result', id, state, result::jsonb FROM public.action_execution WHERE result::text LIKE '%"placement"%'
+), placements AS (
+    SELECT source, id, state, f.value AS p
+    FROM documents
+    CROSS JOIN LATERAL jsonb_path_query(doc, 'strict $.** ? (@.type() == "object" && exists (@."placement"))') o
+    CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(o->'placement') = 'object'
+                                     THEN o->'placement' ELSE '{}'::jsonb END) f
+    WHERE f.key IN ('environmentHosted', 'environment_hosted', 'centralSamplerV1', 'central_sampler_v1')
+), shapes AS (
+    SELECT source, id, state,
+           p ?| ARRAY['environment', 'executorEnvironment', 'executor_environment'] AS nested,
+           p ?| ARRAY['environmentUid', 'environment_uid', 'executorEnvironmentUid', 'executor_environment_uid'] AS direct
+    FROM placements
+)
+SELECT source, state, count(DISTINCT id) AS documents, count(*) AS placements,
+       count(DISTINCT id) FILTER (WHERE nested) AS legacy_documents,
+       count(*) FILTER (WHERE nested) AS legacy_placements,
+       count(*) FILTER (WHERE direct) AS direct_placements,
+       count(*) FILTER (WHERE direct AND nested) AS mixed,
+       count(*) FILTER (WHERE NOT (direct OR nested)) AS missing
+FROM shapes GROUP BY source, state ORDER BY source, state;
+ROLLBACK;
+```
+
+Investigate nonterminal work before removing a reader. A successful execution cannot be
+[claimed again](../action_service/internal/store/executions.go). Its
+[stored result](../action_service/internal/store/requests.go) remains JSON. Preserve the original
+arguments and results for idempotency and audit. Check consumers of historical JSON separately from
+readers of binary Session records.
 
 ### Deleted executor checks
 

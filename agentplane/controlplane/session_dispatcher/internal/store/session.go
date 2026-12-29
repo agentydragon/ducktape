@@ -215,7 +215,6 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 	return ErrNotFound
 }
 
-// Decode the retired nested target before discarding any retired fields.
 // Normalize in memory only. After a handoff creation_spec still contains the
 // original bytes and remains the authority for idempotent creation.
 func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
@@ -223,7 +222,7 @@ func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	if err := proto.Unmarshal(data, spec); err != nil {
 		return nil, err
 	}
-	if !sessionplacement.SetTargetUID(spec.Placement, sessionplacement.TargetUID(spec.Placement)) {
+	if sessionplacement.TargetUID(spec.Placement) == "" {
 		return nil, errors.New("invalid stored Session placement")
 	}
 	return normalizeSpec(spec)
@@ -261,7 +260,7 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *i
 		}
 	}
 	spec = proto.CloneOf(spec)
-	if !sessionplacement.SetTargetUID(spec.Placement, sessionplacement.TargetUID(spec.Placement)) {
+	if sessionplacement.TargetUID(spec.Placement) == "" {
 		return ErrSessionConflict
 	}
 	spec, err := normalizeSpec(spec)
@@ -295,8 +294,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 	if !sessionPlacement.MatchesSpec(spec) {
 		return nil, errors.New("Session placement does not match spec")
 	}
-	spec = proto.CloneOf(spec)
-	if sessionplacement.TargetUID(spec.Placement) != environmentUID || !sessionplacement.SetTargetUID(spec.Placement, environmentUID) {
+	if environmentUID == "" || sessionplacement.TargetUID(spec.Placement) != environmentUID {
 		return nil, errors.New("Session placement does not match executor projection")
 	}
 	data, err := Wire(spec)

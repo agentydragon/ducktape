@@ -745,9 +745,7 @@ func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Id
 		}
 		// The successor announces at the same cursor. Update only the placement
 		// in the current snapshot; prior events and the seal remain intact.
-		if !sessionplacement.SetTargetUID(placement, destinationUID) {
-			return ErrEnvironmentMismatch
-		}
+		placement.GetEnvironmentHosted().EnvironmentUid = destinationUID
 		data, err := marshal(&feed)
 		if err != nil {
 			return err
@@ -842,9 +840,8 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 				return err
 			}
 		}
-		// A resumed exporter can send an older encoding after the backfill.
 		p := next.GetAttached().GetSpec().GetPlacement()
-		if p != nil && !sessionplacement.SetTargetUID(p, sessionplacement.TargetUID(p)) {
+		if p != nil && sessionplacement.TargetUID(p) == "" {
 			return conflict("invalid attachment placement")
 		}
 		serialized, err := marshal(next)
@@ -874,14 +871,11 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 	case next.GetAttached().GetLastCursor() < priorCursor:
 		next.Attached = proto.CloneOf(prior.GetAttached())
 	case next.GetAttached().GetLastCursor() == priorCursor && !proto.Equal(next.GetAttached(), prior.GetAttached()):
-		// Compare private copies so a legacy placement and its UID-only
-		// equivalent agree without rewriting a retained snapshot on read.
 		sameExceptHarness := proto.CloneOf(prior.GetAttached())
-		incoming := proto.CloneOf(next.GetAttached())
 		previousPlacement := sameExceptHarness.GetSpec().GetPlacement()
-		incomingPlacement := incoming.GetSpec().GetPlacement()
-		for _, placement := range []*sessionpb.SessionPlacement{previousPlacement, incomingPlacement} {
-			if placement != nil && !sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement)) {
+		incomingPlacement := next.GetAttached().GetSpec().GetPlacement()
+		for _, p := range []*sessionpb.SessionPlacement{previousPlacement, incomingPlacement} {
+			if p != nil && sessionplacement.TargetUID(p) == "" {
 				return conflict("invalid attachment placement")
 			}
 		}
@@ -893,7 +887,7 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 			sameExceptHarness.HarnessStoreUid = next.GetAttached().GetHarnessStoreUid()
 			previousPlacement.GetEnvironmentHosted().EnvironmentUid = incomingPlacement.GetEnvironmentHosted().GetEnvironmentUid()
 		}
-		if !proto.Equal(sameExceptHarness, incoming) {
+		if !proto.Equal(sameExceptHarness, next.GetAttached()) {
 			return conflict("conflicting attachment snapshots at one cursor")
 		}
 		nextState, priorState := next.GetAttached().GetHarnessState(), prior.GetAttached().GetHarnessState()
@@ -1220,8 +1214,6 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 			if err := proto.Unmarshal(v.FeedState, page.FeedState); err != nil {
 				return err
 			}
-			placement := page.FeedState.GetAttached().GetSpec().GetPlacement()
-			sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement))
 		}
 		return nil
 	})

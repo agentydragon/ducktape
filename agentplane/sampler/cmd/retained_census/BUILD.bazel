@@ -17,6 +17,7 @@ go_library(
         "//agentplane/proto/sessionplacement",
         "//agentplane/sampler/cmd/retained_census/sqlcdb",
         "//agentplane/sampler/internal/sessionconfig",
+        "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
     ],
 )

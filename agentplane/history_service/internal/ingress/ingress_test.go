@@ -484,8 +484,10 @@ func TestNativePlacementMatchesAuthenticatedEnvironment(t *testing.T) {
 		valid    bool
 	}{
 		{"scalar UID", uid, nil, true},
-		{"legacy named", "", legacy(env.Name, uid), true},
-		{"legacy UID only", "", legacy("", uid), true},
+		{"legacy named", "", legacy(env.Name, uid), false},
+		{"legacy UID only", "", legacy("", uid), false},
+		{"wrong wire type", uid, []byte{8, 1}, false},
+		{"unrelated unknown", uid, []byte{0xa0, 6, 7}, true},
 		{"missing UID", "", nil, false},
 		{"wrong scalar UID", other, nil, false},
 		{"legacy name only", "", legacy(env.Name, ""), false},
