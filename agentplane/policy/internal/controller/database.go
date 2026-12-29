@@ -125,7 +125,7 @@ func expireCatalogBindings(ctx context.Context, store *identitystore.Store, swee
 	return delay, errors.Join(failures...)
 }
 
-// OwnerCleanup removes policies left behind when a Sandbox disappears.
+// OwnerCleanup removes policies left behind when an Environment disappears.
 type OwnerCleanup struct {
 	Policies      *identitystore.Store
 	Environments  rpc.EnvironmentReader
@@ -140,7 +140,7 @@ func (r *OwnerCleanup) Start(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	runPolicyLoop(ctx, wake, "checking Sandbox policy owners", func(ctx context.Context, _ time.Time) (time.Duration, error) {
+	runPolicyLoop(ctx, wake, "checking Environment policy owners", func(ctx context.Context, _ time.Time) (time.Duration, error) {
 		return r.SweepInterval, r.refresh(ctx)
 	})
 	return nil
@@ -201,7 +201,7 @@ func (r *OwnerCleanup) refresh(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-// environmentLive asks EnvironmentService whether the Sandbox incarnation is recorded, a deleting one included.
+// environmentLive asks EnvironmentService whether the Environment incarnation is recorded, a deleting one included.
 func (r *OwnerCleanup) environmentLive(ctx context.Context, uid string) (bool, error) {
 	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
 		EnvironmentUid: uid,
@@ -210,7 +210,7 @@ func (r *OwnerCleanup) environmentLive(ctx context.Context, uid string) (bool, e
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read Sandbox UID %s: %w", uid, err)
+		return false, fmt.Errorf("read Environment UID %s: %w", uid, err)
 	}
 	return true, nil
 }

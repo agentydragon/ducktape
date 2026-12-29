@@ -88,7 +88,7 @@ func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 		unanswered: status.Error(codes.Unavailable, "Environments is restarting"),
 	}}
 	if err := r.refresh(t.Context()); err == nil {
-		t.Fatal("a Sandbox owner EnvironmentService did not answer for went unreported")
+		t.Fatal("an Environment owner EnvironmentService did not answer for went unreported")
 	}
 	for _, kind := range []identitystore.PolicyKind{identitystore.Binding, identitystore.Set} {
 		for name, kept := range map[string]bool{"live": true, "gone": false, "unanswered": true} {

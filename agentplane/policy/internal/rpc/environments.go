@@ -10,13 +10,13 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// EnvironmentReader is the EnvironmentService read behind the Sandbox checks: one exact Environment incarnation,
+// EnvironmentReader is the EnvironmentService read behind the Environment checks: one exact Environment incarnation,
 // NotFound when it is gone or replaced, and its deletion request while it is being torn down.
 type EnvironmentReader interface {
 	GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest, options ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error)
 }
 
-// liveEnvironment is what the Sandbox checks need of one Environment incarnation.
+// liveEnvironment is what the Environment checks need of one Environment incarnation.
 type liveEnvironment struct {
 	name string
 	// identity is the Identity the Environment acts as; empty when it names none.
@@ -31,7 +31,7 @@ func (e liveEnvironment) matchesIdentity(name, uid string) bool {
 		(e.identityUID == "" || e.identityUID == uid)
 }
 
-var errEnvironmentNotFound = status.Error(codes.NotFound, "Sandbox not found")
+var errEnvironmentNotFound = status.Error(codes.NotFound, "Environment not found")
 
 // environment reads the exact Environment incarnation: errEnvironmentNotFound when it is gone or replaced, Unavailable when
 // Environments cannot answer, and errEnvironmentEvidenceUnavailable when this Policy Controller reads no Environments.
@@ -50,7 +50,7 @@ func (s *Service) environment(ctx context.Context, uid string) (liveEnvironment,
 			return liveEnvironment{}, status.FromContextError(ctx.Err()).Err()
 		}
 		slog.ErrorContext(ctx, "PolicyService Environment read failed", "error", err)
-		return liveEnvironment{}, status.Error(codes.Unavailable, "Sandbox is unavailable")
+		return liveEnvironment{}, status.Error(codes.Unavailable, "Environment is unavailable")
 	}
 	descriptor := response.GetEnvironment()
 	if uid == "" || descriptor.GetUid() != uid {

@@ -63,7 +63,7 @@ func (c config) validate() error {
 	return policyrpc.ValidateWorkloadReaders(c.workloadReaderNamespaces(), c.workloadNamespaces())
 }
 
-// environmentService is the EnvironmentService peer; nil (API-only) leaves the Sandbox checks Unavailable.
+// environmentService is the EnvironmentService peer; nil (API-only) leaves the Environment checks Unavailable.
 func (c config) environmentService() *policycontrollerconfig.EnvironmentServicePeer {
 	return c.settings.GetKubernetes().GetEnvironmentService()
 }

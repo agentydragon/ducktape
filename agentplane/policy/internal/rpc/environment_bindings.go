@@ -119,7 +119,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if request.GetBindingUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "PolicyBinding UID is required")
 	}
-	// API-only controllers cannot verify Sandbox ownership, even for a known binding.
+	// API-only controllers cannot verify Environment ownership, even for a known binding.
 	if s.environments == nil {
 		return nil, errEnvironmentEvidenceUnavailable
 	}
@@ -132,7 +132,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 		return nil, err
 	}
 	if record.UID.String() != request.GetBindingUid() {
-		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Sandbox policy view")
+		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Environment policy view")
 	}
 	if _, fromFlux := binding.GetLabels()[fluxKustomizationNameLabel]; fromFlux {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
@@ -154,8 +154,8 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
 }
 
-// environmentIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
-// spec.identity names. An operator grant on a Sandbox binds that Identity.
+// environmentIdentity is the live Identity the exact Environment incarnation acts as: the one its
+// spec.identity names. An operator grant on an Environment binds that Identity.
 func (s *Service) environmentIdentity(ctx context.Context, uid string) (identitystore.Record, error) {
 	environment, err := s.environment(ctx, uid)
 	if err != nil {
@@ -175,9 +175,9 @@ func (s *Service) environmentIdentity(ctx context.Context, uid string) (identity
 		return identity, nil
 	}
 	if environment.identity == "" {
-		return identitystore.Record{}, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")
+		return identitystore.Record{}, status.Error(codes.FailedPrecondition, "Environment acts as no Identity")
 	}
-	return s.getIdentity(ctx, environment.identity, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
+	return s.getIdentity(ctx, environment.identity, status.Error(codes.FailedPrecondition, "the Environment's Identity does not exist"))
 }
 
 func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {
