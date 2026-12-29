@@ -84,7 +84,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             case: "autoApprove",
             value: {
               evaluator: { case: "exactActions", value: {} },
-              actionsV2: { test_calendar: { names: ["list_events", "get_event"] } },
+              actions: { test_calendar: { names: ["list_events", "get_event"] } },
             },
           },
         }),
@@ -97,7 +97,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             value: {
               evaluator: { case: "exactActions", value: {} },
               executionProfileId: "action_service",
-              actionsV2: { test_calendar: { names: ["create_event"] } },
+              actions: { test_calendar: { names: ["create_event"] } },
             },
           },
         }),
@@ -116,7 +116,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
                   properties: { key: { pattern: "^test-[a-z]+$" }, value: { type: "string", maxLength: 40 } },
                 },
               },
-              actionsV2: { test_storage: { names: ["write_value"] } },
+              actions: { test_storage: { names: ["write_value"] } },
             },
           },
         }),
@@ -128,7 +128,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             case: "autoApprove",
             value: {
               evaluator: { case: "githubRepository", value: { owner: "test-owner", repository: "test-repo" } },
-              actionsV2: { test_github: { names: ["search_code"] } },
+              actions: { test_github: { names: ["search_code"] } },
             },
           },
         }),
@@ -140,7 +140,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             case: "autoApprove",
             value: {
               evaluator: { case: "githubPublicRepository", value: {} },
-              actionsV2: { test_github: { names: ["search_repositories"] } },
+              actions: { test_github: { names: ["search_repositories"] } },
             },
           },
         }),
@@ -154,13 +154,13 @@ const groups: { name: string; rules: RuleExample[] }[] = [
               evaluator: {
                 case: "homeAssistantEntityControl",
                 value: {
-                  entitiesV2: {
+                  entities: {
                     "light.test_room": { services: ["turn_on", "turn_off"] },
                     "switch.test_lamp": { services: ["toggle"] },
                   },
                 },
               },
-              actionsV2: { test_home_assistant: { names: ["call_service"] } },
+              actions: { test_home_assistant: { names: ["call_service"] } },
             },
           },
         }),

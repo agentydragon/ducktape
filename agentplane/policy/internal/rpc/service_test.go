@@ -365,16 +365,8 @@ func TestRejectInvalidApprovalSchema(t *testing.T) {
 
 // exactActions auto-approves the named actions of group for the execution profile.
 func exactActions(profile *string, actions ...string) *resourcepb.Grant {
-	names := make([]any, len(actions))
-	for i, action := range actions {
-		names[i] = action
-	}
-	listed, err := structpb.NewList(names)
-	if err != nil {
-		panic(err)
-	}
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"group": listed}, ExecutionProfileId: profile,
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*resourcepb.ActionNames{"group": {Names: actions}}, ExecutionProfileId: profile,
 	}}}
 }
 
@@ -492,11 +484,11 @@ func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
 	mixed := exactActions(nil, "private-action")
 	mixed.GetAutoApprove().ProtoReflect().SetUnknown([]byte{0x0a, 0x01, 0x78}) // retired type field
 	empty := exactActions(nil, "change")
-	empty.GetAutoApprove().Actions["group"].Values = nil
+	empty.GetAutoApprove().Actions["group"].Names = nil
 	badService := exactActions(nil, "ha_call_service")
-	badService.GetAutoApprove().Evaluator = &resourcepb.ActionPolicy_HomeAssistantEntityControl{HomeAssistantEntityControl: &resourcepb.ActionPolicy_EntityControl{Entities: map[string]*structpb.ListValue{"light.office": {Values: []*structpb.Value{structpb.NewStringValue("light.turn_on")}}}}}
+	badService.GetAutoApprove().Evaluator = &resourcepb.ActionPolicy_HomeAssistantEntityControl{HomeAssistantEntityControl: &resourcepb.ActionPolicy_EntityControl{Entities: map[string]*resourcepb.EntityServices{"light.office": {Services: []string{"light.turn_on"}}}}}
 	badAction := exactActions(nil, "private-action")
-	badAction.GetAutoApprove().Actions["group"].Values[0] = structpb.NewNumberValue(42)
+	badAction.GetAutoApprove().Actions["group"].Names[0] = "not.an.action"
 	for _, tc := range []struct {
 		grant *resourcepb.Grant
 		want  string
@@ -512,7 +504,7 @@ func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
 		{exactActions(new("private*profile"), "change"), "grants[1].autoApprove: executionProfileId: invalid profile ID"},
 		{empty, "grants[1].autoApprove: actions: group lists no actions"},
 		{badService, "grants[1].autoApprove: invalid Home Assistant service name"},
-		{badAction, "grants[1].autoApprove: actions: expected lists of strings"},
+		{badAction, "grants[1].autoApprove: actions: invalid action name"},
 		{&resourcepb.Grant{}, "grants[1]: missing permission"},
 	} {
 		spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "change"), tc.grant}}

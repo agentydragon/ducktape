@@ -77,7 +77,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	policy := externalPolicy(t, ca)
 	identity := policy.CreateIdentityAndWait(t, "external-mcp-caller-"+uuid.NewString())
 	policy.SeedDatabasePolicySet(t, "remote-echo", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, ActionsV2: policyspec.Actions("remote", "echo"),
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions("remote", "echo"),
 	}}}}})
 	policy.GrantIdentityPolicy(t, identity, "remote-echo")
 

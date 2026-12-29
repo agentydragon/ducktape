@@ -21,7 +21,7 @@ The other directories are PolicyService's API and the client libraries other ser
 
 ## ActionPolicy typed-list rollout
 
-PolicyService validates both list formats and preserves typed-only requests. See the
+PolicyService accepts typed lists only. See the
 [rollout contract](typed_action_policy_migration.md) before changing a writer, CRD, JSON fixture, or stored record.
 
 ## PolicyBinding storage follow-up

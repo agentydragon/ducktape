@@ -6,7 +6,6 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestRejectUnknownConstraints(t *testing.T) {
@@ -31,138 +30,92 @@ func TestCallerIdentityTakesNoConstraints(t *testing.T) {
 	withProfile := proto.CloneOf(policy)
 	withProfile.ExecutionProfileId = new("caller")
 	withActions := proto.CloneOf(policy)
-	withActions.Actions = map[string]*structpb.ListValue{"group": {Values: []*structpb.Value{structpb.NewStringValue("read")}}}
-	withActionsV2 := proto.CloneOf(policy)
-	withActionsV2.ActionsV2 = map[string]*pb.ActionNames{"group": {Names: []string{"read"}}}
+	withActions.Actions = map[string]*pb.ActionNames{"group": {Names: []string{"read"}}}
 	withUnknown := proto.CloneOf(policy)
 	withUnknown.ProtoReflect().SetUnknown([]byte{0x0a, 0x01, 0x78})
-	for _, bad := range []*pb.ActionPolicy{withProfile, withActions, withActionsV2, withUnknown, {}} {
+	for _, bad := range []*pb.ActionPolicy{withProfile, withActions, withUnknown, {}} {
 		if CheckAction(bad) == nil {
 			t.Errorf("accepted %v", bad)
 		}
 	}
 }
 
-func TestActionPolicyListReadersAcceptLegacyOrTypedAndRejectDivergence(t *testing.T) {
-	legacy := &pb.ActionPolicy{
-		Evaluator: &pb.ActionPolicy_ExactActions{ExactActions: &pb.ActionPolicy_ExactMatch{}},
-		Actions:   map[string]*structpb.ListValue{"group": {Values: []*structpb.Value{structpb.NewStringValue("read")}}},
+func TestActionPolicyWireContract(t *testing.T) {
+	action := (&pb.ActionPolicy{}).ProtoReflect().Descriptor()
+	entity := (&pb.ActionPolicy_EntityControl{}).ProtoReflect().Descriptor()
+	if !action.ReservedRanges().Has(2) || !action.ReservedNames().Has("actions_v2") || action.Fields().ByName("actions").Number() != 14 {
+		t.Fatal("action map must keep its typed tag and reserve the old number and temporary name")
 	}
-	typed := &pb.ActionPolicy{
-		Evaluator: &pb.ActionPolicy_ExactActions{ExactActions: &pb.ActionPolicy_ExactMatch{}},
-		ActionsV2: map[string]*pb.ActionNames{"group": {Names: []string{"read"}}},
-	}
-	matching := proto.CloneOf(legacy)
-	matching.ActionsV2 = typed.ActionsV2
-	divergent := proto.CloneOf(matching)
-	divergent.ActionsV2["group"] = &pb.ActionNames{Names: []string{"read", "write"}}
-	for name, policy := range map[string]*pb.ActionPolicy{"legacy": legacy, "typed": typed, "matching dual write": matching} {
-		if err := CheckAction(policy); err != nil {
-			t.Errorf("%s representation: %v", name, err)
-		}
-	}
-	if err := CheckAction(divergent); err == nil {
-		t.Fatal("accepted divergent legacy and typed action lists")
-	}
-	unknownTyped := proto.CloneOf(typed)
-	unknownTyped.ActionsV2["group"].ProtoReflect().SetUnknown([]byte{0x10, 0x01})
-	if err := CheckAction(unknownTyped); err == nil {
-		t.Fatal("accepted unknown fields inside typed action names")
-	}
-
-	legacyEntity := &pb.ActionPolicy{
-		Evaluator: &pb.ActionPolicy_HomeAssistantEntityControl{HomeAssistantEntityControl: &pb.ActionPolicy_EntityControl{
-			Entities: map[string]*structpb.ListValue{"light.office": {Values: []*structpb.Value{structpb.NewStringValue("turn_on")}}},
-		}},
-		Actions: map[string]*structpb.ListValue{"ha": {Values: []*structpb.Value{structpb.NewStringValue("ha_call_service")}}},
-	}
-	typedEntity := proto.CloneOf(legacyEntity)
-	typedEntity.GetHomeAssistantEntityControl().Entities = nil
-	typedEntity.GetHomeAssistantEntityControl().EntitiesV2 = map[string]*pb.EntityServices{"light.office": {Services: []string{"turn_on"}}}
-	if err := CheckAction(typedEntity); err != nil {
-		t.Fatalf("typed entity services: %v", err)
-	}
-	dualEntity := proto.CloneOf(legacyEntity)
-	dualEntity.GetHomeAssistantEntityControl().EntitiesV2 = typedEntity.GetHomeAssistantEntityControl().EntitiesV2
-	if err := CheckAction(dualEntity); err != nil {
-		t.Fatalf("matching dual entity services: %v", err)
-	}
-	for input, want := range map[*pb.ActionPolicy]*pb.ActionPolicy{legacyEntity: dualEntity, typedEntity: typedEntity, dualEntity: dualEntity} {
-		got := proto.CloneOf(input)
-		if err := AddTypedLists(got); err != nil || !proto.Equal(got.GetHomeAssistantEntityControl(), want.GetHomeAssistantEntityControl()) {
-			t.Fatalf("completed entity services = %v, %v", got, err)
-		}
-	}
-	dualEntity.GetHomeAssistantEntityControl().EntitiesV2["light.office"] = &pb.EntityServices{Services: []string{"turn_on", "unlock"}}
-	if err := CheckAction(dualEntity); err == nil {
-		t.Fatal("accepted divergent legacy and typed entity services")
-	}
-	unknownEntity := proto.CloneOf(typedEntity)
-	unknownEntity.GetHomeAssistantEntityControl().EntitiesV2["light.office"].ProtoReflect().SetUnknown([]byte{0x10, 0x01})
-	if err := CheckAction(unknownEntity); err == nil {
-		t.Fatal("accepted unknown fields inside typed entity services")
-	}
-	unknownEntityControl := proto.CloneOf(legacyEntity)
-	unknownEntityControl.GetHomeAssistantEntityControl().ProtoReflect().SetUnknown([]byte{0x18, 0x01})
-	if err := CheckAction(unknownEntityControl); err == nil {
-		t.Fatal("accepted unknown Home Assistant entity-control fields")
+	if !entity.ReservedRanges().Has(1) || !entity.ReservedNames().Has("entities_v2") || entity.Fields().ByName("entities").Number() != 2 {
+		t.Fatal("entity map must keep its typed tag and reserve the old number and temporary name")
 	}
 }
 
-func TestActionPolicyListWireNumbersStayDistinct(t *testing.T) {
-	actionFields := (&pb.ActionPolicy{}).ProtoReflect().Descriptor().Fields()
-	if got := actionFields.ByName("actions").Number(); got != 2 {
-		t.Fatalf("legacy actions field number = %d, want 2", got)
-	}
-	if got := actionFields.ByName("actions_v2").Number(); got != 14 {
-		t.Fatalf("typed actions field number = %d, want 14", got)
-	}
-	entityFields := (&pb.ActionPolicy_EntityControl{}).ProtoReflect().Descriptor().Fields()
-	if got := entityFields.ByName("entities").Number(); got != 1 {
-		t.Fatalf("legacy entity services field number = %d, want 1", got)
-	}
-	if got := entityFields.ByName("entities_v2").Number(); got != 2 {
-		t.Fatalf("typed entity services field number = %d, want 2", got)
-	}
-}
-
-func TestActionPolicyListProtoJSONReadersAcceptOldAndTypedShapes(t *testing.T) {
-	for _, raw := range []string{
-		`{"exactActions":{},"actions":{"group":["read"]}}`,
-		`{"exactActions":{},"actionsV2":{"group":{"names":["read"]}}}`,
-	} {
-		var policy pb.ActionPolicy
-		if err := protojson.Unmarshal([]byte(raw), &policy); err != nil {
-			t.Fatalf("unmarshal %s: %v", raw, err)
-		}
-		if err := CheckAction(&policy); err != nil {
-			t.Errorf("check %s: %v", raw, err)
-		}
-	}
-}
-
-func TestTypedActionAcceptsMethodCase(t *testing.T) {
+func TestRejectRetiredOrUnknownListConstraints(t *testing.T) {
 	policy := &pb.ActionPolicy{
-		Evaluator: &pb.ActionPolicy_ExactActions{ExactActions: &pb.ActionPolicy_ExactMatch{}},
-		ActionsV2: map[string]*pb.ActionNames{"sessions": {Names: []string{"ReadMailbox"}}},
+		Evaluator: &pb.ActionPolicy_HomeAssistantEntityControl{HomeAssistantEntityControl: &pb.ActionPolicy_EntityControl{
+			Entities: map[string]*pb.EntityServices{"light.office": {Services: []string{"turn_on"}}},
+		}},
+		Actions: map[string]*pb.ActionNames{"ha": {Names: []string{"ha_call_service"}}},
 	}
 	if err := CheckAction(policy); err != nil {
 		t.Fatal(err)
+	}
+	control := policy.GetHomeAssistantEntityControl()
+	for _, c := range []struct {
+		target proto.Message
+		field  []byte
+	}{
+		{policy, []byte{0x12, 0x00}},
+		{control, []byte{0x0a, 0x00}},
+		{control.Entities["light.office"], []byte{0x10, 0x01}},
+		{policy.Actions["ha"], []byte{0x10, 0x01}},
+	} {
+		c.target.ProtoReflect().SetUnknown(c.field)
+		if err := CheckAction(policy); err == nil {
+			t.Errorf("accepted retired or unknown field on %T", c.target)
+		}
+		c.target.ProtoReflect().SetUnknown(nil)
+	}
+}
+
+func TestTypedPolicyJSON(t *testing.T) {
+	const canonical = `{"actions":{"ha":{"names":["ha_call_service"]}},"homeAssistantEntityControl":{"entities":{"light.office":{"services":["turn_on","turn_off"]}}}}`
+	const staged = `{"actionsV2":{"ha":{"names":["ha_call_service"]}},"homeAssistantEntityControl":{"entitiesV2":{"light.office":{"services":["turn_on","turn_off"]}}}}`
+	var a, b pb.ActionPolicy
+	if err := protojson.Unmarshal([]byte(canonical), &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := protojson.Unmarshal([]byte(staged), &b); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(&a, &b) || CheckAction(&a) != nil {
+		t.Fatal("typed names resolve to different scopes")
+	}
+	for _, raw := range []string{
+		`{"actions":{"ha":["ha_call_service"]}}`,
+		`{"homeAssistantEntityControl":{"entities":{"light.office":["turn_on"]}}}`,
+		`{"actions":{"g":{"names":["read"]}},"actionsV2":{"g":{"names":["write"]}}}`,
+		`{"homeAssistantEntityControl":{"entities":{},"entitiesV2":{}}}`,
+	} {
+		if err := protojson.Unmarshal([]byte(raw), &pb.ActionPolicy{}); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
 	}
 }
 
 func TestActionPolicyAcceptsMethodCaseOnlyForActionNames(t *testing.T) {
 	policy := &pb.ActionPolicy{
 		Evaluator: &pb.ActionPolicy_ExactActions{ExactActions: &pb.ActionPolicy_ExactMatch{}},
-		Actions:   map[string]*structpb.ListValue{"sessions": {Values: []*structpb.Value{structpb.NewStringValue("ReadMailbox")}}},
+		Actions:   map[string]*pb.ActionNames{"sessions": {Names: []string{"ReadMailbox"}}},
 	}
 	if err := CheckAction(policy); err != nil {
 		t.Fatalf("mixed-case Action name rejected: %v", err)
 	}
 	badGroup := proto.CloneOf(policy)
-	badGroup.Actions = map[string]*structpb.ListValue{"Sessions": policy.Actions["sessions"]}
+	badGroup.Actions = map[string]*pb.ActionNames{"Sessions": policy.Actions["sessions"]}
 	badAction := proto.CloneOf(policy)
-	badAction.Actions = map[string]*structpb.ListValue{"sessions": {Values: []*structpb.Value{structpb.NewStringValue("Read.Mailbox")}}}
+	badAction.Actions = map[string]*pb.ActionNames{"sessions": {Names: []string{"Read.Mailbox"}}}
 	for _, bad := range []*pb.ActionPolicy{badGroup, badAction} {
 		if err := CheckAction(bad); err == nil {
 			t.Errorf("accepted invalid Action policy %v", bad)

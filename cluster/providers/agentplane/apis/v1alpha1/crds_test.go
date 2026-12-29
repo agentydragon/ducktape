@@ -78,7 +78,7 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 func TestAdmission(t *testing.T) {
 	c := crdtest.Start(t).Client
 	action := object{"autoApprove": object{
-		"actions":        object{"test_group": []any{"test_action"}},
+		"actions":        object{"test_group": object{"names": []any{"test_action"}}},
 		"argumentSchema": object{"properties": object{"testArgument": object{"type": "string"}}, "required": []any{"testArgument"}},
 	}}
 	pod := object{"spec": object{"containers": []any{object{"name": "test-runtime", "image": "test-image:1"}}}}
@@ -184,7 +184,7 @@ func checkCredentials(t *testing.T, a admission) {
 
 func checkGrants(t *testing.T, a admission) {
 	typed := object{"g": object{"names": []any{"a"}}}
-	approve := object{"actions": object{"g": []any{"a"}}, "actionsV2": typed, "exactActions": object{}}
+	approve := object{"actions": typed, "exactActions": object{}}
 	session := object{"operations": []any{"OPERATION_READ"}, "targetIdentity": object{"uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"}}
 	a.check(t, "typed", object{"grants": []any{
 		object{"http": object{"hosts": []any{"api.example.com"}}},
@@ -195,21 +195,23 @@ func checkGrants(t *testing.T, a admission) {
 		object{"autoApprove": object{"callerIdentity": object{}}},
 		object{"session": session},
 		object{"readStoragePoolInventory": object{}},
-		object{"autoApprove": object{"actions": approve["actions"], "argumentSchema": object{"type": "object"}}},
+		object{"autoApprove": object{"actions": typed, "argumentSchema": object{"type": "object"}}},
 	}}, nil, true)
 	a.check(t, "empty", object{"grants": []any{}}, nil, false)
 	for name, grant := range map[string]object{
 		"no-permission":        {},
 		"two-permissions":      {"session": session, "autoApprove": approve},
 		"wrong-operation":      {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
-		"two-evaluators":       {"autoApprove": object{"actions": approve["actions"], "exactActions": object{}, "argumentSchema": object{}}},
+		"two-evaluators":       {"autoApprove": object{"actions": typed, "exactActions": object{}, "argumentSchema": object{}}},
+		"legacy-action-array":  {"autoApprove": object{"actions": object{"g": []any{"a"}}, "exactActions": object{}}},
+		"two-action-maps":      {"autoApprove": object{"actions": typed, "actionsV2": typed, "exactActions": object{}}},
 		"caller-typed-actions": {"autoApprove": object{"actionsV2": typed, "callerIdentity": object{}}},
 		"empty-names":          {"autoApprove": object{"actionsV2": object{"g": object{"names": []any{}}}, "exactActions": object{}}},
 		"empty-entities":       {"autoApprove": object{"actionsV2": typed, "homeAssistantEntityControl": object{}}},
-		"caller-actions":       {"autoApprove": object{"actions": approve["actions"], "callerIdentity": object{}}},
+		"caller-actions":       {"autoApprove": object{"actions": typed, "callerIdentity": object{}}},
 		"caller-profile":       {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
 		"missing-actions":      {"autoApprove": object{"exactActions": object{}}},
-		"missing-evaluator":    {"autoApprove": object{"actions": approve["actions"]}},
+		"missing-evaluator":    {"autoApprove": object{"actions": typed}},
 	} {
 		a.check(t, name, object{"grants": []any{grant}}, nil, false)
 	}
@@ -218,7 +220,7 @@ func checkGrants(t *testing.T, a admission) {
 		a.check(t, name, object{"grants": []any{grant}}, nil, valid)
 	}
 	action := func(kind string, scope object) object {
-		return object{"autoApprove": object{"actions": approve["actions"], kind: scope}}
+		return object{"autoApprove": object{"actions": typed, kind: scope}}
 	}
 	inbox := func(targets object) object { return object{"sendMessage": targets} }
 	environment := func(operations []any, targets ...any) object {
@@ -252,7 +254,10 @@ func checkGrants(t *testing.T, a admission) {
 	check("schema-extension", true, action("argumentSchema", object{"type": "object", "x-extension": object{"keep": true}}))
 	check("repository", true, action("githubRepository", object{"owner": "owner", "repository": "repo"}))
 	check("public-repository", true, action("githubPublicRepository", object{}))
-	check("entities", true, action("homeAssistantEntityControl", object{"entities": object{"light.office": []any{"turn_on"}}}))
+	entities := object{"light.office": object{"services": []any{"turn_on"}}}
+	check("entities", true, action("homeAssistantEntityControl", object{"entities": entities}))
+	check("legacy-entity-array", false, action("homeAssistantEntityControl", object{"entities": object{"light.office": []any{"turn_on"}}}))
+	check("two-entity-maps", false, action("homeAssistantEntityControl", object{"entities": entities, "entitiesV2": entities}))
 	check("missing-repository", false, action("githubRepository", object{"owner": "owner"}))
 	check("missing-entities", false, action("homeAssistantEntityControl", object{}))
 	check("inbox-pinned", true, inbox(object{"sandboxes": []any{pinned}}))

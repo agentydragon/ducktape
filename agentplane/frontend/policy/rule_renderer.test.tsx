@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { create, fromJson } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { MantineProvider, Stack } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -66,26 +66,6 @@ it("shows structured fields first and the full known rule JSON on request", asyn
   }
 });
 
-it("reads earlier array grants without combining them with typed grants", async () => {
-  const { container, root } = await mountRules([
-    fromJson(GrantSchema, { autoApprove: { exactActions: {}, actions: { github: ["legacy_read"] } } }),
-    fromJson(GrantSchema, {
-      autoApprove: {
-        exactActions: {},
-        actions: { github: ["ignored_write"] },
-        actionsV2: { github: { names: ["typed_read"] } },
-      },
-    }),
-  ]);
-  try {
-    expect(container.textContent).toContain("legacy_read");
-    expect(container.textContent).toContain("typed_read");
-    expect(container.textContent).not.toContain("ignored_write");
-  } finally {
-    await unmount(container, root);
-  }
-});
-
 it("renders every supported rule family with its configured scope and restrictions", async () => {
   const { container, root } = await mountRules([
     create(GrantSchema, {
@@ -93,7 +73,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "exactActions", value: {} },
-          actionsV2: { test_group: { names: ["read", "write"] } },
+          actions: { test_group: { names: ["read", "write"] } },
         },
       },
     }),
@@ -103,7 +83,7 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           evaluator: { case: "exactActions", value: {} },
           executionProfileId: "action_service",
-          actionsV2: { test_group: { names: ["profiled_write"] } },
+          actions: { test_group: { names: ["profiled_write"] } },
         },
       },
     }),
@@ -115,7 +95,7 @@ it("renders every supported rule family with its configured scope and restrictio
             case: "argumentSchema",
             value: { type: "object", required: ["value"], properties: { value: { const: "test-value" } } },
           },
-          actionsV2: { test_group: { names: ["write_value"] } },
+          actions: { test_group: { names: ["write_value"] } },
         },
       },
     }),
@@ -124,7 +104,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "githubRepository", value: { owner: "test-owner", repository: "test-repo" } },
-          actionsV2: { test_github: { names: ["search"] } },
+          actions: { test_github: { names: ["search"] } },
         },
       },
     }),
@@ -133,7 +113,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "githubPublicRepository", value: {} },
-          actionsV2: { test_github: { names: ["search"] } },
+          actions: { test_github: { names: ["search"] } },
         },
       },
     }),
@@ -143,9 +123,9 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           evaluator: {
             case: "homeAssistantEntityControl",
-            value: { entitiesV2: { "light.test_room": { services: ["turn_on", "turn_off"] } } },
+            value: { entities: { "light.test_room": { services: ["turn_on", "turn_off"] } } },
           },
-          actionsV2: { test_home: { names: ["call_service"] } },
+          actions: { test_home: { names: ["call_service"] } },
         },
       },
     }),
@@ -252,7 +232,7 @@ it("includes the selected execution profile in the policy rule list title", () =
       value: {
         evaluator: { case: "exactActions", value: {} },
         executionProfileId: "action_service",
-        actionsV2: { test_group: { names: ["profiled_write"] } },
+        actions: { test_group: { names: ["profiled_write"] } },
       },
     },
   });
@@ -273,7 +253,7 @@ it("uses JSON fallback for missing and unsupported Action policy schemas", async
   const { container, root } = await mountRules([
     create(GrantSchema, { permission: { case: "autoApprove", value: {} } }),
     create(GrantSchema, {
-      permission: { case: "autoApprove", value: { actionsV2: { test_group: { names: ["inspect"] } } } },
+      permission: { case: "autoApprove", value: { actions: { test_group: { names: ["inspect"] } } } },
     }),
   ]);
   try {
@@ -303,7 +283,7 @@ it("labels common argument schema constraints and keeps other serialized keyword
               additionalProperties: false,
             },
           },
-          actionsV2: { test_jobs: { names: ["rerun_failed_jobs"] } },
+          actions: { test_jobs: { names: ["rerun_failed_jobs"] } },
         },
       },
     }),
