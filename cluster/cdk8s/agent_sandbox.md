@@ -9,10 +9,19 @@ release URL, so the `agent-sandbox-controller` Flux Kustomization owns the CRDs 
 upgrades them with the pin. Its strategic-merge patches keep the namespace's labels, and the
 controller on OVH (region `hil`) with a restricted security context and health probes.
 
-Kustomize fetches the release URL without checksum verification. One `VERSION` sets both
-the release URL and the patch's controller image. Renovate finds that image in the generated
-`patches.k8s.yaml`, but a bump belongs in `VERSION`: the release URL has no Renovate
-manager, and an edit to the generated file alone fails `test_generate_manifests`.
+Flux fetches the release URL without checksum verification. Renovate finds the controller
+image in the generated `patches.k8s.yaml`. Editing that file alone fails
+`//cluster/cdk8s:test_generate_manifests`.
 
 Agentplane has a separate Sandbox API and controller, documented in
 <../../agentplane/controlplane/environments/README.md>.
+
+## Upgrade the controller
+
+1. Set `VERSION` in [agent_sandbox.py](agent_sandbox.py). It sets both the release URL
+   and the controller image.
+2. Set the same URL and the release asset's SHA-256 in `agent_sandbox_controller_bundle`
+   in [artifacts.MODULE.bazel](../../devinfra/bazel/artifacts.MODULE.bazel).
+   Cluster validation resolves the exact URL to the verified Bazel file.
+3. Run `bb run //cluster/cdk8s:generate_manifests` and review the generated changes.
+   Run `bbr test //cluster/cdk8s:test_generate_manifests //cluster/validation:test_cluster_integration`.
