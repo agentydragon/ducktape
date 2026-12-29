@@ -21,7 +21,7 @@ changes generated accessors.
   `agentplane-sandbox-uid` is a literal header. [App `CreateSessionRequest.environment_uid`](../app/api/app_service.proto)
   is binary tag 3 (`environmentUid` in JSON), outside the nested SessionSpec Struct.
 - **CLI and Actions.** [Session creation](../cli/internal/session_dispatcher/session_dispatcher.go)
-  accepts `--sandbox` and `--sandbox-uid` and checks the spec's placement. Preserve
+  accepts `--environment` and `--environment-uid` and checks the spec's placement. Preserve
   those flags for scripts when adding alternatives. JSON output serializes the
   Dispatcher Session, not the app create request. [Environment Actions](../controlplane/environments/api/environment_service.proto)
   use `environment_uid`. Session creation uses `target.uid` with optional `target.name`. [Session attachment](../action_service/session_dispatcher/contract/inputs.go)

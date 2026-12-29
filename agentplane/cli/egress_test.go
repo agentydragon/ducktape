@@ -17,7 +17,7 @@ import (
 
 // rulesWith is ProtoJSON for one rule that carries a credential with these targets.
 func rulesWith(targets string) string {
-	return fmt.Sprintf(`{"subject":{"namespace":"test-ns","name":"test-sandbox"},"policies":[{"name":"test-policy","rules":[
+	return fmt.Sprintf(`{"subject":{"namespace":"test-ns","name":"test-environment"},"policies":[{"name":"test-policy","rules":[
 		{"hosts":["api.example.test"],"methods":{"values":["GET"]},"credential":{"name":"test-credential","description":"d","placeholder":"agentplane-credential-test-credential","targets":%s}},
 		{"hosts":["open.example.test"],"credential":null}]}]}`, targets)
 }
@@ -67,7 +67,7 @@ func TestRulesTextShowsHowToPresentTheCredential(t *testing.T) {
 				t.Fatal(err)
 			}
 			stdout, err := rulesText(rules)
-			want := "subject test-ns/test-sandbox\n" + rule + tc.want + "  d\n" + openRule
+			want := "subject test-ns/test-environment\n" + rule + tc.want + "  d\n" + openRule
 			if err != nil || strings.TrimSpace(stdout) != want {
 				t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
 			}
