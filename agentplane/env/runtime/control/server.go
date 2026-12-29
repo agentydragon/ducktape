@@ -15,6 +15,7 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"go.opentelemetry.io/otel/attribute"
@@ -105,7 +106,7 @@ func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc
 	}
 	server := grpc.NewServer(
 		grpc.Creds(transportCredentials),
-		observability.GRPCServerOption(),
+		grpctracing.ServerOption(),
 		grpc.UnaryInterceptor(func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 			if strings.HasPrefix(info.FullMethod, "/grpc.health.v1.Health/") {
 				return handler(ctx, request)

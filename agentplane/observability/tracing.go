@@ -10,15 +10,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 )
 
 const tracerName = "github.com/agentydragon/ducktape/agentplane/observability"
@@ -51,21 +47,6 @@ func WithTraceparent(ctx context.Context, value string) context.Context {
 		return ctx
 	}
 	return traceContext.Extract(ctx, propagation.MapCarrier{"traceparent": value})
-}
-
-// GRPCServerOption instruments inbound gRPC calls and propagates W3C trace context.
-func GRPCServerOption() grpc.ServerOption {
-	return grpc.StatsHandler(otelgrpc.NewServerHandler())
-}
-
-// GRPCClientOptions adds trace propagation and method names on deadline errors to a service client's options.
-// Interceptors supplied here run outside the deadline interceptors.
-func GRPCClientOptions(transport credentials.TransportCredentials, options ...grpc.DialOption) []grpc.DialOption {
-	options = append(options,
-		grpc.WithTransportCredentials(transport),
-		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
-	)
-	return append(options, rpcdeadline.LabelOptions()...)
 }
 
 // HTTPHandler instruments inbound HTTP requests without recording URLs, query strings, headers, or bodies.

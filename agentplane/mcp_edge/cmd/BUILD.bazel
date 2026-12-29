@@ -28,6 +28,7 @@ go_library(
         "//agentplane/mcp_edge/migrations",
         "//agentplane/net/peertls",
         "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/client/identityclaims",

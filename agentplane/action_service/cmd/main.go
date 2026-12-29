@@ -62,6 +62,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
@@ -714,7 +715,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		},
 	})
 	grpcOptions := []grpc.ServerOption{
-		observability.GRPCServerOption(),
+		grpctracing.ServerOption(),
 		grpc.ChainUnaryInterceptor(admission.UnaryInterceptor), grpc.ChainStreamInterceptor(admission.StreamInterceptor),
 	}
 	transport, err := authlistener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.ActionsURI)

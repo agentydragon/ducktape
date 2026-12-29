@@ -29,6 +29,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -103,7 +104,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 		defer func() { stopSync(); <-synced }()
 	}
 	newGRPCServer := func(gate *admission.Gate, options ...grpc.ServerOption) *grpc.Server {
-		options = append(options, observability.GRPCServerOption(),
+		options = append(options, grpctracing.ServerOption(),
 			grpc.ChainUnaryInterceptor(gate.UnaryInterceptor), grpc.ChainStreamInterceptor(gate.StreamInterceptor))
 		return grpc.NewServer(options...)
 	}
@@ -128,7 +129,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	if err != nil {
 		return err
 	}
-	metadataConnection, err := grpc.NewClient(c.settings.GetActionsTarget(), observability.GRPCClientOptions(actionsCredentials)...)
+	metadataConnection, err := grpc.NewClient(c.settings.GetActionsTarget(), grpctracing.ClientOptions(actionsCredentials)...)
 	if err != nil {
 		return fmt.Errorf("configure Action client metadata: %w", err)
 	}

@@ -9,7 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"google.golang.org/grpc"
 )
@@ -57,7 +57,7 @@ func (p Peer) Dial() (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return grpc.NewClient(p.Target, observability.GRPCClientOptions(credentials)...)
+	return grpc.NewClient(p.Target, grpctracing.ClientOptions(credentials)...)
 }
 
 // Start dials PolicyService and runs a Cache until ctx ends. stop ends it, waits for it and closes the connection.

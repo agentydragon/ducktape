@@ -17,7 +17,7 @@ go_library(
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/grpc/svidclient",
         "//agentplane/net/peertls",
-        "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/internal/executionstate",
         "//agentplane/sampler/internal/executor/transport",

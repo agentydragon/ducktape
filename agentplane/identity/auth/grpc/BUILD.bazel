@@ -10,7 +10,7 @@ go_library(
         "//agentplane/grpc/rpcdeadline",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
-        "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/proto:delegation_go_proto",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials",

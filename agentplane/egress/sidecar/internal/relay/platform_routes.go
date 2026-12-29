@@ -16,7 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -74,7 +74,7 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 	}
 	s.platform = dispatcher
 	server := grpc.NewServer(
-		observability.GRPCServerOption(),
+		grpctracing.ServerOption(),
 		grpc.UnknownServiceHandler(s.forward),
 		grpc.ForceServerCodec(rawCodec{}),
 	)
@@ -125,7 +125,7 @@ func (s *routing) buildPlatform(config *sidecarconfig.PlatformRoutes, keepaliveP
 			return nil, fmt.Errorf("platform route %q has no transport", name)
 		}
 
-		clientOptions := observability.GRPCClientOptions(transportCredentials,
+		clientOptions := grpctracing.ClientOptions(transportCredentials,
 			grpc.WithKeepaliveParams(keepaliveParameters),
 		)
 		clientOptions = append(clientOptions, dialOptions...)

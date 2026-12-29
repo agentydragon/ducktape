@@ -7,7 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -39,7 +39,7 @@ func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder st
 	if err != nil {
 		return nil, err
 	}
-	conn, err := grpc.NewClient(target, observability.GRPCClientOptions(creds, grpc.WithNoProxy(), grpc.WithDisableRetry())...)
+	conn, err := grpc.NewClient(target, grpctracing.ClientOptions(creds, grpc.WithNoProxy(), grpc.WithDisableRetry())...)
 	if err != nil {
 		return nil, err
 	}

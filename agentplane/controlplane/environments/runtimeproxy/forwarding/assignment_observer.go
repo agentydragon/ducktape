@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -282,7 +282,7 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 	if err != nil {
 		return false, status.Error(codes.Unauthenticated, "Runtime peer identity is invalid")
 	}
-	conn, err := grpc.NewClient("passthrough:///"+target, observability.GRPCClientOptions(credentials,
+	conn, err := grpc.NewClient("passthrough:///"+target, grpctracing.ClientOptions(credentials,
 		grpc.WithNoProxy(), grpc.WithDisableRetry())...)
 	if err != nil {
 		return false, err

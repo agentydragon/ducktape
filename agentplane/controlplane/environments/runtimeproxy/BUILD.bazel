@@ -27,7 +27,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls",
-        "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/watchhealth",
