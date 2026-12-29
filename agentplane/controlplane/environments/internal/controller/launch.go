@@ -18,9 +18,9 @@ import (
 const (
 	// EnvironmentRuntimeContainer is the setup container that gets the launch file.
 	EnvironmentRuntimeContainer = "environment-runtime"
-	// LaunchMountPath is where the Environment Runtime container finds LaunchFile. It must equal
-	// the Environment Runtime's --launch-file directory in cluster/cdk8s/agentplane/environment_pod.py.
+	// Existing Pod setups and the VM guest contract still use this directory.
 	LaunchMountPath = "/run/agentplane/sandbox"
+	launchDirectory = "/run/agentplane/launch"
 	// LaunchFile is the key of the Environment's launch ConfigMap that the Environment Runtime reads.
 	// A VM guest finds the same file on the disk of serial
 	// LaunchDiskSerial, mounted at the same LaunchMountPath by agentplane/env/images/vm.nix.
@@ -74,8 +74,19 @@ func withLaunch(environment *environmentapi.Environment, spec *corev1.PodSpec) *
 			LocalObjectReference: corev1.LocalObjectReference{Name: LaunchConfigMapName(environment.Name)},
 		}},
 	})
+	// Persisted Pod setups carry the Runtime arguments. Only switch mounts for
+	// the new launch file; never let a setup choose an arbitrary mount path.
+	mountPath := LaunchMountPath
+	args := spec.Containers[i].Args
+	const file = launchDirectory + "/" + LaunchFile
+	for j, arg := range args {
+		if arg == "--launch-file="+file || (arg == "--launch-file" && j+1 < len(args) && args[j+1] == file) {
+			mountPath = launchDirectory
+			break
+		}
+	}
 	spec.Containers[i].VolumeMounts = append(spec.Containers[i].VolumeMounts, corev1.VolumeMount{
-		Name: launchVolume, MountPath: LaunchMountPath, ReadOnly: true,
+		Name: launchVolume, MountPath: mountPath, ReadOnly: true,
 	})
 	return nil
 }

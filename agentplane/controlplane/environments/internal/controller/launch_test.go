@@ -141,3 +141,24 @@ func TestLaunchRejectsConflictingCredential(t *testing.T) {
 		t.Fatal("created a launch before checking the credential")
 	}
 }
+
+func TestLaunchMountFollowsStoredRuntimeArgs(t *testing.T) {
+	for _, tc := range []struct {
+		args  []string
+		mount string
+	}{
+		{[]string{"--launch-file", "/run/agentplane/sandbox/launch.pb"}, "/run/agentplane/sandbox"},
+		{[]string{"--launch-file", "/run/agentplane/launch/launch.pb"}, "/run/agentplane/launch"},
+		{[]string{"--launch-file=/run/agentplane/launch/launch.pb"}, "/run/agentplane/launch"},
+		{[]string{"--launch-file", "/state/launch.pb"}, "/run/agentplane/sandbox"},
+	} {
+		spec := corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer, Args: tc.args}}}
+		if problem := withLaunch(&environmentapi.Environment{}, &spec); problem != nil {
+			t.Fatal(problem)
+		}
+		mounts := spec.Containers[0].VolumeMounts
+		if len(mounts) != 1 || !mounts[0].ReadOnly || mounts[0].MountPath != tc.mount {
+			t.Fatalf("launch mounts for %v = %v, want read-only %s", tc.args, mounts, tc.mount)
+		}
+	}
+}
