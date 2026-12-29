@@ -504,8 +504,10 @@ before reading, opens with one `upsert` per Session that History has, then `caug
 each changed summary as an `upsert` and each Session that leaves the result as `removed`. Each fold
 commit and each recorded Session NOTIFYs the history database, and every replica forwards that as a
 wakeup to reread the selected rows. The watch fails `UNAVAILABLE` while the listener is disconnected.
-An idle stream ends with `reconnect_required` after `watch_lease` or a replica drain; a lease or drain
-during a write ends it without another frame. A reconnect opens again, with fresh authorization.
+If `watch_lease` expires or the replica drains while idle or reading, the watch sends
+`reconnect_required`. This can be the first frame if the opening read was interrupted. A lease
+expiry or drain during a write ends the watch without another frame. A reconnect opens again
+with fresh authorization.
 
 The request's `field_mask` names the `SessionSummary` fields the reader wants (proto field paths such as
 `last_event_at` or `attached.spec.model`). The service compares and sends rows reduced to those fields
