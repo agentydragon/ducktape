@@ -50,7 +50,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                     {
                         "autoApprove": {
                             "exactActions": {},
-                            "actionsV2": {
+                            "actions": {
                                 "sessions": {"names": ["create", "submit_input", "get_session", "get_dispatch"]},
                                 "history": {
                                     "names": [
