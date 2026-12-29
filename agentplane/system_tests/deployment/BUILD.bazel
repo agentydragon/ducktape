@@ -92,7 +92,7 @@ pkg_tar(
     symlinks = {"codex": "/opt/harnesses/codex/bin/codex"},
 )
 
-# The real-model sandbox needs kubectl to exercise the EgressCredential's documented command.
+# The real-model Environment needs kubectl to exercise the EgressCredential's documented command.
 pkg_tar(
     name = "runner_kubectl",
     srcs = ["@kubectl_linux_amd64//file:kubectl"],
