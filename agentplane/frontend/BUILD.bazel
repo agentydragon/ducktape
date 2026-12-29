@@ -139,6 +139,7 @@ ts_library(
         "//agentplane/frontend/connections:management",
         "//agentplane/frontend/storage:history_cache",
         "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:format_bytes",
         "//agentplane/frontend/ui:placeholder",
     ],
 )

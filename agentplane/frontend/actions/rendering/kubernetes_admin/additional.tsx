@@ -11,6 +11,7 @@ import { defineResultPreview } from "../result_entry";
 import { parseKubernetesTable, resourceListResult } from "./list_result";
 import { kubernetesResourcesResult, kubernetesResourcesSchema } from "./resources";
 import { kubernetesTextResult } from "./text_result";
+import { formatBytes } from "../../../ui/format_bytes";
 
 const string = z.string().min(1);
 const empty = z.strictObject({});
@@ -115,12 +116,12 @@ const nodeStatsResult = defineResultPreview(statsSchema, ({ result: { node: valu
     )}
     {value.memory?.usageBytes !== undefined && (
       <Text size="sm">
-        Memory · {metricAmount.format(value.memory.usageBytes / 2 ** 20)} MiB used
+        Memory · {formatBytes(value.memory.usageBytes)} used
         {value.memory.time && ` · ${value.memory.time}`}
       </Text>
     )}
     {value.memory?.workingSetBytes !== undefined && (
-      <Text size="sm">Working set · {metricAmount.format(value.memory.workingSetBytes / 2 ** 20)} MiB</Text>
+      <Text size="sm">Working set · {formatBytes(value.memory.workingSetBytes)}</Text>
     )}
     {value.cpu?.usageNanoCores === undefined &&
       value.memory?.usageBytes === undefined &&

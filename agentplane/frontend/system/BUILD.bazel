@@ -32,6 +32,7 @@ ts_library(
         "//agentplane/frontend/transport:migrations_client",
         "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/transport:watch_value",
+        "//agentplane/frontend/ui:format_bytes",
         "//agentplane/frontend/ui:last_seen",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:time_ago",

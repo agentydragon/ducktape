@@ -66,7 +66,7 @@ async def test_storage_settings_show_cached_session_usage(review_view: VisualPag
     await page.evaluate("navigator.storage.estimate = async () => ({usage: 1.5 * 2 ** 20, quota: 4 * 2 ** 30})")
     try:
         await storage.get_by_role("button", name="Refresh").click()
-        await expect(storage.get_by_text("1.5 MiB of 4 GiB used (estimated)", exact=True)).to_be_visible()
+        await expect(storage.get_by_text("1.5 MiB of 4.0 GiB used (estimated)", exact=True)).to_be_visible()
     finally:
         await page.evaluate("delete navigator.storage.estimate")
     await expect(usage).to_be_visible()
