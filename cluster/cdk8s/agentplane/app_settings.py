@@ -266,7 +266,7 @@ def settings(
         connection_service_url=str(connection_service_url),
         action_federation=action_federation,
         frontend_config=frontend_config,
-        sandbox_namespace=namespace,
+        kubevirt_console_namespace=namespace,
         session_dispatcher_target=session_dispatcher.sessions_service(namespace).authority,
         policy_service_target=policy_controller.tls_service(namespace).authority,
         policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),

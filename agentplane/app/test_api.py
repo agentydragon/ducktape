@@ -29,7 +29,7 @@ async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, en
         config: dict[str, object] = {
             "database_url": empty_postgres_url,
             "kubeconfig": str(environment.server.kubeconfig),
-            "sandbox_namespace": environment.namespace,
+            "kubevirt_console_namespace": environment.namespace,
         }
         async with spawn_go_app(config, listener=listener) as app:
             assert app.url == f"http://{listener.host}:{listener.port}"

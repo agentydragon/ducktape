@@ -155,7 +155,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	facadeContext, stopFacades := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopFacades()
 	var consoleConnector *environments.ConsoleConnector
-	if s.GetSandboxNamespace() != "" {
+	if s.GetKubevirtConsoleNamespace() != "" {
 		kubeConfig, err := kubeclient.Config(s.GetKubeconfig())
 		if err != nil {
 			return fmt.Errorf("load Kubernetes config: %w", err)
@@ -190,7 +190,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
 	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats), server.DrainDone())
 	streams := streamhttp.Dependencies{
-		Auth: appAuth, KubeVirtConsoleNamespace: s.GetSandboxNamespace(), Environments: environmentClient,
+		Auth: appAuth, KubeVirtConsoleNamespace: s.GetKubevirtConsoleNamespace(), Environments: environmentClient,
 		Federator: federator, Console: consoleConnector, Logger: logger,
 	}
 	if err := configureFacades(facadeContext, config, &streams); err != nil {

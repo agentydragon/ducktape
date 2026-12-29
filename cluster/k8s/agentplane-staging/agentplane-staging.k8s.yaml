@@ -6144,7 +6144,7 @@ data:
       cert_file: /run/agentplane/workload-tls/tls.crt
       key_file: /run/agentplane/workload-tls/tls.key
       client_uri: spiffe://agentplane/app
-    sandbox_namespace: agentplane-staging
+    kubevirt_console_namespace: agentplane-staging
     session_dispatcher_target: sessions.agentplane-staging.svc.cluster.local:8080
     environment_service:
       target: sessions.agentplane-staging.svc.cluster.local:8080

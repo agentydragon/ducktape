@@ -93,7 +93,7 @@ async def app_config(
     await server.start()
     try:
         yield {
-            "sandbox_namespace": namespace.name,
+            "kubevirt_console_namespace": namespace.name,
             "egress_admin_url": f"http://127.0.0.1:{port}",
             "egress_admin_tls": MessageToDict(tls.client, preserving_proto_field_name=True),
         }
