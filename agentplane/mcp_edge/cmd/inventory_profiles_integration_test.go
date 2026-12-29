@@ -38,14 +38,17 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 		func(settings map[string]any, leaf peertls.Config) {
 			settings["action_groups"] = map[string]any{"environments": map[string]any{
 				"title": "Environments", "description": "Read environment inventory",
-				"executor": map[string]string{"executor_kind": "EXECUTOR_KIND_ENVIRONMENTS", "description": "Read inventory with the selected authority"},
-				"actions":  map[string]any{"list": map[string]any{"allowed_profiles": []string{callerProfile, serviceProfile}}},
+				"caller_profile_id": callerProfile, "service_profile_id": serviceProfile,
+				"executor": map[string]string{
+					"executor_kind": "EXECUTOR_KIND_GRPC", "description": "Read inventory with the selected authority",
+					"endpoint": "test-environments", "service": environmentpb.EnvironmentService_ServiceDesc.ServiceName,
+				},
 			}}
 			settings["execution_profiles"] = map[string]any{
 				callerProfile:  map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Read caller-owned records"},
 				serviceProfile: map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_ACTION_SERVICE", "description": "Read service inventory"},
 			}
-			settings["environment_service"] = actionPeer(leaf, environments, peertls.EnvironmentControllerURI)
+			settings["grpc_endpoints"] = map[string]any{"test-environments": actionPeer(leaf, environments, peertls.EnvironmentControllerURI)}
 			settings["operator_services"] = []string{peertls.AppURI}
 			settings["operator_oidc"] = map[string]string{
 				"issuer": upstream.server.URL, "audience": operatorAudience, "jwks_uri": upstream.server.URL + "/jwks",

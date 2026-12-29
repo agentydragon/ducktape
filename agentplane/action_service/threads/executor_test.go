@@ -35,7 +35,7 @@ func connect(t *testing.T, b pb.ThreadServiceServer) *grpc.ClientConn {
 
 func TestRetryAsOriginalCaller(t *testing.T) {
 	r := new(recorder)
-	executor, err := test.Compile("threads", connect(t, r), nil)
+	executor, err := test.Compile(&pb.ThreadService_ServiceDesc, connect(t, r), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func (lostReply) PostThreadMessage(context.Context, *pb.PostThreadMessageRequest
 }
 
 func TestUnconfirmedWrite(t *testing.T) {
-	ex, err := test.Compile("threads", connect(t, lostReply{}), nil)
+	ex, err := test.Compile(&pb.ThreadService_ServiceDesc, connect(t, lostReply{}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

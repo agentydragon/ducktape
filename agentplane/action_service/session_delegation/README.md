@@ -3,26 +3,25 @@
 Agent workflow: [Session delegation](../docs/agents/session_delegation.md), available with
 `agentplane guide /actions/session_delegation.md` and MCP `get_guide(path="/actions/session_delegation.md")`.
 
-Each Action group has its own executor, input contract and binding.
+Each Action group names a `grpc_endpoints` entry. The `grpc` groups offer the annotated methods of one
+service on it; `history_wait` runs a hand-written wait against History.
 
-| Action group   | Executor kind        | Implementation                               |
-| -------------- | -------------------- | -------------------------------------------- |
-| `environments` | `environments`       | [Environment Service](../environments/)      |
-| `sessions`     | `session_dispatcher` | [Session Dispatcher](../session_dispatcher/) |
-| `history`      | `history`            | [History Service](../history/)               |
-| `history_wait` | `history_wait`       | [History wait](../history/wait_for_turn.go)  |
+| Action group   | Executor kind  | Service                                      |
+| -------------- | -------------- | -------------------------------------------- |
+| `environments` | `grpc`         | [Environment Service](../environments/)      |
+| `sessions`     | `grpc`         | [Session Dispatcher](../session_dispatcher/) |
+| `history`      | `grpc`         | [History Service](../history/)               |
+| `history_wait` | `history_wait` | [History wait](../history/wait_for_turn.go)  |
 
 [Shared execution code](../internal/serviceexec/) selects one authority for all calls in an
-execution, holds the worker lease and classifies RPC failures. The Dispatcher executor also
-checks the Environment and execution Identity when a command requires it.
+execution, holds the worker lease and classifies RPC failures. The Session Dispatcher checks the
+Environment and execution Identity when a command requires it.
 
-For caller delegation, `history` and `history_wait` use `session_delegation_history`. Dispatcher Actions use
-`session_delegation_dispatcher`. Environment RPCs use `environment_service` when configured and
-otherwise share the delegated Dispatcher endpoint.
+Each endpoint has two connections: `caller_identity` calls carry the delegation envelope, and
+`action_service` calls use the Actions SVID alone.
 
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
-  and execution UUIDs. Unprofiled Actions use the same path. Receivers check the live Identity and its
-  own access. A missing, replaced or legacy ServiceAccount caller cannot use Identity delegation.
+  and execution UUIDs. Receivers check the live Identity and its own access. A missing, replaced or legacy ServiceAccount caller cannot use Identity delegation.
 - `action_service` uses Actions' direct service SVID. Each receiver independently checks the grant for the RPC
   the selected Action calls. Admission still follows the caller's policies and can require an
   operator decision. A decision covers the submitted Action and its arguments.

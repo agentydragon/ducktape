@@ -30,11 +30,13 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	policy := externalPolicy(t, ca)
 	caller := policy.CreateIdentityAndWait(t, "delegated-caller")
 	foreign := policy.CreateIdentityAndWait(t, "foreign-owner")
+	const callerProfile, serviceProfile = "test-caller", "test-service"
 	policy.SeedDatabasePolicySet(t, "delegate-reads-and-create", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*resourcepb.ActionNames{
 			"environments": {Names: []string{"list", "get"}},
 			"sessions":     {Names: []string{"create"}},
 		},
+		ExecutionProfileId: proto.String(callerProfile),
 	}}}}})
 	policy.GrantIdentityPolicy(t, caller, "delegate-reads-and-create")
 	environments, addEnvironment := inventory.Start(t, integrationDatabase.Clone(t), externalPolicyNamespace, policy.View(), ca)
@@ -50,27 +52,32 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 
 	actions := startActionsBinary(t, ca, policy, "sessions", "CreateSession",
 		func(settings map[string]any, leaf peertls.Config) {
-			group := func(kind, title string, tools ...string) map[string]any {
+			group := func(title, endpoint, service string) map[string]any {
 				return map[string]any{
-					"title": title, "description": title + " through caller delegation", "direct_tools": tools,
-					"executor": map[string]string{"executor_kind": kind, "description": "Use the authenticated caller"},
+					"title": title, "description": title + " through caller delegation",
+					"caller_profile_id": callerProfile, "service_profile_id": serviceProfile,
+					"executor": map[string]string{
+						"executor_kind": "EXECUTOR_KIND_GRPC", "description": "Use the selected authority", "endpoint": endpoint, "service": service,
+					},
 				}
 			}
-			settings["action_groups"] = map[string]any{
-				"environments": group("EXECUTOR_KIND_ENVIRONMENTS", "Environments", "list", "get"),
-				"sessions":     group("EXECUTOR_KIND_SESSION_DISPATCHER", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_dispatch", "interrupt_turn"),
-				"history":      group("EXECUTOR_KIND_HISTORY", "History", "list_session_turns"),
-				"history_wait": group("EXECUTOR_KIND_HISTORY_WAIT", "History waits", "wait_for_turn"),
+			settings["execution_profiles"] = map[string]any{
+				callerProfile:  map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Use the caller's Identity"},
+				serviceProfile: map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_ACTION_SERVICE", "description": "Use the Action Service"},
 			}
-			settings["environment_service"] = actionPeer(leaf, environments, peertls.EnvironmentControllerURI)
-			settings["session_delegation_dispatcher"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
-			// The History executors require a History address; none of these tools calls it.
-			settings["session_delegation_history"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
+			settings["action_groups"] = map[string]any{
+				"environments": group("Environments", "test-environments", environmentpb.EnvironmentService_ServiceDesc.ServiceName),
+				"sessions":     group("Sessions", "test-dispatcher", dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName),
+			}
+			settings["grpc_endpoints"] = map[string]any{
+				"test-environments": actionPeer(leaf, environments, peertls.EnvironmentControllerURI),
+				"test-dispatcher":   actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI),
+			}
 		})
 	session, _, _ := connectExternal(t, ca, policy, actions.address, upstream, caller)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
-	waitForAutoApproval(t, ctx, session, "")
+	waitForAutoApproval(t, ctx, session, callerProfile)
 
 	catalog, err := session.ListTools(ctx, nil)
 	if err != nil {
@@ -92,7 +99,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	}
 	for _, name := range []string{
 		"sessions__SubmitInput", "sessions__GetSession", "sessions__GetDispatch",
-		"sessions__CancelDispatch", "sessions__InterruptTurn", "history__ListSessionTurns", "history_wait__wait_for_turn",
+		"sessions__CancelDispatch", "sessions__InterruptTurn",
 	} {
 		if toolListed(catalog.Tools, name) {
 			t.Fatalf("ungranted tool %q in %v", name, toolNames(catalog.Tools))

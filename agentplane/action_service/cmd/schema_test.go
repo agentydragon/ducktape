@@ -32,6 +32,16 @@ func group(key, executor string, extra ...string) string {
 		", description: A test executor.}\n" + strings.Join(extra, "")
 }
 
+// endpointBlock is a grpc_endpoints block with one entry, test-endpoint.
+const endpointBlock = "grpc_endpoints:\n  test-endpoint:\n    target: peer.test:8443\n    request_timeout: 5s\n" +
+	"    tls: {ca_file: /test/ca.pem, server_uri: \"spiffe://agentplane/history-ingress\", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: \"spiffe://agentplane/actions\"}\n"
+
+// serviceGroup is a group of executor kind on test-endpoint, offered under both test profiles.
+func serviceGroup(key, executor string) string {
+	return "  " + key + ":\n    title: Test group\n    description: A test group.\n" +
+		"    caller_profile_id: test-caller\n    service_profile_id: test-service\n    executor: {" + executor + "}\n"
+}
+
 func podGroup(key, extra string) string {
 	return "  " + key + ":\n    title: Test group\n    description: A test group.\n" +
 		"    executor: {executor_kind: EXECUTOR_KIND_POD, description: A test executor., namespace: test-boxes" + extra + "}\n"
@@ -79,8 +89,9 @@ func validationRules(t *testing.T, settings *actionconfig.Settings) []string {
 func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 	for name, document := range map[string]string{
 		"no groups": "",
-		"service groups": "action_groups:\n" + group("sessions", "session_dispatcher") + group("history", "history") +
-			group("environments", "environments"),
+		"service groups": "action_groups:\n" +
+			serviceGroup("test-history", "executor_kind: EXECUTOR_KIND_GRPC, description: A test executor., endpoint: test-endpoint, service: agentplane.history_service.HistoryService") +
+			serviceGroup("test-waits", "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor., endpoint: test-endpoint") + endpointBlock,
 		"mixed-case Action names": "action_groups:\n" + group("test-direct", "mcp",
 			"    actions:\n      ReadMailbox: {description: Read a mailbox., allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"+
 				"    direct_tools: [ReadMailbox]\n    hidden_actions: [ListMailbox]\n"),
@@ -95,12 +106,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 		"registered MCP clients": testServer + ", client_id: test-client}\n" +
 			"  test-file: {server_id: test-file, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\", client_id_file: /test/client_id}\n",
 		"shared CIMD with its metadata": testServer + ", use_shared_cimd: true}\n" + testMetadata,
-		"combined control plane":        svidPeer("environment_service", peertls.SessionDispatcherURI, peertls.ActionsURI),
-		"pinned SVID peers": svidPeer("environment_service", peertls.EnvironmentControllerURI, peertls.ActionsURI) +
-			svidPeer("session_service_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
-			svidPeer("subscription_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
-			svidPeer("session_service_history", peertls.HistoryIngressURI, peertls.ActionsURI) +
-			svidPeer("session_delegation_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI),
+		"pinned SVID peer":              svidPeer("subscription_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if rules := violatedRules(t, document); len(rules) > 0 {
@@ -114,8 +120,17 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 	for _, test := range []struct {
 		name, document, rule string
 	}{
-		{"service executor under another group", "action_groups:\n" + group("history", "session_dispatcher"), "settings.service_group"},
-		{"mixed-case group key", "action_groups:\n" + group("Sessions", "session_dispatcher"), "string.pattern"},
+		{"mixed-case group key", "action_groups:\n" + group("Sessions", "mcp"), "string.pattern"},
+		{
+			"history_wait executor without an endpoint",
+			"action_groups:\n" + serviceGroup("test-waits", "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor."), "executor.grpc",
+		},
+		{
+			"mcp executor naming an endpoint",
+			"action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
+				"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., endpoint: test-endpoint}\n" + endpointBlock,
+			"executor.grpc",
+		},
 		{
 			"separator in a direct-tool group key", "action_groups:\n" + group("test__group", "mcp", directTool),
 			"settings.direct_tool_separator",
@@ -129,22 +144,14 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"settings.mcp_server_id",
 		},
 		{
-			"environment_service at another service",
-			svidPeer("environment_service", peertls.GitHubObserverURI, peertls.ActionsURI), "settings.environment_service",
-		},
-		{
-			"session_service_dispatcher at another service",
-			svidPeer("session_service_dispatcher", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.session_service_dispatcher",
-		},
-		{
 			"subscription_dispatcher at another service",
 			svidPeer("subscription_dispatcher", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.subscription_dispatcher",
 		},
 		{
 			"peer presenting another service's SVID",
-			svidPeer("session_delegation_history", peertls.HistoryIngressURI, peertls.AppURI), "service_peer.caller",
+			svidPeer("github_observer", peertls.GitHubObserverURI, peertls.AppURI), "service_peer.caller",
 		},
-		{"peer without the Action Service SVID", "session_delegation_history: {target: \"p:1\", request_timeout: 5s}\n", "service_peer.caller"},
+		{"peer without the Action Service SVID", "github_observer: {target: \"p:1\", request_timeout: 5s}\n", "service_peer.caller"},
 		{
 			"profile selected for an Action that is not a direct tool", "action_groups:\n" + group("test-group", "mcp",
 				"    actions:\n      get: {allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"),

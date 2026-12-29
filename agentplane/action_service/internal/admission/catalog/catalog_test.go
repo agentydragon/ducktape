@@ -155,7 +155,7 @@ func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
 sessions:
   title: Sessions
   description: Control a Session
-  executor: {executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER, description: Dispatcher}
+  executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
   actions: {change_model: {allowed_profiles: %s%s}}
   direct_tools: [change_model]
 `, tc.allowed, pin), profiles)
@@ -173,21 +173,40 @@ sessions:
 }
 
 func TestServiceBindingIsStrictAndTyped(t *testing.T) {
-	c, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "forward caller identity"},
-		"actions": {"create": {"description": "create a Session"}}}}`)
+	profiles := map[string]*actionconfig.ExecutionProfile{
+		"test-caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
+		"test-service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
+	}
+	const document = `action_groups:
+  test-sessions:
+    title: Sessions
+    description: Sessions on the test endpoint
+    caller_profile_id: test-caller
+    service_profile_id: test-service
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: forward caller identity, endpoint: test-endpoint, service: agentplane.runner_gateway.dispatcher.SessionDispatcherService}
+grpc_endpoints:
+  test-endpoint:
+    target: test-endpoint:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
+`
+	settings, err := settingstest.Settings(document, profiles)
 	if err != nil {
 		t.Fatal(err)
 	}
-	group, _, err := c.Resolve(t.Context(), "sessions", "create")
+	c, err := New(settings.GetActionGroups(), settings.GetExecutionProfiles(), testPatternBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binding, ok := group.Executor.(ServiceBinding); !ok || binding.Kind != action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER || binding.Description != "forward caller identity" {
-		t.Fatalf("executor = %#v, want a typed Session Dispatcher binding", group.Executor)
+	group, _ := c.Group("test-sessions")
+	want := ServiceBinding{
+		Kind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, Description: "forward caller identity",
+		Endpoint: "test-endpoint", Service: "agentplane.runner_gateway.dispatcher.SessionDispatcherService",
 	}
-	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
+	if binding, ok := group.Executor.(ServiceBinding); !ok || binding != want {
+		t.Fatalf("executor = %#v, want %#v", group.Executor, want)
+	}
+	if _, err := settingstest.Settings(strings.Replace(document, "endpoint: test-endpoint,", "endpoint: test-endpoint, namespace: unexpected,", 1), profiles); err == nil {
 		t.Fatal("accepted an unsupported service executor field")
 	}
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
@@ -204,7 +223,6 @@ func TestExecutorKindValidation(t *testing.T) {
 		{"sessions", `{"description": "e"}`, "required"},
 		{"sessions", `{"executor_kind": 4, "description": "e"}`, "enum.in"},
 		{"boxes", `{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-boxes"}`, "executor.pod_fields"},
-		{"sessions", `{"executor_kind": "EXECUTOR_KIND_ENVIRONMENTS", "description": "e"}`, "settings.service_group"},
 	} {
 		_, err := parse(group(tc.key, tc.executor))
 		if got := protosettingstest.RuleIDs(t, err); !slices.Equal(got, []string{tc.rule}) {
@@ -284,11 +302,5 @@ second:
 `)
 	if err == nil || !strings.Contains(err.Error(), "presentation_binding_id already used") {
 		t.Fatalf("expected duplicate binding to be refused, got %v", err)
-	}
-}
-
-func TestServiceExecutorCannotExposeAnotherGroupsActions(t *testing.T) {
-	if _, err := parse(`{"sessions":{"title":"Sessions","description":"Session operations","executor":{"executor_kind":"EXECUTOR_KIND_HISTORY","description":"History"}}}`); err == nil {
-		t.Fatal("accepted history executor for sessions")
 	}
 }

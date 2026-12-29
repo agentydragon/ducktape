@@ -17,8 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
-
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -267,19 +265,6 @@ func offer(key string, group *catalog.Group, executor interface {
 		return fmt.Errorf("ActionGroup %s direct_tools names Actions it does not offer: %q", key, unoffered)
 	}
 	return nil
-}
-
-// newSchemaCache reflects service.API through cc. A hand-written group has no API to reflect: its one empty
-// descriptor set compiles once, and it shares the reflected groups' discovery and execution paths.
-func newSchemaCache(c config, key string, group *catalog.Group, service services.Service, connections serviceexec.Connections, cc grpc.ClientConnInterface) *schemaCache {
-	var name protoreflect.FullName
-	if service.API != nil {
-		name = protoreflect.FullName(service.API.ServiceName)
-	}
-	compile := func(descriptor protoreflect.ServiceDescriptor) (*serviceexec.Group, error) {
-		return service.Compile(key, descriptor, connections, c.argumentPatternBudget())
-	}
-	return reflectedSchemaCache(c, key, group, name, compile, requestTimeout(service.Caller.Config), cc)
 }
 
 // reflectedSchemaCache reflects the service name through cc on each read, with timeout; an empty name reflects
@@ -659,54 +644,12 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			connections: serviceexec.Connections{Delegated: delegated, Service: service}, timeout: requestTimeout(peer),
 		}
 	}
-	// Use the service's SVID for reflection, independent of the authority
-	// selected for each invocation. Reuse the connection across reads.
-	registry := services.ByGroup(c.settings)
 	for key, group := range c.actionGroups.Groups() {
-		binding, ok := group.Executor.(catalog.ServiceBinding)
-		if !ok {
-			continue
-		}
-		if binding.Endpoint != "" {
+		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
 			cache := endpointGroup(c, key, group, binding, endpoints[binding.Endpoint])
 			group.Discover = cache.discover
 			byGroup[key] = cache
-			continue
 		}
-		service := registry[key]
-		peer := service.Caller.Config
-		if peer == nil {
-			return fmt.Errorf("ActionGroup %s: missing caller peer", key)
-		}
-		var reflection grpc.ClientConnInterface
-		if service.API != nil {
-			conn, err := dial(peer)
-			if err != nil {
-				return fmt.Errorf("ActionGroup %s: %w", key, err)
-			}
-			defer conn.Close()
-			reflection = conn
-		}
-		caller, err := dialDelegated(peer)
-		if err != nil {
-			return fmt.Errorf("dial delegated %s: %w", key, err)
-		}
-		defer caller.Close()
-		connections := serviceexec.Connections{Delegated: caller}
-		if c.usesMode(group, executionprofile.ActionService) {
-			if service.Direct.Config == nil {
-				return fmt.Errorf("ActionGroup %s: missing service peer", key)
-			}
-			direct, err := dial(service.Direct.Config)
-			if err != nil {
-				return fmt.Errorf("dial service %s: %w", key, err)
-			}
-			defer direct.Close()
-			connections.Service = direct
-		}
-		cache := newSchemaCache(c, key, group, service, connections, reflection)
-		group.Discover = cache.discover
-		byGroup[key] = cache
 	}
 	requests := store.New(db)
 	supervisors, err := mcpExecutors(c.actionGroups, linkages, c.argumentPatternBudget())

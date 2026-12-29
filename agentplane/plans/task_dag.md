@@ -954,11 +954,9 @@ need only its annotation. The Action Service already reads each service's descri
 and builds schemas, ProtoJSON conversion, error classification, both authorities and
 [direct tools](../action_service/README.md#direct-tools) from the `action` method option
 ([`serviceexec`](../action_service/internal/serviceexec/)). The browser keys renderers by method
-descriptor and shows any other method as JSON. Still per service: an
-[executor kind](../action_service/api/executor_kind.proto) pinned to its group key,
-[registration](../action_service/internal/services/services.go) naming its settings peers, peer fields
-and SPIFFE pins in [settings](../action_service/config.proto), group props, titles and profile
-overrides in [deployment settings](../../cluster/cdk8s/agentplane/actions.py), and the MCP edge's
+descriptor and shows any other method as JSON. Still per service: group props and titles in
+[deployment settings](../../cluster/cdk8s/agentplane/actions.py), the CLI's
+[group-to-service map](../cli/rpc.go), and the MCP edge's
 [CreateSession schema rewrite](../mcp_edge/internal/mcpserver/tools.go).
 
 The one hand-written Action, `history_wait/wait_for_turn`, has its own group, so reflected groups hold
@@ -972,14 +970,12 @@ Proposed order:
    in `grpc_endpoints`. Each `grpc` group names an endpoint and a service's full name, with its own
    key, title and description, so one service can be mounted twice (operator, 2026-12-29: "imagine
    you wanted to connect 2 different endpoints serving the same grpc service"). The Action Service
-   reflects that service and offers its annotated unary methods. This one executor kind replaces the
-   per-service kinds, peer fields, CEL pins, registration and packages (operator, 2026-12-29: "we'll
-   get rid of the per-service executors replaced by the grpc generic executor"); `history_wait` names
-   its endpoint too. The image accepts both shapes
-   ([#29067](https://github.com/agentydragon/ducktape/pull/29067)) and staging and the k3s fixture use
-   the new one; the per-service kinds, peers and per-Action profile settings go next. The App's
-   renderers and read decisions find a group by the service's `action_group` key; to show a second
-   mount's Actions, the Action request must carry its RPC so they can key by method.
+   reflects that service and offers its annotated unary methods. This one executor kind replaced the
+   per-service kinds, peer fields, CEL pins and registration (operator, 2026-12-29: "we'll get rid of
+   the per-service executors replaced by the grpc generic executor"); `history_wait` names its
+   endpoint too. Left: the App's renderers and read decisions find a group by the service's
+   `action_group` key; to show a second mount's Actions, the Action request must carry its RPC so
+   they can key by method.
 2. **Both authorities everywhere.** Every published RPC offers the caller's Identity and the Action
    Service's (operator, 2026-12-29: "allow both own identity and action service identity in all
    agentplane services"). No per-endpoint authority flag, per-method authority annotation or
