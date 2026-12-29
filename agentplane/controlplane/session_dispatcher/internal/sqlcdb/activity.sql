@@ -13,30 +13,30 @@ UPDATE session_activity_watch SET stream_epoch = sqlc.narg(stream_epoch) WHERE h
 
 -- name: CentralActivityCandidates :many
 SELECT session_id, spec, native_continuation, activity, activity_epoch
-FROM session
+FROM session_record
 WHERE sqlc.arg(full_scope)::boolean OR session_id = ANY(sqlc.arg(session_ids)::varchar[])
 ORDER BY session_id;
 
 -- name: EnvironmentActivityCandidates :many
 SELECT session_id, spec, native_continuation, activity, activity_epoch
-FROM session
-WHERE sandbox_uid = sqlc.arg(sandbox_uid)::uuid
+FROM session_record
+WHERE environment_uid = sqlc.arg(environment_uid)::uuid
     AND (sqlc.arg(full_scope)::boolean OR session_id = ANY(sqlc.arg(session_ids)::varchar[]))
 ORDER BY session_id;
 
 -- name: SetNativeContinuation :exec
-UPDATE session SET native_continuation = sqlc.arg(native_continuation), harness_store_uid = sqlc.arg(harness_store_uid)::uuid
+UPDATE session_record SET native_continuation = sqlc.arg(native_continuation), harness_store_uid = sqlc.arg(harness_store_uid)::uuid
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: SetSessionActivity :exec
-UPDATE session SET activity = sqlc.arg(activity), activity_epoch = sqlc.arg(activity_epoch)::uuid
+UPDATE session_record SET activity = sqlc.arg(activity), activity_epoch = sqlc.arg(activity_epoch)::uuid
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: SessionPlacementsAfter :many
-SELECT sandbox_name AS environment_name, sandbox_uid::text AS environment_uid, spec, version FROM session WHERE version > $1 ORDER BY version;
+SELECT environment_name, environment_uid::text AS environment_uid, spec, version FROM session_record WHERE version > $1 ORDER BY version;
 
 -- name: EnvironmentSessionSpecs :many
-SELECT spec FROM session WHERE sandbox_uid = $1;
+SELECT spec FROM session_record WHERE environment_uid = $1;
 
 -- name: EnvironmentRecordsPresent :one
 SELECT (to_regnamespace('environment_records') IS NOT NULL)::bool AS present;

@@ -270,7 +270,7 @@ func (s *Store) FailExpiredWake(
 				session, err = sessionFrom(sqlcdb.GetSessionRow(row))
 			}
 		} else {
-			var row sqlcdb.Dispatch
+			var row sqlcdb.DispatchRecord
 			row, err = q.FailExpiredDispatchWake(ctx, sqlcdb.FailExpiredDispatchWakeParams{
 				UnknownState: int32(UnknownState), FailedState: int32(FailedState), Reason: reason, Now: now,
 				Blocker: blockerBytes, WakeAssessment: assessmentBytes, CommandID: id, SessionID: owner.SessionID,

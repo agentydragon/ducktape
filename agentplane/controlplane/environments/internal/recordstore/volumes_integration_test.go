@@ -246,8 +246,8 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO public.session
- (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, environment_deleted_at,
+	if _, err := db.ExecContext(ctx, `INSERT INTO public.session_record
+ (session_id, environment_name, environment_uid, spec, created_at, updated_at, environment_deleted_at,
   closed_at, archived_at, state_value, harness_store_uid, native_continuation)
  VALUES ('retained', 'gone', gen_random_uuid(), '', now(), now(), now(), now(), now(), 1, $1, $2)`, uid, pin); err != nil {
 		t.Fatal(err)
@@ -257,19 +257,6 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 	}
 	if err := s.BeginVolumeDeletion(ctx, newVolume()); err != nil {
 		t.Fatalf("unrelated store: %v", err)
-	}
-	// Dispatcher keeps the old name readable while rolling out session_record.
-	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session RENAME TO session_record`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `CREATE VIEW public.session AS SELECT * FROM public.session_record`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.BeginVolumeDeletion(ctx, uid); !errors.Is(err, ErrRetainedStore) {
-		t.Fatalf("retained through compatibility view: %v", err)
-	}
-	if err := s.BeginVolumeDeletion(ctx, newVolume()); err != nil {
-		t.Fatalf("unrelated store through compatibility view: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session_record DROP CONSTRAINT session_continuation_is_indexed`); err != nil {
 		t.Fatal(err)
