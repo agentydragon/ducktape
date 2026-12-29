@@ -82,6 +82,9 @@ class RuntimeGateway(Construct):
             environments_min_connect_timeout=Duration(seconds=20),
             http_read_header_timeout=Duration(seconds=10),
             shutdown_timeout=Duration(seconds=5),
+            max_reconnect_delay=Duration(seconds=5),
+            assignment_timeout=Duration(seconds=30),
+            runtime_heartbeat_timeout=Duration(seconds=30),
             environments_tls=certificate.client_tls(environment_service.server_uri(), client_uri=RUNTIME_PROXY_URI),
             runner_security=peertls_config_pb2.Security(
                 mtls=peertls_config_pb2.TLS(

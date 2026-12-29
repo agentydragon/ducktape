@@ -300,19 +300,37 @@ message RuntimeGatewaySettings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Maximum age of the latest complete assignment inventory. Defaults to 30s.
-  google.protobuf.Duration assignment_timeout = 8 [(buf.validate.field).duration.gt = {}];
-  // Maximum silence on each authenticated Runtime stream. Defaults to 30s.
-  google.protobuf.Duration runtime_heartbeat_timeout = 9 [(buf.validate.field).duration.gt = {}];
+  // Maximum age of the latest complete assignment inventory.
+  google.protobuf.Duration assignment_timeout = 8 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Maximum silence on each authenticated Runtime stream.
+  google.protobuf.Duration runtime_heartbeat_timeout = 9 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Upper bound of the jittered backoff, from 100ms, between attempts of the assignment watch
-  // and of each Runtime observation. Defaults to 5s.
-  google.protobuf.Duration max_reconnect_delay = 10 [(buf.validate.field).duration.gt = {}];
-  // Minimum time for an Environments gRPC connection attempt. Defaults to 20s.
-  google.protobuf.Duration environments_min_connect_timeout = 11 [(buf.validate.field).duration.gt = {}];
-  // Read deadline for metrics and probe HTTP headers. Defaults to 10s.
-  google.protobuf.Duration http_read_header_timeout = 12 [(buf.validate.field).duration.gt = {}];
-  // Grace period for draining the gRPC and HTTP servers in parallel. Defaults to 5s.
-  google.protobuf.Duration shutdown_timeout = 13 [(buf.validate.field).duration.gt = {}];
+  // and of each Runtime observation.
+  google.protobuf.Duration max_reconnect_delay = 10 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Minimum time for an Environments gRPC connection attempt.
+  google.protobuf.Duration environments_min_connect_timeout = 11 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Read deadline for metrics and probe HTTP headers.
+  google.protobuf.Duration http_read_header_timeout = 12 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Grace period for draining the gRPC and HTTP servers in parallel.
+  google.protobuf.Duration shutdown_timeout = 13 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 
   reserved 7;
   reserved reconnect_delay;

@@ -342,7 +342,7 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		Control:                     f.GetControl(),
 		StateDir:                    f.GetStateDir(),
 		SessionStartupTimeout:       d.GetSessionStartup().AsDuration(),
-		SessionWatchWriteTimeout:    protosettings.DurationOr(f.GetDeadlines().GetSessionWatchWriteTimeout(), DefaultSessionWatchWriteTimeout),
+		SessionWatchWriteTimeout:    d.GetSessionWatchWriteTimeout().AsDuration(),
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
 		WorkspaceRoot:               f.GetWorkspaceRoot(),
 		Launch:                      launch,

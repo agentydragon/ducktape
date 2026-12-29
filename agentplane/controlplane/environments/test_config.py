@@ -102,6 +102,10 @@ def test_runtime_gateway_settings() -> None:
         health_probe_bind_address=":8081",
         max_reconnect_delay=duration_pb2.Duration(seconds=5),
         assignment_timeout=duration_pb2.Duration(seconds=30),
+        runtime_heartbeat_timeout=duration_pb2.Duration(seconds=30),
+        environments_min_connect_timeout=duration_pb2.Duration(seconds=20),
+        http_read_header_timeout=duration_pb2.Duration(seconds=10),
+        shutdown_timeout=duration_pb2.Duration(seconds=5),
     )
     protovalidate.validate(gateway)
     gateway.environments_tls.server_uri = "spiffe://agentplane/app"

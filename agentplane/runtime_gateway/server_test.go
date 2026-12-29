@@ -42,6 +42,9 @@ func validSettings() *environmentsconfig.RuntimeGatewaySettings {
 			CertFile: proto.String("/run/tls/tls.crt"), KeyFile: proto.String("/run/tls/tls.key"), CaFile: proto.String("/run/tls/ca.crt"),
 		}}},
 		MetricsBindAddress: proto.String(":8080"), HealthProbeBindAddress: proto.String(":8081"),
+		AssignmentTimeout: durationpb.New(30 * time.Second), RuntimeHeartbeatTimeout: durationpb.New(30 * time.Second),
+		MaxReconnectDelay: durationpb.New(5 * time.Second), EnvironmentsMinConnectTimeout: durationpb.New(20 * time.Second),
+		HttpReadHeaderTimeout: durationpb.New(10 * time.Second), ShutdownTimeout: durationpb.New(5 * time.Second),
 	}
 }
 
@@ -75,20 +78,34 @@ func TestGatewayListenerRequiresRuntimeProxyCertificate(t *testing.T) {
 	}
 }
 
-func TestSettingsDefaultWatchTimingAndRequireAuthenticatedPeers(t *testing.T) {
+func TestSettingsRequireTimingAndAuthenticatedPeers(t *testing.T) {
 	config := validSettings()
 	if err := protosettings.Validate(config); err != nil {
 		t.Fatal(err)
+	}
+	for name, clear := range map[string]func(*environmentsconfig.RuntimeGatewaySettings){
+		"assignment_timeout":               func(s *environmentsconfig.RuntimeGatewaySettings) { s.AssignmentTimeout = nil },
+		"runtime_heartbeat_timeout":        func(s *environmentsconfig.RuntimeGatewaySettings) { s.RuntimeHeartbeatTimeout = nil },
+		"max_reconnect_delay":              func(s *environmentsconfig.RuntimeGatewaySettings) { s.MaxReconnectDelay = nil },
+		"environments_min_connect_timeout": func(s *environmentsconfig.RuntimeGatewaySettings) { s.EnvironmentsMinConnectTimeout = nil },
+		"http_read_header_timeout":         func(s *environmentsconfig.RuntimeGatewaySettings) { s.HttpReadHeaderTimeout = nil },
+		"shutdown_timeout":                 func(s *environmentsconfig.RuntimeGatewaySettings) { s.ShutdownTimeout = nil },
+	} {
+		missing := validSettings()
+		clear(missing)
+		if err := protosettings.Validate(missing); err == nil {
+			t.Errorf("accepted settings without %s", name)
+		}
 	}
 	got, err := validateSettings(config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.maxReconnectDelay != 5*time.Second || got.assignmentTimeout != 30*time.Second {
-		t.Fatalf("watch timing defaults = %s and %s", got.maxReconnectDelay, got.assignmentTimeout)
+	if got.maxReconnectDelay != 5*time.Second || got.assignmentTimeout != 30*time.Second || got.runtimeHeartbeatTimeout != 30*time.Second {
+		t.Fatalf("watch timing = %s, %s and %s", got.maxReconnectDelay, got.assignmentTimeout, got.runtimeHeartbeatTimeout)
 	}
 	if got.environmentsConnectParams().MinConnectTimeout != 20*time.Second || got.httpReadHeaderTimeout != 10*time.Second || got.shutdownTimeout != 5*time.Second {
-		t.Fatalf("unexpected gateway timeout defaults: %+v", got)
+		t.Fatalf("unexpected gateway timeouts: %+v", got)
 	}
 	if got.environmentsTLS.ClientURI != peertls.RuntimeProxyURI || got.runnerSecurity.Mode != peertls.MutualTLS {
 		t.Fatalf("gateway peer identities were not retained: %+v", got)
@@ -120,7 +137,7 @@ func TestSettingsRejectInsecureRuntimeAndWatchTiming(t *testing.T) {
 }
 
 func TestEnvironmentsBackoffFitsReconnectBudget(t *testing.T) {
-	for _, budget := range []time.Duration{defaultMaxReconnectDelay, 200 * time.Millisecond} {
+	for _, budget := range []time.Duration{5 * time.Second, 200 * time.Millisecond} {
 		cfg := (settings{maxReconnectDelay: budget}).environmentsConnectParams().Backoff
 		if cfg.BaseDelay <= 0 || cfg.BaseDelay > budget || cfg.MaxDelay < cfg.BaseDelay ||
 			time.Duration(float64(cfg.MaxDelay)*(1+cfg.Jitter)) > budget {

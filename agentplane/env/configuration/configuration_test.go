@@ -50,7 +50,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 		"environment_runtime_environment": map[string]any{"values": map[string]string{"TOOL_ROUTE": "http://tools.test"}},
 		"harness_environment":             map[string]any{"inherit": []string{"PATH", "TOOL_ROUTE"}, "values": map[string]string{"HOME": directory}},
 		"codex":                           map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"},
-		"deadlines":                       map[string]any{"session_startup": "90s", "command_startup": "30s", "command_message": "5s", "command_fence": "90s"},
+		"deadlines":                       map[string]any{"session_startup": "90s", "command_startup": "30s", "command_message": "5s", "command_fence": "90s", "session_watch_write_timeout": "10s"},
 	}
 	return value, configPath, launchPath
 }
@@ -593,16 +593,14 @@ func TestRuntimeDeadlines(t *testing.T) {
 	if _, _, _, err := load(path, launch); err == nil {
 		t.Error("accepted a configuration without deadlines")
 	}
-	deadlines := map[string]any{"session_startup": "110s", "command_startup": "40s", "command_message": "250ms", "command_fence": "150s"}
+	deadlines := map[string]any{
+		"session_startup": "110s", "command_startup": "40s", "command_message": "250ms", "command_fence": "150s",
+		"session_watch_write_timeout": "50ms",
+	}
 	value["deadlines"] = deadlines
-	check(110*time.Second, 10*time.Second, supervision.CommandTimeouts{Startup: 40 * time.Second, Message: 250 * time.Millisecond, Fence: 150 * time.Second})
-	deadlines["session_watch_write_timeout"] = "50ms"
 	check(110*time.Second, 50*time.Millisecond, supervision.CommandTimeouts{Startup: 40 * time.Second, Message: 250 * time.Millisecond, Fence: 150 * time.Second})
 	for key, original := range deadlines {
 		for _, invalid := range []any{"0s", "-1s", "9223372037s", "invalid", nil} {
-			if key == "session_watch_write_timeout" && invalid == nil {
-				continue // Omitted by earlier versions.
-			}
 			deadlines[key] = invalid
 			writeJSONFixture(t, path, value)
 			if _, _, _, err := load(path, launch); err == nil {

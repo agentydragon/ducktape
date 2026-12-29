@@ -6,12 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
-)
-
-const (
-	defaultMaxReconnectDelay = 5 * time.Second
-	defaultAssignmentTimeout = 30 * time.Second
 )
 
 type settings struct {
@@ -43,18 +37,9 @@ func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settin
 	if runnerSecurity.Mode != peertls.MutualTLS {
 		return settings{}, fmt.Errorf("runner_security must use mutual TLS for authenticated observations")
 	}
-	interval := defaultMaxReconnectDelay
-	if config.MaxReconnectDelay != nil {
-		interval = config.MaxReconnectDelay.AsDuration()
-	}
-	timeout := defaultAssignmentTimeout
-	if config.AssignmentTimeout != nil {
-		timeout = config.AssignmentTimeout.AsDuration()
-	}
-	heartbeat := 30 * time.Second
-	if config.RuntimeHeartbeatTimeout != nil {
-		heartbeat = config.RuntimeHeartbeatTimeout.AsDuration()
-	}
+	interval := config.GetMaxReconnectDelay().AsDuration()
+	timeout := config.GetAssignmentTimeout().AsDuration()
+	heartbeat := config.GetRuntimeHeartbeatTimeout().AsDuration()
 	if heartbeat <= 0 {
 		return settings{}, fmt.Errorf("runtime_heartbeat_timeout must be positive")
 	}
@@ -64,8 +49,8 @@ func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settin
 	return settings{
 		environmentsTLS: environmentsTLS, runnerSecurity: runnerSecurity,
 		maxReconnectDelay: interval, assignmentTimeout: timeout, runtimeHeartbeatTimeout: heartbeat,
-		environmentsMinConnectTimeout: protosettings.DurationOr(config.GetEnvironmentsMinConnectTimeout(), 20*time.Second),
-		httpReadHeaderTimeout:         protosettings.DurationOr(config.GetHttpReadHeaderTimeout(), 10*time.Second),
-		shutdownTimeout:               protosettings.DurationOr(config.GetShutdownTimeout(), 5*time.Second),
+		environmentsMinConnectTimeout: config.GetEnvironmentsMinConnectTimeout().AsDuration(),
+		httpReadHeaderTimeout:         config.GetHttpReadHeaderTimeout().AsDuration(),
+		shutdownTimeout:               config.GetShutdownTimeout().AsDuration(),
 	}, nil
 }

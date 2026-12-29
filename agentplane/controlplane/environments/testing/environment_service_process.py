@@ -291,6 +291,10 @@ async def run_environment_service(
                 )
                 settings.max_reconnect_delay.FromMilliseconds(200)
                 settings.assignment_timeout.FromSeconds(assignment_timeout_s)
+                settings.runtime_heartbeat_timeout.FromSeconds(30)
+                settings.environments_min_connect_timeout.FromSeconds(20)
+                settings.http_read_header_timeout.FromSeconds(10)
+                settings.shutdown_timeout.FromSeconds(5)
                 path = directory / "runtime-gateway.json"
                 path.write_text(MessageToJson(settings, preserving_proto_field_name=True))
                 proxy, restart_proxy = await stack.enter_async_context(
