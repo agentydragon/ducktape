@@ -1,9 +1,30 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config", "vitest_test_for")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load(":ts_visual_test.bzl", "ts_visual_test")
 
 package(default_testonly = True)
+
+vitest_config(
+    name = "vitest_config",
+    environment = "node",
+)
+
+ts_visual_test(
+    name = "visual_page_test",
+    srcs = ["visual_page.test.ts"],
+    harness = "visual_page_test.html",
+    test_rule = vitest_test_for(
+        config = "//testing/frontend_visual:vitest_config",
+        tsconfig = "//util/frontend:tsconfig",
+    ),
+    title = "Visual runner regression tests",
+    deps = ["//:node_modules/@types/node"],
+)
+
+check_vitest_specs()
 
 ts_library(
     name = "visual_page",

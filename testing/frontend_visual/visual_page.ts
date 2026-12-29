@@ -12,9 +12,9 @@ declare global {
   interface Window {
     __visualNetworkLedger__?: { pending: string[]; violations: string[] };
     captureDiagnostics(
-      targets: [Element],
+      targets?: [Element],
       extra?: { x: number; y: number; width: number; height: number } | null
-    ): { clip: { x: number; y: number; width: number; height: number } };
+    ): { clip: { x: number; y: number; width: number; height: number } | null; diagnostics: Record<string, unknown> };
   }
 }
 
@@ -47,7 +47,7 @@ function register(id: string, viewport: Viewport, body: VisualBody): void {
     if (ordinal === 0) fs.writeFileSync(env("TEST_SHARD_STATUS_FILE"), "");
     if (ordinal++ % count !== Number(env("TEST_SHARD_INDEX"))) return;
   }
-  it(id, () => run(id, viewport, body));
+  it(id, () => runVisualCase(id, viewport, body));
 }
 
 export function visual(name: string, screens: Viewport | "both" | "touch", body: VisualBody): void {
@@ -90,17 +90,6 @@ export async function scrollIntoView(target: Locator): Promise<void> {
 
 export async function waitForStable(page: Page): Promise<void> {
   await page.evaluate(async () => {
-    // Match page_capture.py: require three quiet frames from harnesses with a fetch ledger.
-    const ledger = window.__visualNetworkLedger__;
-    if (ledger) {
-      const deadline = performance.now() + 10000;
-      for (let quiet = 0; quiet < 3;) {
-        if (ledger.violations.length) throw new Error(ledger.violations.join("\n"));
-        if (performance.now() > deadline) throw new Error("Requests still pending: " + ledger.pending.join(", "));
-        quiet = ledger.pending.length ? 0 : quiet + 1;
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      }
-    }
     await document.fonts.ready;
     await Promise.all(
       Array.from(document.images)
@@ -108,6 +97,17 @@ export async function waitForStable(page: Page): Promise<void> {
         .map((image) => image.decode().catch(() => {}))
     );
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    // Match page_capture.py: require three quiet frames from harnesses with a fetch ledger.
+    const ledger = window.__visualNetworkLedger__;
+    if (ledger) {
+      const deadline = performance.now() + 10000;
+      for (let quiet = 0; quiet < 3;) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (ledger.violations.length) throw new Error(ledger.violations.join("\n"));
+        if (performance.now() > deadline) throw new Error("Requests still pending: " + ledger.pending.join(", "));
+        quiet = ledger.pending.length ? 0 : quiet + 1;
+      }
+    }
   });
 }
 
@@ -152,7 +152,7 @@ async function launch(scale: number) {
   return { browser, assets, root };
 }
 
-async function run(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
+export async function runVisualCase(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
   const publish = (role: "screenshot" | "trace" | "diagnostics", source: string, checkpoint?: string, label?: string) =>
     publishFile(env("TEST_UNDECLARED_OUTPUTS_DIR"), {
       caseId,
@@ -170,6 +170,11 @@ async function run(caseId: string, viewport: Viewport, body: VisualBody): Promis
   }
   const { browser, assets, root } = await worker;
   const output = fs.mkdtempSync(join(env("TEST_TMPDIR"), "case-"));
+  function diagnostics(checkpoint: string | undefined, data: unknown): void {
+    const path = join(output, "diagnostics.json");
+    fs.writeFileSync(path, JSON.stringify(data));
+    publish("diagnostics", path, checkpoint);
+  }
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: scale,
@@ -218,21 +223,27 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
           const path = join(output, "capture.png");
           const extra = await include?.boundingBox();
           if (include && !extra) throw new Error("Missing capture bounds for " + include.toString());
-          const clip = await target?.evaluate(
-            (element, extra) => window.captureDiagnostics([element], extra).clip,
-            extra
-          );
+          const sample = target
+            ? await target.evaluate((element, extra) => window.captureDiagnostics([element], extra), extra)
+            : await page.evaluate(() => window.captureDiagnostics());
+          const clip = sample.clip ?? undefined;
           const png = await page.screenshot({ path, clip, fullPage: clip !== undefined });
+          diagnostics(checkpoint, {
+            case_id: caseId,
+            checkpoint: checkpoint ?? null,
+            sample: "before_screenshot",
+            scale: "device",
+            full_page: false,
+            ...sample.diagnostics,
+          });
           publish("screenshot", path, checkpoint, label);
           return png;
         },
         viewport,
-        (checkpoint, data) => {
-          const path = join(output, "diagnostics.json");
-          fs.writeFileSync(path, JSON.stringify(data));
-          publish("diagnostics", path, checkpoint);
-        }
+        diagnostics
       );
+      // Tests may skip capture or trigger a handled fetch failure after their last screenshot.
+      await waitForStable(page);
       expect(errors).toEqual([]);
     } finally {
       if (trace) {
