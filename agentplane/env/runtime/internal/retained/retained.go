@@ -82,7 +82,7 @@ func NewRecord(spec *sessionpb.SessionSpec, setupScript string, totalContextBudg
 	record := &Record{
 		Placement: proto.CloneOf(spec.GetPlacement().GetEnvironmentHosted()), Cwd: spec.GetCwd(), InitialModel: spec.GetModel(),
 		InitialReasoningEffort: spec.GetReasoningEffort(), Instructions: spec.GetInstructions(),
-		SetupScript: []byte(setupScript), EventSourceId: uuid.NewString(),
+		SetupScript: []byte(setupScript), EventSourceId: uuid.NewString(), PlacementGeneration: 1,
 	}
 	if totalContextBudgetTokens != nil {
 		budget := int64(*totalContextBudgetTokens)

@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	persistencepb "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate/persistentpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
@@ -20,7 +18,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource/typed"
 	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/cosi-project/runtime/pkg/state"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -68,99 +65,7 @@ func (e *StorageError) Error() string { return "Session record storage: " + e.Er
 func (e *StorageError) Unwrap() error { return e.Err }
 
 func SessionRecordRegistration() cosistate.Registration {
-	return cosistate.Registration{Type: SessionRecordType, Validate: validateSessionResource, Upgrade: upgradeSessionPlacement}
-}
-
-// upgradeSessionPlacement is the only Runtime reader for the retired nested
-// placement encoding. It runs before COSI validates a restored durable record.
-func upgradeSessionPlacement(value resource.Resource) (resource.Resource, bool, error) {
-	entry, ok := value.(*SessionRecord)
-	if !ok || entry.TypedSpec().Value == nil || entry.TypedSpec().Value.Placement == nil {
-		return nil, false, errors.New("missing persisted native Session placement")
-	}
-	placement := entry.TypedSpec().Value.Placement
-	unknown := placement.ProtoReflect().GetUnknown()
-	var nested []byte
-	var unrelated []byte
-	seenNested := false
-	for len(unknown) > 0 {
-		number, wireType, n := protowire.ConsumeField(unknown)
-		if n < 0 {
-			return nil, false, errors.New("malformed persisted placement fields")
-		}
-		if number != 1 {
-			unrelated = append(unrelated, unknown[:n]...)
-			unknown = unknown[n:]
-			continue
-		}
-		if wireType != protowire.BytesType || seenNested {
-			return nil, false, errors.New("ambiguous persisted nested placement")
-		}
-		seenNested = true
-		_, _, tagLength := protowire.ConsumeTag(unknown)
-		if tagLength < 0 {
-			return nil, false, errors.New("malformed persisted nested placement")
-		}
-		value, size := protowire.ConsumeBytes(unknown[tagLength:n])
-		if size < 0 || tagLength+size != n {
-			return nil, false, errors.New("malformed persisted nested placement")
-		}
-		nested = value
-		unknown = unknown[n:]
-	}
-	if !seenNested {
-		return value, false, nil
-	}
-	if placement.GetEnvironmentUid() != "" {
-		return nil, false, errors.New("persisted placement mixes nested and direct environment UIDs")
-	}
-	uid, err := legacyEnvironmentUID(nested)
-	if err != nil {
-		return nil, false, err
-	}
-
-	upgraded := value.DeepCopy().(*SessionRecord)
-	upgraded.TypedSpec().Value.Placement.EnvironmentUid = uid
-	upgraded.TypedSpec().Value.Placement.ProtoReflect().SetUnknown(unrelated)
-	return upgraded, true, nil
-}
-
-// legacyEnvironmentUID accepts only the complete pre-upgrade ExactEnvironment
-// with its name and canonical UID. Unknown nested fields cannot be discarded.
-func legacyEnvironmentUID(wire []byte) (string, error) {
-	var uid string
-	seenName, seenUID := false, false
-	for len(wire) > 0 {
-		number, wireType, n := protowire.ConsumeField(wire)
-		if n < 0 || (number != 1 && number != 2) || wireType != protowire.BytesType {
-			return "", errors.New("malformed persisted nested environment identity")
-		}
-		_, _, tagLength := protowire.ConsumeTag(wire)
-		if tagLength < 0 {
-			return "", errors.New("malformed persisted nested environment identity")
-		}
-		field, size := protowire.ConsumeBytes(wire[tagLength:n])
-		if size < 0 || tagLength+size != n || !utf8.Valid(field) || len(field) == 0 {
-			return "", errors.New("malformed persisted nested environment identity")
-		}
-		switch number {
-		case 1:
-			if seenName {
-				return "", errors.New("duplicate persisted environment name")
-			}
-			seenName = true
-		case 2:
-			if seenUID {
-				return "", errors.New("duplicate persisted environment UID")
-			}
-			seenUID, uid = true, string(field)
-		}
-		wire = wire[n:]
-	}
-	if !seenName || !seenUID || !canonicaluuid.Valid(uid) {
-		return "", errors.New("persisted nested environment identity is incomplete")
-	}
-	return uid, nil
+	return cosistate.Registration{Type: SessionRecordType, Validate: validateSessionResource}
 }
 
 func IngressAckRegistration() cosistate.Registration {
@@ -223,6 +128,9 @@ func validateRecord(r *Record) error {
 	}
 	if sessionplacement.TargetUID(Placement(r)) == "" {
 		return errors.New("persisted native environment identity is incomplete")
+	}
+	if r.PlacementGeneration < 1 {
+		return errors.New("persisted placement generation must be positive")
 	}
 	if r.TotalContextBudgetTokens != nil {
 		budget := *r.TotalContextBudgetTokens

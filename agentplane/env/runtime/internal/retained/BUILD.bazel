@@ -11,7 +11,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained",
     visibility = ["//agentplane/env/runtime:__subpackages__"],
     deps = [
-        "//agentplane/canonicaluuid",
         "//agentplane/env/runtime/internal/cosistate",
         "//agentplane/env/runtime/internal/cosistate:persistent_go_proto",
         "//agentplane/env/runtime/internal/lifecycle",
@@ -25,7 +24,6 @@ go_library(
         "@com_github_cosi_project_runtime//pkg/safe",
         "@com_github_cosi_project_runtime//pkg/state",
         "@com_github_google_uuid//:uuid",
-        "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
     ],
 )
@@ -38,13 +36,9 @@ go_test(
     deps = [
         "//agentplane/env/runtime/internal/cosistate",
         "//agentplane/env/runtime/internal/lifecycle",
-        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
-        "@com_github_cosi_project_runtime//pkg/resource",
         "@com_github_cosi_project_runtime//pkg/state",
         "@com_github_cosi_project_runtime//pkg/state/impl/inmem",
-        "@org_golang_google_protobuf//encoding/protowire",
-        "@org_golang_google_protobuf//proto",
     ],
 )

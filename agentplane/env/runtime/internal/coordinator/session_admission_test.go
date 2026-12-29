@@ -42,25 +42,6 @@ func closeRuntimeForTest(t *testing.T, r *Runtime) error {
 	return r.Close(ctx)
 }
 
-func TestHistoricalHandoffRetry(t *testing.T) {
-	request := &harnesshostpb.InspectHandoffRequest{SessionId: "session", Previous: &harnesshostpb.DeliveryGuard{EnvironmentUid: "old", PlacementGeneration: 3}, DestinationEnvironmentUid: "new"}
-	receipt := proto.CloneOf(request)
-	receipt.DestinationEnvironmentUid = ""
-	// Field 4 contains name "host" and UID "new".
-	receipt.ProtoReflect().SetUnknown([]byte("\x22\x0b\x0a\x04host\x12\x03new"))
-	original := proto.CloneOf(receipt)
-	if !sameHandoff(request, receipt, "host", "new") || !proto.Equal(receipt, original) || request.GetDestinationEnvironmentUid() != "new" {
-		t.Fatal("historical receipt did not survive a retry")
-	}
-	if sameHandoff(request, receipt, "other", "new") || sameHandoff(request, receipt, "host", "replacement") {
-		t.Fatal("accepted different destination")
-	}
-	request.Previous.PlacementGeneration++
-	if sameHandoff(request, receipt, "host", "new") {
-		t.Fatal("accepted different generation")
-	}
-}
-
 func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	owner := &identitypb.Identity{Name: "owner", Uid: "identity"}
 	const old, next = "old", "new"
@@ -71,6 +52,7 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	record := &retained.Record{
 		ExecutionIdentity: owner, EventSourceId: "source", NativeSessionId: proto.String("conversation"),
 		HarnessStoreUid: "store", Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: old, Harness: sessionpb.Harness_HARNESS_CODEX},
+		PlacementGeneration: 1,
 	}
 	seal := cosistate.EnvironmentSeal{IncarnationUID: "sealer"}
 	ack := &retained.Acknowledgement{Cursor: 77, Sealed: true}
