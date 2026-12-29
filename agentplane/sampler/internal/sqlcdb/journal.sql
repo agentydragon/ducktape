@@ -166,14 +166,14 @@ ON CONFLICT (session_id, destination) DO UPDATE SET cursor = GREATEST(sampler_ex
 
 -- name: JournalInventory :many
 -- One row per Session ('session', floor in reclaimed_through), then its retained rows and blocks.
-SELECT COALESCE(s.service_spiffe_id, s.account_uid)::text AS owner, s.id AS session_id, 'session'::text AS kind,
+SELECT s.service_spiffe_id::text AS owner, s.id AS session_id, 'session'::text AS kind,
     0::integer AS first_sequence, s.cursor AS last_sequence, NULL::bytea AS payload, COALESCE(p.reclaimed_through, 0)::integer AS floor
 FROM sampler_session s LEFT JOIN sampler_journal_protection p ON p.session_id = s.id
 UNION ALL
-SELECT COALESCE(s.service_spiffe_id, s.account_uid)::text, s.id, 'row', e.sequence, e.sequence, e.entry, 0
+SELECT s.service_spiffe_id::text, s.id, 'row', e.sequence, e.sequence, e.entry, 0
 FROM sampler_session s JOIN sampler_event e ON e.session_id = s.id
 UNION ALL
-SELECT COALESCE(s.service_spiffe_id, s.account_uid)::text, s.id, 'block', b.first_sequence, b.last_sequence, b.payload, 0
+SELECT s.service_spiffe_id::text, s.id, 'block', b.first_sequence, b.last_sequence, b.payload, 0
 FROM sampler_session s JOIN sampler_event_block b ON b.session_id = s.id
 ORDER BY 1, 2, 4;
 

@@ -1,24 +1,24 @@
 -- Every Session read selects the columns of GetSession.
 -- name: GetSession :one
-SELECT id, conversation_id, COALESCE(service_spiffe_id, account_uid)::text AS owner_key, configuration, model, effort,
+SELECT id, conversation_id, service_spiffe_id AS owner_key, configuration, model, effort,
     source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
     awaiting_native_recovery_turn
 FROM sampler_session WHERE id = $1;
 
 -- name: LockSession :one
-SELECT id, conversation_id, COALESCE(service_spiffe_id, account_uid)::text AS owner_key, configuration, model, effort,
+SELECT id, conversation_id, service_spiffe_id AS owner_key, configuration, model, effort,
     source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
     awaiting_native_recovery_turn
 FROM sampler_session WHERE id = $1 FOR UPDATE;
 
 -- name: LockConversationSession :one
-SELECT id, conversation_id, COALESCE(service_spiffe_id, account_uid)::text AS owner_key, configuration, model, effort,
+SELECT id, conversation_id, service_spiffe_id AS owner_key, configuration, model, effort,
     source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
     awaiting_native_recovery_turn
 FROM sampler_session WHERE id = sqlc.arg(session_id) AND conversation_id = sqlc.arg(conversation_id) FOR UPDATE;
 
 -- name: LockSessionOfConversation :one
-SELECT id, conversation_id, COALESCE(service_spiffe_id, account_uid)::text AS owner_key, configuration, model, effort,
+SELECT id, conversation_id, service_spiffe_id AS owner_key, configuration, model, effort,
     source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
     awaiting_native_recovery_turn
 FROM sampler_session WHERE conversation_id = $1 FOR UPDATE;
@@ -27,9 +27,9 @@ FROM sampler_session WHERE conversation_id = $1 FOR UPDATE;
 SELECT pg_advisory_xact_lock(hashtext(sqlc.arg(session_id)::text));
 
 -- name: InsertSession :exec
-INSERT INTO sampler_session (id, conversation_id, account_uid, service_spiffe_id, configuration, model, effort,
+INSERT INTO sampler_session (id, conversation_id, service_spiffe_id, configuration, model, effort,
     source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked)
-VALUES (sqlc.arg(session_id), sqlc.arg(conversation_id), sqlc.arg(account_uid), sqlc.narg(service_spiffe_id), sqlc.arg(configuration),
+VALUES (sqlc.arg(session_id), sqlc.arg(conversation_id), sqlc.arg(service_spiffe_id), sqlc.arg(configuration),
     sqlc.arg(model), sqlc.arg(effort), sqlc.arg(source_id), 0, NULL, NULL, FALSE, sqlc.arg(setup_state), FALSE, FALSE);
 
 -- name: SessionActiveTurn :one
@@ -48,7 +48,7 @@ SELECT s.id, s.conversation_id, s.active_turn, s.setup_state, s.blocked, s.block
     (SELECT count(*) FROM sampler_command q
         WHERE q.session_id = s.id AND q.outcome = sqlc.arg(accepted_outcome)::integer AND q.id IS DISTINCT FROM s.active_command)::integer AS pending_commands
 FROM sampler_session s JOIN sampler_conversation c ON c.id = s.conversation_id
-WHERE COALESCE(s.service_spiffe_id, s.account_uid) = sqlc.arg(owner_key)::text
+WHERE s.service_spiffe_id = sqlc.arg(owner_key)::text
     AND (sqlc.arg(ids)::text[] IS NULL OR s.id = ANY(sqlc.arg(ids)::text[]))
 ORDER BY s.id;
 

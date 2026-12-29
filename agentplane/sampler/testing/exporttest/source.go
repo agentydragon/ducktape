@@ -12,6 +12,7 @@ import (
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -21,8 +22,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
-
-const ownerUID = "test-central-sampler-owner-uid"
 
 // Source owns the real sampler Store used by History export integration scenarios.
 type Source struct {
@@ -79,7 +78,7 @@ func (s *Source) createSession(ctx context.Context, request *harnesshostpb.Creat
 		configuration.Executor.Owner = owner
 		configuration.Executor.Target.Namespace, configuration.Executor.Target.Name = owner.Namespace, owner.Name
 	}
-	session, err := s.store.CreateSession(ctx, configuration, ownerUID, api, platformInstructions)
+	session, err := s.store.CreateSession(ctx, configuration, peertls.SessionsURI, api, platformInstructions)
 	if err != nil {
 		return "", err
 	}
@@ -91,7 +90,7 @@ func (s *Source) ChangeModels(ctx context.Context, sessionID string, count int, 
 	if count <= 0 {
 		return fmt.Errorf("model update count must be positive")
 	}
-	session, err := s.store.GetSession(ctx, sessionID, ownerUID)
+	session, err := s.store.GetSession(ctx, sessionID, peertls.SessionsURI)
 	if err != nil {
 		return err
 	}
@@ -112,7 +111,7 @@ func (s *Source) ChangeModels(ctx context.Context, sessionID string, count int, 
 		if _, err := s.store.Admit(ctx, sessionID, &commandpb.Command{
 			CommandId: uuid.NewString(),
 			Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}},
-		}, ownerUID, nil); err != nil {
+		}, peertls.SessionsURI, nil); err != nil {
 			return err
 		}
 		if _, err := s.store.NextCommand(ctx, owner, sessionID); err != nil {
@@ -139,7 +138,7 @@ type RecoveryResult struct {
 }
 
 func (s *Source) StartRecoveryScenario(ctx context.Context, sessionID, turnID string) (*RecoveryScenario, error) {
-	session, err := s.store.GetSession(ctx, sessionID, ownerUID)
+	session, err := s.store.GetSession(ctx, sessionID, peertls.SessionsURI)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +150,7 @@ func (s *Source) StartRecoveryScenario(ctx context.Context, sessionID, turnID st
 	if _, err := s.store.Admit(ctx, sessionID, &commandpb.Command{
 		CommandId: turnID,
 		Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "Start"}},
-	}, ownerUID, nil); err != nil {
+	}, peertls.SessionsURI, nil); err != nil {
 		_ = s.store.Release(ctx, owner)
 		return nil, err
 	}
@@ -207,7 +206,7 @@ func (s *RecoveryScenario) RecoverInterruptedTurn(ctx context.Context, failure e
 	if err := s.source.store.FailExecution(ctx, s.owner, s.sessionID, &active, failure); err != nil {
 		return nil, err
 	}
-	blocked, err := s.source.store.GetSession(ctx, s.sessionID, ownerUID)
+	blocked, err := s.source.store.GetSession(ctx, s.sessionID, peertls.SessionsURI)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +217,7 @@ func (s *RecoveryScenario) RecoverInterruptedTurn(ctx context.Context, failure e
 	if err := s.source.store.Release(ctx, s.owner); err != nil {
 		return nil, err
 	}
-	recovered, err := s.source.store.RecoverSession(ctx, s.sessionID, ownerUID, blocked.Cursor, operatorNote, "")
+	recovered, err := s.source.store.RecoverSession(ctx, s.sessionID, peertls.SessionsURI, blocked.Cursor, operatorNote, "")
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +251,7 @@ type FailedInputScenario struct {
 }
 
 func (s *Source) StartFailedInputScenario(ctx context.Context, sessionID string) (*FailedInputScenario, error) {
-	session, err := s.store.GetSession(ctx, sessionID, ownerUID)
+	session, err := s.store.GetSession(ctx, sessionID, peertls.SessionsURI)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +264,7 @@ func (s *Source) StartFailedInputScenario(ctx context.Context, sessionID string)
 		if _, err := s.store.Admit(ctx, sessionID, &commandpb.Command{
 			CommandId: commandID,
 			Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: commandID}},
-		}, ownerUID, nil); err != nil {
+		}, peertls.SessionsURI, nil); err != nil {
 			_ = s.store.Release(ctx, owner)
 			return nil, err
 		}

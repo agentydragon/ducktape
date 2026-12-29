@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -142,7 +143,7 @@ func writeAnthropicSuccess(w http.ResponseWriter, messageID, text string) error 
 
 func TestRuntimeContinuesAnthropicThreadWithOnlyNewMessages(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session, err := storetest.CreateSession(t, store, testsupport.SessionConfig(""), "fixture-account", protocol.APIStyleAnthropicMessages)
+	session, err := storetest.CreateSession(t, store, testsupport.SessionConfig(""), peertls.SessionsURI, protocol.APIStyleAnthropicMessages)
 	if err != nil {
 		t.Fatal(err)
 	}
