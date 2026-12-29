@@ -4,6 +4,11 @@ Use `agentplane notifications send` and `message` for these operations. The App 
 
 ## Send
 
+In Code Mode, call `sessions__append_mailbox_message` as `caller_identity` with `session_id` and
+`message: {body, idempotency_key, from_session}`. Omit sender fields. The Dispatcher verifies the
+Identity without attributing an Environment. Keep `entry.message.message_id` for
+`sessions__get_mailbox_message` with `message_id`. Acknowledgement does not prove completion.
+
 You may send to any Session that runs as your own Identity, and otherwise only to the Sandboxes a
 `session_inbox_access` rule bound to your Identity allows `send_message` to. Without one
 the send fails `PERMISSION_DENIED`; ask whoever grants your access.

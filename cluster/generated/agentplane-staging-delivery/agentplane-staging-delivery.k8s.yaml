@@ -748,6 +748,8 @@ data:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AppendMailboxMessage
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxMessage
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSubscription
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSubscriptions
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSubscription

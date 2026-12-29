@@ -199,7 +199,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 
 func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	rows := newEnvironmentRows(t)
-	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.EnvironmentControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute, true)
 	if err != nil {
@@ -390,7 +390,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 	resource := testEnvironment("rebind", environmentUID, environmentapi.OperatingModeSuspended)
 	resource.Status.StopStage = observedstate.StopStageStopped
 	rows := newEnvironmentRows(t, resource)
-	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.EnvironmentControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	writes := 0
 	records := bindingRace{Records: rows.records(), before: func(ctx context.Context, environment *environmentapi.Environment) error {
@@ -736,7 +736,7 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 // agentView serves the Identity "agent" that created Environments act as.
 func agentView(t *testing.T) *identitycache.Cache {
 	t.Helper()
-	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.EnvironmentControllerURI)
 	policy.CreateIdentityAndWait(t, "agent")
 	return policy.View()
 }

@@ -68,7 +68,7 @@ func forwardLifecycle[T any](ctx context.Context, p *gatewayLifecycle, f *enviro
 	return response, nil
 }
 
-// RoutingHeaders requires a single Sandbox UID and at most one incarnation fence.
+// RoutingHeaders requires a single Environment UID and at most one incarnation fence.
 func RoutingHeaders(ctx context.Context) (string, string, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	environmentUIDs := md.Get(environmentruntimeclient.EnvironmentUIDMetadataKey)

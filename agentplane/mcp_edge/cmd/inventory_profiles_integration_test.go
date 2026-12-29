@@ -45,7 +45,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 				callerProfile:  map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Read caller-owned records"},
 				serviceProfile: map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_ACTION_SERVICE", "description": "Read service inventory"},
 			}
-			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
+			settings["environment_service"] = actionPeer(leaf, environments, peertls.EnvironmentControllerURI)
 			settings["operator_services"] = []string{peertls.AppURI}
 			settings["operator_oidc"] = map[string]string{
 				"issuer": upstream.server.URL, "audience": operatorAudience, "jwks_uri": upstream.server.URL + "/jwks",

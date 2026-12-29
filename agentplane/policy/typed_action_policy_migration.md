@@ -17,8 +17,10 @@ service.
 
 The PolicySet CRD accepts both formats. The [cdk8s builders](../../cluster/cdk8s/providers/agentplane/policy_set.py)
 emit both forms of each explicit action list. A caller-identity grant has no list. The
-[Policy RPC writer](internal/rpc/policy_crud.go) completes missing maps on the validated copy it persists,
+[Policy RPC writer](internal/rpc/policy_crud.go) adds missing typed maps to the validated copy it persists,
 after deriving the create receipt from the original request. Keep that order so retries retain their meaning.
+A typed-only request stays typed-only. Deploy this writer before changing the manifests. Otherwise
+the provider will keep seeing drift as the old writer adds the arrays back.
 
 ## Before writing only the typed maps
 

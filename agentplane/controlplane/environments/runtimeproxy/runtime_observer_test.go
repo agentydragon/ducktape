@@ -247,7 +247,7 @@ func startProductionRuntime(t *testing.T, f *environmentFixture, g *Server) (for
 	t.Cleanup(server.Stop)
 	destination.Target = listener.Addr().String()
 
-	controllerTLS := f.ca.Issue(t, peertls.SandboxControllerURI)
+	controllerTLS := f.ca.Issue(t, peertls.EnvironmentControllerURI)
 	controllerCredentials, err := controllerTLS.ClientCredentials(destination.PeerURI)
 	if err != nil {
 		t.Fatal(err)
@@ -389,7 +389,7 @@ func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destin
 }
 
 func TestRemovingOldConnectionKeepsItsSuccessor(t *testing.T) {
-	identity := &identitypb.EnvironmentTarget{Namespace: "test", Name: "box", Uid: "sandbox-uid"}
+	identity := &identitypb.EnvironmentTarget{Namespace: "test", Name: "box", Uid: "environment-uid"}
 	connections := newConnections()
 	old := &forwarding.Connection{Destination: forwarding.Destination{Identity: identity}, Ended: make(chan struct{})}
 	successor := &forwarding.Connection{Destination: forwarding.Destination{Identity: identity}, Ended: make(chan struct{})}
@@ -502,7 +502,7 @@ func (r *reconnectingRuntime) WatchState(request *environmentruntimepb.WatchStat
 func (r *reconnectingRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	if got := md.Get("agentplane-sandbox-uid"); len(got) != 1 || got[0] != r.environmentUID {
-		return nil, status.Error(codes.FailedPrecondition, "stale Runtime Sandbox")
+		return nil, status.Error(codes.FailedPrecondition, "stale Runtime Environment")
 	}
 	if got := md.Get("agentplane-incarnation-uid"); len(got) != 1 || got[0] != r.incarnationUID {
 		return nil, status.Error(codes.FailedPrecondition, "stale Runtime incarnation")
@@ -661,7 +661,7 @@ func TestRuntimeDiscoveryEnqueuesTheEnvironmentAnEventConcerns(t *testing.T) {
 		g.observerQueue.Done(name)
 	}
 	if !maps.Equal(queued, map[string]struct{}{"test-pod-box": {}, "test-deleted-box": {}}) {
-		t.Fatalf("queued Sandboxes = %v", queued)
+		t.Fatalf("queued Environments = %v", queued)
 	}
 }
 
@@ -701,7 +701,7 @@ func (t countingTransport) RoundTrip(request *http.Request) (*http.Response, err
 	return t.next.RoundTrip(request)
 }
 
-// Heartbeats read Pods from the inventory cache and the Sandbox from its row, never from the API server.
+// Heartbeats read Pods from the inventory cache and the Environment from its row, never from the API server.
 func TestRuntimeHeartbeatsMakeNoAPIServerRequests(t *testing.T) {
 	f := newEnvironmentFixture(t)
 	pod := f.pod.DeepCopy()
@@ -775,7 +775,7 @@ func TestRuntimeHeartbeatsMakeNoAPIServerRequests(t *testing.T) {
 	}
 }
 
-// incarnationRuntime is one Sandbox's Runtime at every incarnation, reporting a boot named after the incarnation.
+// incarnationRuntime is one Environment's Runtime at every incarnation, reporting a boot named after the incarnation.
 type incarnationRuntime struct {
 	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
 	environmentUID string
@@ -795,7 +795,7 @@ func (r *incarnationRuntime) WatchState(request *environmentruntimepb.WatchState
 	return stream.Context().Err()
 }
 
-// TestRuntimeObserversFollowEnvironmentRows runs no Sandbox informer: the recorded row starts the observer, and a new
+// TestRuntimeObserversFollowEnvironmentRows runs no Environment informer: the recorded row starts the observer, and a new
 // incarnation whose notice was lost replaces it once the listener reconnects. The Runtime answers once per
 // observation, so no heartbeat can start the second observer.
 func TestRuntimeObserversFollowEnvironmentRows(t *testing.T) {

@@ -74,8 +74,8 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf := ca.Issue(t, peertls.SandboxControllerURI)
-	tlsConfig, err := leaf.WorkloadServerTLSConfigWithServices(peertls.SandboxControllerURI, true)
+	leaf := ca.Issue(t, peertls.EnvironmentControllerURI)
+	tlsConfig, err := leaf.WorkloadServerTLSConfigWithServices(peertls.EnvironmentControllerURI, true)
 	if err != nil {
 		t.Fatal(err)
 	}

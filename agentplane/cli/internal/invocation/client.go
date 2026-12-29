@@ -85,7 +85,7 @@ func (a *Invocation) ConnectGRPC(group string) (*grpc.ClientConn, error) {
 	}
 	if group == "ENVIRONMENTS" {
 		config := peertls.ClientTLS{
-			ServerURI: peertls.SandboxControllerURI,
+			ServerURI: peertls.EnvironmentControllerURI,
 			CAFile:    a.getenv("AGENTPLANE_ENVIRONMENTS_CA_FILE"),
 			CertFile:  a.getenv("AGENTPLANE_ENVIRONMENTS_CERT_FILE"),
 			KeyFile:   a.getenv("AGENTPLANE_ENVIRONMENTS_KEY_FILE"),

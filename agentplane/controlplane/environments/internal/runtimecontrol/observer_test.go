@@ -66,8 +66,8 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	}
 	ca := peertlstesting.NewCA(t)
 	runtimeTLS := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageServerAuth)
-	controllerTLS := ca.IssueWithUsage(t, peertls.SandboxControllerURI, x509.ExtKeyUsageClientAuth)
-	serverCredentials, err := runtimeTLS.ServerCredentials(peertls.SandboxControllerURI)
+	controllerTLS := ca.IssueWithUsage(t, peertls.EnvironmentControllerURI, x509.ExtKeyUsageClientAuth)
+	serverCredentials, err := runtimeTLS.ServerCredentials(peertls.EnvironmentControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +96,14 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	defer cancel()
 	responses := make(chan *environmentruntimepb.WatchStateResponse, 1)
 	result := make(chan error, 1)
-	gatewayCredentials, err := ca.Issue(t, peertls.RuntimeProxyURI).ServerCredentials(peertls.SandboxControllerURI)
+	gatewayCredentials, err := ca.Issue(t, peertls.RuntimeProxyURI).ServerCredentials(peertls.EnvironmentControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
 	gateway := &observationGateway{binding: make(chan *environmentruntimepb.GatewayLifecycleServiceObserveRequest, 1)}
 	proxy := grpc.NewServer(grpc.Creds(gatewayCredentials))
 	environmentruntimepb.RegisterGatewayLifecycleServiceServer(proxy, gateway)
-	client, err := NewLifecycleGateway(grpcserver.Serve(t, proxy), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner", 7*time.Second)
+	client, err := NewLifecycleGateway(grpcserver.Serve(t, proxy), ca.IssueClientTLS(t, peertls.EnvironmentControllerURI, peertls.EnvironmentControllerURI), "owner", 7*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

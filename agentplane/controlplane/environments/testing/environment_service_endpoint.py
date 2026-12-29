@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from google.protobuf import duration_pb2
 
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import ENVIRONMENT_CONTROLLER_URI, POLICY_CONTROLLER_URI
 from agentplane.policy import config_pb2
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from util.net import Listener, listen_tcp
@@ -44,7 +44,7 @@ class EnvironmentServiceEndpoint:
             request_timeout=_REQUEST_TIMEOUT,
             tls=peertls_config_pb2.ClientTLS(
                 ca_file=str(self.ca_file),
-                server_uri=SANDBOX_CONTROLLER_URI,
+                server_uri=ENVIRONMENT_CONTROLLER_URI,
                 cert_file=str(cert_file),
                 key_file=str(key_file),
                 client_uri=POLICY_CONTROLLER_URI,

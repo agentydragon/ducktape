@@ -392,7 +392,7 @@ func TestForwardRuntimeBackpressuresExecutorOutputBurst(t *testing.T) {
 
 func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testing.T) {
 	_, peers := startControl(t, lifecycleConfig(t, t.TempDir(), "/bin/false"), environmentruntimetransport.MutualTLS)
-	controllerConn := peers.dial(t, environmentruntimetransport.SandboxControllerURI)
+	controllerConn := peers.dial(t, environmentruntimetransport.EnvironmentControllerURI)
 	controller := environmentruntimepb.NewEnvironmentRuntimeClient(controllerConn)
 	gateway := environmentruntimepb.NewEnvironmentRuntimeClient(peers.dial(t, environmentruntimetransport.RuntimeProxyURI))
 	gatewayB := environmentruntimepb.NewEnvironmentRuntimeClient(peers.dial(t, environmentruntimetransport.RuntimeProxyURI))

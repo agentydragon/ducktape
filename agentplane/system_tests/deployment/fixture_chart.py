@@ -75,11 +75,11 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     SESSIONS_URI,
 )
@@ -1014,7 +1014,7 @@ def add_policy_controller(chart: Chart, env: Environment, *, include_observer: b
         SESSIONS_URI: {NAMESPACE},
         HISTORY_SERVICE_URI: {NAMESPACE},
         LLM_INGRESS_URI: {NAMESPACE},
-        SANDBOX_CONTROLLER_URI: {NAMESPACE},
+        ENVIRONMENT_CONTROLLER_URI: {NAMESPACE},
     }
     if include_observer:
         workload_reader_namespaces[GITHUB_OBSERVER_URI] = {NAMESPACE}

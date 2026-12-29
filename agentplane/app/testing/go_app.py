@@ -36,9 +36,9 @@ from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     EGRESS_PROXY_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
@@ -206,7 +206,7 @@ def _unused_peers(directory: Path) -> dict[str, object]:
             config_pb2.EnvironmentServicePeer(
                 target="127.0.0.1:1",
                 request_timeout=Duration(seconds=10),
-                tls=_unused_peer_tls(directory, SANDBOX_CONTROLLER_URI),
+                tls=_unused_peer_tls(directory, ENVIRONMENT_CONTROLLER_URI),
             )
         ),
     }

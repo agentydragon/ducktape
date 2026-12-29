@@ -921,7 +921,7 @@ Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
   historical UIDs from live names.
 - **API and CLI.** Resolve names at the edges, display both and fence mutations
   by UID. Exercise [CLI creation](../cli/internal/session_dispatcher/session_dispatcher.go)
-  with discovered and explicit `--sandbox-uid` and `--identity-uid` values.
+  with discovered and explicit `--environment-uid` and `--identity-uid` values.
   Check `/sandboxes/:name` and `/identities/:name` across replacement.
 - **Kubernetes.** Remove namespace dependencies from `EnvironmentTarget`,
   `DeleteIdentityRequest`, `PolicyResourceIdentity`, `WorkloadRegistrationOwner`

@@ -1,4 +1,4 @@
-"""A namespace with its own Sandbox Controller on envtest."""
+"""A namespace with its own Environment Controller on envtest."""
 
 from dataclasses import dataclass
 from pathlib import Path

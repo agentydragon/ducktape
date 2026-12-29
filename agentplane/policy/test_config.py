@@ -13,9 +13,9 @@ from google.protobuf import json_format
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     EGRESS_PROXY_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     LLM_INGRESS_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSIONS_URI,
 )
 from agentplane.policy import config_pb2
@@ -27,7 +27,7 @@ _RPC = {
 }
 
 
-def _environment_service(server_uri: str = SANDBOX_CONTROLLER_URI, client_uri: str = POLICY_CONTROLLER_URI) -> Any:
+def _environment_service(server_uri: str = ENVIRONMENT_CONTROLLER_URI, client_uri: str = POLICY_CONTROLLER_URI) -> Any:
     return {
         "target": "environments.test.invalid:8082",
         "request_timeout": "5s",

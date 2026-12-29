@@ -13,7 +13,7 @@ func Unavailable(err error) error {
 	if rpcStatus, ok := status.FromError(err); ok && rpcStatus.Code() != codes.Unknown {
 		return err
 	}
-	return status.Error(codes.Unavailable, "Sandbox or Environment Runtime routing is unavailable")
+	return status.Error(codes.Unavailable, "Environment or Environment Runtime routing is unavailable")
 }
 
 type executionEnvironmentUnavailableError struct {
@@ -38,11 +38,11 @@ func EnvironmentUnavailable(state executorpb.ExecutionEnvironmentFailure_State) 
 		}
 	case executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING:
 		return &executionEnvironmentUnavailableError{
-			state: state, code: codes.FailedPrecondition, msg: "Environment Runtime or Sandbox state refused the request",
+			state: state, code: codes.FailedPrecondition, msg: "Environment Runtime or Environment state refused the request",
 		}
 	case executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE:
 		return &executionEnvironmentUnavailableError{
-			state: state, code: codes.Unavailable, msg: "Sandbox Environment Runtime control route is unavailable",
+			state: state, code: codes.Unavailable, msg: "Environment Runtime control route is unavailable",
 		}
 	default:
 		return nil

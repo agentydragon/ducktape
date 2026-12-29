@@ -144,15 +144,15 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	if err := required(request.GetSessionId(), message.GetIdempotencyKey()); err != nil {
 		return nil, err
 	}
-	admitted, err := auth.Admitted(ctx)
+	caller, err := s.messageCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var entry *store.MailboxEntry
-	if identity, ok := admitted.(auth.IdentityAdmission); ok {
-		entry, err = s.appendIdentityMessage(ctx, identity.Caller, request)
+	if identity, ok := caller.(store.IdentityCaller); ok {
+		entry, err = s.appendIdentityMessage(ctx, identity.Identity, request)
 	} else {
-		entry, err = s.appendServiceMessage(ctx, request)
+		entry, err = s.appendServiceMessage(ctx, caller, request)
 	}
 	if errors.Is(err, store.ErrNotFound) || status.Code(err) == codes.NotFound {
 		// Use one message for missing Sessions and stale recipient placements.
@@ -168,15 +168,21 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	return &dispatcherpb.AppendMailboxMessageResponse{Entry: described}, nil
 }
 
+// During a rolling update discovery can precede the caller-only profile restriction.
+// The Action Service must never send or inspect messages under its own service authority.
+func (s *Service) messageCaller(ctx context.Context) (store.Caller, error) {
+	caller, err := s.caller(ctx)
+	if service, ok := caller.(store.ServiceCaller); ok && service.SPIFFEID == peertls.ActionsURI {
+		return nil, status.Error(codes.PermissionDenied, "message Actions require caller Identity delegation")
+	}
+	return caller, err
+}
+
 // appendServiceMessage appends for a Dispatcher service that names its already verified sender.
-func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
+func (s *Service) appendServiceMessage(ctx context.Context, caller store.Caller, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
 	if message.GetSender().GetUid() == "" || (message.GetSenderEnvironmentUid() == "" && message.GetSenderEnvironmentName() == "") {
 		return nil, status.Error(codes.InvalidArgument, "sender Identity UID and Environment required")
-	}
-	caller, err := s.caller(ctx)
-	if err != nil {
-		return nil, err
 	}
 	return s.Store.AppendMailboxMessageWithLookup(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
@@ -219,30 +225,34 @@ func (s *Service) senderLabels(message *dispatcherpb.MailboxMessage) (string, st
 	return id.Name, label, nil
 }
 
-// appendIdentityMessage appends a message its Identity workload sends as itself. The sender and its Environment
-// come from the credential, never from the request. A Session takes messages from its own Identity without a
-// grant, as it could learn the same itself; any other sender needs a `session_inbox_access` rule that allows
-// `send_message` to the Session's exact Environment. A refused sender cannot tell a missing Session from a
-// Environment it has no grant for.
-func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.IdentityPrincipal, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
+// Both direct and delegated senders use the same recipient policy. Only a direct
+// workload credential attests the Environment from which a message was sent.
+func (s *Service) appendIdentityMessage(ctx context.Context, senderIdentity *identitypb.Identity, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
 	if message.GetSender() != nil || message.GetSenderEnvironmentName() != "" || message.GetSenderEnvironmentUid() != "" {
 		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
 	}
-	owner := sender.Workload.Environment
-	if owner.UID == "" {
-		return nil, status.Error(codes.PermissionDenied, "sender is not an Environment workload")
+	admitted, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var name, uid string
+	if direct, ok := admitted.(auth.IdentityAdmission); ok {
+		owner := direct.Caller.Workload.Environment
+		name, uid = owner.Name, owner.UID
+		if uid == "" {
+			return nil, status.Error(codes.PermissionDenied, "sender is not an Environment workload")
+		}
+		if name == "" && s.LookupSenderEnvironment != nil {
+			name, _, err = s.LookupSenderEnvironment(uid)
+			if err != nil {
+				return nil, status.Error(codes.Unavailable, "sender Environment view unavailable")
+			}
+		}
 	}
 	session, err := s.Store.GetSession(ctx, request.GetSessionId())
 	if err != nil {
 		return nil, err
-	}
-	senderIdentity := &identitypb.Identity{Name: sender.Identity.Name, Uid: string(sender.Identity.UID)}
-	if owner.Name == "" && s.LookupSenderEnvironment != nil {
-		label, _, lookupErr := s.LookupSenderEnvironment(owner.UID)
-		if lookupErr == nil {
-			owner.Name = label
-		}
 	}
 	if !store.SameIdentity(session.ExecutionIdentity, senderIdentity) {
 		if err := s.authorizeSend(ctx, senderIdentity, session); err != nil {
@@ -251,7 +261,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 	}
 	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: senderIdentity.GetName(), SenderIdentityUID: senderIdentity.GetUid(),
-		SenderEnvironmentName: owner.Name, SenderEnvironmentUID: owner.UID, IdempotencyKey: message.GetIdempotencyKey(),
+		SenderEnvironmentName: name, SenderEnvironmentUID: uid, IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
 	}, s.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 }
@@ -478,7 +488,7 @@ func (s *Service) GetMailboxMessage(ctx context.Context, request *dispatcherpb.G
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "message_id is not a UUID")
 	}
-	caller, err := s.caller(ctx)
+	caller, err := s.messageCaller(ctx)
 	if err != nil {
 		return nil, err
 	}

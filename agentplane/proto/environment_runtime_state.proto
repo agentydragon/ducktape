@@ -7,7 +7,7 @@ import "agentplane/proto/environment_lifecycle.proto";
 import "agentplane/proto/session.proto";
 import "google/protobuf/timestamp.proto";
 
-// Lifecycle facts consumed directly by the Sandbox Controller.
+// Lifecycle facts consumed directly by the Environment Controller.
 message EnvironmentRuntimeFacts {
   reserved 3;
   reserved "bootstrap";

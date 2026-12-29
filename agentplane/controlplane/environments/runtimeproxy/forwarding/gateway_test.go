@@ -51,7 +51,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}
 	c.BootID = "boot"
 	if _, err := checkedExecutor(&executorpb.ExecutionScope{
-		Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-sandbox"}},
+		Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-environment"}},
 		ExpectedIncarnationUid: "previous-incarnation",
 	}, c); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("wrong assignment UID = %v, want InvalidArgument before incarnation details", err)
@@ -87,7 +87,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		}
 	}
 	if changed == nil || changed.GetSandboxUid() != identity.Uid || changed.GetIncarnationUid() != c.PodUID {
-		t.Fatalf("stale execution details = %v, want verified Sandbox %q and incarnation %q", status.Convert(err).Details(), identity.Uid, c.PodUID)
+		t.Fatalf("stale execution details = %v, want verified Environment %q and incarnation %q", status.Convert(err).Details(), identity.Uid, c.PodUID)
 	}
 
 	for _, test := range []struct {
@@ -109,9 +109,9 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 			},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, noRoute: true, code: codes.InvalidArgument},
-		{name: "foreign Sandbox", scope: &executorpb.ExecutionScope{
+		{name: "foreign Environment", scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: "another-sandbox"},
+				Target: &identitypb.EnvironmentTarget{Uid: "another-environment"},
 			},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, code: codes.Unavailable},

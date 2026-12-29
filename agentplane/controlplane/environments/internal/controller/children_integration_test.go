@@ -189,7 +189,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
 	r := &Reconciler{
 		Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute},
 		Claims:    environmentclaims.Disabled(),
-		Kube:      NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows), Identities: policyservicetesting.New(t, ns, peertls.SandboxControllerURI).View(),
+		Kube:      NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows), Identities: policyservicetesting.New(t, ns, peertls.EnvironmentControllerURI).View(),
 		States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: ns, Templates: testTemplates{},
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
@@ -258,7 +258,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	policy := policyservicetesting.New(t, ns, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, ns, peertls.EnvironmentControllerURI)
 	rows, _ := recordstoretesting.Listening(t)
 	claim := corev1.PersistentVolumeClaimSpec{
 		AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},

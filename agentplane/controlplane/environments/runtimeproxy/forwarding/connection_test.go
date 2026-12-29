@@ -38,7 +38,7 @@ func TestWatchRejectsIdentityChangesBeforePublication(t *testing.T) {
 		{"boot", func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentRuntimeBootId = "other" }, codes.Aborted},
 		{"missing boot", func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentRuntimeBootId = "" }, codes.InvalidArgument},
 		{"incarnation", func(r *environmentruntimepb.WatchStateResponse) { r.IncarnationUid = "other" }, codes.InvalidArgument},
-		{"sandbox", func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentUid = "other" }, codes.InvalidArgument},
+		{"environment", func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentUid = "other" }, codes.InvalidArgument},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := grpc.NewServer()

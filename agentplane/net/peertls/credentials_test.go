@@ -875,7 +875,7 @@ func TestOpenedServerCredentialsAdmitOnlyExplicitClientIdentities(t *testing.T) 
 	if _, err := opened.ServerCredentials(); err == nil {
 		t.Fatal("ServerCredentials accepted an empty client identity list")
 	}
-	server, err := opened.ServerCredentials(peertls.RuntimeProxyURI, peertls.SandboxControllerURI)
+	server, err := opened.ServerCredentials(peertls.RuntimeProxyURI, peertls.EnvironmentControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -884,7 +884,7 @@ func TestOpenedServerCredentialsAdmitOnlyExplicitClientIdentities(t *testing.T) 
 		accepted bool
 	}{
 		{identity: peertls.RuntimeProxyURI, accepted: true},
-		{identity: peertls.SandboxControllerURI, accepted: true},
+		{identity: peertls.EnvironmentControllerURI, accepted: true},
 		{identity: peertls.HistoryIngressURI},
 		{identity: runnerURI},
 	} {
