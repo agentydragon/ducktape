@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Select, Stack, Text, Title } from "@mantine/core";
+import { Alert, Button, Select, Stack, Text, Title } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ConnectError } from "@connectrpc/connect";
@@ -8,6 +8,7 @@ import { environments } from "../transport/environments_client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
+import { IdentityLink } from "../references/links";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import type {
@@ -102,10 +103,8 @@ export function EnvironmentIdentity({
       </Title>
       <Text size="sm">
         Current:{" "}
-        {environment.identityName ? (
-          <Anchor href={`/#/identities/${encodeURIComponent(environment.identityName)}`}>
-            {environment.identityName}
-          </Anchor>
+        {environment.identityUid ? (
+          <IdentityLink uid={environment.identityUid} recordedName={environment.identityName} />
         ) : (
           "none"
         )}

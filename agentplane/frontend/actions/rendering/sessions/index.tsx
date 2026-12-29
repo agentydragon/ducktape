@@ -7,9 +7,10 @@ import {
   SessionDispatcherService,
 } from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
-import { DispatchDetails, SessionLink, SessionRecord, SessionSetup } from "../session_widgets";
+import { DispatchDetails, SessionRecord, SessionSetup } from "../session_widgets";
 import type { ActionPresentation } from "../presentation";
 import { getDispatchRead, getSessionRead, listSessionsRead } from "../../schemas/session_reads";
+import { EnvironmentLink, IdentityLink, SessionLink } from "../../../references/links";
 import { TextBlock } from "../../../ui/text_block";
 
 function DispatchResult({ dispatch }: { dispatch: Dispatch | undefined }): ReactNode {
@@ -36,8 +37,8 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
               : undefined;
         return (
           <Stack gap="xs">
-            <Text size="sm">Identity UID {args.identity?.uid}</Text>
-            {environmentUid && <span>Environment UID {environmentUid}</span>}
+            {args.identity && <IdentityLink uid={args.identity.uid} recordedName={args.identity.name} size="sm" />}
+            {environmentUid && <EnvironmentLink uid={environmentUid} size="sm" />}
             {args.spec && <SessionSetup spec={args.spec} setupScript={args.setupScript} />}
           </Stack>
         );
@@ -46,7 +47,7 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     }),
     rpcRead(getSessionRead, {
       label: "Read Dispatcher Session",
-      args: ({ args }) => <SessionLink id={args.sessionId} label={args.sessionId} />,
+      args: ({ args }) => <SessionLink id={args.sessionId} size="sm" />,
       result: ({ result }) => <SessionResult session={result.session} label="Dispatcher Session record" />,
     }),
     rpcRead(listSessionsRead, {
@@ -60,9 +61,7 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
       result: ({ result }) => (
         <Stack gap="sm">
           {result.sessions.length ? (
-            result.sessions.map((item) => (
-              <SessionLink key={item.sessionId} id={item.sessionId} label={item.sessionId} />
-            ))
+            result.sessions.map((item) => <SessionLink key={item.sessionId} id={item.sessionId} size="sm" />)
           ) : (
             <Text size="sm">No Session records are visible.</Text>
           )}
@@ -88,7 +87,7 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
       label: "Submit Session input",
       args: ({ args }) => (
         <Stack gap="xs">
-          <SessionLink id={args.sessionId} />
+          <SessionLink id={args.sessionId} size="sm" />
           <TextBlock heading="Message" format="prose" text={args.text} />
         </Stack>
       ),
@@ -103,7 +102,7 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
       label: "Interrupt Session turn",
       args: ({ args }) => (
         <Stack gap={4}>
-          <SessionLink id={args.sessionId} />
+          <SessionLink id={args.sessionId} size="sm" />
           <Text size="sm">Observed turn {args.turnId}</Text>
         </Stack>
       ),
@@ -113,7 +112,7 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
       label: "Change Session model",
       args: ({ args }) => (
         <Stack gap={4}>
-          <SessionLink id={args.sessionId} />
+          <SessionLink id={args.sessionId} size="sm" />
           <Text size="sm">Use {args.model} for future turns</Text>
         </Stack>
       ),
@@ -123,7 +122,7 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
       label: "Change Session reasoning effort",
       args: ({ args }) => (
         <Stack gap={4}>
-          <SessionLink id={args.sessionId} />
+          <SessionLink id={args.sessionId} size="sm" />
           <Text size="sm">Set reasoning effort to {args.effort} for future turns</Text>
         </Stack>
       ),

@@ -1,7 +1,6 @@
 import type { DescEnum } from "@bufbuild/protobuf";
-import { Anchor, Stack, Text } from "@mantine/core";
+import { Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 
 import {
   type Dispatch,
@@ -11,6 +10,7 @@ import {
 } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HarnessSchema, type SessionSpec } from "../../../proto/session_pb";
 import { enumValueName } from "../rpc";
+import { SessionLink } from "../../references/links";
 import { ShellCommandView } from "../../ui/shell_command_view";
 import { TextBlock } from "../../ui/text_block";
 
@@ -23,22 +23,6 @@ export function sentence(value: string): string {
 export function enumLabel(schema: DescEnum, value: number): string | undefined {
   const name = enumValueName(schema, value);
   return name === undefined ? undefined : sentence(name);
-}
-
-export function SessionLink({ id, label = "Open Session" }: { id: string; label?: string }): ReactNode {
-  return (
-    <Anchor component={Link} to={`/sessions/${encodeURIComponent(id)}`} size="sm" style={{ overflowWrap: "anywhere" }}>
-      {label}
-    </Anchor>
-  );
-}
-
-export function EnvironmentName({ value }: { value: { name?: string | undefined; uid: string } }): ReactNode {
-  return (
-    <Text size="sm" fw={600}>
-      {value.name || `UID ${value.uid}`}
-    </Text>
-  );
 }
 
 export function SessionSetup({
@@ -81,7 +65,7 @@ export function SessionRecord({ session, label }: { session: Session; label: str
         {materialization && ` · ${materialization}`}
       </Text>
       {session.status?.reason && <Text size="sm">{session.status.reason}</Text>}
-      <SessionLink id={session.sessionId} />
+      <SessionLink id={session.sessionId} size="sm" />
     </Stack>
   );
 }
@@ -100,7 +84,7 @@ export function DispatchDetails({ value }: { value: Dispatch }): ReactNode {
     <Stack gap={4}>
       <Text size="sm">{deliveryLabels.get(value.state) ?? "Delivery state unavailable"}</Text>
       {value.reason && <Text size="sm">{value.reason}</Text>}
-      <SessionLink id={value.sessionId} />
+      <SessionLink id={value.sessionId} size="sm" />
     </Stack>
   );
 }

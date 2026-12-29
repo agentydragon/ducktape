@@ -38,6 +38,7 @@ typed_lint_sources(
         "//agentplane/frontend/policy:typed_lint_srcs",
         "//agentplane/frontend/policy/testing:typed_lint_srcs",
         "//agentplane/frontend/policy/visual:typed_lint_srcs",
+        "//agentplane/frontend/references:typed_lint_srcs",
         "//agentplane/frontend/environments:typed_lint_srcs",
         "//agentplane/frontend/environments/testing:typed_lint_srcs",
         "//agentplane/frontend/environments/visual:typed_lint_srcs",

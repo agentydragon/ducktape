@@ -157,11 +157,11 @@ export function presentations(group: string, examples: Example[]): void {
       if (example.scopedRead) {
         await expectLivePreview(sidebar, example);
         const session = example.arguments.session_id;
+        // The gallery mounts no directory, so a Session is named by its short ID.
         if (typeof session === "string")
-          await expect(sidebar.getByRole("link", { name: session, exact: true })).toHaveAttribute(
-            "href",
-            "/sessions/" + session
-          );
+          await expect(
+            sidebar.getByRole("link", { name: `Session ${session.slice(0, 8)}`, exact: true })
+          ).toHaveAttribute("href", "/sessions/" + session);
         await expect(approve).toBeVisible();
         await expect(deny).toBeVisible();
       }

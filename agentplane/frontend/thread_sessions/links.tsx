@@ -7,7 +7,8 @@ import { type MailboxSubscription } from "../../controlplane/session_dispatcher/
 import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { useOperatorThreadStates } from "../threads/operator_thread_states";
-import { IconArrowLeft, IconArrowRight, IconLogs, IconMessages } from "../ui/icons";
+import { sessionPath } from "../references/paths";
+import { IconArrowLeft, IconArrowRight, IconMessages, SessionIcon } from "../ui/icons";
 import { attachedID, attachments, currentAttachment, deliveryStopped, pendingThread, threadPath } from "./attachments";
 
 interface ThreadAttachment {
@@ -74,14 +75,14 @@ export function InspectLink({
   return (
     <Anchor
       component={Link}
-      to={"/sessions/" + encodeURIComponent(session)}
+      to={sessionPath(session)}
       state={{ fromThread: id }}
       size="sm"
       aria-label={label}
       title={label}
       style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
     >
-      <IconLogs aria-hidden="true" />
+      <SessionIcon aria-hidden="true" />
       <span style={{ color: "var(--mantine-color-dimmed)" }}>{titleText ?? session}</span>
       <IconArrowRight aria-hidden="true" />
     </Anchor>

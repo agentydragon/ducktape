@@ -81,7 +81,11 @@ visual("test_environment_delete_requires_closed_sessions", desktop, async (page,
     sessionId
   );
   const { dialog, confirm } = await deleteEnvironment(page);
-  await expect(dialog.getByRole("link", { name: sessionId })).toBeVisible();
+  // An untitled Session is named by its short ID.
+  await expect(dialog.getByRole("link", { name: `Session ${sessionId.slice(0, 8)}`, exact: true })).toHaveAttribute(
+    "href",
+    `#/sessions/${sessionId}`
+  );
   await expect(confirm).toBeDisabled();
   await capture({ target: dialog });
 });

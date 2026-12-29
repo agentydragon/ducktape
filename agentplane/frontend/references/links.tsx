@@ -1,0 +1,130 @@
+/**
+ * How the app names an Environment, an Identity or a Session wherever it refers to one: its icon, then its current
+ * name as a link to its page. Each takes the object's UID, never its name: a name can pass to a same-name successor,
+ * a UID cannot. The name comes from the shared watches in `directory.tsx`.
+ */
+import { Anchor, type MantineSize, Text } from "@mantine/core";
+import type { CSSProperties, JSX, SVGProps } from "react";
+import { Link } from "react-router";
+
+import { EnvironmentIcon, IdentityIcon, SessionIcon } from "../ui/icons";
+import { Placeholder } from "../ui/placeholder";
+import { type Resolution, useEnvironmentResolution, useIdentityResolution, useSessionResolution } from "./directory";
+import { environmentPath, identityPath, sessionPath } from "./paths";
+
+// Inline rather than flex, so the name keeps the line's baseline.
+const ICON_STYLE: CSSProperties = { marginInlineEnd: "0.25em" };
+// A line may break after an icon, which would leave it at the end of one line and the name on the next.
+const NOWRAP: CSSProperties = { whiteSpace: "nowrap" };
+// About as wide as a short name, so the line moves little when the name arrives.
+const WAITING_WIDTH = "6em";
+
+interface ReferenceProps {
+  /** The text size; without one the reference takes the size of the text around it. */
+  size?: MantineSize;
+}
+
+interface RecordedProps extends ReferenceProps {
+  uid: string;
+  /** The name a record carries beside the UID (an Action request's target), shown only when the UID does not resolve
+   * to a current object. */
+  recordedName?: string;
+}
+
+function Reference({
+  icon: KindIcon,
+  kind,
+  uid,
+  recordedName,
+  resolution,
+  path,
+  size,
+}: RecordedProps & {
+  icon: (props: SVGProps<SVGSVGElement>) => JSX.Element;
+  kind: string;
+  resolution: Resolution;
+  /** The route to the object's page, given its resolved name. */
+  path: (name: string) => string;
+}): JSX.Element {
+  const icon = <KindIcon aria-hidden="true" style={ICON_STYLE} />;
+  const text = { size, inherit: size === undefined, style: NOWRAP };
+  // Proto JSON leaves an unset name empty.
+  const fallback = recordedName || `${kind} ${uid.slice(0, 8)}`;
+  switch (resolution.kind) {
+    case "found": {
+      const label = resolution.name ?? fallback;
+      return (
+        <Anchor component={Link} to={path(label)} {...text}>
+          {icon}
+          {label}
+        </Anchor>
+      );
+    }
+    case "waiting":
+      return (
+        <Text span {...text}>
+          {icon}
+          <Placeholder
+            waitingFor={resolution.stream?.name ?? kind}
+            since={resolution.stream?.connection.since ?? null}
+            shape="word"
+            width={WAITING_WIDTH}
+          />
+        </Text>
+      );
+    case "gone":
+      return (
+        <Text span {...text} c="dimmed" td="line-through" title={`${kind} ${uid} no longer exists`}>
+          {icon}
+          {fallback}
+        </Text>
+      );
+    case "unresolved":
+      return (
+        <Text span {...text} title={`${kind} ${uid}`}>
+          {icon}
+          {fallback}
+        </Text>
+      );
+  }
+}
+
+export function EnvironmentLink(props: RecordedProps): JSX.Element {
+  return (
+    <Reference
+      {...props}
+      icon={EnvironmentIcon}
+      kind="Environment"
+      resolution={useEnvironmentResolution(props.uid)}
+      path={environmentPath}
+    />
+  );
+}
+
+export function IdentityLink(props: RecordedProps): JSX.Element {
+  return (
+    <Reference
+      {...props}
+      icon={IdentityIcon}
+      kind="Identity"
+      resolution={useIdentityResolution(props.uid)}
+      path={identityPath}
+    />
+  );
+}
+
+/** A Session by ID, named by its title, or its short ID while it has none. Its route is its ID, so it links even
+ * where no directory can name it. */
+export function SessionLink({ id, size }: ReferenceProps & { id: string }): JSX.Element {
+  const resolution = useSessionResolution(id);
+  return (
+    <Reference
+      icon={SessionIcon}
+      kind="Session"
+      uid={id}
+      resolution={resolution.kind === "unresolved" ? { kind: "found", name: undefined } : resolution}
+      path={() => sessionPath(id)}
+      size={size}
+    />
+  );
+}

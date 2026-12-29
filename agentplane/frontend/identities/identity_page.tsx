@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, MultiSelect, Select, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Button, Group, MultiSelect, Select, Stack, Tabs, Text, Title } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useState } from "react";
 
@@ -11,6 +11,7 @@ import { useCredentialMetadata } from "../egress/credential_watch";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
+import { EnvironmentLink } from "../references/links";
 import { IconArrowLeft } from "../ui/icons";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { TopbarTitle } from "../shell/topbar";
@@ -161,11 +162,11 @@ export function IdentityPage({
   const selected = params.get("tab");
   const tab = selected === "bindings" || selected === "actions" ? selected : "sets";
   const inventory = useRequiredEnvironmentsLive();
-  const environments = inventory.snapshot?.filter((box) => box.identityName === name);
   const { identities, current: identitiesCurrent, status: identityStatus } = useIdentities();
   const identity = identities?.find((candidate) => candidate.identity?.name === name) ?? null;
   // Select the exact Identity incarnation so a same-name replacement starts a separate watch.
   const identityUID = identity?.identity?.uid;
+  const environments = inventory.snapshot?.filter((box) => box.identityUid === identityUID);
   const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const credentials = useCredentialMetadata();
   const resources = policy.resources;
@@ -211,14 +212,9 @@ export function IdentityPage({
                 </Text>
               )}
               {environmentInventoryFresh(inventory) && environments?.length === 0 && <Text size="sm">None</Text>}
-              {environments?.map(
-                ({ name, uid }) =>
-                  name && (
-                    <Anchor size="sm" key={uid} href={`/#/environments/${encodeURIComponent(name)}`}>
-                      {name}
-                    </Anchor>
-                  )
-              )}
+              {environments?.map(({ uid }) => (
+                <EnvironmentLink key={uid} uid={uid} size="sm" />
+              ))}
             </Stack>
             <Stack component="section" aria-label="Kubernetes accounts" gap="xs">
               <Title order={5}>Kubernetes accounts</Title>

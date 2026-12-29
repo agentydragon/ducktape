@@ -6,7 +6,8 @@ import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
 import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
-import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
+import { environmentPath, identityPath } from "../references/paths";
+import { IconArchive, IconArchiveOff, IconChevronDown, IconHistory, IconSearch, IdentityIcon } from "../ui/icons";
 import { type JSX, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
@@ -237,7 +238,7 @@ function SessionGroupSection({
               aria-current={currentEnvironment ? "page" : undefined}
               // A suspended Environment's name is the gray of its icon rather than the link blue.
               style={suspended ? { color: ENVIRONMENT_STATUS_MARKS.suspended.color } : undefined}
-              to={`/environments/${encodeURIComponent(group.environmentName)}`}
+              to={environmentPath(group.environmentName)}
               onClick={onNavigate}
             >
               {groupLabel}
@@ -247,13 +248,13 @@ function SessionGroupSection({
         {group.environment?.identityName && (
           <Link
             className="agentplane-session-identity-link"
-            to={`/identities/${encodeURIComponent(group.environment.identityName)}`}
+            to={identityPath(group.environment.identityName)}
             title={`Identity: ${group.environment.identityName}`}
             aria-label={`Identity: ${group.environment.identityName}`}
             onClick={onNavigate}
           >
             <span className="agentplane-session-identity-content">
-              <IconFingerprint />
+              <IdentityIcon />
               {group.environment.identityName !== group.environmentName && (
                 <span>{group.environment.identityName}</span>
               )}

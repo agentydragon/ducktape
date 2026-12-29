@@ -72,6 +72,7 @@ import { getSessionListItem } from "./inventory";
 import { resumeEnvironment } from "../environments/client";
 import { historyRows, rowKey } from "./history/rows";
 import { EnvironmentsLiveProvider, useRequiredEnvironmentsLive } from "../environments/live";
+import { ReferenceDirectoryProvider } from "../references/directory";
 import { SessionsLiveProvider, useRequiredSessionsLive } from "./live";
 import { LocalCommands } from "./commands/local_commands";
 import { STREAMING_CURSOR } from "../../../util/frontend/markdown";
@@ -447,7 +448,9 @@ function TestLiveProviders({ sessionId, children }: { sessionId: string; childre
       <MemoryRouter>
         <SessionsLiveProvider openSessionId={sessionId}>
           <EnvironmentsLiveProvider>
-            <WaitForInventory>{children}</WaitForInventory>
+            <ReferenceDirectoryProvider>
+              <WaitForInventory>{children}</WaitForInventory>
+            </ReferenceDirectoryProvider>
           </EnvironmentsLiveProvider>
         </SessionsLiveProvider>
       </MemoryRouter>

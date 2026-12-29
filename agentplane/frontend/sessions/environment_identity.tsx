@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { EffectivePolicySets, identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import type { StreamStatus } from "../transport/stream_status";
+import { IdentityLink } from "../references/links";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 
@@ -90,7 +91,7 @@ function NamedEnvironmentIdentity({
         <LastSeen status={identityState.status.standing === "current" ? policyState.status : identityState.status}>
           <Stack gap="xs">
             <Text size="sm">
-              {identityName}
+              <IdentityLink uid={identityUid} />
               {identity.spec?.description ? ` · ${identity.spec.description}` : ""}
             </Text>
             <EffectivePolicySets

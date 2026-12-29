@@ -4,6 +4,8 @@ import { presentations, rpcExample } from "./presentation_cases";
 
 const EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001";
 const methods = HistoryService.method;
+// The gallery mounts no directory, so a Session is named by its short ID.
+const SESSION_LABEL = "Session 81000000";
 
 presentations("history", [
   rpcExample(methods.readSessionEvents, {
@@ -14,7 +16,7 @@ presentations("history", [
   }),
   rpcExample(methods.listSessionTurns, {
     scopedRead: true,
-    compact: [EXAMPLE_SESSION, "Up to 20 turns before turn turn-9"],
+    compact: [SESSION_LABEL, "Up to 20 turns before turn turn-9"],
     arguments: { sessionId: EXAMPLE_SESSION, limit: 20, beforeTurnId: "turn-9" },
     result: {
       turns: [
@@ -30,7 +32,7 @@ presentations("history", [
   {
     name: "wait_for_turn",
     scopedRead: true,
-    compact: [EXAMPLE_SESSION, "Wait up to 15 seconds", "After cursor 12"],
+    compact: [SESSION_LABEL, "Wait up to 15 seconds", "After cursor 12"],
     arguments: { session_id: EXAMPLE_SESSION, after_cursor: "12", wait_seconds: 15 },
     result: {
       completed: true,

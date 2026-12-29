@@ -12,11 +12,16 @@ import {
   type Identity,
   type PolicyBinding,
 } from "../../policy/api/policy_service_pb";
+import { ReferenceDirectoryProvider } from "../references/directory";
 import { liveStream, streamOutage } from "../testing/stream_status";
 import { EnvironmentIdentity } from "./environment_identity";
 
 const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn() }));
-vi.mock("../policy/watch", () => ({ useIdentities: mocks.identities, usePolicyResources: mocks.resources }));
+vi.mock("../policy/watch", () => ({
+  useIdentities: mocks.identities,
+  useIdentitiesWhile: (watching: boolean) => (watching ? mocks.identities() : { identities: null, status: null }),
+  usePolicyResources: mocks.resources,
+}));
 
 let mounted: Mounted;
 let container: HTMLDivElement;
@@ -45,11 +50,13 @@ function binding(name: string, subject: string): PolicyBinding {
 function view(identityName: string | null | undefined): JSX.Element {
   return (
     <MemoryRouter>
-      <EnvironmentIdentity
-        identityName={identityName}
-        identityUid={identityName ? `uid-${identityName}` : identityName}
-        environmentStream={liveStream("Environments")}
-      />
+      <ReferenceDirectoryProvider>
+        <EnvironmentIdentity
+          identityName={identityName}
+          identityUid={identityName ? `uid-${identityName}` : identityName}
+          environmentStream={liveStream("Environments")}
+        />
+      </ReferenceDirectoryProvider>
     </MemoryRouter>
   );
 }
@@ -122,7 +129,11 @@ it("shows the identity's watched policy sets and links to full bindings", async 
   expect(summary?.textContent).toContain("fake-base");
   expect(summary?.querySelector("time")).toBeNull();
   expect(container.textContent).not.toContain("fake-agent-base");
-  expect(container.querySelector("a")?.getAttribute("href")).toBe("/identities/fake-agent?tab=bindings");
+  const links = new Map(
+    [...container.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])
+  );
+  expect(links.get("fake-agent")).toBe("/identities/fake-agent");
+  expect(links.get("View full bindings")).toBe("/identities/fake-agent?tab=bindings");
 });
 
 it("waits for the identity's bindings, named for their watch, while it fails", async () => {

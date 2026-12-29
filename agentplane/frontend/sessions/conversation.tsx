@@ -3,29 +3,17 @@ import {
   SessionStatus_Admission,
   SessionStatus_RequiredEnvironment,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import {
-  ActionIcon,
-  Anchor,
-  Button,
-  Group,
-  Menu,
-  Modal,
-  Popover,
-  Select,
-  Stack,
-  Text,
-  UnstyledButton,
-} from "@mantine/core";
+import { ActionIcon, Button, Group, Menu, Modal, Popover, Select, Stack, Text, UnstyledButton } from "@mantine/core";
 import type { LangfuseSearch, TraceSearch } from "../../app/public_config_pb";
 import { setSessionAdmission } from "./dispatcher_client";
 import { type SessionListItem } from "./inventory";
 import { Operation } from "../../proto/command_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
+import { SessionLink } from "../references/links";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
@@ -155,23 +143,17 @@ function AutosuspendHint({
   className: string;
   sessionId: string;
 }): JSX.Element | null {
-  const live = useRequiredSessionsLive();
   if (!hint) return null;
   const title = "Autosuspend waits until all sessions on this Environment are idle; new work resets the timer.";
   if (hint.blockers?.length) {
     const sibling = hint.blockers.find((blocker) => blocker.sessionId && blocker.sessionId !== sessionId);
     const siblingId = sibling?.sessionId;
-    const sessionName = (id: string) =>
-      live.snapshot?.sessionItems.find((sessionItem) => sessionItem.metadata.sessionId === id)?.metadata.name ||
-      `Session ${id.slice(0, 8)}`;
     return (
       <Text component="div" className={className} size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
         {siblingId && (
           <>
             {"Environment in active use by "}
-            <Anchor component={Link} to={`/sessions/${encodeURIComponent(siblingId)}`} size="xs">
-              {sessionName(siblingId)}
-            </Anchor>
+            <SessionLink id={siblingId} />
             {" · "}
           </>
         )}
@@ -192,9 +174,7 @@ function AutosuspendHint({
                   {blocker.sessionId && (
                     <>
                       {" · "}
-                      <Anchor component={Link} to={`/sessions/${encodeURIComponent(blocker.sessionId)}`} size="sm">
-                        {sessionName(blocker.sessionId)}
-                      </Anchor>
+                      <SessionLink id={blocker.sessionId} />
                     </>
                   )}
                 </Text>

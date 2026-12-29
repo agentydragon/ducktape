@@ -118,7 +118,7 @@ visual("test_two_environments_using_one_identity", "both", async (page, capture)
   await openIdentity(page, "referenced-identity");
   const section = page.getByRole("region", { name: "Environments using this identity" });
   for (const name of ["ready-environment", "suspended-environment"]) {
-    await expect(section.getByRole("link", { name })).toHaveAttribute("href", `/#/environments/${name}`);
+    await expect(section.getByRole("link", { name })).toHaveAttribute("href", `#/environments/${name}`);
   }
   await capture();
 });

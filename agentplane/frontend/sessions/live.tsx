@@ -60,10 +60,12 @@ interface SessionListingState {
   setHistoricalArchived: (sessionId: string, archived: boolean) => void;
 }
 
-/** The complete Dispatcher inventory, independent of Session search, archive filters and pagination, and the Sessions
- * stream it arrives on. */
+/** The complete Dispatcher inventory and the App's metadata for every Session, both independent of Session search,
+ * archive filters and pagination, and the Sessions stream they arrive on. */
 interface SessionInventory {
   sessions: readonly Session[] | null;
+  /** By Session ID, from the metadata watch's last caught-up opening, kept through a reconnect; null before the first. */
+  metadata: ReadonlyMap<string, SessionMetadata> | null;
   stream: StreamStatus;
 }
 const SessionInventoryContext = createContext<SessionInventory | null>(null);
@@ -125,8 +127,12 @@ export function useSessionsLive(
   detailedListing = false,
   historicalOverrides: ReadonlyMap<string, boolean> = EMPTY_HISTORICAL_OVERRIDES,
   setHistoricalOverrides: Dispatch<SetStateAction<Map<string, boolean>>> = NOOP_SET_HISTORICAL_OVERRIDES
-): Live<SessionsSnapshot> & { inventory: readonly Session[] | null } {
+): Live<SessionsSnapshot> & {
+  inventory: readonly Session[] | null;
+  metadata: ReadonlyMap<string, SessionMetadata> | null;
+} {
   const [inventory, setInventory] = useState<readonly Session[] | null>(null);
+  const [metadataSnapshot, setMetadataSnapshot] = useState<ReadonlyMap<string, SessionMetadata> | null>(null);
   const [state, setState] = useState<Pick<Live<SessionsSnapshot>, "snapshot" | "health">>({
     snapshot: null,
     health: null,
@@ -140,6 +146,7 @@ export function useSessionsLive(
 
   useEffect(() => {
     setInventory(null);
+    setMetadataSnapshot(null);
     setState({ snapshot: null, health: null });
     if (!enabled) return;
     let closed = false;
@@ -371,6 +378,7 @@ export function useSessionsLive(
         if (frame.frame.case !== "caughtUp") return;
         updatesConnected = frame.updatesConnected;
         metadata = metadataWatch.snapshotByKey();
+        setMetadataSnapshot(metadata);
         refresh();
       },
       onConnection: (next) => {
@@ -447,7 +455,7 @@ export function useSessionsLive(
       ? "Session updates disconnected; showing the last snapshot"
       : null;
   const stream = useStreamStatus("Sessions", enabled ? connection : DISABLED_CONNECTION, enabled ? stalled : null);
-  return { ...state, stream, inventory };
+  return { ...state, stream, inventory, metadata: metadataSnapshot };
 }
 
 /** Generated watches shared by navigation and the open composer. */
@@ -475,7 +483,10 @@ export function SessionsLiveProvider({
     return () => window.clearTimeout(timer);
   }, [searchInput, listing]);
   const live = useSessionsLive(listing, openSessionId, detailedListing, historicalOverrides, setHistoricalOverrides);
-  const inventory = useMemo(() => ({ sessions: live.inventory, stream: live.stream }), [live.inventory, live.stream]);
+  const inventory = useMemo(
+    () => ({ sessions: live.inventory, metadata: live.metadata, stream: live.stream }),
+    [live.inventory, live.metadata, live.stream]
+  );
   return (
     <SessionListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}>
       <DetailedSessionListingContext.Provider value={setDetailedListing}>

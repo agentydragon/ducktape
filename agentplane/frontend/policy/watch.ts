@@ -114,6 +114,19 @@ export function usePolicyResources(
   };
 }
 
+/** `useIdentities` only while `watching`: otherwise no watch, and no stream for the topbar to report. */
+export function useIdentitiesWhile(watching: boolean): { identities: Identity[] | null; status: StreamStatus | null } {
+  const follow = useMemo(
+    () => (watching ? (handlers: CollectionWatchHandlers<IdentityFrame>) => followIdentities(handlers) : null),
+    [watching]
+  );
+  const identities = useWatchCollection(IDENTITIES_CONFIG, follow);
+  return {
+    identities: identities.items,
+    status: useOptionalStreamStatus("Identities", watching ? identities.connection : null),
+  };
+}
+
 /** Every Identity in the policy namespace from the watch's last caught-up opening, kept through a reconnect. */
 export function useIdentities(): { identities: Identity[] | null; current: boolean; status: StreamStatus } {
   const follow = useMemo(() => (handlers: CollectionWatchHandlers<IdentityFrame>) => followIdentities(handlers), []);

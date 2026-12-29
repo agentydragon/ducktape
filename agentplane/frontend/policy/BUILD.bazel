@@ -219,6 +219,7 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//agentplane/frontend/references:paths",
         "//agentplane/frontend/ui:time_ago",
         "//agentplane/policy/api:policy_service_pb",
     ],

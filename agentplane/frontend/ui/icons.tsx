@@ -40,6 +40,20 @@ import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import type { JSX, SVGProps } from "react";
 import "./icon_size.css";
 
+// The marks for an Environment, an Identity and a Session, wherever the app names one: the sidebar's links to their
+// pages, and every reference to one of them (`references/links.tsx`).
+export function EnvironmentIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return <IconBox {...props} />;
+}
+
+export function IdentityIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return <IconFingerprint {...props} />;
+}
+
+export function SessionIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return <IconLogs {...props} />;
+}
+
 export function BoldQuestionMark(): JSX.Element {
   return <IconQuestionMark stroke={3.5} aria-hidden="true" />;
 }
@@ -102,7 +116,6 @@ export {
   IconArrowDown,
   IconArrowLeft,
   IconArrowRight,
-  IconBox,
   IconBug,
   IconCheck,
   IconChevronDown,
@@ -115,9 +128,7 @@ export {
   IconFileText,
   IconHeartbeat,
   IconHistory,
-  IconFingerprint,
   IconListCheck,
-  IconLogs,
   IconMemory,
   IconMenu2,
   IconMessageCircle,

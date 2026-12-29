@@ -4,7 +4,8 @@ import * as z from "zod";
 import { EventKindSchema, HistoryService } from "../../../../history_service/api/history_service_pb";
 import { TurnStatusSchema } from "../../../../proto/event_pb";
 import { compactSessionRead, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
-import { SessionLink, enumLabel, sentence } from "../session_widgets";
+import { SessionLink } from "../../../references/links";
+import { enumLabel, sentence } from "../session_widgets";
 import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import type { ActionPresentation } from "../presentation";
@@ -48,7 +49,7 @@ const turnWaitResult = defineResultPreview(
 
 const turnWaitArgs = definePreview(waitForTurnArguments, ({ args }) => (
   <Stack gap={4}>
-    <SessionLink id={args.session_id} label={args.session_id} />
+    <SessionLink id={args.session_id} size="sm" />
     <Text size="sm">Wait up to {args.wait_seconds} seconds</Text>
     {args.after_cursor && <Text size="sm">After cursor {args.after_cursor}</Text>}
   </Stack>
@@ -62,7 +63,7 @@ export const historyPresentationGroup: readonly [string, ReadonlyMap<string, Act
         label: "Read Session events",
         args: ({ args }) => (
           <Stack gap={4}>
-            <SessionLink id={args.sessionId} label={args.sessionId} />
+            <SessionLink id={args.sessionId} size="sm" />
             <Text size="sm">
               Up to {args.limit} events {eventSelection(args)}
             </Text>
@@ -80,7 +81,7 @@ export const historyPresentationGroup: readonly [string, ReadonlyMap<string, Act
         label: "List Session turns",
         args: ({ args }) => (
           <Stack gap={4}>
-            <SessionLink id={args.sessionId} label={args.sessionId} />
+            <SessionLink id={args.sessionId} size="sm" />
             <Text size="sm">
               Up to {args.limit} turns{args.beforeTurnId ? ` before turn ${args.beforeTurnId}` : ""}
             </Text>
@@ -101,14 +102,14 @@ export const historyPresentationGroup: readonly [string, ReadonlyMap<string, Act
       }),
       rpcRead(getSessionSummaryRead, {
         label: "Read Session summary",
-        args: ({ args }) => <SessionLink id={args.sessionId} label={args.sessionId} />,
+        args: ({ args }) => <SessionLink id={args.sessionId} size="sm" />,
         result: ({ result: { summary } }) => {
           if (!summary) return <Text size="sm">No Session summary returned.</Text>;
           const lastTurn =
             summary.lastTurnStatus === undefined ? undefined : enumLabel(TurnStatusSchema, summary.lastTurnStatus);
           return (
             <Stack gap={4}>
-              <SessionLink id={summary.sessionId} />
+              <SessionLink id={summary.sessionId} size="sm" />
               {lastTurn && <Text size="sm">Last turn {lastTurn}</Text>}
               {summary.committedCursor > 0n && (
                 <Text size="sm" c="dimmed">

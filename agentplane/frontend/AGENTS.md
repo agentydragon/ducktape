@@ -102,7 +102,8 @@ Keep the observed value separate from whether its source is current. In every li
   Build it from what replaces it, never from typed pixel sizes: an item is the loaded row's or card's own frame (its
   class, its `Paper`) and a table row the loaded row's cells, with `SkeletonText` at each text's `size` and
   `SkeletonOf` around an empty copy of each control (a `Checkbox`, a `Badge`, a subtle `Button`), so Mantine sizes
-  both alike. A table keeps its real header and search, with `shape="table"` in place of its body.
+  both alike. A name inside a line of text is `shape="word"`.
+  A table keeps its real header and search, with `shape="table"` in place of its body.
   A `Suspense` fallback is a `SuspensePlaceholder` named for the code it waits for; a routed screen is a
   `lazyScreen(<name>, …)`, which brings its own. A stand-in that stays in place until its content is asked for (a
   history's earlier messages, through `VirtualizedHistory`'s `earlier.placeholder`) passes `since={null}` until then.
@@ -119,3 +120,10 @@ Keep the observed value separate from whether its source is current. In every li
   disconnect → partial replay → caught-up transition, including an actual change while offline.
 - Both pieces measure their thresholds on `streamRegistry.now`: specs drive it with fake timers, visual scenes with
   `app.age_outage`.
+
+## Naming Environments, Identities and Sessions
+
+Name one with `EnvironmentLink`, `IdentityLink` or `SessionLink` (`references/links.tsx`), given its UID, never its
+name; the link resolves the name through `ReferenceDirectoryProvider`. A caller decides only that there is no object
+to name. Size it with its `size` prop, never a wrapping `Text`; inside a line of text, give none and it takes that
+text's size. Build a route from a name with `references/paths.ts`.

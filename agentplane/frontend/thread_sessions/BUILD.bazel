@@ -24,6 +24,7 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/references:paths",
         "//agentplane/frontend/threads:operator_thread_states",
         "//agentplane/frontend/transport:connect",
         "//agentplane/frontend/transport:session_dispatcher_client",

@@ -24,6 +24,7 @@ import { Harness } from "../../proto/session_pb";
 import { nextWarnings } from "./resources";
 import { EnvironmentList } from "./list";
 import { VolumesPage } from "./volumes";
+import { ReferenceDirectoryProvider } from "../references/directory";
 import { EnvironmentsLiveProvider } from "./live";
 import { deletable, SuspendResume } from "./lifecycle";
 import { environmentSummary } from "./environment_status";
@@ -755,7 +756,9 @@ async function mountVolumes(listPools: typeof environmentClient.listStoragePools
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter>
         <EnvironmentsLiveProvider>
-          <VolumesPage />
+          <ReferenceDirectoryProvider>
+            <VolumesPage />
+          </ReferenceDirectoryProvider>
         </EnvironmentsLiveProvider>
       </MemoryRouter>
     </QueryClientProvider>
@@ -896,6 +899,7 @@ it("keeps the last rows read-only, marked Last seen, until the full replacement 
 it("links a detached Session and says why its retained store cannot be deleted", async () => {
   vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue({
     sessions: [create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "store" } })],
+    metadata: new Map(),
     stream: liveStream("Sessions"),
   });
   const { container } = await renderVolumes([
@@ -924,6 +928,7 @@ it("frees a harness store once every Session keeping it is closed, or once its c
     sessions: keeps.map(([sessionId, harnessStoreUid, admission]) =>
       create(SessionSchema, { sessionId, status: { detached: true, harnessStoreUid, admission } })
     ),
+    metadata: new Map(),
     stream: liveStream("Sessions"),
   });
   const store = (uid: string, state = State.BOUND) =>
@@ -988,6 +993,7 @@ it("offers deletion only for unattached volumes with confirmed claim ownership",
 it("only submits confirmed unused volumes and continues after a per-volume refusal", async () => {
   vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue({
     sessions: [create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "keep" } })],
+    metadata: new Map(),
     stream: liveStream("Sessions"),
   });
   const workspace = create(VolumeSchema, {
