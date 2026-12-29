@@ -248,8 +248,10 @@ func TestClaimOwnerKinds(t *testing.T) {
 		return settings
 	}
 	for kind, want := range map[string]policyrpc.ClaimOwnerKind{
-		"CLAIM_OWNER_KIND_SANDBOX": policyrpc.ClaimOwnerSandbox, "CLAIM_OWNER_KIND_SESSION": policyrpc.ClaimOwnerSession,
-		"CLAIM_OWNER_KIND_CONNECTION": policyrpc.ClaimOwnerConnection,
+		"CLAIM_OWNER_KIND_ENVIRONMENT": policyrpc.ClaimOwnerEnvironment,
+		"CLAIM_OWNER_KIND_SANDBOX":     policyrpc.ClaimOwnerEnvironment,
+		"CLAIM_OWNER_KIND_SESSION":     policyrpc.ClaimOwnerSession,
+		"CLAIM_OWNER_KIND_CONNECTION":  policyrpc.ClaimOwnerConnection,
 	} {
 		writeSettings(t, withOwners(map[string]string{peertls.SessionsURI: kind}))
 		c, err := loadConfig()

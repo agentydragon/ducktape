@@ -44,7 +44,7 @@ func openListeningStore(t *testing.T, url string) *identitystore.Store {
 }
 
 var claimOwnerServices = map[string]ClaimOwnerKind{
-	peertls.EnvironmentsURI: ClaimOwnerSandbox, peertls.SessionsURI: ClaimOwnerSession, peertls.MCPEdgeURI: ClaimOwnerConnection,
+	peertls.EnvironmentsURI: ClaimOwnerEnvironment, peertls.SessionsURI: ClaimOwnerSession, peertls.MCPEdgeURI: ClaimOwnerConnection,
 }
 
 const (

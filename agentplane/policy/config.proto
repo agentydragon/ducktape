@@ -13,8 +13,11 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/policy/policyco
 
 // The kind of Identity claim a service owns.
 enum ClaimOwnerKind {
+  option allow_alias = true;
   CLAIM_OWNER_KIND_UNSPECIFIED = 0;
+  // Keep the first spelling for chart serialization until every Policy reader accepts both.
   CLAIM_OWNER_KIND_SANDBOX = 1;
+  CLAIM_OWNER_KIND_ENVIRONMENT = 1;
   CLAIM_OWNER_KIND_SESSION = 2;
   CLAIM_OWNER_KIND_CONNECTION = 3;
 }

@@ -93,7 +93,13 @@ def _pending_claims(error: BaseException) -> set[tuple[str, str]]:
 
 def _identity_has_pending_cleanup(error: BaseException) -> bool:
     claims = {kind for kind, _ in _pending_claims(error)}
-    return bool(claims) and claims <= {"SandboxClaim", "SessionClaim", "ConnectionClaim", "WorkloadCredential"}
+    return bool(claims) and claims <= {
+        "EnvironmentClaim",
+        "SandboxClaim",
+        "SessionClaim",
+        "ConnectionClaim",
+        "WorkloadCredential",
+    }
 
 
 async def _close_detached_sessions(cluster: Cluster, identity: ScenarioIdentity, session_ids: list[str]) -> None:

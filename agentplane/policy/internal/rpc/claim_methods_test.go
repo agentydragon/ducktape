@@ -23,7 +23,7 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 		session     = peertls.SessionsURI
 		conn        = peertls.MCPEdgeURI
 	)
-	owners := map[string]ClaimOwnerKind{environment: ClaimOwnerSandbox, session: ClaimOwnerSession, conn: ClaimOwnerConnection}
+	owners := map[string]ClaimOwnerKind{environment: ClaimOwnerEnvironment, session: ClaimOwnerSession, conn: ClaimOwnerConnection}
 	service, methods, _ := newTestServiceWithRoles(t, []string{reader}, []string{writer}, owners)
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
