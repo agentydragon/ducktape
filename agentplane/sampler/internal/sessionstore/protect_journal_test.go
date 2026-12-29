@@ -84,7 +84,7 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			store, dsn := newTestStoreWithDSN(t)
-			session, err := openStoreSession(t, store, tc.admission, "fixture-account", protocol.APIStyleResponses)
+			session, err := openStoreSession(t, store, tc.admission, peertls.SessionsURI, protocol.APIStyleResponses)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -207,7 +207,7 @@ func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
 	store := newTestStore(t)
 	original, current := samplerAdmissions(t)
 	original.Spec.Placement = current.Spec.Placement
-	session, err := openStoreSession(t, store, original, "fixture-account", protocol.APIStyleResponses)
+	session, err := openStoreSession(t, store, original, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}

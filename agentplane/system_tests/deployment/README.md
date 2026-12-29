@@ -67,8 +67,10 @@ KubeVirt infrastructure and optional workspace block storage. The fingerprint in
 The session-scoped `deployment` fixture starts only when requested. Pod suites load
 `deployment.pytest_plugin` directly. Each guest suite loads its runtime's plugin, which registers
 the shared deployment plugin and supplies the lifecycle fixture selected by the rendered manifest.
-All suites share the scenario tracing, scripted-model and batched-case reporting hooks in the
-parent conftest.
+Only suites that request the per-test `scripted` fixture load
+`deployment.scripted_pytest_plugin`; the deployment plugin keeps the shared listener used to
+configure local model ingress. All suites share scenario tracing and batched-case reporting hooks
+in the parent conftest.
 
 A missing, unhealthy, dirty or incompatible baseline rebuilds cold. Snapshot publication follows BuildBuddy's default save policy; suites do not force a save after each action. Until a
 refreshed snapshot is saved, later actions can repeat the rebuild.

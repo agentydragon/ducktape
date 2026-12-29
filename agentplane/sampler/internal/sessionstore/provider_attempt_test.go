@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	backoffpb "github.com/agentydragon/ducktape/agentplane/proto/backoff"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -36,7 +37,7 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: "91000000-0000-4000-8000-000000000001",
 		Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-	}, "fixture-account", protocol.APIStyleResponses)
+	}, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func admitProviderCommand(t *testing.T, store *Store, owner Owner, sessionID, co
 		if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{
 			CommandId: commandID,
 			Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}},
-		}, "fixture-account", nil); err != nil {
+		}, peertls.SessionsURI, nil); err != nil {
 			t.Fatal(err)
 		}
 	} else {

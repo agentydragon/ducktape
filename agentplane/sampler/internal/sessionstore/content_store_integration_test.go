@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
@@ -22,16 +23,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func openContentStoreSession(t *testing.T, store *Store, account string) (*Session, Owner) {
+func openContentStoreSession(t *testing.T, store *Store, service string) (*Session, Owner) {
 	t.Helper()
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
 	}
 	// Platform guidance embeds a session ID. Omit it so identical prompts
-	// can exercise cross-account content sharing with identical wire bytes.
+	// can exercise cross-service content sharing with identical wire bytes.
 	testsupport.FillSessionConfigurationDefaults(request)
-	session, err := store.CreateSession(t.Context(), request, account, protocol.APIStyleResponses, nil)
+	session, err := store.CreateSession(t.Context(), request, service, protocol.APIStyleResponses, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func assertDispatchBoundaryUsesContentReferences(t *testing.T, store *Store, ses
 
 func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing.T) {
 	store := newTestStore(t)
-	session, owner := openContentStoreSession(t, store, "fixture-account")
+	session, owner := openContentStoreSession(t, store, peertls.SessionsURI)
 	const turns = 30
 	var firstID, duplicateID, lastID string
 	var firstWire, lastWire []byte
@@ -187,8 +188,8 @@ func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing
 
 func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *testing.T) {
 	store := newTestStore(t)
-	firstSession, firstOwner := openContentStoreSession(t, store, "fixture-account")
-	secondSession, secondOwner := openContentStoreSession(t, store, "other-fixture-account")
+	firstSession, firstOwner := openContentStoreSession(t, store, peertls.SessionsURI)
+	secondSession, secondOwner := openContentStoreSession(t, store, peertls.AppURI)
 	if err := store.AppendInput(t.Context(), firstOwner, "A prompt shared across accounts."); err != nil {
 		t.Fatal(err)
 	}
@@ -205,10 +206,10 @@ func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *test
 	}
 	jsonassert.RequireEqual(t, secondWire, firstWire)
 	if got := tableRowCount(t, store, "sampler_content"); got != firstContentRows {
-		t.Fatalf("identical cross-account request added content rows: before=%d after=%d", firstContentRows, got)
+		t.Fatalf("identical cross-service request added content rows: before=%d after=%d", firstContentRows, got)
 	}
 	if got := tableRowCount(t, store, "sampler_context"); got != firstContextRows {
-		t.Fatalf("identical cross-account input added context rows: before=%d after=%d", firstContextRows, got)
+		t.Fatalf("identical cross-service input added context rows: before=%d after=%d", firstContextRows, got)
 	}
 	if got := contentRowCount(t, store, responses.ContentOpenAITool); got != 1 {
 		t.Fatalf("shared tool content rows=%d, want one", got)
@@ -232,7 +233,7 @@ func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *test
 	jsonassert.RequireEqual(t, first.Body, firstWire)
 	jsonassert.RequireEqual(t, second.Body, firstWire)
 	if _, err := store.LoadProviderRequest(t.Context(), firstSession.ID, secondSession.OwnerKey, firstID); !errors.Is(err, protocol.ErrMissing) {
-		t.Fatalf("foreign account request read error=%v, want ErrMissing", err)
+		t.Fatalf("foreign service request read error=%v, want ErrMissing", err)
 	}
 	if _, err := store.LoadProviderRequest(t.Context(), secondSession.ID, secondSession.OwnerKey, firstID); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("foreign session request read error=%v, want ErrMissing", err)

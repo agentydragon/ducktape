@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -71,11 +72,11 @@ func TestHostSessionsByID(t *testing.T) {
 	other := openSessionForStore(t, store, "")
 	last := openSessionForStore(t, store, "")
 	ids := []string{first.ID, last.ID}
-	rows, err := store.HostSessionsByID(t.Context(), "fixture-account", ids)
+	rows, err := store.HostSessionsByID(t.Context(), peertls.SessionsURI, ids)
 	if err != nil || len(rows) != 2 || rows[0].SessionId == other.ID || rows[1].SessionId == other.ID {
 		t.Fatalf("partial status=%v err=%v", rows, err)
 	}
-	hidden, err := store.HostSessionsByID(t.Context(), "other-account", ids)
+	hidden, err := store.HostSessionsByID(t.Context(), peertls.AppURI, ids)
 	if err != nil || len(hidden) != 0 {
 		t.Fatalf("hidden status=%v err=%v", hidden, err)
 	}
@@ -85,14 +86,14 @@ func TestHostSessionsTracksAdmissionAndSetup(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	admitInput(t, store, session.ID, "input", "hello")
-	sessions, err := store.HostSessions(t.Context(), "fixture-account")
+	sessions, err := store.HostSessions(t.Context(), peertls.SessionsURI)
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("sessions=%v err=%v", sessions, err)
 	}
 	if got := sessions[0]; got.GetSessionId() != session.ID || got.GetActiveTurnId() != "" || got.GetPendingCommands() != 1 || got.GetCentralSamplerV1().GetSetup() != sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED || got.GetCentralSamplerV1().GetBlocked() != nil {
 		t.Fatalf("admitted status=%v", got)
 	}
-	hidden, err := store.HostSessions(t.Context(), "other-account")
+	hidden, err := store.HostSessions(t.Context(), peertls.AppURI)
 	if err != nil || len(hidden) != 0 {
 		t.Fatalf("other owner's sessions=%v err=%v", hidden, err)
 	}
@@ -100,7 +101,7 @@ func TestHostSessionsTracksAdmissionAndSetup(t *testing.T) {
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	sessions, err = store.HostSessions(t.Context(), "fixture-account")
+	sessions, err = store.HostSessions(t.Context(), peertls.SessionsURI)
 	if err != nil || sessions[0].GetActiveTurnId() != "input" || sessions[0].GetPendingCommands() != 0 {
 		t.Fatalf("active sessions=%v err=%v", sessions, err)
 	}
@@ -112,7 +113,7 @@ func TestHostSessionsTracksAdmissionAndSetup(t *testing.T) {
 	if err := store.FinishSetup(t.Context(), setupOwner, setup.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	sessions, err = store.HostSessions(t.Context(), "fixture-account")
+	sessions, err = store.HostSessions(t.Context(), peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestHostSessionsUsesRecoveryCausePrecedence(t *testing.T) {
 				}
 			}
 			seedLegacyBlock(t, store, session)
-			sessions, err := store.HostSessions(t.Context(), "fixture-account")
+			sessions, err := store.HostSessions(t.Context(), peertls.SessionsURI)
 			if err != nil || len(sessions) != 1 {
 				t.Fatalf("sessions=%v err=%v", sessions, err)
 			}
