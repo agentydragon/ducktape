@@ -36,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	policycontroller "github.com/agentydragon/ducktape/agentplane/policy/internal/controller"
@@ -140,7 +141,7 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), observability.GRPCServerOption())...)
+	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), grpctracing.ServerOption())...)
 	policypb.RegisterPolicyServiceServer(server, api)
 	rpcListener, err := listener.Open(s.GetRpc().GetListenAddress())
 	if err != nil {

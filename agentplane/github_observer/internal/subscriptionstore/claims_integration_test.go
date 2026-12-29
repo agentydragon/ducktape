@@ -6,12 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
-
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
 
@@ -157,7 +155,7 @@ func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
 			writes := map[string]func() error{
 				"ReleaseSource": func() error { return f.ReleaseSource(t.Context(), claim) },
 				"SourceFailed": func() error {
-					return f.SourceFailed(t.Context(), claim, subscription, model.FailureUnavailable, "unavailable", protosettings.Fixed(time.Minute))
+					return f.SourceFailed(t.Context(), claim, subscription, model.FailureUnavailable, "unavailable", backoff.Fixed(time.Minute))
 				},
 				"SourceDeferred": func() error {
 					return f.SourceDeferred(t.Context(), claim, *due, time.Now().Add(time.Hour), DueLeaseDeferral)
@@ -229,7 +227,7 @@ func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {
 		if due == nil {
 			t.Fatal("the subscription was not due")
 		}
-		if err := f.SourceFailed(t.Context(), claim, due.Subscription, kind, message, protosettings.Fixed(90*time.Second)); err != nil {
+		if err := f.SourceFailed(t.Context(), claim, due.Subscription, kind, message, backoff.Fixed(90*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		return f.get(t, subscription.ID)
@@ -278,7 +276,7 @@ func TestSourceFailureHealthIsPerSubscription(t *testing.T) {
 	if due == nil || due.ID != failing.ID {
 		t.Fatalf("source = %+v, want the failing subscription", due)
 	}
-	if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureProcessingError, "failed", protosettings.Fixed(time.Minute)); err != nil {
+	if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureProcessingError, "failed", backoff.Fixed(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	requireEqual(t, f.get(t, healthy.ID).Failure, (*model.SourceFailure)(nil))
@@ -297,7 +295,7 @@ func TestAFailureReportedAfterTheSubscriptionExpiredIsIgnored(t *testing.T) {
 	}
 	f.expire(t, created.ID)
 
-	if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureUnavailable, "unavailable", protosettings.Fixed(time.Minute)); err != nil {
+	if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureUnavailable, "unavailable", backoff.Fixed(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	requireEqual(t, f.get(t, created.ID).Failure, (*model.SourceFailure)(nil))

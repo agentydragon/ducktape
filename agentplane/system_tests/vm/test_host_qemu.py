@@ -545,7 +545,7 @@ def test_active_turn_captures_two_predeadline_samples_for_its_vm(
 
     with (
         host_qemu.capture(k3s.kubectl, "systest", tmp_path),
-        host_qemu.observe_active_turn(tmp_path, "vm-2", "sandbox-uid-2"),
+        host_qemu.observe_active_turn(tmp_path, "vm-2", "environment-uid-2"),
     ):
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
@@ -558,7 +558,7 @@ def test_active_turn_captures_two_predeadline_samples_for_its_vm(
     assert len(samples) == 2
     assert {sample.parent.name for sample in samples} == {"systest_virt-launcher-vm-2-abc_uid-vm-2"}
     assert all("QEMU_RESULT query-cpus-fast" in sample.read_text() for sample in samples)
-    assert all("sandbox_uid=sandbox-uid-2" in sample.read_text() for sample in samples)
+    assert all("environment_uid=environment-uid-2" in sample.read_text() for sample in samples)
     assert not (tmp_path / "host-qemu" / "active-turns" / "vm-2").exists()
 
 

@@ -63,7 +63,7 @@ follows it; code that differs converges on it.
   operator authority. Preserve additional diagnostics for the authenticated operator through an
   appropriately authorized path.
   See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
-- Go services use [GRPCClientOptions](../observability/tracing.go) for tracing and
+- Go services use [grpctracing.ClientOptions](../observability/grpctracing/options.go) for tracing and
   [deadline labels](../grpc/rpcdeadline/client.go). The CLI uses just the labels. Deadline errors name the RPC
   method, including stream setup, send, receive and close. Other errors pass through.
 - [Python calls](../grpc/calls.py) log RPC failures and preserve the status code in `ServiceError`.

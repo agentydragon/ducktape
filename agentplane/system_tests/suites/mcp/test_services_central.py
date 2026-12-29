@@ -7,7 +7,7 @@ import pytest_bazel
 
 from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import POD_TEMPLATE
+from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -35,7 +35,7 @@ async def test_pod_central_sampler_exec_resumes_after_environment_suspend_resume
         cluster,
         native_platform.environment,
         scripted,
-        Executor(template=POD_TEMPLATE, cwd="/state/workspaces/central-resume"),
+        Executor(backend=POD, cwd="/state/workspaces/central-resume"),
         selected_model_ids.central_sampler,
     )
 

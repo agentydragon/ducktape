@@ -356,7 +356,7 @@ establish which binaries and launch files a restart will use.
    running workloads, recovery and rollback candidates. Updating a template leaves running
    workloads on their original disks.
 2. Decode `binaryData["launch.pb"]` in each owned launch ConfigMap as `agentplane.env.Launch`.
-   Check the Environment name and UID, the exact issued `sandbox.control_uri` including credential
+   Check the Environment name and UID, the exact issued `environment.control_uri` including credential
    ID and the absence of retired Environment tag 1. Check the actual mounted file too. A Pod projection
    can lag, and restarting the service in a VM can reuse its boot-time launch disk. Wait for
    projection or boot a fresh VMI under the URI writer as needed.

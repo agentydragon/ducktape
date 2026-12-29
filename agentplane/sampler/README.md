@@ -78,7 +78,10 @@ reports them and the Goose schema version to the App only.
 Goose 78 retires the completed placement and response summary jobs. Goose 79
 creates an empty [executor selection](migrations/00079_executor_selection.sql).
 Goose 80 registers the initial empty pass so the App can report its status.
-Deployment alone selects no Sessions and starts no executor rewrites.
+Goose 83 registers `session_executor_uids_historical` for Sessions outside that selection.
+It skips live owners and checks any local History pin before rewriting the executor.
+On a restored database, finish the upgrade with a compatible reader before starting a
+UID-only Sampler. Check both jobs and repeat the [census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).
 **Before selecting Sessions**, drain writers of named executors and their open execution
 streams. Runtime compares the full scope of a live connection when resuming it.
 Verify UID-only executor support (#28425 or
@@ -107,11 +110,10 @@ journal. Its data stays intact. If a proof crosses the commit, retry from the la
 verified cursor. An invalid configuration, conflicting pin or selection mismatch rolls
 back the batch. Recheck the evidence before withdrawing or replacing a stale selection.
 
-Keep both readers through rollout and rollback. A rollback must tolerate already converted
-rows. Completion covers only the selected batch. Check for leftover selections
+A rollback must tolerate already converted rows. Completion covers only the selected batch. Check for leftover selections
 (including already-current rows), then repeat the census for `namespace_owner`
-and `named_executor`. Keep the readers until both counts are zero, including
-restore and rollback sources. Recheck and select any later repairs separately.
+and `named_executor`. Both counts must be zero before serving, including on a restored copy.
+Recheck and select any later repairs separately.
 
 Migration 0050 requires the original admission source ID and timestamp on every command.
 Before upgrading a restored database, check for missing values with the following query.

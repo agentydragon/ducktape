@@ -287,12 +287,6 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 	case *recordspb.PolicySet:
 		old, editing := previous.(*recordspb.PolicySet)
 		for _, rule := range stored.GetSpec().GetGrants() {
-			// Add typed lists only after keyedRequest hashes the submitted spec.
-			if policy := rule.GetAutoApprove(); policy != nil {
-				if err := grants.AddTypedLists(policy); err != nil {
-					return status.Error(codes.InvalidArgument, err.Error())
-				}
-			}
 			if target := rule.GetSession().GetTargetIdentity(); target.GetName() != "" {
 				uid, err := uuid.Parse(target.GetUid())
 				if err != nil || uid == uuid.Nil {

@@ -25,7 +25,7 @@ export function outstandingCommandConversation(): {
     { text: ".", reason: cannotApply },
     { text: ".", reason: cannotApply },
     { text: "continue", reason: cannotApply },
-    { text: ".", reason: "sandbox_deleted" },
+    { text: ".", reason: "environment_deleted" },
     {
       text: ".",
       reason:
@@ -69,7 +69,7 @@ export function outstandingCommandConversation(): {
     commandId: queuedId,
     operation: Operation.SUBMIT_INPUT,
     state: DeliveryState.QUEUED_IN_DISPATCHER,
-    reason: "sandbox_resuming",
+    reason: "environment_resuming",
     updatedAt: timestampAgo(500),
   };
   const archiveTestInput =
@@ -137,7 +137,7 @@ export function outstandingCommandConversation(): {
 /** A short message puts its wake failure indicator near the right edge. */
 export async function rememberShortRefusedWake(): Promise<void> {
   const commandId = "short-wake-refused";
-  const reason = "sandbox_wake_failed";
+  const reason = "environment_wake_failed";
   queuedReasons.set(commandId, reason);
   await rememberDispatched(RUNNING_SESSION, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
 }

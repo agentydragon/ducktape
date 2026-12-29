@@ -18,6 +18,7 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver import app_environment, native_artifacts, scenario
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Backend
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,10 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> list[LifecycleEvent]:
     async def delete_identity(_cluster: Cluster, _identity: dict[str, str]) -> None:
         return None
 
+    async def create_spec(_cluster: Cluster, backend: Backend) -> environment_service_pb2.EnvironmentSpec:
+        return backend.spec
+
+    monkeypatch.setattr(app_environment, "create_spec", create_spec)
     monkeypatch.setattr(app_environment, "create_scenario_identity", create_identity)
     monkeypatch.setattr(app_environment, "delete_scenario_identity", delete_identity)
 

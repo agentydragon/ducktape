@@ -37,7 +37,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		ctx, "Environment Runtime CreateSession",
 		trace.WithAttributes(
 			attribute.String("session.id", request.GetSessionId()),
-			attribute.String("sandbox.name", r.config.Launch.GetSandbox().GetName()),
+			attribute.String("environment.name", r.config.Launch.GetEnvironment().GetName()),
 		),
 	)
 	defer func() { observability.End(span, resultErr) }()
@@ -55,14 +55,13 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		return nil, err
 	}
 	if r.isClosing() {
-		return nil, status.Error(codes.Aborted, "this Sandbox is quiesced")
+		return nil, status.Error(codes.Aborted, "this Environment is quiesced")
 	}
 	spec := proto.CloneOf(request.Spec)
 	spec.Instructions = sessioninstructions.Compose(r.config.PlatformInstructions, request.SessionId, spec.Instructions)
 	placement := spec.GetPlacement().GetEnvironmentHosted()
 	if placement == nil || (placement.GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && placement.GetHarness() != sessionpb.Harness_HARNESS_CODEX) ||
-		sessionplacement.TargetUID(spec.GetPlacement()) != r.config.Launch.GetSandbox().GetUid() ||
-		!sessionplacement.SetTargetUID(spec.GetPlacement(), r.config.Launch.GetSandbox().GetUid()) {
+		r.config.Launch.GetEnvironment().GetUid() == "" || sessionplacement.TargetUID(spec.GetPlacement()) != r.config.Launch.GetEnvironment().GetUid() {
 		return nil, status.Error(codes.InvalidArgument, "spec.environment_hosted must select this exact environment and a native harness")
 	}
 	if !filepath.IsAbs(spec.Cwd) || spec.Model == "" {
@@ -119,7 +118,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		}
 		return attached, nil
 	}
-	if guard := request.GetGuard(); guard.GetPlacementGeneration() != 1 || guard.GetEnvironmentUid() != r.config.Launch.GetSandbox().GetUid() {
+	if guard := request.GetGuard(); guard.GetPlacementGeneration() != 1 || guard.GetEnvironmentUid() != r.config.Launch.GetEnvironment().GetUid() {
 		return nil, status.Error(codes.FailedPrecondition, "only initial placement can reserve a new Session")
 	}
 	if request.GetGuard().GetContinuation() != nil {
@@ -239,7 +238,7 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 		if err != nil {
 			return nil, rpcError(err)
 		}
-		if record.AdmissionFenced || !sameHandoff(handoff, record.GetHandoff(), r.config.Launch.GetSandbox().GetName(), r.config.Launch.GetSandbox().GetUid()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
+		if record.AdmissionFenced || !sameHandoff(handoff, record.GetHandoff(), r.config.Launch.GetEnvironment().GetName(), r.config.Launch.GetEnvironment().GetUid()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
 			return nil, status.Error(codes.AlreadyExists, "Session already has a different reservation")
 		}
 		if _, err := r.sessions.Wait(ctx, id); err != nil {
@@ -322,11 +321,11 @@ func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.Inspect
 	launch := r.config.Launch
 	target := req.GetDestinationEnvironmentUid()
 	if !launch.GetScopeRuntimeState() || r.config.HarnessStoreUID == "" || r.config.HarnessStoreUID != req.GetPrevious().GetContinuation().GetHarnessStoreUid() ||
-		target == "" || target != launch.GetSandbox().GetUid() {
+		target == "" || target != launch.GetEnvironment().GetUid() {
 		return nil, nil, nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
 	}
 	uid, err := uuid.Parse(req.GetPrevious().GetEnvironmentUid())
-	if err != nil || uid == uuid.Nil || uid.String() != req.GetPrevious().GetEnvironmentUid() || uid.String() == launch.GetSandbox().GetUid() {
+	if err != nil || uid == uuid.Nil || uid.String() != req.GetPrevious().GetEnvironmentUid() || uid.String() == launch.GetEnvironment().GetUid() {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "expected an exact previous Environment UID")
 	}
 	previous := sessionStore(filepath.Join(r.config.StateDir, "environments", uid.String()))
@@ -400,9 +399,7 @@ func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal
 		return nil, nil, err
 	}
 	next := proto.CloneOf(record)
-	if !sessionplacement.SetTargetUID(retained.Placement(next), destination) {
-		return nil, nil, status.Error(codes.FailedPrecondition, "invalid native placement")
-	}
+	next.Placement.EnvironmentUid = destination
 	next.PlacementGeneration = previous.PlacementGeneration + 1
 	if next.PlacementGeneration <= 1 {
 		return nil, nil, status.Error(codes.FailedPrecondition, "placement generation exhausted")
@@ -575,7 +572,7 @@ func (r *Runtime) authorizeSessionIdentityLocked(authorization *runtimecontrol.A
 		return status.Error(codes.Unavailable, "environment Runtime is unavailable")
 	}
 	if running && !r.acceptingLocked() {
-		return status.Error(codes.Aborted, "this Sandbox is quiesced")
+		return status.Error(codes.Aborted, "this Environment is quiesced")
 	}
 	if r.desired.Mode != lifecycle.Running && r.desired.Mode != lifecycle.Quiescing {
 		return status.Error(codes.Unavailable, "environment is not serving Session calls")

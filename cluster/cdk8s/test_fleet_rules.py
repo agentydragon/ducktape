@@ -1,3 +1,4 @@
+import json
 from typing import Any
 
 import pytest
@@ -70,18 +71,15 @@ def test_pod_hardening_covers_init_containers_and_crd_pod_templates() -> None:
         "metadata": {"name": "runner"},
         "spec": {"podTemplate": {"spec": {**_HARDENED, "containers": [{"name": "runner"}]}}},
     }
-    own_template = {
-        "apiVersion": "agentplane.m.allegedly.works/v1alpha1",
-        "kind": "EnvironmentTemplate",
-        "metadata": {"name": "own"},
-        "spec": {"forProvider": {"pod": {"spec": {"containers": [{"name": "runner", "resources": _RESOURCES}]}}}},
-    }
-    # KubeVirt builds a VM template's launcher Pod; the template holds no pod spec to check.
-    own_vm_template = {
-        "apiVersion": "agentplane.m.allegedly.works/v1alpha1",
-        "kind": "EnvironmentTemplate",
-        "metadata": {"name": "own-vm"},
-        "spec": {"forProvider": {"vm": {"template": {"spec": {"domain": {"devices": {}}}}}}},
+    environment_setup = {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {"name": "environment-pod-setup"},
+        "data": {
+            "pod.json": json.dumps(
+                {"spec": {**_HARDENED, "containers": [{"name": "codex-executor"}, {"name": "environment-runtime"}]}}
+            )
+        },
     }
     deployment = _deployment(
         "with-init",
@@ -89,12 +87,12 @@ def test_pod_hardening_covers_init_containers_and_crd_pod_templates() -> None:
         pod={**_HARDENED, "initContainers": [{"name": "migrate"}]},
     )
     assert [
-        error.split(":")[0]
-        for error in pod_hardening([sandbox, own_template, own_vm_template, deployment], unhardened=set())
+        error.split(":")[0] for error in pod_hardening([sandbox, environment_setup, deployment], unhardened=set())
     ] == [
         "SandboxTemplate/runner container runner",
         "SandboxTemplate/runner container runner",
-        "EnvironmentTemplate/own container runner",
+        "ConfigMap/environment-pod-setup container environment-runtime",
+        "ConfigMap/environment-pod-setup container environment-runtime",
         "Deployment/with-init container migrate",
         "Deployment/with-init container migrate",
     ]

@@ -1,0 +1,22 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "backoff",
+    srcs = ["backoff.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/protosettings/backoff",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = ["//agentplane/proto:backoff_go_proto"],
+)
+
+go_test(
+    name = "backoff_test",
+    srcs = ["backoff_test.go"],
+    embed = [":backoff"],
+    deps = [
+        "//agentplane/proto:backoff_go_proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)

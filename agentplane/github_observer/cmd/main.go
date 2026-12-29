@@ -35,6 +35,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -185,7 +186,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	if err != nil {
 		return err
 	}
-	serverOptions := append(methods.ServerOptions(options.RequestTimeout), observability.GRPCServerOption())
+	serverOptions := append(methods.ServerOptions(options.RequestTimeout), grpctracing.ServerOption())
 	tlsConfig, err := listener.TLSConfigWithServices(s.GetRpc(), sessionDispatcher.GetTls().GetClientUri())
 	if err != nil {
 		return err

@@ -36,7 +36,7 @@ export function dispatchWorkset(withNoticeVersions = false): {
         commandId: queued,
         operation: Operation.SUBMIT_INPUT,
         state: DeliveryState.QUEUED_IN_DISPATCHER,
-        reason: "sandbox_resuming",
+        reason: "environment_resuming",
       },
     ],
     recentIssues: [

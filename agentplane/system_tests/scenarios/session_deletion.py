@@ -26,11 +26,7 @@ from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_m
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
-from agentplane.system_tests.driver.environment import (
-    ENVIRONMENT_READY_SECONDS,
-    ENVIRONMENT_RUNTIME_CONTAINER,
-    POD_TEMPLATE,
-)
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, ENVIRONMENT_RUNTIME_CONTAINER, POD
 from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.environment_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready
@@ -66,25 +62,27 @@ async def _list_hosted_sessions(
 
 
 @asynccontextmanager
-async def _sandbox(
+async def _environment(
     cluster: Cluster, environment: EnvironmentServiceClient, name: str, policies: list[str]
 ) -> AsyncIterator[tuple[identity_pb2.EnvironmentTarget, identity_pb2.Identity]]:
-    """Yield the Sandbox and the exact Identity it runs as."""
-    # A replacement Sandbox of the same name gets its own Identity.
+    """Yield the Environment and the exact Identity it runs as."""
+    # A replacement Environment of the same name gets its own Identity.
     async with (
         scenario_identity(cluster, f"{name}-{uuid4().hex[:6]}", policies) as identity,
-        _sandbox_as(environment, name, identity_ref(identity)) as target,
+        _environment_as(environment, name, identity_ref(identity)) as target,
     ):
         yield target, identity_ref(identity)
 
 
 @asynccontextmanager
-async def _sandbox_as(
-    environment: EnvironmentServiceClient, name: str, identity: identity_pb2.Identity, *, store_uid: str = ""
+async def _environment_as(
+    environment: EnvironmentServiceClient, name: str, identity: identity_pb2.Identity, *, store_uid: str | None = None
 ) -> AsyncIterator[identity_pb2.EnvironmentTarget]:
     target = await environment.create_environment(
         environment_service_pb2.CreateEnvironmentRequest(
-            name=name, template=POD_TEMPLATE, acting_identity_uid=identity.uid, harness_store_uid=store_uid
+            name=name,
+            spec=await environment.create_spec(POD, harness_store_uid=store_uid),
+            acting_identity_uid=identity.uid,
         )
     )
     try:
@@ -97,7 +95,7 @@ async def _sandbox_as(
             if error.code != grpc.StatusCode.NOT_FOUND:
                 raise
         else:
-            # The scenario deletes the running Sandbox itself; cleanup only waits for that deletion.
+            # The scenario deletes the running Environment itself; cleanup only waits for that deletion.
             if current.observed_state.HasField("deletion_requested_at"):
                 await environment.wait_for_environment_removal(target, timeout_s=DELETE_SECONDS)
             else:
@@ -240,7 +238,7 @@ async def deployed_session_command_cannot_cross_deletion(
     gateway, _, _ = await service_caller(cluster, "sessions", certificate_secret="sessions-client-workload-tls")
     name = f"systest-deletion-{uuid4().hex[:8]}"
     session, positive, delayed, observed, probe_session = (str(uuid4()) for _ in range(5))
-    evidence: dict[str, object] = {"sandbox": name, "session": session, "delayed_command": delayed, "passed": False}
+    evidence: dict[str, object] = {"environment": name, "session": session, "delayed_command": delayed, "passed": False}
 
     def persist() -> None:
         (artifact / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
@@ -265,8 +263,10 @@ async def deployed_session_command_cannot_cross_deletion(
         identity = identity_ref(
             await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         )
-        sandbox = await stack.enter_async_context(_sandbox_as(environment, name, identity, store_uid=store_uid))
-        uid = sandbox.uid
+        environment_handle = await stack.enter_async_context(
+            _environment_as(environment, name, identity, store_uid=store_uid)
+        )
+        uid = environment_handle.uid
         spec = environment_session_spec(
             uid,
             harness=session_pb2.HARNESS_CODEX,
@@ -311,7 +311,7 @@ async def deployed_session_command_cannot_cross_deletion(
             timeout=15,
         )
         assert admitted.admission.event.command_admitted.command.command_id == positive
-        incarnation = (await environment.get_environment(sandbox)).observed_state
+        incarnation = (await environment.get_environment(environment_handle)).observed_state
         pod_name, pod_uid = incarnation.runtime_incarnation_name, incarnation.runtime_incarnation_uid
         assert pod_name
         assert pod_uid
@@ -367,7 +367,7 @@ async def deployed_session_command_cannot_cross_deletion(
         # The test Runtime creates this directory as its own UID before serving any requests.
         if not gate.is_dir():
             await capture_runtime()
-            raise AssertionError("The Sandbox is not running the deletion-test Runtime")
+            raise AssertionError("The Environment is not running the deletion-test Runtime")
         gate_stat = gate.stat()
         evidence["gate_owner"] = {"uid": gate_stat.st_uid, "gid": gate_stat.st_gid, "mode": oct(gate_stat.st_mode)}
         persist()
@@ -388,19 +388,19 @@ async def deployed_session_command_cannot_cross_deletion(
                     assert await asyncio.to_thread(entered.exists), entered
                     assert await asyncio.to_thread(entered.read_text) == delayed
             assert not call.done()
-            evidence.update({"sandbox_uid": uid, "pod_uid": pod_uid, "routed_before_deletion": True})
+            evidence.update({"environment_uid": uid, "pod_uid": pod_uid, "routed_before_deletion": True})
             persist()
             async with _retain_quiesced_pod(cluster, pod_name, pod_uid, artifact):
-                # EnvironmentService deletes a Sandbox once it reports Suspended, which the controller does on
+                # EnvironmentService deletes an Environment once it reports Suspended, which the controller does on
                 # reading the suspension, while the Runtime still runs and seals.
-                await environment.suspend_environment(sandbox)
+                await environment.suspend_environment(environment_handle)
                 await environment.wait_for_environment(
-                    sandbox,
+                    environment_handle,
                     lambda view: view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED,
                     timeout_s=30,
                 )
                 assert not call.done()
-                await environment.delete_environment(sandbox)
+                await environment.delete_environment(environment_handle)
                 evidence["deleted_while_held"] = True
                 # A new mutation is refused while the earlier call stays held.
                 async for attempt in assertion_attempts(timeout=30, interval=0.1):
@@ -416,7 +416,7 @@ async def deployed_session_command_cannot_cross_deletion(
                         assert refused.value.code() == grpc.StatusCode.UNAVAILABLE
                 evidence["proxy_observed_deletion"] = True
                 quiesced = await environment.wait_for_environment(
-                    sandbox,
+                    environment_handle,
                     lambda view: (
                         view.observed_state.HasField("deletion_requested_at")
                         and view.observed_state.quiesced_incarnation_uid == pod_uid
@@ -424,12 +424,12 @@ async def deployed_session_command_cannot_cross_deletion(
                     timeout_s=90,
                 )
                 quiesced_status = MessageToDict(quiesced.observed_state)
-                (artifact / "quiesced-sandbox-status.json").write_text(json.dumps(quiesced_status, indent=2) + "\n")
+                (artifact / "quiesced-environment-status.json").write_text(json.dumps(quiesced_status, indent=2) + "\n")
                 pod = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
                 assert pod["metadata"]["uid"] == pod_uid
                 assert not pod["metadata"].get("deletionTimestamp")
                 assert not (gate / "result").exists()
-                evidence["quiesced_before_release"] = {"sandbox_uid": uid, "status": quiesced_status}
+                evidence["quiesced_before_release"] = {"environment_uid": uid, "status": quiesced_status}
                 persist()
                 (gate / "release").touch()
                 with pytest.raises(grpc.aio.AioRpcError) as refused:
@@ -458,7 +458,7 @@ async def deployed_session_command_cannot_cross_deletion(
             (gate / "release").touch()
             call.cancel()
         # Removing the policy lets the unmodified controller finish deleting the old environment.
-        await environment.wait_for_environment_removal(sandbox, timeout_s=DELETE_SECONDS)
+        await environment.wait_for_environment_removal(environment_handle, timeout_s=DELETE_SECONDS)
         await cluster.kubectl("wait", f"pod/{pod_name}", "--for=delete", "--timeout=120s")
         async for attempt in assertion_attempts(timeout=120, interval=0.1):
             with attempt:
@@ -481,10 +481,10 @@ async def deployed_session_command_cannot_cross_deletion(
         # Identity and storage, so its startup can overlap the retained-store destination.
         async with asyncio.TaskGroup() as tasks:
             replacement_ready = tasks.create_task(
-                stack.enter_async_context(_sandbox(cluster, environment, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+                stack.enter_async_context(_environment(cluster, environment, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
             )
             destination_ready = tasks.create_task(
-                stack.enter_async_context(_sandbox_as(environment, name + "-next", identity, store_uid=store_uid))
+                stack.enter_async_context(_environment_as(environment, name + "-next", identity, store_uid=store_uid))
             )
         replacement_target, replacement_identity = replacement_ready.result()
         destination = destination_ready.result()

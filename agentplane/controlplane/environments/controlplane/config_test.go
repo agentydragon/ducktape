@@ -221,8 +221,8 @@ func TestEnvironmentOwnershipOutlastsTwoWriterPasses(t *testing.T) {
 		{ownership: "90s", writer: "45s", valid: false},
 	} {
 		t.Run(tc.ownership+"/"+tc.writer, func(t *testing.T) {
-			settings := strings.Replace(environmentServiceSettings, "sandbox_ownership_duration: 120s", "sandbox_ownership_duration: "+tc.ownership, 1)
-			settings = strings.Replace(settings, "sandbox_writer_timeout: 45s", "sandbox_writer_timeout: "+tc.writer, 1)
+			settings := strings.Replace(environmentServiceSettings, "sandbox_ownership_duration: 120s", "environment_ownership_duration: "+tc.ownership, 1)
+			settings = strings.Replace(settings, "sandbox_writer_timeout: 45s", "environment_writer_timeout: "+tc.writer, 1)
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+settings))
 			if _, err := LoadControlPlaneConfig(testDatabaseURL); (err == nil) != tc.valid {
 				t.Fatalf("LoadControlPlaneConfig() error = %v, want valid %v", err, tc.valid)

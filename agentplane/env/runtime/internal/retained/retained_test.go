@@ -7,13 +7,17 @@ import (
 	"path/filepath"
 	"testing"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestSessionRecordsUseCOSIState(t *testing.T) {
@@ -128,6 +132,198 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 	if restoredRecord.InitialModel != "old-model" || restoredRecord.InitialReasoningEffort != "old-effort" || restoredRecord.NativeSessionId == nil || *restoredRecord.NativeSessionId != "native-session" || restoredRecord.EventSourceId != "source" || !bytes.Equal(restoredRecord.ProtoReflect().GetUnknown(), unknown) {
 		t.Fatalf("restored concurrent updates = %+v", restoredRecord)
 	}
+}
+
+func TestLoadUpgradesNestedPlacementInDurableSessionRecord(t *testing.T) {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "state")
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	uid := "00000000-0000-4000-8000-000000000123"
+	unrelated := []byte{0xa0, 0x06, 0x07} // Field 100, varint 7.
+	placementUnknown := append(legacyEnvironmentPlacement("sandbox", uid), unrelated...)
+	identity := &identitypb.Identity{Name: "execution-identity", Uid: "00000000-0000-4000-8000-000000000124"}
+	record := &Record{
+		Placement:         &sessionpb.EnvironmentHostedPlacement{Harness: sessionpb.Harness_HARNESS_CLAUDE},
+		ExecutionIdentity: identity,
+		HarnessStoreUid:   "00000000-0000-4000-8000-000000000125",
+		NativeSessionId:   proto.String("native-session"),
+		Handoff: &harnesshostpb.InspectHandoffRequest{
+			SessionId: "session", ExecutionIdentity: identity, DestinationEnvironmentUid: uid,
+		},
+		HandoffSeal: &sessionpb.Sealed{Cursor: 9, IncarnationUid: proto.String("00000000-0000-4000-8000-000000000126")},
+		Cwd:         "/workspace", InitialModel: "route/model", EventSourceId: "event-source",
+	}
+	record.Placement.ProtoReflect().SetUnknown(placementUnknown)
+	record.ProtoReflect().SetUnknown([]byte{0xa8, 0x06, 0x09}) // Field 101, varint 9.
+	seedCOSIRecord(t, stateDir, "session", record)
+
+	resources, backing, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, SessionRecordRegistration()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(filepath.Join(stateDir, "sessions"), resources, record.HarnessStoreUid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := proto.CloneOf(record)
+	expected.Placement.EnvironmentUid = uid
+	expected.Placement.ProtoReflect().SetUnknown(unrelated)
+	got, err := store.Read("session")
+	if err != nil || !proto.Equal(got, expected) {
+		t.Fatalf("upgraded durable Session = %v, %v; want %v", got, err, expected)
+	}
+	if err := backing.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The upgrade is durable: the next process reads the direct placement.
+	reopened, reopenedBacking, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, SessionRecordRegistration()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopenedBacking.Close()
+	reopenedStore, err := OpenStore(filepath.Join(stateDir, "sessions"), reopened, record.HarnessStoreUid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopenedRecord, err := reopenedStore.Read("session")
+	if err != nil || !proto.Equal(reopenedRecord, expected) {
+		t.Fatalf("reopened durable Session = %v, %v; want %v", reopenedRecord, err, expected)
+	}
+}
+
+func TestLoadRejectsAmbiguousNestedPlacementWithoutWriting(t *testing.T) {
+	uid := "00000000-0000-4000-8000-000000000223"
+	validNested := nestedEnvironment("sandbox", uid)
+	duplicateUID := append(bytes.Clone(validNested), appendStringField(nil, 2, uid)...)
+	unknownNested := appendStringField(bytes.Clone(validNested), 3, "future")
+	tests := []struct {
+		name   string
+		direct string
+		wire   []byte
+	}{
+		{name: "mixed direct and nested", direct: uid, wire: placementField(validNested)},
+		{name: "duplicate nested UID", wire: placementField(duplicateUID)},
+		{name: "noncanonical nested UID", wire: legacyEnvironmentPlacement("sandbox", "not-a-uid")},
+		{name: "unknown nested field", wire: placementField(unknownNested)},
+		{name: "wrong outer wire type", wire: protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 1)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			stateDir := filepath.Join(root, "state")
+			if err := os.Mkdir(stateDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			record := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{
+				EnvironmentUid: test.direct, Harness: sessionpb.Harness_HARNESS_CLAUDE,
+			}}
+			record.Placement.ProtoReflect().SetUnknown(test.wire)
+			seedCOSIRecord(t, stateDir, "session", record)
+
+			resources, backing, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, SessionRecordRegistration()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, loadErr := resources.Get(t.Context(), SessionResource("session", &Record{}).Metadata())
+			if loadErr == nil {
+				_ = backing.Close()
+				t.Fatal("loaded ambiguous persisted placement")
+			}
+			if err := backing.Close(); err != nil {
+				t.Fatal(err)
+			}
+			persisted := readUnvalidatedCOSIRecord(t, stateDir, "session")
+			if !proto.Equal(persisted, record) {
+				t.Fatalf("failed upgrade changed persisted Session: %v; want %v", persisted, record)
+			}
+		})
+	}
+}
+
+func TestLoadDoesNotPersistEarlierUpgradeWhenLaterRecordIsInvalid(t *testing.T) {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "state")
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	uid := "00000000-0000-4000-8000-000000000323"
+	valid := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{Harness: sessionpb.Harness_HARNESS_CLAUDE}}
+	valid.Placement.ProtoReflect().SetUnknown(legacyEnvironmentPlacement("sandbox", uid))
+	invalid := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{
+		EnvironmentUid: uid, Harness: sessionpb.Harness_HARNESS_CLAUDE,
+	}}
+	invalid.Placement.ProtoReflect().SetUnknown(legacyEnvironmentPlacement("sandbox", uid))
+	seedCOSIRecord(t, stateDir, "a-valid", valid)
+	seedCOSIRecord(t, stateDir, "z-invalid", invalid)
+
+	resources, backing, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, SessionRecordRegistration()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resources.Get(t.Context(), SessionResource("a-valid", &Record{}).Metadata())
+	if err == nil {
+		_ = backing.Close()
+		t.Fatal("loaded namespace containing an ambiguous later placement")
+	}
+	if err := backing.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if persisted := readUnvalidatedCOSIRecord(t, stateDir, "a-valid"); !proto.Equal(persisted, valid) {
+		t.Fatalf("earlier valid upgrade was written before the later invalid record: %v; want %v", persisted, valid)
+	}
+}
+
+func nestedEnvironment(name, uid string) []byte {
+	nested := appendStringField(nil, 1, name)
+	return appendStringField(nested, 2, uid)
+}
+
+func appendStringField(wire []byte, number protowire.Number, value string) []byte {
+	return protowire.AppendString(protowire.AppendTag(wire, number, protowire.BytesType), value)
+}
+
+func legacyEnvironmentPlacement(name, uid string) []byte {
+	return placementField(nestedEnvironment(name, uid))
+}
+
+func placementField(nested []byte) []byte {
+	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), nested)
+}
+
+func seedCOSIRecord(t *testing.T, stateDir, id string, record *Record) {
+	t.Helper()
+	allowLegacy := func(resource.Resource) error { return nil }
+	registration := cosistate.Registration{Type: SessionRecordType, Validate: allowLegacy}
+	resources, backing, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, registration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resources.Create(t.Context(), SessionResource(id, record), state.WithCreateOwner(lifecycle.EnvironmentOwner)); err != nil {
+		_ = backing.Close()
+		t.Fatal(err)
+	}
+	if err := backing.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readUnvalidatedCOSIRecord(t *testing.T, stateDir, id string) *Record {
+	t.Helper()
+	allowLegacy := func(resource.Resource) error { return nil }
+	registration := cosistate.Registration{Type: SessionRecordType, Validate: allowLegacy}
+	resources, backing, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, registration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backing.Close()
+	value, err := resources.Get(t.Context(), SessionResource(id, &Record{}).Metadata())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return proto.CloneOf(value.(*SessionRecord).TypedSpec().Value)
 }
 
 func TestSessionFieldUpdateDoesNotCreateRecord(t *testing.T) {

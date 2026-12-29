@@ -25,7 +25,7 @@ from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDe
 from agentplane.system_tests.driver import environment_cleanup
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, Backend
 from agentplane.system_tests.driver.environment_ownership import release_owned_environments, remember_environment
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready
 from agentplane.system_tests.driver.identity import (
@@ -91,14 +91,16 @@ async def _address(cluster: Cluster, core: k8s.CoreV1Api, service: str, port: in
 
 @asynccontextmanager
 async def _owned_native_environment(
-    cluster: Cluster, environment: EnvironmentServiceClient, name: str, template: str
+    cluster: Cluster, environment: EnvironmentServiceClient, name: str, backend: Backend
 ) -> AsyncIterator[tuple[EnvironmentTarget, Identity]]:
     """Own the acknowledged native Environment before readiness work and release its Identity last.
 
     Yields the Environment and the exact Identity incarnation it runs as."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
-        request = CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
+        request = CreateEnvironmentRequest(
+            name=name, spec=await environment.create_spec(backend), acting_identity_uid=identity["uid"]
+        )
         try:
             target = await environment.create_environment(request)
         except ServiceError as error:
@@ -211,7 +213,7 @@ async def capture_sampler_diagnostics(cluster: Cluster, core: k8s.CoreV1Api | No
 
 
 @asynccontextmanager
-async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[CentralStack]:
+async def central_stack(cluster: Cluster, *, backend: Backend) -> AsyncIterator[CentralStack]:
     async with AsyncExitStack() as cleanup, AsyncExitStack() as stack:
         with tracer.start_as_current_span(
             "system_test.central_sampler.setup", record_exception=False, set_status_on_exception=False
@@ -222,7 +224,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
             environment_name = "systest-central-" + uuid4().hex[:8]
             environment = await cleanup.enter_async_context(native_environment_client(cluster))
             environment_target, environment_identity = await cleanup.enter_async_context(
-                _owned_native_environment(cluster, environment, environment_name, template)
+                _owned_native_environment(cluster, environment, environment_name, backend)
             )
             environment_name, uid = environment_target.name, environment_target.uid
             with tracer.start_as_current_span(
@@ -230,7 +232,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 attributes={
                     "environment.name": environment_name,
                     "environment.uid": uid,
-                    "environment.template": template,
+                    "environment.backend": backend.name,
                 },
             ):
                 ready = await environment.wait_for_environment(

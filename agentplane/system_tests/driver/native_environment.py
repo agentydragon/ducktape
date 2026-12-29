@@ -12,7 +12,7 @@ from agentplane.controlplane.environments.testing.environment_ref import Environ
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, POD_TEMPLATE, Environments
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, POD, Backend, Environments
 from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.environment_ownership import release_owned_environments, remember_environment
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
@@ -73,12 +73,11 @@ async def native_environment_scope(
 
         environments.push_async_exit(release_owned)
 
-        async def create(
-            name: str, *, template: str = POD_TEMPLATE, spec: environment_service_pb2.EnvironmentSpec | None = None
-        ) -> environment_service_pb2.EnvironmentDescriptor:
+        async def create(name: str, *, backend: Backend = POD) -> environment_service_pb2.EnvironmentDescriptor:
+            spec = await platform.environment.create_spec(backend)
             identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
             request = environment_service_pb2.CreateEnvironmentRequest(
-                name=name, template="" if spec is not None else template, spec=spec, acting_identity_uid=identity["uid"]
+                name=name, spec=spec, acting_identity_uid=identity["uid"]
             )
             target = await platform.environment.create_environment(request)
             # Record an acknowledged create before checking any further contract or waiting for Ready.

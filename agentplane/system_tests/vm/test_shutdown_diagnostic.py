@@ -69,7 +69,7 @@ def test_records_ordered_guest_shutdown_and_correlated_host_evidence(output: Pat
         output_file.write(
             _cri("virt-handler", "Grace period expired, killing deleted VirtualMachineInstance old", uid="old-uid")
         )
-    write_progress(output, "sandbox_deleted", sandbox_uid="fake-sandbox-uid")
+    write_progress(output, "guest_deleted", environment_uid="fake-environment-uid")
 
     report = record(artifacts, output, NAMESPACE)
 
@@ -91,7 +91,7 @@ def test_records_ordered_guest_shutdown_and_correlated_host_evidence(output: Pat
 def test_correlates_and_classifies_a_kubevirt_forced_stop(output: Path, artifacts: Path) -> None:
     _serial(artifacts, ORDERLY_SERIAL)
     _host_logs(artifacts, forced=True)
-    write_progress(output, "sandbox_deleted")
+    write_progress(output, "guest_deleted")
 
     report = record(artifacts, output, NAMESPACE)
     lifecycle = report["guests"][0]["host_lifecycle"]
@@ -118,7 +118,7 @@ def test_domain_stopped_destroyed_is_a_forced_stop_without_kill_log(output: Path
             'DomainLifecycle event Domain event="stopped" detail="destroyed" with event id 5 reason 1 received',
         )
     )
-    write_progress(output, "sandbox_deleted")
+    write_progress(output, "guest_deleted")
 
     report = record(artifacts, output, NAMESPACE)
 
@@ -134,7 +134,7 @@ def test_domain_stopped_destroyed_is_a_forced_stop_without_kill_log(output: Path
 def test_missing_correlated_host_logs_is_not_reported_as_no_forced_stop(output: Path, artifacts: Path) -> None:
     _serial(artifacts, ORDERLY_SERIAL)
     _host_logs(artifacts, uid="unrelated-vmi")
-    write_progress(output, "sandbox_deleted")
+    write_progress(output, "guest_deleted")
 
     report = record(artifacts, output, NAMESPACE)
 
@@ -147,7 +147,7 @@ def test_missing_correlated_host_logs_is_not_reported_as_no_forced_stop(output: 
 def test_correlated_host_logs_without_shutdown_event_remain_unknown(output: Path, artifacts: Path) -> None:
     _serial(artifacts, ORDERLY_SERIAL)
     _host_logs(artifacts, shutdown_event=False)
-    write_progress(output, "sandbox_deleted")
+    write_progress(output, "guest_deleted")
 
     report = record(artifacts, output, NAMESPACE)
 
@@ -165,21 +165,21 @@ def test_correlated_host_logs_without_shutdown_event_remain_unknown(output: Path
     ("phase", "serial", "classification"),
     [
         ("not_started", b"", "fixture_setup_failed_before_test"),
-        ("started", b"", "sandbox_creation_or_guest_launch_not_observed_before_ready"),
-        ("sandbox_deleted", b"boot complete\n", "guest_ready_acpi_receipt_missing"),
-        ("sandbox_deleted", b"AGENTPLANE_GUEST_SHUTDOWN_REQUESTED\n", "acpi_received_shutdown_proof_missing"),
+        ("started", b"", "guest_launch_not_observed_before_ready"),
+        ("guest_deleted", b"boot complete\n", "guest_ready_acpi_receipt_missing"),
+        ("guest_deleted", b"AGENTPLANE_GUEST_SHUTDOWN_REQUESTED\n", "acpi_received_shutdown_proof_missing"),
         (
-            "sandbox_deleted",
+            "guest_deleted",
             b"AGENTPLANE_GUEST_SHUTDOWN_REQUESTED\nAGENTPLANE_GUEST_SHUTDOWN_COMPLETE\n",
             "shutdown_markers_missing_or_out_of_order",
         ),
         (
-            "sandbox_deleted",
+            "guest_deleted",
             b"AGENTPLANE_GUEST_SHUTDOWN_COMPLETE\nAGENTPLANE_GUEST_SHUTDOWN_REQUESTED\n"
             b"[  72.512345] reboot: Power down\n",
             "shutdown_markers_missing_or_out_of_order",
         ),
-        ("guest_ready", ORDERLY_SERIAL, "sandbox_deletion_not_completed"),
+        ("guest_ready", ORDERLY_SERIAL, "guest_deletion_not_completed"),
     ],
 )
 def test_classifies_incomplete_lifecycle_or_shutdown_evidence(
@@ -213,7 +213,7 @@ def test_refuses_receipts_that_are_not_complete_lines(output: Path, artifacts: P
         artifacts,
         b"not AGENTPLANE_GUEST_SHUTDOWN_REQUESTED\nAGENTPLANE_GUEST_SHUTDOWN_COMPLETE extra\nreboot: Power down",
     )
-    write_progress(output, "sandbox_deleted")
+    write_progress(output, "guest_deleted")
 
     report = record(artifacts, output, NAMESPACE)
 

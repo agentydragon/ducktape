@@ -61,7 +61,7 @@ func (s *summary) store(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) er
 	var err error
 	if s.Attached != nil {
 		p := s.Attached.GetSpec().GetPlacement()
-		if p != nil && !sessionplacement.SetTargetUID(p, sessionplacement.TargetUID(p)) {
+		if p != nil && sessionplacement.TargetUID(p) == "" {
 			return fmt.Errorf("%w: invalid attachment placement", ErrInconsistentFold)
 		}
 		attached, err = proto.Marshal(s.Attached)

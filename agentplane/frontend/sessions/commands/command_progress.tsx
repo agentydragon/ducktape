@@ -72,27 +72,42 @@ export function receiptProgressStage(
   return state === undefined ? "unknown" : (receiptStage[state] ?? "unknown");
 }
 
+// Retained receipts and older Dispatcher replicas still use sandbox_* codes.
+export function deliveryReasonLabel(reason: string | null | undefined): string | null | undefined {
+  return reason === "environment_deleted" || reason === "sandbox_deleted" ? "Environment was deleted" : reason;
+}
+
 /** Reasons the Dispatcher gives as `<reason>: <detail>`, where the detail names the failure it met. */
 export function waitingReasonLabel(reason: string | null | undefined): string | null | undefined {
   const detailOf = (prefix: string): string | null =>
     reason?.startsWith(`${prefix}:`) ? reason.slice(prefix.length + 1).trim() : null;
   const deadline = detailOf("wake_deadline_expired");
   if (deadline !== null) return `Environment did not become Ready within 10 minutes: ${deadline}`;
-  const wake = detailOf("sandbox_wake_failed");
+  const wake = detailOf("environment_wake_failed") ?? detailOf("sandbox_wake_failed");
   if (wake !== null) return `Dispatcher could not wake the Environment and keeps retrying: ${wake}`;
   const runner = detailOf("runner_unreachable");
   if (runner !== null) return `Dispatcher could not reach the runner and keeps retrying: ${runner}`;
   switch (reason) {
+    case "environment_wake_failed":
     case "sandbox_wake_failed":
       return "Dispatcher could not wake the Environment and keeps retrying";
+    case "environment_resuming":
     case "sandbox_resuming":
       return "Environment is waking; message is queued";
     case "wake_on_send_disabled":
       return "Message is queued; wake on message is off, so resume the Environment manually to send it";
+    case "environment_suspended":
     case "sandbox_suspended":
       return "Environment is suspended; message is queued until someone resumes it";
+    case "environment_not_ready":
     case "sandbox_not_ready":
       return "Environment is not ready; message is queued";
+    case "environment_operator_requested_stop":
+    case "sandbox_operator_requested_stop":
+      return "An operator stopped the Environment; resume it to send the queued message";
+    case "environment_wake_outcome_unknown":
+    case "sandbox_wake_outcome_unknown":
+      return "Dispatcher could not confirm whether the Environment resumed; message is queued";
     case "runner_refused_work":
       return "Waiting for Environment to resume";
     default:

@@ -854,10 +854,10 @@ func loadSystemdProofConfiguration(t *testing.T) (*envconfig.Configuration, stri
 	if err := proto.Unmarshal(data, launch); err != nil {
 		t.Fatal(err)
 	}
-	if launch.GetSandbox().GetUid() == "" {
-		t.Fatal("Sandbox launch has no owner UID")
+	if launch.GetEnvironment().GetUid() == "" {
+		t.Fatal("Environment launch has no owner UID")
 	}
-	return config, launch.GetSandbox().GetUid()
+	return config, launch.GetEnvironment().GetUid()
 }
 
 func readSystemdProofJSON(t *testing.T, path string, target proto.Message) {

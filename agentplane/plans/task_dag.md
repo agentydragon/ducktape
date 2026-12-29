@@ -28,6 +28,7 @@ Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
 - [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
+- [Agent-facing RPCs](#agent-facing-rpcs) · [prioritized inventory](agent_rpc_actions.md).
 - [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
 - [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
 
@@ -804,6 +805,7 @@ flowchart LR
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
+    AGENT_RPC_WATCH_HEALTH[Candidate: inspect provider health for one watch]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -922,11 +924,10 @@ callers, unknown methods and direct use of a delegated-only method are tested.
 ### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
 
 **Candidate; operator, 2026-12-28.** Publishing an RPC as an Action should need only its annotation.
-Today a group also needs an executor package, an [executor kind](../action_service/api/executor_kind.proto),
-settings rules, a [Python roster](../action_service/catalog.py) and per-Action lists in
-[staging](../../cluster/cdk8s/agentplane/staging.py). [#28702](https://github.com/agentydragon/ducktape/pull/28702)
-touches 28 files to publish two RPCs. The lists also drift: `sessions/attach` is annotated but missing
-from staging's, so it is not a direct tool.
+Existing delegated groups now [derive direct tools](../action_service/README.md#direct-tools).
+Adding a service still needs an [executor kind](../action_service/api/executor_kind.proto),
+[registration](../action_service/internal/services/services.go) and
+[deployment settings](../../cluster/cdk8s/agentplane/staging.py).
 
 Proposed order:
 
@@ -936,11 +937,13 @@ Proposed order:
 2. **Caller authority by default.** Every published RPC runs as the caller, as an Action without a
    profile already does. Annotate only the RPCs that may also run with the Action Service's authority.
    A deployment must still allow that authority, and the receiving service still authorizes the call.
-3. **Direct tools by default.** The MCP edge already lists only tools that policy approves for the
-   caller, so `direct_tools` need not repeat the choice. Check the tool count agents then see.
-4. **Names from the RPC.** Use the full method name in requests and policies, and `Service__Method` for
-   tools. Check MCP clients' name length limits. Accept old names until policies, the frontend and
-   agent guides have moved. Stored requests keep their old names and stay readable.
+3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
+   [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs become Actions.
+4. **Names from the RPC.** The [cutover PR](https://github.com/agentydragon/ducktape/pull/28843)
+   (open 2026-12-29 UTC) keeps the group prefix, e.g. `sessions__ReadMailbox`. Check MCP clients'
+   name length limits. Hold [alias removal](https://github.com/agentydragon/ducktape/pull/28886)
+   until policies, clients and guides have moved, cached tool lists have refreshed and queued or
+   approved requests using old names have drained. Stored requests must remain readable.
 
 Keep in deployment settings: service addresses, whether a service is offered, and use of the Action
 Service's authority. Keep approval in policy: an annotation must not grant access.
@@ -969,6 +972,16 @@ databases still hold its grants.
 
 **Exit:** the reader is restored under the chosen ownership, or its grants are revoked in every
 database and the role is dropped.
+
+### Agent-facing RPCs
+
+**Operator request, 2026-12-28.** Let agents complete routine work via Actions without a shell.
+Start with the [prioritized RPC inventory](agent_rpc_actions.md). Existing delegated groups can
+proceed independently of the bridge refactor.
+
+- **`AGENT_RPC_WATCH_HEALTH` · P0 candidate.** Let the inbox owner request provider diagnostics
+  for one watch via `GetSubscription`. Distinguish missing status, a current error and recovery
+  without changing the renewal version. Verify isolation between Identities.
 
 ### `PAGE_TITLE_BAR` — one title bar layout across pages
 
@@ -2730,8 +2743,6 @@ display and Git. Choose pinning or following replacement per declaration.
   `CredentialRef` still [looks up by name](../policy/SPEC.md#where-names-still-matter).
 - Decide what replaces History's [name-only Session search](../history_service/api/history_service.proto)
   and how to treat rows that carry only a name.
-- Retire the [nested placement and legacy executor readers](../proto/sessionplacement/target.go)
-  after the [retained-row census](migration_census.md#retained-executor-addresses-and-session-placements).
 - Decide how missing UIDs affect [cleanup previews](identity_ownership.md#follow-ups).
   Require the PolicyService dry run before optional Identity deletion in the Environment dialog.
 

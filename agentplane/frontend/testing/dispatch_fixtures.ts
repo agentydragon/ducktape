@@ -119,7 +119,7 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
                   sessionId: input.filter?.scope.case === "sessionId" ? input.filter.scope.value : undefined,
                   ...COMMAND_TARGET,
                   state: DeliveryState.QUEUED_IN_DISPATCHER,
-                  reason: queuedReasons.get(commandId) ?? "sandbox_resuming",
+                  reason: queuedReasons.get(commandId) ?? "environment_resuming",
                   updatedAt: timestampAgo(1_000),
                 }
               ),
@@ -205,6 +205,6 @@ export function recordDispatchCoverageLoss(sessionId: string): Promise<void> {
 export async function rememberDispatch(sessionId: string = RUNNING_SESSION): Promise<void> {
   await rememberDispatched(sessionId, "queued-dispatch", "Continue when the Environment is ready.", {
     state: DeliveryState.QUEUED_IN_DISPATCHER,
-    reason: "sandbox_resuming",
+    reason: "environment_resuming",
   });
 }

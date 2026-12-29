@@ -6,6 +6,7 @@ importing this package's conftest; tests can import helper types here directly.
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -35,7 +36,23 @@ from agentplane.testing.scripted_model import ScriptedModel
 # gazelle:include_dep @pypi//protobuf
 
 
-@pytest.fixture(params=[session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX], ids=["claude", "codex"])
+def _harnesses() -> tuple[session_pb2.Harness, ...]:
+    selected = os.environ.get("AGENTPLANE_E2E_TEST_HARNESS")
+    if selected is None:
+        return (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX)
+    if selected == "claude":
+        return (session_pb2.HARNESS_CLAUDE,)
+    if selected == "codex":
+        return (session_pb2.HARNESS_CODEX,)
+    raise ValueError(f"unsupported AGENTPLANE_E2E_TEST_HARNESS {selected!r}")
+
+
+_HARNESSES = _harnesses()
+
+
+@pytest.fixture(
+    params=_HARNESSES, ids=["claude" if harness == session_pb2.HARNESS_CLAUDE else "codex" for harness in _HARNESSES]
+)
 def harness(request: pytest.FixtureRequest) -> session_pb2.Harness:
     return cast(session_pb2.Harness, request.param)
 

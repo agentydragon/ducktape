@@ -230,7 +230,7 @@ func Load(path, launchPath string) (Resolved, *envconfig.Endpoint, error) {
 	if err != nil {
 		return Resolved{}, nil, err
 	}
-	if err := ValidateControlIdentity(config.Control, config.Launch.GetSandbox()); err != nil {
+	if err := ValidateControlIdentity(config.Control, config.Launch.GetEnvironment()); err != nil {
 		return Resolved{}, nil, err
 	}
 	for name, value := range environment {
@@ -338,7 +338,7 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 	}
 	launch := &envconfig.Launch{}
 	if err := loadLaunch(launchPath, launch); err != nil {
-		return Resolved{}, nil, fmt.Errorf("invalid Sandbox launch file: %w", err)
+		return Resolved{}, nil, fmt.Errorf("invalid Environment launch file: %w", err)
 	}
 	harnessStoreUID := launch.GetHarnessStoreUid()
 	if launch.HarnessStoreUid != nil && !canonicaluuid.Valid(harnessStoreUID) {
@@ -400,19 +400,19 @@ func loadLaunch(path string, launch *envconfig.Launch) error {
 	}
 	// No controller wrote both forms. Reject a second, potentially conflicting
 	// identity pin without interpreting it. Ignore unrelated unknown fields.
-	sandbox := launch.GetSandbox().ProtoReflect()
-	for wire := sandbox.GetUnknown(); len(wire) > 0; {
+	identity := launch.GetEnvironment().ProtoReflect()
+	for wire := identity.GetUnknown(); len(wire) > 0; {
 		number, _, n := protowire.ConsumeField(wire)
 		if n < 0 {
 			return protowire.ParseError(n)
 		}
 		if number == 1 {
-			return errors.New("launch contains retired Sandbox namespace")
+			return errors.New("launch contains retired Environment namespace")
 		}
 		wire = wire[n:]
 	}
-	sandbox.SetUnknown(nil)
+	identity.SetUnknown(nil)
 	launch.ProtoReflect().SetUnknown(nil)
-	_, err = launchControlID(launch.GetSandbox())
+	_, err = launchControlID(launch.GetEnvironment())
 	return err
 }

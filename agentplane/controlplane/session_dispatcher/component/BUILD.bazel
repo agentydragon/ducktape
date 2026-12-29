@@ -31,7 +31,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
         "//agentplane/net/peertls",
-        "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/client/identityclaims",

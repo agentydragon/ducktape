@@ -9,7 +9,7 @@ import pytest_bazel
 from agentplane.system_tests.vm.trace_contract import _codex_session_uids, _read_jsonl
 
 
-def test_driver_session_create_requires_ready_sandbox_identity() -> None:
+def test_driver_session_create_requires_ready_environment_identity() -> None:
     session_create: dict[str, object] = {
         "name": "system_test.session.create",
         "attributes": {"harness": "HARNESS_CODEX", "environment.uid": "missing-ready-span"},

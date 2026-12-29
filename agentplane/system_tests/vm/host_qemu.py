@@ -832,7 +832,7 @@ def _take_sample(
     stop: threading.Event,
     *,
     phase: str = "shutdown",
-    sandbox_uid: str | None = None,
+    environment_uid: str | None = None,
 ) -> None:
     pod_uid = _launcher_pod_uid(launcher, namespace)
     pod = launcher.name.removeprefix(f"{namespace}_").rsplit("_", 1)[0]
@@ -842,7 +842,7 @@ def _take_sample(
     with path.open("w") as output:
         output.write(
             f"HOST_QEMU_SNAPSHOT phase={phase} timestamp={datetime.now(UTC).isoformat(timespec='milliseconds')}\n"
-            f"launcher={launcher.name} pod={pod} pod_uid={pod_uid} sandbox_uid={sandbox_uid}\n"
+            f"launcher={launcher.name} pod={pod} pod_uid={pod_uid} environment_uid={environment_uid}\n"
             "QMP is read-only but may wake QEMU's main loop or vCPUs.\n"
         )
         if phase == "shutdown":
@@ -872,14 +872,14 @@ def snapshot_pending(kubectl: Kubectl, namespace: str, artifact_root: Path) -> N
 
 
 @contextmanager
-def observe_active_turn(artifact_root: Path, sandbox_name: str, sandbox_uid: str) -> Iterator[None]:
+def observe_active_turn(artifact_root: Path, environment_name: str, environment_uid: str) -> Iterator[None]:
     """Mark one VM turn for bounded pre-deadline host and vCPU snapshots."""
-    marker = artifact_root / "host-qemu" / "active-turns" / sandbox_name
+    marker = artifact_root / "host-qemu" / "active-turns" / environment_name
     pending = marker.with_name(f"{marker.name}.pending")
     marked = False
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
-        pending.write_text(sandbox_uid)
+        pending.write_text(environment_uid)
         pending.replace(marker)
         marked = True
     except OSError:
@@ -923,8 +923,8 @@ def _observe(kubectl: Kubectl, namespace: str, artifact_root: Path, stop: thread
                 completed.add(launcher)
                 continue
             pod = launcher.name.removeprefix(f"{namespace}_").rsplit("_", 1)[0]
-            sandbox_name = pod.removeprefix("virt-launcher-").rsplit("-", 1)[0]
-            marker = artifact_root / "host-qemu" / "active-turns" / sandbox_name
+            environment_name = pod.removeprefix("virt-launcher-").rsplit("-", 1)[0]
+            marker = artifact_root / "host-qemu" / "active-turns" / environment_name
             try:
                 turn_age = time.time() - marker.stat().st_mtime
             except FileNotFoundError:
@@ -949,7 +949,7 @@ def _observe(kubectl: Kubectl, namespace: str, artifact_root: Path, stop: thread
                         turn_count,
                         stop,
                         phase="turn",
-                        sandbox_uid=marker.read_text(),
+                        environment_uid=marker.read_text(),
                     )
                 except Exception as error:
                     _record_collector_error(artifact_root / "host-qemu" / launcher.name, error)

@@ -2,11 +2,12 @@
 dialect -- a cdk8s-plus workload, a raw `k8s.Kube*` object, or a CRD that embeds a pod
 template. Both patch in only what the workload leaves unset, so a value stated at construction
 wins. They reach the pod spec through `POD_SPEC_PATHS`, keyed by API group and kind, which the
-fleet rules also read.
+fleet rules also read. The fleet rules also read the Environment Pod setup.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from cdk8s import ApiObject, JsonPatch
@@ -23,9 +24,9 @@ POD_SPEC_PATHS: dict[tuple[str, str], str] = {
     ("batch", "Job"): "/spec/template/spec",
     ("batch", "CronJob"): "/spec/jobTemplate/spec/template/spec",
     ("extensions.agents.x-k8s.io", "SandboxTemplate"): "/spec/podTemplate/spec",
-    ("agentplane.m.allegedly.works", "EnvironmentTemplate"): "/spec/forProvider/pod/spec",
     ("", "PodTemplate"): "/template/spec",
 }
+_ENVIRONMENT_POD_KEY = "pod.json"
 _RUNTIME_DEFAULT = k8s.SeccompProfile(type="RuntimeDefault")
 _DROP_ALL = k8s.Capabilities(drop=["ALL"])
 
@@ -36,16 +37,20 @@ def workload_kind(manifest: dict[str, Any]) -> tuple[str, str]:
 
 
 def embeds_pod(manifest: dict[str, Any]) -> bool:
-    """Whether a rendered object carries a pod spec at its `POD_SPEC_PATHS` path. An Environments
-    template holds a Pod or a KubeVirt VM whose launcher KubeVirt builds."""
-    kind = workload_kind(manifest)
-    return kind in POD_SPEC_PATHS and not (
-        kind == ("agentplane.m.allegedly.works", "EnvironmentTemplate") and "vm" in manifest["spec"]["forProvider"]
-    )
+    """Whether a rendered object carries a pod spec `pod_spec` can read."""
+    return workload_kind(manifest) in POD_SPEC_PATHS or _is_environment_pod_setup(manifest)
+
+
+def _is_environment_pod_setup(manifest: dict[str, Any]) -> bool:
+    """Whether this is the ConfigMap Environment Pods start from (agentplane/environment_pod.py)."""
+    return workload_kind(manifest) == ("", "ConfigMap") and _ENVIRONMENT_POD_KEY in manifest.get("data", {})
 
 
 def pod_spec(manifest: dict[str, Any]) -> dict[str, Any]:
     """The pod spec inside a rendered workload; `KeyError` for a kind `POD_SPEC_PATHS` lacks."""
+    if _is_environment_pod_setup(manifest):
+        setup: dict[str, Any] = json.loads(manifest["data"][_ENVIRONMENT_POD_KEY])["spec"]
+        return setup
     spec = manifest
     for key in POD_SPEC_PATHS[workload_kind(manifest)].split("/")[1:]:
         spec = spec[key]

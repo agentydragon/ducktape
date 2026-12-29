@@ -8,7 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -42,7 +42,7 @@ func (c Config) ResolveModelConfig(ctx context.Context, harness sessionpb.Harnes
 		if c.ModelConfigTarget == nil {
 			return nil, errors.New("model configuration service is not configured")
 		}
-		conn, err := grpc.NewClient(*c.ModelConfigTarget, observability.GRPCClientOptions(insecure.NewCredentials(), grpc.WithNoProxy())...)
+		conn, err := grpc.NewClient(*c.ModelConfigTarget, grpctracing.ClientOptions(insecure.NewCredentials(), grpc.WithNoProxy())...)
 		if err != nil {
 			return nil, fmt.Errorf("configure model configuration service: %w", err)
 		}

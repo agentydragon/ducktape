@@ -9,11 +9,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 )
 
@@ -30,7 +29,7 @@ const (
 
 // observePullRequest runs under the subject lease and access fence checked by CompleteSubject. Its event and
 // observation commit together; mailbox fan-out can retry independently without losing a transition.
-func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, rechecks protosettings.Backoff, subject SubjectKey, access AccessKey, snapshot observation.PullRequest, at time.Time, changed *bool, tally *repairTally) error {
+func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, rechecks backoff.Backoff, subject SubjectKey, access AccessKey, snapshot observation.PullRequest, at time.Time, changed *bool, tally *repairTally) error {
 	if subject.Kind != "pull_request" {
 		return errors.New("a pull request observation requires a pull request subject")
 	}

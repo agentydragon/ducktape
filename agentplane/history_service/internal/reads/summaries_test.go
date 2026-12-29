@@ -95,11 +95,11 @@ func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 	}
 }
 
-func TestSummaryReadsHistoricalExecutorUID(t *testing.T) {
+func TestSummaryPreservesUnknownPlacementFields(t *testing.T) {
 	f := newFixture(t)
 	id := f.session(t, f.history, environmentName("legacy-"))
-	central := &sessionpb.CentralSamplerV1Placement{}
-	central.ProtoReflect().SetUnknown([]byte("\x0a\x0b\x0a\x04host\x12\x03uid"))
+	central := &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "uid"}
+	central.ProtoReflect().SetUnknown([]byte{0xa0, 6, 7})
 	attached, err := proto.Marshal(&sessionpb.Attached{Spec: &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: central}},
 	}})
@@ -110,8 +110,8 @@ func TestSummaryReadsHistoricalExecutorUID(t *testing.T) {
 		t.Fatal(err)
 	}
 	summary := batch(t, f, id.String())[id.String()]
-	if got := summary.GetAttached().GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid(); got != "uid" {
-		t.Fatalf("historical executor UID = %q", got)
+	if got := summary.GetAttached().GetSpec().GetPlacement().GetCentralSamplerV1(); !proto.Equal(got, central) {
+		t.Fatalf("returned placement = %v", got)
 	}
 }
 

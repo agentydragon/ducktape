@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from uuid import uuid4
 
 from tenacity import AsyncRetrying
@@ -16,9 +17,7 @@ from agentplane.proto import environment_lifecycle_pb2, session_pb2
 from agentplane.system_tests.deployment import launch_preset
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, Agent
 from agentplane.system_tests.driver.app_environment import wait_until_running
-from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, Environments
-from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, POD, Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.retry import assertion_attempts
@@ -32,11 +31,7 @@ def _polling(seconds: float) -> AsyncRetrying:
 
 
 async def a_preset_launches_an_initialized_editable_codex_session(
-    cluster: Cluster,
-    client: Client,
-    dispatcher: SessionDispatcherClient,
-    environments: Environments,
-    scripted: ScriptedUpstream,
+    client: Client, dispatcher: SessionDispatcherClient, environments: Environments, scripted: ScriptedUpstream
 ) -> None:
     with tracer.start_as_current_span(
         "system_test.launch_preset.resolve", record_exception=False, set_status_on_exception=False
@@ -46,15 +41,13 @@ async def a_preset_launches_an_initialized_editable_codex_session(
         session_preset = presets.session_presets[preset.session_preset]
     assert session_preset.harness == session_pb2.HARNESS_CODEX
 
-    # As the launch form does: allocate the Volumes, then launch on the preset's backend.
-    async with native_environment_client(cluster) as native:
-        spec = await native.create_spec(
-            environment_service_pb2.EnvironmentSpec(kubernetes_pod=preset.kubernetes_pod),
-            workspace_storage_class="local-path",
-            workspace_bytes=1 << 30,
-        )
+    # As the launch form does: launch on the preset's backend, with new Volumes.
+    backend = replace(POD, spec=environment_service_pb2.EnvironmentSpec(kubernetes_pod=preset.kubernetes_pod))
     view = await environments(
-        "systest-test-preset", spec=spec, preset=launch_preset.ENVIRONMENT_PRESET, policies=list(preset.policy_sets)
+        "systest-test-preset",
+        backend=backend,
+        preset=launch_preset.ENVIRONMENT_PRESET,
+        policies=list(preset.policy_sets),
     )
     assert view.configuration.preset == launch_preset.ENVIRONMENT_PRESET
 

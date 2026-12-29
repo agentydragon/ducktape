@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"database/sql"
 	"io"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -75,25 +77,66 @@ func (s testServer) notifySummaries(t *testing.T) {
 	}
 }
 
-func TestSummaryWatchesReconnectOnLeaseExpiryOrDrain(t *testing.T) {
-	for _, end := range []struct {
-		name  string
-		lease time.Duration
-		drain bool
-	}{
-		{name: "lease", lease: 200 * time.Millisecond},
-		{name: "drain", lease: time.Hour, drain: true},
-	} {
-		t.Run(end.name, func(t *testing.T) {
-			server := newServer(t, end.lease)
-			watch := server.watch(t, selectedWatch(everySummaryField()))
+// blockSummaryReads holds the table until the test ends and returns the blocking backend's PID.
+func blockSummaryReads(t *testing.T) (*sql.DB, int) {
+	t.Helper()
+	ctx := callContext(t)
+	admin := postgres.Open(t, integrationDatabase.URL)
+	tx, err := admin.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback() })
+	if _, err := tx.ExecContext(ctx, "LOCK TABLE session_history IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	return admin, postgres.BackendPID(t, ctx, tx)
+}
+
+func TestSummaryWatchRenewsDuringTheOpeningRead(t *testing.T) {
+	server := newServer(t, 200*time.Millisecond)
+	sessionID, _ := server.record(t)
+	blockSummaryReads(t)
+	// Sending caught_up would incorrectly report that the selected Session has no history.
+	watch := server.watch(t, selectedWatch(everySummaryField(), sessionID.String()))
+	watch.wantReconnectAndCleanEnd()
+}
+
+func TestSummaryWatchInterruptedDuringReread(t *testing.T) {
+	for _, end := range []string{"drain", "database cancellation"} {
+		t.Run(end, func(t *testing.T) {
+			server := newServer(t, time.Hour)
+			watch := server.watch(t, selectedWatch(everySummaryField(), uuid.NewString()))
 			watch.opening()
-			if end.drain {
+			ctx := callContext(t)
+			server.db.SetMaxOpenConns(1)
+			reader := postgres.BackendPID(t, ctx, server.db)
+			admin, blocker := blockSummaryReads(t)
+			server.notifySummaries(t)
+			postgres.WaitForBlocker(t, ctx, admin, reader, blocker)
+			if end == "drain" {
 				server.service.Drain()
+				watch.wantReconnectAndCleanEnd()
+				return
 			}
-			watch.wantReconnectAndCleanEnd()
+			// PostgreSQL reports the same cancellation code for a statement stopped
+			// independently of the lease. The watch must surface the failure.
+			if _, err := admin.ExecContext(ctx, "SELECT pg_cancel_backend($1)", reader); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := watch.stream.Recv(); status.Code(err) != codes.Unavailable {
+				t.Fatalf("watch ended with %v, want Unavailable", err)
+			}
 		})
 	}
+}
+
+func TestIdleSummaryWatchRenewsOnDrain(t *testing.T) {
+	server := newServer(t, time.Hour)
+	watch := server.watch(t, selectedWatch(everySummaryField()))
+	watch.opening()
+	server.service.Drain()
+	watch.wantReconnectAndCleanEnd()
 }
 
 func TestSelectedSummariesOpenWithUpsertsThenFollowChanges(t *testing.T) {

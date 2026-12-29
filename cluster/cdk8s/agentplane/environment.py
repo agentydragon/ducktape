@@ -1,6 +1,6 @@
 """One `Environment` per Agentplane stack (staging.py, the k3s fixture). Every
 construct in this package takes the whole environment and reads what it needs, so a value
-two constructs share (the egress CA name the runner template mounts, the namespace) is
+two constructs share (the egress CA name the Pod setup mounts, the namespace) is
 written once.
 """
 
@@ -118,7 +118,7 @@ class CentralSamplerProps:
 @dataclass(frozen=True)
 class EgressProps:
     basic_action_rules: Sequence[PolicySetSpecForProviderGrants]
-    # The interception CA's Secret/Bundle/ConfigMap name; the runner template
+    # The interception CA's Secret/Bundle/ConfigMap name; the Pod setup
     # mounts the ConfigMap by the same name.
     ca_secret_name: str
     credentials_namespace: str
@@ -250,7 +250,7 @@ class GitHubAppProps:
 
 
 @dataclass(frozen=True)
-class SandboxOwnership:
+class EnvironmentOwnership:
     """The Sandbox controller's pass bound, and how long a crashed controller's claims block its successor."""
 
     writer_timeout: duration_pb2.Duration
@@ -275,17 +275,15 @@ class Environment:
     app: AppProps | None
     actions: ActionsProps
     mcp_edge: McpEdgeProps
-    # Whether this environment has VM Environments: the runner VM template (environment_vm.py) and the egress
+    # Whether this environment has VM Environments: their setup (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_environments: bool
-    # Every runner template's workspace claim request, e.g. "50Gi".
-    workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
     history_event_block_profile: history_config.EventBlockProfile | None = None
     # Leave absent until all Pod and guest images (including rollback) support deadlines.
     runtime_deadlines: env_config.RuntimeDeadlines | None = None
-    # VM templates supply the equivalent policy on vm_executor.transport.
+    # VMs supply the equivalent policy on vm_executor.transport.
     pod_executor_transport: env_config.ExecutorTransport | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: catalog_pb2.Catalog | None = None
@@ -295,16 +293,13 @@ class Environment:
         default_factory=lambda: duration_pb2.Duration(seconds=30)
     )
     quiesce_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=30))
-    sandbox_ownership: SandboxOwnership = field(
-        default_factory=lambda: SandboxOwnership(
+    environment_ownership: EnvironmentOwnership = field(
+        default_factory=lambda: EnvironmentOwnership(
             writer_timeout=duration_pb2.Duration(seconds=45), duration=duration_pb2.Duration(seconds=120)
         )
     )
     # The shortest idle suspend duration EnvironmentService accepts.
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
-    independent_volume_defaults: bool = False
-    # For system tests whose Environments still start from templates.
-    accept_template_creates: bool = False
     storage_pool_writers: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()
@@ -316,10 +311,7 @@ class Environment:
     hostname_spread_services: frozenset[str] = frozenset()
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
     central_sampler: CentralSamplerProps | None = None
-    # Optional StorageClass for both claims owned by a VM Environment. If unset, they use the runner
-    # template's state claim class.
-    vm_storage_class: str | None = None
-    # Guest sizing and Runner cgroup budgets shared by the VM template and guest config seed.
+    # Guest sizing and Runner cgroup budgets shared by the VM setup and guest config seed.
     vm_resources: env_config.GuestResources | None = None
     vm_executor: env_config.Executor | None = None
     # Whether runner Pods delegate Codex command execution to a companion with its own PID namespace.
@@ -329,17 +321,10 @@ class Environment:
     vm_console_autologin: bool = False
     threads: bool = False
     github_observer_app: GitHubAppProps | None = None
-    # Non-secret environment defaults shared by every runner template workload container;
+    # Non-secret environment defaults shared by every runner Pod workload container;
     # the common pod builder applies them, and the runner explicitly forwards these names to harnesses.
     sandbox_workload_env: Mapping[str, str] = field(default_factory=lambda: {"TZ": "America/Los_Angeles"})
     # Image-owned values explicitly inherited by harnesses. Runtime configuration can override
     # these through harness_environment.values; undeclared Runner variables reach no harness.
     # Nixpkgs glibc needs TZDIR to resolve the deployment's TZ against the image's zoneinfo.
     harness_inherited_env: Sequence[str] = ("TZDIR",)
-
-    def __post_init__(self) -> None:
-        if self.vm_storage_class is not None:
-            if not self.vm_storage_class:
-                raise ValueError("vm_storage_class cannot be empty")
-            if not self.vm_environments:
-                raise ValueError("vm_storage_class requires vm_environments")

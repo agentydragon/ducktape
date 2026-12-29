@@ -28,10 +28,10 @@ _SAFE_ATTRIBUTES = frozenset(
         "service.instance.id",
         "process.pid",
         "deployment.environment.name",
-        "sandbox.name",
-        "sandbox.uid",
-        "sandbox.phase",
-        "sandbox.incarnation_uid",
+        "environment.name",
+        "environment.uid",
+        "environment.phase",
+        "environment.incarnation_uid",
         "runtime.boot_id",
         "runtime.proxy.allow_suspending",
         "runtime.proxy.pod_ready",
@@ -81,7 +81,7 @@ def _events(items: Iterable[Span.Event]) -> list[dict[str, object]]:
             values = _attributes(item.attributes)
             attributes = {
                 key: values[key]
-                for key in ("sandbox.incarnation_uid", "runtime.boot_id")
+                for key in ("environment.incarnation_uid", "runtime.boot_id")
                 if key in values and isinstance(values[key], str)
             }
             if len(attributes) != 2:

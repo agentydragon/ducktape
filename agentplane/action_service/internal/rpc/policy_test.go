@@ -257,7 +257,7 @@ const (
 // refusedSchema models a malformed schema stored before write-time validation.
 func refusedSchema() *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		ActionsV2: policyspec.Actions(testGroup, testAction),
+		Actions:   policyspec.Actions(testGroup, testAction),
 		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"type": 5}`)},
 	}}}
 }

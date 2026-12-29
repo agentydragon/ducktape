@@ -12,10 +12,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/loglevel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -67,7 +67,7 @@ func newModelConfigServerWithHealth(
 ) (*grpc.Server, *health.Server) {
 	methods := auth.HealthMethods()
 	methods[modelconfigpb.ModelConfigService_GetModelConfig_FullMethodName] = rule
-	server := grpc.NewServer(append(methods.ServerOptions(10*time.Second), observability.GRPCServerOption())...)
+	server := grpc.NewServer(append(methods.ServerOptions(10*time.Second), grpctracing.ServerOption())...)
 	modelconfigpb.RegisterModelConfigServiceServer(server, service)
 	healthStatus := health.NewServer()
 	healthpb.RegisterHealthServer(server, healthStatus)
@@ -86,5 +86,5 @@ func loggerFor(settings *llmingressconfig.Settings) *slog.Logger {
 
 // logLevel is the configured log_level; absent is INFO.
 func logLevel(settings *llmingressconfig.Settings) slog.Level {
-	return protosettings.SlogLevel(settings.GetLogLevel())
+	return loglevel.Slog(settings.GetLogLevel())
 }

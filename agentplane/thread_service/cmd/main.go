@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -90,7 +90,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 		return err
 	}
 	methods[discovery.Method] = reflectionRule
-	opts := append(methods.ServerOptions(timeout), observability.GRPCServerOption(), grpc.Creds(security))
+	opts := append(methods.ServerOptions(timeout), grpctracing.ServerOption(), grpc.Creds(security))
 	server := grpc.NewServer(append(opts, grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	changes, err := wakeups.Listen(ctx, url, store.ChangesChannel)
 	if err != nil {

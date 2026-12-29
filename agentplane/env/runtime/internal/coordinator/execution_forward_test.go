@@ -34,7 +34,7 @@ type directExecutionTestClient struct {
 	callCtx     context.Context
 	stopWatch   func() error
 	incarnation string
-	identity    *envconfig.Sandbox
+	identity    *envconfig.EnvironmentIdentity
 }
 
 func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string) *directExecutionTestClient {
@@ -43,10 +43,10 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	t.Cleanup(cancel)
 	runtimeClient := environmentruntimepb.NewEnvironmentRuntimeClient(conn)
-	bindTestIncarnation(t, runtimeClient, r.config.Launch.GetSandbox().GetUid(), incarnation)
+	bindTestIncarnation(t, runtimeClient, r.config.Launch.GetEnvironment().GetUid(), incarnation)
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watch, err := runtimeClient.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: r.config.Launch.GetSandbox().GetUid(), IncarnationUid: incarnation,
+		EnvironmentUid: r.config.Launch.GetEnvironment().GetUid(), IncarnationUid: incarnation,
 	})
 	if err != nil {
 		stopWatch()
@@ -66,8 +66,8 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 				}
 			}
 		},
-		callCtx:     fencedContext(ctx, r.config.Launch.GetSandbox().GetUid(), incarnation, first.GetEnvironmentRuntimeBootId()),
-		incarnation: incarnation, identity: r.config.Launch.GetSandbox(),
+		callCtx:     fencedContext(ctx, r.config.Launch.GetEnvironment().GetUid(), incarnation, first.GetEnvironmentRuntimeBootId()),
+		incarnation: incarnation, identity: r.config.Launch.GetEnvironment(),
 	}
 }
 
@@ -392,7 +392,7 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 		}
 	}
 	if changed == nil || changed.GetSandboxUid() != client.identity.GetUid() || changed.GetIncarnationUid() != "current-incarnation" {
-		t.Fatalf("stale OpenSession details = %v, want verified Sandbox %q and incarnation %q", status.Convert(err).Details(), client.identity.GetUid(), "current-incarnation")
+		t.Fatalf("stale OpenSession details = %v, want verified Environment %q and incarnation %q", status.Convert(err).Details(), client.identity.GetUid(), "current-incarnation")
 	}
 
 	for _, test := range []struct {
@@ -402,9 +402,9 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 	}{
 		{name: "incomplete scope", mutate: func(scope *executorpb.ExecutionScope) { scope.ExpectedIncarnationUid = "" }, code: codes.InvalidArgument},
 		{name: "missing target", mutate: func(scope *executorpb.ExecutionScope) { scope.Destination.Target = nil }, code: codes.InvalidArgument},
-		{name: "foreign Sandbox", mutate: func(scope *executorpb.ExecutionScope) { scope.Destination.Target.Uid = "another-sandbox" }, code: codes.PermissionDenied},
-		{name: "foreign Sandbox with long Session ID", mutate: func(scope *executorpb.ExecutionScope) {
-			scope.Destination.Target.Uid = "another-sandbox"
+		{name: "foreign Environment", mutate: func(scope *executorpb.ExecutionScope) { scope.Destination.Target.Uid = "another-environment" }, code: codes.PermissionDenied},
+		{name: "foreign Environment with long Session ID", mutate: func(scope *executorpb.ExecutionScope) {
+			scope.Destination.Target.Uid = "another-environment"
 			scope.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: strings.Repeat("x", 129)}
 		}, code: codes.PermissionDenied},
 	} {

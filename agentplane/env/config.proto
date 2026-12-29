@@ -1,6 +1,6 @@
 // Environment Runtime's file contracts, shared by Pod and VM provisioning. cdk8s renders `Configuration`, the
-// template's policy (/run/agentplane/config/environment-runtime.json); the Sandbox controller writes `Launch`, the
-// Sandbox's identity (/run/agentplane/sandbox/launch.pb). Address, URL and arithmetic budget checks live in
+// template's policy (/run/agentplane/config/environment-runtime.json); the Environment controller writes `Launch`, the
+// Environment's identity (/run/agentplane/sandbox/launch.pb). Address, URL and arithmetic budget checks live in
 // agentplane/env/configuration.
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
@@ -15,7 +15,7 @@ import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/env/envconfig";
 
-// All Environment Runtime policy supplied by its template, separate from Sandbox launch identity.
+// All Environment Runtime policy supplied by its template, separate from Environment launch identity.
 message Configuration {
   option (buf.validate.message).cel = {
     id: "configuration.executor_codex"
@@ -542,10 +542,10 @@ message DebugCheckpoint {
   ];
 }
 
-// The Sandbox controller's binary per-Sandbox launch file.
+// The Environment controller's binary per-Environment launch file.
 message Launch {
-  Sandbox sandbox = 1 [(buf.validate.field).required = true];
-  // Scope the Session records on the state volume to this Sandbox's UID.
+  EnvironmentIdentity environment = 1 [(buf.validate.field).required = true];
+  // Scope the Session records on the state volume to this Environment's UID.
   bool scope_runtime_state = 2;
   reserved 3;
   reserved bootstrap;
@@ -553,7 +553,7 @@ message Launch {
   string harness_store_uid = 4;
 }
 
-message Sandbox {
+message EnvironmentIdentity {
   reserved 1;
   reserved namespace;
   // Exact workload SVID URI issued for this Runtime, including its credential ID.

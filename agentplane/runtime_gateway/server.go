@@ -23,6 +23,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sync/errgroup"
@@ -77,7 +78,7 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 	for name, rule := range auth.HealthMethods() {
 		methods[name] = rule
 	}
-	options := append(methods.ServerOptions(0), grpc.Creds(listenerCredentials), observability.GRPCServerOption(),
+	options := append(methods.ServerOptions(0), grpc.Creds(listenerCredentials), grpctracing.ServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
 	rpc := grpc.NewServer(options...)
 	proxy.RegisterGateway(rpc)
@@ -177,7 +178,7 @@ func (s *Server) environmentsConnection() (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	options := observability.GRPCClientOptions(credentials, grpc.WithNoProxy(), grpc.WithDisableRetry(),
+	options := grpctracing.ClientOptions(credentials, grpc.WithNoProxy(), grpc.WithDisableRetry(),
 		grpc.WithConnectParams(s.runtime.environmentsConnectParams()))
 	return grpc.NewClient(s.config.GetEnvironmentsTarget(), options...)
 }

@@ -283,5 +283,28 @@ async def test_case_reporting_without_recording_spans(monkeypatch: pytest.Monkey
         assert result.seconds > 0
 
 
+@pytest.mark.case_timeout(0.1)
+async def test_case_timeout_cancels_silent_scripted_request_and_drains_its_peer(request: pytest.FixtureRequest) -> None:
+    assert isinstance(request.node, pytest.Function)
+    requests: asyncio.Queue[None] = asyncio.Queue()
+    request_cancelled = asyncio.Event()
+
+    async def silent_request(_worker: None) -> None:
+        try:
+            await requests.get()
+        finally:
+            request_cancelled.set()
+
+    async def peer(_worker: None) -> None:
+        await request_cancelled.wait()
+
+    cases = {"silent": Case.for_item(request.node, silent_request), "peer": Case("peer", peer)}
+    async with asyncio.timeout(3), CaseBatch.running(cases, limit=2, worker_scope=nullcontext) as batch:
+        silent = await batch.result("silent")
+        assert isinstance(silent.error, TimeoutError)
+        assert (await batch.result("peer")).error is None
+        assert request_cancelled.is_set()
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

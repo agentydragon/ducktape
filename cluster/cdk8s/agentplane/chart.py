@@ -2,8 +2,7 @@
 adds its environment-only objects to what it returns; that is what generate_manifests (writes it to
 disk) and the tests (synthesize it in memory via `cdk8s.Testing`) build.
 
-The caller names the Pod execution environment the chart offers and the image it runs
-(`environment_template_name`, `environment_tools_image`). Workload service identities and each Runtime incarnation
+The caller names the image Environment Pods run (`environment_tools_image`). Workload service identities and each Runtime incarnation
 use the Agentplane workload CA (`cluster_ca.WORKLOAD_ISSUER`).
 """
 
@@ -78,7 +77,6 @@ def environment_chart(
     env: Environment,
     *,
     db: database.DbProps,
-    environment_template_name: str,
     environment_tools_image: str,
     egress_upstream_ca_secrets: Sequence[str] = (),
 ) -> Chart:
@@ -167,44 +165,38 @@ def environment_chart(
     frontend.Frontend(chart, "frontend", env).add_platform_resources()
     docs.Docs(chart, "docs", env)
     runner_scope = Construct(chart, "runner-sandbox")
-    runner_template = environment_pod.RunnerPodTemplate(
+    pod_setup = environment_pod.PodSetup(
         runner_scope,
-        "runner-template",
+        "pod-setup",
         env,
-        name=environment_template_name,
         image=environment_tools_image,
         image_pull_secret_names=sandbox_pod.PULL_SECRETS,
         codex_config_values=PRODUCTION_CONFIG,
     )
     if env.vm_environments:
-        relay_settings = runner_template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
+        relay_settings = pod_setup.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
         launcher_relay.LauncherRelayPolicy(
             runner_scope,
             "launcher-relay",
             namespace=env.namespace,
-            relay_template=runner_template.add_launcher_relay_template(name="launcher-relay"),
+            relay_template=pod_setup.add_launcher_relay_template(name="launcher-relay"),
             settings_config_map=relay_settings,
         )
-        storage_class = env.vm_storage_class or runner_template.storage_class
         vm_config = ConfigMap(
             runner_scope,
             "environment-vm-config",
             metadata=ApiObjectMetadata(name=f"{environment_vm.NAME}-config", namespace=env.namespace),
             data=environment_guest.guest_config_data(env, codex_config_values=PRODUCTION_CONFIG),
         )
-        environment_vm.EnvironmentVmTemplate(
+        environment_vm.VmSetup(
             runner_scope,
-            "environment-vm-template",
+            "vm-setup",
             env,
-            template_name=environment_vm.NAME,
             root_image=environment_vm.ROOT_IMAGE,
             config_map=vm_config,
             labels=environment_pod.ENVIRONMENT_RUNTIME_LABELS,
-            state_storage_class=storage_class,
-            workspace_storage_class=storage_class,
-        ).add_vm_setup()
-    runner_template.add_pod_setup()
-    runner_template.add_platform_resources(runner_scope)
+        )
+    pod_setup.add_platform_resources(runner_scope)
     environment_controller.ControllerResources(
         chart, "sandbox-controller", env, crossplane_provider_agentplane=crossplane_provider_agentplane.PODS
     ).add_platform_resources()

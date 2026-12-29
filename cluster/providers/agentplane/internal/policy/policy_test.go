@@ -104,7 +104,7 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	policySet := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
 		ForProvider: v1alpha1.PolicySetParameters{Grants: []v1alpha1.Grant{{
 			AutoApprove: &v1alpha1.ActionApproval{
-				ExactActions: &v1alpha1.Marker{}, Actions: map[string]v1alpha1.ActionNames{"sessions": {"change_model"}},
+				ExactActions: &v1alpha1.Marker{}, Actions: map[string]v1alpha1.ActionGroupNames{"sessions": {Names: v1alpha1.ActionNames{"change_model"}}},
 				ExecutionProfileID: new("caller"),
 			},
 		}}},
@@ -118,17 +118,17 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	}
 }
 
-func TestPolicySetRejectsDisagreeingActionLists(t *testing.T) {
+func TestPolicySetRejectsTwoActionMaps(t *testing.T) {
 	approval := &v1alpha1.ActionApproval{
 		ExactActions: &v1alpha1.Marker{},
-		Actions:      map[string]v1alpha1.ActionNames{"sessions": {"open", "read"}},
+		Actions:      map[string]v1alpha1.ActionGroupNames{"sessions": {Names: v1alpha1.ActionNames{"open", "read"}}},
 		ActionsV2:    map[string]v1alpha1.ActionGroupNames{"sessions": {Names: v1alpha1.ActionNames{"read", "open"}}},
 	}
 	cr := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
 		ForProvider: v1alpha1.PolicySetParameters{Grants: []v1alpha1.Grant{{AutoApprove: approval}}},
 	}}
 	if _, err := sets(nil).Desired(t.Context(), cr, nil); err == nil {
-		t.Fatal("accepted reordered actions")
+		t.Fatal("accepted two action maps")
 	}
 }
 

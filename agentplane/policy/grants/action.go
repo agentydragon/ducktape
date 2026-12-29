@@ -2,11 +2,7 @@ package grants
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
-	"slices"
-
-	"google.golang.org/protobuf/types/known/structpb"
 
 	pb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"google.golang.org/protobuf/proto"
@@ -25,32 +21,30 @@ func CheckAction(in *pb.ActionPolicy) error {
 	if len(in.ProtoReflect().GetUnknown()) != 0 {
 		return errors.New("unknown auto-approval constraints")
 	}
-	var actions map[string][]string
+	actions := in.GetActions()
 	if in.GetCallerIdentity() != nil {
-		if len(in.Actions) != 0 || len(in.ActionsV2) != 0 || in.ExecutionProfileId != nil || !proto.Equal(in.GetCallerIdentity(), &pb.ActionPolicy_CallerIdentityMode{}) {
+		if len(actions) != 0 || in.ExecutionProfileId != nil || !proto.Equal(in.GetCallerIdentity(), &pb.ActionPolicy_CallerIdentityMode{}) {
 			return errors.New("caller_identity accepts no constraints")
 		}
-	} else {
-		var err error
-		actions, err = EffectiveActionNames(in)
-		if err != nil {
-			return err
-		}
+		return nil
 	}
 	switch {
-	case in.GetCallerIdentity() != nil:
 	case len(actions) == 0:
 		return errors.New("actions lists no ActionGroup")
 	case in.GetExactActions() != nil, in.GetArgumentSchema() != nil, in.GetGithubPublicRepository() != nil:
 	case in.GetGithubRepository().GetOwner() != "" && in.GetGithubRepository().GetRepository() != "":
-	case len(in.GetHomeAssistantEntityControl().GetEntities()) != 0, len(in.GetHomeAssistantEntityControl().GetEntitiesV2()) != 0:
+	case len(in.GetHomeAssistantEntityControl().GetEntities()) != 0:
 	default:
 		return errors.New("missing auto-approval evaluator inputs")
 	}
 	if in.ExecutionProfileId != nil && !actionKey.MatchString(in.GetExecutionProfileId()) {
 		return errors.New("executionProfileId: invalid profile ID")
 	}
-	for group, names := range actions {
+	for group, list := range actions {
+		if list != nil && len(list.ProtoReflect().GetUnknown()) != 0 {
+			return errors.New("actions: unknown action-name fields")
+		}
+		names := list.GetNames()
 		if !actionKey.MatchString(group) {
 			return errors.New("actions: invalid group name")
 		}
@@ -67,120 +61,13 @@ func CheckAction(in *pb.ActionPolicy) error {
 		if len(control.ProtoReflect().GetUnknown()) != 0 {
 			return errors.New("homeAssistantEntityControl: unknown fields")
 		}
-		entities, err := EffectiveEntityServices(control)
-		if err != nil {
-			return err
-		}
-		for _, services := range entities {
-			if len(services) == 0 {
+		for _, list := range control.GetEntities() {
+			if list != nil && len(list.ProtoReflect().GetUnknown()) != 0 {
+				return errors.New("homeAssistantEntityControl.entities: unknown service fields")
+			}
+			if len(list.GetServices()) == 0 {
 				return errors.New("homeAssistantEntityControl.entities: entity lists no services")
 			}
-		}
-	}
-	return nil
-}
-
-// EffectiveActionNames reads either stored representation. When a staged writer supplies both,
-// it requires exact equality instead of merging the lists and broadening an approval.
-func EffectiveActionNames(in *pb.ActionPolicy) (map[string][]string, error) {
-	legacy := make(map[string][]string, len(in.GetActions()))
-	for group, list := range in.GetActions() {
-		names, err := legacyStrings(list, "actions: expected lists of strings")
-		if err != nil {
-			return nil, err
-		}
-		legacy[group] = names
-	}
-	typed := make(map[string][]string, len(in.GetActionsV2()))
-	for group, list := range in.GetActionsV2() {
-		if list == nil {
-			typed[group] = nil
-			continue
-		}
-		if len(list.ProtoReflect().GetUnknown()) != 0 {
-			return nil, errors.New("actions: unknown typed action-name fields")
-		}
-		typed[group] = slices.Clone(list.GetNames())
-	}
-	return selectStringLists(legacy, typed, "actions")
-}
-
-// EffectiveEntityServices reads either stored representation with the same fail-closed dual-write rule.
-func EffectiveEntityServices(in *pb.ActionPolicy_EntityControl) (map[string][]string, error) {
-	legacy := make(map[string][]string, len(in.GetEntities()))
-	for entity, list := range in.GetEntities() {
-		services, err := legacyStrings(list, "homeAssistantEntityControl.entities: expected lists of strings")
-		if err != nil {
-			return nil, err
-		}
-		legacy[entity] = services
-	}
-	typed := make(map[string][]string, len(in.GetEntitiesV2()))
-	for entity, list := range in.GetEntitiesV2() {
-		if list == nil {
-			typed[entity] = nil
-			continue
-		}
-		if len(list.ProtoReflect().GetUnknown()) != 0 {
-			return nil, errors.New("homeAssistantEntityControl.entities: unknown typed service fields")
-		}
-		typed[entity] = slices.Clone(list.GetServices())
-	}
-	return selectStringLists(legacy, typed, "homeAssistantEntityControl.entities")
-}
-
-func legacyStrings(list *structpb.ListValue, message string) ([]string, error) {
-	values := list.GetValues()
-	names := make([]string, len(values))
-	for i, value := range values {
-		name, ok := value.GetKind().(*structpb.Value_StringValue)
-		if !ok {
-			return nil, errors.New(message)
-		}
-		names[i] = name.StringValue
-	}
-	return names, nil
-}
-
-func selectStringLists(legacy, typed map[string][]string, field string) (map[string][]string, error) {
-	if len(legacy) == 0 {
-		return typed, nil
-	}
-	if len(typed) == 0 {
-		return legacy, nil
-	}
-	if len(legacy) != len(typed) {
-		return nil, fmt.Errorf("%s: legacy and typed lists differ", field)
-	}
-	for key, values := range legacy {
-		if typedValues, ok := typed[key]; !ok || !slices.Equal(values, typedValues) {
-			return nil, fmt.Errorf("%s: legacy and typed lists differ", field)
-		}
-	}
-	return typed, nil
-}
-
-// AddTypedLists fills missing typed maps on the validated copy of an older request.
-// Leave typed-only requests alone so a reconciler can remove the legacy fields.
-func AddTypedLists(in *pb.ActionPolicy) error {
-	if len(in.ActionsV2) == 0 && len(in.Actions) > 0 {
-		actions, err := EffectiveActionNames(in)
-		if err != nil {
-			return err
-		}
-		in.ActionsV2 = make(map[string]*pb.ActionNames, len(actions))
-		for key, names := range actions {
-			in.ActionsV2[key] = &pb.ActionNames{Names: names}
-		}
-	}
-	if control := in.GetHomeAssistantEntityControl(); len(control.GetEntitiesV2()) == 0 && len(control.GetEntities()) > 0 {
-		entities, err := EffectiveEntityServices(control)
-		if err != nil {
-			return err
-		}
-		control.EntitiesV2 = make(map[string]*pb.EntityServices, len(entities))
-		for key, services := range entities {
-			control.EntitiesV2[key] = &pb.EntityServices{Services: services}
 		}
 	}
 	return nil

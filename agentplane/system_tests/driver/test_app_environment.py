@@ -20,6 +20,7 @@ from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver import app_environment
 from agentplane.system_tests.driver.app_environment import EnvironmentNotReadyError, suspend_and_delete
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Backend
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind
 
@@ -114,6 +115,10 @@ def identity_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_delete_identity(_cluster: Cluster, _identity: dict[str, str]) -> None:
         return None
 
+    async def fake_create_spec(_cluster: Cluster, backend: Backend) -> environment_service_pb2.EnvironmentSpec:
+        return backend.spec
+
+    monkeypatch.setattr(app_environment, "create_spec", fake_create_spec)
     monkeypatch.setattr(app_environment, "create_scenario_identity", fake_create_identity)
     monkeypatch.setattr(app_environment, "delete_scenario_identity", fake_delete_identity)
 
@@ -550,7 +555,7 @@ async def test_scope_cleans_failed_boot_and_preserves_its_error(
     assert cleanup == [(created.name, created.uid)]
 
 
-async def test_scope_selects_vm_validation_from_controller_binding_after_template_rename(
+async def test_scope_selects_vm_validation_from_controller_binding(
     cluster: Cluster, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = create_autospec(Client, instance=True)
@@ -563,14 +568,12 @@ async def test_scope_selects_vm_validation_from_controller_binding_after_templat
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
     async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
-        assert await create("custom-vm", template="team-linux-x86") is view
+        assert await create("custom-vm") is view
 
     admitted.assert_awaited_once_with(cluster, created.name, created.uid, view.kubernetes_diagnostics.pod)
 
 
-async def test_scope_does_not_select_vm_validation_for_pod_with_a_vm_like_template_name(
-    cluster: Cluster, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_scope_does_not_select_vm_validation_for_pod(cluster: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "ordinary-pod")
     view = _environment(created.name, created.uid, ready=True)
@@ -581,7 +584,7 @@ async def test_scope_does_not_select_vm_validation_for_pod_with_a_vm_like_templa
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
     async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
-        assert await create("ordinary-pod", template="environment-vm-compat-tools") is view
+        assert await create("ordinary-pod") is view
 
     admitted.assert_not_awaited()
 
@@ -642,7 +645,7 @@ async def test_scope_captures_failed_vm_before_suspend_and_preserves_readiness_e
 
     with pytest.raises(EnvironmentNotReadyError, match="did not reach Ready") as raised:
         async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
-            await create(created.name, template="renamed-kvm-template")
+            await create(created.name)
 
     readiness.assert_awaited_once_with(client, created)
     assert raised.value is readiness_error
@@ -673,7 +676,7 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
 
     with pytest.raises(EnvironmentNotReadyError, match="VM was replaced") as raised:
         async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
-            await create("failed-vm", template="renamed-kvm-template")
+            await create("failed-vm")
 
     readiness.assert_awaited_once_with(client, created)
     assert raised.value is readiness_error
@@ -717,7 +720,7 @@ async def test_scope_skips_capture_for_pod_failure_and_ready_vm(
     async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
         with pytest.raises(EnvironmentNotReadyError, match="Pod did not reach Ready"):
             await create("failed-pod")
-        assert await create("ready-vm", template="renamed-kvm-template") is ready_vm
+        assert await create("ready-vm") is ready_vm
 
     assert captures == []
 
@@ -758,7 +761,7 @@ async def test_scope_keeps_generic_diagnostics_when_failed_readiness_has_no_bind
 
     with pytest.raises(EnvironmentNotReadyError, match="did not reach Ready") as raised:
         async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
-            await create("unbound-failure", template="environment-vm-old-pod")
+            await create("unbound-failure")
 
     readiness.assert_awaited_once_with(client, created)
     assert raised.value is readiness_error

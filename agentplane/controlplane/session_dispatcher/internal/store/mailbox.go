@@ -93,7 +93,7 @@ type MailboxEntry struct {
 	Content   MailboxContent
 }
 
-func mailboxEntryFrom(row sqlcdb.MailboxEntry) (*MailboxEntry, error) {
+func mailboxEntryFrom(row sqlcdb.MailboxItem) (*MailboxEntry, error) {
 	entry := &MailboxEntry{Cursor: row.Cursor, CreatedAt: row.CreatedAt.UTC()}
 	switch row.Kind {
 	case mailboxEventKind:
@@ -101,14 +101,14 @@ func mailboxEntryFrom(row sqlcdb.MailboxEntry) (*MailboxEntry, error) {
 	case mailboxMessageKind:
 		message := MailboxMessage{
 			SenderIdentityName: row.SenderIdentityName.String, SenderIdentityUID: row.SenderIdentityUID.String,
-			SenderEnvironmentName: row.SenderSandbox.String, IdempotencyKey: row.IdempotencyKey.String,
+			SenderEnvironmentName: row.SenderEnvironmentName.String, IdempotencyKey: row.IdempotencyKey.String,
 			FromSession: optionalString(row.FromSession),
 		}
 		if row.MessageID != nil {
 			message.ID = *row.MessageID
 		}
-		if row.SenderSandboxUID != nil {
-			message.SenderEnvironmentUID = *row.SenderSandboxUID
+		if row.SenderEnvironmentUID != nil {
+			message.SenderEnvironmentUID = *row.SenderEnvironmentUID
 		}
 		if row.Body != nil {
 			message.Body = *row.Body
@@ -351,8 +351,8 @@ func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID st
 			return q.InsertMailboxMessage(ctx, sqlcdb.InsertMailboxMessageParams{
 				SessionID: sessionID, Cursor: cursor, Kind: mailboxMessageKind, MessageID: uuid.NewString(),
 				SenderIdentityName: message.SenderIdentityName, SenderIdentityUID: message.SenderIdentityUID,
-				SenderSandbox: message.SenderEnvironmentName, IdempotencyKey: message.IdempotencyKey, Body: message.Body,
-				FromSession: ptrString(message.FromSession), SenderSandboxUID: message.SenderEnvironmentUID,
+				SenderEnvironmentName: message.SenderEnvironmentName, IdempotencyKey: message.IdempotencyKey, Body: message.Body,
+				FromSession: ptrString(message.FromSession), SenderEnvironmentUID: message.SenderEnvironmentUID,
 			})
 		})
 	})

@@ -319,6 +319,7 @@ py_library(
 py_library(
     name = "executor",
     srcs = ["executor.py"],
+    deps = [":environment"],
 )
 
 py_library(
@@ -376,6 +377,7 @@ py_test(
     deps = [
         ":central_sampler",
         ":cluster",
+        ":environment",
         ":environment_cleanup",
         ":environment_transport",
         "//:conftest",
@@ -444,6 +446,7 @@ py_test(
     deps = [
         ":app_environment",
         ":cluster",
+        ":environment",
         ":native_artifacts",
         ":scenario",
         "//:conftest",
@@ -476,9 +479,16 @@ py_test(
 )
 
 py_library(
+    name = "case_timing",
+    srcs = ["case_timing.py"],
+    deps = ["@pypi//pytest"],
+)
+
+py_library(
     name = "case_batch",
     srcs = ["case_batch.py"],
     deps = [
+        ":case_timing",
         ":cleanup",
         ":tracing",
         "@pypi//opentelemetry_api",
@@ -689,6 +699,7 @@ py_test(
     deps = [
         ":app_environment",
         ":cluster",
+        ":environment",
         ":environment_transport",
         ":runtime_kind",
         "//:conftest",
@@ -708,6 +719,7 @@ py_library(
     name = "environment_transport",
     srcs = ["environment_transport.py"],
     deps = [
+        ":environment",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
         "//agentplane/controlplane/environments/testing:environment_inventory",
@@ -743,9 +755,11 @@ py_library(
     deps = [
         ":cluster",
         ":dispatcher_transport",
+        ":environment",
         ":environment_transport",
         ":native_auth",
         ":tls",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher:client",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/grpc:calls",
@@ -791,6 +805,7 @@ py_test(
     name = "test_environment_transport",
     srcs = ["test_environment_transport.py"],
     deps = [
+        ":environment",
         ":environment_transport",
         "//:conftest",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
@@ -808,6 +823,7 @@ py_test(
     srcs = ["test_native_environment.py"],
     deps = [
         ":cluster",
+        ":environment",
         ":environment_transport",
         ":identity",
         ":native_environment",
@@ -851,7 +867,6 @@ py_library(
     deps = [
         ":cleanup_diagnostics",
         ":cluster",
-        ":environment",
         ":native_environment",
         ":native_platform",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
@@ -999,4 +1014,10 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
+)
+
+py_library(
+    name = "pod_setup",
+    srcs = ["pod_setup.py"],
+    deps = [":cluster"],
 )

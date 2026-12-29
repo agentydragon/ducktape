@@ -14,7 +14,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",
-        "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/policy/api:policy_service_go_proto",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

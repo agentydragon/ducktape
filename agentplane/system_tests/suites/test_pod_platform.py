@@ -16,7 +16,7 @@ import pytest_bazel
 
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import POD_TEMPLATE, Environments
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.native_environment import native_environment_scope
 from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients, native_environment_clients
 from agentplane.system_tests.driver.native_pod_pool import Borrow, shared_pod
@@ -98,7 +98,7 @@ async def test_cert_manager_reissues_a_deleted_tls_secret(cluster: Cluster) -> N
 
 
 async def test_a_command_box_presents_its_own_svid(cluster: Cluster, native_environment: Environments) -> None:
-    view = await native_environment(f"systest-egress-box-{uuid4().hex[:8]}", template=POD_TEMPLATE)
+    view = await native_environment(f"systest-egress-box-{uuid4().hex[:8]}")
     async with PolicyObjects(cluster=cluster) as policy_objects:
         await egress_native.a_command_box_presents_its_own_svid(cluster, view, policy_objects)
 

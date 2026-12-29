@@ -27,7 +27,7 @@ from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, 
 from agentplane.system_tests.driver.native_environment import wait_until_running
 from agentplane.system_tests.driver.native_platform import native_environment_clients
 from agentplane.system_tests.k3s import baseline
-from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
+from agentplane.system_tests.vm.configuration import VM
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener
 
@@ -304,7 +304,7 @@ async def _start_sandbox(
     async with native_environment_clients(cluster) as platform:
         target = await platform.environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name=name, template=SUPERVISION_TEMPLATE, acting_identity_uid=identity["uid"]
+                name=name, spec=await platform.environment.create_spec(VM), acting_identity_uid=identity["uid"]
             )
         )
         evidence["sandbox"] = {"name": target.name, "uid": target.uid}

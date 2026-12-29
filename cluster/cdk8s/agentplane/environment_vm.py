@@ -1,5 +1,6 @@
-"""The runner's VM template: the runner on the NixOS guest (agentplane/env/images/vm.nix), in a
-KubeVirt VM the Environment Controller makes from `spec.vm` (agentplane/controlplane/environments/SPEC.md § VMs).
+"""Agentplane's part of an Environment VM: the runner on the NixOS guest (agentplane/env/images/vm.nix), in a
+KubeVirt VM (agentplane/controlplane/environments/SPEC.md § VMs). VmSetup renders it as the ConfigMap the
+Environment Controller reads at each start.
 
 The guest gets what a runner Pod's container gets, as the disks vm.nix reads by serial: the public
 launch config (platform instructions included), the egress trust bundle, the runner
@@ -13,14 +14,6 @@ launcher.
 
 from __future__ import annotations
 
-import copy
-
-from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
-    EnvironmentTemplate,
-    EnvironmentTemplateSpec,
-    EnvironmentTemplateSpecForProvider,
-    EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType,
-)
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap
 from constructs import Construct
@@ -37,7 +30,6 @@ from kubevirt_virtualmachine_crds.io.kubevirt import (
     VirtualMachineSpecTemplateSpecVolumesContainerDisk,
 )
 
-from cluster.cdk8s.agentplane import template_storage
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.guest_contract import KUBEVIRT
 from cluster.cdk8s.config_format import json_config
@@ -59,8 +51,9 @@ def _memory_quantity(memory_bytes: int) -> str:
     return f"{memory_bytes // mebibyte}Mi" if memory_bytes % mebibyte == 0 else str(memory_bytes)
 
 
-class EnvironmentVmTemplate(EnvironmentTemplate):
-    """Build one VM template from an explicitly composed guest ConfigMap."""
+class VmSetup(ConfigMap):
+    """The VM, from an explicitly composed guest ConfigMap. Each image is its own key, as in
+    environment_pod.PodSetup; the controller adds the state and workspace volumes."""
 
     def __init__(
         self,
@@ -68,16 +61,12 @@ class EnvironmentVmTemplate(EnvironmentTemplate):
         id: str,
         env: Environment,
         *,
-        template_name: str,
         root_image: str | HostDiskRoot,
         config_map: ConfigMap,
         labels: dict[str, str],
-        state_storage_class: str,
-        workspace_storage_class: str,
         firmware: VirtualMachineSpecTemplateSpecDomainFirmware | None = None,
         root_disk_serial: str | None = None,
     ) -> None:
-        namespace = env.namespace
         resources = env.vm_resources
         if resources is None:
             raise ValueError("VM Sandboxes require vm_resources")
@@ -126,48 +115,25 @@ class EnvironmentVmTemplate(EnvironmentTemplate):
             root_disk_serial=root_disk_serial,
             autoattach_graphics_device=False,
         )
-        vm = VirtualMachine.manifest(
-            metadata=ApiObjectMetadata(name=template_name), spec=VirtualMachineSpec(template=template)
-        )["spec"]
-        self._namespace = namespace
-        self._vm = vm
-        self._images = {"runner_disk": RUNNER_DISK_IMAGE}
+        vm = VirtualMachine.manifest(metadata=ApiObjectMetadata(name=NAME), spec=VirtualMachineSpec(template=template))[
+            "spec"
+        ]
+        images = {"runner_disk": RUNNER_DISK_IMAGE}
         if isinstance(root_image, str):
-            self._images["vm_root"] = root_image
+            images["vm_root"] = root_image
         if firmware is not None and firmware.kernel_boot is not None and firmware.kernel_boot.container is not None:
-            self._images["vm_kernel"] = firmware.kernel_boot.container.image
-        super().__init__(
-            scope,
-            id,
-            metadata=ApiObjectMetadata(name=template_name, namespace=namespace),
-            spec=EnvironmentTemplateSpec(
-                for_provider=EnvironmentTemplateSpecForProvider(
-                    vm=vm,
-                    state_volume=template_storage.state_volume(state_storage_class, volume_mode="Filesystem"),
-                    workspace_volume=template_storage.workspace_volume(
-                        workspace_storage_class,
-                        EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM,
-                        size=env.workspace_claim_size,
-                    ),
-                )
-            ),
-        )
-
-    def add_vm_setup(self) -> None:
-        """This VM as a ConfigMap, for Environments launched from a typed spec. Each image is its own key, as in
-        RunnerPodTemplate.add_pod_setup; the controller adds the state and workspace volumes."""
-        keys = {reference: key for key, reference in self._images.items()}
-        vm = copy.deepcopy(self._vm)
+            images["vm_kernel"] = firmware.kernel_boot.container.image
+        keys = {reference: key for key, reference in images.items()}
         spec = vm["template"]["spec"]
         for volume in spec["volumes"]:
             if "containerDisk" in volume:
                 volume["containerDisk"]["image"] = keys[volume["containerDisk"]["image"]]
-        if "vm_kernel" in self._images:
+        if "vm_kernel" in images:
             container = spec["domain"]["firmware"]["kernelBoot"]["container"]
             container["image"] = keys[container["image"]]
-        ConfigMap(
-            self,
-            "vm-setup",
-            metadata=ApiObjectMetadata(name=SETUP_NAME, namespace=self._namespace),
-            data={**self._images, "vm.json": json_config(vm)},
+        super().__init__(
+            scope,
+            id,
+            metadata=ApiObjectMetadata(name=SETUP_NAME, namespace=env.namespace),
+            data={**images, "vm.json": json_config(vm)},
         )

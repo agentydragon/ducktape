@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
@@ -61,7 +61,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 			return nil, nil, err
 		}
 	} else {
-		connection, err = grpc.NewClient(settings.GetInsecureLocaltestDirectExecutor().GetTarget(), observability.GRPCClientOptions(insecure.NewCredentials(),
+		connection, err = grpc.NewClient(settings.GetInsecureLocaltestDirectExecutor().GetTarget(), grpctracing.ClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
 		)...)
 		if err != nil {

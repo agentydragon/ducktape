@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/sethvargo/go-retry"
@@ -70,7 +70,7 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		_ = opened.Close()
 		return nil, fmt.Errorf("create Action Service credentials: %w", err)
 	}
-	connection, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
+	connection, err := grpc.NewClient(target, grpctracing.ClientOptions(credentials,
 		grpc.WithChainUnaryInterceptor(rpcdeadline.UnaryTimeout(rpcTimeout)),
 		grpc.WithDisableRetry(),
 	)...)
