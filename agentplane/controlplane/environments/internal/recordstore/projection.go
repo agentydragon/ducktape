@@ -78,25 +78,5 @@ func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.E
 			return err
 		}
 	}
-	if volumes := status.Volumes; volumes != nil {
-		pin := func(purpose, name, id string, layout environmentapi.VolumeLayout) error {
-			return q.ProjectOwnedClaim(ctx, sqlcdb.ProjectOwnedClaimParams{EnvironmentUID: uid, Purpose: purpose, ClaimName: name, ClaimUID: id, Layout: string(layout.Type), Filesystem: layout.Filesystem})
-		}
-		if c := volumes.State; c != nil && spec.HarnessStoreUID == "" {
-			if err := pin("State", c.Name, c.UID, c.Layout); err != nil {
-				return err
-			}
-		}
-		if c := volumes.Workspace; c != nil && spec.WorkspaceVolumeUID == "" {
-			if err := pin("Workspace", c.Name, c.UID, c.Layout); err != nil {
-				return err
-			}
-		}
-		if c := volumes.Runtime; c != nil {
-			if err := pin("Runtime", c.Name, c.UID, c.Layout); err != nil {
-				return err
-			}
-		}
-	}
 	return nil
 }

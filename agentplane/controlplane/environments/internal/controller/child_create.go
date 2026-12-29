@@ -47,8 +47,6 @@ func (k *KubernetesBackend) recoverCreate(ctx context.Context, environment *envi
 		child = &corev1.Pod{}
 	case "VirtualMachine":
 		child = &kubevirtv1.VirtualMachine{}
-	case "PersistentVolumeClaim":
-		child = &corev1.PersistentVolumeClaim{}
 	case "ConfigMap":
 		child = &corev1.ConfigMap{}
 	default:

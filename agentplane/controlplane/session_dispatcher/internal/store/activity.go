@@ -316,22 +316,15 @@ func (s *Store) RenewActivity(ctx context.Context, owner ActivityOwner) error {
 	})
 }
 
-// Serialize the first continuation with deletion of its independent Volume.
-// Legacy Environment-owned stores have no Volume row; retired rows are tombstones.
+// Serialize the first continuation with deletion of its independent Volume. Retired rows are tombstones.
 func lockHarnessStore(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) error {
 	shared, err := q.EnvironmentRecordsPresent(ctx)
 	if err != nil || !shared {
 		return err
 	}
 	live, err := q.LockHarnessStoreVolume(ctx, uid.String())
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !live {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !live {
 		return ErrHarnessStoreUnavailable
 	}
-	return nil
+	return err
 }

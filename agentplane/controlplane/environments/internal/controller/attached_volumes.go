@@ -21,10 +21,10 @@ func (r *Reconciler) checkStateVolume(ctx context.Context, environment *environm
 	if volumes == nil || volumes.State == nil {
 		return layoutMismatch("the harness store has no binding"), nil
 	}
-	if backend := environment.Spec.Backend; backend != nil && volumes.State.Layout != backend.StateLayout() {
+	if volumes.State.Layout != environment.Spec.Backend.StateLayout() {
 		return layoutMismatch("the harness store's layout differs from the spec's"), nil
 	}
-	pvc, err := r.Kube.stateVolume(ctx, environment)
+	pvc, err := r.Kube.claim(ctx, environment, volumes.State.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +36,7 @@ func (r *Reconciler) checkWorkspaceVolume(ctx context.Context, environment *envi
 	if volumes == nil || volumes.Workspace == nil {
 		return layoutMismatch("the workspace has no binding"), nil
 	}
-	if backend := environment.Spec.Backend; backend != nil && volumes.Workspace.Layout != backend.WorkspaceLayout() {
+	if volumes.Workspace.Layout != environment.Spec.Backend.WorkspaceLayout() {
 		return layoutMismatch("the workspace's layout differs from the spec's"), nil
 	}
 	pvc, err := r.Kube.claim(ctx, environment, volumes.Workspace.Name)
@@ -44,14 +44,6 @@ func (r *Reconciler) checkWorkspaceVolume(ctx context.Context, environment *envi
 		return nil, err
 	}
 	return checkAttachedClaim(pvc, volumes.Workspace.UID, volumes.Workspace.Layout), nil
-}
-
-// stateClaimName is the attached harness store's claim. An Environment being deleted since before Volumes owns its claim.
-func stateClaimName(environment *environmentapi.Environment) string {
-	if environment.Spec.HarnessStoreUID != "" && environment.Status.Volumes != nil && environment.Status.Volumes.State != nil {
-		return environment.Status.Volumes.State.Name
-	}
-	return StateVolumeName(environment.Name)
 }
 
 // Bind newly reserved defaults before any workload can use them. A crash
@@ -77,16 +69,16 @@ func (r *Reconciler) bindDefaults(ctx context.Context, environment *environmenta
 		b = &environmentapi.EnvironmentVolumes{}
 	}
 	changed := false
-	if raw := environment.Spec.HarnessStoreUID; raw != "" && b.State == nil {
-		v, pin, err := bind(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
+	if b.State == nil {
+		v, pin, err := bind(environment.Spec.HarnessStoreUID, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
 		if err != nil {
 			return false, err
 		}
 		b.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
 		changed = true
 	}
-	if raw := environment.Spec.WorkspaceVolumeUID; raw != "" && b.Workspace == nil {
-		v, pin, err := bind(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
+	if b.Workspace == nil {
+		v, pin, err := bind(environment.Spec.WorkspaceVolumeUID, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
 		if err != nil {
 			return false, err
 		}

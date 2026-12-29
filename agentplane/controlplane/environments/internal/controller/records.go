@@ -81,7 +81,7 @@ func init() {
 
 // Report drift, never infer authority to delete from a missing parent.
 func (r *Reconciler) auditChildren(ctx context.Context) error {
-	kinds := []client.ObjectList{&corev1.PodList{}, &corev1.ConfigMapList{}, &corev1.PersistentVolumeClaimList{}}
+	kinds := []client.ObjectList{&corev1.PodList{}, &corev1.ConfigMapList{}}
 	if r.Kube.kubeVirt {
 		kinds = append(kinds, &kubevirtv1.VirtualMachineList{}, &kubevirtv1.VirtualMachineInstanceList{})
 	}

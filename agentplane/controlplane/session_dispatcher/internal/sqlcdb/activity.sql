@@ -41,7 +41,7 @@ SELECT spec FROM session_record WHERE environment_uid = $1;
 -- name: EnvironmentRecordsPresent :one
 SELECT (to_regnamespace('environment_records') IS NOT NULL)::bool AS present;
 
--- Legacy Environment-owned stores have no Volume row; retired rows are tombstones.
+-- Retired rows are tombstones.
 -- name: LockHarnessStoreVolume :one
 SELECT (purpose = 'HarnessStore' AND NOT deleting AND NOT retired)::bool AS live
 FROM environment_records.environment_volume WHERE uid = $1 FOR SHARE;

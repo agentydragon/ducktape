@@ -46,9 +46,6 @@ func credentialGate(gate *runtimecredentials.Gate) *unready {
 }
 
 func (r *Reconciler) ensureRuntimeCredential(ctx context.Context, environment *environmentapi.Environment, w workload, needsRuntime bool) (workload, *unready, error) {
-	if needsRuntime && w.pod == nil && w.vm == nil && w.vmi == nil && environment.Spec.Backend == nil {
-		return w, specMissing(), nil
-	}
 	requests, err := r.runtimeCredentialRequests(ctx, environment)
 	if err != nil {
 		return w, nil, err

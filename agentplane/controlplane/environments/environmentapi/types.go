@@ -257,13 +257,11 @@ type WorkspaceBinding struct {
 }
 
 type EnvironmentVolumes struct {
-	State *StateBinding `json:"state,omitempty"`
-	// Runtime retains the UID of a pre-migration claim for safe deletion only.
-	Runtime   *StateBinding     `json:"runtime,omitempty"`
+	State     *StateBinding     `json:"state,omitempty"`
 	Workspace *WorkspaceBinding `json:"workspace,omitempty"`
 }
 
-// StateBinding projects a state or legacy PVC's durable layout record and pins the claim's identity.
+// StateBinding projects the harness store's creation record and pins the claim's identity.
 type StateBinding struct {
 	Name   string       `json:"name"`
 	UID    string       `json:"uid"`

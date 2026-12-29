@@ -45,7 +45,7 @@ var (
 	ErrSessionClosed   = errors.New("Session admission is closed")
 	ErrSessionArchived = errors.New("Session is archived")
 	// ErrHarnessStoreUnavailable refuses a first continuation or a reopen onto a HarnessStore Volume that is
-	// deleting or retired.
+	// missing, deleting or retired.
 	ErrHarnessStoreUnavailable = errors.New("HarnessStore unavailable")
 )
 

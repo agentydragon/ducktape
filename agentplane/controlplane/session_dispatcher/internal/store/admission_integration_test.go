@@ -405,8 +405,8 @@ func TestReopenRefusesDeletedRequiredEnvironment(t *testing.T) {
 	}
 }
 
-// HarnessStore deletion admits closed Sessions, so a closed Session must not reopen onto a store being deleted.
-func TestReopenRefusesDeletingHarnessStore(t *testing.T) {
+// HarnessStore deletion admits closed Sessions, so a closed Session must not reopen onto a store being deleted or gone.
+func TestReopenRefusesUnavailableHarnessStore(t *testing.T) {
 	ctx := t.Context()
 	const id = "session-reopen-store"
 	store := closedSessionFixture(t, id)
@@ -432,6 +432,10 @@ func TestReopenRefusesDeletingHarnessStore(t *testing.T) {
 	postgres.Exec(t, store.DB, `UPDATE environment_records.environment_volume SET deleting=true WHERE uid=$1`, storeUID)
 	if _, err := store.ReopenSession(ctx, id, caller); !errors.Is(err, ErrHarnessStoreUnavailable) {
 		t.Fatalf("reopen onto a deleting store: %v", err)
+	}
+	postgres.Exec(t, store.DB, `DELETE FROM environment_records.environment_volume WHERE uid=$1`, storeUID)
+	if _, err := store.ReopenSession(ctx, id, caller); !errors.Is(err, ErrHarnessStoreUnavailable) {
+		t.Fatalf("reopen onto a missing store: %v", err)
 	}
 	if session, err := store.GetSession(ctx, id); err != nil || session.ClosedAt == nil {
 		t.Fatalf("refused reopen changed the Session: %+v, %v", session, err)
