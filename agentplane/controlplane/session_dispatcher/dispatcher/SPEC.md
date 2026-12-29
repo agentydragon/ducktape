@@ -518,7 +518,7 @@ missing. Only a fresh snapshot reconciles missing receipts. `OUT_OF_RANGE` clear
 a fresh snapshot, while a visible coverage warning remains because earlier changes below the cursor floor
 are no longer available. The fresh snapshot includes current rows.
 Callers hold the two cursors separately: `sessions/GetDispatch` answers for one command ID from
-the current row or a typed not-found, and `history/wait_for_turn` advances a History cursor of its own.
+the current row or a typed not-found, and `history_wait/wait_for_turn` advances a History cursor of its own.
 Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
 before checkpointing a fresh snapshot, so an interrupted snapshot repeats missing-row reconciliation.
 

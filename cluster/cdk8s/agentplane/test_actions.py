@@ -295,7 +295,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
-    for key in ("threads", "sessions", "history", "environments"):
+    for key in ("threads", "sessions", "history", "history_wait", "environments"):
         group = groups[key]
         assert group["caller_profile_id"] == "caller_identity"
         assert "direct_tools" not in group
@@ -314,6 +314,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
         assert environments["actions"][name] == {"allowed_profiles": ["action_service"]}
     assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
     assert groups[actions.HISTORY_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
+    assert groups[actions.HISTORY_WAIT_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY_WAIT"
     dispatcher = session_dispatcher.sessions_service(namespace)
     history = history_service.service(namespace)
     environments = session_dispatcher.sessions_service(namespace)
@@ -354,7 +355,10 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 
 def test_session_delegation_network_caller_requires_the_group() -> None:
     env_without_actions = replace(
-        staging.ENV, actions=replace(staging.ENV.actions, environments=None, sessions=None, threads=None, history=None)
+        staging.ENV,
+        actions=replace(
+            staging.ENV.actions, environments=None, sessions=None, threads=None, history=None, history_wait=None
+        ),
     )
     assert actions.history_service_callers(env_without_actions) == {}
 
@@ -362,12 +366,14 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
         env_without_actions, actions=replace(env_without_actions.actions, sessions=ServiceActionGroupProps())
     )
     assert actions.history_service_callers(env_with_sessions) == {}
-    env_with_history = replace(
-        env_without_actions, actions=replace(env_without_actions.actions, history=ServiceActionGroupProps())
-    )
-    caller = one(actions.history_service_callers(env_with_history))
-    assert caller.namespace == env_with_history.namespace
-    assert caller.name == actions.NAME
+    for with_history in (
+        replace(env_without_actions.actions, history=ServiceActionGroupProps()),
+        replace(env_without_actions.actions, history_wait=ServiceActionGroupProps()),
+    ):
+        env_with_history = replace(env_without_actions, actions=with_history)
+        caller = one(actions.history_service_callers(env_with_history))
+        assert caller.namespace == env_with_history.namespace
+        assert caller.name == actions.NAME
 
 
 @pytest.mark.parametrize(
@@ -396,6 +402,7 @@ def test_service_action_groups_scope_peers_and_egress(
             sessions=group if group_key == actions.SESSIONS_GROUP else None,
             threads=None,
             history=group if group_key == actions.HISTORY_GROUP else None,
+            history_wait=None,
         ),
     )
     docs = _render_actions(scratch_app, env)

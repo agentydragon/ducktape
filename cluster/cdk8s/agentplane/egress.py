@@ -270,7 +270,8 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderGrants:
     return AutoApproveIf.exact_actions(
         actions={
             "environments": ["GetEnvironment", "ListEnvironments", "ResumeEnvironment"],
-            "history": ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents", "wait_for_turn"],
+            "history": ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents"],
+            "history_wait": ["wait_for_turn"],
             "sessions": [
                 "CancelDispatch",
                 "CreateSession",

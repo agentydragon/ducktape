@@ -470,7 +470,7 @@ unless the caller required a policy decision. The decision covers that request's
 and profile. Each receiver still enforces its grants at execution.
 
 For reflected unary Actions, admission records the full RPC path independently of the Action
-name. Local Actions such as `wait_for_turn` own their behavior and have no RPC pin. Under
+name. Hand-written Actions such as `history_wait/wait_for_turn` own their behavior and have no RPC pin. Under
 the lease, the worker rejects a missing Action, a changed method, a switch between local
 and unary handlers, or an authority no longer supported. This pins the method, not a schema
 revision. Drain older unary requests before upgrading: they lack the required method pin.

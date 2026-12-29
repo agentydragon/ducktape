@@ -104,9 +104,15 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":rpc",
-        "//:node_modules/zod",
         "//agentplane/history_service/api:history_service_pb",
     ],
+)
+
+ts_library(
+    name = "history_wait_reads",
+    srcs = ["reads/history_wait.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
 )
 
 ts_library(
@@ -469,6 +475,7 @@ ts_library(
         "notifications/github/push_files.ts",
         "notifications/github/update_pull_request.ts",
         "notifications/history.ts",
+        "notifications/history_wait.ts",
         "notifications/index.ts",
         "notifications/integration_previews.ts",
         "notifications/kubernetes_admin/events_list.ts",
@@ -493,6 +500,7 @@ ts_library(
         ":gmail_titles",
         ":grocy_titles",
         ":history_reads",
+        ":history_wait_reads",
         ":home_assistant_titles",
         ":integration_preview_schemas",
         ":kubernetes_action_schemas",

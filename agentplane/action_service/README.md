@@ -352,8 +352,8 @@ group descriptions, or hidden schemas through nested payloads.
 ### Direct tools
 
 A reflected gRPC group with `caller_profile_id` exposes every annotated unary Action that allows
-that profile as a direct tool pinned to the caller. History also registers its local
-`wait_for_turn` handler. Set `service_profile_id` only for a backend that accepts service calls.
+that profile as a direct tool pinned to the caller. The hand-written `history_wait` group offers its
+`wait_for_turn` handler the same way. Set `service_profile_id` only for a backend that accepts service calls.
 Use `request_action` with that profile to request service authority. Per-Action `allowed_profiles`
 replace the defaults: a service-only Action has no direct tool. Hidden Actions stay hidden.
 Adding an annotation to a delegated RPC opts it into caller-mode discovery and policy.

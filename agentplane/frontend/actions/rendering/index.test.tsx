@@ -1816,7 +1816,7 @@ describe("card decision buttons capability", () => {
     rpcInvocation(SessionDispatcherService.method.getDispatch, { commandId: "command-1" }),
     // A handwritten Action with no proto messages.
     {
-      group: "history",
+      group: "history_wait",
       name: "wait_for_turn",
       args: { session_id: "session-1", after_cursor: "12", wait_seconds: 15 },
     },

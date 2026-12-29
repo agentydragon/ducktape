@@ -487,7 +487,6 @@ action_groups:
 		{"sessions", "CreateSession", dispatcher, "session_service_dispatcher"},
 		{"sessions", "CancelDispatch", dispatcher, "session_service_dispatcher"},
 		{"sessions", "GetDispatch", dispatcher, "session_service_dispatcher"},
-		{"history", "wait_for_turn", history, "session_service_history"},
 		{"history_wait", "wait_for_turn", history, "session_service_history"},
 		{"history", "GetSessionSummary", history, "session_service_history"},
 		{"history", "ReadSessionEvents", history, "session_service_history"},

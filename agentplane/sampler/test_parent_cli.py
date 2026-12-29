@@ -52,14 +52,8 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                             "exactActions": {},
                             "actions": {
                                 "sessions": {"names": ["CreateSession", "SubmitInput", "GetSession", "GetDispatch"]},
-                                "history": {
-                                    "names": [
-                                        "GetSessionSummary",
-                                        "wait_for_turn",
-                                        "ListSessionTurns",
-                                        "ReadSessionEvents",
-                                    ]
-                                },
+                                "history": {"names": ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents"]},
+                                "history_wait": {"names": ["wait_for_turn"]},
                             },
                         }
                     }
@@ -170,7 +164,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
 
         for group, expected_action in (
             ("sessions", "SubmitInput"),
-            ("history", "wait_for_turn"),
+            ("history_wait", "wait_for_turn"),
             ("environments", "ListEnvironments"),
         ):
             assert f"{group}/{expected_action}" in await run_cli("actions", "list", group)
@@ -264,7 +258,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 )
                 assert child_submission["dispatch"]["session_id"] == child
                 waited = await succeeded(
-                    "history",
+                    "history_wait",
                     "wait_for_turn",
                     session_id=child,
                     after_cursor=str(listed.through_cursor),

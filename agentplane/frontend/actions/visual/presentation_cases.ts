@@ -7,6 +7,9 @@ import type { UnaryMethod } from "../rpc";
 import { protoJson } from "../testing/rpc_fixtures";
 import { visual, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
 
+// Groups the Action Service executes itself, whose results are their own JSON rather than an MCP CallToolResult.
+const NATIVE_GROUPS = new Set(["environments", "history", "history_wait", "sandbox", "sessions"]);
+
 export interface Example {
   name: string;
   arguments: JsonObject;
@@ -71,7 +74,7 @@ export async function mountExample(
   summaries: JsonObject | null,
   presentationContract: string = contract(group, name)
 ): Promise<void> {
-  const mcp = !["environments", "history", "sandbox", "sessions"].includes(group);
+  const mcp = !NATIVE_GROUPS.has(group);
   const sidebar = (width === mobile.width ? width : 240) - 16;
   const detail = width - (width === mobile.width ? 0 : 240) - 32;
   const input = { action: { group, name, presentationContract }, args, result, summaries, sidebar, detail, mcp };
@@ -131,7 +134,7 @@ export function presentations(group: string, examples: Example[]): void {
       }
       if (group === "grocy_sf" && !summaries) summaries = { "grocy-reference-summaries": { references: [] } };
       if (example.summaries) summaries = example.summaries;
-      const mcp = !["environments", "history", "sandbox", "sessions"].includes(group);
+      const mcp = !NATIVE_GROUPS.has(group);
       await mountExample(
         page,
         viewport.width,
