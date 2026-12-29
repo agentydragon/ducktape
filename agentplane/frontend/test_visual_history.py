@@ -1702,5 +1702,34 @@ async def test_expanded_shell_output_sticks_while_scrolling(shell_calls: VisualP
     await view.capture()
 
 
+async def test_storage_settings_preserve_saved_session_totals_on_upgrade(
+    view: VisualPage, app: AgentplaneFixture
+) -> None:
+    # Seed the v1 thread count before the app opens and upgrades the database.
+    page = view.page
+    await page.evaluate(
+        """async () => {
+            const bucket = await navigator.storageBuckets.open("agentplane-history");
+            await new Promise((resolve, reject) => {
+                const request = bucket.indexedDB.open("agentplane-history-v2", 1);
+                request.onupgradeneeded = () => {
+                    const db = request.result;
+                    db.createObjectStore("entries", {keyPath: "id"});
+                    db.createObjectStore("usage", {keyPath: "id"}).createIndex("eviction", "used");
+                    db.createObjectStore("totals").put({threads: 2, bytes: 1536}, "history");
+                };
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => { request.result.close(); resolve(); };
+            });
+        }"""
+    )
+    await app.mount_app("/environments")
+    await page.get_by_role("button", name="Settings", exact=True).click()
+    await page.get_by_role("tab", name="Storage", exact=True).click()
+    storage = page.get_by_role("tabpanel", name="Storage", exact=True)
+    await expect(storage.get_by_text("2 sessions", exact=True)).to_be_visible()
+    await expect(storage.get_by_text("1.5 KiB of saved history", exact=True)).to_be_visible()
+
+
 if __name__ == "__main__":
     pytest_bazel.main()
