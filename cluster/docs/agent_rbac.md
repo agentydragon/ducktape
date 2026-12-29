@@ -304,6 +304,11 @@ namespace-scoped diagnostics bundle in `cluster/cdk8s/agentplane/staging_config.
 
 - Metadata in every active `agent-readable-*` namespace; pod logs only in the
   log-approved namespaces, including `agentplane-staging`.
+- Read-only `get/list/watch` on the staging Agentplane policy declarations
+  (`agentplane-policy-reader` in `agentplane-staging`, via the
+  shared-diagnostics grant): PolicySets, PolicyBindings, Identities,
+  EgressCredentials, StoragePools and StandingWorkloadRegistrations. These name
+  credentials but carry no secret values.
 - Cluster-wide read-only inspection through `cluster-diagnostics-reader`, including
   RedisReplication, legacy Flux Terraform, and OpenTofu Workspace resources.
 - The existing Ducktape Flux, Haku Console metadata, and ClickHouse diagnostics Roles.

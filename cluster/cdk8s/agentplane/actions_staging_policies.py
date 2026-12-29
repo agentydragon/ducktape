@@ -680,6 +680,41 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             for index, subject in enumerate(access.profile_subjects("agentplane-sandbox-read"))
         )
     )
+    # Shared-diagnostics read of the staging Agentplane policy declarations themselves
+    # (PolicySets, PolicyBindings, Identities, EgressCredentials, StoragePools and
+    # StandingWorkloadRegistrations; EnvironmentTemplates stay out). These name credentials
+    # but carry no secret values. The managed accounts get this Role through bind_accounts;
+    # the static Haku identities get it here so they keep parity with the managed Haku launch
+    # (test_agent_rbac.py).
+    policy_reader = Role(
+        scope,
+        "role-agentplane-policy-reader",
+        metadata=ApiObjectMetadata(name="agentplane-policy-reader", namespace=_NAMESPACE),
+        rules=[
+            RolePolicyRule(
+                resources=[
+                    custom_resource("agentplane.m.allegedly.works", "egresscredentials"),
+                    custom_resource("agentplane.m.allegedly.works", "identities"),
+                    custom_resource("agentplane.m.allegedly.works", "policybindings"),
+                    custom_resource("agentplane.m.allegedly.works", "policysets"),
+                    custom_resource("agentplane.m.allegedly.works", "standingworkloadregistrations"),
+                    custom_resource("agentplane.m.allegedly.works", "storagepools"),
+                ],
+                verbs=["get", "list", "watch"],
+            )
+        ],
+    )
+    RoleBinding(
+        scope,
+        "rolebinding-agentplane-policy-reader",
+        metadata=ApiObjectMetadata(name="agentplane-policy-reader", namespace=_NAMESPACE),
+        role=policy_reader,
+    ).add_subjects(
+        *(
+            subject.imported(scope, f"policy-reader-subject-{index}")
+            for index, subject in enumerate(access.profile_subjects("agentplane-policy-read"))
+        )
+    )
     # GitHub downloads with nothing substituted: a release asset or a tag archive, which is what a
     # Bazel `http_archive` fetches, without the write-capable PAT `github-agentydragon-agent` carries.
     PolicySet(
