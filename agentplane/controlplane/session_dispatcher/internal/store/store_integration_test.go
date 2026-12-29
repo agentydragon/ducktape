@@ -664,7 +664,7 @@ func TestServiceProofSurvivesLostReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for table, recorded := range map[string]Attribution{"session": session.Attribution, "dispatch": dispatch.Attribution} {
+	for table, recorded := range map[string]Attribution{"session_record": session.Attribution, "dispatch_record": dispatch.Attribution} {
 		a, ok := recorded.(*ServiceAttribution)
 		if !ok || a.ActorSPIFFEID != peertls.ActionsURI || !SameIdentity(a.Identity, creator) || a.Action == nil || *a.Action != action {
 			t.Fatalf("%s retry proof = %#v", table, recorded)
