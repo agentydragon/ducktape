@@ -73,6 +73,7 @@ MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
 HISTORY_GROUP = "history"
+HISTORY_WAIT_GROUP = "history_wait"
 THREADS_GROUP = "threads"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
@@ -111,6 +112,7 @@ def configured_service_action_groups(env: Environment) -> dict[str, ServiceActio
             (ENVIRONMENTS_GROUP, env.actions.environments),
             (SESSIONS_GROUP, env.actions.sessions),
             (HISTORY_GROUP, env.actions.history),
+            (HISTORY_WAIT_GROUP, env.actions.history_wait),
             (THREADS_GROUP, env.actions.threads),
         )
         if group_props is not None
@@ -124,7 +126,7 @@ def session_dispatcher_delegation_enabled(env: Environment) -> bool:
 
 def history_service_delegation_enabled(env: Environment) -> bool:
     """Whether History accepts forwarded caller Identity from the Action Service."""
-    return env.actions.history is not None
+    return env.actions.history is not None or env.actions.history_wait is not None
 
 
 def environment_service_delegation_enabled(env: Environment) -> bool:
@@ -170,7 +172,7 @@ def service_profile_peers(env: Environment) -> set[str]:
         peers.add("environment_service")
     if service_enabled(env, SESSIONS_GROUP):
         peers.add("session_service_dispatcher")
-    if service_enabled(env, HISTORY_GROUP):
+    if service_enabled(env, HISTORY_GROUP) or service_enabled(env, HISTORY_WAIT_GROUP):
         peers.add("session_service_history")
     return peers
 
@@ -189,7 +191,7 @@ def _profile_definitions(
 def _service_action_groups(
     groups: Mapping[str, ServiceActionGroupProps], *, service_profile: bool
 ) -> dict[str, config_pb2.ActionGroup]:
-    """Build the independently configured Environments, Sessions, and History groups."""
+    """Build the independently configured Environments, Sessions, Threads, History and History wait groups."""
     description = (
         "Uses the authority selected for the Action. See its allowed execution profiles."
         if service_profile
@@ -207,10 +209,11 @@ def _service_action_groups(
         THREADS_GROUP: ("Threads", "Read, post and edit authored messages as the caller Identity."),
         HISTORY_GROUP: (
             "History",
-            (
-                "Read retained Session turns, summaries, and event pages, and wait for a turn to complete, using each "
-                "Action's selected authority."
-            ),
+            "Read retained Session turns, summaries, and event pages using each Action's selected authority.",
+        ),
+        HISTORY_WAIT_GROUP: (
+            "History waits",
+            "Wait for a turn to complete in a Session's retained History using each Action's selected authority.",
         ),
     }
     result = {}
@@ -586,7 +589,7 @@ class Actions(Construct):
     def _add_network_policy(self) -> None:
         namespace = self.env.namespace
         profile_peers = service_profile_peers(self.env)
-        history_egress = self.env.actions.history is not None or "session_service_history" in profile_peers
+        history_egress = history_service_delegation_enabled(self.env) or "session_service_history" in profile_peers
         NetworkPolicy(
             self,
             "networkpolicy",

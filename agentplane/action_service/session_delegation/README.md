@@ -10,12 +10,13 @@ Each Action group has its own executor, input contract and binding.
 | `environments` | `environments`       | [Environment Service](../environments/)      |
 | `sessions`     | `session_dispatcher` | [Session Dispatcher](../session_dispatcher/) |
 | `history`      | `history`            | [History Service](../history/)               |
+| `history_wait` | `history_wait`       | [History wait](../history/wait_for_turn.go)  |
 
 [Shared execution code](../internal/serviceexec/) selects one authority for all calls in an
 execution, holds the worker lease and classifies RPC failures. The Dispatcher executor also
 checks the Environment and execution Identity when a command requires it.
 
-For caller delegation, History uses `session_delegation_history`. Dispatcher Actions use
+For caller delegation, `history` and `history_wait` use `session_delegation_history`. Dispatcher Actions use
 `session_delegation_dispatcher`. Environment RPCs use `environment_service` when configured and
 otherwise share the delegated Dispatcher endpoint.
 
@@ -63,7 +64,7 @@ direct tool as `<group>__<action>`:
 | `history/GetSessionSummary`      | `history__GetSessionSummary`      |
 | `history/ReadSessionEvents`      | `history__ReadSessionEvents`      |
 | `history/ListSessionTurns`       | `history__ListSessionTurns`       |
-| `history/wait_for_turn`          | `history__wait_for_turn`          |
+| `history_wait/wait_for_turn`     | `history_wait__wait_for_turn`     |
 
 Direct Actions use the request messages in the [Environment](../../controlplane/environments/api/environment_service.proto),
 [Session Dispatcher](../../controlplane/session_dispatcher/api/session_dispatcher.proto) and
@@ -93,13 +94,13 @@ calls, and each fails on its own when that service does not have the Session.
 `ReadSessionEventsRequest` and `ListSessionTurnsRequest` in ProtoJSON with proto field names, and
 return its responses: selections, kinds and view filters are History's
 ([History Service](../../history_service/README.md#read-and-follow-one-session)).
-`history__wait_for_turn` follows retained History until the first turn completion after its
+`history_wait__wait_for_turn` follows retained History until the first turn completion after its
 `after_cursor`, the requested wait ends, or this Action’s remaining execution budget does. An
 elapsed wait succeeds with the cursor reached so a later read can continue from there.
 
 Create returns the minimal Dispatcher Session in a `session` result envelope; submit and cancel wrap
 the owning Dispatcher’s ProtoJSON Dispatch receipt, and interrupt returns its typed ProtoJSON
-response. Each read returns its owning RPC’s ProtoJSON response, except `history__wait_for_turn`,
+response. Each read returns its owning RPC’s ProtoJSON response, except `history_wait__wait_for_turn`,
 which reports whether a turn completed and the cursor to continue after. Protobuf enum strings keep their generated
 domain names. All successful values are stored and returned by MCP Edge as structured JSON with
 the same JSON text fallback.

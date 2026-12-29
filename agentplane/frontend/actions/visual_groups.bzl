@@ -14,6 +14,7 @@ _GROUPS = [
     ("google_calendar", "google_calendar", "googleCalendarPresentationGroup", "google_calendar", 1),
     ("grocy_sf", "grocy", "grocyPresentationGroup", "grocy", 3),
     ("history", "history/index", "historyPresentationGroup", "history", 1),
+    ("history_wait", "history_wait", "historyWaitPresentationGroup", "history_wait", 1),
     ("home_assistant", "home_assistant/group", "homeAssistantPresentationGroup", "home_assistant_group", 5),
     ("kubernetes_admin", "kubernetes_admin/index", "kubernetesAdminPresentationGroup", "kubernetes_admin", 2),
     ("sandbox", "sandbox", "sandboxPresentationGroup", "sandbox", 1),

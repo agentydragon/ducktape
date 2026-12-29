@@ -230,6 +230,7 @@ class ActionsProps:
     environments: ServiceActionGroupProps | None = None
     sessions: ServiceActionGroupProps | None = None
     history: ServiceActionGroupProps | None = None
+    history_wait: ServiceActionGroupProps | None = None
     threads: ServiceActionGroupProps | None = None
 
 

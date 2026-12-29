@@ -57,6 +57,7 @@ ts_library(
         ":google_calendar",
         ":grocy",
         ":history",
+        ":history_wait",
         ":home_assistant_group",
         ":kubernetes_admin",
         ":sandbox",
@@ -703,6 +704,23 @@ ts_library(
     srcs = ["history/index.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":presentation",
+        ":session_action_presentation",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/actions:history_reads",
+        "//agentplane/frontend/references:links",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+ts_library(
+    name = "history_wait",
+    srcs = ["history_wait.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
         ":entry",
         ":presentation",
         ":result_entry",
@@ -711,9 +729,8 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
-        "//agentplane/frontend/actions:history_reads",
+        "//agentplane/frontend/actions:history_wait_reads",
         "//agentplane/frontend/references:links",
-        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
     ],
 )

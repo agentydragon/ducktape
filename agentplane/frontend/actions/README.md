@@ -8,11 +8,13 @@ Service inboxes live in `../notifications`.
 Each renderer group has a screenshot suite under `//agentplane/frontend/actions/visual`, for example
 `bbr test //agentplane/frontend/actions/visual:visual_github_test`. The suite mounts the production
 sidebar, detail, and history cards with that group's renderer map. Session Actions live in
-`rendering/environments`, `rendering/sessions`, and `rendering/history`; `rendering/session_widgets.tsx`
-holds the widgets they share. They are keyed by the generated method descriptor (`rpc.ts`), so
-arguments and results type-check against the RPC's messages and decode with `fromJson`. A payload
-that does not decode renders as recorded data. Their notification formatters and safe read scopes
-stay React-free in `notifications/` and `reads/{environments,sessions,history}.ts`. Register new groups
+`rendering/{environments,sessions,history}` and `rendering/history_wait.tsx`;
+`rendering/session_widgets.tsx` holds the widgets they share. The reflected groups are keyed by the
+generated method descriptor (`rpc.ts`), so arguments and results type-check against the RPC's
+messages and decode with `fromJson`. The hand-written `history_wait` group has no messages; zod
+checks its JSON. A payload that does not decode renders as recorded data. Their notification
+formatters and safe read scopes stay React-free in `notifications/` and
+`reads/{environments,sessions,history,history_wait}.ts`. Register new groups
 in the App catalog in `rendering/index.tsx` and in `visual_groups.bzl`. The catalog test checks group
 coverage, and each browser suite checks that every registered Action has a named example.
 

@@ -1,5 +1,3 @@
-import * as z from "zod";
-
 import { HistoryService, type ReadSessionEventsRequest } from "../../../history_service/api/history_service_pb";
 import { nativeRead, type NativeRead } from "../rpc";
 
@@ -23,20 +21,6 @@ export const listSessionTurnsRead: NativeRead<typeof HistoryService.method.listS
   // The limit and starting turn only shape the returned page.
   ({ sessionId }) => `Turns of Session ${sessionId}`
 );
-
-// `wait_for_turn` is the Action Service's own wait, not a reflected RPC, so its arguments have no generated type.
-export const waitForTurnArguments: z.ZodType<{
-  session_id: string;
-  after_cursor?: string | undefined;
-  wait_seconds: number;
-}> = z.strictObject({
-  session_id: z.string().min(1),
-  after_cursor: z
-    .string()
-    .regex(/^(0|[1-9][0-9]{0,19})$/)
-    .optional(),
-  wait_seconds: z.number().positive().max(30),
-});
 
 function count(n: number, noun: string): string {
   return n === 1 ? `1 ${noun}` : `${n} ${noun}s`;

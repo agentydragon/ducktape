@@ -1,4 +1,4 @@
-"""One Identity creates and drives a Session of another through the `sessions` and `history` Actions.
+"""One Identity creates and drives a Session of another through the `sessions`, `history` and `history_wait` Actions.
 
 The model is scripted: each turn runs one `agentplane` CLI command, whose receipt the scenario reads back
 from what the harness sent the model. The delegator also subscribes to its finished create Action and reads
@@ -129,7 +129,11 @@ async def an_identity_drives_a_session_it_was_granted(
             assert session_view.last_turn_status == "TURN_STATUS_COMPLETED", session_view
 
     waited = await delegator.submit(
-        "history", "wait_for_turn", {**session, "wait_seconds": 30}, title="Wait for a test Session's turn", wait=True
+        "history_wait",
+        "wait_for_turn",
+        {**session, "wait_seconds": 30},
+        title="Wait for a test Session's turn",
+        wait=True,
     )
     assert waited.state == action_service_pb2.ACTION_STATE_SUCCEEDED, waited
     outcome = json_format.MessageToDict(waited.execution.result)

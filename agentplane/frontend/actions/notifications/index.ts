@@ -7,7 +7,9 @@ import { homeAssistantTitles } from "../schemas/home_assistant_titles";
 import { tanaTitles } from "../schemas/tana_titles";
 import { describedNotification, fixedActionNotification } from "./common";
 import { environmentActionGroup, environmentNotificationFormatters } from "./environments";
+import { historyWaitActionGroup } from "../reads/history_wait";
 import { historyActionGroup, historyNotificationFormatters } from "./history";
+import { historyWaitNotificationFormatters } from "./history_wait";
 import { sessionActionGroup, sessionNotificationFormatters } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
@@ -102,6 +104,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
   [environmentActionGroup, environmentNotificationFormatters],
   [sessionActionGroup, sessionNotificationFormatters],
   [historyActionGroup, historyNotificationFormatters],
+  [historyWaitActionGroup, historyWaitNotificationFormatters],
   ["home_assistant", fixedNotifications(homeAssistantTitles)],
   [
     "contract:google_calendar",

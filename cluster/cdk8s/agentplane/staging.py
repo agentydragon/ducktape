@@ -1064,6 +1064,7 @@ def environment() -> Environment:
             sessions=_DELEGATED_GROUP,
             threads=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
             history=_DELEGATED_GROUP,
+            history_wait=_DELEGATED_GROUP,
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,

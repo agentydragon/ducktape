@@ -174,7 +174,7 @@ def test_caller_identity_approval_never_selects_service_authority(staging_manife
     service_profile = one(
         key for key, profile in profiles.items() if profile["execution_mode"] == "EXECUTION_PROFILE_MODE_ACTION_SERVICE"
     )
-    groups = {"environments", "sessions", "history", "threads"}
+    groups = {"environments", "sessions", "history", "history_wait", "threads"}
     for group in groups:
         settings_group = settings["action_groups"][group]
         assert settings_group["caller_profile_id"] == caller_profile

@@ -28,20 +28,6 @@ presentations("history", [
     resultText: "Turn turn-8 COMPLETED",
     compactCardExpands: false,
   }),
-  // A handwritten Action with no proto messages: its arguments and result are the Action Service's own JSON.
-  {
-    name: "wait_for_turn",
-    scopedRead: true,
-    compact: [`Next turn of ${SESSION_LABEL}`],
-    arguments: { session_id: EXAMPLE_SESSION, after_cursor: "12", wait_seconds: 15 },
-    result: {
-      completed: true,
-      turn: { turn_id: "turn-5", status: "TURN_STATUS_COMPLETED" },
-      resume_after_cursor: "47",
-    },
-    resultText: "Turn turn-5 COMPLETED",
-    compactCardExpands: false,
-  },
   rpcExample(methods.getSessionSummary, {
     arguments: { sessionId: EXAMPLE_SESSION },
     result: {

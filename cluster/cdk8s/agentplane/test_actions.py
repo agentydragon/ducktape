@@ -295,7 +295,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
-    for key in ("threads", "sessions", "history", "environments"):
+    for key in ("threads", "sessions", "history", "history_wait", "environments"):
         group = groups[key]
         assert group["caller_profile_id"] == "caller_identity"
         assert "direct_tools" not in group
@@ -314,6 +314,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
         assert environments["actions"][name] == {"allowed_profiles": ["action_service"]}
     assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
     assert groups[actions.HISTORY_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
+    assert groups[actions.HISTORY_WAIT_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY_WAIT"
     dispatcher = session_dispatcher.sessions_service(namespace)
     history = history_service.service(namespace)
     environments = session_dispatcher.sessions_service(namespace)

@@ -43,9 +43,7 @@ func ByGroup(s *actionconfig.Settings) map[string]Service {
 		"environments": {API: &environmentpb.EnvironmentService_ServiceDesc, Caller: delegatedEnvironment, Direct: environment},
 		"sessions":     {API: &dispatcherpb.SessionDispatcherService_ServiceDesc, Caller: dispatcher, Direct: Peer{"session_service_dispatcher", s.GetSessionServiceDispatcher()}},
 		"threads":      {API: &threadspb.ThreadService_ServiceDesc, Caller: Peer{"thread_service", s.GetThreadService()}},
-		// CLEANUP(added 2026-12-29): drop history's registerLocal once the deployed settings offer wait_for_turn only
-		// under history_wait.
-		"history":      {API: &historypb.HistoryService_ServiceDesc, Caller: historyCaller, Direct: historyDirect, registerLocal: history.RegisterWait},
+		"history":      {API: &historypb.HistoryService_ServiceDesc, Caller: historyCaller, Direct: historyDirect},
 		"history_wait": {Caller: historyCaller, Direct: historyDirect, registerLocal: history.RegisterWait},
 	}
 }

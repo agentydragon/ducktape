@@ -397,6 +397,7 @@ def actions_props(
         # One Identity drives a Session of another through these groups.
         sessions=ServiceActionGroupProps(),
         history=ServiceActionGroupProps(),
+        history_wait=ServiceActionGroupProps(),
     )
 
 

@@ -59,11 +59,12 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			settings["action_groups"] = map[string]any{
 				"environments": group("EXECUTOR_KIND_ENVIRONMENTS", "Environments", "list", "get"),
 				"sessions":     group("EXECUTOR_KIND_SESSION_DISPATCHER", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_dispatch", "interrupt_turn"),
-				"history":      group("EXECUTOR_KIND_HISTORY", "History", "list_session_turns", "wait_for_turn"),
+				"history":      group("EXECUTOR_KIND_HISTORY", "History", "list_session_turns"),
+				"history_wait": group("EXECUTOR_KIND_HISTORY_WAIT", "History waits", "wait_for_turn"),
 			}
 			settings["environment_service"] = actionPeer(leaf, environments, peertls.EnvironmentControllerURI)
 			settings["session_delegation_dispatcher"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
-			// The History executor requires a History address; none of these tools calls it.
+			// The History executors require a History address; none of these tools calls it.
 			settings["session_delegation_history"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
 		})
 	session, _, _ := connectExternal(t, ca, policy, actions.address, upstream, caller)
@@ -91,7 +92,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	}
 	for _, name := range []string{
 		"sessions__SubmitInput", "sessions__GetSession", "sessions__GetDispatch",
-		"sessions__CancelDispatch", "sessions__InterruptTurn", "history__ListSessionTurns", "history__wait_for_turn",
+		"sessions__CancelDispatch", "sessions__InterruptTurn", "history__ListSessionTurns", "history_wait__wait_for_turn",
 	} {
 		if toolListed(catalog.Tools, name) {
 			t.Fatalf("ungranted tool %q in %v", name, toolNames(catalog.Tools))

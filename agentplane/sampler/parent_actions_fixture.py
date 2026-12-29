@@ -103,7 +103,7 @@ async def workload_actions(
                         executor_kind=EXECUTOR_KIND_BY_GROUP[group], description="Execute as the caller's Identity."
                     ),
                 )
-                for group in ("environments", "sessions", "history")
+                for group in ("environments", "sessions", "history", "history_wait")
             },
             session_delegation_dispatcher=peer(dispatcher.target, SESSION_DISPATCHER_URI),
             session_delegation_history=peer(history.read_target, HISTORY_SERVICE_URI),

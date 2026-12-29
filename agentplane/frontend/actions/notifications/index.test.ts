@@ -219,7 +219,7 @@ describe("action notification formatting", () => {
     },
     // A handwritten Action with no proto messages.
     {
-      group: "history",
+      group: "history_wait",
       name: "wait_for_turn",
       args: { session_id: TEST_SESSION, after_cursor: "12", wait_seconds: 15 },
       title: "Wait for a turn of Session test-ses",
@@ -250,7 +250,7 @@ describe("action notification formatting", () => {
       title: "Read the inbox of Session “Fix the export button”",
     },
     {
-      group: "history",
+      group: "history_wait",
       name: "wait_for_turn",
       args: { session_id: "session-uid", wait_seconds: 15 },
       title: "Wait for a turn of Session “Fix the export button”",

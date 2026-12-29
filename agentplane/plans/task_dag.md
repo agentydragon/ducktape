@@ -961,20 +961,19 @@ and SPIFFE pins in [settings](../action_service/config.proto), group props, titl
 overrides in [deployment settings](../../cluster/cdk8s/agentplane/actions.py), and the MCP edge's
 [CreateSession schema rewrite](../mcp_edge/internal/mcpserver/tools.go).
 
+The one hand-written Action, `history_wait/wait_for_turn`, has its own group, so reflected groups hold
+only generated Actions. Whether it should exist in this form is open: it could become a bounded
+History RPC, or give way to [Session subscriptions](../subscriptions/api/notifications.proto), which
+already post the watched Session's status to the subscriber's mailbox but reach no external MCP client.
+
 Proposed order:
 
-1. **`wait_for_turn` in its own group.** Move `history/wait_for_turn` into a handwritten group so
-   reflected groups hold only generated Actions (operator: "To avoid having to combine automatic
-   backend generated tools with manually written ones"). Rename its policy rules and frontend
-   renderer key. Whether it should exist in this form is open: it could become a bounded History RPC,
-   or give way to [Session subscriptions](../subscriptions/api/notifications.proto), which already
-   post the watched Session's status to the subscriber's mailbox but reach no external MCP client.
-2. **Endpoints, not services.** Settings list gRPC endpoints: target, TLS and request timeout. The
+1. **Endpoints, not services.** Settings list gRPC endpoints: target, TLS and request timeout. The
    Action Service calls reflection `ListServices` on each and publishes every service carrying
    `action_group`. One executor kind and one peer per endpoint replace the per-service kinds, peer
    fields, CEL pins, registration and packages. The group title and description become service
    options.
-3. **Both authorities everywhere.** Every published RPC offers the caller's Identity and the Action
+2. **Both authorities everywhere.** Every published RPC offers the caller's Identity and the Action
    Service's (operator, 2026-12-29: "allow both own identity and action service identity in all
    agentplane services"). No per-endpoint authority flag, per-method authority annotation or
    per-Action profile override. The receiving service still authorizes each call, so each service
@@ -982,9 +981,9 @@ Proposed order:
    Environments' volume, create and delete RPCs only with the Action Service's authority and its
    storage pool reads only as the caller. [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs)
    is where each service would grant them.
-4. **Discovery cost.** Check the tool count agents see through the MCP edge and the
+3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
    [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs become Actions.
-5. **Names from the RPC.** The [cutover PR](https://github.com/agentydragon/ducktape/pull/28843)
+4. **Names from the RPC.** The [cutover PR](https://github.com/agentydragon/ducktape/pull/28843)
    (merged 2026-12-29 UTC) keeps the group prefix, e.g. `sessions__ReadMailbox`. Check MCP clients'
    name length limits. Hold [alias removal](https://github.com/agentydragon/ducktape/pull/28886)
    until policies, clients and guides have moved, cached tool lists have refreshed and queued or

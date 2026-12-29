@@ -823,7 +823,7 @@ RPCs to publish explicitly. Handwritten facades can converge before the generato
 Reads under `sessions` call only the Session Dispatcher and `history` wraps the History Service, so a client
 that wants the live record and the retained view asks each service for its own fact:
 `sessions/get_session` for the Dispatcher record, `history/get_session_summary` for the retained
-summary, and `history/wait_for_turn` for the next turn completion.
+summary, and `history_wait/wait_for_turn` for the next turn completion.
 
 Agents cannot yet create an Identity or bind permissions to it. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) records what to decide.
 

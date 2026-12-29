@@ -14,6 +14,7 @@ import { tanaPresentationGroup } from "./tana";
 import { sandboxPresentationGroup } from "./sandbox";
 import { environmentsPresentationGroup } from "./environments";
 import { historyPresentationGroup } from "./history";
+import { historyWaitPresentationGroup } from "./history_wait";
 import { sessionsPresentationGroup } from "./sessions";
 import { sshPresentationGroup } from "./ssh/index";
 
@@ -30,6 +31,7 @@ export const ACTION_RENDERERS: ActionRegistry = new Map([
   environmentsPresentationGroup,
   sessionsPresentationGroup,
   historyPresentationGroup,
+  historyWaitPresentationGroup,
   sshPresentationGroup,
 ]);
 

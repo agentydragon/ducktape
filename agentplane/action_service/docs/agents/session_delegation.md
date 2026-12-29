@@ -255,7 +255,7 @@ Call `sessions__SubmitInput` to start the task explicitly with a separate input:
 }
 ```
 
-History answers whether the turn completed. Call `history__wait_for_turn` (`wait_seconds` is 0–30,
+History answers whether the turn completed. Call `history_wait__wait_for_turn` (`wait_seconds` is 0–30,
 and the Action also stops when this execution runs low on budget). Pass `after_cursor` from a
 previous History read once earlier turns are known, so an older completion cannot answer for the
 new input:
@@ -336,7 +336,7 @@ agentplane actions result '<request ID from submit>'
 ```
 
 Put the substituted `sessions__CreateSession` input in `create-session.json` first. Then use
-`sessions/SubmitInput`, `history/wait_for_turn`, `sessions/GetDispatch`, `sessions/GetSession`,
+`sessions/SubmitInput`, `history_wait/wait_for_turn`, `sessions/GetDispatch`, `sessions/GetSession`,
 `history/GetSessionSummary`, `history/ListSessionTurns`, and `history/ReadSessionEvents` with
 their respective recipe inputs.
 Retain each submission's Action idempotency key and request ID as well as the Session and command IDs.
@@ -353,7 +353,7 @@ see `agentplane session-dispatcher --help`.
   interruption is not rollback of effects.
 - If creation's reply is uncertain, read `sessions__GetSession` and `history__GetSessionSummary`
   with the same Session UUID. If input's reply is uncertain, read `sessions__GetDispatch` with the
-  same command UUID to learn whether delivery started, then `history__wait_for_turn` or
+  same command UUID to learn whether delivery started, then `history_wait__wait_for_turn` or
   `history__ReadSessionEvents` with `"commands": {"command_ids": ["<command_id>"]}` for the
   input's admission and the entries settling it. Continue read-only reconciliation and inspect any
   observed effects; never send the uncertain work again under a new ID. A refused read, an elapsed
