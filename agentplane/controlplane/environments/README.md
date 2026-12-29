@@ -182,8 +182,7 @@ Each `environment_record` row holds the Environment UID, namespace, name, pins a
 [Typed child records](internal/sqlcdb/store.sql) supply the rest of the snapshot.
 EnvironmentService enforces admission, including requiring a stop before an Identity change.
 Writers check name availability or the observed revision. Each change publishes
-`namespace/name` to both `environment_record_changes` and `sandbox_record_changes` in the
-same transaction. Readers listen on `environment_record_changes`.
+`namespace/name` to `environment_record_changes` in the same transaction.
 The controller updates status, removes records after teardown and relists on LISTEN reconnect.
 
 ### Typed Environment fields

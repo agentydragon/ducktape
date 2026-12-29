@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -261,25 +260,11 @@ func TestWritesNotifyTheirName(t *testing.T) {
 	}
 	defer stop()
 
-	hub, err := wakeups.Listen(ctx, store.databaseURL, legacyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer hub.Close()
-	payloads := make(chan string, 8)
-	_, unsubscribe, err := hub.SubscribePayload(legacyChannel, func(payload string) { payloads <- payload })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unsubscribe()
 	check := func(action, want string) {
 		t.Helper()
 		got := channeltest.Receive(t, ctx, names, action)
-		if got.Name != want {
-			t.Fatalf("%s named %v, want %s", action, got, want)
-		}
-		if payload := channeltest.Receive(t, ctx, payloads, action); payload != key(got.Namespace, got.Name) {
-			t.Fatalf("%s notified %q, want %v", action, payload, got)
+		if got.Namespace != testNamespace || got.Name != want {
+			t.Fatalf("%s named %v, want %s/%s", action, got, testNamespace, want)
 		}
 	}
 

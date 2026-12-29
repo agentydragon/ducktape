@@ -23,11 +23,6 @@ import (
 // Channel is notified, in the committing transaction, with the "namespace/name" key of every changed row.
 const Channel = "environment_record_changes"
 
-// Keep older readers awake until all replicas listen on Channel.
-const legacyChannel = "sandbox_record_changes"
-
-var recordChannels = []string{Channel, legacyChannel}
-
 const volumeChannel = "environment_volume_changes"
 
 var ErrNotFound = errors.New("Environment not found")
