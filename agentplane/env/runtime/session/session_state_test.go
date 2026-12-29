@@ -88,7 +88,7 @@ func newTestStore(t *testing.T, root string, resources state.State) *retained.St
 func newTestRecord(t *testing.T, kind sessionpb.Harness, cwd, setup string) *retained.Record {
 	t.Helper()
 	record, err := retained.NewRecord(&sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "sandbox-uid", Harness: kind}}}, Cwd: cwd, Model: "test-model",
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "environment-uid", Harness: kind}}}, Cwd: cwd, Model: "test-model",
 	}, setup, nil)
 	if err != nil {
 		t.Fatal(err)

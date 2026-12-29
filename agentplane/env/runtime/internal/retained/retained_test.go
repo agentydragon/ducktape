@@ -30,7 +30,7 @@ func TestSessionRecordsUseCOSIState(t *testing.T) {
 	budget := int64(32768)
 	native := "native-session"
 	wantScript := []byte("printf 'exact \\t'\n")
-	record := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "sandbox-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE}, Cwd: "/workspace", InitialModel: "route/model", TotalContextBudgetTokens: &budget, SetupScript: bytes.Clone(wantScript), EventSourceId: "source", NativeSessionId: &native, ExecutionIdentity: &identitypb.Identity{Name: "identity", Uid: "uid"}}
+	record := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "environment-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE}, Cwd: "/workspace", InitialModel: "route/model", TotalContextBudgetTokens: &budget, SetupScript: bytes.Clone(wantScript), EventSourceId: "source", NativeSessionId: &native, ExecutionIdentity: &identitypb.Identity{Name: "identity", Uid: "uid"}}
 	if err := store.Write("session-1", record); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "sandbox-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE}, Cwd: "/workspace", InitialModel: "old-model", InitialReasoningEffort: "old-effort", EventSourceId: "source"}
+	record := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "environment-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE}, Cwd: "/workspace", InitialModel: "old-model", InitialReasoningEffort: "old-effort", EventSourceId: "source"}
 	unknown := []byte{0xa0, 0x06, 0x07} // Field 100, varint 7.
 	record.ProtoReflect().SetUnknown(unknown)
 	if err := store.Write("session", record); err != nil {
@@ -142,7 +142,7 @@ func TestLoadUpgradesNestedPlacementInDurableSessionRecord(t *testing.T) {
 	}
 	uid := "00000000-0000-4000-8000-000000000123"
 	unrelated := []byte{0xa0, 0x06, 0x07} // Field 100, varint 7.
-	placementUnknown := append(legacyEnvironmentPlacement("sandbox", uid), unrelated...)
+	placementUnknown := append(legacyEnvironmentPlacement("worker", uid), unrelated...)
 	identity := &identitypb.Identity{Name: "execution-identity", Uid: "00000000-0000-4000-8000-000000000124"}
 	record := &Record{
 		Placement:         &sessionpb.EnvironmentHostedPlacement{Harness: sessionpb.Harness_HARNESS_CLAUDE},
@@ -196,7 +196,7 @@ func TestLoadUpgradesNestedPlacementInDurableSessionRecord(t *testing.T) {
 
 func TestLoadRejectsAmbiguousNestedPlacementWithoutWriting(t *testing.T) {
 	uid := "00000000-0000-4000-8000-000000000223"
-	validNested := nestedEnvironment("sandbox", uid)
+	validNested := nestedEnvironment("worker", uid)
 	duplicateUID := append(bytes.Clone(validNested), appendStringField(nil, 2, uid)...)
 	unknownNested := appendStringField(bytes.Clone(validNested), 3, "future")
 	tests := []struct {
@@ -206,7 +206,7 @@ func TestLoadRejectsAmbiguousNestedPlacementWithoutWriting(t *testing.T) {
 	}{
 		{name: "mixed direct and nested", direct: uid, wire: placementField(validNested)},
 		{name: "duplicate nested UID", wire: placementField(duplicateUID)},
-		{name: "noncanonical nested UID", wire: legacyEnvironmentPlacement("sandbox", "not-a-uid")},
+		{name: "noncanonical nested UID", wire: legacyEnvironmentPlacement("worker", "not-a-uid")},
 		{name: "unknown nested field", wire: placementField(unknownNested)},
 		{name: "wrong outer wire type", wire: protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 1)},
 	}
@@ -251,11 +251,11 @@ func TestLoadDoesNotPersistEarlierUpgradeWhenLaterRecordIsInvalid(t *testing.T) 
 	}
 	uid := "00000000-0000-4000-8000-000000000323"
 	valid := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{Harness: sessionpb.Harness_HARNESS_CLAUDE}}
-	valid.Placement.ProtoReflect().SetUnknown(legacyEnvironmentPlacement("sandbox", uid))
+	valid.Placement.ProtoReflect().SetUnknown(legacyEnvironmentPlacement("worker", uid))
 	invalid := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{
 		EnvironmentUid: uid, Harness: sessionpb.Harness_HARNESS_CLAUDE,
 	}}
-	invalid.Placement.ProtoReflect().SetUnknown(legacyEnvironmentPlacement("sandbox", uid))
+	invalid.Placement.ProtoReflect().SetUnknown(legacyEnvironmentPlacement("worker", uid))
 	seedCOSIRecord(t, stateDir, "a-valid", valid)
 	seedCOSIRecord(t, stateDir, "z-invalid", invalid)
 
