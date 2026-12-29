@@ -262,11 +262,10 @@ func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ref := range []environmentapi.IdentityRef{
-		{Name: "agent"},
-		{UID: uuid.NewString()},
-		{Name: "agent", UID: uuid.Nil.String()},
-		{Name: "agent", UID: "invalid"},
-		{Name: "agent", UID: "{" + uuid.NewString() + "}"},
+		{},
+		{UID: uuid.Nil.String()},
+		{UID: "invalid"},
+		{UID: "{" + uuid.NewString() + "}"},
 	} {
 		candidate := launchable(t, store, "other-box")
 		candidate.Spec.Identity = &ref

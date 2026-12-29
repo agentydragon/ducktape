@@ -163,7 +163,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 		t.Fatalf("created target = %#v, recorded UID %s", created, stored.UID)
 	}
 	if !stored.Spec.Running || !stored.Spec.WakeOnSend ||
-		stored.Spec.Identity == nil || stored.Spec.Identity.Name != "agent" ||
+		stored.Spec.Identity == nil || stored.Spec.Identity.UID != request.GetActingIdentityUid() ||
 		stored.Spec.IdleSuspendAfter.Duration != time.Minute {
 		t.Fatalf("stored create spec = %#v", stored.Spec)
 	}
@@ -395,7 +395,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := rows.read(t, resource.Name)
-	if writes != 2 || stored.Spec.Identity == nil || stored.Spec.Identity.Name != identity.Name || !stored.Spec.WakeOnSend {
+	if writes != 2 || stored.Spec.Identity == nil || stored.Spec.Identity.UID != identity.UID || !stored.Spec.WakeOnSend {
 		t.Fatalf("concurrent policy update: writes=%d spec=%+v", writes, stored.Spec)
 	}
 }

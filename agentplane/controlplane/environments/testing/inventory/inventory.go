@@ -104,7 +104,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		box := &environmentapi.Environment{
 			Namespace: namespace, Name: name,
 			Spec: environmentapi.EnvironmentSpec{
-				Identity: &environmentapi.IdentityRef{Name: owner, UID: identityUID}, Backend: backend,
+				Identity: &environmentapi.IdentityRef{UID: identityUID}, Backend: backend,
 				HarnessStoreUID: spec.GetHarnessStoreUid(), WorkspaceVolumeUID: spec.GetWorkspace().GetVolumeUid(),
 			},
 		}

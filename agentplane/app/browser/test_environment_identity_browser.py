@@ -86,7 +86,6 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
         )
         await expect(panel.get_by_text("Current: browser-identity")).to_be_visible()
         current = (await environment.service.GetEnvironment(query, timeout=5)).environment
-        assert current.identity_name == identity.identity.name
         assert current.identity_uid == identity.identity.uid
 
 

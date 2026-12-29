@@ -297,7 +297,7 @@ func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 		t.Fatalf("enqueued %q on the view turning stale, want held", got)
 	}
 	r := &Reconciler{Identities: view.Cache}
-	lookup, err := r.readIdentity(&environmentapi.Environment{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
+	lookup, err := r.readIdentity(&environmentapi.Environment{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: "00000000-0000-4000-8000-00000000000a"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 	if got := receive(t, changes); got != "held" {
 		t.Fatalf("enqueued %q on the view resyncing, want held", got)
 	}
-	lookup, err = r.readIdentity(&environmentapi.Environment{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
+	lookup, err = r.readIdentity(&environmentapi.Environment{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: "00000000-0000-4000-8000-00000000000a"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

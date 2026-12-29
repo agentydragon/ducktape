@@ -21,7 +21,7 @@ import (
 
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
 	environment := environmentObject(environmentUID)
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "test-agent"}
+	environment.Spec.Identity = &environmentapi.IdentityRef{}
 	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
@@ -84,7 +84,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 
 func TestDelegatedEnvironmentRead(t *testing.T) {
 	environment := environmentObject(environmentUID)
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "test-agent"}
+	environment.Spec.Identity = &environmentapi.IdentityRef{}
 	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
 	worker := policy.CreateIdentityAndWait(t, "test-agent")

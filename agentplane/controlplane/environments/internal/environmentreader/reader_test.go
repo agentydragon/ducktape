@@ -157,11 +157,11 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveEnvironment(t *test
 	f := newFixture(t)
 	named := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "names-identity",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{}},
 	}
 	dangling := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "names-missing-identity",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "missing-identity", UID: "00000000-0000-4000-8000-000000000404"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: "00000000-0000-4000-8000-000000000404"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
 	named.Spec.Identity.UID = identity.UID

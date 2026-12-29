@@ -20,7 +20,7 @@ func TestEnvironmentRunsFromItsRow(t *testing.T) {
 	f := startController(t, ns)
 	ctx, rows := f.ctx, f.rows
 	agent := f.policy.CreateIdentityAndWait(t, "rows-agent")
-	environment := f.create(t, "row-only", smallPod(), &environmentapi.IdentityRef{Name: agent.Name, UID: agent.UID})
+	environment := f.create(t, "row-only", smallPod(), &environmentapi.IdentityRef{UID: agent.UID})
 	key := environment.Key()
 	var pod corev1.Pod
 	eventually.Eventually(t, "the row to bind its Pod's credential", func() bool {

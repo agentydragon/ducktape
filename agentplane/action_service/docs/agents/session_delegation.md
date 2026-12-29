@@ -102,8 +102,7 @@ Start with `environments__ListEnvironments` (or `agentplane rpc environments Lis
 Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
 bound to your exact Identity or covered by an Environment `read` grant. Follow each returned continuation with the same caller and profile.
 An empty final page means you have exhausted that view. A known Sandbox may belong to another
-Identity. Use the descriptor's `identity_uid` for the acting Identity. If present, `identity_name`
-is a display label. If the binding has no UID, stop and resolve it before creating a Session.
+Identity. Use the descriptor's `identity_uid` for the acting Identity.
 
 For `environments__ListEnvironments`, pass the response's `next_page_token` as `page_token` on the next call.
 At cutover from the previous input schema, resubmit in-flight reads with the same opaque cursor value

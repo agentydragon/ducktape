@@ -16,6 +16,7 @@ from agentplane.proto import identity_pb2
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import environment_identity
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.policy_service import actions_policy_client
 from agentplane.system_tests.driver.workload_registrations import live_registration
@@ -40,8 +41,7 @@ async def a_command_box_presents_its_own_svid(
     subject the caller: rules, Kubernetes substitution and refusals as the caller, no credential in
     the workload container, and nothing once its record is revoked."""
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected, account, policy_set):
-        assert view.identity_name
-        caller = view.identity_name
+        caller = (await environment_identity(cluster, view)).name
         set_name, binding_name = await policy_objects.bind(
             view, "box", [{"exactActions": {}, "actions": {_SANDBOX_GROUP: {"names": ["create"]}}}]
         )

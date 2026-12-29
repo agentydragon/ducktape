@@ -285,7 +285,7 @@ async def _assert_running_identity_change_rejected(
     environment: EnvironmentServiceClient,
     target: identity_pb2.EnvironmentTarget,
     change: environments_pb.SetEnvironmentIdentityRequest,
-    original_identity: str,
+    original_identity_uid: str,
 ) -> None:
     last_unavailable: grpc.aio.AioRpcError | None = None
     try:
@@ -303,7 +303,7 @@ async def _assert_running_identity_change_rejected(
                 last_unavailable = error
                 current = await environment.get_environment(target)
                 assert current.configuration.running
-                assert current.identity_name == original_identity
+                assert current.identity_uid == original_identity_uid
                 await asyncio.sleep(0.25)
     except TimeoutError:
         raise TimeoutError(
@@ -536,7 +536,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
         change = environments_pb.SetEnvironmentIdentityRequest(
             environment_uid=target_handle.uid, acting_identity_uid=next_identity["uid"]
         )
-        await _assert_running_identity_change_rejected(environment, target_handle, change, identity["name"])
+        await _assert_running_identity_change_rejected(environment, target_handle, change, identity["uid"])
         await environment.suspend_environment(target_handle)
         await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
         suspended = await session_until(
@@ -550,7 +550,6 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
         evidence["suspended_activity"] = str(suspended.status.activity)
         await environment.stub.SetEnvironmentIdentity(change, timeout=15)
         rebound = await environment.get_environment(target_handle)
-        assert rebound.identity_name == next_identity["name"]
         assert rebound.identity_uid == next_identity["uid"]
         retained_session = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
         assert retained_session.session.identity == session_status.session.identity

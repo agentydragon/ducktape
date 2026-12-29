@@ -101,14 +101,13 @@ func (r *Reader) ExecutionIdentity(ctx context.Context, environment *Identity) (
 	if current.Spec.Identity == nil {
 		return nil, true, nil
 	}
-	// Resolve by UID: spec.identity's name only confirms the incarnation the UID names.
 	// r.identities serves whichever policy namespace its caller configured; workload placement
 	// never changes that policy lookup.
 	name, found, err := r.identities.GetIdentityName(ctx, current.Spec.Identity.UID)
 	if err != nil {
 		return nil, false, fmt.Errorf("read Environment Identity: %w", err)
 	}
-	if !found || name == "" || name != current.Spec.Identity.Name {
+	if !found || name == "" {
 		return nil, false, nil
 	}
 	return &identitypb.Identity{Name: name, Uid: current.Spec.Identity.UID}, true, nil

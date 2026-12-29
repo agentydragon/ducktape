@@ -272,7 +272,7 @@ func (s *Service) authorizeIdentityPlacement(
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
 	}
 	if !identityFound || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
-		environment.GetIdentityName() != identity.GetName() || environment.GetIdentityUid() != identity.GetUid() {
+		environment.GetIdentityUid() != identity.GetUid() {
 		return nil, status.Error(codes.NotFound, "Environment not found")
 	}
 	policyCaller := identityKey(caller.Identity)

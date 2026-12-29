@@ -55,7 +55,7 @@ func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *i
 		Spec: environmentapi.EnvironmentSpec{
 			WorkspaceVolumeUID: podSpec.GetWorkspace().GetVolumeUid(), HarnessStoreUID: podSpec.GetHarnessStoreUid(), Backend: backend,
 			Running: spec.Running, WakeOnSend: spec.WakeOnSend,
-			Identity: &environmentapi.IdentityRef{Name: spec.Identity.GetName(), UID: spec.Identity.GetUid()},
+			Identity: &environmentapi.IdentityRef{UID: spec.Identity.GetUid()},
 		},
 	}
 	if generation := spec.IdleWakeGeneration; generation != nil {

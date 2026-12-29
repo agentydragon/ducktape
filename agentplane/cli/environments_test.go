@@ -62,7 +62,6 @@ func (f *environmentFixture) GetEnvironment(
 		},
 	}
 	if f.actingIdentity != nil {
-		descriptor.IdentityName = &f.actingIdentity.Name
 		descriptor.IdentityUid = &f.actingIdentity.Uid
 	}
 	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil

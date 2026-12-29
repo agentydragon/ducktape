@@ -65,7 +65,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	environment := &environmentapi.Environment{
 		Namespace: key.Namespace, Name: key.Name, Generation: 1,
 		Spec: environmentapi.EnvironmentSpec{
-			Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
+			Identity: &environmentapi.IdentityRef{UID: identity.UID},
 			Backend:  backend, HarnessStoreUID: uuid.NewString(), WorkspaceVolumeUID: uuid.NewString(),
 		},
 		// Its Volumes are bound, so each pass goes on to the credential.

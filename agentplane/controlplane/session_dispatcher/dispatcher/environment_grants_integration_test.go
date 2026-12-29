@@ -207,7 +207,6 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	inventory.mu.Lock()
 	inventory.identityMissing = false
 	inventory.identity = ownerIdentity
-	inventory.environment.IdentityName = new(ownerIdentity.GetName())
 	inventory.environment.IdentityUid = new("earlier-identity-uid")
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.NotFound {
@@ -220,7 +219,6 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	inventory.environment = &environmentpb.EnvironmentDescriptor{
 		Name: snapshot.Name, Uid: snapshot.UID,
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: false},
-		IdentityName:  new(ownerIdentity.GetName()),
 		IdentityUid:   new(ownerIdentity.GetUid()),
 	}
 	inventory.mu.Unlock()

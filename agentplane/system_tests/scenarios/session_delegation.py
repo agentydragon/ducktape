@@ -82,8 +82,8 @@ async def an_identity_drives_a_session_it_was_granted(
             container=ENVIRONMENT_RUNTIME_CONTAINER,
         )
     )
-    execution = {"name": descriptor["identity_name"], "uid": descriptor["identity_uid"]}
-    assert execution == {"name": worker.name, "uid": worker.uid}
+    execution = {"uid": descriptor["identity_uid"]}
+    assert execution == {"uid": worker.uid}
 
     session_id = str(uuid4())
     session = {"session_id": session_id}

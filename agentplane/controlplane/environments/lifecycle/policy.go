@@ -330,7 +330,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *environmentapi.E
 		if err != nil {
 			return nil, rpcerror.Fail(ctx, codes.Unavailable, "target Identity state is unavailable", err)
 		}
-		granted = found && bound != nil && view.Spec.Identity.Matches(bound.GetName(), bound.GetUid())
+		granted = found && bound != nil && view.Spec.Identity.Matches(bound.GetUid())
 	}
 	if view.StopRequested() {
 		if !granted {

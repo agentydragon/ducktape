@@ -114,5 +114,5 @@ func (i Inventory) GetExecutionIdentity(ctx context.Context, environment dispatc
 	if err != nil || !found {
 		return nil, false, err
 	}
-	return i.Identity, record.GetIdentityName() == i.Identity.GetName() && record.GetIdentityUid() == i.Identity.GetUid(), nil
+	return i.Identity, record.GetIdentityUid() == i.Identity.GetUid(), nil
 }

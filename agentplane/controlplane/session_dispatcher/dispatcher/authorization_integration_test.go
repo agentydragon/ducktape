@@ -93,7 +93,6 @@ func (i *authorityInventory) GetEnvironment(_ context.Context, snapshot Environm
 		identity = &identitypb.Identity{Name: "authority-test-identity", Uid: "00000000-0000-4000-8000-00000000a001"}
 	}
 	if identity != nil {
-		environment.IdentityName = new(identity.GetName())
 		environment.IdentityUid = new(identity.GetUid())
 	}
 	return environment, true, nil

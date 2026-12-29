@@ -22,8 +22,8 @@ used to request an explicit resume. `kubernetes_diagnostics` retains the
 current-incarnation Pod projection, including the raw Pod status consumed by the frontend's
 conditions and container diagnostics. Raw Kubernetes status supplements `observed_state`; it does
 not replace its canonical fields.
-`identity_name` projects the Environment spec's selected Identity name, if any. It is a requested
-binding, not proof that a current or prior runtime used that Identity.
+`identity_uid` projects the Identity incarnation the Environment spec binds, if any. It is a requested
+binding, not proof that a current or prior runtime used that Identity. PolicyService has the Identity's name.
 
 ## Caller and object authorization
 
@@ -330,7 +330,7 @@ then sample again 30 seconds after each delivery. Each read rechecks authorizati
 - Diagnostic fields include creation time, preset, controller lifecycle phase, idle
   suspension settings and blockers, controller conditions, and the current Pod. Pod diagnostics are
   present only when name, namespace, and UID match the controller-reported incarnation.
-- `identity_name` and `identity_uid` describe the recorded Identity binding. The default Pod
+- `identity_uid` describes the recorded Identity binding. The default Pod
   ServiceAccount is shared and does not identify an Environment.
 - Readiness and operating state come from the current Environment status; `observed_at` records when the
   descriptor was assembled.

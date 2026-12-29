@@ -265,7 +265,7 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 			a.releaseFormer(ctx, former, "")
 			return nil
 		}
-		if resource.Spec.Identity.Matches(expected.GetName(), expected.GetUid()) {
+		if resource.Spec.Identity.Matches(expected.GetUid()) {
 			return nil
 		}
 		if !stopped(resource) {
@@ -274,11 +274,11 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 		former := resource.DeepCopy()
 		// Never reuse a claim when rebinding A -> B -> A. An earlier
 		// release can arrive after both writes have committed.
-		bound := &environmentapi.IdentityRef{Name: expected.GetName(), UID: expected.GetUid(), ClaimID: rand.Text()}
+		bound := &environmentapi.IdentityRef{UID: expected.GetUid(), ClaimID: rand.Text()}
 		resource.Spec.Identity = bound
 		if err := a.records.WriteBinding(ctx, resource, func(ctx context.Context) error {
-			if err := a.claims.Register(ctx, auth.Identity{Name: bound.Name, UID: bound.UID}, environmentclaims.Key(resource)); err != nil {
-				return claimError(bound.Name, err)
+			if err := a.claims.Register(ctx, auth.Identity{Name: expected.GetName(), UID: bound.UID}, environmentclaims.Key(resource)); err != nil {
+				return claimError(expected.GetName(), err)
 			}
 			return nil
 		}); err != nil {
@@ -295,16 +295,10 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 // delays an Identity delete.
 func (a *Access) releaseFormer(ctx context.Context, before *environmentapi.Environment, newUID string) {
 	ref := before.Spec.Identity
-	if ref == nil {
+	if ref == nil || ref.UID == newUID {
 		return
 	}
-	uid := ref.UID
-	if uid == "" || uid == newUID {
-		// An unpinned historical reference carries no usable Identity. The controller's claim sync
-		// removes any claim it left behind; this authoring path never recovers one by name.
-		return
-	}
-	err := a.claims.Release(ctx, uid, environmentclaims.Key(before))
+	err := a.claims.Release(ctx, ref.UID, environmentclaims.Key(before))
 	if err != nil {
 		slog.WarnContext(ctx, "release the claim on the former Identity; the next sync repairs it", "environment", before.Name, "error", err)
 	}
@@ -463,7 +457,7 @@ func environmentForCreate(
 		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: environmentapi.EnvironmentSpec{
 			WorkspaceVolumeUID: request.GetSpec().GetWorkspace().GetVolumeUid(), HarnessStoreUID: request.GetSpec().GetHarnessStoreUid(),
-			Backend: backend, Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
+			Backend: backend, Running: true, Identity: &environmentapi.IdentityRef{UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(),
 		},
 	}

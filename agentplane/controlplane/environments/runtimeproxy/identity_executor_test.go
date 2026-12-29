@@ -101,7 +101,7 @@ func TestIdentityExecutor(t *testing.T) {
 	delegated := grpcmethods.WithActionDelegation(t, actor, a.Identity)
 	bind := func(identity auth.Identity) {
 		t.Helper()
-		f.environment.Spec.Identity = &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID}
+		f.environment.Spec.Identity = &environmentapi.IdentityRef{UID: identity.UID}
 		if err := f.rows.WriteSpec(ctx, f.environment); err != nil {
 			t.Fatal(err)
 		}

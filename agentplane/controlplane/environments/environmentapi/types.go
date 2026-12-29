@@ -55,18 +55,17 @@ type KubernetesPod struct {
 	Resources corev1.ResourceRequirements `json:"resources"`
 }
 
-// IdentityRef identifies the Environment's exact acting Identity. The record store persists the UID
-// in a typed column.
+// IdentityRef identifies the Environment's exact acting Identity incarnation by its UID. The record store persists the UID
+// in a typed column; PolicyService has the Identity's name.
 type IdentityRef struct {
-	Name string `json:"name"`
-	UID  string `json:"-"`
+	UID string `json:"-"`
 	// ClaimID distinguishes successive explicit bindings to the same Identity.
 	ClaimID string `json:"claimID,omitempty"`
 }
 
 // Matches reports whether the reference identifies this exact incarnation.
-func (r *IdentityRef) Matches(name, uid string) bool {
-	return r != nil && r.Name == name && r.UID != "" && r.UID == uid
+func (r *IdentityRef) Matches(uid string) bool {
+	return r != nil && r.UID != "" && r.UID == uid
 }
 
 // ResumePolicy contains independent resume permissions for the Environment's own principal.

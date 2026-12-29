@@ -227,7 +227,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	rows, db := recordstoretesting.Listening(t)
 	environment := environmentObject("")
 	environment.Namespace = namespace
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "watch-identity"}
+	environment.Spec.Identity = &environmentapi.IdentityRef{}
 	recordstoretesting.Record(t, db, environment)
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 		t.Fatal(err)
@@ -543,7 +543,7 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := stream.Recv()
-	if err != nil || got.GetEnvironment().GetIdentityName() != effective.Name {
+	if err != nil || got.GetEnvironment().GetIdentityUid() != effective.UID {
 		t.Fatalf("delegated watch = %v, %v, want the effective Identity", got, err)
 	}
 	for _, denied := range []struct {
@@ -730,7 +730,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	}
 	other := environmentObject("")
 	other.Namespace, other.Name = f.target.Namespace, "created"
-	other.Spec.Identity = &environmentapi.IdentityRef{Name: f.identityName, UID: f.identityUID}
+	other.Spec.Identity = &environmentapi.IdentityRef{UID: f.identityUID}
 	f.record(t, other)
 	frame, err := stream.Recv()
 	if err != nil || frame.GetUpsert().GetUid() != string(other.UID) {

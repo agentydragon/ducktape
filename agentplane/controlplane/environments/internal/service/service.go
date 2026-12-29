@@ -510,12 +510,9 @@ func (s *Service) revalidateDescriptor(
 			return false, nil
 		}
 	}
-	descriptor.IdentityName, descriptor.IdentityUid = nil, nil
+	descriptor.IdentityUid = nil
 	if ref := current.Resource.Spec.Identity; ref != nil {
-		descriptor.IdentityName = &ref.Name
-		if ref.UID != "" {
-			descriptor.IdentityUid = &ref.UID
-		}
+		descriptor.IdentityUid = &ref.UID
 	}
 	return true, nil
 }

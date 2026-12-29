@@ -109,11 +109,10 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if !reference.IsValidEnvironmentName(environment.GetName()) || environment.GetUid() != request.GetEnvironmentUid() {
 		return nil, status.Error(codes.NotFound, "Environment not found")
 	}
-	if environment.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != environment.GetIdentityUid() {
+	if request.GetIdentityUid() == "" || request.GetIdentityUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Environment runs as")
 	}
 	// Confirm the recorded binding against PolicyService before creating Session metadata.
-	// Resolve by UID: the name only confirms the incarnation the UID names.
 	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Uid: environment.GetIdentityUid()})
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
@@ -122,7 +121,8 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		}
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
 	}
-	if environment.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetName() != environment.GetIdentityName() || identity.GetIdentity().GetIdentity().GetUid() != environment.GetIdentityUid() {
+	bound := identity.GetIdentity().GetIdentity()
+	if identity.GetIdentity().GetDeletionTimestamp() != nil || bound.GetName() == "" || bound.GetUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the Environment's bound Identity incarnation is unavailable")
 	}
 	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.sessionPresets, environment, request.GetSetupScript() != nil, setupScript)
@@ -146,7 +146,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	}
 	opening := &dispatcherpb.CreateSessionRequest{
 		SessionId: id.String(), Spec: spec, SetupScript: setupScript,
-		Identity: &identitypb.Identity{Name: environment.GetIdentityName(), Uid: environment.GetIdentityUid()},
+		Identity: &identitypb.Identity{Name: bound.GetName(), Uid: bound.GetUid()},
 	}
 	dispatchCtx, dispatchSpan := observability.Start(ctx, "agentplane.dispatcher.create_session")
 	response, err := h.dispatcher.CreateSession(dispatchCtx, opening)

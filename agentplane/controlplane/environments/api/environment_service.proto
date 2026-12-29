@@ -652,9 +652,10 @@ message EnvironmentDescriptor {
   EnvironmentObservedState observed_state = 29;
   EnvironmentActions actions = 30;
   KubernetesDiagnostics kubernetes_diagnostics = 31;
-  // The optional Identity named by the Environment's spec; this is a requested binding, not usage proof.
-  optional string identity_name = 32;
-  // The exact bound incarnation; present exactly when identity_name is.
+  reserved 32;
+  reserved "identity_name";
+  // The exact Identity incarnation the Environment's spec binds, if any; this is a requested binding, not usage
+  // proof. Read the Identity's name from PolicyService.
   optional string identity_uid = 33;
 }
 

@@ -62,13 +62,13 @@ func newIdentityReconciler(t *testing.T, identity string, objects ...client.Obje
 	if identity != "" && identity != defaultTestIdentity {
 		// No Identity has this UID.
 		recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
-			spec.Identity = &environmentapi.IdentityRef{Name: identity, UID: uuid.NewString()}
+			spec.Identity = &environmentapi.IdentityRef{UID: uuid.NewString()}
 		})
 	} else {
 		changeSpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
 			spec.Identity = nil
 			if identity == defaultTestIdentity {
-				spec.Identity = &environmentapi.IdentityRef{Name: identity, UID: defaultIdentityOf(t, r).UID}
+				spec.Identity = &environmentapi.IdentityRef{UID: defaultIdentityOf(t, r).UID}
 			}
 		})
 	}
@@ -82,7 +82,7 @@ func setIdentity(t *testing.T, r *Reconciler, name string) {
 		t.Fatalf("lookup Identity %s: found %v, err %v", name, found, err)
 	}
 	changeSpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
-		spec.Identity = &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID}
+		spec.Identity = &environmentapi.IdentityRef{UID: identity.UID}
 	})
 }
 

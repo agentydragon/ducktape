@@ -31,23 +31,23 @@ func TestEnvironmentPodViewIncludesEmptyStatus(t *testing.T) {
 	}
 }
 
-func TestViewProjectsOptionalIdentityName(t *testing.T) {
+func TestViewProjectsOptionalIdentityUID(t *testing.T) {
 	resource := testEnvironment("worker", environmentapi.OperatingModeRunning)
 	withoutIdentity, err := View(resource, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if withoutIdentity.IdentityName != nil {
-		t.Fatalf("identity name without spec.identity = %q; want absent", withoutIdentity.GetIdentityName())
+	if withoutIdentity.IdentityUid != nil {
+		t.Fatalf("identity UID without spec.identity = %q; want absent", withoutIdentity.GetIdentityUid())
 	}
 
-	resource.Spec.Identity = &environmentapi.IdentityRef{Name: "visual-agent"}
+	resource.Spec.Identity = &environmentapi.IdentityRef{UID: "visual-agent-uid"}
 	withIdentity, err := View(resource, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if withIdentity.IdentityName == nil || withIdentity.GetIdentityName() != "visual-agent" {
-		t.Fatalf("identity name = %v; want visual-agent", withIdentity.IdentityName)
+	if withIdentity.IdentityUid == nil || withIdentity.GetIdentityUid() != "visual-agent-uid" {
+		t.Fatalf("identity UID = %v; want visual-agent-uid", withIdentity.IdentityUid)
 	}
 }
 

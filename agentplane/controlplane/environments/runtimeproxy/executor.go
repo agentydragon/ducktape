@@ -34,7 +34,7 @@ func (g *Server) identityExecutionRoute(ctx context.Context, scope *executorpb.E
 	if err != nil {
 		return nil, err
 	}
-	if binding := record.Spec.Identity; binding == nil || binding.UID == "" || binding.UID != caller.UID {
+	if binding := record.Spec.Identity; !binding.Matches(caller.UID) {
 		return nil, status.Error(codes.PermissionDenied, "Environment is not bound to the caller")
 	}
 	view, err := g.environments.readyDestination(ctx, record, true, false)

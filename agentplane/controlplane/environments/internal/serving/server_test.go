@@ -112,7 +112,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		Namespace: servingTestNamespace, Name: environmentName, Generation: 1, CreationTimestamp: metav1.Now(),
 		Spec: environmentapi.EnvironmentSpec{
 			Running: true, WakeGeneration: initialGeneration,
-			Identity: &environmentapi.IdentityRef{Name: identityName, UID: created.UID},
+			Identity: &environmentapi.IdentityRef{UID: created.UID},
 		},
 	}
 	recordstoretesting.Record(t, db, environment)
@@ -450,7 +450,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	recordstoretesting.Record(t, db, &environmentapi.Environment{
 		Namespace: workload.Environment.Namespace, Name: workload.Environment.Name, UID: workload.Environment.UID,
 		Spec: environmentapi.EnvironmentSpec{
-			Running: true, Identity: &environmentapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
+			Running: true, Identity: &environmentapi.IdentityRef{UID: workload.Identity.UID},
 		},
 		Status: environmentapi.EnvironmentStatus{
 			RunnerCredential: &environmentapi.RunnerCredential{Kind: environmentapi.RunnerCredentialKindPod, PodUID: workload.Principal.PodUID},

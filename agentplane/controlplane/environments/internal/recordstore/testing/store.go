@@ -74,9 +74,9 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 	if environment.UID == "" {
 		environment.UID = types.UID(uuid.NewString())
 	}
-	var identityName, identityUID string
-	if ref := environment.Spec.Identity; ref != nil && ref.UID != "" {
-		identityName, identityUID = ref.Name, ref.UID
+	var identityUID string
+	if ref := environment.Spec.Identity; ref != nil {
+		identityUID = ref.UID
 	}
 	var backendProto []byte
 	if backend := environment.Spec.Backend; backend != nil {
@@ -100,16 +100,15 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 		t.Fatal(err)
 	}
 	if err := tx.QueryRowContext(t.Context(), `INSERT INTO environment_record
-		(uid, namespace, name, resource_version, acting_identity_name, acting_identity_uid, backend_proto)
+		(uid, namespace, name, resource_version, acting_identity_uid, backend_proto)
 		VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::bigint, next_environment_version()),
-			NULLIF($5, ''), NULLIF($6, '')::uuid, $7)
+			NULLIF($5, '')::uuid, $6)
 		ON CONFLICT (namespace, name)
 		DO UPDATE SET resource_version = EXCLUDED.resource_version,
-			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid,
-			backend_proto = EXCLUDED.backend_proto
+			acting_identity_uid = EXCLUDED.acting_identity_uid, backend_proto = EXCLUDED.backend_proto
 		WHERE environment_record.uid = EXCLUDED.uid
 		RETURNING resource_version::text`,
-		environment.UID, environment.Namespace, environment.Name, environment.Revision, identityName, identityUID, backendProto).Scan(&environment.Revision); err != nil {
+		environment.UID, environment.Namespace, environment.Name, environment.Revision, identityUID, backendProto).Scan(&environment.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := recordstore.ReplaceFields(t.Context(), tx, environment); err != nil {

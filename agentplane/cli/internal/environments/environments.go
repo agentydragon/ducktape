@@ -186,9 +186,6 @@ func environmentText(environment *environmentpb.EnvironmentDescriptor) string {
 		fmt.Fprintf(&output, "%s ", name)
 	}
 	fmt.Fprintf(&output, "uid=%s readiness=%s", environment.GetUid(), state.GetReadiness().GetState())
-	if environment.GetIdentityName() != "" {
-		fmt.Fprintf(&output, " identity=%s", environment.GetIdentityName())
-	}
 	if uid := environment.GetIdentityUid(); uid != "" {
 		fmt.Fprintf(&output, " identity_uid=%s", uid)
 	}

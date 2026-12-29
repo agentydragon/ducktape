@@ -368,6 +368,7 @@ py_library(
         "//agentplane/system_tests/deployment:svid_box",
         "//agentplane/system_tests/driver:action_cli",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:policy_objects",
         "//agentplane/system_tests/driver:policy_service",
         "//agentplane/system_tests/driver:workload_registrations",

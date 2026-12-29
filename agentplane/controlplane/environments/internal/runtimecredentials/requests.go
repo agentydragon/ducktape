@@ -141,18 +141,15 @@ func Identity(environment *environmentapi.Environment, lookup IdentityLookup) (r
 	if ref == nil {
 		return registration.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: "spec.identity names no Identity"}
 	}
-	if ref.UID == "" {
-		return registration.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: fmt.Sprintf("the binding to Identity %s could not be verified; rebind while stopped", ref.Name)}
-	}
 	switch lookup := lookup.(type) {
 	case LiveIdentity:
-		if ref.Matches(lookup.Identity.Name, string(lookup.Identity.UID)) {
+		if ref.Matches(string(lookup.Identity.UID)) {
 			return lookup.Identity, nil
 		}
 	case UnknownIdentity:
-		return registration.Identity{}, &Gate{Reason: ReasonIdentityUnknown, Message: fmt.Sprintf("the Identity view is not current; Identity %s cannot be confirmed", ref.Name)}
+		return registration.Identity{}, &Gate{Reason: ReasonIdentityUnknown, Message: fmt.Sprintf("the Identity view is not current; Identity %s cannot be confirmed", ref.UID)}
 	}
-	return registration.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: fmt.Sprintf("the bound incarnation of Identity %s is unavailable", ref.Name)}
+	return registration.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: fmt.Sprintf("Identity %s is unavailable", ref.UID)}
 }
 
 // credentialSubject is who the Environment's WorkloadCredential is requested for. An incarnation keeps
@@ -174,8 +171,8 @@ func (r Requests) credentialSubject(environment *environmentapi.Environment, inc
 	unknown = unknown && environment.Spec.Identity != nil
 	switch {
 	case incarnation && recordExists:
-		if ref := environment.Spec.Identity; ref != nil && ref.UID != "" {
-			return recorded, !ref.Matches(recorded.Name, string(recorded.UID)), nil
+		if ref := environment.Spec.Identity; ref != nil {
+			return recorded, !ref.Matches(string(recorded.UID)), nil
 		}
 		return recorded, gate == nil && recorded != desired, nil
 	case incarnation && unknown:
