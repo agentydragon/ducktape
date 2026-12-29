@@ -327,7 +327,7 @@ func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.WatchSandboxWor
 	ctx := stream.Context()
 	owner := request.GetOwner()
 	inspect := &policypb.InspectWorkloadRegistrationRequest{Owner: owner}
-	changes, stop, err := s.policies.SubscribeRegistration(owner.GetEnvironmentUid(), owner.GetNamespace(), owner.GetName())
+	changes, stop, err := s.policies.SubscribeRegistration(owner.GetEnvironmentUid())
 	if err != nil {
 		return unavailable(ctx, err)
 	}
