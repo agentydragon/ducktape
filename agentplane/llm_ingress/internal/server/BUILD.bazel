@@ -31,6 +31,7 @@ go_library(
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/proto:log_level_go_proto",
         "//agentplane/protosettings",
+        "//agentplane/protosettings/loglevel",
         "@com_github_google_uuid//:uuid",
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel//attribute",

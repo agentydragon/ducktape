@@ -1,0 +1,12 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "loglevel",
+    srcs = ["slog.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/protosettings/loglevel",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = ["//agentplane/proto:log_level_go_proto"],
+)

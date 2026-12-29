@@ -4,16 +4,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
-
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
-
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.T) {
@@ -21,7 +18,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 	source := g.source(githubmodel.PullRequestSubject{Number: 7})
 	first, second := g.follow(t, source), g.follow(t, source)
 	lease := statetest.Acquire(t, g.state, g.access())
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", protosettings.Fixed(time.Minute)); err != nil {
+	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", backoff.Fixed(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -70,7 +67,7 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 			if success {
 				err = g.state.CompleteAccess(t.Context(), *lease, nil)
 			} else {
-				_, err = g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", protosettings.Fixed(time.Minute))
+				_, err = g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", backoff.Fixed(time.Minute))
 			}
 			if err != nil {
 				t.Fatal(err)

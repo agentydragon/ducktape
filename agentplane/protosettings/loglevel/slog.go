@@ -1,4 +1,4 @@
-package protosettings
+package loglevel
 
 import (
 	"log/slog"
@@ -6,8 +6,8 @@ import (
 	loglevelpb "github.com/agentydragon/ducktape/agentplane/proto/loglevel"
 )
 
-// SlogLevel maps a settings LogLevel to slog; LOG_LEVEL_UNSPECIFIED is INFO.
-func SlogLevel(level loglevelpb.LogLevel) slog.Level {
+// Slog maps a settings LogLevel to slog; LOG_LEVEL_UNSPECIFIED is INFO.
+func Slog(level loglevelpb.LogLevel) slog.Level {
 	switch level {
 	case loglevelpb.LogLevel_LOG_LEVEL_DEBUG:
 		return slog.LevelDebug

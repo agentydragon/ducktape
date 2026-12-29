@@ -19,6 +19,7 @@ go_library(
         "//agentplane/net/peertls",
         "//agentplane/observability",
         "//agentplane/protosettings",
+        "//agentplane/protosettings/backoff",
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/chatcompletions",

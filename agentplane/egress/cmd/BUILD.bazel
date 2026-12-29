@@ -43,6 +43,7 @@ go_library(
         "//agentplane/postgres/probes",
         "//agentplane/proto:log_level_go_proto",
         "//agentplane/protosettings",
+        "//agentplane/protosettings/loglevel",
         "@io_k8s_client_go//rest",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials",
@@ -115,6 +116,7 @@ go_test(
     embed = [":cmd"],
     deps = [
         "//agentplane/net/peertls",
+        "//agentplane/protosettings/loglevel",
         "//agentplane/protosettings/settingstest",
         "//agentplane/testing/configtest",
     ],

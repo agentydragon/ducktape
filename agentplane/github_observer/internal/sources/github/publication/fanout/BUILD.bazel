@@ -82,6 +82,7 @@ go_test(
         "//agentplane/github_observer/internal/wakeup",
         "//agentplane/github_observer/migrations",
         "//agentplane/protosettings",
+        "//agentplane/protosettings/backoff",
         "//agentplane/subscriptions/github/model",
         "//agentplane/subscriptions/model",
         "//agentplane/testing/channeltest",
