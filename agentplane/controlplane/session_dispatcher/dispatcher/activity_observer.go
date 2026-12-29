@@ -31,7 +31,7 @@ type SamplerActivityClient interface {
 	WatchActivity(context.Context, func(*harnesshostpb.WatchSessionsResponse) error) error
 }
 
-// HostActivityObserver owns per-Sandbox watches independently of per-Session command delivery.
+// HostActivityObserver owns per-Environment watches independently of per-Session command delivery.
 type HostActivityObserver struct {
 	Store   *store.Store
 	Catalog HostActivityCatalog
@@ -72,7 +72,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return errors.New("Sandbox inventory did not synchronize")
+		return errors.New("Environment inventory did not synchronize")
 	}
 	// This map belongs to the sole queue worker. Stream completion only enqueues its key.
 	active := map[EnvironmentKey]*activityRun{}
@@ -109,7 +109,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 				}
 				down, snapshot, err := o.environmentState(ctx, key)
 				if err != nil {
-					slog.Warn("read activity Sandbox", "sandbox_uid", key.UID, "error", err)
+					slog.Warn("read activity Environment", "environment_uid", key.UID, "error", err)
 					queue.AddRateLimited(key)
 					return
 				}
@@ -149,7 +149,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 						queue.Forget(key)
 						return
 					}
-					slog.Warn("acquire activity lease", "sandbox_uid", key.UID, "error", err)
+					slog.Warn("acquire activity lease", "environment_uid", key.UID, "error", err)
 					queue.AddRateLimited(key)
 					return
 				}
@@ -215,7 +215,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 	var retry <-chan time.Time
 	rescan := func() {
 		if err := scan(); err != nil {
-			slog.Warn("scan activity Sandboxes; retrying", "error", err)
+			slog.Warn("scan activity Environments; retrying", "error", err)
 			retry = time.After(scanBackoff.When("scan"))
 			return
 		}
@@ -276,7 +276,7 @@ func (o *HostActivityObserver) environmentState(ctx context.Context, key Environ
 }
 
 // The sampler uses the same lease, epoch and stream lifecycle as hosted Sessions,
-// with one key for the service instead of one key per executor Sandbox.
+// with one key for the service instead of one key per executor Environment.
 func (o *HostActivityObserver) observeSampler(ctx context.Context) {
 	backoff := workqueue.NewTypedItemExponentialFailureRateLimiter[string](500*time.Millisecond, 30*time.Second)
 	for ctx.Err() == nil {
@@ -365,9 +365,9 @@ func (o *HostActivityObserver) observe(ctx context.Context, owner store.Activity
 	cleanup, end := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer end()
 	if lost := o.Store.LoseActivityStream(cleanup, owner); lost != nil && !errors.Is(lost, lease.ErrLost) {
-		slog.Warn("invalidate lost activity stream", "sandbox_uid", environment.UID, "error", lost)
+		slog.Warn("invalidate lost activity stream", "environment_uid", environment.UID, "error", lost)
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Debug("HarnessHost watch ended", "sandbox_uid", environment.UID, "error", err)
+		slog.Debug("HarnessHost watch ended", "environment_uid", environment.UID, "error", err)
 	}
 }

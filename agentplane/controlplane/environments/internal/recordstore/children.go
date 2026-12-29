@@ -20,11 +20,11 @@ type ChildCreate struct {
 	Kind, Name string
 }
 
-func (s *Store) BeginChildCreate(ctx context.Context, sb *environmentapi.Environment, op ChildCreate) error {
+func (s *Store) BeginChildCreate(ctx context.Context, environment *environmentapi.Environment, op ChildCreate) error {
 	// Invalidate observations made before the reservation so a stale pass cannot unbind a newer credential.
 	version, err := s.queries.BeginChild(ctx, sqlcdb.BeginChildParams{
-		UID:             string(sb.UID),
-		ResourceVersion: sb.Revision,
+		UID:             string(environment.UID),
+		ResourceVersion: environment.Revision,
 		Attempt:         op.Attempt,
 		Kind:            string(op.Kind),
 		Name:            op.Name,
@@ -33,7 +33,7 @@ func (s *Store) BeginChildCreate(ctx context.Context, sb *environmentapi.Environ
 		return ErrChanged
 	}
 	if err == nil {
-		sb.Revision = version
+		environment.Revision = version
 	}
 	return err
 }

@@ -14,7 +14,7 @@ function set(name: string, credentials: string[]): PolicySet {
         ...credentials.map((credential) => ({
           permission: {
             case: "http" as const,
-            value: { hosts: ["fake.invalid"], credentialRef: { name: credential, uid: `uid-${credential}` } },
+            value: { hosts: ["fake.invalid"], credentialRef: { uid: `uid-${credential}` } },
           },
         })),
         { permission: { case: "http" as const, value: { hosts: ["no-credential.invalid"] } } },
@@ -30,7 +30,7 @@ const binding = (...sets: string[]) =>
   });
 const credentials = new Map<string, Credential>([
   [
-    "impersonate-shared",
+    "uid-impersonate-shared",
     create(CredentialSchema, {
       name: "impersonate-shared",
       uid: "uid-impersonate-shared",
@@ -38,14 +38,14 @@ const credentials = new Map<string, Credential>([
     }),
   ],
   [
-    "impersonate-temporary",
+    "uid-impersonate-temporary",
     create(CredentialSchema, {
       name: "impersonate-temporary",
       uid: "uid-impersonate-temporary",
       kubernetesServiceAccount: { namespace: "fake-accounts", name: "temporary" },
     }),
   ],
-  ["secret-token", create(CredentialSchema, { name: "secret-token", uid: "uid-secret-token" })],
+  ["uid-secret-token", create(CredentialSchema, { name: "secret-token", uid: "uid-secret-token" })],
 ]);
 const sets = policySetsByUid([
   set("shared-use", ["impersonate-shared", "secret-token"]),
@@ -92,7 +92,7 @@ it("does not infer accounts from the PolicySet that replaced a pinned one", () =
               case: "http" as const,
               value: {
                 hosts: ["fake.invalid"],
-                credentialRef: { name: "impersonate-shared", uid: "uid-impersonate-shared" },
+                credentialRef: { uid: "uid-impersonate-shared" },
               },
             },
           },
@@ -123,7 +123,7 @@ it("does not infer accounts from a replaced or unpinned credential", () => {
             case: "http" as const,
             value: {
               hosts: ["fake.invalid"],
-              credentialRef: { name: "impersonate-shared", uid: "old-credential-uid" },
+              credentialRef: { uid: "old-credential-uid" },
             },
           },
         },
@@ -145,7 +145,7 @@ it("does not infer accounts from a replaced or unpinned credential", () => {
         {
           permission: {
             case: "http" as const,
-            value: { hosts: ["fake.invalid"], credentialRef: { name: "impersonate-shared" } },
+            value: { hosts: ["fake.invalid"], credentialRef: {} },
           },
         },
       ],

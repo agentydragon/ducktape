@@ -1,14 +1,13 @@
 """Fixtures for tests that read or write through the built Go History Service.
 
 They authenticate through `api_server` (`agentplane/testing/kubernetes_apiserver_fixtures.py`), which the
-importing conftest imports beside them with `policy_controllers`, and resolve Identities through the test's Policy Controller for `WRITER`'s
-namespace.
+importing conftest imports beside them with `policy_controllers`, and resolve Identities through the Policy Controller for the
+default writer's namespace.
 """
 
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence, Set
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -88,44 +87,34 @@ def history_writer_namespaces() -> Sequence[str]:
     return (WRITER.namespace,)
 
 
-def history_service_fixture(*, isolate_writer_namespace: bool = False) -> FixtureFunctionDefinition:
-    """Allow a suite sharing envtest across cases to give every History writer its own namespace."""
-
-    @pytest.fixture(name="history_service")
-    async def service(
-        service_history_db_url: str,
-        api_server: KubernetesApiServer,
-        policy_controllers: PolicyControllers,
-        history_writer_namespaces: Sequence[str],
-        history_certificate_crd: None,
-        tmp_path: Path,
-    ) -> AsyncIterator[GoHistoryService]:
-        writer = WRITER
-        namespaces = history_writer_namespaces
-        if isolate_writer_namespace:
-            # Each test starts its own controller. A fixed namespace makes the next test wait for
-            # the previous controller's Lease to expire in the shared API server.
-            writer = ServiceAccountRef(namespace=f"history-writer-{uuid4().hex}", name=WRITER.name)
-            namespaces = tuple(writer.namespace if name == WRITER.namespace else name for name in namespaces)
-        async with go_history_service(
-            service_history_db_url,
-            api=api_server,
-            policy_controller=await policy_controllers.serving(
-                writer.namespace,
-                workload_readers=frozenset({HISTORY_SERVICE_URI}),
-                workload_reader_namespaces={HISTORY_SERVICE_URI: set(namespaces)},
-            ),
-            policy_controllers=policy_controllers,
-            directory=tmp_path,
-            writer_namespaces=namespaces,
-            default_writer=writer,
-        ) as running:
-            yield running
-
-    return service
-
-
-history_service = history_service_fixture()
+@pytest.fixture
+async def history_service(
+    service_history_db_url: str,
+    api_server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
+    history_writer_namespaces: Sequence[str],
+    history_certificate_crd: None,
+    tmp_path: Path,
+) -> AsyncIterator[GoHistoryService]:
+    """Use the only authorized namespace for a single-namespace suite, or WRITER for a multi-namespace suite."""
+    writer = WRITER
+    if WRITER.namespace not in history_writer_namespaces:
+        (namespace,) = history_writer_namespaces
+        writer = ServiceAccountRef(namespace=namespace, name=WRITER.name)
+    async with go_history_service(
+        service_history_db_url,
+        api=api_server,
+        policy_controller=await policy_controllers.serving(
+            writer.namespace,
+            workload_readers=frozenset({HISTORY_SERVICE_URI}),
+            workload_reader_namespaces={HISTORY_SERVICE_URI: set(history_writer_namespaces)},
+        ),
+        policy_controllers=policy_controllers,
+        directory=tmp_path,
+        writer_namespaces=history_writer_namespaces,
+        default_writer=writer,
+    ) as running:
+        yield running
 
 
 @pytest.fixture

@@ -59,27 +59,20 @@ py_library(
 )
 
 py_library(
-    name = "replication_process",
-    srcs = ["replication_process.py"],
+    name = "go_app",
+    srcs = ["go_app.py"],
     data = ["//agentplane/app/cmd:agentplane-app"],  # keep: subprocess runtime
     deps = [
         ":browser_certificate",
-        ":connect",
         ":model_test_data",
         ":peer_tls",
         "//agentplane/app:config_pb2",
         "//agentplane/app:oidc",
-        "//agentplane/controlplane/environments/testing:environment_service_process",
-        "//agentplane/history_service/api:history_service_pb2",
-        "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
-        "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
-        "//testing:asgi",
         "//testing:mock_oidc",
         "//util:net",
         "@pypi//httpx",
@@ -89,6 +82,31 @@ py_library(
         "@pypi//starlette",
         "@pypi//uvicorn",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "replication_process",
+    srcs = ["replication_process.py"],
+    deps = [
+        ":browser_certificate",
+        ":connect",
+        ":go_app",
+        "//agentplane/app:config_pb2",
+        "//agentplane/app:oidc",
+        "//agentplane/controlplane/environments/testing:environment_service_process",
+        "//agentplane/history_service/api:history_service_pb2",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing:asgi",
+        "//util:net",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+        "@pypi//starlette",
     ],
 )
 
@@ -116,15 +134,24 @@ py_library(
 )
 
 py_library(
+    name = "frontend_readiness",
+    srcs = ["frontend_readiness.py"],
+    deps = ["@pypi//httpx"],
+)
+
+py_library(
+    name = "browser_diagnostics",
+    srcs = ["browser_diagnostics.py"],
+)
+
+py_library(
     name = "http2_proxy",
     srcs = ["http2_proxy.py"],
     data = ["http2_proxy.conf.j2"],
     deps = [
         ":browser_certificate",
-        "//agentplane/frontend/serving/testing:image",
-        "//devinfra/oci",
+        ":frontend_readiness",
         "//testing:container_logs",
-        "//third_party/containers:nginx_unprivileged",
         "@pypi//h2",
         "@pypi//httpx",
         "@pypi//jinja2",
@@ -164,6 +191,8 @@ py_library(
     srcs = ["session_browser.py"],
     deps = [
         ":browser_certificate",
+        ":browser_diagnostics",
+        ":go_app",
         ":history",
         ":history_probe",
         ":http2_proxy",
@@ -198,7 +227,7 @@ py_test(
     size = "small",
     srcs = ["test_session_browser_diagnostics.py"],
     deps = [
-        ":session_browser",
+        ":browser_diagnostics",
         "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -306,7 +335,7 @@ py_test(
     size = "medium",
     srcs = ["test_http2_proxy.py"],
     deps = [
-        ":http2_proxy",
+        ":frontend_readiness",
         "//:conftest",
         "@pypi//httpx",
         "@pypi//pytest",
@@ -344,9 +373,9 @@ py_library(
     deps = [
         ":history",
         ":replication_source",
+        "//agentplane/controlplane/environments/testing:controller_site",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/history_service/testing:browser_postgres",
-        "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
@@ -359,32 +388,18 @@ py_library(
 )
 
 py_library(
-    name = "integration_fixtures",
-    srcs = ["integration_fixtures.py"],
+    name = "app_fixtures",
+    srcs = ["app_fixtures.py"],
     data = ["//agentplane/app/cmd:agentplane-app"],  # keep: subprocess fixture migration
     deps = [
-        ":history",
-        ":replication_process",
-        ":session_test_support",
-        "//agentplane:subjects",
-        "//agentplane/controlplane/environments/testing:controller_site",
-        "//agentplane/controlplane/environments/testing/environmentcluster:environment_namespace",
-        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
-        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        ":go_app",
         "//agentplane/history_service/testing:fixtures",
-        "//agentplane/history_service/testing:go_service",
-        "//agentplane/history_service/testing:history",
-        "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:electric_role",
-        "//agentplane/testing:environment_fixtures",
-        "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
-        "//agentplane/testing:native_gateway_fixtures",
         "//agentplane/testing:postgres_url",
         "//testing:postgres",
         "//testing:postgres_fixtures",
         "//testing:sqlalchemy_engines",
-        "//util:net",
         "@pypi//asyncpg",
         "@pypi//httpx",
         "@pypi//protobuf",
@@ -392,6 +407,32 @@ py_library(
         "@pypi//pytest",
         "@pypi//sqlalchemy",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "integration_fixtures",
+    srcs = ["integration_fixtures.py"],
+    deps = [
+        ":go_app",
+        ":history",
+        ":replication_process",
+        ":session_test_support",
+        "//agentplane:subjects",
+        "//agentplane/app/testing:app_fixtures",
+        "//agentplane/controlplane/environments/testing:controller_site",
+        "//agentplane/controlplane/environments/testing/environmentcluster:environment_namespace",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/history_service/testing:history",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/testing:environment_fixtures",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:native_gateway_fixtures",
+        "//util:net",
+        "@pypi//httpx",
+        "@pypi//pytest",
     ],
 )
 
@@ -468,4 +509,18 @@ js_library(
     name = "session_view_recorder",
     srcs = ["session_view_marks.js"],
     visibility = ["//agentplane/frontend/sessions/testing:__pkg__"],
+)
+
+py_library(
+    name = "browser_frontend_fixtures",
+    srcs = ["browser_frontend_fixtures.py"],
+    deps = [
+        ":http2_proxy",
+        "//agentplane/frontend/serving/testing:image",
+        "//devinfra/oci",
+        "//testing:container_logs",
+        "//testing:ryuk",
+        "//third_party/containers:nginx_unprivileged",
+        "@pypi//pytest",
+    ],
 )

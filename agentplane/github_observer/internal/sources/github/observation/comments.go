@@ -1,4 +1,4 @@
-package model
+package observation
 
 import (
 	"time"
@@ -6,9 +6,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
-// CommentObservation is one issue comment or pull request review comment returned by GitHub.
+// Comment is one issue comment or pull request review comment returned by GitHub.
 // Inline fields are populated for pull request review comments when GitHub supplies them.
-type CommentObservation struct {
+type Comment struct {
 	ID                int64     `json:"id"`
 	User              *Reviewer `json:"user,omitempty"`
 	CreatedAt         time.Time `json:"createdAt"`
@@ -32,29 +32,29 @@ type CommentObservation struct {
 }
 
 // NormalizeComment validates and normalizes one comment observation.
-func NormalizeComment(comment CommentObservation) (CommentObservation, error) {
+func NormalizeComment(comment Comment) (Comment, error) {
 	if comment.ID <= 0 {
-		return CommentObservation{}, model.Invalid("comment observation ID must be above 0")
+		return Comment{}, model.Invalid("comment observation ID must be above 0")
 	}
 	if comment.CreatedAt.IsZero() || comment.UpdatedAt.IsZero() {
-		return CommentObservation{}, model.Invalid("comment observation created and updated times are required")
+		return Comment{}, model.Invalid("comment observation created and updated times are required")
 	}
 	if comment.UpdatedAt.Before(comment.CreatedAt) {
-		return CommentObservation{}, model.Invalid("comment observation updated time precedes created time")
+		return Comment{}, model.Invalid("comment observation updated time precedes created time")
 	}
 	if comment.User != nil {
 		if comment.User.ID <= 0 {
-			return CommentObservation{}, model.Invalid("comment observation user ID must be above 0")
+			return Comment{}, model.Invalid("comment observation user ID must be above 0")
 		}
 		if err := model.CheckText("comment user login", comment.User.Login, 1, 255); err != nil {
-			return CommentObservation{}, err
+			return Comment{}, err
 		}
 	}
 	if err := model.CheckText("comment body", comment.Body, 0, 65536); err != nil {
-		return CommentObservation{}, err
+		return Comment{}, err
 	}
 	if err := model.CheckText("comment HTML URL", comment.HTMLURL, 0, 4096); err != nil {
-		return CommentObservation{}, err
+		return Comment{}, err
 	}
 	for name, value := range map[string]string{
 		"comment path":                comment.Path,
@@ -66,14 +66,14 @@ func NormalizeComment(comment CommentObservation) (CommentObservation, error) {
 		"comment subject type":        comment.SubjectType,
 	} {
 		if err := model.CheckText(name, value, 0, 65536); err != nil {
-			return CommentObservation{}, err
+			return Comment{}, err
 		}
 	}
 	if (comment.Line != nil && *comment.Line < 0) || (comment.OriginalLine != nil && *comment.OriginalLine < 0) ||
 		(comment.StartLine != nil && *comment.StartLine < 0) || (comment.OriginalStartLine != nil && *comment.OriginalStartLine < 0) ||
 		(comment.Position != nil && *comment.Position < 0) || (comment.OriginalPosition != nil && *comment.OriginalPosition < 0) ||
 		(comment.InReplyToID != nil && *comment.InReplyToID <= 0) {
-		return CommentObservation{}, model.Invalid("comment observation contains an invalid line, position, or reply ID")
+		return Comment{}, model.Invalid("comment observation contains an invalid line, position, or reply ID")
 	}
 	comment.CreatedAt = comment.CreatedAt.UTC().Truncate(time.Microsecond)
 	comment.UpdatedAt = comment.UpdatedAt.UTC().Truncate(time.Microsecond)

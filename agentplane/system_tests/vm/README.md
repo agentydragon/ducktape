@@ -19,7 +19,7 @@ tasks to be stopped on failure. Kubelet can hold a block volume through another 
 userspace FD owners exit. Teardown verifies the original open backing inode and releases only loop
 mappings whose kernel backing-device identity matches the still-open owned volume.
 
-The [VM Sandboxes guide](../deployment/README.md#vm-sandboxes) describes the image layout, assertions,
+The [VM Environments guide](../deployment/README.md#vm-environments) describes the image layout, assertions,
 boot evidence and teardown guarantees. Runnable tests stay under [`suites/`](../suites/), and VM
 scenario assertions stay under [`scenarios/`](../scenarios/).
 

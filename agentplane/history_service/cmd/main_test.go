@@ -56,7 +56,7 @@ func useAPIServer(server *kubeapiserver.Server) (err error) {
 	if readerToken, err = server.WorkloadToken(ctx, auth.Account{Namespace: "test-reader-namespace", Name: "test-reader"}, audiences...); err != nil {
 		return err
 	}
-	writerToken, err = server.WorkloadToken(ctx, auth.Account{Namespace: "test-sandbox-namespace", Name: "test-sandbox"}, audiences...)
+	writerToken, err = server.WorkloadToken(ctx, auth.Account{Namespace: "test-environment-namespace", Name: "test-environment"}, audiences...)
 	return err
 }
 

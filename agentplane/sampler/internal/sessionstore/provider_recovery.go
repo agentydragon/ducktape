@@ -93,16 +93,20 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 		if err := requireResumableProviderCommand(ctx, tx, session); err != nil {
 			return err
 		}
-		var previous *ProviderAttempt
 		row, err := sqlcdb.New(tx).LockHostLossPredecessor(ctx, sqlcdb.LockHostLossPredecessorParams{
 			IntentID: previousIntentID, ConversationID: owner.ConversationID, Kind: string(kind), CommandID: *session.ActiveCommand,
 		})
-		previous, _, err = providerAttemptResult(sqlcdb.CurrentProviderAttemptRow(row), err)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrPrecondition
 		}
 		if err != nil {
 			return err
+		}
+		// A host-loss successor uses a fresh preparation. Only the predecessor's
+		// lineage and retry limits carry over, even if the old payload no longer decodes.
+		previous := ProviderAttempt{
+			IntentID: row.IntentID, StepID: row.StepID, Number: int(row.AttemptNo),
+			Budget: int(row.Budget), FailureClass: ProviderAttemptFailureClass(row.FailureClass),
 		}
 		if previous.Number >= previous.Budget || previous.Budget != policy.Budget ||
 			previous.FailureClass != "" && previous.FailureClass != ProviderAttemptTransient && previous.FailureClass != ProviderAttemptDraining {
@@ -125,7 +129,7 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 		if err != nil {
 			return err
 		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, policy, previous); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, policy, &previous); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

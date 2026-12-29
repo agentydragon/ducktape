@@ -58,7 +58,7 @@ func (g *Server) runtimeDestination(ctx context.Context, environment *environmen
 		if err := g.readWorkload(ctx, pod.Namespace, owner.Name, &vmi); err != nil {
 			return runtimeDestination{}, err
 		}
-		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[reference.SandboxLabel] != environment.Name {
+		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[reference.EnvironmentLabel] != environment.Name {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "Sandbox workload VM incarnation changed")
 		}
 		vmOwner := metav1.GetControllerOf(&vmi)
@@ -69,7 +69,7 @@ func (g *Server) runtimeDestination(ctx context.Context, environment *environmen
 		if err := g.readWorkload(ctx, pod.Namespace, vmOwner.Name, &vm); err != nil {
 			return runtimeDestination{}, err
 		}
-		if vm.UID != vmOwner.UID || vm.Labels[reference.SandboxUIDLabel] != string(environment.UID) {
+		if vm.UID != vmOwner.UID || vm.Labels[reference.EnvironmentUIDLabel] != string(environment.UID) {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "workload VM is not owned by its Sandbox")
 		}
 		credentialID = vmi.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]

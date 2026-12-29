@@ -18,7 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/duplex"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/tunnelconn"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"golang.org/x/net/http/httpguts"
 	"golang.org/x/net/http2"
 )
@@ -113,7 +113,7 @@ func (s *routing) dialTLSRoute(ctx context.Context, target string, security *tls
 	if err != nil {
 		return nil, err
 	}
-	secured, err := peertls.ClientTLSConnection(ctx, connection, security)
+	secured, err := httptls.ClientConn(ctx, connection, security)
 	if err != nil {
 		_ = connection.Close()
 		return nil, &routeFailure{reason: "workload-destination-tls-failed", cause: fmt.Errorf("destination TLS: %w", err)}

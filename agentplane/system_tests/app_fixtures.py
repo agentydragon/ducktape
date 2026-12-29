@@ -61,7 +61,7 @@ async def client(
             yield opened
         finally:
             report = request.node.stash.get(_CALL_REPORT, None)
-            if request.node.get_closest_marker("vm_sandboxes") is not None or (report is not None and report.failed):
+            if request.node.get_closest_marker("vm_environments") is not None or (report is not None and report.failed):
                 for uid in opened.opened_environment_uids:
                     with phase_tracer.start_as_current_span(
                         "system_test.diagnostics", attributes={"sandbox.uid": str(uid)}
@@ -88,10 +88,10 @@ def scenario_resources(
 
 
 @pytest.fixture
-async def sandbox(cluster: Cluster, client: Client, phase_tracer: trace.Tracer) -> AsyncIterator[Environments]:
-    """Creates sandboxes and deletes every one it created, whatever the test did.
+async def environments(cluster: Cluster, client: Client, phase_tracer: trace.Tracer) -> AsyncIterator[Environments]:
+    """Creates Environments and deletes every one it created, whatever the test did.
 
-    Deletion is refused while a sandbox runs, so each is suspended first. A sandbox that will not go
+    Deletion is refused while an Environment runs, so each is suspended first. An Environment that will not go
     fails the teardown rather than being swallowed: a leaked one holds a PVC and a node slot. A run
     killed outright still leaks — see the sweeper entry in this package's README.
     """

@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
@@ -6,7 +6,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 )
 
-// environmentRunning reports whether the controller runs the Sandbox: `spec.running` holds and the Sandbox is not
+// environmentRunning reports whether the controller runs the Environment: `spec.running` holds and the Environment is not
 // idle-suspended at the current wake generation.
 func environmentRunning(s *environmentapi.Environment) bool {
 	return s.Spec.Running && !s.IdleAtCurrentGeneration()
@@ -19,8 +19,8 @@ func environmentOperatingMode(s *environmentapi.Environment) environmentapi.Oper
 	return environmentapi.OperatingModeSuspended
 }
 
-// environmentSuspension is why the Sandbox is suspended and, for an idle suspension, the wake generation it holds
-// at: neither while the Sandbox runs. A requester that clears `spec.running` of an idle-suspended Sandbox
+// environmentSuspension is why the Environment is suspended and, for an idle suspension, the wake generation it holds
+// at: neither while the Environment runs. A requester that clears `spec.running` of an idle-suspended Environment
 // takes over the reason.
 func environmentSuspension(s *environmentapi.Environment) (*observedstate.SuspendedBy, *int64) {
 	switch {
@@ -46,7 +46,7 @@ func environmentQuiescedIncarnation(s *environmentapi.Environment, uid string) b
 }
 
 // environmentQuiescing reports whether the controller has begun quiescing the current incarnation's Runtime.
-// A Runtime that has entered lameduck refuses every Session for good, so a Sandbox resumed meanwhile
+// A Runtime that has entered lameduck refuses every Session for good, so an Environment resumed meanwhile
 // still waits for the quiesce to finish and replaces the incarnation, as for one resumed after it.
 func environmentQuiescing(s *environmentapi.Environment) bool {
 	return s.Status.StopStage == observedstate.StopStageQuiescing

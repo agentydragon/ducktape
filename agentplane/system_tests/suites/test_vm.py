@@ -17,7 +17,6 @@ from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.case_batch import Case, CaseBatch, selected_items
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import VM_TEMPLATE
 from agentplane.system_tests.driver.native_environment import native_environment_scope
 from agentplane.system_tests.driver.native_platform import native_platform_clients
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -34,7 +33,7 @@ pytest_plugins = ("agentplane.system_tests.vm.pytest_plugin",)
 # gazelle:include_dep @pypi//protobuf
 
 pytestmark = [
-    pytest.mark.vm_sandboxes,
+    pytest.mark.vm_environments,
     pytest.mark.scripted_model,
     pytest.mark.case_batch,
     pytest.mark.asyncio(loop_scope="module"),
@@ -45,13 +44,14 @@ pytestmark = [
 @dataclass(frozen=True)
 class VmCase:
     harness: session_pb2.Harness
-    template: str
+    # None launches from a spec.
+    template: str | None
 
 
 CASES = (
     # Only Claude selects the private supervisor checks; both use the ordinary guest image.
     pytest.param(VmCase(session_pb2.HARNESS_CLAUDE, SUPERVISION_TEMPLATE), id="claude"),
-    pytest.param(VmCase(session_pb2.HARNESS_CODEX, VM_TEMPLATE), id="codex"),
+    pytest.param(VmCase(session_pb2.HARNESS_CODEX, None), id="codex"),
 )
 
 

@@ -546,8 +546,8 @@ dispatcher_service_callers=sorted({Service.SERVICE_APP, Service.SERVICE_GITHUB_O
 Test producers that switch to explicit `plaintext`:
 
 - Sampler: the httptest fakes and `sampler/testing.py` (`Connection`, `history_tls=None`).
-- `app/testing/replication_process.py`: its `connection_service_url` and `egress_admin_url` are `http://127.0.0.1:1`
-  with no TLS block.
+- `app/testing/go_app.py`: the unused `connection_service_url` has no TLS block. The unused egress admin peer
+  already gets test TLS credentials.
 - `system_tests/deployment/fixture_chart.py`: App `connection_service` and `actions`. It gets `mutual_tls` here, which
   fixes the accidental plaintext described above. The system test must then show that the App reaches both.
 - MCP edge `external_actions_integration_test.go`: `docs` uses an httptest URL, so `plaintext`. Its `actions` peer

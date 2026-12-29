@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
@@ -14,15 +15,15 @@ import (
 func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
 	seed := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-	for _, observation := range []githubmodel.PullRequestObservation{
-		{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting},
+	for _, observed := range []observation.PullRequest{
+		{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: observation.PullRequestOpen, Mergeability: observation.Conflicting},
 		{
-			BaseRef: "main", HeadSHA: commitB, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable,
+			BaseRef: "main", HeadSHA: commitB, BaseSHA: commitB, State: observation.PullRequestOpen, Mergeability: observation.Mergeable,
 			MergeCommit: testMergeCommit(commitB, commitB),
 		},
-		{BaseRef: "main", HeadSHA: commitC, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting},
+		{BaseRef: "main", HeadSHA: commitC, BaseSHA: commitB, State: observation.PullRequestOpen, Mergeability: observation.Conflicting},
 	} {
-		g.observePullRequest(t, seed, observation)
+		g.observePullRequest(t, seed, observed)
 		g.reconcileAll(t, seed)
 	}
 	seedTransitions := mergeabilityEntries(t, g)
@@ -32,9 +33,9 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 
 	// A same-state observation advances the current snapshot, but creates no extra transition row.
 	currentHead := strings.Repeat("d", 40)
-	g.observePullRequest(t, seed, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, seed, observation.PullRequest{
 		BaseRef: "main", HeadSHA: currentHead, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
+		State: observation.PullRequestOpen, Mergeability: observation.Conflicting,
 	})
 	current := g.pullRequestObservation(t, 7)
 	if current.headSHA != currentHead {
@@ -43,9 +44,9 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 
 	// Keep a fresh generated transition alongside the old PR 7 history.
 	fresh := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}))
-	g.observePullRequest(t, fresh, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, fresh, observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
+		State: observation.PullRequestOpen, Mergeability: observation.Conflicting,
 	})
 	if got := g.mergeabilitySequences(t, 8); len(got) != 1 {
 		t.Fatalf("fresh PR transition sequences = %v, want one", got)
@@ -65,7 +66,7 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	}
 	afterCleanup := g.pullRequestObservation(t, 7)
 	if afterCleanup.headSHA != currentHead || afterCleanup.snapshotVersion != current.snapshotVersion ||
-		afterCleanup.mergeability != githubmodel.Conflicting {
+		afterCleanup.mergeability != observation.Conflicting {
 		t.Errorf("current snapshot after cleanup = %+v, want preserved current conflict at %s", afterCleanup, currentHead)
 	}
 	if got := mergeabilityEntries(t, g); len(got) != len(seedTransitions) {
@@ -82,7 +83,7 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	if len(lifecycle) != 1 {
 		t.Fatalf("lifecycle snapshots = %d, want one", len(lifecycle))
 	}
-	var currentLifecycle githubmodel.PRLifecycleObservation
+	var currentLifecycle observation.PRLifecycle
 	if err := json.Unmarshal(lifecycle[0].Payload, &currentLifecycle); err != nil {
 		t.Fatal(err)
 	}
@@ -99,12 +100,12 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	}
 	var payload struct {
 		HeadSHA      string                     `json:"headSha"`
-		Mergeability githubmodel.MergeableState `json:"mergeability"`
+		Mergeability observation.MergeableState `json:"mergeability"`
 	}
 	if err := json.Unmarshal(entries[0].Payload, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.HeadSHA != currentHead || payload.Mergeability != githubmodel.Conflicting {
+	if payload.HeadSHA != currentHead || payload.Mergeability != observation.Conflicting {
 		t.Errorf("late snapshot payload = %s / %s, want %s / CONFLICTING", payload.HeadSHA, payload.Mergeability, currentHead)
 	}
 }

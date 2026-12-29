@@ -8,7 +8,7 @@ import (
 )
 
 func sessionClientTestRequest(id string) *dispatcherpb.CreateSessionRequest {
-	target := "sandbox-uid"
+	target := "environment-uid"
 	return &dispatcherpb.CreateSessionRequest{
 		SessionId: id,
 		Spec:      &sessionpb.SessionSpec{Cwd: "/workspace", Model: "model", Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, target)},

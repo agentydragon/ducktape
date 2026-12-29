@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -117,7 +117,7 @@ func pullRequestStateTx(ctx context.Context, tx transaction.Tx, app, installatio
 		RepositoryID:      int64(subject.RepositoryID),
 		PullRequestNumber: int64(PRNumber(subject)),
 	})
-	state := githubmodel.PullRequestState(stringValue(pullRequestStateRow))
+	state := observation.PullRequestState(stringValue(pullRequestStateRow))
 	if errors.Is(err, sql.ErrNoRows) {
 		return "unknown", nil
 	}
@@ -127,8 +127,8 @@ func pullRequestStateTx(ctx context.Context, tx transaction.Tx, app, installatio
 	return pullRequestStateLabel(state), nil
 }
 
-func pullRequestStateLabel(state githubmodel.PullRequestState) string {
-	if state == githubmodel.PullRequestOpen {
+func pullRequestStateLabel(state observation.PullRequestState) string {
+	if state == observation.PullRequestOpen {
 		return "open"
 	}
 	return "closed"

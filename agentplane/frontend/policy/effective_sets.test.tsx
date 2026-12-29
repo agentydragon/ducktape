@@ -103,7 +103,7 @@ it("shows resolved and refused diagnostics for a PostgreSQL-only set", async () 
           permission: {
             case: "postgres",
             value: {
-              credentialRef: { name: "db-reader" },
+              credentialRef: { uid: "uid-db-reader" },
               endpoint: { host: "db.example.org", port: 5432, username: "app_reader", databases: ["app"] },
             },
           },

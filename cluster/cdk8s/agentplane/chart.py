@@ -176,7 +176,7 @@ def environment_chart(
         image_pull_secret_names=sandbox_pod.PULL_SECRETS,
         codex_config_values=PRODUCTION_CONFIG,
     )
-    if env.vm_sandboxes:
+    if env.vm_environments:
         relay_settings = runner_template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
         launcher_relay.LauncherRelayPolicy(
             runner_scope,
@@ -202,7 +202,8 @@ def environment_chart(
             labels=environment_pod.ENVIRONMENT_RUNTIME_LABELS,
             state_storage_class=storage_class,
             workspace_storage_class=storage_class,
-        )
+        ).add_vm_setup()
+    runner_template.add_pod_setup()
     runner_template.add_platform_resources(runner_scope)
     environment_controller.ControllerResources(
         chart, "sandbox-controller", env, crossplane_provider_agentplane=crossplane_provider_agentplane.PODS

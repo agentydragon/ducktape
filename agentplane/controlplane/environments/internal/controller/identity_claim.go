@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -16,15 +16,15 @@ import (
 )
 
 const (
-	// reasonIdentityClaimUnavailable is why no workload starts: PolicyService did not take the Sandbox's claim on its
+	// reasonIdentityClaimUnavailable is why no workload starts: PolicyService did not take the Environment's claim on its
 	// Identity, so the Identity could still be deleted under it.
 	reasonIdentityClaimUnavailable = "IdentityClaimUnavailable"
 	// claimRetry is how long a failed bind waits: no watch event ends it.
 	claimRetry = 5 * time.Second
 )
 
-// holdClaim makes the Sandbox's claim match what the Identity view says it names: held on a live Identity, released
-// when it names none, and left alone while the view cannot say. It is the repair path for a Sandbox written by Flux
+// holdClaim makes the Environment's claim match what the Identity view says it names: held on a live Identity, released
+// when it names none, and left alone while the view cannot say. It is the repair path for an Environment written by Flux
 // or `kubectl`, which never went through the EnvironmentService. A failed bind gates the next start only (the
 // returned gate); a running workload is never stopped for it.
 func (r *Reconciler) holdClaim(ctx context.Context, environment *environmentapi.Environment, lookup runtimecredentials.IdentityLookup) (*unready, error) {
@@ -74,13 +74,13 @@ func (s claimSync) Start(ctx context.Context) error {
 	}
 }
 
-// listBindings is every Sandbox that names a live Identity, read from the rows with the Identity incarnation the view
-// resolves. A Sandbox whose Identity is gone has no claim. A view that is not current fails the sync rather than
+// listBindings is every Environment that names a live Identity, read from the rows with the Identity incarnation the view
+// resolves. An Environment whose Identity is gone has no claim. A view that is not current fails the sync rather than
 // dropping claims.
 func (r *Reconciler) listBindings(ctx context.Context) ([]environmentclaims.Binding, error) {
 	environments, _, err := r.Rows.ListPage(ctx, r.Namespace, "", 0)
 	if err != nil {
-		return nil, fmt.Errorf("list Sandboxes: %w", err)
+		return nil, fmt.Errorf("list Environments: %w", err)
 	}
 	snapshot := r.Identities.Snapshot()
 	var bindings []environmentclaims.Binding

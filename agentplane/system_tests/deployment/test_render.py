@@ -34,7 +34,7 @@ from agentplane.system_tests.deployment import fixture_chart, fixture_database, 
 from agentplane.system_tests.deployment.rendered_fixture import LocalModel, RuntimeInputs
 from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
-from agentplane.system_tests.vm import environments as vm_sandboxes, guest_root, infrastructure as vm_infrastructure
+from agentplane.system_tests.vm import environments as vm_environments, guest_root, infrastructure as vm_infrastructure
 from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
 from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_KERNEL_ARG, SUPERVISION_TEMPLATE
 from cluster.cdk8s.agentplane import (
@@ -58,6 +58,10 @@ def _template(docs: list[dict[str, Any]], name: str) -> dict[str, Any]:
 
 def _is_vm_template(doc: dict[str, Any]) -> bool:
     return doc["kind"] == "EnvironmentTemplate" and "vm" in doc["spec"]["forProvider"]
+
+
+def _is_vm_setup(doc: dict[str, Any]) -> bool:
+    return doc["kind"] == "ConfigMap" and "vm.json" in doc.get("data", {})
 
 
 def test_fixture_policy_sets_only_grant_identity_rules(full_fixture: rendered_fixture.RenderedFixture) -> None:
@@ -159,8 +163,8 @@ def test_host_root_fixture_attaches_only_the_guest_root_as_a_read_only_host_disk
             root_volume if volume["name"] == root_disk["name"] else volume for volume in expected["volumes"]
         ]
         assert host_spec == expected, name
-    container_objects = [doc for doc in container.objects if not _is_vm_template(doc)]
-    host_objects = [doc for doc in host.objects if not _is_vm_template(doc)]
+    container_objects = [doc for doc in container.objects if not (_is_vm_template(doc) or _is_vm_setup(doc))]
+    host_objects = [doc for doc in host.objects if not (_is_vm_template(doc) or _is_vm_setup(doc))]
     assert host_objects == container_objects
 
 
@@ -597,7 +601,7 @@ def test_vm_native_profile_uses_single_manual_root_and_oom_only_sampling(
     other = _template(vm_fixture.objects, "environment-vm")
     original_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     original_other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    vm_sandboxes.select_native_profile(vm_fixture.objects, enabled=True, profile_root=True)
+    vm_environments.select_native_profile(vm_fixture.objects, enabled=True, profile_root=True)
     selected_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     assert other_args == original_other_args
@@ -611,7 +615,7 @@ def test_vm_native_profile_uses_single_manual_root_and_oom_only_sampling(
     assert next(volume for volume in other_volumes if volume["name"] == "rootdisk")["containerDisk"]["image"].endswith(
         "/agentplane-vm-guest-root-profile:unset"
     )
-    vm_sandboxes.select_native_profile(control.objects, enabled=False, profile_root=True)
+    vm_environments.select_native_profile(control.objects, enabled=False, profile_root=True)
     control_oom = _template(control.objects, OOM_TEMPLATE)
     control_spec = control_oom["vm"]["template"]["spec"]
     assert "agentplane.env.native-profile=1" not in control_spec["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
@@ -635,7 +639,7 @@ def test_vm_boot_evidence_selects_only_oom_guest_at_runtime(vm_fixture: rendered
     other = _template(vm_fixture.objects, "environment-vm")
     original_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     original_other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    vm_sandboxes.select_boot_evidence(vm_fixture.objects, enabled=True)
+    vm_environments.select_boot_evidence(vm_fixture.objects, enabled=True)
     selected_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     assert other_args == original_other_args
@@ -646,11 +650,15 @@ def test_vm_boot_evidence_selects_only_oom_guest_at_runtime(vm_fixture: rendered
 def test_libvirt_monitor_debug_is_opt_in_and_confined_to_test_vms(vm_fixture: rendered_fixture.RenderedFixture) -> None:
     objects = vm_fixture.objects
     original = json.loads(json.dumps(objects))
-    vm_sandboxes.select_libvirt_monitor_debug(objects, enabled=False)
+    vm_environments.select_libvirt_monitor_debug(objects, enabled=False)
     assert objects == original
 
-    vm_sandboxes.select_libvirt_monitor_debug(objects, enabled=True)
+    vm_environments.select_libvirt_monitor_debug(objects, enabled=True)
     for before, after in zip(original, objects, strict=True):
+        if _is_vm_setup(before):
+            labels = json.loads(after["data"]["vm.json"])["template"]["metadata"]["labels"]
+            assert labels["debugLogs"] == "true"
+            continue
         if not _is_vm_template(before):
             assert after == before
             continue

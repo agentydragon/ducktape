@@ -51,7 +51,7 @@ flowchart TB
   G <-->|authenticated Runtime RPCs| RT[Managed guest or enrolled machine]
 ```
 
-Keep [per-Sandbox reconciliation](../controlplane/environments/README.md#reconciliation-and-handoff) independent of Dispatcher delivery leases. Gateways know which Runtimes they can reach. Keep desired state, disk reservations, boot authorization, Mimir and Kubernetes grants off the gateway. PolicyService issues credentials.
+Keep [per-Environment reconciliation](../controlplane/environments/README.md#reconciliation-and-handoff) independent of Dispatcher delivery leases. Gateways know which Runtimes they can reach. Keep desired state, disk reservations, boot authorization, Mimir and Kubernetes grants off the gateway. PolicyService issues credentials.
 
 ## What moves where
 
@@ -122,7 +122,7 @@ kubernetes:
 ```
 
 Default new installations to Pod only. Generate the allowlist and templates from the
-same chart settings, mapping `vm_sandboxes` to `KUBEVIRT_VM`. Preserve existing opt-ins on upgrade. Enforce the allowlist inside
+same chart settings, mapping `vm_environments` to `KUBEVIRT_VM`. Preserve existing opt-ins on upgrade. Enforce the allowlist inside
 the backend even for templates submitted directly through the API.
 
 Discovery checks availability; it never enables a type. For example, installing the
@@ -173,7 +173,7 @@ type Routes interface { // in-process authority, consulted by delivery
 
 The [Runtime assignment API](../controlplane/environments/internal/service/SPEC.md#runtime-assignments) exposes expected assignments through
 EnvironmentService. Gateways watch assignments; the App lists and reads them. Each replica
-authenticates its own Runtime connections. The [Sandbox owner binds the workload](../runtime_gateway/SPEC.md#controller-lifecycle) and consumes matching gateway observations. Never forward through replica B on the strength of A's connection.
+authenticates its own Runtime connections. The [Environment owner binds the workload](../runtime_gateway/SPEC.md#controller-lifecycle) and consumes matching gateway observations. Never forward through replica B on the strength of A's connection.
 
 If cross-replica diagnostics need reports again, first decide which observations need sharing. The [temporary table was removed](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/environments/internal/recordstore/migrations/00017_drop_runtime_report.sql). Preserve these constraints from the [reporting proposal](https://github.com/agentydragon/ducktape/blob/847d3be9a4bdaf766d4940208632d1f48fd962d6/agentplane/plans/control_plane_rollout.md#2-extract-the-runtime-gateway):
 
@@ -207,7 +207,7 @@ Keep existing HarnessHost, Executor and EnvironmentRuntime RPCs and their fences
    can no longer use the backing. Check consumers, terminating workloads and applicable
    CSI detach evidence; when inconclusive hold the reservation. Reassign atomically.
    Reclaim separately: mark deleting, reject new reservations, delete by UID precondition,
-   verify disappearance, then retire. Preserve existing Sandbox-owned claim cleanup rules.
+   verify disappearance, then retire. Preserve existing Environment-owned claim cleanup rules.
 
 [EnsureClaim](../controlplane/environments/internal/recordstore/volumes.go) commits an allocation
 attempt before provider I/O. Retrying reuses the provision ID; an attempt revision fences
@@ -221,7 +221,7 @@ operator read never wakes compute. Resolve exact UIDs, batch at most 100 targets
 by installation and namespace and issue one bounded Mimir instant query per group.
 Return a result per target in request order. `ResourceTarget` includes assignment,
 workload and pinned backings. Read backings even when compute is suspended. Keep the
-query path independent of the Sandbox owner. Resource metrics cannot establish
+query path independent of the Environment owner. Resource metrics cannot establish
 ownership, readiness, inactivity or permission to destroy anything.
 
 | Source                            | Required join                                                                                                                             | What it measures                                                                        |

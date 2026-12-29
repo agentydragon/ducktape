@@ -63,8 +63,8 @@ func insertSession(t *testing.T, db *sql.DB, session string) {
 	var conversation string
 	if err := db.QueryRowContext(t.Context(), `WITH c AS (
 		INSERT INTO sampler_conversation(id,api) VALUES(gen_random_uuid(),'responses') RETURNING id
-	) INSERT INTO sampler_session(id,conversation_id,account_uid,configuration,model,effort,source_id,cursor)
-	SELECT $1,id,'owner','','model','medium','source',5 FROM c RETURNING conversation_id`, session).Scan(&conversation); err != nil {
+	) INSERT INTO sampler_session(id,conversation_id,service_spiffe_id,configuration,model,effort,source_id,cursor)
+	SELECT $1,id,'spiffe://agentplane/sessions','','model','medium','source',5 FROM c RETURNING conversation_id`, session).Scan(&conversation); err != nil {
 		t.Fatal(err)
 	}
 }

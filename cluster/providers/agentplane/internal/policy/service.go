@@ -108,12 +108,22 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 	if len(cr.Spec.ForProvider.Grants) == 0 {
 		return nil, fmt.Errorf("specify at least one grant")
 	}
-	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
+	params := cr.Spec.ForProvider.DeepCopy()
+	credentialNames, explicitUIDs, err := credentialReferences(params)
+	if err != nil {
+		return nil, err
+	}
+	spec, err := resourceproto.Encode(params, &resourcepb.PolicySetSpec{})
 	if err != nil {
 		return nil, err
 	}
 	// Compare the UID-only selectors that PolicyService stores.
 	for _, grant := range spec.Grants {
+		if policy := grant.GetAutoApprove(); policy != nil {
+			if err := grants.CheckAction(policy); err != nil {
+				return nil, err
+			}
+		}
 		if target := grant.GetSession().GetTargetIdentity(); target != nil {
 			if err := checkIdentityPin(ctx, service, target.Name, target.Uid); err != nil {
 				return nil, err
@@ -140,25 +150,56 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 	if configured != nil {
 		credentialPolicies = configured.Credentials
 	}
-	credentialNames, explicitUIDs, err := credentialReferences(spec)
+	// Status identifies stored pins across reordering. Never use a status UID
+	// unless it is also in the service record.
+	hints := make(map[string]string)
+	previousUIDs := make(map[string]string)
+	anonymous := make(map[string]bool)
+	for _, rule := range previous.GetGrants() {
+		ref := grants.Credential(rule)
+		if ref == nil {
+			continue
+		}
+		name := cr.Status.CredentialNames[ref.Uid]
+		if name == "" {
+			anonymous[ref.Uid] = true
+			continue
+		}
+		hints[ref.Uid] = name
+		if explicitUIDs[name] != "" || credentialPolicies[name].Resolve == v1alpha1.ReferenceResolveAlways {
+			continue
+		}
+		if other, ok := previousUIDs[name]; ok && other != ref.Uid {
+			return nil, fmt.Errorf("conflicting stored UIDs for credential %q; supply an explicit UID or use Always", name)
+		}
+		previousUIDs[name] = ref.Uid
+	}
+	lookup := egressCredentialUID(service)
+	resolved, err := resolveNamedUIDs(ctx, credentialNames, previousUIDs, explicitUIDs, credentialPolicies, "credentials", lookup)
 	if err != nil {
 		return nil, err
 	}
-	_, previousUIDs, err := credentialReferences(previous)
-	if err != nil {
-		return nil, fmt.Errorf("read stored credential references: %w", err)
+	for name, uid := range resolved {
+		if explicitUIDs[name] != "" && hints[uid] != name {
+			live, err := lookup(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			if live != uid {
+				return nil, fmt.Errorf("credential %q no longer matches its UID", name)
+			}
+		}
+		if len(anonymous) > 0 && !anonymous[uid] && previousUIDs[name] == "" && explicitUIDs[name] == "" && credentialPolicies[name].Resolve != v1alpha1.ReferenceResolveAlways {
+			return nil, fmt.Errorf("cannot associate credential %q with a stored UID; supply an explicit UID or use Always", name)
+		}
+		hints[uid] = name
 	}
-	resolved, err := resolveNamedUIDs(
-		ctx, credentialNames, previousUIDs, explicitUIDs, credentialPolicies, "credentials", egressCredentialUID(service),
-	)
-	if err != nil {
-		return nil, err
-	}
-	for _, rule := range spec.GetGrants() {
-		if credential := grants.Credential(rule); credential != nil {
-			credential.Uid = resolved[credential.GetName()]
+	for i, rule := range spec.Grants {
+		if ref := grants.Credential(rule); ref != nil {
+			ref.Uid = resolved[grantCredential(&cr.Spec.ForProvider.Grants[i]).Name]
 		}
 	}
+	cr.Status.CredentialNames = hints
 	return spec, nil
 }
 
@@ -179,16 +220,35 @@ func checkIdentityPin(ctx context.Context, service PolicyService, name, uid stri
 	return nil
 }
 
-func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]string, error) {
+func grantCredential(g *v1alpha1.Grant) *v1alpha1.CredentialRef {
+	switch {
+	case g.HTTP != nil:
+		return g.HTTP.CredentialRef
+	case g.Git != nil:
+		return &g.Git.CredentialRef
+	case g.GitHub != nil:
+		return &g.GitHub.CredentialRef
+	case g.Postgres != nil:
+		return &g.Postgres.CredentialRef
+	}
+	return nil
+}
+
+// Strip Crossplane-only names from the copy before encoding the service spec.
+func credentialReferences(spec *v1alpha1.PolicySetParameters) ([]string, map[string]string, error) {
 	names := make([]string, 0)
 	uids := make(map[string]string)
 	pinned := make(map[string]bool)
-	for _, rule := range spec.GetGrants() {
-		credential := grants.Credential(rule)
+	for i := range spec.Grants {
+		credential := grantCredential(&spec.Grants[i])
 		if credential == nil {
 			continue
 		}
-		name, uid := credential.GetName(), credential.GetUid()
+		name, uid := credential.Name, credential.UID
+		if name == "" {
+			return nil, nil, fmt.Errorf("missing credential name")
+		}
+		credential.Name = ""
 		names = append(names, name)
 		if uid != "" {
 			if pinned[name] && uids[name] != uid {

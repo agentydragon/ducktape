@@ -9,7 +9,7 @@ import (
 func CredentialUID(name string) string { return "test-credential-" + name }
 
 func CredentialRef(name string) *resourcepb.CredentialRef {
-	return &resourcepb.CredentialRef{Name: name, Uid: CredentialUID(name)}
+	return &resourcepb.CredentialRef{Uid: CredentialUID(name)}
 }
 
 func setUID(name string) string { return "test-policy-set-" + name }

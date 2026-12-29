@@ -153,7 +153,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 func TestUnattributedRowsStayReadable(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 3)
-	const sessionID, commandID, environmentName = "test-legacy-session", "test-legacy-command", "test-legacy-sandbox"
+	const sessionID, commandID, environmentName = "test-legacy-session", "test-legacy-command", "test-legacy-environment"
 	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentName, environmentUID, input(commandID, "test legacy input")); err != nil {
 		t.Fatal(err)
 	}

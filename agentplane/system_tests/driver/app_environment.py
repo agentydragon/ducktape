@@ -1,4 +1,4 @@
-"""App-backed Sandbox readiness, lifecycle operations, and cleanup diagnostics."""
+"""App-backed Environment readiness, lifecycle operations, and cleanup diagnostics."""
 
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from agentplane.app.testing.client import Client
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.crd_group import GROUP
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.proto import identity_pb2
-from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import (
@@ -50,7 +50,7 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 async def environment_scope(
     cluster: Cluster, client: Client, phase_tracer: trace.Tracer
 ) -> AsyncIterator[Environments]:
-    """Own every Sandbox created in this scope, including one that never becomes ready."""
+    """Own every Environment created in this scope, including one that never becomes ready."""
     async with AsyncExitStack() as cleanup:
         owned: list[identity_pb2.EnvironmentTarget] = []
         failed_vm_readiness: dict[
@@ -107,7 +107,7 @@ async def environment_scope(
                 raise ExceptionGroup("Scenario Identity cleanup failed", cleanup_errors)
             return False
 
-        # Run after every Sandbox is released so its WorkloadCredential no longer references the
+        # Run after every Environment is released so its WorkloadCredential no longer references the
         # Identity. Deletion uses the exact Identity UID and retries while controller-owned refs clear.
         cleanup.push_async_exit(delete_launched_identities)
         cleanup.push_async_exit(release_owned)
@@ -116,16 +116,17 @@ async def environment_scope(
             name: str,
             *,
             template: str | None = None,
+            spec: environment_service_pb2.EnvironmentSpec | None = None,
             policies: list[str] | None = None,
             preset: str | None = None,
             idle_suspend_after_seconds: int | None = None,
         ) -> environment_service_pb2.EnvironmentDescriptor:
             if template is None:
-                template = POD_TEMPLATE
+                template = "" if spec is not None else POD_TEMPLATE
             with phase_tracer.start_as_current_span(
                 "system_test.sandbox.create", attributes={"sandbox.name": name, "sandbox.template": template}
             ):
-                request = environment_service_pb2.CreateEnvironmentRequest(name=name, template=template)
+                request = environment_service_pb2.CreateEnvironmentRequest(name=name, template=template, spec=spec)
                 if preset is not None:
                     request.preset = preset
                 if idle_suspend_after_seconds is not None:
@@ -137,7 +138,7 @@ async def environment_scope(
                 try:
                     created = await client.create_environment(request)
                 except httpx.HTTPStatusError as error:
-                    # A definite refusal means no Sandbox references this Identity. Timeouts and
+                    # A definite refusal means no Environment references this Identity. Timeouts and
                     # throttling may hide an accepted create, so leave the Identity for recovery.
                     status = error.response.status_code
                     if 400 <= status < 500 and status not in (408, 429):
@@ -159,9 +160,9 @@ async def environment_scope(
                         [failed_view] if failed_view is not None else None,
                         stage="readiness",
                     )
-                    error.add_note(f"Sandbox readiness diagnostics: {path}")
+                    error.add_note(f"Environment readiness diagnostics: {path}")
                 except Exception as diagnostic_error:
-                    error.add_note(f"Sandbox readiness diagnostics failed: {diagnostic_error!r}")
+                    error.add_note(f"Environment readiness diagnostics failed: {diagnostic_error!r}")
                 if (
                     failed_view is not None
                     and failed_view.name == created.name
@@ -173,13 +174,13 @@ async def environment_scope(
             kind = runner_credential_kind(view)
             if kind is None:
                 raise EnvironmentNotReadyError(
-                    f"Sandbox {view.name} ({view.uid}) reached Ready without a runner credential binding",
+                    f"Environment {view.name} ({view.uid}) reached Ready without a runner credential binding",
                     last_view=view,
                 )
             if kind is RunnerCredentialKind.VM:
                 if not view.kubernetes_diagnostics.HasField("pod"):
                     raise EnvironmentNotReadyError(
-                        f"VM Sandbox {view.name} ({view.uid}) reached Ready without a launcher Pod identity",
+                        f"VM Environment {view.name} ({view.uid}) reached Ready without a launcher Pod identity",
                         last_view=view,
                     )
                 await assert_admitted_launcher_topology(cluster, view.name, view.uid, view.kubernetes_diagnostics.pod)
@@ -221,7 +222,7 @@ def _nanoseconds(timestamp: str) -> int:
 
 
 class EnvironmentNotReadyError(Exception):
-    """A lifecycle wait ended before the expected Sandbox state was observed."""
+    """A lifecycle wait ended before the expected Environment state was observed."""
 
     def __init__(self, message: str, *, last_view: environment_service_pb2.EnvironmentDescriptor | None = None) -> None:
         super().__init__(message)
@@ -229,7 +230,7 @@ class EnvironmentNotReadyError(Exception):
 
 
 async def wait_until_running(client: Client, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
-    """Wait for the named Sandbox incarnation to report its own Ready condition."""
+    """Wait for the named Environment incarnation to report its own Ready condition."""
     if not target.name or not target.uid:
         raise ValueError("an Environment name and UID are required")
     name, expected_uid = target.name, target.uid
@@ -263,7 +264,7 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
                         record_launch_transitions(ready_span, view)
                         return view
                 raise EnvironmentNotReadyError(
-                    f"{name}'s Sandbox inventory stream ended before observing Ready", last_view=last_view
+                    f"{name}'s Environment inventory stream ended before observing Ready", last_view=last_view
                 )
         except TimeoutError as error:
             if not deadline.expired():
@@ -326,9 +327,9 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
         except TimeoutError as error:
             try:
                 path = await _write_environment_diagnostics(cluster, client, name, uid, last_snapshot, stage="cleanup")
-                error.add_note(f"Sandbox cleanup diagnostics: {path}")
+                error.add_note(f"Environment cleanup diagnostics: {path}")
             except Exception as diagnostic_error:
-                error.add_note(f"Sandbox cleanup diagnostics failed: {diagnostic_error!r}")
+                error.add_note(f"Environment cleanup diagnostics failed: {diagnostic_error!r}")
             raise
 
 
@@ -403,7 +404,7 @@ async def _write_environment_diagnostics(
         owned = [
             pod
             for pod in json.loads(pods["stdout"])["items"]
-            if pod["metadata"].get("labels", {}).get(SANDBOX_UID_LABEL) == uid
+            if pod["metadata"].get("labels", {}).get(ENVIRONMENT_UID_LABEL) == uid
             and any(container["name"] == ENVIRONMENT_RUNTIME_CONTAINER for container in pod["spec"]["containers"])
         ]
 

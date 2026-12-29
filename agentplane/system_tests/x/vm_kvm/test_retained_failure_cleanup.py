@@ -19,7 +19,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.sandbox_resource import SANDBOX_UID_LABEL
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.system_tests.deployment import rendered_fixture, stack as stack_module
 from agentplane.system_tests.deployment.stack import StackInputs, running_stack
 from agentplane.system_tests.driver.cluster import Cluster
@@ -31,7 +31,7 @@ from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener
 
-pytestmark = [pytest.mark.vm_sandboxes, pytest.mark.scripted_model]
+pytestmark = [pytest.mark.vm_environments, pytest.mark.scripted_model]
 
 _TASK_ROOT = Path("/run/k3s/containerd/io.containerd.runtime.v2.task/k8s.io")
 _LOOP_SYSFS = Path("/sys/block")
@@ -222,7 +222,7 @@ def _run_snapshot(
     device_fd: int,
 ) -> dict[str, Any]:
     sandbox_uid = sandbox.uid
-    vms = _resource(k3s, "get", "vm", "-n", namespace, "-l", f"{SANDBOX_UID_LABEL}={sandbox_uid}")["items"]
+    vms = _resource(k3s, "get", "vm", "-n", namespace, "-l", f"{ENVIRONMENT_UID_LABEL}={sandbox_uid}")["items"]
     if len(vms) != 1:
         raise AssertionError(f"expected one VM labelled for Sandbox {sandbox.name} ({sandbox_uid}), got {len(vms)}")
     # KubeVirt names a VM's VMI after the VM.
@@ -299,7 +299,7 @@ def _run_snapshot(
 async def _start_sandbox(
     cluster: Cluster, name: str, evidence: dict[str, Any], evidence_path: Path
 ) -> environment_service_pb2.EnvironmentDescriptor:
-    """Create a VM Sandbox through EnvironmentService and wait until it is Ready; stack teardown removes it."""
+    """Create a VM Environment through EnvironmentService and wait until it is Ready; stack teardown removes it."""
     identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
     async with native_environment_clients(cluster) as platform:
         target = await platform.environment.create_environment(

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	"github.com/google/go-github/v93/github"
@@ -19,11 +20,11 @@ func splitRepository(repository string) (owner, name string, err error) {
 	return owner, name, nil
 }
 
-func repositoryFrom(repository *github.Repository) (githubmodel.Repository, error) {
+func repositoryFrom(repository *github.Repository) (observation.Repository, error) {
 	if repository.GetID() <= 0 || !githubmodel.IsRepositoryName(repository.GetFullName()) {
-		return githubmodel.Repository{}, &InvalidResponseError{Reason: "repository identity is missing or malformed"}
+		return observation.Repository{}, &InvalidResponseError{Reason: "repository identity is missing or malformed"}
 	}
-	return githubmodel.Repository{ID: repository.GetID(), Name: repository.GetFullName()}, nil
+	return observation.Repository{ID: repository.GetID(), Name: repository.GetFullName()}, nil
 }
 
 // Installation returns the ID of the App's installation for a repository. It is a NotInstalledError if the App has
@@ -50,27 +51,27 @@ func (c *Client) Installation(ctx context.Context, repository string) (int64, er
 }
 
 // Repository reads a repository by name as an installation.
-func (c *Client) Repository(ctx context.Context, name string, installationID int64) (githubmodel.Repository, error) {
+func (c *Client) Repository(ctx context.Context, name string, installationID int64) (observation.Repository, error) {
 	owner, repo, err := splitRepository(name)
 	if err != nil {
-		return githubmodel.Repository{}, err
+		return observation.Repository{}, err
 	}
 	repository, err := callAsInstallation(ctx, c, installationID, false, func(ctx context.Context, client *github.Client) (*github.Repository, *github.Response, error) {
 		return client.Repositories.Get(ctx, owner, repo)
 	})
 	if err != nil {
-		return githubmodel.Repository{}, err
+		return observation.Repository{}, err
 	}
 	return repositoryFrom(repository)
 }
 
 // RepositoryByID reads a repository by its numeric ID as an installation.
-func (c *Client) RepositoryByID(ctx context.Context, id, installationID int64) (githubmodel.Repository, error) {
+func (c *Client) RepositoryByID(ctx context.Context, id, installationID int64) (observation.Repository, error) {
 	repository, err := callAsInstallation(ctx, c, installationID, false, func(ctx context.Context, client *github.Client) (*github.Repository, *github.Response, error) {
 		return client.Repositories.GetByID(ctx, id)
 	})
 	if err != nil {
-		return githubmodel.Repository{}, err
+		return observation.Repository{}, err
 	}
 	return repositoryFrom(repository)
 }

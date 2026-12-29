@@ -44,7 +44,7 @@ from constructs import Construct
 
 from cluster.cdk8s import cilium, external_creds
 from cluster.cdk8s.activitywatch import app as activitywatch
-from cluster.cdk8s.agentplane import database, gaffer_archive
+from cluster.cdk8s.agentplane import gaffer_archive
 from cluster.cdk8s.agentplane.egress import HOME_ASSISTANT_HOST
 from cluster.cdk8s.agentplane.egress_credentials import (
     GITHUB_PAT_SECRET,
@@ -52,7 +52,6 @@ from cluster.cdk8s.agentplane.egress_credentials import (
     inference_credentials,
 )
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
 from cluster.cdk8s.aiquota import AGENTPLANE_STAGING_BEARER
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.clickhouse import client as clickhouse
@@ -91,10 +90,8 @@ AIQUOTA_READ_POLICY = "aiquota-read"
 DASHBOARD_SPEND_READ_POLICY = "dashboard-spend-read"
 POSTSCANMAIL_READ_POLICY = "postscanmail-read"
 PLAID_POSTGRES_READ_POLICY = "plaid-postgres-read"
-AGENTPLANE_POSTGRES_READ_POLICY = "agentplane-postgres-read"
 _PLAID_CA = "agentplane-plaid-postgres-ca"
-_AGENTPLANE_CA = "agentplane-staging-postgres-ca"
-POSTGRES_CA_COPIES = (_PLAID_CA, _AGENTPLANE_CA)
+POSTGRES_CA_COPIES = (_PLAID_CA,)
 # Credentials whose egress rules ride in the Action PolicySets that approve the same system's
 # reads (actions_staging_policies.py), so a binding to one set grants both.
 GROCY_SF_READONLY_CREDENTIAL = "grocy-sf-readonly"
@@ -174,26 +171,6 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
         server_ca=plaid_db.SERVER_CA_SECRET,
         ca_copy=_PLAID_CA,
         description="Read Plaid with psql as plaid_ro. Use the placeholder as the PostgreSQL password.",
-    )
-    # Central egress already reaches these CNPG Pods for its own database. The
-    # agent route must only address the replica Service, even during failover.
-    postgres = database.postgres(env)
-    _postgres_read(
-        construct,
-        env=env,
-        reader=reader,
-        name=AGENTPLANE_POSTGRES_READ_POLICY,
-        endpoint=postgres.ro,
-        databases=list(Database),
-        username=READER_ROLE,
-        secret=role_secret_name(READER_ROLE),
-        server_ca=f"{postgres.name}-ca",
-        ca_copy=_AGENTPLANE_CA,
-        description=(
-            "Read reviewed tables across all Agentplane databases on a staging replica. Includes private Session "
-            "history and tool data across Identities. Excludes OAuth token tables. "
-            "Use the placeholder as the PostgreSQL password."
-        ),
     )
     inference_credentials(construct, reader=reader, credentials_namespace=credentials_namespace)
     # Keep these grants in sync with the egress PolicySets in the named functions below.

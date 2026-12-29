@@ -1,14 +1,10 @@
 """Fixtures and helpers shared by the real-browser Session tests in `agentplane/app/browser/`."""
 
 import asyncio
-import faulthandler
 import json
-import re
-import subprocess
-import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -20,9 +16,18 @@ from playwright.async_api import Locator, Page, async_playwright
 
 from agentplane.app.testing import history_probe, session_view_marks
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
+from agentplane.app.testing.browser_diagnostics import before_deadline, record_diagnostic_error, startup_diagnostics
+from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.http2_proxy import Ingress, http2_proxy
-from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
+from agentplane.app.testing.http2_proxy import BrowserFrontend, Ingress, http2_proxy
+from agentplane.app.testing.replication_process import (
+    EnvironmentsAccess,
+    GatewayAccess,
+    ReplayAction,
+    ReplayGate,
+    ReplayHeld,
+    app_process,
+)
 from agentplane.app.testing.replication_source import (
     ENVIRONMENT,
     SESSION,
@@ -50,136 +55,6 @@ from testing.frontend_visual.context import deterministic_browser_context, disab
 from testing.frontend_visual.viewports import DESKTOP, Viewport
 
 # gazelle:include_dep @pypi//protobuf
-
-
-def _record_diagnostic_error(path: Path, error: str) -> None:
-    try:
-        with path.open("a") as output:
-            output.write(error[:1000] + "\n")
-    except OSError:
-        # Diagnostic I/O must not replace the browser startup result.
-        pass
-
-
-async def _before_deadline[T](operation: Awaitable[T], deadline: float) -> T:
-    """Do not wait for a CDP command's cancellation cleanup past the diagnostic deadline."""
-    task = asyncio.ensure_future(operation)
-    task.add_done_callback(lambda finished: None if finished.cancelled() else finished.exception())
-    try:
-        finished, _ = await asyncio.wait({task}, timeout=max(0, deadline - time.monotonic()))
-    except BaseException:
-        task.cancel()
-        raise
-    if task not in finished:
-        task.cancel()
-        raise TimeoutError("CDP diagnostic deadline expired")
-    return task.result()
-
-
-@contextmanager
-def _startup_diagnostics(path: Path) -> Iterator[None]:
-    """Capture independently of asyncio if browser startup stops making progress.
-
-    Separate watchdog threads sample Python stacks and procps without waiting
-    for the event loop. Leave the process-wide faulthandler timer to pytest
-    so it can still capture a hang after startup.
-    """
-    done = threading.Event()
-    stack_path = path.with_name(path.stem + "-python-stacks.txt")
-    top_path = path.with_name(path.stem + "-top.txt")
-    roles_path = path.with_name(path.stem + "-process-roles.txt")
-    error_path = path.with_name(path.stem + "-watchdog-error.txt")
-
-    def sample_stacks() -> None:
-        try:
-            if done.wait(8):
-                return
-            with stack_path.open("w") as output:
-                while not done.is_set():
-                    faulthandler.dump_traceback(file=output)
-                    done.wait(8)
-        except Exception as error:
-            _record_diagnostic_error(error_path, f"stack watchdog: {type(error).__name__}: {error}")
-
-    def sample_resources() -> None:
-        try:
-            if done.wait(8):
-                return
-            # Capture only process identity and Chromium's --type flag. Full command
-            # lines may contain test credentials, so they are never written out.
-            listing = subprocess.check_output(
-                ["ps", "-e", "-o", "pid=,ppid=,stat=,wchan:24=,comm=,args="], text=True, timeout=1
-            )
-            if done.is_set():
-                return
-            processes = [line.split(maxsplit=5) for line in listing.splitlines()]
-            browser_parents = {fields[1] for fields in processes if len(fields) == 6 and "chrome" in fields[4]}
-            with roles_path.open("w") as output:
-                output.write(f"capture_time_ns={time.time_ns()}\n")
-                for fields in processes:
-                    if len(fields) != 6:
-                        continue
-                    pid, ppid, state, wait_channel, command, arguments = fields
-                    if not ("chrome" in command or "node" in command or "python" in command or pid in browser_parents):
-                        continue
-                    kind = re.search(r"(?:^|\s)--type=([^\s]+)", arguments)
-                    role = kind.group(1) if kind else "browser-parent" if pid in browser_parents else "-"
-                    output.write(f"{pid} {ppid} {state} {wait_channel} {command} {role}\n")
-            if done.is_set():
-                return
-            with top_path.open("wb") as output:
-                process = subprocess.Popen(
-                    ["top", "-b", "-n", "8", "-d", "3", "-w", "160"], stdout=output, stderr=subprocess.STDOUT
-                )
-                try:
-                    done.wait(24)
-                finally:
-                    if process.poll() is None:
-                        process.terminate()
-                    try:
-                        process.wait(timeout=0.5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        try:
-                            process.wait(timeout=0.5)
-                        except subprocess.TimeoutExpired:
-                            _record_diagnostic_error(error_path, f"top PID {process.pid} did not exit after SIGKILL")
-        except Exception as error:
-            _record_diagnostic_error(error_path, f"watchdog: {type(error).__name__}: {error}")
-
-    watchdogs = (
-        (threading.Thread(target=sample_stacks, name="browser-startup-stacks", daemon=True), (stack_path,)),
-        (
-            threading.Thread(target=sample_resources, name="browser-startup-resources", daemon=True),
-            (top_path, roles_path),
-        ),
-    )
-    for watchdog, _ in watchdogs:
-        watchdog.start()
-    try:
-        yield
-    finally:
-        done.set()
-        deadline = time.monotonic() + 2
-        try:
-            for watchdog, artifacts in watchdogs:
-                watchdog.join(timeout=max(0, deadline - time.monotonic()))
-                if watchdog.is_alive():
-                    _record_diagnostic_error(error_path, "watchdog thread did not stop within two seconds")
-                    # The thread may still hold these descriptors. Unlinking keeps
-                    # late writes from escaping the artifact bound.
-                    for artifact in artifacts:
-                        artifact.unlink(missing_ok=True)
-            for artifact in (stack_path, top_path, roles_path):
-                if not artifact.exists():
-                    continue
-                if artifact.stat().st_size == 0:
-                    artifact.unlink()
-                elif artifact.stat().st_size > 256_000:
-                    with artifact.open("r+b") as output:
-                        output.truncate(256_000)
-        except OSError as error:
-            _record_diagnostic_error(error_path, f"artifact cleanup: {type(error).__name__}: {error}")
 
 
 @pytest.fixture
@@ -247,8 +122,20 @@ class SessionBrowser:
     content: SessionHistory
     history: History
     opened: Opened
-    app: AppProcess
+    gate: ReplayGate | None
     ingress: Ingress
+
+    async def replay_held(self) -> ReplayHeld:
+        assert self.gate is not None
+        return await self.gate.observations.get()
+
+    def release_replay(self) -> None:
+        assert self.gate is not None
+        self.gate.send(ReplayAction.RELEASE)
+
+    def disconnect_replay(self) -> None:
+        assert self.gate is not None
+        self.gate.send(ReplayAction.DISCONNECT)
 
     async def start_replay(self) -> None:
         """Release the history copy and wait until the browser applies its current projection."""
@@ -282,18 +169,24 @@ def replay_after() -> int | None:
     return None
 
 
+@pytest.fixture
+def replay_gate(replay_after: int | None) -> ReplayGate | None:
+    return ReplayGate(replay_after) if replay_after is not None else None
+
+
 type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
 
 
 @pytest.fixture
 def browser_app(
+    browser_frontend: BrowserFrontend,
     db_url: str,
     history_service: GoHistoryService,
     environment: EnvironmentSite,
     gateway_access: GatewayAccess,
     gateway_service: DispatcherProcess,
     certificate: BrowserCertificate,
-    replay_after: int | None,
+    replay_gate: ReplayGate | None,
 ) -> BrowserApp:
     """Start the app and its HTTP/2 ingress when the test has prepared its Environment and runner."""
 
@@ -310,9 +203,9 @@ def browser_app(
                 environment_service=gateway_service.environment_service,
                 browser_login=True,
                 certificate=certificate,
-                replay_after=replay_after,
+                replay_gate=replay_gate,
             ) as app,
-            http2_proxy(app.url, certificate) as ingress,
+            http2_proxy(app.url, certificate, browser_frontend) as ingress,
         ):
             yield app, ingress
 
@@ -366,6 +259,7 @@ async def _browser_store(app: AppProcess, ingress: Ingress) -> AsyncIterator[Ses
 def open_session_browser(
     request: pytest.FixtureRequest,
     browser_app: BrowserApp,
+    replay_gate: ReplayGate | None,
     event_logs: SessionHistory,
     content: SessionHistory,
     session_source: ReplicationSource,
@@ -408,7 +302,7 @@ def open_session_browser(
             navigation_started_at = None
             navigation_done = False
             try:
-                with _startup_diagnostics(trace_path):
+                with startup_diagnostics(trace_path):
                     async with asyncio.timeout(30):
                         record("opened_wait_start")
                         opened = await session_source.opened.get()
@@ -439,25 +333,27 @@ def open_session_browser(
                         # The startup verdict is already decided. Allow at most five more
                         # seconds to drain a renderer that unblocks just after the deadline.
                         record("profile_stop_start")
-                        profile = await _before_deadline(profile_session.send("Profiler.stop"), cleanup_deadline)
+                        profile = await before_deadline(profile_session.send("Profiler.stop"), cleanup_deadline)
                         record("profile_stop_done")
                         if slow:
                             payload = json.dumps(profile["profile"]).encode()
                             if len(payload) > 5_000_000:
-                                _record_diagnostic_error(
+                                record_diagnostic_error(
                                     error_path, f"renderer CPU profile exceeded 5 MB: {len(payload)} bytes"
                                 )
                             else:
                                 profile_path.write_bytes(payload)
                     except Exception as error:
-                        _record_diagnostic_error(error_path, f"Profiler.stop: {type(error).__name__}: {error}")
+                        record_diagnostic_error(error_path, f"Profiler.stop: {type(error).__name__}: {error}")
                     finally:
                         try:
-                            await _before_deadline(profile_session.detach(), cleanup_deadline)
+                            await before_deadline(profile_session.detach(), cleanup_deadline)
                             record("profile_detach_done")
                         except Exception as error:
-                            _record_diagnostic_error(error_path, f"CDP detach: {type(error).__name__}: {error}")
-            yield SessionBrowser(page, session_source, store, event_logs, content, history, opened, app, ingress)
+                            record_diagnostic_error(error_path, f"CDP detach: {type(error).__name__}: {error}")
+            yield SessionBrowser(
+                page, session_source, store, event_logs, content, history, opened, replay_gate, ingress
+            )
 
     return open_browser
 

@@ -140,7 +140,7 @@ func TestScopedWriterHandoff(t *testing.T) {
 		t.Fatal("transaction survived connection loss")
 	}
 	if err := next.run(t.Context(), "one", pass); err != nil {
-		t.Fatalf("lost connection stranded Sandbox: %v", err)
+		t.Fatalf("lost connection stranded Environment: %v", err)
 	}
 }
 

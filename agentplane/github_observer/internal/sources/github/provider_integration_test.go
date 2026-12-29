@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
@@ -244,16 +245,16 @@ func TestAnInitialConflictProducesASyntheticMergeabilityEntry(t *testing.T) {
 		BaseRef              string                     `json:"baseRef"`
 		HeadSHA              string                     `json:"headSha"`
 		BaseSHA              string                     `json:"baseSha"`
-		PreviousMergeability githubmodel.MergeableState `json:"previousMergeability"`
-		Mergeability         githubmodel.MergeableState `json:"mergeability"`
+		PreviousMergeability observation.MergeableState `json:"previousMergeability"`
+		Mergeability         observation.MergeableState `json:"mergeability"`
 		ObservedAt           time.Time                  `json:"observedAt"`
 	}
 	if err := json.Unmarshal(entries[0].Payload, &payload); err != nil {
 		t.Fatal(err)
 	}
 	if payload.Repository != baseRepositoryName || payload.PullRequestNumber != 7 || payload.BaseRef != "main" ||
-		payload.HeadSHA != fixture.SHA || payload.BaseSHA != fixture.BaseSHA || payload.PreviousMergeability != githubmodel.MergeabilityUnknown ||
-		payload.Mergeability != githubmodel.Conflicting || payload.ObservedAt.IsZero() {
+		payload.HeadSHA != fixture.SHA || payload.BaseSHA != fixture.BaseSHA || payload.PreviousMergeability != observation.MergeabilityUnknown ||
+		payload.Mergeability != observation.Conflicting || payload.ObservedAt.IsZero() {
 		t.Errorf("payload = %+v, want the initial conflict state observed from GitHub", payload)
 	}
 }
@@ -332,18 +333,18 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 		t.Fatalf("resolution event identity = %#v, want sequenced transition", entries[1].Event)
 	}
 	var notice struct {
-		PreviousMergeability githubmodel.MergeableState `json:"previousMergeability"`
-		Mergeability         githubmodel.MergeableState `json:"mergeability"`
+		PreviousMergeability observation.MergeableState `json:"previousMergeability"`
+		Mergeability         observation.MergeableState `json:"mergeability"`
 		BaseSHA              string                     `json:"baseSha"`
 		HeadSHA              string                     `json:"headSha"`
-		MergeCommit          *githubmodel.MergeCommit   `json:"mergeCommit"`
+		MergeCommit          *observation.MergeCommit   `json:"mergeCommit"`
 	}
 	if err := json.Unmarshal(entries[1].Payload, &notice); err != nil {
 		t.Fatal(err)
 	}
-	if notice.PreviousMergeability != githubmodel.Conflicting || notice.Mergeability != githubmodel.Mergeable ||
+	if notice.PreviousMergeability != observation.Conflicting || notice.Mergeability != observation.Mergeable ||
 		notice.BaseSHA != fixture.OtherBaseSHA || notice.HeadSHA != fixture.SHA || notice.MergeCommit == nil ||
-		*notice.MergeCommit != (githubmodel.MergeCommit{SHA: fixture.MergeCommitSHA, BaseSHA: fixture.OtherBaseSHA, HeadSHA: fixture.SHA}) {
+		*notice.MergeCommit != (observation.MergeCommit{SHA: fixture.MergeCommitSHA, BaseSHA: fixture.OtherBaseSHA, HeadSHA: fixture.SHA}) {
 		t.Errorf("resolution payload = %+v, want a mergeable notice proved against current refs", notice)
 	}
 }

@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -35,7 +35,12 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environ
 	// may have changed or disappeared since launch.
 	stopping := binding != nil && environment.DeletionTimestamp.IsZero() && !environmentRunning(environment)
 	var volume *templatespec.StateVolume
-	if !stopping {
+	switch {
+	case stopping:
+	case environment.Spec.Backend != nil:
+		state := typedStateVolume(environment.Spec.Backend)
+		volume = &state
+	default:
 		template, blocked, err := r.template(ctx, environment)
 		if err != nil || blocked != nil {
 			return blocked, err
@@ -122,23 +127,23 @@ func (r *Reconciler) ensureOwnedState(ctx context.Context, environment *environm
 	return nil, nil
 }
 
-func stateClaimName(sb *environmentapi.Environment) string {
-	if sb.Spec.HarnessStoreUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.State != nil {
-		return sb.Status.Volumes.State.Name
+func stateClaimName(environment *environmentapi.Environment) string {
+	if environment.Spec.HarnessStoreUID != "" && environment.Status.Volumes != nil && environment.Status.Volumes.State != nil {
+		return environment.Status.Volumes.State.Name
 	}
-	return StateVolumeName(sb.Name)
+	return StateVolumeName(environment.Name)
 }
 
-func workspaceClaimName(sb *environmentapi.Environment) string {
-	if sb.Spec.WorkspaceVolumeUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.Workspace != nil {
-		return sb.Status.Volumes.Workspace.Name
+func workspaceClaimName(environment *environmentapi.Environment) string {
+	if environment.Spec.WorkspaceVolumeUID != "" && environment.Status.Volumes != nil && environment.Status.Volumes.Workspace != nil {
+		return environment.Status.Volumes.Workspace.Name
 	}
-	return WorkspaceVolumeName(sb.Name)
+	return WorkspaceVolumeName(environment.Name)
 }
 
 // Bind newly reserved defaults before any workload can use them. A crash
 // between pinning a PVC and writing status replays the same pin.
-func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Environment) (bool, error) {
+func (r *Reconciler) bindDefaults(ctx context.Context, environment *environmentapi.Environment) (bool, error) {
 	bind := func(raw string, purpose volumepb.VolumePurpose) (recordstore.Volume, *recordstore.ClaimPin, error) {
 		id, err := uuid.Parse(raw)
 		if err != nil {
@@ -151,15 +156,15 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Enviro
 		if v.Purpose != purpose {
 			return v, nil, recordstore.ErrVolumeConflict
 		}
-		pin, err := volumebacking.Provision(ctx, r.Rows, r.Kube.uncached, r.Kube.client, sb.Namespace, v)
+		pin, err := volumebacking.Provision(ctx, r.Rows, r.Kube.uncached, r.Kube.client, environment.Namespace, v)
 		return v, pin, err
 	}
-	b := sb.Status.Volumes
+	b := environment.Status.Volumes
 	if b == nil {
 		b = &environmentapi.EnvironmentVolumes{}
 	}
 	changed := false
-	if raw := sb.Spec.HarnessStoreUID; raw != "" && b.State == nil {
+	if raw := environment.Spec.HarnessStoreUID; raw != "" && b.State == nil {
 		v, pin, err := bind(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
 		if err != nil {
 			return false, err
@@ -167,7 +172,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Enviro
 		b.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
 		changed = true
 	}
-	if raw := sb.Spec.WorkspaceVolumeUID; raw != "" && b.Workspace == nil {
+	if raw := environment.Spec.WorkspaceVolumeUID; raw != "" && b.Workspace == nil {
 		v, pin, err := bind(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
 		if err != nil {
 			return false, err
@@ -178,6 +183,6 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Enviro
 	if !changed {
 		return false, nil
 	}
-	sb.Status.Volumes = b
-	return true, r.Rows.WriteStatus(ctx, sb)
+	environment.Status.Volumes = b
+	return true, r.Rows.WriteStatus(ctx, environment)
 }

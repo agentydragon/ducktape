@@ -7,8 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
-
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 
 	"github.com/google/go-github/v93/github"
@@ -47,11 +46,11 @@ func TestPullRequestReviewsPaginatesAndPreservesReviewFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []githubmodel.ReviewObservation{
-		{ID: 31, Reviewer: githubmodel.Reviewer{ID: 101, Login: "alice"}, State: githubmodel.ReviewApproved, CommitSHA: fixture.BaseSHA, SubmittedAt: ciUTC(2026, 10, 27, 8, 2, 3), Body: "approved old head", HTMLURL: "https://github.test/reviews/31"},
-		{ID: 32, Reviewer: githubmodel.Reviewer{ID: 102, Login: "bob"}, State: githubmodel.ReviewChangesRequested, CommitSHA: fixture.OtherBaseSHA, SubmittedAt: ciUTC(2026, 10, 27, 1, 4, 5), Body: "please revise", HTMLURL: "https://github.test/reviews/32"},
-		{ID: 33, Reviewer: githubmodel.Reviewer{ID: 103, Login: "carol"}, State: githubmodel.ReviewCommented, CommitSHA: fixture.SHA, SubmittedAt: ciUTC(2026, 10, 27, 1, 5, 6), Body: "one thought", HTMLURL: "https://github.test/reviews/33"},
-		{ID: 35, Reviewer: githubmodel.Reviewer{ID: 105, Login: "dana"}, State: githubmodel.ReviewDismissed, CommitSHA: fixture.OtherBaseSHA, SubmittedAt: ciUTC(2026, 10, 27, 1, 6, 7), Body: "dismissed", HTMLURL: "https://github.test/reviews/35"},
+	want := []observation.Review{
+		{ID: 31, Reviewer: observation.Reviewer{ID: 101, Login: "alice"}, State: observation.ReviewApproved, CommitSHA: fixture.BaseSHA, SubmittedAt: ciUTC(2026, 10, 27, 8, 2, 3), Body: "approved old head", HTMLURL: "https://github.test/reviews/31"},
+		{ID: 32, Reviewer: observation.Reviewer{ID: 102, Login: "bob"}, State: observation.ReviewChangesRequested, CommitSHA: fixture.OtherBaseSHA, SubmittedAt: ciUTC(2026, 10, 27, 1, 4, 5), Body: "please revise", HTMLURL: "https://github.test/reviews/32"},
+		{ID: 33, Reviewer: observation.Reviewer{ID: 103, Login: "carol"}, State: observation.ReviewCommented, CommitSHA: fixture.SHA, SubmittedAt: ciUTC(2026, 10, 27, 1, 5, 6), Body: "one thought", HTMLURL: "https://github.test/reviews/33"},
+		{ID: 35, Reviewer: observation.Reviewer{ID: 105, Login: "dana"}, State: observation.ReviewDismissed, CommitSHA: fixture.OtherBaseSHA, SubmittedAt: ciUTC(2026, 10, 27, 1, 6, 7), Body: "dismissed", HTMLURL: "https://github.test/reviews/35"},
 	}
 	if !reflect.DeepEqual(observations, want) {
 		t.Errorf("PullRequestReviews() = %+v, want %+v", observations, want)
@@ -85,7 +84,7 @@ func TestPullRequestReviewsKeepsDismissalOnTheSameReviewIdentity(t *testing.T) {
 	if len(submitted) != 1 || len(dismissed) != 1 {
 		t.Fatalf("review reads returned %d then %d observations, want 1 each", len(submitted), len(dismissed))
 	}
-	if submitted[0].ID != dismissed[0].ID || submitted[0].State != githubmodel.ReviewChangesRequested || dismissed[0].State != githubmodel.ReviewDismissed {
+	if submitted[0].ID != dismissed[0].ID || submitted[0].State != observation.ReviewChangesRequested || dismissed[0].State != observation.ReviewDismissed {
 		t.Errorf("review transition = (%+v) to (%+v), want stable ID 91 changing state", submitted[0], dismissed[0])
 	}
 }
@@ -96,9 +95,9 @@ func TestReviewObservationSkipsPendingAndRejectsMalformedFacts(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"state":"PENDING"}`), &review); err != nil {
 			t.Fatal(err)
 		}
-		observation, err := ReviewObservation(&review)
-		if err != nil || observation != nil {
-			t.Errorf("ReviewObservation(pending) = %+v, %v; want nil, nil", observation, err)
+		observed, err := ReviewObservation(&review)
+		if err != nil || observed != nil {
+			t.Errorf("ReviewObservation(pending) = %+v, %v; want nil, nil", observed, err)
 		}
 	})
 	t.Run("lowercase pending is not submitted", func(t *testing.T) {
@@ -106,9 +105,9 @@ func TestReviewObservationSkipsPendingAndRejectsMalformedFacts(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"state":"pending"}`), &review); err != nil {
 			t.Fatal(err)
 		}
-		observation, err := ReviewObservation(&review)
-		if err != nil || observation != nil {
-			t.Errorf("ReviewObservation(lowercase pending) = %+v, %v; want nil, nil", observation, err)
+		observed, err := ReviewObservation(&review)
+		if err != nil || observed != nil {
+			t.Errorf("ReviewObservation(lowercase pending) = %+v, %v; want nil, nil", observed, err)
 		}
 	})
 
@@ -134,11 +133,11 @@ func TestReviewObservationSkipsPendingAndRejectsMalformedFacts(t *testing.T) {
 }
 
 func TestReviewObservationMapsLowercaseWebhookStates(t *testing.T) {
-	for rawState, wantState := range map[string]githubmodel.ReviewState{
-		"approved":          githubmodel.ReviewApproved,
-		"changes_requested": githubmodel.ReviewChangesRequested,
-		"commented":         githubmodel.ReviewCommented,
-		"dismissed":         githubmodel.ReviewDismissed,
+	for rawState, wantState := range map[string]observation.ReviewState{
+		"approved":          observation.ReviewApproved,
+		"changes_requested": observation.ReviewChangesRequested,
+		"commented":         observation.ReviewCommented,
+		"dismissed":         observation.ReviewDismissed,
 	} {
 		t.Run(rawState, func(t *testing.T) {
 			var review github.PullRequestReview
@@ -146,12 +145,12 @@ func TestReviewObservationMapsLowercaseWebhookStates(t *testing.T) {
 			if err := json.Unmarshal([]byte(body), &review); err != nil {
 				t.Fatal(err)
 			}
-			observation, err := ReviewObservation(&review)
+			observed, err := ReviewObservation(&review)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observation == nil || observation.State != wantState {
-				t.Errorf("ReviewObservation(%q) = %+v, want state %q", rawState, observation, wantState)
+			if observed == nil || observed.State != wantState {
+				t.Errorf("ReviewObservation(%q) = %+v, want state %q", rawState, observed, wantState)
 			}
 		})
 	}

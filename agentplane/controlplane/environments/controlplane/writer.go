@@ -33,7 +33,7 @@ func (g *writerGate) run(ctx context.Context, name string, work func(context.Con
 			return err
 		}
 		if !acquired {
-			return fmt.Errorf("previous Sandbox pass still draining: %q", name)
+			return fmt.Errorf("previous Environment pass still draining: %q", name)
 		}
 		if err := ctx.Err(); err != nil {
 			return err

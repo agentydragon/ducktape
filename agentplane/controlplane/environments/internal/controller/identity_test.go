@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// reconcilerIdentities is the PolicyService a test Reconciler's Identity view reads, and the Identity its Sandbox acts
+// reconcilerIdentities is the PolicyService a test Reconciler's Identity view reads, and the Identity its Environment acts
 // as (defaultTestIdentity, whose UID PolicyService assigned).
 type reconcilerIdentities struct {
 	policy   *policyservicetesting.Fixture
@@ -47,13 +47,13 @@ func policyOf(t *testing.T, r *Reconciler) *policyservicetesting.Fixture {
 	return identitiesFor(t, r).policy
 }
 
-// defaultIdentityOf is the Identity r's fixture Sandbox acts as.
+// defaultIdentityOf is the Identity r's fixture Environment acts as.
 func defaultIdentityOf(t *testing.T, r *Reconciler) auth.Identity {
 	t.Helper()
 	return identitiesFor(t, r).identity
 }
 
-// newIdentityReconciler is a controller over a running Sandbox naming identity, or no identity when
+// newIdentityReconciler is a controller over a running Environment naming identity, or no identity when
 // it is empty.
 func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
@@ -84,7 +84,7 @@ func setIdentity(t *testing.T, r *Reconciler, name string) {
 	})
 }
 
-// assertNoAccount checks the Sandbox made no ServiceAccount in any namespace, the accounts namespace included.
+// assertNoAccount checks the Environment made no ServiceAccount in any namespace, the accounts namespace included.
 func assertNoAccount(t *testing.T, c client.Client) {
 	t.Helper()
 	var accounts corev1.ServiceAccountList
@@ -101,7 +101,7 @@ func recordSubject(t *testing.T, r *Reconciler) registration.Identity {
 	return readRecord(t, r, getEnvironment(t, r)).Subject
 }
 
-// registerAs registers the Sandbox's workload as acting as identity, bound to binding, as an earlier start under that
+// registerAs registers the Environment's workload as acting as identity, bound to binding, as an earlier start under that
 // Identity left it.
 func registerAs(t *testing.T, r *Reconciler, environment *environmentapi.Environment, identity auth.Identity, binding registration.Binding) {
 	t.Helper()
@@ -131,7 +131,7 @@ func TestAnEnvironmentActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *te
 			if reason := runningReason(t, r); reason != "IdentityMissing" {
 				t.Errorf("Running reason = %s, want IdentityMissing", reason)
 			}
-			// Nothing runs, which is what admission reads to let the Sandbox be bound.
+			// Nothing runs, which is what admission reads to let the Environment be bound.
 			if environment.Status.StopStage != observedstate.StopStageStopped {
 				t.Errorf("stopStage = %q, want Stopped", environment.Status.StopStage)
 			}
@@ -144,7 +144,7 @@ func TestAnEnvironmentActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredent
 	r, c := newIdentityReconciler(t, "")
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
-		t.Fatal("a Pod started before the Sandbox named its identity")
+		t.Fatal("a Pod started before the Environment named its identity")
 	}
 
 	// Binding an unbound environment starts it; the Identity watch is what wakes it in a manager.
@@ -190,7 +190,7 @@ func TestRunningEnvironmentReplacesACredentialOfAnotherIdentityWithoutRetargetin
 	t.Parallel()
 	r, _ := newIdentityReconciler(t, "test-agent")
 	environment := getEnvironment(t, r)
-	earlier := registration.Pod{Name: sandboxName, UID: "earlier-pod-uid"}
+	earlier := registration.Pod{Name: environmentName, UID: "earlier-pod-uid"}
 	registerAs(t, r, environment, policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), earlier)
 	before := readRecord(t, r, environment)
 
@@ -216,7 +216,7 @@ func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *tes
 	if pod == nil {
 		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
-	// A missing pin does not recover identity from the current name or this Sandbox's registration.
+	// A missing pin does not recover identity from the current name or this Environment's registration.
 	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Identity.UID = "" })
 	reconcileOnce(t, r)
 	if ref := getEnvironment(t, r).Spec.Identity; ref == nil || ref.UID != "" {

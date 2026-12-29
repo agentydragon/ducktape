@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
@@ -39,7 +40,7 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 		session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 			SessionId: uuid.NewString(),
 			Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-		}, "another-owner", protocol.APIStyleResponses)
+		}, peertls.AppURI, protocol.APIStyleResponses)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +71,7 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Owners) != 2 || result.Owners[0].Owner != "another-owner" || result.Owners[1].Owner != "fixture-account" {
+	if len(result.Owners) != 2 || result.Owners[0].Owner != peertls.AppURI || result.Owners[1].Owner != peertls.SessionsURI {
 		t.Fatalf("owner inventory order/coverage=%+v", result.Owners)
 	}
 	if result.Owners[0].Sessions != 3 || result.Owners[0].CurrentBlocks != 1 ||
@@ -82,7 +83,7 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	}
 	totals := result.Totals()
 	if totals.CoverageGaps != 1 || totals.MissingSequences != 2 || result.Owners[0].MissingSequences != 2 {
-		t.Fatalf("missing trailing cursors 3 and 4 for another-owner: %+v", result)
+		t.Fatalf("missing trailing cursors 3 and 4 for the App owner: %+v", result)
 	}
 	if totals.Sessions != 4 || totals.CurrentBlocks != 2 {
 		t.Fatalf("inventory across owners=%+v", totals)

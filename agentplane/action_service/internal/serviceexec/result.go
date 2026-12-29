@@ -7,7 +7,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -41,27 +40,6 @@ func ProtoResult(message proto.Message) (json.RawMessage, error) {
 // ReadFailure is safe to return as a failed Action because reads do not mutate backend state.
 func ReadFailure(source string, err error) error {
 	return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "%s read failed: %s", source, status.Convert(err).Code())
-}
-
-// WriteFailure distinguishes explicit backend refusals from transport/deadline errors whose mutation outcome is unknown.
-func WriteFailure(source string, err error) error {
-	converted := status.Convert(err)
-	switch converted.Code() {
-	case codes.InvalidArgument:
-		return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "%s rejected the request", source)
-	case codes.NotFound:
-		return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "%s could not find the requested resource", source)
-	case codes.AlreadyExists:
-		return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED, "%s reports that a caller ID was used for different work", source)
-	case codes.PermissionDenied, codes.Unauthenticated:
-		return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED, "%s refused the request", source)
-	case codes.FailedPrecondition:
-		return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "%s rejected the current resource state", source)
-	case codes.ResourceExhausted:
-		return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CAPACITY_EXHAUSTED, "%s could not accept the request", source)
-	default:
-		return fmt.Errorf("%w: %s call outcome is unknown: %w", worker.ErrOutcomeUnknown, source, err)
-	}
 }
 
 // RPCReadResult preserves the owning RPC's response and classifies read failures without exposing backend error detail.

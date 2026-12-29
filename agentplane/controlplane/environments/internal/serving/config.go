@@ -1,4 +1,4 @@
-// Package serving composes EnvironmentService independently of per-Sandbox reconciliation.
+// Package serving composes EnvironmentService independently of per-Environment reconciliation.
 package serving
 
 import (

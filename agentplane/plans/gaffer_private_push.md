@@ -2,7 +2,7 @@
 
 Keep the repository private and personally owned. Extend scoped reads,
 `agent/*` pushes and PR creation to all intended operator agents.
-The operator accepts shared bot authority across Sandboxes. Keep PR edits
+The operator accepts shared bot authority across Environments. Keep PR edits
 and closures limited to the bot's own PRs. Preserve normal operator merges
 without bypassing protection.
 
@@ -13,7 +13,7 @@ without bypassing protection.
 
 1. **Review current grants first.** [Preset defaults](../../cluster/cdk8s/agentplane/staging_config.py)
    include the two-repo contributor policy on Public Coder. Check effective
-   Identity and Sandbox bindings, Actions, direct Secret access, Git, REST,
+   Identity and Environment bindings, Actions, direct Secret access, Git, REST,
    GraphQL and ordinary HTTP substitutions. Decide whether each additional
    caller should also receive Ducktape access. Preserve public fork/PR flows.
 2. **Resolve branch deletion.** The original pilot required denial.
@@ -76,7 +76,7 @@ an ancestry check. A client's `+` is absent from the wire.
 
 ## Acceptance
 
-From a bound Sandbox after reconciliation, verify the following.
+From a bound Environment after reconciliation, verify the following.
 
 - Clone, fetch, create and rewrite both `agent/fix` and `agent/finance/fix`.
   Exercise the deletion decision. Deny tags, other branches and workflow

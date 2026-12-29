@@ -54,7 +54,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   visibility limited to Environments. Crossplane compiles the [template schema](templatespec/types.go)
   against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
   generate deep-copy methods from declared inputs.
-- [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
+- [`controller.go`](internal/controller/controller.go): one reconcile per `Environment`. Its VM, VMI, ConfigMap,
   Pods and state and workspace PVCs (by the Environment label) map back to it; a template's record store notice
   ([`templates.go`](internal/controller/templates.go)) retries the Environments naming it, and an Identity change
   retries every Environment. A start waiting for its credential retries until PolicyService reports it issued.
@@ -80,7 +80,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
 - [`cache.go`](internal/controller/cache.go): the cache holds only objects carrying the Environment label (ConfigMaps,
   and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
   Runtime facts come only from direct in-memory observation. The Controller does not read
-  per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices. It needs no Kubernetes Lease permissions.
+  per-Environment connection Leases or create per-Environment routing Services or EndpointSlices. It needs no Kubernetes Lease permissions.
   RBAC cannot select by label, so the Role
   still grants `list`/`watch` on those kinds.
 
@@ -333,11 +333,11 @@ Credential changes then require the observed registration UID and revision,
 or absence for a new record. Upgrade PolicyService before the controller;
 older servers ignore the revision preconditions. Roll back in reverse order.
 
-Each Sandbox-owned Kubernetes create first reserves a unique attempt in
+Each Environment-owned Kubernetes create first reserves a unique attempt in
 `sandbox_child_create`. Recovery checks the live child's Environment UID and attempt.
 The reservation prevents finalization until confirmed. A throttle rejection can retry;
 an uncertain create reports `ChildCreateUnconfirmed` when no matching object
-is found, incrementing `agentplane_sandbox_unconfirmed_create_total`. Independent volumes use
+is found, incrementing `agentplane_environment_unconfirmed_create_total`. Independent volumes use
 their existing provisioning attempts. Deletes target exact UIDs. Quiescence
 requests retain their own persisted attempts and Runtime fences.
 
@@ -347,13 +347,13 @@ Each replica repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports
 UID-labelled children without parents, without deleting them. On the controller metrics listener:
 
-- Compare `agentplane_sandbox_last_success_timestamp_seconds` with `agentplane_sandbox_ownership{state="local"}`.
+- Compare `agentplane_environment_last_success_timestamp_seconds` with `agentplane_environment_ownership{state="local"}`.
   Only successful passes on owned rows count. An idle replica can own no rows.
-- Use the maximum across replicas for `agentplane_sandbox_ownership` states `expired` and `unclaimed`
-  and for `agentplane_sandbox_oldest_expired_seconds`. These sample the same namespace; a growing
-  delay indicates pending takeovers. Check `agentplane_sandbox_ownership_audit_timestamp_seconds` for freshness.
-- `agentplane_sandbox_claim_total` counts acquired, renewed, skipped and error outcomes.
-  Skips are normal on peers. Inspect errors alongside `agentplane_sandbox_orphan_children`.
+- Use the maximum across replicas for `agentplane_environment_ownership` states `expired` and `unclaimed`
+  and for `agentplane_environment_oldest_expired_seconds`. These sample the same namespace; a growing
+  delay indicates pending takeovers. Check `agentplane_environment_ownership_audit_timestamp_seconds` for freshness.
+- `agentplane_environment_claim_total` counts acquired, renewed, skipped and error outcomes.
+  Skips are normal on peers. Inspect errors alongside `agentplane_environment_orphan_children`.
 
 ## Design notes
 

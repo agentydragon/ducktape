@@ -16,10 +16,7 @@ import (
 
 const (
 	SessionMetadataChannel = "agentplane_session_metadata"
-	// Keep readers here until all writers publish both channels. Switch readers in the
-	// next rollout, then remove this notification once all legacy listeners have drained.
-	LegacyMetadataChannel = "agentplane_thread_updates"
-	MaxPage               = 200
+	MaxPage                = 200
 )
 
 // SessionScope identifies the operator acknowledging notices for a Session.
@@ -62,13 +59,6 @@ type Store struct {
 // NewStore creates a Session metadata store.
 func NewStore(db *sql.DB) *Store { return &Store{db: db, now: time.Now} }
 
-func notifySessionMetadata(ctx context.Context, tx *sql.Tx) error {
-	if err := postgres.Notify(ctx, tx, SessionMetadataChannel, ""); err != nil {
-		return err
-	}
-	return postgres.Notify(ctx, tx, LegacyMetadataChannel, "")
-}
-
 // OpenSessionMetadata creates metadata for a Session opened through the App.
 // Reopening the same ID leaves the existing row unchanged.
 func (s *Store) OpenSessionMetadata(ctx context.Context, id uuid.UUID) error {
@@ -80,7 +70,7 @@ func (s *Store) OpenSessionMetadata(ctx context.Context, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		return notifySessionMetadata(ctx, tx)
+		return postgres.Notify(ctx, tx, SessionMetadataChannel, "")
 	})
 }
 
@@ -133,7 +123,7 @@ func (s *Store) Rename(ctx context.Context, id uuid.UUID, name *string) (Session
 		if err != nil {
 			return err
 		}
-		return notifySessionMetadata(ctx, tx)
+		return postgres.Notify(ctx, tx, SessionMetadataChannel, "")
 	})
 	return result, err
 }

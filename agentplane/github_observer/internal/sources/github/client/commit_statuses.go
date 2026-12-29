@@ -5,13 +5,14 @@ import (
 	"errors"
 	"sort"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	"github.com/google/go-github/v93/github"
 )
 
 // CommitStatuses reads all status contexts for an immutable commit SHA.
-func (c *Client) CommitStatuses(ctx context.Context, revision githubmodel.HeadRevision, installationID int64) ([]githubmodel.CommitStatus, error) {
+func (c *Client) CommitStatuses(ctx context.Context, revision observation.HeadRevision, installationID int64) ([]observation.CommitStatus, error) {
 	owner, name, err := splitRepository(revision.Repository.Name)
 	if err != nil {
 		return nil, err
@@ -20,7 +21,7 @@ func (c *Client) CommitStatuses(ctx context.Context, revision githubmodel.HeadRe
 		return nil, errors.New("commit SHA must be a full lowercase Git SHA")
 	}
 
-	statuses := make([]githubmodel.CommitStatus, 0)
+	statuses := make([]observation.CommitStatus, 0)
 	pages := installationPages(ctx, c, installationID, commitStatusesRead, "combined status", func(ctx context.Context, client *github.Client, opts github.ListOptions) (*github.CombinedStatus, *github.Response, error) {
 		return client.Repositories.GetCombinedStatus(ctx, owner, name, revision.SHA, &opts)
 	})
@@ -41,33 +42,33 @@ func (c *Client) CommitStatuses(ctx context.Context, revision githubmodel.HeadRe
 			return nil, &InvalidResponseError{Reason: "combined status state is invalid"}
 		}
 		for _, status := range combined.Statuses {
-			observation, err := CommitStatusObservation(status, revision)
+			observed, err := CommitStatusObservation(status, revision)
 			if err != nil {
 				return nil, err
 			}
-			statuses = append(statuses, observation)
+			statuses = append(statuses, observed)
 		}
 	}
 	sort.SliceStable(statuses, func(i, j int) bool { return statuses[i].ID < statuses[j].ID })
 	return statuses, nil
 }
 
-func CommitStatusObservation(status *github.RepoStatus, revision githubmodel.HeadRevision) (githubmodel.CommitStatus, error) {
+func CommitStatusObservation(status *github.RepoStatus, revision observation.HeadRevision) (observation.CommitStatus, error) {
 	if status == nil || status.GetID() <= 0 {
-		return githubmodel.CommitStatus{}, &InvalidResponseError{Reason: "commit status id is missing or invalid"}
+		return observation.CommitStatus{}, &InvalidResponseError{Reason: "commit status id is missing or invalid"}
 	}
 	if status.GetContext() == "" {
-		return githubmodel.CommitStatus{}, &InvalidResponseError{Reason: "commit status context is missing"}
+		return observation.CommitStatus{}, &InvalidResponseError{Reason: "commit status context is missing"}
 	}
-	state := githubmodel.CommitStatusState(status.GetState())
+	state := observation.CommitStatusState(status.GetState())
 	if !state.Valid() {
-		return githubmodel.CommitStatus{}, &InvalidResponseError{Reason: "commit status state is invalid"}
+		return observation.CommitStatus{}, &InvalidResponseError{Reason: "commit status state is invalid"}
 	}
 	var description *string
 	if value := status.GetDescription(); value != "" {
 		description = &value
 	}
-	return githubmodel.CommitStatus{
+	return observation.CommitStatus{
 		RepositoryID: revision.Repository.ID,
 		SHA:          revision.SHA,
 		ID:           status.GetID(),

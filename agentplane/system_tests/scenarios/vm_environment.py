@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import Environments
@@ -13,6 +14,7 @@ from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios import runner_identity
+from agentplane.system_tests.vm import block_storage
 from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
 from agentplane.system_tests.vm.guest_logs import check_boot, systemd_supervision_passed
 from agentplane.system_tests.vm.host_qemu import observe_active_turn
@@ -46,13 +48,23 @@ def _assert_native_service_cgroup(cgroup: str, slice_name: str) -> None:
 async def vm_environment_turn(
     cluster: Cluster,
     platform: NativePlatformClients,
-    sandbox: Environments,
+    environments: Environments,
     harness: session_pb2.Harness,
     model_id: str,
     scripted: ScriptedUpstream,
-    template: str,
+    template: str | None,
 ) -> str:
-    view = await sandbox(f"systest-vm-{harness}", template=template)
+    """Launch from `template`, or from a spec when there is none."""
+    name = f"systest-vm-{harness}"
+    if template is not None:
+        view = await environments(name, template=template)
+    else:
+        spec = await platform.environment.create_spec(
+            environment_service_pb2.EnvironmentSpec(kubernetes_vm=environment_service_pb2.KubernetesVm()),
+            workspace_storage_class=block_storage.STORAGE_CLASS,
+            workspace_bytes=block_storage.CLAIM_CAPACITY_BYTES,
+        )
+        view = await environments(name, spec=spec)
     assert view.kubernetes_diagnostics.HasField("pod")
     identity = await runner_identity.check_vm_runner_certificate(cluster, view)
     if template == SUPERVISION_TEMPLATE:

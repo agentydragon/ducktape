@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// createClaim records layout with the claim, before its identity is persisted on the Sandbox.
+// createClaim records layout with the claim, before its identity is persisted on the Environment.
 func (r *KubernetesBackend) createClaim(ctx context.Context, environment *environmentapi.Environment, name string, spec corev1.PersistentVolumeClaimSpec, annotation string, record any) (*corev1.PersistentVolumeClaim, error) {
 	encoded, err := json.Marshal(record)
 	if err != nil {

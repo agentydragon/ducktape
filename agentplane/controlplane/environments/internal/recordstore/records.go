@@ -12,7 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// Records applies service write policies to the Sandbox store.
+// Records applies service write policies to the Environment store.
 type Records struct {
 	// WakeDebit is set only on the request-local writer for an automatic wake.
 	WakeDebit                 func(context.Context, *sql.Tx) error
@@ -25,7 +25,7 @@ func (r Records) Get(ctx context.Context, key types.NamespacedName) (*environmen
 	return r.Store.Get(ctx, key)
 }
 
-// IsConflict identifies writes that can be retried after rereading the Sandbox.
+// IsConflict identifies writes that can be retried after rereading the Environment.
 func IsConflict(err error) bool {
 	return errors.Is(err, ErrChanged) || errors.Is(err, ErrVolumeConflict)
 }
@@ -48,7 +48,7 @@ func (r Records) Create(ctx context.Context, environment *environmentapi.Environ
 	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, nil)
 }
 
-// WriteSpec applies change to the spec of sandbox as read, writes the spec over that record, and sets sandbox to the
+// WriteSpec applies change to the spec of environment as read, writes the spec over that record, and sets environment to the
 // result.
 func (r Records) WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error {
 	change(&environment.Spec)
@@ -73,7 +73,7 @@ func (r Records) WriteBinding(ctx context.Context, environment *environmentapi.E
 	})
 }
 
-// RequestDeletion marks the record sandbox was read as deleted. The controller tears the Sandbox down, then removes
+// RequestDeletion marks the record environment was read as deleted. The controller tears the Environment down, then removes
 // it.
 func (r Records) RequestDeletion(ctx context.Context, environment *environmentapi.Environment) error {
 	return r.Store.RequestDeletion(ctx, environment)

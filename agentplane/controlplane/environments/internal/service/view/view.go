@@ -20,8 +20,16 @@ import (
 
 func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	configuration := &environmentpb.EnvironmentConfiguration{
-		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
+		WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
 		Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
+	}
+	if backend := resource.Spec.Backend; backend != nil {
+		spec := backend.Message()
+		spec.Workspace = &environmentpb.WorkspaceSource{Source: &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: resource.Spec.WorkspaceVolumeUID}}
+		spec.HarnessStoreUid = resource.Spec.HarnessStoreUID
+		configuration.Spec = spec
+	} else {
+		configuration.Template = resource.Spec.Template
 	}
 	observedState := &environmentpb.EnvironmentObservedState{
 		Phase: environmentPhase(resource), StopStage: string(resource.Status.StopStage),
@@ -113,11 +121,11 @@ func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*en
 	return view, nil
 }
 
-// View projects one Sandbox and its Pod only when the Pod is the Sandbox's currently reported
+// View projects one Environment and its Pod only when the Pod is the Environment's currently reported
 // incarnation.
 func View(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	if resource == nil {
-		return nil, fmt.Errorf("Sandbox is required")
+		return nil, fmt.Errorf("Environment is required")
 	}
 	incarnation := resource.Status.Incarnation
 	if pod != nil && (incarnation == nil || pod.Name != incarnation.Name || pod.Namespace != resource.Namespace ||

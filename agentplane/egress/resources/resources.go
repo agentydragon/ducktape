@@ -339,7 +339,7 @@ func (g PathGlob) Matches(path string) bool {
 func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	if rule := g.GetPostgres(); rule != nil {
 		cfg := rule.Endpoint
-		if cfg == nil || (rule.CredentialRef.GetUid() == "" && rule.CredentialRef.GetName() == "") ||
+		if cfg == nil || rule.CredentialRef.GetUid() == "" ||
 			cfg.Host == "" || len(cfg.Host) > maxHostLength || len(validation.IsDNS1123Subdomain(cfg.Host)) != 0 ||
 			cfg.Port < 1 || cfg.Port > 65535 || !validPostgresName(cfg.Username) || len(cfg.Databases) == 0 {
 			return Rule{}, errors.New("invalid postgres rule")
@@ -411,7 +411,7 @@ func parseProtocolRule(g *resourcepb.Grant) (Rule, error) {
 	case *resourcepb.Grant_Git:
 		rule.CredentialRef = raw.Git.GetCredentialRef()
 		cfg := raw.Git.GetRepository()
-		if cfg == nil || (rule.CredentialRef.GetUid() == "" && rule.CredentialRef.GetName() == "") {
+		if cfg == nil || rule.CredentialRef.GetUid() == "" {
 			return Rule{}, errors.New("expected gitSmartHttp settings")
 		}
 		p := gitsmarthttp.SmartHTTPPolicy{RepositoryURL: cfg.RepositoryUrl, Fetch: cfg.Fetch}
@@ -442,7 +442,7 @@ func parseProtocolRule(g *resourcepb.Grant) (Rule, error) {
 	case *resourcepb.Grant_Github:
 		rule.CredentialRef = raw.Github.GetCredentialRef()
 		cfg := raw.Github.GetRepository()
-		if cfg == nil || (rule.CredentialRef.GetUid() == "" && rule.CredentialRef.GetName() == "") {
+		if cfg == nil || rule.CredentialRef.GetUid() == "" {
 			return Rule{}, errors.New("expected githubApi settings")
 		}
 		pr := cfg.PullRequests

@@ -90,16 +90,16 @@ func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	sb := &environmentapi.Environment{UID: "uid"}
-	sb.Status.Incarnation = &environmentapi.Incarnation{UID: "pod"}
-	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: environmentapi.RuntimeDraining, AcceptedBootID: "boot"}
+	environment := &environmentapi.Environment{UID: "uid"}
+	environment.Status.Incarnation = &environmentapi.Incarnation{UID: "pod"}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: environmentapi.RuntimeDraining, AcceptedBootID: "boot"}
 	idle := time.Unix(42, 0)
-	if _, err := client.Quiesce(t.Context(), sb, &idle); status.Code(err) != codes.FailedPrecondition {
+	if _, err := client.Quiesce(t.Context(), environment, &idle); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("missing attempt: %v", err)
 	}
 	started := time.Now()
-	sb.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
-	if _, err := client.Quiesce(t.Context(), sb, &idle); status.Code(err) != codes.Unavailable || g.calls.Load() != 1 {
+	environment.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
+	if _, err := client.Quiesce(t.Context(), environment, &idle); status.Code(err) != codes.Unavailable || g.calls.Load() != 1 {
 		t.Fatalf("lost reply: %v, calls=%d", err, g.calls.Load())
 	}
 	checkRPCDeadline(t, <-g.deadline, started, timeout)

@@ -8,7 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
@@ -56,27 +56,27 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	req := reconcile.Request{NamespacedName: key}
 	policy := policyservicetesting.New(t, key.Namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "worker")
-	sb := &environmentapi.Environment{
+	environment := &environmentapi.Environment{
 		Namespace: key.Namespace, Name: key.Name, Generation: 1,
 		Spec: environmentapi.EnvironmentSpec{
 			Template: "runner", TemplateUID: "00000000-0000-4000-8000-000000000001",
 			Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 		},
 	}
-	recordstoretesting.Record(t, db, sb)
+	recordstoretesting.Record(t, db, environment)
 	credentials := policy.WorkloadLifecycle(t)
-	owner := requester.ForEnvironment(key.Namespace, key.Name, sb.UID)
+	owner := requester.ForEnvironment(key.Namespace, key.Name, environment.UID)
 	if _, err := credentials.Ensure(ctx, requester.Request{
 		Owner: owner, Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	objects := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
-	replica := func(holder string, rows *recordstore.Store) *sandboxcontroller.Reconciler {
-		return &sandboxcontroller.Reconciler{
-			Ownership:  sandboxcontroller.Ownership{Holder: holder, Duration: 2 * time.Minute},
+	replica := func(holder string, rows *recordstore.Store) *controller.Reconciler {
+		return &controller.Reconciler{
+			Ownership:  controller.Ownership{Holder: holder, Duration: 2 * time.Minute},
 			WithWriter: (&writerGate{namespace: key.Namespace, locks: db, timeout: time.Minute}).run,
-			Kube:       sandboxcontroller.NewKubernetesBackend(objects, objects, false, rows),
+			Kube:       controller.NewKubernetesBackend(objects, objects, false, rows),
 			Rows:       rows, Templates: rows, Namespace: key.Namespace, Now: time.Now,
 			Claims: environmentclaims.Disabled(), Credentials: credentials, Identities: policy.View(),
 		}
@@ -88,7 +88,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: key.Namespace, Name: key.Name, UID: "late-pod",
 		Labels: map[string]string{
-			reference.SandboxUIDLabel:                              string(sb.UID),
+			reference.EnvironmentUIDLabel:                          string(environment.UID),
 			environmentapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef",
 		},
 	}}
@@ -97,7 +97,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 		// Advance just this claim to expiry without draining the old process.
 		var uid string
 		if err := db.QueryRowContext(ctx, `UPDATE sandbox_record SET controller_until=clock_timestamp()
-			WHERE uid=$1 AND controller_owner=$2 RETURNING uid`, sb.UID, old.Ownership.Holder).Scan(&uid); err != nil {
+			WHERE uid=$1 AND controller_owner=$2 RETURNING uid`, environment.UID, old.Ownership.Holder).Scan(&uid); err != nil {
 			t.Fatal(err)
 		}
 		if err := objects.Create(ctx, pod); err != nil {
@@ -122,7 +122,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 		t.Fatal(err)
 	}
 	if ok, err := next.Rows.CheckController(ctx, current, next.Ownership.Holder); err != nil || !ok {
-		t.Fatalf("successor owns Sandbox: %v, err: %v", ok, err)
+		t.Fatalf("successor owns Environment: %v, err: %v", ok, err)
 	}
 	if got, err := credentials.Inspect(ctx, owner); err != nil || got == nil || got.RequestedPodUID != pod.UID {
 		t.Fatalf("successor binding after stale pass: %+v, err: %v", got, err)

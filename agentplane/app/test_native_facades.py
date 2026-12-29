@@ -17,16 +17,19 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import ConnectStreamError, results, rpc_stream
+from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.peer_tls import app_peer_tls
-from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
-from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.app.testing.replication_process import EnvironmentsAccess, app_process
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
-from agentplane.history_service.testing.go_service import GoHistoryService
+from agentplane.history_service.testing.fixtures import history_writer_namespaces
+from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
 
-# gazelle:include_dep //agentplane/app/testing:integration_fixtures
-pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
+# gazelle:include_dep //agentplane/app/testing:app_fixtures
+__all__ = ["history_writer_namespaces"]
+
+pytest_plugins = ("agentplane.app.testing.app_fixtures",)
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -143,6 +146,22 @@ def app_config(peer: Peer) -> dict[str, object]:
     }
 
 
+@pytest.fixture
+def environments(kubeconfig: Path) -> EnvironmentsAccess:
+    return EnvironmentsAccess(kubeconfig, WRITER.namespace)
+
+
+@pytest.fixture
+async def app(
+    db_url: str, history_service: GoHistoryService, environments: EnvironmentsAccess, app_config: dict[str, object]
+) -> AsyncIterator[AppProcess]:
+    # app_config already points both replicas at the test's mTLS Dispatcher peer.
+    async with app_process(
+        db_url, history_service, environments=environments, gateway=None, config=app_config
+    ) as process:
+        yield process
+
+
 async def test_dispatcher_preserves_filters_presents_app_svid_and_filters_headers(
     http: httpx.AsyncClient, peer: Peer
 ) -> None:
@@ -251,18 +270,11 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
     peer: Peer,
     db_url: str,
     history_service: GoHistoryService,
-    environment: EnvironmentCluster,
-    gateway_access: GatewayAccess,
+    environments: EnvironmentsAccess,
     app_config: dict[str, object],
 ) -> None:
     async with (
-        app_process(
-            db_url,
-            history_service,
-            environments=EnvironmentsAccess(environment.server.kubeconfig, environment.namespace),
-            gateway=gateway_access,
-            config=app_config,
-        ) as replica,
+        app_process(db_url, history_service, environments=environments, gateway=None, config=app_config) as replica,
         httpx.AsyncClient(base_url=replica.url, headers={"Origin": replica.url}) as other,
     ):
         async with rpc_stream(http, "dispatcher", "WatchDispatches") as response:
@@ -348,8 +360,7 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
     peer: Peer,
     db_url: str,
     history_service: GoHistoryService,
-    environment: EnvironmentCluster,
-    gateway_access: GatewayAccess,
+    environments: EnvironmentsAccess,
     app_config: dict[str, object],
 ) -> None:
     session_id = "10000000-0000-4000-8000-000000000042"
@@ -386,8 +397,8 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
         app_process(
             db_url,
             history_service,
-            environments=EnvironmentsAccess(environment.server.kubeconfig, environment.namespace),
-            gateway=gateway_access,
+            environments=environments,
+            gateway=None,
             config=app_config | {"notice_page_size": 1},
         ) as replica,
         httpx.AsyncClient(base_url=replica.url, cookies=app.cookies, headers={"Origin": replica.url}) as other,

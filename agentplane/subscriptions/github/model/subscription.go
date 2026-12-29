@@ -145,7 +145,7 @@ func (s Source) Validate() error {
 			return model.Invalid("event %q has no action selector", filter.Event)
 		}
 		for _, action := range filter.Actions {
-			if len(action) > 64 || !actionPattern.MatchString(action) {
+			if len(action) > 64 || !IsActionName(action) {
 				return model.Invalid("an action is 1 to 64 lowercase letters and underscores")
 			}
 		}

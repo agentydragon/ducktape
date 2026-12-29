@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
@@ -75,7 +75,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	}
 	restConfig.WrapTransport = observability.WrapHTTPTransport(restConfig.WrapTransport)
 	restConfig.Wrap(func(base http.RoundTripper) http.RoundTripper {
-		return sandboxcontroller.CreateTransport{RoundTripper: base}
+		return controller.CreateTransport{RoundTripper: base}
 	})
 	options := ctrl.Options{
 		Scheme:                 scheme,
@@ -87,9 +87,9 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		return err
 	}
 	if !kubeVirt {
-		ctrl.Log.WithName("sandbox-controller").Info("KubeVirt's API is not served: VM Sandboxes stay unready")
+		ctrl.Log.WithName("environment-controller").Info("KubeVirt's API is not served: VM Environments stay unready")
 	}
-	byObject, err := sandboxcontroller.CacheByObject(kubeVirt)
+	byObject, err := controller.CacheByObject(kubeVirt)
 	if err != nil {
 		return err
 	}
@@ -149,16 +149,16 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		Security: peertls.SecurityFromConfig(s.GetRunnerSecurity()), Gateway: gateway,
 		HeartbeatTimeout: s.GetRuntimeWatchHeartbeatTimeout().AsDuration(),
 	}
-	states := sandboxcontroller.NewRuntimeStates(watcher, time.Now)
+	states := controller.NewRuntimeStates(watcher, time.Now)
 	if err := mgr.Add(states); err != nil {
 		return err
 	}
-	reconciler := &sandboxcontroller.Reconciler{
-		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
+	reconciler := &controller.Reconciler{
+		Kube: controller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
 		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, timeout: writerTimeout}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
-		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
+		Ownership: controller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
 		Quiescer:  gateway, States: states, Credentials: credentials, RegistrationWatch: policyClient, Identities: identities, Claims: claims, Now: time.Now,
-		Templates: records, Rows: records,
+		Templates: records, Rows: records, PodSetup: s.GetPodSetupConfigMap(), VMSetup: s.GetVmSetupConfigMap(),
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
@@ -187,7 +187,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	release, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain-writerTimeout)
 	defer cancel()
 	if err := reconciler.ReleaseOwnership(release); err != nil {
-		ctrl.Log.Error(err, "Sandbox claims will expire after shutdown")
+		ctrl.Log.Error(err, "Environment claims will expire after shutdown")
 	}
 	return nil
 }

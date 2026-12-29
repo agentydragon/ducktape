@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -84,7 +84,7 @@ func (r *KubernetesBackend) rotateVMICredential(ctx context.Context, vm *kubevir
 	return r.client.Update(ctx, vm)
 }
 
-// startVM creates the Sandbox's VM, or starts its halted one with the template as it is now, so a
+// startVM creates the Environment's VM, or starts its halted one with the template as it is now, so a
 // changed image or template applies at this start; a halted VM's disks are kept.
 func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmentapi.Environment, w workload, template *recordstore.Template) (workload, *unready, error) {
 	if !runtimecredentials.ValidID(w.credential.ID) {
@@ -104,7 +104,7 @@ func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmen
 	}
 	if err := r.createChild(ctx, environment, "VirtualMachine", vm); err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			return w, &unready{reason: "VMConflict", message: fmt.Sprintf("VM %s exists and is not this Sandbox's", vm.Name)}, nil
+			return w, &unready{reason: "VMConflict", message: fmt.Sprintf("VM %s exists and is not this Environment's", vm.Name)}, nil
 		}
 		return w, nil, err
 	}
@@ -115,7 +115,7 @@ func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmen
 // renderVM is the template's VM for this Environment, running, with the state PVC over virtiofs and, where the template has a workspace volume, the
 // workspace PVC as the volume of its name. The launcher's ServiceAccount is not set here: KubeVirt
 // sets it only from a serviceAccount volume, which would hand the guest the token, so the
-// namespace's launcher admission sets the Sandbox's.
+// namespace's launcher admission sets the Environment's.
 func renderVM(environment *environmentapi.Environment, template *recordstore.Template, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
 	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
@@ -141,8 +141,8 @@ func renderVM(environment *environmentapi.Environment, template *recordstore.Tem
 	if blocked := withEnvironmentRuntimeTLSDisk(template, instance, credential.SecretName); blocked != nil {
 		return nil, blocked
 	}
-	// DataVolume names are per namespace, so each Sandbox's VM gets its own, prefixed with the
-	// Sandbox's name. They belong to the VM: kept while it is halted, deleted with it.
+	// DataVolume names are per namespace, so each Environment's VM gets its own, prefixed with the
+	// Environment's name. They belong to the VM: kept while it is halted, deleted with it.
 	renamed := map[string]string{}
 	for i := range spec.DataVolumeTemplates {
 		dv := &spec.DataVolumeTemplates[i]
@@ -171,7 +171,7 @@ func renderVM(environment *environmentapi.Environment, template *recordstore.Tem
 	if blocked := invalidVirtiofsTag(template.Name, instance.Domain.Devices.Filesystems); blocked != nil {
 		return nil, blocked
 	}
-	// The VMI and its virt-launcher Pod carry the Sandbox labels too.
+	// The VMI and its virt-launcher Pod carry the Environment labels too.
 	spec.Template.ObjectMeta.Labels = withEnvironmentLabels(spec.Template.ObjectMeta.Labels, environment)
 	spec.Template.ObjectMeta.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
 	always := kubevirtv1.RunStrategyAlways

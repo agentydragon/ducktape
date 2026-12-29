@@ -28,7 +28,7 @@ The graph shows ownership direction, not every infrastructure dependency.
 
 For backend operations, this forbids:
 
-- Calling the app's Thread, runner, provisioning, or private identity endpoints as a service API.
+- Calling the app's Session metadata, runner, provisioning, or private identity endpoints as a service API.
 - Reading app-owned tables or importing `agentplane.app` implementation modules from another backend.
 - Depending on the app's process/attachment, a browser session, or an app-issued ticket merely to act
   as a service. Shared authentication and independently owned operator authority are different things.
@@ -39,8 +39,8 @@ For backend operations, this forbids:
 A shared helper belongs in an independently owned package. Backend records belong to their backend
 owner; a shared database server does not make private tables a supported API. The app can retain
 presentation state and projections, but those must not become hidden sources of backend authority.
-The Sandbox and SandboxTemplate Go API types and scheme live in [`environments/environmentapi`](../controlplane/environments/environmentapi/types.go),
-while [Environments](../controlplane/environments/README.md) stores Sandbox records in PostgreSQL.
+The Environment Go API type lives in [`environments/environmentapi`](../controlplane/environments/environmentapi/types.go),
+while [Environments](../controlplane/environments/README.md) stores Environment records in PostgreSQL.
 
 ## HTTP and gRPC boundaries
 
@@ -48,7 +48,7 @@ Translate at the client boundary. Agentplane services call backend RPCs over nat
 when both processes expose HTTP listeners. A backend's HTTP/JSON facade is not an internal transport.
 
 The integration app serves browser RPCs over Connect with binary protobuf. It forwards upstream
-calls over native gRPC with the credential each backend expects. Thread detail is composed in the browser from the app's
+calls over native gRPC with the credential each backend expects. Session detail is composed in the browser from the app's
 generated SessionMetadata API and the History Service's generated Session summary API. The app never
 forwards browser cookies or browser-supplied upstream credentials. Backend authentication and
 authorization still run on every RPC; the app neither replaces that authority nor turns a browser
@@ -74,7 +74,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 - **Integration app:** owns browser sessions and Session metadata. It calls EnvironmentService for
   lifecycle requests and Runtime diagnostics, Dispatcher for Sessions and commands, and History for
   retained events and projections.
-- **[Environments](../controlplane/environments/README.md):** owns Sandbox records, reconciles workloads and
+- **[Environments](../controlplane/environments/README.md):** owns Environment records, reconciles workloads and
   volumes, observes the current Runtime, and serves the [Runtime proxy](../controlplane/environments/runtimeproxy/SPEC.md).
   The controller owns suspension and deletion.
 - **[Session Dispatcher](../controlplane/session_dispatcher/README.md):** owns Session records, command admission,
@@ -82,7 +82,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
   HarnessHost through Environments for native delivery or on the sampler for central delivery.
 - **Policy Controller:** owns Identity and grant decisions and reconciles the resulting Kubernetes grants.
 - **History Service:** the Session Event archive, the ingress runners push their journals to, the
-  Thread fold of each Session, and the read API over both. It retains the existing `sandbox_service`
+  Session view fold of each Session, and the read API over both. It retains the existing `sandbox_service`
   PostgreSQL database and its authored history.
 - **Runner:** native harness scheduling and execution, durable command journal, canonical execution
   Events and causal receipts.
@@ -93,7 +93,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 [`app/internal/metadata/`](../app/internal/metadata/) owns Session display metadata, operator Thread state and notice acknowledgements.
 The browser combines that metadata with History summaries. The [Thread service](../thread_service/README.md)
 owns authored messages and membership. Thread IDs stay out of Runner control-stream metadata.
-The app neither reconciles Sandboxes nor connects directly to runners.
+The app neither reconciles Environments nor connects directly to runners.
 
 ## Invariants
 
@@ -110,8 +110,8 @@ The app neither reconciles Sandboxes nor connects directly to runners.
   and order: `RECORD_COLOCATION_DESIGN` in [the task DAG](../plans/task_dag.md)). Only the referencing
   direction crosses a schema.
 - **Environment management and Session admission have separate owners.** EnvironmentService accepts
-  Sandbox lifecycle changes. Dispatcher accepts commands and tracks their delivery.
-- **The History Service never routes to, reads or manages Sandboxes.** It records which Sandbox wrote each
+  Environment lifecycle changes. Dispatcher accepts commands and tracks their delivery.
+- **The History Service never routes to, reads or manages Environments.** It records which Environment wrote each
   Session.
 - **One Session ID everywhere:** the same UUID identifies a Session in Dispatcher, its host, History
   and the app.
@@ -125,7 +125,7 @@ The app neither reconciles Sandboxes nor connects directly to runners.
 Dispatcher can accept a command and deliver it without a browser session or app process.
 Providers can append to its mailbox while the Session is offline. An append, a wake request,
 command admission and harness execution are separate outcomes. Keep one owner for each.
-Runtime journals reach History independently of the app; the archive outlives the Sandbox.
+Runtime journals reach History independently of the app; the archive outlives the Environment.
 
 ## Existing staging data
 
@@ -144,7 +144,7 @@ requirement.
 - Give each record, queue, lifecycle operation, and authorization decision one owner. Avoid
   overlapping command authorities or implicit persistence semantics.
 - Exercise notification ingestion/subscription, payload read/ack, command delivery, and receipt replay
-  with the app unavailable. Sandbox desired state is an operator request; reconciliation and runner
+  with the app unavailable. Environment desired state is an operator request; reconciliation and runner
   sealing remain owned by the Environments controller.
 - Verify restart/recovery does not depend on the app process after desired state has been accepted.
 - Test authorization failures and preserve the distinction between accepted intent, runner admission,
@@ -152,7 +152,7 @@ requirement.
 
 ## Session launch defaults
 
-Thread launch defaults live in the app's configured preset catalog and are selected by the preset
-label on a Sandbox. The shared Sandbox creation request has no per-Sandbox Session defaults. The
-shared Sandbox read model carries the preset label. The app
+Session launch defaults live in the app's configured preset catalog and are selected by the preset
+label on a Environment. The shared Environment creation request has no per-Environment Session defaults. The
+shared Environment read model carries the preset label. The app
 resolves a complete Session spec from the preset before creating the Session through the Dispatcher.

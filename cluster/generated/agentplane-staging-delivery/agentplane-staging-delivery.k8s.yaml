@@ -656,6 +656,11 @@ data:
             workspace_provenance: DEPLOYMENT_CONFIG
             workspace_root_enforced: true
             creates_missing_cwd: true
+        typed_specs:
+          workspace_root: /state/workspaces
+          workspace_provenance: DEPLOYMENT_CONFIG
+          workspace_root_enforced: true
+          creates_missing_cwd: true
       independent_volume_defaults: true
       template_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
@@ -691,6 +696,8 @@ data:
     lifecycle_gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
     runtime_watch_heartbeat_timeout: 30s
     quiesce_timeout: 30s
+    pod_setup_config_map: environment-pod-setup
+    vm_setup_config_map: environment-vm-setup
 immutable: false
 ---
 apiVersion: v1
@@ -741,8 +748,11 @@ data:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSubscription
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSubscriptions
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSubscription
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/RenewSubscription
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelSubscription
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelDispatch

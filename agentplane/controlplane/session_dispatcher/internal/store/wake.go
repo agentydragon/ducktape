@@ -14,7 +14,7 @@ import (
 
 // ReserveWakeAttempt counts distinct guarded wake generations per authenticated
 // caller across replicas. A retry of the same generation spends no new budget. An ended
-// Sandbox, or one whose Environment teardown has started, returns wake.ErrTargetGone.
+// Environment, or one whose Environment teardown has started, returns wake.ErrTargetGone.
 func (s *Store) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, environmentUID string, generation int64) (time.Duration, error) {
 	var delay time.Duration
 	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
@@ -51,7 +51,6 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 		if caller.Namespace == "" || caller.Name == "" || caller.UID == "" {
 			return 0, errors.New("wake caller namespace, name and UID are required")
 		}
-		// Keep sharing a lock with older writers that stored attempts without a UID.
 		lockKey = "dispatcher-wake:" + caller.Namespace + ":" + caller.Name
 	}
 	if err := q.AdvisoryXactLock(ctx, lockKey); err != nil {

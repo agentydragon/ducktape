@@ -13,7 +13,7 @@ from google.protobuf.json_format import ParseDict
 
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
-from agentplane.app.testing.replication_process import AppProcess, spawn_go_app
+from agentplane.app.testing.go_app import AppProcess, spawn_go_app
 from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster

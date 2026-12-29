@@ -15,7 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// golden.json holds scenarios folded by the Python thread fold this one replaced: the entries of each
+// golden.json holds scenarios folded by the Python Session view fold this one replaced: the entries of each
 // batch, and the protobuf rows, payload writes and evidence the Python fold produced for them, or the error it
 // raised. Each batch's prior state is read back from the rows the golden earlier batches stored, so the
 // row readers are held to what Python wrote as well as the builders to what it would write.

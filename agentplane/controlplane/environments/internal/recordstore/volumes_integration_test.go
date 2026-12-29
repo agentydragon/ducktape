@@ -118,7 +118,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	}
 	box := testEnvironment("first", "", testTemplate, "")
 	box.Spec.HarnessStoreUID = volume.UID.String()
-	// This template has no workspace. Both the Sandbox and the first reservation must roll back.
+	// This template has no workspace. Both the Environment and the first reservation must roll back.
 	box.Spec.WorkspaceVolumeUID = uuid.NewString()
 	if err := s.Create(ctx, box); !errors.Is(err, ErrVolumeConflict) {
 		t.Fatalf("unsupported workspace: %v", err)

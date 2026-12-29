@@ -39,7 +39,7 @@ var (
 	ErrNotFound           = errors.New("dispatch not found")
 	ErrNotCancellable     = errors.New("delivery already began")
 	ErrNotAuthorized      = errors.New("caller does not own the Session")
-	ErrEnvironmentDeleted = errors.New("sandbox was deleted")
+	ErrEnvironmentDeleted = errors.New("environment was deleted")
 	ErrSessionUnconfirmed = errors.New("Session is not confirmed")
 	// ErrSessionClosed refuses new commands, mailbox appends and mailbox acknowledgements while the Session is closed.
 	ErrSessionClosed   = errors.New("Session admission is closed")
@@ -65,7 +65,7 @@ func NewStore(db *sql.DB, queueCap int, policy WakePolicy) *Store {
 }
 
 // NewIsolatedStoreForTest skips the Environment record check, for Dispatcher-only fixtures
-// whose database holds no Environment records. It still honors the Dispatcher's ended-Sandbox records.
+// whose database holds no Environment records. It still honors the Dispatcher's ended-Environment records.
 func NewIsolatedStoreForTest(db *sql.DB, queueCap int) *Store {
 	s := NewStore(db, queueCap, WakePolicy{AttemptsPerCaller: 10, Window: time.Minute, Deadline: 10 * time.Minute})
 	s.isolatedForTest = true
@@ -90,7 +90,7 @@ func sessionLock(ctx context.Context, q *sqlcdb.Queries, sessionID string) error
 	return q.AdvisoryXactLock(ctx, "session:"+sessionID)
 }
 
-// lockUnendedEnvironment holds the Sandbox open until commit and refuses one the Dispatcher
+// lockUnendedEnvironment holds the Environment open until commit and refuses one the Dispatcher
 // has ended. EndEnvironment takes the exclusive lock before recording a durable tombstone,
 // so stale inventory cannot resurrect work. Acquire this before Session, command and
 // ownership locks.
@@ -98,7 +98,7 @@ func lockUnendedEnvironment(ctx context.Context, q *sqlcdb.Queries, environmentU
 	if err := q.AdvisoryXactLockShared(ctx, "sandbox:"+environmentUID); err != nil {
 		return err
 	}
-	deleted, err := q.SandboxDeleted(ctx, environmentUID)
+	deleted, err := q.EnvironmentDeleted(ctx, environmentUID)
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func lockUnendedEnvironment(ctx context.Context, q *sqlcdb.Queries, environmentU
 	return nil
 }
 
-// lockLiveEnvironment admits new work. Beyond lockUnendedEnvironment, it refuses a Sandbox whose
+// lockLiveEnvironment admits new work. Beyond lockUnendedEnvironment, it refuses an Environment whose
 // Environment record is gone or marked for deletion, so admission stops when teardown starts.
 func (s *Store) lockLiveEnvironment(ctx context.Context, q *sqlcdb.Queries, environmentUID string) error {
 	if err := lockUnendedEnvironment(ctx, q, environmentUID); err != nil {
@@ -119,7 +119,7 @@ func (s *Store) lockLiveEnvironment(ctx context.Context, q *sqlcdb.Queries, envi
 	}
 	// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
 	// Hold the row through admission, never across a Runtime call.
-	if _, err := q.LockSandboxRecord(ctx, environmentUID); errors.Is(err, sql.ErrNoRows) {
+	if _, err := q.LockEnvironmentRecord(ctx, environmentUID); errors.Is(err, sql.ErrNoRows) {
 		return ErrEnvironmentDeleted
 	} else if err != nil {
 		return err

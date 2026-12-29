@@ -27,8 +27,7 @@ Read these docs rather than relying on summaries; the constraints in them decide
 - [Agent guide: Kubernetes and temporary grants](../../action_service/docs/agents/kubernetes.md):
   how agents request an expiring binding.
 - [Egress credentials](../../egress/docs/agents/credentials.md) and the
-  [egress README](../../egress/README.md): credential routes, including the
-  `agentplane-postgres-read` reader.
+  [egress README](../../egress/README.md): credential routes.
 - [Sandbox Actions](../../action_service/sandbox/README.md) and
   [session delegation](../../action_service/session_delegation/README.md): existing wrapper-Action
   mechanisms.
@@ -42,7 +41,7 @@ Read these docs rather than relying on summaries; the constraints in them decide
 ## 1. Access
 
 You may run on the operator's workstation or inside an Agentplane Environment. Probe which access you
-have, then use the first route that works:
+have:
 
 - **Direct `kubectl`** (e.g. the operator's machine): the service databases are on the CNPG cluster
   `postgres` in `agentplane-staging`. Query a replica pod
@@ -50,12 +49,11 @@ have, then use the first route that works:
   `kubectl exec … -c postgres -- psql -d <db> -X`, read-only. Policy records are also visible as
   `kubectl get {policysets,policybindings,identities,egresscredentials,kubernetesrolesets,serviceaccountgrants}.agentplane.m.allegedly.works -n agentplane-staging`.
   Those objects are only the Crossplane declarations; runtime grants live in the `policy` database.
-- **Inside Agentplane**: the `agentplane-postgres-read` route from the egress credentials doc. If you
-  don't hold it, ask the operator for a short binding (kubernetes.md).
+- **Inside Agentplane**: no route reaches the service databases. Ask the operator to run this from a
+  machine with direct `kubectl`.
 
-Databases: `actions`, `egress`, `policy`, `sandbox_service` (History). The reader route sees only
-[reader_tables.py](../../../cluster/cdk8s/agentplane/reader_tables.py); keep to those tables on the
-direct route too. Never write. The data crosses Identities. Report shapes and counts, quote
+Databases: `actions`, `egress`, `policy`, `sandbox_service` (History). Never read
+browser sessions, OAuth tokens, state or verifiers, or Web Push keys or endpoints. Never write. The data crosses Identities. Report shapes and counts, quote
 arguments only to justify a rule, and never copy secrets or message bodies.
 
 ## 2. Extract
@@ -139,7 +137,7 @@ The usual shape:
    with an expiring binding.
 
 Follow existing examples in `cluster/cdk8s/agentplane/egress_staging_credentials.py` (Grocy, Home
-Assistant, ActivityWatch, the `agentplane-postgres-read` reader) and the
+Assistant, ActivityWatch, the `plaid-postgres-read` reader) and the
 [egress README](../../egress/README.md). Name the existing credential sources and route kinds it can
 reuse. Where the system's credential or protocol doesn't fit them, say what new support the proxy needs.
 

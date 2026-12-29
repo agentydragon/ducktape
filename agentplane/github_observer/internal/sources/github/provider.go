@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/durations"
@@ -116,8 +117,8 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		return &githubstate.RefreshDeferredError{Until: time.Now()}
 	}
 	// The subject refresh above has read the PR's state, so a reopen is seen before these deadlines are set.
-	prDelay := p.prRepairDelay(subject, state.PullRequestState == githubmodel.PullRequestClosed || state.PullRequestState == githubmodel.PullRequestMerged)
-	if pr, ok := source.Subject.(githubmodel.PullRequestSubject); ok && state.PullRequestState == githubmodel.PullRequestMerged && !pr.PollAfterMerge {
+	prDelay := p.prRepairDelay(subject, state.PullRequestState == observation.PullRequestClosed || state.PullRequestState == observation.PullRequestMerged)
+	if pr, ok := source.Subject.(githubmodel.PullRequestSubject); ok && state.PullRequestState == observation.PullRequestMerged && !pr.PollAfterMerge {
 		// Zero disables only recurring deadlines. Finish this pass, including
 		// the final observations, and preserve explicit retries and webhooks.
 		prDelay = 0

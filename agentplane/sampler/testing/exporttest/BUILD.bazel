@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",
+        "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",

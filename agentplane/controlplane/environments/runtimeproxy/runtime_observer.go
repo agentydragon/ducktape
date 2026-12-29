@@ -231,7 +231,7 @@ func observedEnvironment(obj any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	name := pod.Labels[reference.SandboxLabel]
+	name := pod.Labels[reference.EnvironmentLabel]
 	return name, name != ""
 }
 

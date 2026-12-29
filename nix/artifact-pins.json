@@ -173,8 +173,8 @@
       "sha256": "31UXzMIF10mV2g9UxqSoXk+DlbM+BoFDGbddgiNp5oM="
     },
     "skill-ci_latency": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-ca6b86311a08/ci_latency.skill",
-      "sha256": "ymuGMRoIuVvYDRIbL6E+4x7gl8dVzrsAGWSL2V/bSvg="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-3ad6c68aacdf/ci_latency.skill",
+      "sha256": "OtbGiqzfUuUeAsha4olKkBajwOfaCRs8EnqQu5nRbqI="
     },
     "skill-seaweed_operator": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-seaweed_operator%2Fsha256-8792a0da1657/seaweed_operator.skill",
@@ -197,8 +197,8 @@
       "sha256": "hNlBcau2d7i4mAcN0NHJCVfXhDf99bV+KUWAcua/Nhs="
     },
     "skill-ci_reliability": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-fd7d43adec8e/ci_reliability.skill",
-      "sha256": "/X1DreyOwf64ecgBsjLtVz5I+YDl/l1s7WJM5z0slQw="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-685f8d598e3e/ci_reliability.skill",
+      "sha256": "aF+NWY4+UP+wBaH7tmV1tEzBh5D+oDWDFYOW1AjLoPM="
     },
     "cpap-gateway-health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-a43f99107e58/cpap_gateway_health-0.1.0-py3-none-any.whl",

@@ -4,9 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
 	"github.com/google/go-github/v93/github"
@@ -29,18 +28,18 @@ func webhookReview(body object, number int64, action *string) (*githubstate.PRRe
 	if err := json.Unmarshal(body["review"], &review); err != nil {
 		return nil, err
 	}
-	observation, err := client.ReviewObservation(&review)
-	if err != nil || observation == nil {
+	observed, err := client.ReviewObservation(&review)
+	if err != nil || observed == nil {
 		return nil, err
 	}
-	observation.Action = action
+	observed.Action = action
 	return &githubstate.PRReviewObservation{
 		PullRequestNumber: number,
-		Review:            *observation,
+		Review:            *observed,
 	}, nil
 }
 
-func (pr *webhookPullRequest) lifecycle(headSHA string, action *string) (*githubmodel.PRLifecycleObservation, error) {
+func (pr *webhookPullRequest) lifecycle(headSHA string, action *string) (*observation.PRLifecycle, error) {
 	if !webhookActionIs(action, "opened", "closed", "reopened", "synchronize", "edited") {
 		return nil, nil
 	}
@@ -70,7 +69,7 @@ func (pr *webhookPullRequest) lifecycle(headSHA string, action *string) (*github
 	if err != nil {
 		return nil, err
 	}
-	return &githubmodel.PRLifecycleObservation{
+	return &observation.PRLifecycle{
 		PullRequestNumber: pr.number,
 		State:             lifecycleState,
 		HeadSHA:           headSHA,

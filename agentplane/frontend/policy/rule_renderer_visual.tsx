@@ -28,24 +28,27 @@ function actionNameLists(values: Record<string, string[]>): Record<string, ListV
 
 const credentials: ReadonlyMap<string, Credential> = new Map([
   [
-    "test-api-credential",
+    "uid-test-api-credential",
     create(CredentialSchema, {
+      uid: "uid-test-api-credential",
       name: "test-api-credential",
       description: "Test-only API credential metadata; no secret value.",
       targets: [{ method: Target_Method.SCHEME_TOKEN, header: "Authorization", scheme: "Bearer" }],
     }),
   ],
   [
-    "test-git-credential",
+    "uid-test-git-credential",
     create(CredentialSchema, {
+      uid: "uid-test-git-credential",
       name: "test-git-credential",
       description: "Test-only Git credential metadata; no secret value.",
       targets: [{ method: Target_Method.BASIC_PASSWORD, header: "Authorization" }],
     }),
   ],
   [
-    "test-postgres-credential",
+    "uid-test-postgres-credential",
     create(CredentialSchema, {
+      uid: "uid-test-postgres-credential",
       name: "test-postgres-credential",
       description: "Read-only login for the Agentplane test database; no secret value.",
       targets: [{ method: Target_Method.POSTGRES_PASSWORD }],
@@ -69,7 +72,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
               hosts: ["api.test.example"],
               methods: ["GET", "POST"],
               paths: ["/v1/**"],
-              credentialRef: { name: "test-api-credential" },
+              credentialRef: { uid: "uid-test-api-credential" },
               clusterInternal: true,
             },
           },
@@ -254,7 +257,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
           permission: {
             case: "git",
             value: {
-              credentialRef: { name: "test-git-credential" },
+              credentialRef: { uid: "uid-test-git-credential" },
               repository: {
                 repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
                 fetch: true,
@@ -270,7 +273,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
           permission: {
             case: "github",
             value: {
-              credentialRef: { name: "test-git-credential" },
+              credentialRef: { uid: "uid-test-git-credential" },
               repository: {
                 apiBaseUrl: "https://api.github.test",
                 repository: "test-owner/test-repo",
@@ -293,7 +296,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
           permission: {
             case: "github",
             value: {
-              credentialRef: { name: "test-git-credential" },
+              credentialRef: { uid: "uid-test-git-credential" },
               repository: { repository: "test-owner/test-read-only", pullRequests: { read: true } },
             },
           },
@@ -311,7 +314,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
           permission: {
             case: "postgres",
             value: {
-              credentialRef: { name: "test-postgres-credential" },
+              credentialRef: { uid: "uid-test-postgres-credential" },
               endpoint: {
                 host: "postgres.test.example",
                 port: 5432,

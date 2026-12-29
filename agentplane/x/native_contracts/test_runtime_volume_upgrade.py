@@ -32,11 +32,11 @@ from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.gateway import bind_incarnation, observe_incarnation
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container
+from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import runtime_control
 from agentplane.testing.retry import assertion_attempts
@@ -83,7 +83,7 @@ async def environment(
             cluster.namespace,
             client.V1PersistentVolumeClaim(
                 metadata=client.V1ObjectMeta(
-                    name=_RUNTIME, labels={SANDBOX_LABEL: cluster.name, SANDBOX_UID_LABEL: cluster.uid}
+                    name=_RUNTIME, labels={ENVIRONMENT_LABEL: cluster.name, ENVIRONMENT_UID_LABEL: cluster.uid}
                 ),
                 spec=client.V1PersistentVolumeClaimSpec(
                     access_modes=["ReadWriteOnce"],

@@ -1,4 +1,4 @@
-package peertls_test
+package httptls_test
 
 import (
 	"crypto/tls"
@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 func TestHTTPServerTLSExpiryConnStateUsesEarlierLeafExpiry(t *testing.T) {
@@ -33,9 +35,9 @@ func TestHTTPServerTLSExpiryConnStateUsesEarlierLeafExpiry(t *testing.T) {
 }
 
 func TestHTTPServerTLSExpiryConnStateUsesHandshakeSelectedLeafAfterRotation(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
+	ca := peertlstesting.NewCA(t)
 	localURI := peertls.EgressProxyURI
-	runtimeURI := workloadURI(t, "credential-id")
+	runtimeURI := peertlstesting.WorkloadURI(t, "credential-id")
 	now := time.Now().UTC().Truncate(time.Second)
 	selectedExpiry := now.Add(3 * time.Second)
 	peerExpiry := now.Add(8 * time.Second)
@@ -46,7 +48,7 @@ func TestHTTPServerTLSExpiryConnStateUsesHandshakeSelectedLeafAfterRotation(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	connState, err := peertls.ConfigureHTTPServerTLSExpiry(serverTLS)
+	connState, err := httptls.ConfigureServerExpiry(serverTLS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,16 +60,16 @@ func TestHTTPServerTLSExpiryConnStateUsesHandshakeSelectedLeafAfterRotation(t *t
 	if got := client.ConnectionState().PeerCertificates[0].NotAfter; !got.Equal(selectedExpiry) {
 		t.Fatalf("handshake selected server leaf expires at %s, want %s", got, selectedExpiry)
 	}
-	rotateLeaf(t, local, renewed)
+	peertlstesting.RotateLeaf(t, local, renewed)
 	connState(server, http.StateActive)
 	assertClosesAtExpiry(t, client, selectedExpiry)
 	connState(server, http.StateClosed)
 }
 
-func TestConfigureHTTPServerTLSExpiryDisablesSessionResumption(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
+func TestConfigureServerExpiryDisablesSessionResumption(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
 	localURI := peertls.EgressProxyURI
-	runtimeURI := workloadURI(t, "credential-id")
+	runtimeURI := peertlstesting.WorkloadURI(t, "credential-id")
 	local := ca.IssueWithUsage(t, localURI, x509.ExtKeyUsageServerAuth)
 	runtime := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
 	serverTLS, err := local.WorkloadServerTLSConfig(localURI)
@@ -86,7 +88,7 @@ func TestConfigureHTTPServerTLSExpiryDisablesSessionResumption(t *testing.T) {
 		selections++
 		return getCertificate(hello)
 	}
-	connState, err := peertls.ConfigureHTTPServerTLSExpiry(serverTLS)
+	connState, err := httptls.ConfigureServerExpiry(serverTLS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,14 +117,14 @@ func TestConfigureHTTPServerTLSExpiryDisablesSessionResumption(t *testing.T) {
 	}
 }
 
-func TestConfigureHTTPServerTLSExpiryRejectsUntrackedCertificateSelection(t *testing.T) {
+func TestConfigureServerExpiryRejectsUntrackedCertificateSelection(t *testing.T) {
 	for _, config := range []*tls.Config{
 		{},
 		{Certificates: []tls.Certificate{{}}},
 		{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return nil, nil }, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return nil, nil }},
 	} {
-		if _, err := peertls.ConfigureHTTPServerTLSExpiry(config); err == nil {
-			t.Fatalf("ConfigureHTTPServerTLSExpiry(%+v) succeeded without an observable certificate selector", config)
+		if _, err := httptls.ConfigureServerExpiry(config); err == nil {
+			t.Fatalf("ConfigureServerExpiry(%+v) succeeded without an observable certificate selector", config)
 		}
 	}
 }
@@ -133,7 +135,7 @@ func establishHTTPExpiryConnection(
 	publicHealth bool,
 ) (*tls.Conn, *tls.Conn, func(net.Conn, http.ConnState), time.Time) {
 	t.Helper()
-	ca := environmentruntimetransporttesting.NewCA(t)
+	ca := peertlstesting.NewCA(t)
 	localURI := peertls.EgressProxyURI
 	now := time.Now().UTC().Truncate(time.Second)
 	localExpiry := now.Add(localLifetime)
@@ -149,7 +151,7 @@ func establishHTTPExpiryConnection(
 			t.Fatal(err)
 		}
 	} else {
-		runtimeURI := workloadURI(t, "credential-id")
+		runtimeURI := peertlstesting.WorkloadURI(t, "credential-id")
 		peerExpiry = now.Add(peerLifetime)
 		runtime := ca.IssueWithValidity(t, runtimeURI, now.Add(-time.Minute), peerExpiry, x509.ExtKeyUsageClientAuth)
 		clientTLS, err = runtime.ClientTLSConfig(localURI)
@@ -166,7 +168,7 @@ func establishHTTPExpiryConnection(
 	if err != nil {
 		t.Fatal(err)
 	}
-	connState, err := peertls.ConfigureHTTPServerTLSExpiry(serverTLS)
+	connState, err := httptls.ConfigureServerExpiry(serverTLS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +199,7 @@ func assertClosesAtExpiry(t *testing.T, client *tls.Conn, expiresAt time.Time) {
 
 func handshakeTLSConnections(t *testing.T, clientConfig, serverConfig *tls.Config) (*tls.Conn, *tls.Conn) {
 	t.Helper()
-	clientRaw, serverRaw := loopbackPair(t)
+	clientRaw, serverRaw := listenertest.LoopbackPair(t)
 	client := tls.Client(clientRaw, clientConfig)
 	server := tls.Server(serverRaw, serverConfig)
 	serverHandshake := make(chan error, 1)

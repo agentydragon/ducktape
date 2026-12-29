@@ -8,7 +8,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 - [Control plane interfaces](control_plane_components.md) and [Kubernetes decoupling](kubernetes_decoupling.md) — backend contracts and cluster-free workflows. See [current routing](../controlplane/README.md) and [rollout checks](../controlplane/README.md#rollout-with-active-sessions).
 - [Session and Environment model](session_environment_model.md) — attachments, placement and [record granularity](task_dag.md#environment_record_granularity--reconsider-the-environment-records-granularity). [Session lifecycle](session_lifecycle.md) covers restart, subscriptions, archive and deletion.
 - [VM gates](kubevirt_environments.md) and [block storage](vm_block_storage.md) — retain the legacy VM hold. [VM design](../controlplane/environments/docs/vm_environments.md).
-- [Runner delivery and harness identity](../docs/runner_delivery_and_harness_design.md), [native interfaces](native_harness_interfaces.md) and [remote tools](sampling_outside_sandboxes.md) — decide where to translate harness calls and how to recover across disconnects. [Codex placement decision](../docs/design.md#central-upstream-codex-app-server-rejected) · [Claude evidence](../debug/claude_execution_placement.md).
+- [Runner delivery and harness identity](../docs/runner_delivery_and_harness_design.md), [native interfaces](native_harness_interfaces.md) and [remote tools](sampling_outside_environments.md) — decide where to translate harness calls and how to recover across disconnects. [Codex placement decision](../docs/design.md#central-upstream-codex-app-server-rejected) · [Claude evidence](../debug/claude_execution_placement.md).
 
 ## Identity, access and networking
 
@@ -22,7 +22,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 ## Communication and notifications
 
 - [Authored Thread trial](thread_spike.md) — compare explicit messages with diagnostic History. [CLI evidence](../debug/authored_conversation/README.md) and [prior art](../debug/authored_conversation/prior_art.md).
-- [Cross-agent authorization](multiagent_communication.md), [scoped Session reads](scoped_session_reads.md) and [History tags](sandbox_tags.md) — reconsider Sandbox-based proposals for independent Sessions. Broader transcript access remains on hold.
+- [Cross-agent authorization](multiagent_communication.md), [scoped Session reads](scoped_session_reads.md) and [History tags](environment_tags.md) — reconsider Environment-based proposals for independent Sessions. Broader transcript access remains on hold.
 - [Delegation workflows](session_delegation_workflows.md) — instruction composition, budgets and provisioning beyond [current tools](../action_service/session_delegation/README.md).
 - [Persistent agents and scheduled wake](persistent_agents.md) — deferred Flux declarations, Identity, placement and subscriptions.
 - [Input metadata](notification_presentation.md), [subscription authorization](task_dag.md#subscription-authorization-before-broader-sources) and [missed GitHub updates](task_dag.md#github_mergeability_freshness--obtain-a-current-result-after-base-only-changes). [Observer behavior](../github_observer/README.md).
@@ -33,4 +33,4 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 - [Thread view budgets](thread_sync/README.md) — History rendering on mobile and folded tool calls.
 - [Journal retention](sampler_journal_retention.md) — ownership, replay and recovery gates. Local deletion remains on hold.
 - [Storage representations](storage_representations.md) and [event layouts](event_compaction_policy.md) — retained bytes, WAL and body sharing. [Staging measurements](../debug/storage/README.md).
-- [JSON persistence](json_persistence.md) — caller text, webhook replay and the deferred no-fact marker. [Migration census](migration_census.md) and [Sandbox UID consumers](environment_uid_consumers.md).
+- [JSON persistence](json_persistence.md) — caller text, webhook replay and the deferred no-fact marker. [Migration census](migration_census.md) and [Environment UID consumers](environment_uid_consumers.md).

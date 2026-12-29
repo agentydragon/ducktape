@@ -20,9 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.egress_proxy import FakeEgressAdmin, decision
+from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.peer_tls import app_peer_tls
-from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
+from agentplane.app.testing.replication_process import EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.api.environment_service_pb2 import SetEnvironmentIdentityRequest
 from agentplane.controlplane.environments.testing.environmentcluster.environment_namespace import EnvironmentNamespace

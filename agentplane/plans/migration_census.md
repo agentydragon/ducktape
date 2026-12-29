@@ -83,11 +83,11 @@ It decodes stored protobufs before API normalization and prints only aggregate
 counts. A successful exit means the scan completed. Compare `rows` with the
 expected inventory below. Missing buckets count as zero only for a complete scan.
 
-| Database             | What contributes to `rows`                                                                                          | What to check                                                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session_dispatcher` | Every `session.spec` plus every non-null `creation_spec`, including closed, archived and detached Sessions          | Current placement must match `sandbox_uid`. After handoff the original receipt can pin a different Environment. A null receipt uses the current spec for retries.                 |
-| `central_sampler`    | Every `sampler_session.configuration`, including stopped conversations and missing conversation rows                | `namespace_owner` requires the matching legacy pair. `named_executor` and `uid_executor` omit both. The placement must be central and match the executor UID.                     |
-| `sandbox_service`    | Every `session_history.feed_state` and every `thread_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
+| Database             | What contributes to `rows`                                                                                           | What to check                                                                                                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_dispatcher` | Every `session.spec` plus every non-null `creation_spec`, including closed, archived and detached Sessions           | Current placement must match `sandbox_uid`. After handoff the original receipt can pin a different Environment. A null receipt uses the current spec for retries.                 |
+| `central_sampler`    | Every `sampler_session.configuration`, including stopped conversations and missing conversation rows                 | `namespace_owner` requires the matching legacy pair. `named_executor` and `uid_executor` omit both. The placement must be central and match the executor UID.                     |
+| `sandbox_service`    | Every `session_history.feed_state` and every `session_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
 
 Keep the corresponding reader while any `namespace_owner` or `nested` bucket remains,
 including on closed or stopped records. Investigate decode errors, invalid or mixed
@@ -128,7 +128,7 @@ authorized environment and report aggregate counts. Repeat after draining named 
 and open streams: a sampler lease alone does not establish whether a stream is open.
 
 1. For each retained executor missing from `environment_records.sandbox_record`, look up
-   its exact UID in Dispatcher's `public.deleted_sandbox.sandbox_uid`. Count a missing
+   its exact UID in Dispatcher's `public.deleted_environment.environment_uid`. Count a missing
    tombstone or a UID present in both tables as unresolved. A tombstone confirms deletion
    but stores no name, namespace or credential. Verify those against an authoritative
    pre-deletion record and credential registration for that UID. Never substitute a

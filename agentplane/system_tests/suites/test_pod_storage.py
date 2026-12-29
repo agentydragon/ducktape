@@ -21,7 +21,11 @@ from agentplane.system_tests.scenarios.storage import (
 )
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
-pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
+# gazelle:include_dep //agentplane/system_tests/deployment:scripted_pytest_plugin
+pytest_plugins = (
+    "agentplane.system_tests.deployment.pytest_plugin",
+    "agentplane.system_tests.deployment.scripted_pytest_plugin",
+)
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")

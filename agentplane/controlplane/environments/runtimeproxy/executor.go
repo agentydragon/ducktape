@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -244,14 +243,8 @@ func checkedExecutor(scope *executorpb.ExecutionScope, c *runtimeConnection) (*r
 	target := scope.GetDestination().GetTarget()
 	uid := target.GetUid()
 	// Check the assignment before revealing a replacement incarnation.
-	if c.identity.GetUid() != uid || (target.GetName() != "" && c.identity.GetName() != target.GetName()) {
+	if c.identity.GetUid() != uid {
 		return nil, status.Error(codes.InvalidArgument, "executor does not match the Runtime assignment")
-	}
-	if legacy := target.GetNamespace(); legacy != "" {
-		peer, err := workloadid.Parse(c.destination.peerURI)
-		if err != nil || peer.Namespace != legacy || peer.Name != target.GetName() {
-			return nil, status.Error(codes.InvalidArgument, "legacy executor does not match the Runtime credential")
-		}
 	}
 	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != c.podUID {
 		return nil, incarnationChanged(uid, c.podUID)

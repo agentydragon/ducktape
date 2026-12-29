@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -142,16 +142,16 @@ func TestMain(m *testing.M) {
 }
 
 func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
-	const ns = "sandbox-controller-watch-contract"
+	const ns = "environment-controller-watch-contract"
 	kube := kubeapiserver.StartForTest(t, kubeapiserver.WithAPIServerFlag("authorization-mode", "RBAC"))
 	ctx := context.Background()
 	if _, err := kube.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	// The serving controller watches only Sandboxes' labelled children and Pod Events: it keeps Sandboxes in rows and
+	// The serving controller watches only Environments' labelled children and Pod Events: it keeps Environments in rows and
 	// registers their workloads through PolicyService.
 	if _, err := kube.Clientset.RbacV1().Roles(ns).Create(ctx, &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "sandbox-controller"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "environment-controller"},
 		Rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{""}, Resources: []string{"pods", "persistentvolumeclaims", "configmaps", "events"}, Verbs: []string{"get", "list", "watch"}},
 		},
@@ -159,8 +159,8 @@ func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := kube.Clientset.RbacV1().RoleBindings(ns).Create(ctx, &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "sandbox-controller"},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "sandbox-controller"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "environment-controller"},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "environment-controller"},
 		Subjects:   []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: kubeapiserver.User}},
 	}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
 	}
 	mgr, err := ctrl.NewManager(controllerConfig, ctrl.Options{
 		Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}, HealthProbeBindAddress: "0",
-		// Both tests create the Sandbox controller in the same process.
+		// Both tests create the Environment controller in the same process.
 		Controller: ctrlconfig.Controller{SkipNameValidation: new(true)},
 		Cache:      cache.Options{DefaultNamespaces: map[string]cache.Config{ns: {}}, ByObject: byObject},
 	})
@@ -212,7 +212,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
 	}
 }
 
-// controllerFixture is a running Sandbox Controller on a real API server without KubeVirt, with an Identity view, a
+// controllerFixture is a running Environment Controller on a real API server without KubeVirt, with an Identity view, a
 // credential issuer, a certificate signer and one Pod template in its namespace.
 type controllerFixture struct {
 	ctx        context.Context
@@ -221,7 +221,7 @@ type controllerFixture struct {
 	// objects reaches the API server.
 	objects client.Client
 	policy  *policyservicetesting.Fixture
-	// rows holds the Sandbox records and template, the one the tests' Sandboxes start from.
+	// rows holds the Environment records and template, the one the tests' Environments start from.
 	rows     *recordstore.Store
 	template recordstore.Template
 }
@@ -285,7 +285,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 	if err := r.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)
 	}
-	// The Policy Controller's provisioner, which issues the credentials the Sandbox Controller registers.
+	// The Policy Controller's provisioner, which issues the credentials the Environment Controller registers.
 	if err := mgr.Add(policy.WorkloadProvisioner(t, mgr.GetClient(), mgr.GetAPIReader(), ns)); err != nil {
 		t.Fatal(err)
 	}
@@ -316,8 +316,8 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	const ns = "child-ssa"
 	f := startController(t, ns)
 	ctx, mgr, r, objects, policy, rows, template := f.ctx, f.mgr, f.reconciler, f.objects, f.policy, f.rows, f.template
-	key := types.NamespacedName{Namespace: ns, Name: "sandbox"}
-	// The helper returns once the view holds the Identity, so the Sandbox below never waits on a change signal.
+	key := types.NamespacedName{Namespace: ns, Name: "environment"}
+	// The helper returns once the view holds the Identity, so the Environment below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
 	acting := &environmentapi.IdentityRef{Name: agent.Name, UID: agent.UID}
 	environment := &environmentapi.Environment{Name: key.Name, Namespace: ns, Spec: environmentapi.EnvironmentSpec{
@@ -327,7 +327,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pod corev1.Pod
-	eventually.Eventually(t, "the Sandbox to bind its Pod's credential", func() bool {
+	eventually.Eventually(t, "the Environment to bind its Pod's credential", func() bool {
 		current, err := rows.Get(ctx, key)
 		if err != nil || objects.Get(ctx, key, &pod) != nil || current.Status.RunnerCredential == nil {
 			return false
@@ -398,7 +398,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			eventually.Eventually(t, "repair after unlabelled conflict clears", func() bool { return objects.Get(ctx, otherKey, &corev1.Pod{}) == nil })
 		})
 	}
-	t.Run("template-change-enqueues-sandbox", func(t *testing.T) {
+	t.Run("template-change-enqueues-environment", func(t *testing.T) {
 		spec := template.Spec.DeepCopy()
 		spec.Pod.Spec.Containers[0].Name = "missing-runner"
 		changed, err := rows.CreateTemplate(ctx, "repaired-template", spec, nil)
@@ -426,7 +426,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			{
 				"ConfigMap",
 				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cache-unlabeled-configmap", Namespace: ns}},
-				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cache-labeled-configmap", Namespace: ns, Labels: map[string]string{reference.SandboxLabel: "no-such-sandbox"}}},
+				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cache-labeled-configmap", Namespace: ns, Labels: map[string]string{reference.EnvironmentLabel: "no-such-environment"}}},
 			},
 		} {
 			t.Run(test.kind, func(t *testing.T) {
@@ -465,7 +465,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	eventually.Eventually(t, "the Running reason KubeVirtMissing", func() bool { return runningReasonIs(ctx, rows, vmKey, "KubeVirtMissing") })
 }
 
-// runningReasonIs reports whether the named Sandbox's row has a Running condition with reason.
+// runningReasonIs reports whether the named Environment's row has a Running condition with reason.
 func runningReasonIs(ctx context.Context, rows *recordstore.Store, key client.ObjectKey, reason string) bool {
 	environment, err := rows.Get(ctx, key)
 	if err != nil {

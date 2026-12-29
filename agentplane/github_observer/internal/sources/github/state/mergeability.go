@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
@@ -29,7 +30,7 @@ const (
 
 // observePullRequest runs under the subject lease and access fence checked by CompleteSubject. Its event and
 // observation commit together; mailbox fan-out can retry independently without losing a transition.
-func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, rechecks protosettings.Backoff, subject SubjectKey, access AccessKey, observation githubmodel.PullRequestObservation, at time.Time, changed *bool, tally *repairTally) error {
+func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction.Tx, rechecks protosettings.Backoff, subject SubjectKey, access AccessKey, snapshot observation.PullRequest, at time.Time, changed *bool, tally *repairTally) error {
 	if subject.Kind != "pull_request" {
 		return errors.New("a pull request observation requires a pull request subject")
 	}
@@ -37,15 +38,15 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if err != nil {
 		return err
 	}
-	if err := observation.Validate(); err != nil {
+	if err := snapshot.Validate(); err != nil {
 		return err
 	}
 	var mergeCommitSHA *string
-	if proof := observation.MergeCommit; proof != nil {
+	if proof := snapshot.MergeCommit; proof != nil {
 		mergeCommitSHA = &proof.SHA
 	}
 	previousHead, err := tx.Queries.PreviousHead(ctx, int64(subject.RepositoryID), int64(number))
-	headChanged := err == nil && previousHead != observation.HeadSHA
+	headChanged := err == nil && previousHead != snapshot.HeadSHA
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -61,67 +62,67 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	previousLifecycleFound := err == nil
 	var lifecycleAction *string
 	if previousLifecycleFound {
-		previousState := githubmodel.PullRequestState(stringValue(lifecycleRow.PrState))
+		previousState := observation.PullRequestState(stringValue(lifecycleRow.PrState))
 		action := ""
 		switch {
-		case previousState == githubmodel.PullRequestOpen && observation.State != githubmodel.PullRequestOpen:
+		case previousState == observation.PullRequestOpen && snapshot.State != observation.PullRequestOpen:
 			action = "closed"
-		case previousState != githubmodel.PullRequestOpen && observation.State == githubmodel.PullRequestOpen:
+		case previousState != observation.PullRequestOpen && snapshot.State == observation.PullRequestOpen:
 			action = "reopened"
-		case stringValue(lifecycleRow.HeadSha) != observation.HeadSHA:
+		case stringValue(lifecycleRow.HeadSha) != snapshot.HeadSHA:
 			action = "synchronize"
-		case stringValue(lifecycleRow.BaseRef) != observation.BaseRef:
+		case stringValue(lifecycleRow.BaseRef) != snapshot.BaseRef:
 			action = "edited"
 		}
 		if action != "" {
 			lifecycleAction = &action
 		}
 	}
-	previous := githubmodel.MergeabilityUnknown
+	previous := observation.MergeabilityUnknown
 	// attempt walks the delays for one observed result; headRechecks counts every recheck of the head. Neither
 	// restarts when only base_sha moves.
 	settledMergeabilityRow, err := tx.Queries.SettledMergeability(ctx, sqlcdb.SettledMergeabilityParams{
 		RepositoryID: int64(subject.RepositoryID),
 		Number:       int64(number),
-		BaseRef:      observation.BaseRef,
-		HeadSha:      observation.HeadSHA,
-		State:        string(observation.State),
-		Mergeability: string(observation.Mergeability),
+		BaseRef:      snapshot.BaseRef,
+		HeadSha:      snapshot.HeadSHA,
+		State:        string(snapshot.State),
+		Mergeability: string(snapshot.Mergeability),
 	})
 	if err == nil {
-		previous = githubmodel.MergeableState(settledMergeabilityRow.LastSettledMergeability)
+		previous = observation.MergeableState(settledMergeabilityRow.LastSettledMergeability)
 	}
 	attempt := int(settledMergeabilityRow.Attempt)
 	headRechecks := int(settledMergeabilityRow.HeadRechecks)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	pending := observation.State == githubmodel.PullRequestOpen && observation.Mergeability == githubmodel.MergeabilityUnknown
+	pending := snapshot.State == observation.PullRequestOpen && snapshot.Mergeability == observation.MergeabilityUnknown
 	var recheckAt *time.Time
 	unknownRetryPending := pending && attempt < unknownRechecks
-	conflictRetryPending := observation.State == githubmodel.PullRequestOpen &&
-		observation.Mergeability == githubmodel.Conflicting && attempt < conflictRechecks
+	conflictRetryPending := snapshot.State == observation.PullRequestOpen &&
+		snapshot.Mergeability == observation.Conflicting && attempt < conflictRechecks
 	if _, allowed := rechecks.Attempt(headRechecks); (unknownRetryPending || conflictRetryPending) && allowed {
 		delay, _ := rechecks.Attempt(attempt)
 		next := at.Add(delay)
 		recheckAt = &next
 		attempt++
 		headRechecks++
-	} else if observation.State != githubmodel.PullRequestOpen || observation.Mergeability == githubmodel.Mergeable {
+	} else if snapshot.State != observation.PullRequestOpen || snapshot.Mergeability == observation.Mergeable {
 		attempt = 0
 	}
 	settled := previous
-	if observation.State == githubmodel.PullRequestOpen && observation.Mergeability != githubmodel.MergeabilityUnknown {
-		settled = observation.Mergeability
+	if snapshot.State == observation.PullRequestOpen && snapshot.Mergeability != observation.MergeabilityUnknown {
+		settled = snapshot.Mergeability
 	}
 	if err := tx.Queries.UpsertPR(ctx, sqlcdb.UpsertPRParams{
 		RepositoryID:               int64(subject.RepositoryID),
 		Number:                     int64(number),
-		BaseRef:                    observation.BaseRef,
-		HeadSha:                    observation.HeadSHA,
-		BaseSha:                    observation.BaseSHA,
-		State:                      string(observation.State),
-		Mergeability:               string(observation.Mergeability),
+		BaseRef:                    snapshot.BaseRef,
+		HeadSha:                    snapshot.HeadSHA,
+		BaseSha:                    snapshot.BaseSHA,
+		State:                      string(snapshot.State),
+		Mergeability:               string(snapshot.Mergeability),
 		LastSettledMergeability:    string(settled),
 		ObservedAt:                 at,
 		MergeCommitSha:             mergeCommitSHA,
@@ -136,9 +137,9 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 		}
 	}
 	lifecycle, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
-		subject.RepositoryID, githubmodel.PRLifecycleObservation{
-			PullRequestNumber: number, State: observation.State, HeadSHA: observation.HeadSHA,
-			BaseRef: observation.BaseRef, Action: lifecycleAction,
+		subject.RepositoryID, observation.PRLifecycle{
+			PullRequestNumber: number, State: snapshot.State, HeadSHA: snapshot.HeadSHA,
+			BaseRef: snapshot.BaseRef, Action: lifecycleAction,
 		}, at, 0)
 	if err != nil {
 		return err
@@ -163,7 +164,7 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 			return err
 		}
 	}
-	if pending || observation.State != githubmodel.PullRequestOpen || previous == settled || (previous == githubmodel.MergeabilityUnknown && settled == githubmodel.Mergeable) {
+	if pending || snapshot.State != observation.PullRequestOpen || previous == settled || (previous == observation.MergeabilityUnknown && settled == observation.Mergeable) {
 		return nil
 	}
 	repository, err := tx.Queries.RepositoryName(ctx, int64(subject.RepositoryID))
@@ -171,9 +172,9 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 		return err
 	}
 	payload, err := json.Marshal(githubstoragecodec.MergeabilityPayload{
-		Repository: repository, PullRequestNumber: number, BaseRef: observation.BaseRef,
-		HeadSHA: observation.HeadSHA, BaseSHA: observation.BaseSHA, PreviousMergeability: previous,
-		Mergeability: settled, ObservedAt: at, MergeCommit: observation.MergeCommit,
+		Repository: repository, PullRequestNumber: number, BaseRef: snapshot.BaseRef,
+		HeadSHA: snapshot.HeadSHA, BaseSHA: snapshot.BaseSHA, PreviousMergeability: previous,
+		Mergeability: settled, ObservedAt: at, MergeCommit: snapshot.MergeCommit,
 	})
 	if err != nil {
 		return err

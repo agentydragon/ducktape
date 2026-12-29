@@ -1,4 +1,4 @@
-// Package recordstore is the Environments database. Its rows are the Sandbox records of the controller's namespace.
+// Package recordstore is the Environments database. Its rows are the Environment records of the controller's namespace.
 package recordstore
 
 import (
@@ -25,7 +25,7 @@ const Channel = "sandbox_record_changes"
 
 const volumeChannel = "environment_volume_changes"
 
-var ErrNotFound = errors.New("Sandbox not found")
+var ErrNotFound = errors.New("Environment not found")
 
 // Store is an open connection pool on the migrated database.
 type Store struct {
@@ -59,11 +59,11 @@ func (s *Store) transaction(ctx context.Context, f func(*sql.Tx, *sqlcdb.Queries
 // LISTEN connection is up; the connection reconnects by itself, and every reconnect wakes the subscribers.
 func (s *Store) Listen(ctx context.Context) error {
 	if s.changes != nil {
-		return errors.New("Sandbox record store is already listening")
+		return errors.New("Environment record store is already listening")
 	}
 	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel, TemplateChannel, volumeChannel)
 	if err != nil {
-		return fmt.Errorf("listen to Sandbox record changes: %w", err)
+		return fmt.Errorf("listen to Environment record changes: %w", err)
 	}
 	s.changes = hub
 	return nil
@@ -72,7 +72,7 @@ func (s *Store) Listen(ctx context.Context) error {
 // SubscribeVolumes queues changed volume IDs and signals gaps in the notification stream.
 func (s *Store) SubscribeVolumes(changed func(string)) (<-chan struct{}, func(), error) {
 	if s.changes == nil {
-		return nil, nil, errors.New("Sandbox record store is not listening")
+		return nil, nil, errors.New("Environment record store is not listening")
 	}
 	return s.changes.SubscribePayload(volumeChannel, changed)
 }
@@ -81,7 +81,7 @@ func (s *Store) SubscribeVolumes(changed func(string)) (<-chan struct{}, func(),
 // was re-established, and the function that ends the subscription. The reader re-reads on the signal.
 func (s *Store) SubscribeName(name types.NamespacedName) (<-chan struct{}, func(), error) {
 	if s.changes == nil {
-		return nil, nil, errors.New("Sandbox record store is not listening")
+		return nil, nil, errors.New("Environment record store is not listening")
 	}
 	return s.changes.SubscribeKey(Channel, key(name.Namespace, name.Name))
 }
@@ -90,7 +90,7 @@ func (s *Store) SubscribeName(name types.NamespacedName) (<-chan struct{}, func(
 // and the function that ends the subscription.
 func (s *Store) Subscribe() (<-chan struct{}, func(), error) {
 	if s.changes == nil {
-		return nil, nil, errors.New("Sandbox record store is not listening")
+		return nil, nil, errors.New("Environment record store is not listening")
 	}
 	return s.changes.Subscribe(Channel)
 }
@@ -99,12 +99,12 @@ func (s *Store) Subscribe() (<-chan struct{}, func(), error) {
 // must return promptly. A connection gap loses names: reconnected signals connection changes.
 func (s *Store) SubscribeNames(changed func(types.NamespacedName)) (reconnected <-chan struct{}, stop func(), err error) {
 	if s.changes == nil {
-		return nil, nil, errors.New("Sandbox record store is not listening")
+		return nil, nil, errors.New("Environment record store is not listening")
 	}
 	return s.changes.SubscribePayload(Channel, func(payload string) {
 		namespace, name, found := strings.Cut(payload, "/")
 		if !found {
-			slog.Error("ignore a Sandbox record change without a namespace", "payload", payload)
+			slog.Error("ignore an Environment record change without a namespace", "payload", payload)
 			return
 		}
 		changed(types.NamespacedName{Namespace: namespace, Name: name})
@@ -117,7 +117,7 @@ func (s *Store) Generation() uint64 { return s.changes.Generation() }
 // Ready reports whether no change notice is being lost: a round trip on the LISTEN connection succeeds.
 func (s *Store) Ready() error {
 	if s.changes == nil {
-		return errors.New("Sandbox record store is not listening")
+		return errors.New("Environment record store is not listening")
 	}
 	return s.changes.Ping()
 }
@@ -131,7 +131,7 @@ func (s *Store) Close() error {
 	return errors.Join(listenerErr, s.db.Close())
 }
 
-// Get returns the recorded Sandbox with this name, or ErrNotFound.
+// Get returns the recorded Environment with this name, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*environmentapi.Environment, error) {
 	return readEnvironment(ctx, s.queries, name)
 }
@@ -173,11 +173,11 @@ func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environment, err
 	return environment, nil
 }
 
-// ListPage returns the namespace's recorded Sandboxes in name order: after the name after, at most limit of them when
+// ListPage returns the namespace's recorded Environments in name order: after the name after, at most limit of them when
 // limit is positive. next names the last one returned when more follow.
 func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int64) (items []environmentapi.Environment, next string, err error) {
 	if namespace == "" {
-		return nil, "", errors.New("recorded Sandboxes are listed per namespace")
+		return nil, "", errors.New("recorded Environments are listed per namespace")
 	}
 	var pageSize int64
 	if limit > 0 {
@@ -211,7 +211,7 @@ func record(environment *environmentapi.Environment) ([]byte, error) {
 	return json.Marshal(stored)
 }
 
-// TryEnvironmentLock serializes control-plane writes to one Sandbox for the transaction.
+// TryEnvironmentLock serializes control-plane writes to one Environment for the transaction.
 func TryEnvironmentLock(ctx context.Context, tx *sql.Tx, namespace, name string) (bool, error) {
 	return sqlcdb.New(tx).TrySandboxLock(ctx, WriterKey(namespace, name))
 }

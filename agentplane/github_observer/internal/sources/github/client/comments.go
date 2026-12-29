@@ -6,6 +6,7 @@ import (
 	"iter"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	"github.com/google/go-github/v93/github"
@@ -14,7 +15,7 @@ import (
 // PullRequestComments reads comments updated since the given time for one pull request. Event selects either issue comments
 // or inline pull request review comments. Every page uses the same since value; a malformed comment or failed page
 // makes the complete read fail.
-func (c *Client) PullRequestComments(ctx context.Context, repository string, number int, installationID int64, event githubmodel.EventName, since time.Time) ([]githubmodel.CommentObservation, error) {
+func (c *Client) PullRequestComments(ctx context.Context, repository string, number int, installationID int64, event githubmodel.EventName, since time.Time) ([]observation.Comment, error) {
 	owner, name, err := splitRepository(repository)
 	if err != nil {
 		return nil, err
@@ -45,28 +46,28 @@ func (c *Client) PullRequestComments(ctx context.Context, repository string, num
 	}
 }
 
-func collectComments[T any](pages iter.Seq2[[]T, error], normalize func(T) (githubmodel.CommentObservation, error)) ([]githubmodel.CommentObservation, error) {
-	var observations []githubmodel.CommentObservation
+func collectComments[T any](pages iter.Seq2[[]T, error], normalize func(T) (observation.Comment, error)) ([]observation.Comment, error) {
+	var observations []observation.Comment
 	for comments, err := range pages {
 		if err != nil {
 			return nil, err
 		}
 		for _, comment := range comments {
-			observation, err := normalize(comment)
+			observed, err := normalize(comment)
 			if err != nil {
 				return nil, err
 			}
-			observations = append(observations, observation)
+			observations = append(observations, observed)
 		}
 	}
 	return observations, nil
 }
 
-func issueCommentObservation(comment *github.IssueComment) (githubmodel.CommentObservation, error) {
+func issueCommentObservation(comment *github.IssueComment) (observation.Comment, error) {
 	if comment == nil {
-		return githubmodel.CommentObservation{}, &InvalidResponseError{Reason: "issue comment is missing"}
+		return observation.Comment{}, &InvalidResponseError{Reason: "issue comment is missing"}
 	}
-	return normalizeCommentObservation(githubmodel.CommentObservation{
+	return normalizeCommentObservation(observation.Comment{
 		ID:        comment.GetID(),
 		User:      commentUser(comment.GetUser()),
 		CreatedAt: commentTime(comment.CreatedAt),
@@ -76,11 +77,11 @@ func issueCommentObservation(comment *github.IssueComment) (githubmodel.CommentO
 	})
 }
 
-func pullRequestCommentObservation(comment *github.PullRequestComment) (githubmodel.CommentObservation, error) {
+func pullRequestCommentObservation(comment *github.PullRequestComment) (observation.Comment, error) {
 	if comment == nil {
-		return githubmodel.CommentObservation{}, &InvalidResponseError{Reason: "pull request review comment is missing"}
+		return observation.Comment{}, &InvalidResponseError{Reason: "pull request review comment is missing"}
 	}
-	return normalizeCommentObservation(githubmodel.CommentObservation{
+	return normalizeCommentObservation(observation.Comment{
 		ID:                comment.GetID(),
 		User:              commentUser(comment.GetUser()),
 		CreatedAt:         commentTime(comment.CreatedAt),
@@ -104,11 +105,11 @@ func pullRequestCommentObservation(comment *github.PullRequestComment) (githubmo
 	})
 }
 
-func commentUser(user *github.User) *githubmodel.Reviewer {
+func commentUser(user *github.User) *observation.Reviewer {
 	if user == nil {
 		return nil
 	}
-	return &githubmodel.Reviewer{ID: user.GetID(), Login: user.GetLogin()}
+	return &observation.Reviewer{ID: user.GetID(), Login: user.GetLogin()}
 }
 
 func commentTime(timestamp *github.Timestamp) time.Time {
@@ -118,10 +119,10 @@ func commentTime(timestamp *github.Timestamp) time.Time {
 	return timestamp.Time.UTC()
 }
 
-func normalizeCommentObservation(comment githubmodel.CommentObservation) (githubmodel.CommentObservation, error) {
-	normalized, err := githubmodel.NormalizeComment(comment)
+func normalizeCommentObservation(comment observation.Comment) (observation.Comment, error) {
+	normalized, err := observation.NormalizeComment(comment)
 	if err != nil {
-		return githubmodel.CommentObservation{}, &InvalidResponseError{Reason: err.Error()}
+		return observation.Comment{}, &InvalidResponseError{Reason: err.Error()}
 	}
 	return normalized, nil
 }

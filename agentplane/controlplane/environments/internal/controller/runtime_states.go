@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -54,7 +54,7 @@ type runtimeObservation struct {
 	generation uint64
 }
 
-// RuntimeStates is local to a controller replica. The initial Sandbox list causes
+// RuntimeStates is local to a controller replica. The initial Environment list causes
 // reconciles on takeover; no facts or idle elapsed time survive a process restart.
 type RuntimeStates struct {
 	Watcher        RuntimeWatcher
@@ -216,7 +216,7 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 		if !current || ctx.Err() != nil {
 			return
 		}
-		ctrl.LoggerFrom(ctx).Error(err, "Runtime state watch lost", "sandbox", key)
+		ctrl.LoggerFrom(ctx).Error(err, "Runtime state watch lost", "environment", key)
 		s.notify(ctx, key)
 		timer := time.NewTimer(time.Second)
 		select {

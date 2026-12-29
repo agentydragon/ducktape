@@ -89,7 +89,7 @@ async def standing_account(cluster: Cluster, account: str, policy_set: str) -> A
     )
     try:
         async with PolicyObjects(cluster=cluster) as policies:
-            await policies.create_egress_credential(
+            credential_uid = await policies.create_egress_credential(
                 policy_set,
                 {
                     "description": f"Impersonate {account_namespace}/{account}.",
@@ -104,7 +104,7 @@ async def standing_account(cluster: Cluster, account: str, policy_set: str) -> A
                         "http": {
                             "hosts": [KUBERNETES_HOST],
                             "clusterInternal": True,
-                            "credentialRef": {"name": policy_set},
+                            "credentialRef": {"uid": credential_uid},
                         }
                     }
                 ],
@@ -165,7 +165,7 @@ async def create_kubernetes_probe(
             # Delete one target after admission to exercise the surviving grant.
             async with PolicyObjects(cluster=cluster) as temporary:
                 sibling = await temporary.create_set(f"{policy_set}-missing", [{"http": {"hosts": ["unused.invalid"]}}])
-                await policies.create_binding(f"{policy_set}-use", sandbox=view, policy_sets=[sibling, policy_set])
+                await policies.create_binding(f"{policy_set}-use", environment=view, policy_sets=[sibling, policy_set])
             yield name, cluster.namespace, value, account, policy_set
         finally:
             await cluster.kubectl("delete", "rolebinding,role,configmap", name, "--ignore-not-found", "--wait=true")

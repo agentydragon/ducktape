@@ -48,7 +48,7 @@ Pod replacement, and wake with deployed services.
   The creation spec retains the initial target for idempotent retries. `status` reports owner materialization, not harness readiness
   ([contract](SPEC.md#session-resource)).
   `environment_hosted.environment_uid` selects the native Claude/Codex host.
-  `central_sampler_v1.executor_environment_uid` selects the fixed executor for Sandbox-backed
+  `central_sampler_v1.executor_environment_uid` selects the fixed executor for Environment-backed
   identity, admission, notification, wake and deletion ([binding rules](SPEC.md#session-binding)).
   Dispatcher reads the live Environment by UID. A same-name replacement cannot satisfy the
   request. A missing UID in live inventory returns `NOT_FOUND`.
@@ -170,7 +170,7 @@ Pod replacement, and wake with deployed services.
   request, delivery waits for the Environment to become `Ready`; if it remains unready for
   `wake_budget.deadline` (ten minutes in staging),
   the existing queue deadline fails the work with the current Ready condition details. A central
-  sampler Session bypasses execution-Sandbox readiness and wake so its input remains deliverable
+  sampler Session bypasses execution-Environment readiness and wake so its input remains deliverable
   while the execution environment is suspended.
 
 Roll out the settings at these values before tuning them. Older images ignore the block, and

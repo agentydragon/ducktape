@@ -19,7 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// claimingAccess is Access over Sandbox rows, a fake PolicyService and an Identity view in which each name in
+// claimingAccess is Access over Environment rows, a fake PolicyService and an Identity view in which each name in
 // identityNames is live, with the UID PolicyService gave it and the fake knows.
 func claimingAccess(t *testing.T, identityNames ...string) (*Access, environmentRows, *claimstesting.Fake, map[string]auth.Identity) {
 	t.Helper()
@@ -35,7 +35,7 @@ func claimingAccess(t *testing.T, identityNames ...string) (*Access, environment
 	if err != nil {
 		t.Fatal(err)
 	}
-	access, err := New(namespace, rows.records(), policy.View(), owner, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
+	access, err := New(namespace, rows.records(), policy.View(), owner, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestConcurrentRebindDoesNotReleaseWinningClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loser, err := New(namespace, records, winner.identities, owner, winner.actor, time.Minute)
+	loser, err := New(namespace, records, winner.identities, owner, winner.actor, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,13 +85,13 @@ func TestCreateClaimsTheIdentityUnderTheNewEnvironmentKey(t *testing.T) {
 	}
 	got := fake.Claims()
 	if len(got) != 1 || got[0].Identity != identities["agent"] || got[0].Key != namespace+"/claimed/"+target.GetUid() {
-		t.Fatalf("claims = %+v, want the new Sandbox's on the Identity", got)
+		t.Fatalf("claims = %+v, want the new Environment's on the Identity", got)
 	}
 	if err := fake.DeleteIdentity(identities["agent"]); err == nil {
-		t.Fatal("the Identity of a created Sandbox was deletable")
+		t.Fatal("the Identity of a created Environment was deletable")
 	}
 	if ref := rows.read(t, "claimed").Spec.Identity; !ref.Matches("agent", identities["agent"].UID) {
-		t.Fatalf("the Sandbox did not pin the claimed Identity: %+v", ref)
+		t.Fatalf("the Environment did not pin the claimed Identity: %+v", ref)
 	}
 }
 
@@ -117,7 +117,7 @@ func TestSetIdentityRequiresAnExactSelectedUID(t *testing.T) {
 	resource := rebindable(t, rows, identities["agent"])
 	var invalid *InvalidEnvironmentError
 	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: "agent"}); !errors.As(err, &invalid) {
-		t.Fatalf("name-only rebind = %v, want InvalidSandboxError", err)
+		t.Fatalf("name-only rebind = %v, want InvalidEnvironmentError", err)
 	}
 	if stored := rows.read(t, resource.Name); stored.Spec.Identity == nil || !stored.Spec.Identity.Matches("agent", identities["agent"].UID) {
 		t.Fatalf("name-only rebind changed the stored binding: %+v", stored.Spec.Identity)
@@ -130,7 +130,7 @@ func TestCreateRefusesIfTheObservedIdentityWasReplaced(t *testing.T) {
 	request.ActingIdentityUid = environmentUID
 	var invalid *InvalidEnvironmentError
 	if _, err := access.Create(t.Context(), request); !errors.As(err, &invalid) {
-		t.Fatalf("create with the former UID = %v, want InvalidSandboxError", err)
+		t.Fatalf("create with the former UID = %v, want InvalidEnvironmentError", err)
 	}
 	if rows.exists(t, "claimed") || len(fake.Claims()) != 0 {
 		t.Fatal("the rejected create left an Environment or a claim")
@@ -141,10 +141,10 @@ func TestCreateFailsClosedAndDeletesTheEnvironmentWhenTheClaimIsRefused(t *testi
 	access, rows, fake, identities := claimingAccess(t, "agent")
 	fake.SetUnavailable(true)
 	if _, err := access.Create(t.Context(), createRequest(identities["agent"])); err == nil {
-		t.Fatal("a Sandbox was created while PolicyService was unavailable")
+		t.Fatal("an Environment was created while PolicyService was unavailable")
 	}
 	if rows.read(t, "claimed").DeletionTimestamp == nil {
-		t.Fatal("the refused Sandbox's deletion was not requested")
+		t.Fatal("the refused Environment's deletion was not requested")
 	}
 	recordstoretesting.Forget(t, rows.db, types.NamespacedName{Namespace: namespace, Name: "claimed"}) // As the controller does.
 
@@ -156,14 +156,14 @@ func TestCreateFailsClosedAndDeletesTheEnvironmentWhenTheClaimIsRefused(t *testi
 	_, err := access.Create(t.Context(), createRequest(identities["agent"]))
 	var invalid *InvalidEnvironmentError
 	if !errors.As(err, &invalid) {
-		t.Fatalf("create on a dead incarnation = %v, want InvalidSandboxError", err)
+		t.Fatalf("create on a dead incarnation = %v, want InvalidEnvironmentError", err)
 	}
 	if rows.read(t, "claimed").DeletionTimestamp == nil || len(fake.Claims()) != 0 {
-		t.Fatal("a refused create left a live Sandbox or a claim")
+		t.Fatal("a refused create left a live Environment or a claim")
 	}
 }
 
-// rebindable records a stopped Sandbox acting as identity.
+// rebindable records a stopped Environment acting as identity.
 func rebindable(t *testing.T, rows environmentRows, identity auth.Identity) *environmentapi.Environment {
 	t.Helper()
 	resource := testEnvironment("rebind", environmentUID, environmentapi.OperatingModeSuspended)
@@ -291,7 +291,7 @@ func TestSetIdentityRefusesARunningEnvironment(t *testing.T) {
 	for _, target := range []*identitypb.Identity{{Name: next.Name, Uid: next.UID}, nil} {
 		var notStopped *EnvironmentNotStoppedError
 		if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), target); !errors.As(err, &notStopped) {
-			t.Fatalf("setting Identity %v on a running Sandbox returned %v, want SandboxNotStoppedError", target, err)
+			t.Fatalf("setting Identity %v on a running Environment returned %v, want EnvironmentNotStoppedError", target, err)
 		}
 	}
 	if stored := rows.read(t, "rebind"); stored.Spec.Identity == nil || stored.Spec.Identity.Name != "former" {
@@ -308,13 +308,13 @@ type bindingRace struct {
 	after  func() error
 }
 
-func (r bindingRace) WriteBinding(ctx context.Context, sb *environmentapi.Environment, register func(context.Context) error) error {
+func (r bindingRace) WriteBinding(ctx context.Context, environment *environmentapi.Environment, register func(context.Context) error) error {
 	if r.before != nil {
-		if err := r.before(ctx, sb); err != nil {
+		if err := r.before(ctx, environment); err != nil {
 			return err
 		}
 	}
-	if err := r.Records.WriteBinding(ctx, sb, register); err != nil {
+	if err := r.Records.WriteBinding(ctx, environment, register); err != nil {
 		return err
 	}
 	if r.after != nil {
@@ -326,8 +326,8 @@ func (r bindingRace) WriteBinding(ctx context.Context, sb *environmentapi.Enviro
 func TestDelayedReleaseCannotRemoveReboundClaim(t *testing.T) {
 	other, rows, fake, ids := claimingAccess(t, "former", "next")
 	former, next := ids["former"], ids["next"]
-	sb := rebindable(t, rows, former)
-	if err := fake.Register(t.Context(), former, environmentclaims.Key(sb)); err != nil {
+	environment := rebindable(t, rows, former)
+	if err := fake.Register(t.Context(), former, environmentclaims.Key(environment)); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := environmentclaims.New(fake, 5*time.Second, time.Minute)
@@ -335,16 +335,16 @@ func TestDelayedReleaseCannotRemoveReboundClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	records := bindingRace{Records: rows.records(), after: func() error {
-		return other.SetIdentity(t.Context(), sb.Name, string(sb.UID), &identitypb.Identity{Name: former.Name, Uid: former.UID})
+		return other.SetIdentity(t.Context(), environment.Name, string(environment.UID), &identitypb.Identity{Name: former.Name, Uid: former.UID})
 	}}
-	a, err := New(namespace, records, other.identities, owner, other.actor, time.Minute)
+	a, err := New(namespace, records, other.identities, owner, other.actor, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = a.SetIdentity(t.Context(), sb.Name, string(sb.UID), &identitypb.Identity{Name: next.Name, Uid: next.UID}); err != nil {
+	if err = a.SetIdentity(t.Context(), environment.Name, string(environment.UID), &identitypb.Identity{Name: next.Name, Uid: next.UID}); err != nil {
 		t.Fatal(err)
 	}
-	if !rows.read(t, sb.Name).Spec.Identity.Matches(former.Name, former.UID) {
+	if !rows.read(t, environment.Name).Spec.Identity.Matches(former.Name, former.UID) {
 		t.Fatal("unexpected final binding")
 	}
 	if fake.DeleteIdentity(former) == nil {

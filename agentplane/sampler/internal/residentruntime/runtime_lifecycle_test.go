@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
@@ -533,7 +534,7 @@ func TestDrainDuringHostOpenHandsOffActiveCommand(t *testing.T) {
 	f.runtime.codeHost.StopAccepting()
 	close(proceed)
 	waitRuntimeDone(t, done)
-	got, err := f.store.GetSession(t.Context(), f.session.ID, "fixture-account")
+	got, err := f.store.GetSession(t.Context(), f.session.ID, peertls.SessionsURI)
 	if err != nil || got.Blocked || got.ActiveCommand == nil || *got.ActiveCommand != "turn" {
 		t.Fatalf("handoff lost active command or blocked session: %+v err=%v", got, err)
 	}

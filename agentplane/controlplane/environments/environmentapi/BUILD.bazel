@@ -4,6 +4,7 @@ load("//devinfra/go:controller_gen.bzl", "controller_deepcopy")
 go_library(
     name = "environmentapi",
     srcs = [
+        "backend.go",
         "constants.go",
         "doc.go",
         "types.go",
@@ -15,6 +16,8 @@ go_library(
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/templatespec",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/api/resource",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
     ],
@@ -32,6 +35,7 @@ go_library(
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/templatespec",
+        "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
     ],

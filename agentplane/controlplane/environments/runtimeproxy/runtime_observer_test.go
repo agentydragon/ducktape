@@ -386,7 +386,11 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	identity := &environmentreader.Identity{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}
 	c := &runtimeConnection{identity: identity, podUID: string(f.pod.UID), bootID: "boot", ended: make(chan struct{}), destination: runtimeDestination{identity: identity, podUID: string(f.pod.UID), peerURI: "spiffe://agentplane/" + f.namespace + "/" + f.environment.Name + "/test-peer", target: "localhost:9090"}}
 	gateway := assignedGateway(t, c)
-	server := &executorServer{route: gateway.executionRoute, timeout: gateway.timeout}
+	routeCalls := 0
+	server := &executorServer{route: func(ctx context.Context, scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
+		routeCalls++
+		return gateway.executionRoute(ctx, scope, newSession)
+	}, timeout: gateway.timeout}
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
@@ -410,6 +414,12 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		t.Fatalf("unbound open used stale Runtime holder: %v", err)
 	}
 	c.bootID = "boot"
+	if _, err := checkedExecutor(&executorpb.ExecutionScope{
+		Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-sandbox"}},
+		ExpectedIncarnationUid: "previous-incarnation",
+	}, c); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("wrong assignment UID = %v, want InvalidArgument before incarnation details", err)
+	}
 	foreign := proto.CloneOf(scope)
 	foreign.ExpectedIncarnationUid = c.podUID
 	foreign.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
@@ -448,6 +458,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		name     string
 		scope    *executorpb.ExecutionScope
 		withdraw bool
+		noRoute  bool
 		code     codes.Code
 	}{
 		{name: "invalid scope", scope: &executorpb.ExecutionScope{Destination: scope.Destination, Attribution: scope.Attribution}, code: codes.InvalidArgument},
@@ -461,7 +472,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 				Owner:  &identitypb.ServiceAccount{Namespace: "other", Name: identity.Name},
 			},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
-		}, code: codes.InvalidArgument},
+		}, noRoute: true, code: codes.InvalidArgument},
 		{name: "foreign Sandbox", scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
 				Target: &identitypb.EnvironmentTarget{Uid: "another-sandbox"},
@@ -471,12 +482,16 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		{name: "withdrawn assignment", scope: scope, withdraw: true, code: codes.Unavailable},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			routeCallsBefore := routeCalls
 			if test.withdraw {
 				delete(gateway.observer.assignments, identity.Uid)
 			}
 			_, _, _, err := server.executionConnection(t.Context(), test.scope, false)
 			if status.Code(err) != test.code {
 				t.Fatalf("execution scope = %v, want %s", err, test.code)
+			}
+			if test.noRoute && routeCalls != routeCallsBefore {
+				t.Fatalf("invalid legacy request reached routing %d times", routeCalls-routeCallsBefore)
 			}
 			for _, detail := range status.Convert(err).Details() {
 				if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
@@ -750,10 +765,10 @@ func TestRuntimeDiscoveryEnqueuesTheEnvironmentAnEventConcerns(t *testing.T) {
 	g := &Server{observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]())}
 	defer g.observerQueue.ShutDown()
 	handler := g.RuntimeDiscoveryHandler()
-	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{reference.SandboxLabel: "test-pod-box"}}}
+	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{reference.EnvironmentLabel: "test-pod-box"}}}
 	handler.OnUpdate(labelled, labelled)
 	handler.OnAdd(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-unlabelled-pod"}}, false)
-	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{reference.SandboxLabel: "test-deleted-box"}}}})
+	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{reference.EnvironmentLabel: "test-deleted-box"}}}})
 	queued := make(map[string]struct{})
 	for g.observerQueue.Len() > 0 {
 		name, _ := g.observerQueue.Get()

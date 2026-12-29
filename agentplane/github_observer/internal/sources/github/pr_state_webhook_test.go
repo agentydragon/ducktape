@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"                    // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/google/uuid"
@@ -25,7 +26,7 @@ func TestWebhookPRStateNormalizesLowercaseReviewAndKeepsReviewCommit(t *testing.
 	if review == nil {
 		t.Fatal("review = nil, want a normalized review")
 	}
-	if review.PullRequestNumber != 7 || review.Review.ID != 91 || review.Review.State != githubmodel.ReviewApproved ||
+	if review.PullRequestNumber != 7 || review.Review.ID != 91 || review.Review.State != observation.ReviewApproved ||
 		review.Review.CommitSHA != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ||
 		review.Review.Action == nil || *review.Review.Action != "submitted" {
 		t.Errorf("review = %+v, want submitted review 91 with its own commit SHA", review)
@@ -40,7 +41,7 @@ func TestWebhookPRStateNormalizesDismissedReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lifecycle != nil || review == nil || review.Review.State != githubmodel.ReviewDismissed ||
+	if lifecycle != nil || review == nil || review.Review.State != observation.ReviewDismissed ||
 		review.Review.Action == nil || *review.Review.Action != "dismissed" {
 		t.Errorf("review = %+v, lifecycle = %+v; want a dismissed review", review, lifecycle)
 	}
@@ -78,14 +79,14 @@ func TestWebhookPRStateMapsLifecycleUsingStateAndMerged(t *testing.T) {
 		action string
 		state  string
 		merged bool
-		want   githubmodel.PullRequestState
+		want   observation.PullRequestState
 	}{
-		{name: "open", action: "opened", state: "open", want: githubmodel.PullRequestOpen},
-		{name: "reopened", action: "reopened", state: "open", want: githubmodel.PullRequestOpen},
-		{name: "synchronize", action: "synchronize", state: "open", want: githubmodel.PullRequestOpen},
-		{name: "edited", action: "edited", state: "open", want: githubmodel.PullRequestOpen},
-		{name: "closed", action: "closed", state: "closed", want: githubmodel.PullRequestClosed},
-		{name: "merged", action: "closed", state: "closed", merged: true, want: githubmodel.PullRequestMerged},
+		{name: "open", action: "opened", state: "open", want: observation.PullRequestOpen},
+		{name: "reopened", action: "reopened", state: "open", want: observation.PullRequestOpen},
+		{name: "synchronize", action: "synchronize", state: "open", want: observation.PullRequestOpen},
+		{name: "edited", action: "edited", state: "open", want: observation.PullRequestOpen},
+		{name: "closed", action: "closed", state: "closed", want: observation.PullRequestClosed},
+		{name: "merged", action: "closed", state: "closed", merged: true, want: observation.PullRequestMerged},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

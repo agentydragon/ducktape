@@ -42,7 +42,7 @@ var (
 			resources.BasicPassword{Header: "Authorization"},
 		},
 	}
-	githubRule = &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.github.com"}, Methods: []string{"GET", "POST"}, Paths: []string{"/repos/**"}, CredentialRef: &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: githubCredential.UID}}}}
+	githubRule = &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.github.com"}, Methods: []string{"GET", "POST"}, Paths: []string{"/repos/**"}, CredentialRef: &resourcepb.CredentialRef{Uid: githubCredential.UID}}}}
 	openRule   = &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"*.example.com"}}}}
 )
 

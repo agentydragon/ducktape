@@ -7,12 +7,23 @@ pytest_plugins = ("pytester",)
 
 # The nested test loads the deployment plugin by module name.
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
+# gazelle:include_dep //agentplane/system_tests/deployment:scripted_pytest_plugin
 
 
-def test_plugin_does_not_start_a_stack_for_unrelated_tests(pytester: pytest.Pytester) -> None:
+@pytest.mark.parametrize(
+    "plugins",
+    [
+        ("agentplane.system_tests.deployment.pytest_plugin",),
+        (
+            "agentplane.system_tests.deployment.pytest_plugin",
+            "agentplane.system_tests.deployment.scripted_pytest_plugin",
+        ),
+    ],
+)
+def test_plugin_does_not_start_a_stack_for_unrelated_tests(pytester: pytest.Pytester, plugins: tuple[str, ...]) -> None:
     pytester.makepyfile(
-        """
-        pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
+        f"""
+        pytest_plugins = {plugins!r}
 
         def test_helper():
             pass

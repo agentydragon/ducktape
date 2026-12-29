@@ -140,7 +140,6 @@ from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import CHATGPT_SUB_ROUTES, STAGING_APP_MODELS
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
-from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
 from cluster.cdk8s.agentplane.sandbox_pod import (
     PULL_SECRETS as SANDBOX_PULL_SECRETS,
     TOOL_CONFIG_GRANT,
@@ -1076,7 +1075,7 @@ def environment() -> Environment:
             hostname=_ACTIONS_HOSTNAME,
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
         ),
-        vm_sandboxes=True,
+        vm_environments=True,
         workspace_claim_size=f"{_WORKSPACE_SIZE_GIB}Gi",
         # The replicated class pins its copies and its diskless attachments to
         # topology.kubernetes.io/zone=hil-ovh, which kept VM guests off wyrm2 and
@@ -1163,7 +1162,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
             http_body_monitor=True,
-            database_reader=READER_TABLES,
             # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
             wal_compression="lz4",
         ),

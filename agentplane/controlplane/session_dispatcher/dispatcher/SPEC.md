@@ -187,7 +187,7 @@ providers retry their appends. Reads stay available.
   The name comes from an authoritative UID lookup for internal projections and policy.
   `Session.placement_generation` fences delivery and handoff. Generation starts at one, advances on native handoff
   and survives Runtime restart. Older servers omit it.
-- Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
+- Central sampler V1 keeps today's Environment-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.
 - `CreateSession` requires `identity.uid` (`INVALID_ARGUMENT` if absent).
@@ -492,7 +492,7 @@ legacy global cursor floor so older resume tokens remain invalid after deletion 
 The floor no longer advances.
 
 `WatchDispatches` uses notifications from `postgres/wakeups.Hub` to wake versioned database reads. Each
-notification carries the Session ID; a Session-scoped watch wakes only for its own Session, a Sandbox-scoped
+notification carries the Session ID; a Session-scoped watch wakes only for its own Session, an Environment-scoped
 watch for every Session. A fresh snapshot includes matching current Dispatch rows, ordered by version.
 Incremental reads return rows with a version greater than the cursor. Both apply the existing Session
 read scope. Environment filters match the retained Session’s Environment UID. Token encoding and decoding use
@@ -687,7 +687,7 @@ Activity updates use the same transactional Session versions and authorized publ
 
 Each Dispatcher replica runs a HostActivityObserver independently of delivery workers. Environment
 inventory events and committed Session versions identify exact Environment UIDs with hosted Sessions.
-Listener reconnect rescans committed rows. A PostgreSQL `sandbox_activity_watch` lease grants one
+Listener reconnect rescans committed rows. A PostgreSQL `session_activity_watch` lease grants one
 replica authoritative observation per Environment; contenders retry at its database-reported expiry.
 Replica loss permits takeover after expiry. Lease renewal failure cancels the stream.
 
@@ -717,7 +717,7 @@ CAUSE_DELETED is permanent for the exact UID and survives observer loss.
 
 Central observation reuses the same stream processing, wire-version guard, lease renewal and epoch
 fencing. The existing `central_sampler` target supplies its connection and Sessions SVID. Its
-singleton `central_sampler=true` row in `sandbox_activity_watch` leases one sampler watch across all
+singleton `central_sampler=true` row in `session_activity_watch` leases one sampler watch across all
 Dispatcher replicas, independently of every executor Environment. Hosted rows
 retain their unique Environment UID; exactly one key kind is present per row. A lost replica is replaced
 after lease expiry, with a new epoch and full snapshot. The sampler admits the Sessions SVID and

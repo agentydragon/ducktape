@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -16,7 +16,7 @@ type QuiesceResult struct {
 	Quiescing bool
 }
 
-// Quiescer asks a Sandbox's Environment Runtime to seal every Session. A non-nil ifIdleSince makes
+// Quiescer asks an Environment's Environment Runtime to seal every Session. A non-nil ifIdleSince makes
 // the request conditional: an Environment Runtime that is busy, or idle since another instant,
 // refuses with `ABORTED` instead of beginning to quiesce.
 type Quiescer interface {
@@ -24,23 +24,23 @@ type Quiescer interface {
 }
 
 // Publish admission and the retry deadline in one version-checked transaction.
-// An idle probe drains the route without committing the Sandbox to suspension.
-func (r *Reconciler) recordQuiesce(ctx context.Context, sb *environmentapi.Environment, w workload, uid string, snapshot RuntimeSnapshot) error {
-	if err := r.checkOwner(ctx, sb); err != nil {
+// An idle probe drains the route without committing the Environment to suspension.
+func (r *Reconciler) recordQuiesce(ctx context.Context, environment *environmentapi.Environment, w workload, uid string, snapshot RuntimeSnapshot) error {
+	if err := r.checkOwner(ctx, environment); err != nil {
 		return err
 	}
 	now := r.Now()
-	sb.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: uid, AttemptedAt: metav1.NewTime(now)}
-	sb.Status.RuntimeAssignment = runtimeAssignmentForMode(sb, w, snapshot, false, true, now)
-	return r.Rows.WriteStatus(ctx, sb)
+	environment.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: uid, AttemptedAt: metav1.NewTime(now)}
+	environment.Status.RuntimeAssignment = runtimeAssignmentForMode(environment, w, snapshot, false, true, now)
+	return r.Rows.WriteStatus(ctx, environment)
 }
 
-func (r *Reconciler) sendQuiesce(ctx context.Context, sb *environmentapi.Environment, idle *time.Time) (QuiesceResult, error) {
-	if err := r.checkOwner(ctx, sb); err != nil {
+func (r *Reconciler) sendQuiesce(ctx context.Context, environment *environmentapi.Environment, idle *time.Time) (QuiesceResult, error) {
+	if err := r.checkOwner(ctx, environment); err != nil {
 		return QuiesceResult{}, err
 	}
-	result, err := r.Quiescer.Quiesce(ctx, sb, idle)
-	if lost := r.checkOwner(ctx, sb); lost != nil {
+	result, err := r.Quiescer.Quiesce(ctx, environment, idle)
+	if lost := r.checkOwner(ctx, environment); lost != nil {
 		return QuiesceResult{}, lost
 	}
 	return result, err

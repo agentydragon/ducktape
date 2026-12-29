@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	"github.com/google/go-github/v93/github"
@@ -11,7 +12,7 @@ import (
 
 // PullRequestReviews reads submitted and dismissed reviews for one pull request. Pending reviews are not events
 // and are omitted. GitHub returns review records in chronological order; the client preserves that order.
-func (c *Client) PullRequestReviews(ctx context.Context, repository string, number int, installationID int64) ([]githubmodel.ReviewObservation, error) {
+func (c *Client) PullRequestReviews(ctx context.Context, repository string, number int, installationID int64) ([]observation.Review, error) {
 	owner, name, err := splitRepository(repository)
 	if err != nil {
 		return nil, err
@@ -20,7 +21,7 @@ func (c *Client) PullRequestReviews(ctx context.Context, repository string, numb
 		return nil, errors.New("pull request number must be above 0")
 	}
 
-	observations := make([]githubmodel.ReviewObservation, 0)
+	observations := make([]observation.Review, 0)
 	pages := installationPages(ctx, c, installationID, coreReads, "pull request reviews", func(ctx context.Context, client *github.Client, opts github.ListOptions) ([]*github.PullRequestReview, *github.Response, error) {
 		return client.PullRequests.ListReviews(ctx, owner, name, number, &opts)
 	})
@@ -29,12 +30,12 @@ func (c *Client) PullRequestReviews(ctx context.Context, repository string, numb
 			return nil, err
 		}
 		for _, review := range reviews {
-			observation, err := ReviewObservation(review)
+			observed, err := ReviewObservation(review)
 			if err != nil {
 				return nil, err
 			}
-			if observation != nil {
-				observations = append(observations, *observation)
+			if observed != nil {
+				observations = append(observations, *observed)
 			}
 		}
 	}
@@ -43,23 +44,23 @@ func (c *Client) PullRequestReviews(ctx context.Context, repository string, numb
 
 // ReviewObservation normalizes the review fields shared by the REST list and pull_request_review webhook. It
 // deliberately preserves review.CommitID rather than matching it against the pull request's current head.
-func ReviewObservation(review *github.PullRequestReview) (*githubmodel.ReviewObservation, error) {
+func ReviewObservation(review *github.PullRequestReview) (*observation.Review, error) {
 	if review == nil {
 		return nil, &InvalidResponseError{Reason: "pull request review is missing"}
 	}
 
-	var state githubmodel.ReviewState
+	var state observation.ReviewState
 	switch review.GetState() {
 	case "PENDING", "pending":
 		return nil, nil
 	case "APPROVED", "approved":
-		state = githubmodel.ReviewApproved
+		state = observation.ReviewApproved
 	case "CHANGES_REQUESTED", "changes_requested":
-		state = githubmodel.ReviewChangesRequested
+		state = observation.ReviewChangesRequested
 	case "COMMENTED", "commented":
-		state = githubmodel.ReviewCommented
+		state = observation.ReviewCommented
 	case "DISMISSED", "dismissed":
-		state = githubmodel.ReviewDismissed
+		state = observation.ReviewDismissed
 	default:
 		return nil, &InvalidResponseError{Reason: "pull request review state is invalid"}
 	}
@@ -76,9 +77,9 @@ func ReviewObservation(review *github.PullRequestReview) (*githubmodel.ReviewObs
 		return nil, &InvalidResponseError{Reason: "pull request review commit SHA is missing or invalid"}
 	}
 
-	return &githubmodel.ReviewObservation{
+	return &observation.Review{
 		ID:          review.GetID(),
-		Reviewer:    githubmodel.Reviewer{ID: reviewer.GetID(), Login: reviewer.GetLogin()},
+		Reviewer:    observation.Reviewer{ID: reviewer.GetID(), Login: reviewer.GetLogin()},
 		State:       state,
 		CommitSHA:   commitSHA,
 		SubmittedAt: timestampTime(review.SubmittedAt),

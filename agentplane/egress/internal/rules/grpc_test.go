@@ -157,7 +157,7 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 	workload := rulesWorkload(t, "db-reader")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity.UID)
-	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: "db-reader", Uid: "credential-uid"}, Endpoint: &resourcepb.PostgresRule{
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Uid: "credential-uid"}, Endpoint: &resourcepb.PostgresRule{
 		Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
 		Username: "app-reader", ClusterInternal: true,
 	}}}}))
@@ -206,7 +206,7 @@ func TestGetRulesDoesNotAdvertiseUnpinnedCredential(t *testing.T) {
 			workload := rulesWorkload(t, "sb")
 			index := policy.NewIndex()
 			index.Rules.PutIdentity(workload.Identity.UID)
-			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.github.com"}, CredentialRef: &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: uid}}}}))
+			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.github.com"}, CredentialRef: &resourcepb.CredentialRef{Uid: uid}}}}))
 			index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "grant", "github"))
 			index.PutCredential(githubCredential)
 			fixture := serveGRPC(t, workload, index)

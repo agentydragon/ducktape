@@ -63,6 +63,6 @@ def _backend(models: Models) -> Backend:
 
 
 def _runtime(env: Environment) -> EnvironmentRuntime:
-    if env.vm_sandboxes:
+    if env.vm_environments:
         return EnvironmentRuntime.KUBEVIRT
     return EnvironmentRuntime.POD

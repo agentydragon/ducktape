@@ -270,21 +270,21 @@ func TestASessionBindsToItsFirstEnvironmentUID(t *testing.T) {
 	db := testDB(t)
 	store := NewStore(db, Options{})
 	sessionID := uuid.New()
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-first"); err != nil {
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-first"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-first"); err != nil {
-		t.Fatalf("same Sandbox reconnect: %v", err)
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-first"); err != nil {
+		t.Fatalf("same Environment reconnect: %v", err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
 		t.Fatalf("same-name replacement: %v, want ErrEnvironmentMismatch", err)
 	}
 	var got string
 	if err := db.QueryRowContext(t.Context(), `SELECT environment_uid FROM session_history WHERE id = $1`, sessionID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if got != "sandbox-uid-first" {
-		t.Fatalf("recorded Sandbox UID = %q, want the original UID", got)
+	if got != "environment-uid-first" {
+		t.Fatalf("recorded Environment UID = %q, want the original UID", got)
 	}
 }
 
@@ -294,10 +294,10 @@ func TestAReconnectedWriterFillsAnUnknownEnvironmentUIDOnce(t *testing.T) {
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-first"); err != nil {
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-first"); err != nil {
 		t.Fatalf("fill unknown UID: %v", err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
 		t.Fatalf("replacement after fill: %v, want ErrEnvironmentMismatch", err)
 	}
 }
@@ -811,7 +811,7 @@ func TestReadSequencesRequiresAPositiveBatchAndNonzeroSequences(t *testing.T) {
 
 var (
 	testIdentityWriter      = IdentityWriter{Identity{Name: "test-agent", UID: "test-agent-uid"}}
-	testIdentityEnvironment = Environment{Name: "test-sandbox", UID: "test-sandbox-uid"}
+	testIdentityEnvironment = Environment{Name: "test-environment", UID: "test-environment-uid"}
 )
 
 func TestPlacedSuccessorReplaysBacklogAndFencesOpenStream(t *testing.T) {
@@ -955,9 +955,9 @@ func TestAnIdentityWriterBindsByIncarnationAndEnvironment(t *testing.T) {
 	successor.UID = "test-successor-uid"
 	_, err := store.BindIdentityWriter(t.Context(), sessionID, successor, testIdentityEnvironment, nil)
 	assertError(t, err, ErrWriterMismatch)
-	// One Identity may run several Sandboxes; a Session stays with the one it began in.
+	// One Identity may run several Environments; a Session stays with the one it began in.
 	otherEnvironment := testIdentityEnvironment
-	otherEnvironment.Name, otherEnvironment.UID = "test-other-sandbox", "test-other-sandbox-uid"
+	otherEnvironment.Name, otherEnvironment.UID = "test-other-environment", "test-other-environment-uid"
 	_, err = store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, otherEnvironment, nil)
 	assertError(t, err, ErrEnvironmentMismatch)
 	_, err = store.BindWriter(t.Context(), sessionID, testWriter, "")
@@ -980,12 +980,12 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 		}
 	}
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Environment{}, &identity); err != nil {
-		t.Fatalf("reconnect without Sandbox provenance: %v", err)
+		t.Fatalf("reconnect without Environment provenance: %v", err)
 	}
 	replacementEnvironment := testIdentityEnvironment
-	replacementEnvironment.UID = "replacement-sandbox-uid"
+	replacementEnvironment.UID = "replacement-environment-uid"
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, replacementEnvironment, &identity); !errors.Is(err, ErrEnvironmentMismatch) {
-		t.Fatalf("replacement Sandbox UID: %v, want ErrEnvironmentMismatch", err)
+		t.Fatalf("replacement Environment UID: %v, want ErrEnvironmentMismatch", err)
 	}
 	var serviceURI, identityName, identityUID string
 	var accountUID, environmentName, environmentUID sql.NullString

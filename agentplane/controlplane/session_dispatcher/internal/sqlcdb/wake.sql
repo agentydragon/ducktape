@@ -16,7 +16,7 @@ FROM public.service_wake_attempt WHERE attempted_at > sqlc.arg(window_start) AND
 SELECT count(*) AS attempts, COALESCE(min(attempted_at), sqlc.arg(window_start))::timestamptz AS oldest,
     (count(*) FILTER (WHERE sandbox_uid = sqlc.arg(sandbox_uid) AND wake_generation = sqlc.arg(wake_generation)) > 0)::bool AS duplicate
 FROM public.wake_attempt WHERE attempted_at > sqlc.arg(window_start)
-    AND caller_namespace = sqlc.arg(caller_namespace) AND caller_name = sqlc.arg(caller_name) AND caller_uid IN (sqlc.arg(caller_uid), '');
+    AND caller_namespace = sqlc.arg(caller_namespace) AND caller_name = sqlc.arg(caller_name) AND caller_uid = sqlc.arg(caller_uid);
 
 -- name: InsertServiceWakeAttempt :exec
 INSERT INTO public.service_wake_attempt (sandbox_uid, wake_generation, attempted_at, service_spiffe_id) VALUES ($1, $2, $3, $4);
@@ -87,7 +87,7 @@ UPDATE session SET state_value = sqlc.arg(failed_state), reason = sqlc.arg(reaso
     delivery_blocker = COALESCE(sqlc.narg(blocker)::bytea, session.delivery_blocker), wake_assessment = sqlc.arg(wake_assessment)
 WHERE session.session_id = sqlc.arg(target_id) AND session.session_id = sqlc.arg(session_id) AND session.state_value = sqlc.arg(waiting_state)
 RETURNING sqlc.embed(session),
-    COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
-        OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
+    COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.environment_uid, w.stream_epoch FROM session_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
+        OR session.activity_epoch IN (SELECT w.stream_epoch FROM session_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
         AND p.environment_uid = session.sandbox_uid) AS placement_generation;

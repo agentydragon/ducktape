@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -9,14 +9,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 )
 
-// TemplateRecords holds the templates Sandboxes name: the Environments database (recordstore.Store).
+// TemplateRecords holds the templates Environments name: the Environments database (recordstore.Store).
 type TemplateRecords interface {
 	TemplateByUID(ctx context.Context, uid string) (recordstore.Template, error)
 	SubscribeTemplateNames(changed func(name string)) (reconnected <-chan struct{}, stop func(), err error)
 }
 
 // templateChanges retries starts that depend on a changed template. Running
-// Sandboxes pick up the template only on their next start.
+// Environments pick up the template only on their next start.
 func templateChanges(templates TemplateRecords, rows environmentLister, namespace string) source.Source {
 	return source.Func(func(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
 		// Keep the LISTEN callback nonblocking. The empty key coalesces a full

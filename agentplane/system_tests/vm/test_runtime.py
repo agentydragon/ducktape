@@ -12,7 +12,7 @@ from agentplane.system_tests.deployment import rendered_fixture, stack
 from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.vm import (
     boot_rcu,
-    environments as vm_sandboxes,
+    environments as vm_environments,
     host_qemu,
     infrastructure as vm_infrastructure,
 )
@@ -85,7 +85,7 @@ def test_vm_runtime_skips_qmp_report_probe_for_opted_in_passive_timeline(
     calls: list[str] = []
     monkeypatch.setenv(host_qemu.VIRTIOFSD_TIMELINE_ENV, "1")
     monkeypatch.setattr(host_qemu, "snapshot_pending", lambda *_args: calls.append("qmp"))
-    monkeypatch.setattr(vm_sandboxes, "report", lambda *_args: "report")
+    monkeypatch.setattr(vm_environments, "report", lambda *_args: "report")
 
     runtime = VmRuntime()
     k3s = baseline.K3s(tmp_path, tmp_path / "unused-binary")
@@ -188,8 +188,8 @@ def test_boot_rcu_observer_opt_in_mutates_each_vm_template_once(
     runtime.configure(objects)
 
     for value in map(_kernel_args, objects):
-        assert value.split().count(vm_sandboxes.BOOT_RCU_OBSERVER_ARG) == 1
-        assert value.split().count(vm_sandboxes.BOOT_RCU_WINDOW_ARG) == 1
+        assert value.split().count(vm_environments.BOOT_RCU_OBSERVER_ARG) == 1
+        assert value.split().count(vm_environments.BOOT_RCU_WINDOW_ARG) == 1
     assert runtime._boot_rcu_observer is True
 
 
@@ -207,11 +207,11 @@ def test_shutdown_sysrq_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = VmRuntime()
     runtime.configure(objects)
 
-    assert all(vm_sandboxes.SHUTDOWN_SYSRQ_ARG not in _kernel_args(obj).split() for obj in objects[:2])
+    assert all(vm_environments.SHUTDOWN_SYSRQ_ARG not in _kernel_args(obj).split() for obj in objects[:2])
     monkeypatch.setenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", "1")
     runtime.configure(objects)
     runtime.configure(objects)
-    assert all(_kernel_args(obj).split().count(vm_sandboxes.SHUTDOWN_SYSRQ_ARG) == 1 for obj in objects[:2])
+    assert all(_kernel_args(obj).split().count(vm_environments.SHUTDOWN_SYSRQ_ARG) == 1 for obj in objects[:2])
     monkeypatch.setenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", "invalid")
     with pytest.raises(ValueError, match="AGENTPLANE_VM_SHUTDOWN_SYSRQ"):
         runtime.configure(objects)

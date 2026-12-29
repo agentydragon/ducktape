@@ -25,10 +25,10 @@ visual("test_volumes_picker", "both", async (page, capture) => {
   await capture({ target: page.locator("#app") });
   const allocation = page.locator("details").filter({ has: page.locator('summary:text-is("Create volume")') });
   await allocation.locator("summary").click();
-  await page.getByRole("combobox", { name: "Storage pool", exact: true }).click();
+  await allocation.getByRole("combobox", { name: "Storage pool", exact: true }).click();
   await page.getByRole("option", { name: "builds", exact: true }).click();
   await capture({ target: allocation, checkpoint: "pool-allocation" });
-  await page.getByLabel("Capacity (GiB)", { exact: true }).fill("42");
+  await allocation.getByLabel("Capacity (GiB)", { exact: true }).fill("42");
   await allocation.locator("button").filter({ hasText: "Create volume" }).click();
   await expect(picker.getByText("test-storage", { exact: true })).toBeVisible();
 });
@@ -112,13 +112,12 @@ visual("test_environment_form_test_coder_preset_layout", "both", async (page, ca
   const workspace = page.getByRole("group", { name: "Workspace volume" });
   await expect(workspace.getByRole("combobox", { name: "Storage pool" })).toHaveValue("builds");
   await expect(workspace.getByLabel("Capacity (GiB)")).toHaveValue("20");
-  await expect(page.getByRole("combobox", { name: "Runtime template" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Memory limit" })).toHaveValue("8Gi");
   await expect(
     page.getByText(
-      "Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
+      "Fills the Pod or VM, storage, policy sets, and inbox tags. Session defaults stay in app configuration."
     )
   ).toBeVisible();
-  await expect(page.getByText("The Pod or VM shape this Environment runs on")).toBeVisible();
   await expect(page.locator('.mantine-Pill-root:has-text("test-pr-failed-jobs")').first()).toBeAttached();
   await expect(page.locator(".mantine-Pill-root")).toHaveCount(14);
   const environments = page
@@ -155,4 +154,13 @@ visual("test_launch_storage_recovery", "both", async (page, capture) => {
   await expect(workspace.getByRole("combobox", { name: "Storage pool" })).toHaveCount(0);
   await expect(store.getByLabel("Capacity (bytes)")).toHaveValue("100000000000");
   await capture({ target: workspace, checkpoint: "reused-workspace" });
+});
+
+visual("test_environment_form_vm", "both", async (page, capture) => {
+  await mount(page, "/environments?preset=test-coder");
+  const memory = page.getByRole("textbox", { name: "Memory limit" });
+  await expect(memory).toHaveValue("8Gi");
+  await page.getByText("VM", { exact: true }).click();
+  await expect(memory).toHaveCount(0);
+  await capture({ target: page.getByRole("group", { name: "Environment", exact: true }) });
 });

@@ -185,7 +185,7 @@ func newJournalAuditFixture(t *testing.T) journalAuditFixture {
 		&eventpb.Event{Observation: &eventpb.Event_HarnessStarted{HarnessStarted: &eventpb.HarnessStarted{}}},
 		&eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "tail", Text: "recent"}}},
 	)
-	session, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	session, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}

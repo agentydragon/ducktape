@@ -98,7 +98,7 @@ type Server struct {
 	policyHealth *watchhealth.Health
 	rpcHealth    *health.Server
 	proxy        *runtimeProxy
-	// rows answers Sandbox reads.
+	// rows answers Environment reads.
 	rows    *recordstore.Store
 	mu      sync.RWMutex
 	serving bool
@@ -115,7 +115,7 @@ type PolicyView struct {
 // New validates settings and local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's reconciliation caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-// records holds the Sandbox records and the templates, and must be listening.
+// records holds the Environment records and the templates, and must be listening.
 func New(
 	settings *environmentsconfig.EnvironmentService, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme,
 	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *environmentclaims.Owner,
@@ -125,7 +125,7 @@ func New(
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
 	}
 	if records == nil {
-		return nil, errors.New("EnvironmentService needs the Sandbox record store")
+		return nil, errors.New("EnvironmentService needs the Environment record store")
 	}
 	if err := protosettings.Validate(settings); err != nil {
 		return nil, err
@@ -196,6 +196,7 @@ func New(
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
 		StoragePoolWriters:        sets.New(settings.GetStoragePoolWriters()...),
 		MinimumIdleSuspendAfter:   settings.GetMinimumIdleSuspendAfter().AsDuration(),
+		AcceptTemplateCreates:     settings.GetAcceptTemplateCreates(),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
@@ -346,15 +347,15 @@ func (a *lifecycleAuthority) Check(ctx context.Context, request *environmentrunt
 	if f.GetHolder() == "" || f.ResourceVersion == "" || f.EnvironmentUid == "" || f.AssignmentGeneration == 0 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle fence")
 	}
-	sb, err := a.records.GetByUID(ctx, a.namespace, f.EnvironmentUid)
+	environment, err := a.records.GetByUID(ctx, a.namespace, f.EnvironmentUid)
 	if errors.Is(err, recordstore.ErrNotFound) {
 		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
 	}
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot read lifecycle attempt", err)
 	}
-	route := sb.Status.RuntimeAssignment
-	if (f.EnvironmentName != "" && f.EnvironmentName != sb.Name) || string(sb.UID) != f.EnvironmentUid || sb.Revision != f.ResourceVersion || route == nil ||
+	route := environment.Status.RuntimeAssignment
+	if (f.EnvironmentName != "" && f.EnvironmentName != environment.Name) || string(environment.UID) != f.EnvironmentUid || environment.Revision != f.ResourceVersion || route == nil ||
 		route.Admission != environmentapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
 		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
 	}
@@ -363,18 +364,18 @@ func (a *lifecycleAuthority) Check(ctx context.Context, request *environmentrunt
 	}
 	switch f.Operation {
 	case environmentruntimepb.LifecycleFence_OPERATION_QUIESCE:
-		if attempt := sb.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != route.IncarnationUID {
+		if attempt := environment.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != route.IncarnationUID {
 			return nil, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")
 		}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown lifecycle operation")
 	}
-	owned, err := a.records.CheckController(ctx, sb, f.Holder)
+	owned, err := a.records.CheckController(ctx, environment, f.Holder)
 	if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot verify Sandbox owner", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot verify Environment owner", err)
 	}
 	if !owned {
-		return nil, status.Error(codes.FailedPrecondition, "Sandbox ownership changed or expired")
+		return nil, status.Error(codes.FailedPrecondition, "Environment ownership changed or expired")
 	}
 	return &environmentruntimepb.LifecycleAuthorityServiceCheckResponse{}, nil
 }

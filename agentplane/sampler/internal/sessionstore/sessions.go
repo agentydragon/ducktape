@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -102,7 +103,7 @@ func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconf
 }
 
 func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle, platformInstructions *string) (*Session, error) {
-	if request == nil || request.GetSessionId() == "" || request.GetSpec() == nil || ownerKey == "" || (platformInstructions != nil && strings.TrimSpace(*platformInstructions) == "") {
+	if request == nil || request.GetSessionId() == "" || request.GetSpec() == nil || !peertls.IsServiceURI(ownerKey) || (platformInstructions != nil && strings.TrimSpace(*platformInstructions) == "") {
 		return nil, protocol.ErrInvalid
 	}
 	executor := request.GetExecutor()
@@ -179,8 +180,8 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			SourceID: uuid.NewString(), SetupState: setupState,
 		}
 		if err := q.InsertSession(ctx, sqlcdb.InsertSessionParams{
-			SessionID: opened.ID, ConversationID: opened.ConversationID, AccountUID: legacyAccountUID(opened.OwnerKey),
-			ServiceSpiffeID: serviceSPIFFEID(opened.OwnerKey), Configuration: opened.Configuration, Model: opened.Model,
+			SessionID: opened.ID, ConversationID: opened.ConversationID,
+			ServiceSpiffeID: opened.OwnerKey, Configuration: opened.Configuration, Model: opened.Model,
 			Effort: opened.Effort, SourceID: opened.SourceID, SetupState: int32(setupState),
 		}); err != nil {
 			return err
@@ -323,19 +324,4 @@ func Describe(session *Session) (*sampleradminpb.SessionDescription, error) {
 		ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Blocked: session.Blocked,
 		BlockedReason: blockedReason,
 	}, nil
-}
-
-// Service owners use a separate column; a certificate never supplies an account UID.
-func legacyAccountUID(owner string) string {
-	if strings.HasPrefix(owner, "spiffe://") {
-		return ""
-	}
-	return owner
-}
-
-func serviceSPIFFEID(owner string) *string {
-	if strings.HasPrefix(owner, "spiffe://") {
-		return &owner
-	}
-	return nil
 }

@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -39,8 +39,8 @@ func (k *KubernetesBackend) createPod(ctx context.Context, environment *environm
 	}
 	if err := k.createChild(ctx, environment, "Pod", pod); err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			// A Pod this Sandbox does not control holds the name.
-			return nil, &unready{reason: "PodConflict", message: fmt.Sprintf("Pod %s exists and is not this Sandbox's", pod.Name)}, nil
+			// A Pod this Environment does not control holds the name.
+			return nil, &unready{reason: "PodConflict", message: fmt.Sprintf("Pod %s exists and is not this Environment's", pod.Name)}, nil
 		}
 		return nil, nil, err
 	}

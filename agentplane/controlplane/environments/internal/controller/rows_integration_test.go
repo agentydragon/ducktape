@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"errors"
@@ -16,10 +16,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-// A Sandbox runs from its row and keeps its status there; once its deletion is requested, the controller tears it down,
+// An Environment runs from its row and keeps its status there; once its deletion is requested, the controller tears it down,
 // revokes its registration and removes the row.
 func TestEnvironmentRunsFromItsRow(t *testing.T) {
-	const ns = "sandbox-rows"
+	const ns = "environment-rows"
 	f := startController(t, ns)
 	ctx, rows := f.ctx, f.rows
 	agent := f.policy.CreateIdentityAndWait(t, "rows-agent")
@@ -36,11 +36,11 @@ func TestEnvironmentRunsFromItsRow(t *testing.T) {
 		return err == nil && f.objects.Get(ctx, key, &pod) == nil && row.Status.RunnerCredential != nil &&
 			row.Status.RunnerCredential.PodUID == string(pod.UID)
 	})
-	if pod.Labels[reference.SandboxUIDLabel] != string(environment.UID) || len(pod.OwnerReferences) != 0 {
+	if pod.Labels[reference.EnvironmentUIDLabel] != string(environment.UID) || len(pod.OwnerReferences) != 0 {
 		t.Fatalf("Pod labels %v and owners %v, want the row's UID label and no owner", pod.Labels, pod.OwnerReferences)
 	}
 	if _, err := f.policy.WorkloadRecords().Get(ctx, key.Namespace, key.Name); err != nil {
-		t.Fatalf("the registration of a Sandbox with no custom resource: %v", err)
+		t.Fatalf("the registration of an Environment with no custom resource: %v", err)
 	}
 
 	// The controller writes the row's status meanwhile, so the deletion retries on the row it read.

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
@@ -126,7 +127,7 @@ func inInstallation(id int64) deliveryOption {
 }
 
 func inRepository(id int64, name string) deliveryOption {
-	return func(i *githubstate.Ingest) { i.Repository = &githubmodel.Repository{ID: id, Name: name} }
+	return func(i *githubstate.Ingest) { i.Repository = &observation.Repository{ID: id, Name: name} }
 }
 
 // labelled sets a payload that tells the delivery apart in an mailbox.
@@ -163,7 +164,7 @@ func (g githubFixture) delivery(event string, options ...deliveryOption) githubs
 	digest := sha256.Sum256(id[:])
 	ingest := githubstate.Ingest{
 		AppID: g.app, DeliveryID: id, InstallationID: g.installation,
-		Projection: githubstate.Projection{Repository: &githubmodel.Repository{ID: g.repository, Name: testRepositoryName}},
+		Projection: githubstate.Projection{Repository: &observation.Repository{ID: g.repository, Name: testRepositoryName}},
 		Event:      event, Digest: digest[:], Payload: json.RawMessage(fmt.Sprintf(`{"delivery": %q}`, id)),
 	}
 	for _, option := range options {
@@ -276,8 +277,8 @@ func (g githubFixture) addRevision(t *testing.T, subject githubstate.SubjectKey,
 const forkName = "test-fork-owner/test-repo"
 
 // fork is a repository other than the fixture's, which an installation can be granted access to.
-func (g githubFixture) fork(offset int64) githubmodel.Repository {
-	return githubmodel.Repository{ID: g.repository + offset, Name: forkName}
+func (g githubFixture) fork(offset int64) observation.Repository {
+	return observation.Repository{ID: g.repository + offset, Name: forkName}
 }
 
 // A githubStep is what a worker has read to record one page for a subscription.

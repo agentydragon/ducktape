@@ -34,6 +34,7 @@ from cluster.cdk8s.agentplane import (
     egress,
     environment_pod,
     environment_service,
+    environment_vm,
     policy_controller,
     runtime_gateway,
     session_dispatcher,
@@ -253,7 +254,7 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
                 resources=[custom_resource("", "persistentvolumeclaims")],
                 verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
             ),
-            # A VM Sandbox's VM, kept halted while it is stopped, and the VMI it reads status from.
+            # A VM Environment's VM, kept halted while it is stopped, and the VMI it reads status from.
             RolePolicyRule(
                 resources=[custom_resource("kubevirt.io", "virtualmachines")],
                 verbs=["get", "list", "watch", "create", "update", "delete"],
@@ -336,6 +337,7 @@ def mount_settings(
         ),
         # Rendered only when set, like the other opt-in keys.
         independent_volume_defaults=env.independent_volume_defaults or None,
+        accept_template_creates=env.accept_template_creates or None,
         template_writers=sorted(template_writers),
         storage_pool_writers=sorted(env.storage_pool_writers),
     )
@@ -359,6 +361,8 @@ def mount_settings(
         runtime_watch_heartbeat_timeout=env.runtime_watch_heartbeat_timeout,
         quiesce_timeout=env.quiesce_timeout,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
+        pod_setup_config_map=environment_pod.POD_SETUP_NAME,
+        vm_setup_config_map=environment_vm.SETUP_NAME if env.vm_environments else None,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )
     SettingsFile(

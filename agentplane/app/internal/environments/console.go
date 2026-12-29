@@ -24,7 +24,7 @@ type ConsoleUnavailableError struct {
 }
 
 func (e *ConsoleUnavailableError) Error() string {
-	return fmt.Sprintf("sandbox %s has no attachable VM console: Kubernetes answered %d", e.Name, e.Status)
+	return fmt.Sprintf("Environment %s has no attachable VM console: Kubernetes answered %d", e.Name, e.Status)
 }
 
 // ConsoleConnector connects through KubeVirt's supported typed client. The typed client applies
@@ -52,7 +52,7 @@ func (c *ConsoleConnector) instanceUID(ctx context.Context, target *identitypb.E
 	if err != nil {
 		return "", fmt.Errorf("read console instance: %w", err)
 	}
-	if vmi.UID == "" || vmi.DeletionTimestamp != nil || vmi.Labels[reference.SandboxUIDLabel] != target.Uid {
+	if vmi.UID == "" || vmi.DeletionTimestamp != nil || vmi.Labels[reference.EnvironmentUIDLabel] != target.Uid {
 		return "", errors.New("console instance does not match the selected Environment")
 	}
 	return string(vmi.UID), nil

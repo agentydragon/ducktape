@@ -14,19 +14,24 @@ from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios import central_sampler
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
+# gazelle:include_dep //agentplane/system_tests/deployment:scripted_pytest_plugin
 # gazelle:include_dep //agentplane/system_tests/driver:native_fixtures
-pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin", "agentplane.system_tests.driver.native_fixtures")
+pytest_plugins = (
+    "agentplane.system_tests.deployment.pytest_plugin",
+    "agentplane.system_tests.deployment.scripted_pytest_plugin",
+    "agentplane.system_tests.driver.native_fixtures",
+)
 
 
 @pytest.mark.scripted_model
 @pytest.mark.timeout(600)
-async def test_pod_central_sampler_exec_resumes_after_sandbox_suspend_resume(
+async def test_pod_central_sampler_exec_resumes_after_environment_suspend_resume(
     cluster: Cluster, native_platform: NativePlatformClients, scripted: ScriptedUpstream, stack_inputs: StackInputs
 ) -> None:
     selected_model_ids = stack_inputs.fixture.selected_model_ids
     if selected_model_ids is None or selected_model_ids.central_sampler is None:
         raise ValueError("central sampler fixture is missing its selected model ID")
-    await central_sampler.pod_exec_session_rebinds_after_sandbox_suspend_resume(
+    await central_sampler.pod_exec_session_rebinds_after_environment_suspend_resume(
         cluster,
         native_platform.environment,
         scripted,

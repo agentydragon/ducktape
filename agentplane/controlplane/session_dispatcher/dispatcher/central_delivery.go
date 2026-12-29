@@ -28,7 +28,7 @@ type sessionReader interface {
 }
 
 // SessionDeliveryRouter keeps Environment-hosted execution local and routes centrally persisted
-// Sessions directly to their sampler. The execution Sandbox is a binding,
+// Sessions directly to their sampler. The execution Environment is a binding,
 // not the authority for the central conversation's lifetime.
 type SessionDeliveryRouter struct {
 	Host   *HarnessHostClient

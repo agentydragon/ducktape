@@ -9,18 +9,18 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 )
 
 func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	runnerURI := workloadURI(t, "workload-credential")
+	ca := peertlstesting.NewCA(t)
+	runnerURI := peertlstesting.WorkloadURI(t, "workload-credential")
 	initial := ca.Issue(t, runnerURI)
 	rotated := ca.Issue(t, runnerURI)
-	otherURI := workloadURI(t, "other-credential")
+	otherURI := peertlstesting.WorkloadURI(t, "other-credential")
 	changedIdentity := ca.Issue(t, otherURI)
-	workloadServer := environmentruntimetransporttesting.NewWorkloadAPI(t, initial, runnerURI)
+	workloadServer := peertlstesting.NewWorkloadAPI(t, initial, runnerURI)
 	security := peertls.Security{
 		Mode: peertls.MutualTLS,
 		TLS:  &peertls.Config{WorkloadAPISocket: workloadServer.Endpoint},
@@ -51,7 +51,7 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := peerLeaf(t, initialInfo); string(got.Raw) != string(environmentruntimetransporttesting.ReadCertificateDER(t, initial.CertFile)) {
+	if got := peerLeaf(t, initialInfo); string(got.Raw) != string(peertlstesting.ReadCertificateDER(t, initial.CertFile)) {
 		t.Fatal("initial Workload API handshake did not present the initial SVID")
 	}
 
@@ -74,7 +74,7 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 		}
 	}
 	<-rotationDone
-	rotatedDER := environmentruntimetransporttesting.ReadCertificateDER(t, rotated.CertFile)
+	rotatedDER := peertlstesting.ReadCertificateDER(t, rotated.CertFile)
 	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		clientInfo, _, err := handshake(t, clientCredentials, serverCredentials)
 		if err != nil {

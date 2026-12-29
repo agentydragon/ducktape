@@ -134,6 +134,9 @@ ENVIRONMENT_TOOLS_REFERENCE = "registry-gitlab.allegedly.works/agentydragon/duck
 HARNESSES_IMAGES = {
     "//agentplane/system_tests/deployment:environment_tools_harnesses_image": ENVIRONMENT_TOOLS_REFERENCE,
 }
+CODEX_HARNESSES_IMAGES = {
+    "//agentplane/system_tests/deployment:environment_tools_codex_image": ENVIRONMENT_TOOLS_REFERENCE,
+}
 CENTRAL_IMAGES = {
     "//agentplane/sampler/cmd:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:unset",
 }

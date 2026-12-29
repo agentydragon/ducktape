@@ -3,6 +3,7 @@ load(
     "//agentplane/system_tests/k3s:defs.bzl",
     "APP_IMAGES",
     "BACKEND_SERVICE_IMAGES",
+    "CODEX_HARNESSES_IMAGES",
     "DELETION_TEST_DISK_IMAGE",
     "ENVIRONMENT_TOOLS_REFERENCE",
     "HARNESSES_IMAGES",
@@ -53,7 +54,14 @@ image_manifest(
 image_manifest(
     name = "deletion_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | DELETION_TEST_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | CODEX_HARNESSES_IMAGES | DELETION_TEST_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+image_manifest(
+    name = "dispatcher_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | CODEX_HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
@@ -117,7 +125,7 @@ POD_NATIVE_FIXTURE = k3s_fixture(
 )
 
 DISPATCHER_FIXTURE = k3s_fixture(
-    images = ":pod_native_image_manifest",
+    images = ":dispatcher_image_manifest",
     manifests = ":dispatcher_manifests.json",
 )
 
@@ -365,6 +373,7 @@ py_test(
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/system_tests:app_fixtures",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:scripted_pytest_plugin",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:environment",
         "//agentplane/system_tests/driver:executor",
@@ -396,6 +405,7 @@ py_test(
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests:app_fixtures",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:scripted_pytest_plugin",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:offered_models",
@@ -658,6 +668,7 @@ py_test(
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/deployment:scripted_pytest_plugin",
         "//agentplane/system_tests/deployment:stack",
         "//agentplane/system_tests/driver:case_batch",
         "//agentplane/system_tests/driver:cluster",

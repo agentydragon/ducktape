@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
@@ -59,7 +60,7 @@ func TestExecutorContinuesAfterSameEnvironmentResumes(t *testing.T) {
 					if r.Scope.ExpectedIncarnationUid != "replacement" || r.ResumeSessionId != nil {
 						t.Fatalf("fresh open used stale identity: %+v", r)
 					}
-					stored, err := store.GetSession(t.Context(), request.SessionId, "fixture-account")
+					stored, err := store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -160,7 +161,7 @@ func TestExecutorDoesNotRebindWithoutMatchingEnvironmentEvidence(t *testing.T) {
 			if _, err := operationValue(executor.transport.EnsureSession(t.Context())); err == nil {
 				t.Fatal("invalid rebind evidence accepted")
 			}
-			stored, err := store.GetSession(t.Context(), request.SessionId, "fixture-account")
+			stored, err := store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,7 +217,7 @@ func TestExecCommandExpectedIncarnationRejectsBeforeWorkspaceSetup(t *testing.T)
 	if starts != 0 || executor.workspacePrepared.Load() {
 		t.Fatalf("stale fence caused workspace or command effects: starts=%d prepared=%v", starts, executor.workspacePrepared.Load())
 	}
-	stored, err := store.GetSession(t.Context(), request.SessionId, "fixture-account")
+	stored, err := store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +451,7 @@ func TestExecCommandExpectedIncarnationRebindsOnlyAfterAuthenticatedOpen(t *test
 	if starts != 2 || reads != 2 {
 		t.Fatalf("workspace+command executions=%d reads=%d, want exactly one each", starts, reads)
 	}
-	stored, err := store.GetSession(t.Context(), request.SessionId, "fixture-account")
+	stored, err := store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +547,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	if err := dropBindingFailure(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := store.GetSession(t.Context(), request.SessionId, "fixture-account")
+	stored, err := store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,7 +665,7 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 	if _, ok := fields["current_incarnation_uid"]; ok {
 		t.Fatalf("authorization failure projection leaked current UID field: %s", wire)
 	}
-	stored, err := store.GetSession(t.Context(), request.SessionId, "fixture-account")
+	stored, err := store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +679,7 @@ func resumedExecutorStore(t *testing.T, api protocol.APIStyle) (*sessionstore.St
 	t.Helper()
 	store := storetest.New(t, integrationDatabase)
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"}}, ExpectedIncarnationUid: "original"}
-	session, err := storetest.CreateSession(t, store, request, "fixture-account", api)
+	session, err := storetest.CreateSession(t, store, request, peertls.SessionsURI, api)
 	if err != nil {
 		t.Fatal(err)
 	}

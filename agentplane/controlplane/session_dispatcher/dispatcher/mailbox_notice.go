@@ -20,7 +20,7 @@ type MailboxNoticeWorker struct {
 	Hub      *wakeups.Hub
 	Debounce store.NoticeDebounce
 	// Caller is the Dispatcher's own service identity, which the wake policy must admit for notices to
-	// wake a suspended Sandbox.
+	// wake a suspended Environment.
 	Caller store.ServiceCaller
 	Logger *slog.Logger
 }

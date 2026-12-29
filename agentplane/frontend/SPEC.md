@@ -522,15 +522,17 @@ to an older generation, it is labeled as last progress and its blocker and error
 The browser uses binary Connect to watch, create and delete retained volumes. Mutations never
 retry over JSON. Both launch pickers share a watch. An unavailable selection stays visible
 and blocks launch until it becomes available again or the operator changes it. During reconnect,
-the last choices stay visible but cannot be selected. Template defaults need no inventory.
+the last choices stay visible but cannot be selected.
 
-For each workspace or harness store configured by a preset, choose **Create new**
-in a storage pool or **Use existing**. Existing volumes without a pool remain
-available for reuse. The preset starts each configured slot on **Create new**
-and fills the pool, layout and capacity. A missing pool blocks that allocation;
+Choose whether a new Environment **Runs on** a Pod or a VM. A Pod needs CPU and memory requests
+and limits, which a preset fills in; EnvironmentService checks the quantities. A VM has one fixed size.
+
+A launch always attaches a workspace and a harness store. For each, choose **Create new**
+in a storage pool or **Use existing**, which offers only volumes whose layout the Pod or VM can mount. Existing volumes without a pool remain
+available for reuse. Both start on **Create new**;
+a preset can fill the pool and capacity. A missing pool blocks that allocation;
 choose another pool or reuse an available volume. Whole GiB amounts appear in GiB;
 other capacities appear in bytes. Edits and retries preserve exact bytes.
-Bare templates and slots omitted by a preset still offer the template default.
 
 **New Environment** allocates fresh slots in order, then launches with the resulting
 and reused IDs. A failure shows each requested ID and whether creation was

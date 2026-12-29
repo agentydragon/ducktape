@@ -89,8 +89,8 @@ through Crossplane from Git-managed cdk8s configuration; launch defaults also li
 already has `ListEnvironmentTemplates` (runtime template names) and typed `CreateEnvironment`.
 
 The [`environments/create` and `environments/delete` Actions](../action_service/SPEC.md#session-delegation-actions)
-exist. Create takes a template name, an acting Identity UID and
-Volume UIDs. Remaining: a [typed spec](unified_environment_api.md#typed-launch) in place of the template,
+exist. Create takes an acting Identity UID and a
+[typed spec](../controlplane/environments/internal/service/SPEC.md#typed-specs) with Volume UIDs. Remaining:
 matching the acting Identity to the caller, and lookup of a creation after a lost reply.
 
 ### Accepted choices, 2026-10-31
@@ -188,7 +188,7 @@ type CreationObservation = { creation_id: UUID; source: "environment" } & (
 `TemplateDescriptor` projects published `EnvironmentTemplate` configuration and launch defaults; it is
 not a new persisted entity. Its revision covers the complete resolved configuration, including the
 execution Identity. The creation schema has no arbitrary Pod spec, alternate-Identity or
-resource-override field; the configuration fixes the namespace, and `name` must be a valid Sandbox
+resource-override field; the configuration fixes the namespace, and `name` must be a valid Environment
 name there. The trusted approval view resolves the exact requested revision; a missing or stale
 revision never silently resolves to a newer one, and execution materializes that configuration or
 refuses before effects.
@@ -196,7 +196,7 @@ refuses before effects.
 The backend binds `creation_id` to the caller UID and exact request before provisioning. An exact
 retry resolves the original receipt; conflicting reuse is refused. `not_observed` means only that
 the backend has no creation fact yet (expected while approval is pending), not that a timed-out
-creation had no effect. `provisioning` means durable backend admission; `created` proves a Sandbox
+creation had no effect. `provisioning` means durable backend admission; `created` proves an Environment
 UID exists, with readiness a separate observation; `failed` requires a known terminal failure,
 otherwise `unknown` with retained facts. Backend errors return `ToolError`, never invented emptiness.
 No general queue, new template CRD or storage implementation is selected by these contracts.

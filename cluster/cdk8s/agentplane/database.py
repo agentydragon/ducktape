@@ -33,9 +33,8 @@ from python.runfiles import Runfiles
 
 from agentplane.postgres.background import runner_pb2
 from cluster.cdk8s.agentplane import pg_squeeze
-from cluster.cdk8s.agentplane.database_reader import ReaderTables, grant_job, grant_network_policy
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
+from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
@@ -44,6 +43,9 @@ from cluster.cdk8s.gitlab import image_automation
 
 # History's baseline migration grants this role, so a fresh database needs it. Nothing logs in as it.
 _ELECTRIC_ROLE = "electric"
+# Unused, but staging's databases still grant it tables, so PostgreSQL refuses to drop it. Removing
+# it here would only stop CNPG managing it and leave its login enabled.
+_READER_ROLE = "agentplane_reader"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
 # PostgreSQL invalidates a replication slot that retains more WAL than this.
@@ -108,7 +110,6 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
-    database_reader: ReaderTables | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
     # PostgreSQL's own page cache, shared by every database in the Cluster, in MiB. Size the
@@ -134,29 +135,6 @@ class Db(Construct):
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
 
         auxiliary_roles: list[ClusterSpecManagedRoles] = []
-        if props.database_reader is not None:
-            grant_network_policy(self, cluster)
-            _role_credentials(
-                self, "role-credentials-reader", cluster=cluster, role=READER_ROLE, database_name=Database.APP
-            )
-            auxiliary_roles.append(
-                ClusterSpecManagedRoles(
-                    name=READER_ROLE,
-                    ensure=ClusterSpecManagedRolesEnsure.PRESENT,
-                    login=True,
-                    password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(READER_ROLE)),
-                )
-            )
-            for database in databases:
-                grant_job(
-                    self,
-                    cluster=cluster,
-                    database=database,
-                    tables=props.database_reader.public[database],
-                    records=props.database_reader.environment_records
-                    if database == Database.SESSION_DISPATCHER
-                    else (),
-                )
         if props.http_body_monitor:
             _role_credentials(
                 self,
@@ -274,7 +252,10 @@ class Db(Construct):
                         ensure=ClusterSpecManagedRolesEnsure.PRESENT,
                         login=False,
                         replication=False,
-                    )
+                    ),
+                    ClusterSpecManagedRoles(
+                        name=_READER_ROLE, ensure=ClusterSpecManagedRolesEnsure.PRESENT, login=False
+                    ),
                 ]
                 + auxiliary_roles
             ),

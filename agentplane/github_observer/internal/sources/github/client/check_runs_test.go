@@ -8,8 +8,7 @@ import (
 	"testing"
 	"time"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
-
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 )
 
@@ -51,14 +50,14 @@ func TestCheckRunsPaginatesLatestRunsAndPreservesNativeFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []githubmodel.CheckRun{
-		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 105, Name: "queue", Status: githubmodel.CheckRunQueued, DetailsURL: "https://ci.test/queue"},
-		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 202, AppID: 7001, Name: "build", Status: githubmodel.CheckRunCompleted, Conclusion: new("success"), DetailsURL: "https://ci.test/build/202", StartedAt: ciUTC(2026, 10, 27, 8, 2, 3), CompletedAt: ciUTC(2026, 10, 27, 8, 4, 5)},
-		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 203, Name: "run", Status: githubmodel.CheckRunInProgress},
-		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 204, Name: "wait", Status: githubmodel.CheckRunWaiting},
-		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 205, Name: "pending", Status: githubmodel.CheckRunPending},
-		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 206, Name: "requested", Status: githubmodel.CheckRunRequested},
-		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 303, AppID: 7001, Name: "build", Status: githubmodel.CheckRunCompleted, Conclusion: new("failure"), DetailsURL: "https://ci.test/build/303"},
+	want := []observation.CheckRun{
+		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 105, Name: "queue", Status: observation.CheckRunQueued, DetailsURL: "https://ci.test/queue"},
+		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 202, AppID: 7001, Name: "build", Status: observation.CheckRunCompleted, Conclusion: new("success"), DetailsURL: "https://ci.test/build/202", StartedAt: ciUTC(2026, 10, 27, 8, 2, 3), CompletedAt: ciUTC(2026, 10, 27, 8, 4, 5)},
+		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 203, Name: "run", Status: observation.CheckRunInProgress},
+		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 204, Name: "wait", Status: observation.CheckRunWaiting},
+		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 205, Name: "pending", Status: observation.CheckRunPending},
+		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 206, Name: "requested", Status: observation.CheckRunRequested},
+		{RepositoryID: 100, HeadSHA: fixture.SHA, ID: 303, AppID: 7001, Name: "build", Status: observation.CheckRunCompleted, Conclusion: new("failure"), DetailsURL: "https://ci.test/build/303"},
 	}
 	if !reflect.DeepEqual(runs, want) {
 		t.Errorf("CheckRuns() = %+v, want %+v", runs, want)

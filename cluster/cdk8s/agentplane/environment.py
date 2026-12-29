@@ -275,9 +275,9 @@ class Environment:
     app: AppProps | None
     actions: ActionsProps
     mcp_edge: McpEdgeProps
-    # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
+    # Whether this environment has VM Environments: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
-    vm_sandboxes: bool
+    vm_environments: bool
     # Every runner template's workspace claim request, e.g. "50Gi".
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
@@ -303,6 +303,8 @@ class Environment:
     # The shortest idle suspend duration EnvironmentService accepts.
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     independent_volume_defaults: bool = False
+    # For system tests whose Environments still start from templates.
+    accept_template_creates: bool = False
     storage_pool_writers: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()
@@ -314,7 +316,7 @@ class Environment:
     hostname_spread_services: frozenset[str] = frozenset()
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
     central_sampler: CentralSamplerProps | None = None
-    # Optional StorageClass for both claims owned by a VM Sandbox. If unset, they use the runner
+    # Optional StorageClass for both claims owned by a VM Environment. If unset, they use the runner
     # template's state claim class.
     vm_storage_class: str | None = None
     # Guest sizing and Runner cgroup budgets shared by the VM template and guest config seed.
@@ -322,8 +324,8 @@ class Environment:
     vm_executor: env_config.Executor | None = None
     # Whether runner Pods delegate Codex command execution to a companion with its own PID namespace.
     isolated_codex_executor: bool = True
-    # Whether a VM Sandbox's serial console is a root shell, for whoever holds the VMI `console`
-    # subresource. Only meaningful with `vm_sandboxes`.
+    # Whether a VM Environment's serial console is a root shell, for whoever holds the VMI `console`
+    # subresource. Only meaningful with `vm_environments`.
     vm_console_autologin: bool = False
     threads: bool = False
     github_observer_app: GitHubAppProps | None = None
@@ -339,5 +341,5 @@ class Environment:
         if self.vm_storage_class is not None:
             if not self.vm_storage_class:
                 raise ValueError("vm_storage_class cannot be empty")
-            if not self.vm_sandboxes:
-                raise ValueError("vm_storage_class requires vm_sandboxes")
+            if not self.vm_environments:
+                raise ValueError("vm_storage_class requires vm_environments")

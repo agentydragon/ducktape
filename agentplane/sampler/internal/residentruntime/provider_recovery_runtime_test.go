@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -475,7 +476,7 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	const interruptID = "interrupt-provider-turn"
 	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
 		CommandId: interruptID, Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: commandID}},
-	}, "fixture-account", nil); err != nil {
+	}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 	runtime.Wake(session.ID)
@@ -574,7 +575,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	if bytes.Contains(freshWire, []byte("Active execution handles: ")) {
 		t.Fatalf("host loss added an inventory alongside the reset notice: %s", freshWire)
 	}
-	retained, err := store.LoadProviderRequest(t.Context(), session.ID, "fixture-account", intentID)
+	retained, err := store.LoadProviderRequest(t.Context(), session.ID, peertls.SessionsURI, intentID)
 	if err != nil || !bytes.Equal(retained.Body, frozenWire) {
 		t.Fatalf("host loss changed the frozen historical request: err=%v", err)
 	}

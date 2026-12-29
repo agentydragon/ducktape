@@ -287,6 +287,12 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 	case *recordspb.PolicySet:
 		old, editing := previous.(*recordspb.PolicySet)
 		for _, rule := range stored.GetSpec().GetGrants() {
+			// Complete the stored copy only after keyedRequest hashes the submitted spec.
+			if policy := rule.GetAutoApprove(); policy != nil {
+				if err := grants.CompleteActionLists(policy); err != nil {
+					return status.Error(codes.InvalidArgument, err.Error())
+				}
+			}
 			if target := rule.GetSession().GetTargetIdentity(); target.GetName() != "" {
 				uid, err := uuid.Parse(target.GetUid())
 				if err != nil || uid == uuid.Nil {
@@ -301,7 +307,7 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 		if err := pinEnvironmentIdentities(tx, stored.GetSpec(), editing); err != nil {
 			return err
 		}
-		err := tx.PinPolicySetCredentials(stored.GetSpec(), old.GetSpec())
+		err := tx.CheckPolicySetCredentials(stored.GetSpec(), old.GetSpec())
 		if errors.Is(err, identitystore.ErrCredentialReference) {
 			return status.Error(codes.FailedPrecondition, err.Error())
 		}
@@ -608,12 +614,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 
 		}
 		if ref := grants.Credential(rule); ref != nil {
-			if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 {
-				valid = false
-			}
-			if ref.Uid != "" && ref.Uid != resolution.UnresolvedCredentialUID {
-				valid = valid && canonicaluuid.Valid(ref.Uid)
-			}
+			valid = valid && canonicaluuid.Valid(ref.Uid)
 		}
 		if !valid {
 			return status.Errorf(codes.InvalidArgument, "grants[%d]: invalid %T", i, rule.GetPermission())

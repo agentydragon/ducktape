@@ -46,27 +46,27 @@ class History:
         self._writers: dict[UUID, ServiceAccountRef] = {}
 
     async def open(
-        self, session_id: UUID, *, sandbox_name: str | None = None, sandbox_namespace: str | None = None
+        self, session_id: UUID, *, environment_name: str | None = None, environment_namespace: str | None = None
     ) -> None:
         """Bind the Session to the test writer unless a writer already pushed it."""
         if await self._writer(session_id) is not None:
             return
         writer = self.service.default_writer
-        if sandbox_name is not None:
-            writer = ServiceAccountRef(namespace=writer.namespace, name=sandbox_name)
-        if sandbox_name is not None and sandbox_namespace is not None:
-            writer = await self._associate_writer_with_sandbox(writer, sandbox_name, sandbox_namespace)
+        if environment_name is not None:
+            writer = ServiceAccountRef(namespace=writer.namespace, name=environment_name)
+        if environment_name is not None and environment_namespace is not None:
+            writer = await self._associate_writer_with_environment(writer, environment_name, environment_namespace)
         self._writers[session_id] = writer
         await self.service.push(session_id, [], writer=writer)
 
-    async def _associate_writer_with_sandbox(
-        self, writer: ServiceAccountRef, sandbox_name: str, sandbox_namespace: str
+    async def _associate_writer_with_environment(
+        self, writer: ServiceAccountRef, environment_name: str, environment_namespace: str
     ) -> ServiceAccountRef:
-        """Give scripted writers the live Sandbox identity when a fixture Sandbox exists."""
-        site = await self.service.writer_site(sandbox_namespace)
-        if await site.find(sandbox_name) is None:
+        """Give scripted writers the live Environment identity when a fixture Environment exists."""
+        site = await self.service.writer_site(environment_namespace)
+        if await site.find(environment_name) is None:
             return writer
-        writer = ServiceAccountRef(namespace=sandbox_namespace, name=sandbox_name)
+        writer = ServiceAccountRef(namespace=environment_namespace, name=environment_name)
         await self.service.writer_channel_credentials(writer)
         return writer
 
@@ -116,7 +116,7 @@ class History:
                 SessionViewEntity, (session_id, checkpoint.projection_epoch, "view_state", "current")
             )
             if row is None:
-                raise ValueError("thread checkpoint has no current controls")
+                raise ValueError("Session view checkpoint has no current controls")
             view = session_view_entity_from_record(row)
             operational = view.view_state.operational
             operational.status = history_service_pb2.SESSION_VIEW_FEED_STATUS_FAILED

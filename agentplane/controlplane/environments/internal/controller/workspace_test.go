@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -170,7 +170,7 @@ func TestPodWorkspaceClaimChangeRefusesResumeAndRetainsClaim(t *testing.T) {
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
-		t.Fatal("the suspended Sandbox kept its Pod")
+		t.Fatal("the suspended Environment kept its Pod")
 	}
 	template.Spec.WorkspaceVolume.Claim.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("3Gi")
 	replaceTemplate(t, r, template)
@@ -230,7 +230,7 @@ func TestWorkspaceClaimCollisionsFailClosed(t *testing.T) {
 			case "unrecorded":
 				delete(pvc.Annotations, WorkspaceRecordAnnotation)
 			case "foreign":
-				pvc.Labels[reference.SandboxUIDLabel] = "another-sandbox"
+				pvc.Labels[reference.EnvironmentUIDLabel] = "another-environment"
 			case "deleting":
 				pvc.Finalizers = []string{"test.example/hold"}
 			case "replaced-uid":
@@ -308,7 +308,7 @@ func TestInvalidWorkspaceDeclarationStartsNothing(t *testing.T) {
 
 func TestCustomVMDataVolumeWorkspaceResumesWithoutManagedDeclaration(t *testing.T) {
 	t.Parallel()
-	legacy := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: WorkspaceVolumeName(sandboxName), UID: "legacy-dv-pvc"}}
+	legacy := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: WorkspaceVolumeName(environmentName), UID: "legacy-dv-pvc"}}
 	r, c := newReconciler(t, true, testVMTemplate("guest:v1"), legacy)
 	reconcileOnce(t, r)
 	setRunning(t, r, false)
@@ -323,8 +323,8 @@ func TestCustomVMDataVolumeWorkspaceResumesWithoutManagedDeclaration(t *testing.
 func TestOwnedUnrecordedWorkspaceIsNeverAdoptedOnFirstStart(t *testing.T) {
 	t.Parallel()
 	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
-		Namespace: namespace, Name: WorkspaceVolumeName(sandboxName), UID: "unrecorded-claim",
-		Labels: map[string]string{reference.SandboxUIDLabel: environmentUID},
+		Namespace: namespace, Name: WorkspaceVolumeName(environmentName), UID: "unrecorded-claim",
+		Labels: map[string]string{reference.EnvironmentUIDLabel: environmentUID},
 	}}
 	r, c := newReconciler(t, true, workspaceTemplate("vm", templatespec.RawDiskImage), claim)
 	reconcileOnce(t, r)
@@ -405,12 +405,12 @@ func TestSealedSuspendedEnvironmentCanDeleteDespiteChangedWorkspaceLayout(t *tes
 	template.Spec.WorkspaceVolume.Layout.Filesystem = "xfs"
 	replaceTemplate(t, r, template)
 	deleteEnvironment(t, r)
-	// One pass deletes the VM, the next its volumes, the last lets the Sandbox go.
+	// One pass deletes the VM, the next its volumes, the last lets the Environment go.
 	for range 3 {
 		reconcileOnce(t, r)
 	}
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("sealed Sandbox deletion blocked: %v", err)
+		t.Fatalf("sealed Environment deletion blocked: %v", err)
 	}
 }
 

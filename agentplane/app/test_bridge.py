@@ -22,9 +22,10 @@ from sqlalchemy import select
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_reads import SessionEventReader
-from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
+from agentplane.app.testing.replication_process import EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner

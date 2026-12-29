@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -44,20 +44,20 @@ import (
 )
 
 const (
-	namespace      = "test-sandboxes"
-	templateName   = "test-template"
-	sandboxName    = "test-sandbox"
-	environmentUID = "00000000-0000-4000-8000-00000000005a"
-	// defaultTestIdentity is the Identity the fixture Sandbox acts as.
+	namespace       = "test-environments"
+	templateName    = "test-template"
+	environmentName = "test-environment"
+	environmentUID  = "00000000-0000-4000-8000-00000000005a"
+	// defaultTestIdentity is the Identity the fixture Environment acts as.
 	defaultTestIdentity = "test-agent"
 )
 
 var (
 	testNow        = time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	environmentKey = client.ObjectKey{Namespace: namespace, Name: sandboxName}
+	environmentKey = client.ObjectKey{Namespace: namespace, Name: environmentName}
 	request        = reconcile.Request{NamespacedName: environmentKey}
-	pvcKey         = client.ObjectKey{Namespace: namespace, Name: StateVolumeName(sandboxName)}
-	launchKey      = client.ObjectKey{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)}
+	pvcKey         = client.ObjectKey{Namespace: namespace, Name: StateVolumeName(environmentName)}
+	launchKey      = client.ObjectKey{Namespace: namespace, Name: LaunchConfigMapName(environmentName)}
 )
 
 // replaceTemplate stores template under its name in r's template store, as a template writer would.
@@ -115,14 +115,14 @@ func recordDatabase(t *testing.T, r *Reconciler) *sql.DB {
 	return db.(*sql.DB)
 }
 
-// refuseRecordWrites makes the database behind r's rows refuse each write of a Sandbox to an object satisfying
+// refuseRecordWrites makes the database behind r's rows refuse each write of an Environment to an object satisfying
 // condition until allow is called (recordstoretesting.RefuseWrites).
 func refuseRecordWrites(t *testing.T, r *Reconciler, condition string) (allow func()) {
 	t.Helper()
 	return recordstoretesting.RefuseWrites(t, recordDatabase(t, r), condition)
 }
 
-// newReconciler is a controller over the fixture Sandbox, recorded as a row, which names template; nil stores no
+// newReconciler is a controller over the fixture Environment, recorded as a row, which names template; nil stores no
 // template. objects are the API server's.
 func newReconciler(t *testing.T, running bool, template *recordstore.Template, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
@@ -157,9 +157,9 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 		}}).Build()
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
-	// The fixture Sandbox stores the exact Identity created through PolicyService.
+	// The fixture Environment stores the exact Identity created through PolicyService.
 	environment := &environmentapi.Environment{
-		Namespace: namespace, Name: sandboxName, UID: environmentUID, Generation: 1, Revision: "1",
+		Namespace: namespace, Name: environmentName, UID: environmentUID, Generation: 1, Revision: "1",
 		Spec: environmentapi.EnvironmentSpec{Template: templateName, Running: running, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
 	}
 	if template != nil {
@@ -227,7 +227,7 @@ func getEnvironment(t *testing.T, r *Reconciler) *environmentapi.Environment {
 	return environment
 }
 
-// changeSpec writes what change makes of the fixture Sandbox's spec, as EnvironmentService does.
+// changeSpec writes what change makes of the fixture Environment's spec, as EnvironmentService does.
 func changeSpec(t *testing.T, r *Reconciler, change func(*environmentapi.EnvironmentSpec)) {
 	t.Helper()
 	environment := getEnvironment(t, r)
@@ -283,7 +283,7 @@ func getPVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 
 func getRuntimePVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 	t.Helper()
-	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: sandboxName + "-runtime"})
+	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: environmentName + "-runtime"})
 }
 
 func runningReason(t *testing.T, r *Reconciler) string {
@@ -393,7 +393,7 @@ func TestStatusConditionsUseRuntimeStateSnapshot(t *testing.T) {
 	environment := getEnvironment(t, r)
 	publishSnapshot(t, r, "uid-pod", EnvironmentRuntimeFacts{})
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: "uid-pod"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: environmentName, UID: "uid-pod"},
 		Status:     corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
 	}
 	if _, err := r.updateStatus(context.Background(), environment, workload{pod: pod, runtimeIncarnationPublished: true}, nil, nil); err != nil {
@@ -462,7 +462,7 @@ func TestAutosuspendBlockersRequireTheCurrentConnectedIncarnationAndDoNotChurn(t
 	publishSnapshot(t, r, "uid-pod", facts)
 	reconcileOnce(t, r)
 	if written := getEnvironment(t, r).Revision; written != resourceVersion {
-		t.Fatalf("a blocker-only change wrote the Sandbox record while autosuspend was disabled: resourceVersion %q -> %q", resourceVersion, written)
+		t.Fatalf("a blocker-only change wrote the Environment record while autosuspend was disabled: resourceVersion %q -> %q", resourceVersion, written)
 	}
 }
 
@@ -557,7 +557,7 @@ func TestRunningEnvironmentGetsStateVolumeAndPod(t *testing.T) {
 	if len(pvc.OwnerReferences) != 0 {
 		t.Errorf("state PVC owner references = %v, want none", pvc.OwnerReferences)
 	}
-	if pvc.Labels[reference.SandboxLabel] != sandboxName || pvc.Labels[reference.SandboxUIDLabel] != environmentUID {
+	if pvc.Labels[reference.EnvironmentLabel] != environmentName || pvc.Labels[reference.EnvironmentUIDLabel] != environmentUID {
 		t.Errorf("state PVC labels = %v", pvc.Labels)
 	}
 	if got := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; got.String() != "1Gi" {
@@ -568,11 +568,11 @@ func TestRunningEnvironmentGetsStateVolumeAndPod(t *testing.T) {
 	if pod == nil {
 		t.Fatal("no Pod")
 	}
-	// A Sandbox need not be a Kubernetes object, so nothing it makes may depend on one for garbage collection.
+	// An Environment need not be a Kubernetes object, so nothing it makes may depend on one for garbage collection.
 	if len(pod.OwnerReferences) != 0 {
 		t.Errorf("Pod owner references = %v, want none", pod.OwnerReferences)
 	}
-	if pod.Labels[reference.SandboxLabel] != sandboxName || pod.Labels[reference.SandboxUIDLabel] != environmentUID ||
+	if pod.Labels[reference.EnvironmentLabel] != environmentName || pod.Labels[reference.EnvironmentUIDLabel] != environmentUID ||
 		pod.Labels["app.kubernetes.io/name"] != "test-runner" {
 		t.Errorf("Pod labels = %v", pod.Labels)
 	}
@@ -582,10 +582,10 @@ func TestRunningEnvironmentGetsStateVolumeAndPod(t *testing.T) {
 			claim = v.PersistentVolumeClaim.ClaimName
 		}
 	}
-	if claim != StateVolumeName(sandboxName) {
-		t.Errorf("Pod state volume claims %q, want %q", claim, StateVolumeName(sandboxName))
+	if claim != StateVolumeName(environmentName) {
+		t.Errorf("Pod state volume claims %q, want %q", claim, StateVolumeName(environmentName))
 	}
-	if status := getEnvironment(t, r).Status; status.Incarnation == nil || status.Incarnation.Name != sandboxName {
+	if status := getEnvironment(t, r).Status; status.Incarnation == nil || status.Incarnation.Name != environmentName {
 		t.Errorf("status incarnation = %v", status.Incarnation)
 	}
 	if reason := runningReason(t, r); reason != "Starting" {
@@ -670,7 +670,7 @@ func TestPodWithoutRuntimeVolume(t *testing.T) {
 	pod := getPod(t, c)
 	if pod == nil || getWorkspacePVC(t, c) == nil || getRuntimePVC(t, c) != nil ||
 		getEnvironment(t, r).Status.Volumes.Runtime != nil || slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
-		return v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == sandboxName+"-runtime")
+		return v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == environmentName+"-runtime")
 	}) {
 		t.Fatalf("unexpected Pod or retained volumes: %v, %+v", pod, getEnvironment(t, r).Status.Volumes)
 	}
@@ -695,10 +695,10 @@ func TestStoppedEnvironmentKeepsStateVolumeWithoutPod(t *testing.T) {
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	if getPVC(t, c) == nil {
-		t.Fatal("a stopped Sandbox still holds its state PVC")
+		t.Fatal("a stopped Environment still holds its state PVC")
 	}
 	if getPod(t, c) != nil {
-		t.Fatal("a stopped Sandbox has a Pod")
+		t.Fatal("a stopped Environment has a Pod")
 	}
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 		t.Errorf("stopStage = %q, want Stopped", stage)
@@ -723,7 +723,7 @@ func TestStopDeletesPodAndKeepsStateVolume(t *testing.T) {
 		t.Errorf("stopStage = %q, want Stopped", stage)
 	}
 	if incarnation := getEnvironment(t, r).Status.Incarnation; incarnation != nil {
-		t.Errorf("a stopped Sandbox reports incarnation %v", incarnation)
+		t.Errorf("a stopped Environment reports incarnation %v", incarnation)
 	}
 }
 
@@ -825,7 +825,7 @@ func TestPodGoneOnItsOwnIsReplaced(t *testing.T) {
 	}
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
-		t.Fatal("a running Sandbox whose Pod went away got no new one")
+		t.Fatal("a running Environment whose Pod went away got no new one")
 	}
 	if pvc := getPVC(t, c); pvc == nil || !ownedBy(pvc, getEnvironment(t, r)) {
 		t.Fatal("the state PVC did not survive the Pod")
@@ -873,7 +873,7 @@ func TestSuspendedThenResumedPodRunsTheCurrentTemplateAndRecordsItsSpec(t *testi
 	}
 }
 
-// A Sandbox whose template, existing children or cluster the controller cannot use starts no
+// An Environment whose template, existing children or cluster the controller cannot use starts no
 // workload, and its Running condition says why.
 func TestUnrunnableEnvironmentStartsNoWorkload(t *testing.T) {
 	t.Parallel()
@@ -901,17 +901,17 @@ func TestUnrunnableEnvironmentStartsNoWorkload(t *testing.T) {
 	}{
 		{name: "MissingTemplateBlocksStart", reason: "TemplateNotFound", noStatePVC: true},
 		{name: "TemplateDefiningTheStateVolumeIsRefused", reason: "TemplateInvalid", template: stateVolumeDefined},
-		{name: "StateVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "StateVolumeConflict", template: testTemplate("test-image:v1"), objects: []client.Object{
-			&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: StateVolumeName(sandboxName)}},
+		{name: "StateVolumeTheEnvironmentDoesNotOwnIsNotUsed", reason: "StateVolumeConflict", template: testTemplate("test-image:v1"), objects: []client.Object{
+			&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: StateVolumeName(environmentName)}},
 		}},
 		{name: "ForeignLaunchConfigMapBlocksThePod", reason: "ConfigMapConflict", template: testTemplate("test-image:v1"), objects: []client.Object{
-			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)}},
+			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: LaunchConfigMapName(environmentName)}},
 		}},
 		{name: "TemplateWithoutAnEnvironmentRuntimeContainerIsRefused", reason: "TemplateInvalid", template: noRuntimeContainer},
 		{name: "TemplateWithBothKindsIsRefused", reason: "TemplateInvalid", template: bothKinds, noStatePVC: true},
 		{name: "VMTemplateWithoutKubeVirtStaysUnreadyWithoutStartingWorkload", reason: "KubeVirtMissing", template: testVMTemplate("test-guest:v1"), noKubeVirt: true},
-		{name: "WorkspaceVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "VolumeLayoutMismatch", template: testWorkspaceVMTemplate("test-guest:v1"), objects: []client.Object{
-			&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: WorkspaceVolumeName(sandboxName)}},
+		{name: "WorkspaceVolumeTheEnvironmentDoesNotOwnIsNotUsed", reason: "VolumeLayoutMismatch", template: testWorkspaceVMTemplate("test-guest:v1"), objects: []client.Object{
+			&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: WorkspaceVolumeName(environmentName)}},
 		}},
 		{name: "TemplateDefiningTheWorkspaceVolumeItselfIsRefused", reason: "VolumeLayoutMismatch", template: workspaceVolumeDefined, noWorkspacePVC: true},
 		{name: "PodTemplateWithAWorkspaceVolumeIsRefused", reason: "VolumeLayoutMismatch", template: podWithWorkspaceVolume},
@@ -955,7 +955,7 @@ func (f *fakeQuiescer) Quiesce(_ context.Context, _ *environmentapi.Environment,
 	return f.result, f.err
 }
 
-// quiesceSessions is the Environment Runtime publishing its completed stage after a connected Sandbox was asked to seal.
+// quiesceSessions is the Environment Runtime publishing its completed stage after a connected Environment was asked to seal.
 func quiesceSessions(t *testing.T, r *Reconciler) {
 	t.Helper()
 	publishQuiesceStage(t, r, QuiesceQuiesced)
@@ -963,7 +963,7 @@ func quiesceSessions(t *testing.T, r *Reconciler) {
 }
 
 // publishSnapshot simulates a verified Runtime WatchState snapshot delivered to the
-// leader-local Sandbox Controller state manager.
+// leader-local Environment Controller state manager.
 func publishSnapshot(t *testing.T, r *Reconciler, runtimeUID string, facts EnvironmentRuntimeFacts) {
 	t.Helper()
 	if r.States == nil {
@@ -1055,7 +1055,7 @@ func TestDeletionWaitsForRuntimeToSealAndFlush(t *testing.T) {
 		t.Fatalf("a failed quiesce schedules one bounded retry: calls=%d, %v, %v", quiescer.calls, result, err)
 	}
 	if getPod(t, c) == nil || meta.IsStatusConditionTrue(getEnvironment(t, r).Status.Conditions, environmentapi.ConditionQuiesced) {
-		t.Fatal("the Sandbox counted as sealed before the Environment Runtime reported it")
+		t.Fatal("the Environment counted as sealed before the Environment Runtime reported it")
 	}
 	quiescer.err = nil
 	quiescer.result = QuiesceResult{Quiescing: true}
@@ -1131,8 +1131,8 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))
-	if record := policyOf(t, r).Workload(t, namespace, sandboxName); record.Holder != (registration.Environment{Name: sandboxName, UID: types.UID(environmentUID)}) {
-		t.Fatalf("the running Sandbox's registration = %+v, want one held by the Sandbox", record)
+	if record := policyOf(t, r).Workload(t, namespace, environmentName); record.Holder != (registration.Environment{Name: environmentName, UID: types.UID(environmentUID)}) {
+		t.Fatalf("the running Environment's registration = %+v, want one held by the Environment", record)
 	}
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteEnvironment(t, r)
@@ -1140,7 +1140,7 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	if getPod(t, c) == nil || getPVC(t, c) == nil || getRuntimePVC(t, c) != nil {
 		t.Fatal("deletion removed the Pod or a retained PVC before the Sessions were sealed")
 	}
-	if incarnation := getEnvironment(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != sandboxName || incarnation.UID != "uid-pod" {
+	if incarnation := getEnvironment(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != environmentName || incarnation.UID != "uid-pod" {
 		t.Fatalf("deletion dropped the live Environment Runtime route before it sealed: incarnation=%v", incarnation)
 	}
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageQuiescing {
@@ -1156,25 +1156,25 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 		t.Fatal("the state PVC went in the same step as the Pod, while the Pod could still be writing")
 	}
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
-		t.Errorf("stopStage = %q while the sealed Sandbox's workload goes, want Deleting", stage)
+		t.Errorf("stopStage = %q while the sealed Environment's workload goes, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
 	if getPVC(t, c) != nil || getRuntimePVC(t, c) != nil || getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
 		t.Fatal("a retained PVC or the launch ConfigMap outlived the Pod")
 	}
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
-		t.Errorf("stopStage = %q before the Sandbox saw its volumes go, want Deleting", stage)
+		t.Errorf("stopStage = %q before the Environment saw its volumes go, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("Sandbox still present after its finalizer's work: %v", err)
+		t.Fatalf("Environment still present after its finalizer's work: %v", err)
 	}
 	if registered(t, r, environmentKey) {
-		t.Fatal("the registration outlived its Sandbox's teardown")
+		t.Fatal("the registration outlived its Environment's teardown")
 	}
 }
 
-// Without the Sandbox CR its children carry no owner reference, so teardown finds them by the UID label alone.
+// Without the Environment CR its children carry no owner reference, so teardown finds them by the UID label alone.
 func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, workspaceTemplate("pod", templatespec.DirectoryTree))
@@ -1199,7 +1199,7 @@ func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
 	if _, err := r.Rows.Get(t.Context(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("replacements blocked Sandbox deletion: %v", err)
+		t.Fatalf("replacements blocked Environment deletion: %v", err)
 	}
 	for _, pvc := range claims {
 		got := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(pvc))
@@ -1213,11 +1213,11 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	t.Parallel()
 	unowned := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-unowned-claim", UID: "uid-test-unowned-claim", Finalizers: []string{"test.example/hold"},
-		Labels: map[string]string{reference.SandboxLabel: sandboxName, reference.SandboxUIDLabel: environmentUID},
+		Labels: map[string]string{reference.EnvironmentLabel: environmentName, reference.EnvironmentUIDLabel: environmentUID},
 	}}
 	foreign := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-foreign-claim", UID: "uid-test-foreign-claim",
-		Labels: map[string]string{reference.SandboxLabel: sandboxName},
+		Labels: map[string]string{reference.EnvironmentLabel: environmentName},
 	}}
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"), unowned, foreign)
 	reconcileOnce(t, r)
@@ -1225,7 +1225,7 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
 	if held := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(unowned)); held == nil || held.DeletionTimestamp.IsZero() {
-		t.Fatalf("PVC with the Sandbox's UID label and no owner reference = %v, want it being deleted", held)
+		t.Fatalf("PVC with the Environment's UID label and no owner reference = %v, want it being deleted", held)
 	}
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
 		t.Errorf("stopStage = %q while a labelled PVC remains, want Deleting", stage)
@@ -1237,10 +1237,10 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	}
 	reconcileOnce(t, r)
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("Sandbox still present once its labelled PVC was gone: %v", err)
+		t.Fatalf("Environment still present once its labelled PVC was gone: %v", err)
 	}
 	if getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(foreign)) == nil {
-		t.Error("teardown deleted a PVC carrying only the Sandbox's name label")
+		t.Error("teardown deleted a PVC carrying only the Environment's name label")
 	}
 }
 
@@ -1260,7 +1260,7 @@ func TestDeletingAStoppedEnvironmentRunsItOnceMoreToQuiesce(t *testing.T) {
 	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
-		t.Fatal("a stopped Sandbox got no Pod to seal its Sessions from")
+		t.Fatal("a stopped Environment got no Pod to seal its Sessions from")
 	}
 	_, launch := getLaunch(t, c)
 	checkLaunchPin(t, launch, getPod(t, c).Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
@@ -1274,25 +1274,25 @@ func TestDeletingAStoppedEnvironmentRunsItOnceMoreToQuiesce(t *testing.T) {
 func TestDeletionLeavesAStateVolumeTheEnvironmentDoesNotOwn(t *testing.T) {
 	t.Parallel()
 	stale := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
-		Namespace: namespace, Name: StateVolumeName(sandboxName),
+		Namespace: namespace, Name: StateVolumeName(environmentName),
 	}}
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"), stale)
 	reconcileOnce(t, r)
 	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
 	if getPVC(t, c) == nil {
-		t.Fatal("deleting a Sandbox deleted a state PVC it never created")
+		t.Fatal("deleting an Environment deleted a state PVC it never created")
 	}
 	// It never had a state PVC, so never an Environment Runtime or a Session to seal.
 	if getPod(t, c) != nil {
-		t.Error("a Sandbox that never ran was started to seal")
+		t.Error("an Environment that never ran was started to seal")
 	}
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("a Sandbox with nothing to seal or delete is still present: %v", err)
+		t.Fatalf("an Environment with nothing to seal or delete is still present: %v", err)
 	}
 }
 
-// runningWithRuntime is a running Sandbox whose Pod has a UID and whose Environment Runtime connected from it.
+// runningWithRuntime is a running Environment whose Pod has a UID and whose Environment Runtime connected from it.
 func runningWithRuntime(t *testing.T) (*Reconciler, client.Client) {
 	t.Helper()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
@@ -1683,7 +1683,7 @@ func TestResumingASealedIncarnationReplacesIt(t *testing.T) {
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
-		t.Fatal("a resumed Sandbox kept the Pod whose Environment Runtime sealed its Sessions")
+		t.Fatal("a resumed Environment kept the Pod whose Environment Runtime sealed its Sessions")
 	}
 }
 
@@ -1697,14 +1697,14 @@ func TestResumingWhileTheRuntimeQuiescesFinishesTheQuiesceFirst(t *testing.T) {
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	if meta.IsStatusConditionTrue(getEnvironment(t, r).Status.Conditions, environmentapi.ConditionReady) {
-		t.Fatal("a Sandbox whose Environment Runtime refuses every Session read Ready while it was quiescing")
+		t.Fatal("an Environment whose Environment Runtime refuses every Session read Ready while it was quiescing")
 	}
 
 	quiescer.result = QuiesceResult{}
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if pod := getPod(t, c); pod != nil && string(pod.UID) == "uid-pod" {
-		t.Fatal("the resumed Sandbox kept the incarnation whose Environment Runtime quiesced")
+		t.Fatal("the resumed Environment kept the incarnation whose Environment Runtime quiesced")
 	}
 }
 
@@ -1752,7 +1752,7 @@ func TestAnIdleSuspendedEnvironmentStopsUntilItsWakeGenerationIsBumped(t *testin
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
-		t.Fatal("an idle-suspended Sandbox kept its Pod")
+		t.Fatal("an idle-suspended Environment kept its Pod")
 	}
 	if got := getEnvironment(t, r).Status.OperatingMode; got != environmentapi.OperatingModeSuspended {
 		t.Errorf("operating mode = %s, want Suspended", got)
@@ -1764,7 +1764,7 @@ func TestAnIdleSuspendedEnvironmentStopsUntilItsWakeGenerationIsBumped(t *testin
 	}
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
-		t.Fatal("a bumped wake generation did not start the Sandbox")
+		t.Fatal("a bumped wake generation did not start the Environment")
 	}
 	if got := getEnvironment(t, r).Status.OperatingMode; got != environmentapi.OperatingModeRunning {
 		t.Errorf("operating mode = %s, want Running", got)
@@ -1868,7 +1868,7 @@ func TestStaleEmptyWorkloadCannotUnbindSuccessor(t *testing.T) {
 func TestLostPodCreateReplyAcrossRestart(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
-	sb := getEnvironment(t, r)
+	environment := getEnvironment(t, r)
 	lost := errors.New("response lost")
 	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{
 		Create: func(ctx context.Context, api client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
@@ -1878,15 +1878,15 @@ func TestLostPodCreateReplyAcrossRestart(t *testing.T) {
 			return lost
 		},
 	})
-	pod := &corev1.Pod{ObjectMeta: owned(sb)}
-	if err := r.Kube.createChild(t.Context(), sb, "Pod", pod); !errors.Is(err, lost) {
+	pod := &corev1.Pod{ObjectMeta: owned(environment)}
+	if err := r.Kube.createChild(t.Context(), environment, "Pod", pod); !errors.Is(err, lost) {
 		t.Fatalf("create: %v", err)
 	}
 	successor := restartController(r, c, &fakeQuiescer{})
-	if err := successor.Kube.recoverCreate(t.Context(), sb); err != nil {
+	if err := successor.Kube.recoverCreate(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
-	if pending, err := r.Rows.PendingChildCreate(t.Context(), sb.UID); pending != nil || err != nil {
+	if pending, err := r.Rows.PendingChildCreate(t.Context(), environment.UID); pending != nil || err != nil {
 		t.Fatalf("pending=%v: %v", pending, err)
 	}
 	if got := getPod(t, c); got == nil || got.UID != pod.UID {
@@ -1897,9 +1897,9 @@ func TestLostPodCreateReplyAcrossRestart(t *testing.T) {
 func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
-	sb := getEnvironment(t, r)
-	op := recordstore.ChildCreate{Kind: "Pod", Name: sb.Name, Attempt: uuid.New()}
-	if err := r.Rows.BeginChildCreate(t.Context(), sb, op); err != nil {
+	environment := getEnvironment(t, r)
+	op := recordstore.ChildCreate{Kind: "Pod", Name: environment.Name, Attempt: uuid.New()}
+	if err := r.Rows.BeginChildCreate(t.Context(), environment, op); err != nil {
 		t.Fatal(err)
 	}
 	deleteEnvironment(t, r)
@@ -1910,7 +1910,7 @@ func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
 	if reason := runningReason(t, r); reason != "ChildCreateUnconfirmed" {
 		t.Fatalf("reason = %s", reason)
 	}
-	pod := &corev1.Pod{ObjectMeta: owned(sb)}
+	pod := &corev1.Pod{ObjectMeta: owned(environment)}
 	if err := c.Create(t.Context(), pod); err != nil {
 		t.Fatal(err)
 	}
@@ -1986,15 +1986,15 @@ func (r racingBind) Ensure(ctx context.Context, request requester.Request) (requ
 }
 
 func TestRetiredRuntimeClaimDeletionChecksOriginalUID(t *testing.T) {
-	sb := &environmentapi.Environment{}
-	sb.Status.Volumes = &environmentapi.EnvironmentVolumes{Runtime: &environmentapi.StateBinding{Name: "old-runtime", UID: "original"}}
+	environment := &environmentapi.Environment{}
+	environment.Status.Volumes = &environmentapi.EnvironmentVolumes{Runtime: &environmentapi.StateBinding{Name: "old-runtime", UID: "original"}}
 	pvc := &corev1.PersistentVolumeClaim{}
 	pvc.Name, pvc.UID = "old-runtime", "replacement"
-	if !skipClaim(sb, pvc) {
+	if !skipClaim(environment, pvc) {
 		t.Fatal("would delete a replacement PVC")
 	}
 	pvc.UID = "original"
-	if skipClaim(sb, pvc) {
+	if skipClaim(environment, pvc) {
 		t.Fatal("would leak the original retired claim")
 	}
 }

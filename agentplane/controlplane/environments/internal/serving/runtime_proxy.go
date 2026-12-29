@@ -27,11 +27,11 @@ type runtimeProxy struct {
 	server *runtimeproxy.Server
 	cache  cache.Cache
 	health *watchhealth.Health
-	// rows answers Sandbox reads, and its change notices enqueue Sandboxes for Runtime discovery.
+	// rows answers Environment reads, and its change notices enqueue Environments for Runtime discovery.
 	rows *recordstore.Store
 }
 
-// newRuntimeProxy reads Sandboxes from rows and every other kind from its informers.
+// newRuntimeProxy reads Environments from rows and every other kind from its informers.
 func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader, svids *auth.SVIDResolver, rows *recordstore.Store) (*runtimeProxy, error) {
 	security := peertls.SecurityFromConfig(settings.GetRunnerSecurity())
 	if err := validateRuntimeProxyCredentials(security); err != nil {
@@ -45,7 +45,7 @@ func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string
 	} {
 		kindByType[fmt.Sprintf("%T", object)] = kind
 	}
-	// KubeVirt informers remain lazy: clusters without its API can serve Pod Sandboxes.
+	// KubeVirt informers remain lazy: clusters without its API can serve Pod Environments.
 	inventory, err := cache.New(health.Config(apiConfig, watchhealth.KindByPath), cache.Options{
 		Scheme: scheme, DefaultNamespaces: map[string]cache.Config{namespace: {}},
 		DefaultWatchErrorHandler: func(ctx context.Context, r *toolscache.Reflector, err error) {

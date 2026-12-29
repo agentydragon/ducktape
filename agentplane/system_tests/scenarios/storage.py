@@ -20,9 +20,9 @@ from opentelemetry.trace import Span
 
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.env import config_pb2
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2, volume_pb2
-from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped
@@ -283,9 +283,9 @@ async def _volumes(
     assert not await cluster.kubectl("get", "pvc", f"{name}-runtime", "--ignore-not-found", "-o", "name")
     workspace = await cluster.get_object("pvc", f"{name}-workspace")
     assert state["status"]["phase"] == workspace["status"]["phase"] == "Bound"
-    assert state["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
+    assert state["metadata"]["labels"][ENVIRONMENT_UID_LABEL] == uid
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
-    assert workspace["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
+    assert workspace["metadata"]["labels"][ENVIRONMENT_UID_LABEL] == uid
     assert record is not None
     binding = (await environment.get_environment(target)).observed_state.workspace_binding
     assert binding.name == workspace["metadata"]["name"]
@@ -535,7 +535,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
             halted = await cluster.get_object("virtualmachine", name)
             assert halted["metadata"]["uid"] == workload_uid
             assert halted["spec"]["runStrategy"] == "Halted"
-            assert halted["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
+            assert halted["metadata"]["labels"][ENVIRONMENT_UID_LABEL] == uid
             # Delete only this recorded, fully stopped fixture VM. The Sandbox-owned workspace
             # claim survives replacement of its VM.
             await _delete(cluster, "virtualmachines", name, workload_uid, group="kubevirt.io", version="v1")
@@ -686,16 +686,28 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 assert pvc["spec"]["storageClassName"] == volume.kubernetes.storage_class
 
         first_uid = ""
-        for suffix in ("original", "replacement"):
-            target = await environment.create_environment(
-                environment_service_pb2.CreateEnvironmentRequest(
-                    name=f"{name}-{suffix}",
-                    template=name,
-                    acting_identity_uid=identity["uid"],
+        launches = {
+            "original": environment_service_pb2.CreateEnvironmentRequest(
+                template=name, harness_store_uid=state.uid, workspace_volume_uid=workspace.uid
+            ),
+            # The Volumes outlive the template: an Environment that names none takes them over.
+            "replacement": environment_service_pb2.CreateEnvironmentRequest(
+                spec=environment_service_pb2.EnvironmentSpec(
+                    workspace=environment_service_pb2.WorkspaceSource(volume_uid=workspace.uid),
                     harness_store_uid=state.uid,
-                    workspace_volume_uid=workspace.uid,
+                    kubernetes_pod=environment_service_pb2.KubernetesPod(
+                        resources=environment_service_pb2.KubernetesResourceRequirements(
+                            requests=environment_service_pb2.KubernetesResources(cpu="250m", memory="128Mi"),
+                            limits=environment_service_pb2.KubernetesResources(cpu="2", memory="1Gi"),
+                        )
+                    ),
                 )
-            )
+            ),
+        }
+        for suffix, request in launches.items():
+            request.name = f"{name}-{suffix}"
+            request.acting_identity_uid = identity["uid"]
+            target = await environment.create_environment(request)
             try:
                 assert target.uid != first_uid
                 first_uid = target.uid

@@ -1,4 +1,4 @@
-// Package management implements the EnvironmentService's Sandbox mutations.
+// Package management implements the EnvironmentService's Environment mutations.
 package management
 
 import (
@@ -32,7 +32,7 @@ import (
 	"k8s.io/client-go/util/retry"
 )
 
-// Access scopes Sandbox operations to one namespace and caller identity.
+// Access scopes Environment operations to one namespace and caller identity.
 type Access struct {
 	namespace  string
 	identities auth.IdentityUIDReader
@@ -42,9 +42,11 @@ type Access struct {
 	actor      Actor
 	// minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 	minimumIdleSuspend time.Duration
+	// acceptTemplates lets a create name a template instead of giving a spec.
+	acceptTemplates bool
 }
 
-// Records reads and writes the Sandboxes, as recordstore.Records does.
+// Records reads and writes the Environments, as recordstore.Records does.
 type Records interface {
 	environmentreader.Records
 	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
@@ -57,15 +59,16 @@ type Records interface {
 // Actor is the service principal whose idempotent creation receipt is recorded.
 type Actor struct{ ServiceSPIFFEID string }
 
-// New creates access for a directly admitted service principal. records reads and writes the Sandboxes and lists the
+// New creates access for a directly admitted service principal. records reads and writes the Environments and lists the
 // templates; identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
-// the Sandboxes it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set.
+// the Environments it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set;
+// acceptTemplates lets a create name a template instead of giving a spec.
 func New(
 	namespace string, records Records, identities auth.IdentityUIDReader, claims *environmentclaims.Owner, actor Actor,
-	minimumIdleSuspend time.Duration,
+	minimumIdleSuspend time.Duration, acceptTemplates bool,
 ) (*Access, error) {
 	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" || minimumIdleSuspend <= 0 {
-		return nil, errors.New("Sandbox namespace, Sandbox records, Identity reader, Identity claims, service actor and a positive minimum idle suspend duration are required")
+		return nil, errors.New("Environment namespace, Environment records, Identity reader, Identity claims, service actor and a positive minimum idle suspend duration are required")
 	}
 	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
 		return nil, err
@@ -76,11 +79,11 @@ func New(
 	}
 	return &Access{
 		namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor,
-		minimumIdleSuspend: minimumIdleSuspend,
+		minimumIdleSuspend: minimumIdleSuspend, acceptTemplates: acceptTemplates,
 	}, nil
 }
 
-// Create validates and creates a running Sandbox, applying the process defaults and recording an
+// Create validates and creates a running Environment, applying the process defaults and recording an
 // immutable caller/request intent so an identical retry is idempotent.
 func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
 	if err := validateCreate(request, a.minimumIdleSuspend); err != nil {
@@ -97,8 +100,11 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if len(request.ProtoReflect().GetUnknown()) != 0 {
 		return nil, &InvalidEnvironmentError{Reason: "unsupported Environment creation fields"}
 	}
+	if request.GetSpec() == nil && !a.acceptTemplates {
+		return nil, &InvalidEnvironmentError{Reason: "a spec is required; templates no longer start new Environments"}
+	}
 
-	workspace, harness := request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
+	workspace, harness := volumeUIDs(request)
 	if (workspace != "" && !canonicaluuid.Valid(workspace)) || (harness != "" && !canonicaluuid.Valid(harness)) {
 		return nil, &InvalidEnvironmentError{Reason: "supplied Volume UIDs must be canonical UUIDs"}
 	}
@@ -119,7 +125,10 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if expected := request.GetActingIdentityUid(); expected != identity.UID {
 		return nil, &InvalidEnvironmentError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
 	}
-	resource := environmentForCreate(request, a.namespace, identity)
+	resource, err := environmentForCreate(request, a.namespace, identity)
+	if err != nil {
+		return nil, err
+	}
 	if err := a.records.CreateWithReceipt(ctx, resource, a.actor.ServiceSPIFFEID, request); err != nil {
 		existing, retryErr := a.retry(ctx, request)
 		if retryErr != nil {
@@ -131,26 +140,26 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
 	// The claim key holds the UID the create just assigned, so this is the earliest the claim can be made. The
-	// controller starts nothing until it holds the claim, and a Sandbox whose claim fails is deleted again.
+	// controller starts nothing until it holds the claim, and an Environment whose claim fails is deleted again.
 	if err := a.claims.Register(ctx, identity, environmentclaims.Key(resource)); err != nil {
 		if deleteErr := a.deleteUnclaimed(ctx, resource); deleteErr != nil {
-			slog.ErrorContext(ctx, "delete the Sandbox whose Identity claim failed", "sandbox", resource.Name, "error", deleteErr)
+			slog.ErrorContext(ctx, "delete the Environment whose Identity claim failed", "environment", resource.Name, "error", deleteErr)
 		}
 		return nil, claimError(identity.Name, err)
 	}
 	return &identitypb.EnvironmentTarget{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}, nil
 }
 
-// Suspend requests that the exact current Sandbox stop. It does not wait for controller status.
+// Suspend requests that the exact current Environment stop. It does not wait for controller status.
 func (a *Access) Suspend(ctx context.Context, name, uid string) error {
 	if uid == "" {
-		return &InvalidEnvironmentError{Reason: "Sandbox UID is required"}
+		return &InvalidEnvironmentError{Reason: "Environment UID is required"}
 	}
 	return a.setStopped(ctx, name, uid)
 }
 
 // updateUnlessDeleting rechecks the UID and deletion state on each conflict retry.
-// A suspended Sandbox is still eligible for updates.
+// A suspended Environment is still eligible for updates.
 func (a *Access) updateUnlessDeleting(ctx context.Context, name, uid string, update func(*environmentapi.Environment) error) error {
 	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
@@ -232,7 +241,7 @@ func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.
 	return &identitypb.Identity{Name: name, Uid: uid}, nil
 }
 
-// SetIdentity writes spec.identity over the Sandbox as read, which must have stopped: an incarnation never changes
+// SetIdentity writes spec.identity over the Environment as read, which must have stopped: an incarnation never changes
 // identity. The claim on the new Identity is registered before the write and reconciled by sync if it fails; the claim on the
 // former Identity is released once the write has committed.
 func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *identitypb.Identity) error {
@@ -289,7 +298,7 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 	})
 }
 
-// releaseFormer releases the claim on the Identity the Sandbox named before a committed change. The change stays
+// releaseFormer releases the claim on the Identity the Environment named before a committed change. The change stays
 // committed when this fails: the next sync (or the controller's next reconcile) drops the stray claim, which only
 // delays an Identity delete.
 func (a *Access) releaseFormer(ctx context.Context, before *environmentapi.Environment, newUID string) {
@@ -305,7 +314,7 @@ func (a *Access) releaseFormer(ctx context.Context, before *environmentapi.Envir
 	}
 	err := a.claims.Release(ctx, uid, environmentclaims.Key(before))
 	if err != nil {
-		slog.WarnContext(ctx, "release the claim on the former Identity; the next sync repairs it", "sandbox", before.Name, "error", err)
+		slog.WarnContext(ctx, "release the claim on the former Identity; the next sync repairs it", "environment", before.Name, "error", err)
 	}
 }
 
@@ -317,13 +326,13 @@ func claimError(identity string, err error) error {
 	return fmt.Errorf("claim Identity %s: %w", identity, err)
 }
 
-// stopped is whether nothing runs as the Sandbox, as the controller last reported: it never reported, or the
+// stopped is whether nothing runs as the Environment, as the controller last reported: it never reported, or the
 // workload stopped.
 func stopped(resource *environmentapi.Environment) bool {
 	return (resource.Status.OperatingMode == "" || resource.Status.StopStage == observedstate.StopStageStopped)
 }
 
-// deleteUnclaimed deletes a Sandbox just created whose Identity claim failed, as the controller may have changed it
+// deleteUnclaimed deletes an Environment just created whose Identity claim failed, as the controller may have changed it
 // since.
 func (a *Access) deleteUnclaimed(ctx context.Context, resource *environmentapi.Environment) error {
 	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
@@ -343,11 +352,11 @@ func (a *Access) deleteUnclaimed(ctx context.Context, resource *environmentapi.E
 	})
 }
 
-// Delete begins teardown of the exact current Sandbox. Running Sandboxes are refused; repeated
-// requests against a Sandbox already deleting are idempotent.
+// Delete begins teardown of the exact current Environment. Running Environments are refused; repeated
+// requests against an Environment already deleting are idempotent.
 func (a *Access) Delete(ctx context.Context, name, uid string) error {
 	if uid == "" {
-		return &InvalidEnvironmentError{Reason: "Sandbox UID is required"}
+		return &InvalidEnvironmentError{Reason: "Environment UID is required"}
 	}
 	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
@@ -389,7 +398,7 @@ func (a *Access) beginTeardown(ctx context.Context, resource *environmentapi.Env
 	}
 }
 
-// requireIdentity returns the live Identity a new Sandbox will act as, or refuses when it does not exist or is
+// requireIdentity returns the live Identity a new Environment will act as, or refuses when it does not exist or is
 // being deleted.
 func (a *Access) requireIdentity(ctx context.Context, name string) (auth.Identity, error) {
 	uid, found, err := a.identities.GetIdentityUID(ctx, name)
@@ -402,7 +411,7 @@ func (a *Access) requireIdentity(ctx context.Context, name string) (auth.Identit
 	return auth.Identity{Name: name, UID: uid}, nil
 }
 
-// retry returns the Sandbox an earlier identical create by this caller made, nil when the name is free, and a
+// retry returns the Environment an earlier identical create by this caller made, nil when the name is free, and a
 // conflict when the name is taken by anything else.
 func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentapi.Environment, error) {
 	name := request.GetName()
@@ -453,29 +462,60 @@ func environmentForCreate(
 	request *environmentpb.CreateEnvironmentRequest,
 	namespace string,
 	identity auth.Identity,
-) *environmentapi.Environment {
+) (*environmentapi.Environment, error) {
+	workspace, harness := volumeUIDs(request)
 	inboxTags := uniqueSorted(request.GetInboxTags())
 	resource := &environmentapi.Environment{
 		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: environmentapi.EnvironmentSpec{
-			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
+			WorkspaceVolumeUID: workspace, HarnessStoreUID: harness,
 			Template: request.GetTemplate(), Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
 		},
 	}
+	if spec := request.GetSpec(); spec != nil {
+		backend, err := environmentapi.ParseBackend(spec)
+		if err != nil {
+			return nil, &InvalidEnvironmentError{Reason: err.Error()}
+		}
+		resource.Spec.Backend = backend
+	}
 	if request.IdleSuspendAfter != nil {
 		resource.Spec.IdleSuspendAfter = &metav1.Duration{Duration: request.IdleSuspendAfter.AsDuration()}
 	}
-	return resource
+	return resource, nil
+}
+
+func volumeUIDs(request *environmentpb.CreateEnvironmentRequest) (workspace, harness string) {
+	if spec := request.GetSpec(); spec != nil {
+		return spec.GetWorkspace().GetVolumeUid(), spec.GetHarnessStoreUid()
+	}
+	return request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
+}
+
+func validateSource(request *environmentpb.CreateEnvironmentRequest) error {
+	spec := request.GetSpec()
+	if spec == nil {
+		if len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
+			return &InvalidEnvironmentError{Reason: "a valid template or a spec is required"}
+		}
+		return nil
+	}
+	if request.GetTemplate() != "" || request.GetWorkspaceVolumeUid() != "" || request.GetHarnessStoreUid() != "" {
+		return &InvalidEnvironmentError{Reason: "spec replaces template, workspace_volume_uid and harness_store_uid"}
+	}
+	if spec.GetWorkspace().GetVolumeUid() == "" || spec.GetHarnessStoreUid() == "" {
+		return &InvalidEnvironmentError{Reason: "spec needs workspace.volume_uid and harness_store_uid"}
+	}
+	return nil
 }
 
 func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdleSuspend time.Duration) error {
-	if request == nil {
-		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
+	if request == nil || !reference.IsValidEnvironmentName(request.GetName()) {
+		return &InvalidEnvironmentError{Reason: "a valid name is required"}
 	}
-	name := request.GetName()
-	if !reference.IsValidEnvironmentName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
-		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
+	if err := validateSource(request); err != nil {
+		return err
 	}
 	if request.GetActingIdentityUid() == "" {
 		return &InvalidEnvironmentError{Reason: "the exact Identity name and UID the Environment acts as are required"}

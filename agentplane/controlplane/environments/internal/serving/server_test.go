@@ -275,7 +275,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	_, err = firstClient.ResumeEnvironment(callCtx, resumeRequest(staleTarget, initialGeneration))
 	cancel()
 	if status.Code(err) != codes.NotFound {
-		t.Fatalf("stale Sandbox UID returned %v, want NotFound", err)
+		t.Fatalf("stale Environment UID returned %v, want NotFound", err)
 	}
 	callCtx, cancel = callContext(t)
 	stale, err := secondClient.ResumeEnvironment(callCtx, request)
@@ -574,7 +574,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		descriptor := descriptorResponse.GetEnvironment()
 		if err == nil && (descriptor.GetUid() != target.GetUid() ||
 			descriptor.GetKubernetesDiagnostics().GetPod().GetUid() != workload.Principal.PodUID) {
-			t.Fatalf("workload lookup returned a different Sandbox or Pod: %v", descriptor)
+			t.Fatalf("workload lookup returned a different Environment or Pod: %v", descriptor)
 		}
 		return err
 	}
@@ -913,19 +913,19 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 func TestEnvironmentOwnerTakeover(t *testing.T) {
 	ctx := t.Context()
 	rows, db := recordstoretesting.Listening(t)
-	sb := &environmentapi.Environment{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}
-	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, Admission: environmentapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", ExpectedPeerURI: "spiffe://agentplane/runtime"}
-	sb.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
-	recordstoretesting.Record(t, db, sb)
+	environment := &environmentapi.Environment{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, Admission: environmentapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", ExpectedPeerURI: "spiffe://agentplane/runtime"}
+	environment.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
+	recordstoretesting.Record(t, db, environment)
 	claim := func(holder string, want bool) {
 		t.Helper()
-		if ok, err := rows.ClaimController(ctx, sb, holder, 2*time.Minute); err != nil || ok != want {
+		if ok, err := rows.ClaimController(ctx, environment, holder, 2*time.Minute); err != nil || ok != want {
 			t.Fatalf("claim %s: %v %v", holder, ok, err)
 		}
 	}
 	claim("first", true)
-	a := &lifecycleAuthority{records: rows, namespace: sb.Namespace}
-	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.Revision, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
+	a := &lifecycleAuthority{records: rows, namespace: environment.Namespace}
+	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: environment.Name, EnvironmentUid: string(environment.UID), ResourceVersion: environment.Revision, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
 	check := func(want codes.Code) {
 		t.Helper()
 		if _, err := a.Check(ctx, &environmentruntimepb.LifecycleAuthorityServiceCheckRequest{Fence: f}); status.Code(err) != want {
@@ -939,13 +939,13 @@ func TestEnvironmentOwnerTakeover(t *testing.T) {
 	check(codes.FailedPrecondition)
 	f.EnvironmentName = ""
 	check(codes.OK)
-	if _, err := db.ExecContext(ctx, "UPDATE sandbox_record SET controller_until=now() WHERE uid=$1", sb.UID); err != nil {
+	if _, err := db.ExecContext(ctx, "UPDATE sandbox_record SET controller_until=now() WHERE uid=$1", environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	check(codes.FailedPrecondition)
 	claim("second", true)
 	check(codes.FailedPrecondition)
-	f.ResourceVersion = sb.Revision
+	f.ResourceVersion = environment.Revision
 	check(codes.FailedPrecondition)
 	f.Holder = "second"
 	check(codes.OK)
@@ -955,7 +955,7 @@ func TestEnvironmentOwnerTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(codes.OK)
-	changed, stop, err := rows.SubscribeName(sb.Key())
+	changed, stop, err := rows.SubscribeName(environment.Key())
 	if err != nil {
 		t.Fatal(err)
 	}
