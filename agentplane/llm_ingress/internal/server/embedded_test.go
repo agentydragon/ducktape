@@ -69,7 +69,7 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(ca.RootFile)},
 	}
 	service := &EmbeddedService{config: c}
-	server, grpcServer, closeIdle, err := service.NewHTTPServer(policypb.NewPolicyServiceClient(connection), policy.View())
+	server, grpcServer, closeIdle, err := service.NewHTTPServer(t.Context(), policypb.NewPolicyServiceClient(connection), policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

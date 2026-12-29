@@ -84,12 +84,35 @@ fail startup. The server-held LiteLLM virtual key is supplied separately through
 The required `policy_service` block (mutual TLS to the Policy Controller) supplies live Identities through
 `WatchIdentities`, with a read-through `GetIdentity` on a miss. An SVID whose
 `WorkloadCredential` (in an `allowed_service_account_namespaces` namespace) names an `Identity` is
-served only while that live Identity is the incarnation the credential names. Any live Identity may infer. Its attribution includes `identity`, `identity_uid` and the
+served only while that live Identity is the incarnation the credential names. Its [route grants](#route-grants) decide which LLM routes it may call. Its attribution includes `identity`, `identity_uid` and the
 credential's Pod when one is recorded. Only configured service actors with typed delegation may
 claim a central Session. TLS is required because inference HTTP and
 native gRPC share the listener. Kubernetes exec probes use `/healthprobe` against its verified TLS
 health service without a client certificate. HTTP `GET /healthz` is also public.
 Protected HTTP and gRPC methods require verified client proof; a bearer never grants access.
+
+## Route grants
+
+A call reaches LiteLLM only on an LLM route its Identity holds an `llm_route` grant for
+([`routeaccess`](../policy/client/routeaccess/policy.go)); no route is granted by default. A route is a
+LiteLLM model name, such as `basalt/oai-chat/<model>`: two providers serving one language model are two routes. The Identity is the
+effective caller: a delegated sampler call's, else the workload's. The ingress follows the PolicySets and
+PolicyBindings of `route_grants.policy_namespace` through PolicyService (`WatchPolicySets`, every-binding
+`WatchPolicyBindings`); readiness waits for their first snapshot.
+
+- **HTTP:** the route is the body's top-level `model`, read as LiteLLM reads it: exact key; a repeated `model`, a non-string,
+  trailing data or a `Content-Encoding` makes the body unreadable. The body streams to LiteLLM unchanged as it
+  arrives, except its last byte, which waits until the whole body is read and decided: a refused call fails before
+  LiteLLM has all of it. Only the JSON token being read is held, so a body over `route_grants.max_body_bytes` is
+  refused as too large.
+- **WebSocket:** each client message is held until whole. A `response.create` must name a granted route; a
+  `response.interrupt` passes; any other message is refused. Control frames pass at once. The handshake drops
+  `Sec-WebSocket-Extensions`, so no frame is compressed.
+- **`mode`:** `ROUTE_GRANT_MODE_ENFORCE` refuses: 403 (`not_granted`, `no_route`, `unknown_message`), 400
+  (`unreadable`), 413 (`too_large`), 503 (`grants_unavailable`: not yet synced, or a watch failing). A refused
+  WebSocket message closes the socket. `ROUTE_GRANT_MODE_OBSERVE` forwards everything and logs
+  `route grant would refuse call`; an unreadable WebSocket frame ends inspection of that socket.
+  Both count `agentplane_llm_ingress_route_refusals_total{reason,enforced}`.
 
 ## Per-model client configuration
 
@@ -162,8 +185,8 @@ caller's HTTP calls, so LiteLLM keeps that attribution for every turn on the soc
 central sampler's Identity and Session, or an Environment workload's Identity and Pod. Native Codex
 serves every Session of an Environment from one process, so its sockets are attributed to the
 Environment, not the Session. A handshake naming a step or attempt is refused (400): one socket
-carries many provider calls. After the switch the ingress copies frames unchanged both ways and
-`log_llm_requests` does not log them. `websockets.max_connections` bounds open sockets apart from
+carries many provider calls. After the switch LiteLLM's frames pass unchanged, the client's pass as
+[route grants](#route-grants) allow, and `log_llm_requests` logs neither. `websockets.max_connections` bounds open sockets apart from
 the HTTP slots (`forwarding.http_slots`). A handshake that exhausts `forwarding.slot_wait_timeout` gets 502, and Codex
 then falls back to HTTP for the Session after its reconnect attempts. Without `websockets`, every
 caller's `Upgrade` is removed, so its handshake reaches LiteLLM as a plain request. An ingress restart closes its sockets.
@@ -180,7 +203,7 @@ These are configured harness overrides, not a catalog of every known model capac
 
 The Go ingress tests exercise verified mTLS, live credential revocation, delegated Identity and
 Session attribution, caller denial, mixed-credential refusal, proxy errors, streaming, cancellation,
-the WebSocket relay, and native gRPC authentication. A smoke test starts the Bazel-built binary with static YAML and the
+the WebSocket relay, route grants, and native gRPC authentication. A smoke test starts the Bazel-built binary with static YAML and the
 explicit provider Secret, envtest credential records and real client certificates, and asserts that
 its HTTP and gRPC calls issue no TokenReviews.
 

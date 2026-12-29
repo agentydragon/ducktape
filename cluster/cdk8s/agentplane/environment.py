@@ -55,6 +55,8 @@ class LlmIngressProps:
     models: Sequence[config_pb2.Model]
     # The routes the Codex harness offers; the ingress serves Codex a catalog entry for those that need one.
     codex_routes: Sequence[Route]
+    # Whether a call on an LLM route the caller's Identity holds no grant for is refused, or only logged and counted.
+    route_grant_mode: config_pb2.RouteGrantMode
     forwarding: config_pb2.Forwarding = field(
         default_factory=lambda: config_pb2.Forwarding(
             http_slots=100,

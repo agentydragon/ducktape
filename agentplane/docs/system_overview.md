@@ -157,6 +157,7 @@ flowchart LR
     actions -->|Action Pods| k8s
     actions -->|policy watches, workload credential resolution: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
+    llm -->|Identity and route-grant watches, workload credential resolution: LLM ingress SVID mTLS| policy
     hs -->|History SVID mTLS: check native journal exporter| dispatcher
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
@@ -530,7 +531,7 @@ flowchart LR
     workload[Workload Identity SVID] -->|mTLS: live credential verification| llm[LLM ingress]
     readers[Configured service SVID readers] -->|mTLS: ModelConfig read methods| llm
     sampler[Sampler service SVID] -->|mTLS plus typed Identity and Session delegation| llm
-    llm -->|effective Identity egress grants| provider[Model provider]
+    llm -->|LLM routes granted to the effective Identity| provider[Model provider]
 ```
 
 ## Environment control and native Sessions

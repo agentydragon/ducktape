@@ -963,6 +963,8 @@ def environment() -> Environment:
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=[],
             codex_routes=STAGING_APP_MODELS.codex,
+            # Observe until the refusal logs show every caller's routes are granted.
+            route_grant_mode=config_pb2.ROUTE_GRANT_MODE_OBSERVE,
             attribution=config_pb2.Attribution(
                 # LiteLLM spend logs are disabled (`disable_spend_logs`), so no JSON header is sent. To record
                 # these fields in its spend logs again, add a `config_pb2.JsonHeader` named

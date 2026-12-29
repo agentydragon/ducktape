@@ -69,7 +69,7 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.attempt_id"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID.Enum()},
 		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.attempt_no"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO.Enum()},
 	}
-	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := newIngressHandler(c, callers, identities, routeGrantView{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	}
 	// The same verified service receives no delegated grant when it is not configured.
 	c.settings.CentralSamplerServices = nil
-	ungranted, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ungranted, err := newIngressHandler(c, callers, nil, routeGrantView{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestConfiguredPlainHeaderReplacesCallerCopy(t *testing.T) {
 	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
 	c.settings.Attribution.Headers = []*llmingressconfig.Field{claimField("x-litellm-session-id", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID)}
 	var logs bytes.Buffer
-	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(&logs, nil)))
+	handler, err := newIngressHandler(c, callers, identities, routeGrantView{}, slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

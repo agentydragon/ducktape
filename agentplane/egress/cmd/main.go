@@ -231,7 +231,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 			return fmt.Errorf("inference listener: %w", err)
 		}
 		defer inferenceListener.Close()
-		inferenceServer, inferenceGRPCServer, closeInferenceTransport, err = inference.NewHTTPServer(policyClient, identities)
+		inferenceServer, inferenceGRPCServer, closeInferenceTransport, err = inference.NewHTTPServer(ctx, policyClient, identities)
 		if err != nil {
 			return err
 		}

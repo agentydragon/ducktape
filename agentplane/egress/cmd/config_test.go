@@ -70,6 +70,7 @@ exempt_networks: [127.0.0.0/8]
 
 const inferenceSettings = `allowed_service_account_namespaces: [file-namespace]
 litellm_url: http://127.0.0.1:8100
+route_grants: {policy_namespace: test-policies, mode: ROUTE_GRANT_MODE_OBSERVE, max_body_bytes: 1048576}
 forwarding:
   http_slots: 2
   slot_wait_timeout: 1s

@@ -61,6 +61,7 @@ type ingressHandler struct {
 	key          string
 	attribution  *llmingressconfig.Attribution
 	codex        *codexCatalog
+	routes       *routeGrants
 	logBody      bool
 	logger       *slog.Logger
 	// strippedHeaders counts caller copies of configured attribution and strip_headers headers the ingress removed.
@@ -75,7 +76,8 @@ type ingressHandler struct {
 
 // newIngressHandler serves inference for the subjects resolver authenticates. identities, required
 // when central_sampler_services is non-empty, reads the live Identities the central samplers may act for.
-func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.IdentityUIDReader, logger *slog.Logger) (*ingressHandler, error) {
+// grants is the LLM route grants each call is checked against.
+func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.IdentityUIDReader, grants routeGrantView, logger *slog.Logger) (*ingressHandler, error) {
 	settings := c.settings
 	baseURL, err := url.Parse(settings.GetLitellmUrl())
 	if err != nil {
@@ -130,6 +132,10 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		socketTransport.MaxConnsPerHost = 0
 		socketTransport.DisableKeepAlives = true
 	}
+	routes, err := newRouteGrants(settings.GetRouteGrants(), grants, logger)
+	if err != nil {
+		return nil, err
+	}
 	strippedHeaders, err := otel.Meter("agentplane/llm_ingress").Int64Counter(
 		"agentplane_llm_ingress_caller_attribution_headers_stripped_total",
 		metric.WithDescription("Caller-sent copies of a configured attribution header, removed before forwarding."),
@@ -145,6 +151,7 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		key:             c.liteLLMKey,
 		attribution:     settings.GetAttribution(),
 		codex:           codex,
+		routes:          routes,
 		logBody:         settings.GetLogLlmRequests(),
 		logger:          logger,
 		strippedHeaders: strippedHeaders,
@@ -306,6 +313,13 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 		writeJSONError(writer, http.StatusInternalServerError, "Could not attach verified attribution")
 		return
 	}
+	identityUID := caller.claims[verifiedIdentityUID]
+	if !socket {
+		if refusal := h.routes.admitBody(incoming, identityUID, requestLogAttrs(requestID, incoming, caller)); refusal != nil {
+			writeJSONError(writer, refusal.status, refusal.detail)
+			return
+		}
+	}
 
 	// Only a relayed socket switches protocols: without an Upgrade value, ReverseProxy forwards no
 	// protocol switch to LiteLLM. A switched socket's frames pass unchanged in both directions.
@@ -330,6 +344,10 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 				h.strippedHeaders.Add(incoming.Context(), 1, metric.WithAttributes(attribute.String("header", name)))
 			}
 			maps.Copy(out.Out.Header, verified)
+			if socket {
+				// The ingress reads each client message, so the socket carries frames no extension changes.
+				out.Out.Header.Del("Sec-WebSocket-Extensions")
+			}
 			// A bodyless request has a nil or NoBody Body. Wrapping nil makes the transport's body
 			// probe dereference it on its own goroutine, outside the handler's recovery, and the
 			// whole process exits.
@@ -347,6 +365,13 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 			if h.codex != nil && incoming.URL.Path == "/v1/responses" {
 				response.Header.Set("X-Models-Etag", h.codex.etag)
 			}
+			if socket && response.StatusCode == http.StatusSwitchingProtocols {
+				conn, ok := response.Body.(io.ReadWriteCloser)
+				if !ok {
+					return errors.New("switched protocol body is not writable")
+				}
+				response.Body = h.routes.socket(incoming.Context(), conn, identityUID, requestLogAttrs(requestID, incoming, caller))
+			}
 			if h.logBody {
 				h.logger.Info("llm response start", "id", requestID, "status", response.StatusCode,
 					"content_type", response.Header.Get("Content-Type"))
@@ -360,6 +385,12 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 		},
 		ErrorLog: slog.NewLogLogger(h.logger.Handler(), slog.LevelWarn),
 		ErrorHandler: func(writer http.ResponseWriter, request *http.Request, err error) {
+			// A body the route grants refuse fails as it is read, before LiteLLM has all of it.
+			var refusal *routeRefusal
+			if errors.As(err, &refusal) {
+				writeJSONError(writer, refusal.status, refusal.detail)
+				return
+			}
 			if request.Context().Err() == nil {
 				attrs := requestLogAttrs(requestID, incoming, caller)
 				var urlErr *url.Error
