@@ -132,7 +132,7 @@ func newCredentialReconciler(t *testing.T, environment *environmentapi.Environme
 const credentialTestNamespace = "environments"
 
 func credentialTestEnvironment() *environmentapi.Environment {
-	return &environmentapi.Environment{Namespace: credentialTestNamespace, Name: "test", UID: environmentUID, Spec: environmentapi.EnvironmentSpec{Running: true, Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}}}
+	return &environmentapi.Environment{Namespace: credentialTestNamespace, Name: "test", UID: environmentUID, Spec: environmentapi.EnvironmentSpec{Running: true, Backend: podBackend(), Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}}}
 }
 
 // readRecord is the Environment's registration in r's PolicyService.

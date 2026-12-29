@@ -24,11 +24,6 @@ type workloadDecision struct {
 	status         *unready
 }
 
-// specMissing holds an Environment being deleted since before specs whose Runtime went away with Sessions unsealed.
-func specMissing() *unready {
-	return &unready{reason: "SpecMissing", message: "an Environment without a spec cannot start again to seal its Sessions"}
-}
-
 func decideWorkload(environment *environmentapi.Environment, w workload, running bool, gate *unready, kubeVirt bool) workloadDecision {
 	if !running {
 		return workloadDecision{action: stopWorkload}
@@ -52,8 +47,6 @@ func decideWorkload(environment *environmentapi.Environment, w workload, running
 	// KubeVirt replaces a running VM's instance. Wait for any stopping instance.
 	case gate != nil:
 		d.status = gate
-	case environment.Spec.Backend == nil:
-		d.status = specMissing()
 	case environment.Spec.Backend.KubernetesVM != nil:
 		if kubeVirt {
 			d.action = launchVM

@@ -39,13 +39,11 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *envir
 		return nil, fmt.Errorf("issued control credential does not match Environment %q", environment.Name)
 	}
 	file := &envconfig.Launch{
-		Environment: &envconfig.EnvironmentIdentity{ControlUri: proto.String(issued.URI), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
+		Environment:     &envconfig.EnvironmentIdentity{ControlUri: proto.String(issued.URI), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
+		HarnessStoreUid: proto.String(environment.Spec.HarnessStoreUID),
 	}
 	if environment.Spec.ScopeRuntimeState {
 		file.ScopeRuntimeState = proto.Bool(true)
-	}
-	if uid := environment.Spec.HarnessStoreUID; uid != "" {
-		file.HarnessStoreUid = proto.String(uid)
 	}
 	binary, err := proto.MarshalOptions{Deterministic: true}.Marshal(file)
 	if err != nil {

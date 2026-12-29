@@ -155,7 +155,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
 	if _, err := kube.Clientset.RbacV1().Roles(ns).Create(ctx, &rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "environment-controller"},
 		Rules: []rbacv1.PolicyRule{
-			{APIGroups: []string{""}, Resources: []string{"pods", "persistentvolumeclaims", "configmaps", "events"}, Verbs: []string{"get", "list", "watch"}},
+			{APIGroups: []string{""}, Resources: []string{"pods", "configmaps", "events"}, Verbs: []string{"get", "list", "watch"}},
 		},
 	}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)

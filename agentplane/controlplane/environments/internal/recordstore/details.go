@@ -72,9 +72,6 @@ func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.En
 		if c := v.Workspace; c != nil {
 			d.Volumes.Workspace = claim(c.Name, c.UID, c.Layout)
 		}
-		if c := v.Runtime; c != nil {
-			d.Volumes.Runtime = claim(c.Name, c.UID, c.Layout)
-		}
 	}
 	raw, err := proto.Marshal(d)
 	if err != nil {
@@ -201,9 +198,6 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 		}
 		if c := v.Workspace; c != nil {
 			st.Volumes.Workspace = &environmentapi.WorkspaceBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
-		}
-		if c := v.Runtime; c != nil {
-			st.Volumes.Runtime = &environmentapi.StateBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
 		}
 	}
 	return &s, nil

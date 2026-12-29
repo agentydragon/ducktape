@@ -29,7 +29,8 @@ message Blocker {
 message Volumes {
   Claim state = 1;
   Claim workspace = 2;
-  Claim runtime = 3;
+  reserved 3;
+  reserved "runtime";
 }
 
 message Claim {

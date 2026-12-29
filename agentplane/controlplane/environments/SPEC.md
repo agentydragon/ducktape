@@ -364,11 +364,10 @@ together. Leave History journals and immutable checkpoint inputs intact.
   own binding accepted before publication. A restart needed for sealing waits for issuance and
   rotates the credential as an ordinary start does; deletion never reuses the previous workload's key.
 - Then the Pod or VM is deleted. Once it, any VMI and every Pod or VM carrying the Environment's UID label
-  are gone, the launch ConfigMap and any PVCs carrying that label are deleted, and once they are gone
+  are gone, the launch ConfigMap and any other ConfigMap carrying that label are deleted, and once they are gone
   the controller revokes the Environment's WorkloadCredential, whose Certificates and Secrets go with it,
   and removes the Environment's row. An object another controller owns, such as a virt-launcher Pod, is waited for,
-  not deleted. A PVC with the name of a pinned claim (including a retired Runtime claim) but a different UID
-  is a replacement, even if it copied the Environment UID label. Teardown neither deletes it nor waits for it.
+  not deleted. The Environment's Volumes stay.
 - An Environment whose runner never started has nothing to seal.
 - Nothing forces a seal: an Environment whose seal cannot complete stays recorded.
 - No child has an owner reference, so no deletion propagation removes the Pod or VM before the seal
@@ -381,7 +380,7 @@ virt-launcher Pod once Kubernetes assigns it a node. The `Running` condition is 
 runs (`PodRunning`) or the VMI runs (`VMRunning`). Otherwise it is False, with reason `Stopped`,
 `Starting`, `PullingImage`, `Stopping`, `PodEnded`,
 `VMEnded`, `SuspendPending`, `Quiescing`, `Deleting`,
-`SetupInvalid`, `VolumeLayoutMismatch`, `SpecMissing`, `KubeVirtMissing`,
+`SetupInvalid`, `VolumeLayoutMismatch`, `KubeVirtMissing`,
 `RunnerCredentialMissing`, `RunnerCredentialPending`, `RunnerCredentialMismatch`, a pending WorkloadCredential's reason
 (`Requested`, `RecordConflict`, `PredecessorDeleting`, or the Policy Controller's `Ready`
 reason such as `CertificatePending`),

@@ -17,7 +17,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	corev1 "k8s.io/api/core/v1"
-	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -410,14 +409,13 @@ func TestStartRendersAHaltedVMFromTheSetupAsItIsThen(t *testing.T) {
 	}
 }
 
-func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
+func TestVMDeletionWaitsForTheVMIBeforeTheLaunchConfig(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
 	vmi, launcher := startVMI(t, c, kubevirtv1.Running)
 	reconcileOnce(t, r) // Accept the VMI and publish its launcher as the Environment Runtime incarnation.
 	connect(t, r, string(launcher.UID))
-	stateKey, _ := makeLegacy(t, r, c)
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
@@ -430,8 +428,8 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 		t.Fatal("deletion left the VM once the Sessions were sealed")
 	}
 	reconcileOnce(t, r)
-	if getOrNil[corev1.PersistentVolumeClaim](t, c, stateKey) == nil {
-		t.Fatal("the state PVC went while the VMI's guest could still be writing to it")
+	if getOrNil[corev1.ConfigMap](t, c, launchKey) == nil {
+		t.Fatal("the launch ConfigMap went while the VMI's guest could still be running")
 	}
 	if getOrNil[corev1.Pod](t, c, client.ObjectKeyFromObject(launcher)) == nil {
 		t.Fatal("teardown deleted the virt-launcher Pod instead of leaving it to its VMI")
@@ -443,8 +441,8 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 		}
 	}
 	reconcileOnce(t, r)
-	if getOrNil[corev1.PersistentVolumeClaim](t, c, stateKey) != nil {
-		t.Fatal("the state PVC outlived the VMI")
+	if getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
+		t.Fatal("the launch ConfigMap outlived the VMI")
 	}
 	reconcileOnce(t, r)
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
@@ -466,68 +464,5 @@ func TestHaltedVMKeepsItsWorkspaceVolume(t *testing.T) {
 	}
 	if v := volume(getVM(t, c), workspaceVolume); v == nil || v.PersistentVolumeClaim == nil || v.PersistentVolumeClaim.ClaimName != attachedWorkspace {
 		t.Errorf("restarted VM workspace volume = %v, want the PVC", v)
-	}
-}
-
-// A halted pre-retirement VM still describes its last boot, including the
-// Runtime virtiofs share. The next start must rebuild the attachments while
-// retaining the binding needed to clean up the old claim at deletion.
-func TestResumeVMWithRetiredRuntimeClaim(t *testing.T) {
-	t.Parallel()
-	r, c := newReconciler(t, true, vmSetupConfigMap("guest:v1"))
-	reconcileOnce(t, r)
-	box := getEnvironment(t, r)
-	legacy := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: environmentName + "-runtime", Labels: environmentLabels(box)}}
-	if err := c.Create(t.Context(), legacy); err != nil {
-		t.Fatal(err)
-	}
-	box.Status.Volumes.Runtime = &environmentapi.StateBinding{Name: legacy.Name, UID: string(legacy.UID), Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}}
-	if err := r.Rows.WriteStatus(t.Context(), box); err != nil {
-		t.Fatal(err)
-	}
-	vm := getVM(t, c)
-	instance := &vm.Spec.Template.Spec
-	instance.Volumes = append(instance.Volumes, pvcVolume("runtime", legacy.Name))
-	instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems, kubevirtv1.Filesystem{Name: "runtime", Virtiofs: &kubevirtv1.FilesystemVirtiofs{}})
-	if err := c.Update(t.Context(), vm); err != nil {
-		t.Fatal(err)
-	}
-	setRunning(t, r, false)
-	reconcileOnce(t, r)
-	if halted := getVM(t, c); runtimecredentials.VMRunning(halted) || volume(halted, "runtime") == nil {
-		t.Fatal("expected the suspended VM to retain its original Runtime attachment")
-	}
-
-	replaceSetup(t, c, vmSetupConfigMap("guest:v2"))
-	setRunning(t, r, true)
-	reconcileOnce(t, r)
-	resumed := getVM(t, c)
-	if !runtimecredentials.VMRunning(resumed) || volume(resumed, "root").ContainerDisk.Image != "guest:v2" {
-		t.Fatalf("upgraded VM did not start: %s", runningReason(t, r))
-	}
-	if !apiequality.Semantic.DeepEqual(getEnvironment(t, r).Status.Volumes, box.Status.Volumes) {
-		t.Fatal("resume changed the recorded claim bindings")
-	}
-	for name, pvc := range map[string]*corev1.PersistentVolumeClaim{"state": getPVC(t, c), workspaceVolume: getWorkspacePVC(t, c)} {
-		v := volume(resumed, name)
-		if pvc == nil || !pvc.DeletionTimestamp.IsZero() || v == nil || v.PersistentVolumeClaim == nil || v.PersistentVolumeClaim.ClaimName != pvc.Name {
-			t.Fatalf("missing retained %s attachment", name)
-		}
-	}
-	if string(getPVC(t, c).UID) != box.Status.Volumes.State.UID || string(getWorkspacePVC(t, c).UID) != box.Status.Volumes.Workspace.UID {
-		t.Fatal("resume replaced a durable claim")
-	}
-	if old := getRuntimePVC(t, c); old == nil || old.UID != legacy.UID || !old.DeletionTimestamp.IsZero() {
-		t.Fatal("resume removed or replaced the retired claim")
-	}
-	spec := resumed.Spec.Template.Spec
-	for _, v := range spec.Volumes {
-		if v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == legacy.Name) {
-			t.Fatalf("resumed VM still attaches retired volume %q", v.Name)
-		}
-	}
-	if slices.ContainsFunc(spec.Domain.Devices.Filesystems, func(f kubevirtv1.Filesystem) bool { return f.Name == "runtime" }) ||
-		slices.ContainsFunc(spec.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == "runtime" }) {
-		t.Fatal("resumed VM still requires a Runtime device")
 	}
 }

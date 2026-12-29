@@ -91,9 +91,6 @@ type Reconciler struct {
 	idle idleTimers
 }
 
-// StateVolumeName is the state PVC of an Environment being deleted since before it could attach a harness store.
-func StateVolumeName(environment string) string { return environment + "-state" }
-
 // unready is why the Environment cannot run; its reason and message go on the Running condition.
 //
 // +kubebuilder:object:generate=false
@@ -230,30 +227,17 @@ func (r *KubernetesBackend) workload(ctx context.Context, environment *environme
 // Environment go. Each step's watch event runs the next. It returns why
 // the Environment is still there, or nil once its record is released.
 func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.Environment, w workload) (workload, *unready, error) {
-	pvc, err := r.Kube.stateVolume(ctx, environment)
-	if err != nil {
-		return w, nil, err
-	}
-	own := pvc != nil && ownedBy(pvc, environment)
-	if environment.Spec.HarnessStoreUID != "" {
-		// A retained store is not labelled as an Environment child. A previously
-		// published incarnation still has to seal before the reservation is released.
-		own = true
-	}
-	// Without an owned state PVC the Environment never had an Environment Runtime. A retained published
-	// incarnation still needs sealing even when its Pod disappeared before deletion.
-	needsQuiesce := own && !environmentSessionsQuiesced(environment)
+	// A published incarnation still needs sealing even when its Pod disappeared before deletion.
+	needsQuiesce := !environmentSessionsQuiesced(environment)
 	var runtimeUID string
 	if needsQuiesce {
 		runtimeUID = unquiescedRuntime(environment)
 		needsQuiesce = runtimeUID != ""
 	}
 	if needsQuiesce {
-		var blocked *unready
-		if environment.Spec.HarnessStoreUID != "" {
-			if blocked, err := r.checkStateVolume(ctx, environment); blocked != nil || err != nil {
-				return w, blocked, err
-			}
+		blocked, err := r.checkStateVolume(ctx, environment)
+		if blocked != nil || err != nil {
+			return w, blocked, err
 		}
 		// Only a running Environment Runtime seals, so a stopped Environment runs once more; the Session Dispatcher
 		// refuses every new Session and command for a deleting Environment.
@@ -430,10 +414,6 @@ func (r *KubernetesBackend) deleteIfLive(ctx context.Context, obj client.Object)
 	}
 	uid := obj.GetUID()
 	return client.IgnoreNotFound(r.client.Delete(ctx, obj, client.Preconditions{UID: &uid}))
-}
-
-func (r *KubernetesBackend) stateVolume(ctx context.Context, environment *environmentapi.Environment) (*corev1.PersistentVolumeClaim, error) {
-	return r.claim(ctx, environment, stateClaimName(environment))
 }
 
 // converge starts a Pod or VM for an Environment that is to run and has none, unless gate says why not
@@ -816,7 +796,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.ConfigMap{}, byEnvironmentLabel).
 		// A virt-launcher Pod is its VMI's, not the Environment's, so Pods map back by the label.
 		Watches(&corev1.Pod{}, byEnvironmentLabel).
-		Watches(&corev1.PersistentVolumeClaim{}, byEnvironmentLabel).
 		Watches(&corev1.Event{}, byPodEvent)
 	if r.RegistrationWatch != nil {
 		setup = setup.WatchesRawSource(r.credentialChanges())

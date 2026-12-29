@@ -58,8 +58,8 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   retries every Environment. A start waiting for its credential retries until PolicyService reports it issued.
   Every object the controller makes for an Environment also carries the Environment's UID label (`agentplane.allegedly.works/environment-uid`), which names its
   Environment without an owner reference or the name.
-- [`teardown.go`](internal/controller/teardown.go): a deleted Environment's Pod and VM, then its PVCs and launch
-  ConfigMap, found by the UID label, deleted before the Environment's record goes.
+- [`teardown.go`](internal/controller/teardown.go): a deleted Environment's Pod and VM, then its launch ConfigMap,
+  found by the UID label, deleted before the Environment's record goes.
 - [`records.go`](internal/controller/records.go): the controller reads Environments from their rows and every other kind
   from the API server, and requeues each Environment whose row changes.
 - [`vm.go`](internal/controller/vm.go): a VM Environment's VirtualMachine (types from `kubevirt.io/api`), its run strategy,

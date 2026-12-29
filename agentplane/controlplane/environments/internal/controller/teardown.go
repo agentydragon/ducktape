@@ -22,10 +22,9 @@ type labelled struct {
 	list client.ObjectList
 }
 
-// teardown deletes what the Environment's workload left: its Pod and VM, and every Pod, VM, PVC and ConfigMap carrying
-// its UID label, found by that label rather than by owner reference, so it works without the Environment CR. PVCs and
-// the launch ConfigMap go only once no such Pod or VM is left, nor its VM's VMI, so no guest still writes to the
-// state PVC. A replacement for a pinned claim is foreign even if it copied the label.
+// teardown deletes what the Environment's workload left: its Pod and VM, and every Pod, VM and ConfigMap carrying its
+// UID label, found by that label rather than by owner reference, so it works without the Environment CR. The launch
+// ConfigMap goes only once no such Pod or VM is left, nor its VM's VMI. The attached Volumes outlive the Environment.
 // It returns what is still being deleted, or nil once nothing is left.
 func (r *KubernetesBackend) teardown(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	var blocked *unready
@@ -56,10 +55,7 @@ func (r *KubernetesBackend) teardown(ctx context.Context, environment *environme
 	if w.vmi != nil {
 		return deleting("VMI", w.vmi.Name), nil
 	}
-	return r.deleteLabelled(ctx, environment, []labelled{
-		{kind: "PVC", list: &corev1.PersistentVolumeClaimList{}},
-		{kind: "ConfigMap", list: &corev1.ConfigMapList{}},
-	})
+	return r.deleteLabelled(ctx, environment, []labelled{{kind: "ConfigMap", list: &corev1.ConfigMapList{}}})
 }
 
 // deleteLabelled deletes the objects of these kinds that carry the Environment's UID label and returns the first still
@@ -74,9 +70,6 @@ func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *env
 		}
 		if err := meta.EachListItem(kind.list, func(item runtime.Object) error {
 			child := item.(client.Object)
-			if pvc, ok := child.(*corev1.PersistentVolumeClaim); ok && skipClaim(environment, pvc) {
-				return nil
-			}
 			if blocked == nil {
 				blocked = deleting(kind.kind, child.GetName())
 			}
@@ -89,23 +82,6 @@ func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *env
 		}
 	}
 	return blocked, nil
-}
-
-// The UID precondition on Delete only protects against replacement after the list.
-// Check the durable binding too, in case the original was already gone.
-func skipClaim(environment *environmentapi.Environment, pvc *corev1.PersistentVolumeClaim) bool {
-	volumes := environment.Status.Volumes
-	if volumes == nil {
-		return false
-	}
-	if state := volumes.State; state != nil && state.Name == pvc.Name {
-		return environment.Spec.HarnessStoreUID != "" || state.UID != string(pvc.UID)
-	}
-	if runtime := volumes.Runtime; runtime != nil && runtime.Name == pvc.Name {
-		return runtime.UID != string(pvc.UID)
-	}
-	workspace := volumes.Workspace
-	return workspace != nil && workspace.Name == pvc.Name && (environment.Spec.WorkspaceVolumeUID != "" || workspace.UID != string(pvc.UID))
 }
 
 func deleting(kind, name string) *unready {

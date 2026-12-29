@@ -17,7 +17,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -56,11 +58,21 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	req := reconcile.Request{NamespacedName: key}
 	policy := policyservicetesting.New(t, key.Namespace, peertls.EnvironmentControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "worker")
+	backend := &environmentapi.Backend{KubernetesPod: &environmentapi.KubernetesPod{Resources: corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m"), corev1.ResourceMemory: resource.MustParse("1Gi")},
+		Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("8Gi")},
+	}}}
 	environment := &environmentapi.Environment{
 		Namespace: key.Namespace, Name: key.Name, Generation: 1,
 		Spec: environmentapi.EnvironmentSpec{
 			Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
+			Backend:  backend, HarnessStoreUID: uuid.NewString(), WorkspaceVolumeUID: uuid.NewString(),
 		},
+		// Its Volumes are bound, so each pass goes on to the credential.
+		Status: environmentapi.EnvironmentStatus{Volumes: &environmentapi.EnvironmentVolumes{
+			State:     &environmentapi.StateBinding{Name: "test-state", UID: "test-state-claim", Layout: backend.StateLayout()},
+			Workspace: &environmentapi.WorkspaceBinding{Name: "test-workspace", UID: "test-workspace-claim", Layout: backend.WorkspaceLayout()},
+		}},
 	}
 	recordstoretesting.Record(t, db, environment)
 	credentials := policy.WorkloadLifecycle(t)

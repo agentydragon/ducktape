@@ -207,7 +207,7 @@ Keep existing HarnessHost, Executor and EnvironmentRuntime RPCs and their fences
    can no longer use the backing. Check consumers, terminating workloads and applicable
    CSI detach evidence; when inconclusive hold the reservation. Reassign atomically.
    Reclaim separately: mark deleting, reject new reservations, delete by UID precondition,
-   verify disappearance, then retire. Preserve existing Environment-owned claim cleanup rules.
+   verify disappearance, then retire.
 
 [EnsureClaim](../controlplane/environments/internal/recordstore/volumes.go) commits an allocation
 attempt before provider I/O. Retrying reuses the provision ID; an attempt revision fences

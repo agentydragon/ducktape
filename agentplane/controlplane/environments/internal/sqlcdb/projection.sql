@@ -53,15 +53,6 @@ INSERT INTO environment_idle_blocker (
     $1, $2, $3
 );
 
--- name: ProjectOwnedClaim :exec
-INSERT INTO environment_owned_claim (
-    environment_uid, purpose, claim_name,
-    claim_uid, layout, filesystem
-) VALUES (
-    $1, $2, $3,
-    $4, $5, $6
-);
-
 -- name: HasEnvironmentLifecycle :one
 SELECT EXISTS (SELECT FROM environment_lifecycle WHERE environment_uid = $1);
 

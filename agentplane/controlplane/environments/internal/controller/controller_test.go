@@ -230,29 +230,6 @@ func recordLegacyEnvironment(t *testing.T, r *Reconciler, environment *environme
 	recordstoretesting.Record(t, recordDatabase(t, r), environment)
 }
 
-// makeLegacy leaves the fixture Environment as one whose deletion began before specs existed: it names no backend or Volume,
-// and owns the claims these bindings name.
-func makeLegacy(t *testing.T, r *Reconciler, c client.Client) (state, workspace client.ObjectKey) {
-	t.Helper()
-	environment := getEnvironment(t, r)
-	own := func(name string) client.ObjectKey {
-		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: name, UID: types.UID("uid-" + name), Labels: environmentLabels(environment),
-		}}
-		if err := c.Create(t.Context(), pvc); err != nil {
-			t.Fatal(err)
-		}
-		return client.ObjectKeyFromObject(pvc)
-	}
-	state, workspace = own(StateVolumeName(environmentName)), own(environmentName+"-workspace")
-	volumes := environment.Status.Volumes
-	volumes.State.Name, volumes.State.UID = state.Name, "uid-"+state.Name
-	volumes.Workspace.Name, volumes.Workspace.UID = workspace.Name, "uid-"+workspace.Name
-	environment.Spec.Backend, environment.Spec.HarnessStoreUID, environment.Spec.WorkspaceVolumeUID = nil, "", ""
-	recordLegacyEnvironment(t, r, environment)
-	return state, workspace
-}
-
 func setRunning(t *testing.T, r *Reconciler, running bool) {
 	t.Helper()
 	changeSpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Running = running })
@@ -282,11 +259,6 @@ func getPod(t *testing.T, c client.Client) *corev1.Pod {
 func getPVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 	t.Helper()
 	return getOrNil[corev1.PersistentVolumeClaim](t, c, pvcKey)
-}
-
-func getRuntimePVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
-	t.Helper()
-	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: environmentName + "-runtime"})
 }
 
 func runningReason(t *testing.T, r *Reconciler) string {
@@ -1004,7 +976,6 @@ func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
 	if gate, err := r.Kube.ensureLaunch(t.Context(), box, requestIssued(t, r, box, nil)); gate != nil || err != nil {
 		t.Fatalf("seed retained launch: %v, %v", gate, err)
 	}
-	stateKey, _ := makeLegacy(t, r, live)
 	if getOrNil[corev1.ConfigMap](t, live, launchKey) == nil {
 		t.Fatal("fixture: expected launch config")
 	}
@@ -1020,7 +991,7 @@ func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
 		t.Fatalf("stop stage = %s; want Deleting until the live API confirms absence", stage)
 	}
-	if getOrNil[corev1.PersistentVolumeClaim](t, live, stateKey) != nil || getOrNil[corev1.ConfigMap](t, live, launchKey) != nil {
+	if getOrNil[corev1.ConfigMap](t, live, launchKey) != nil {
 		t.Fatal("live children survived teardown")
 	}
 	reconcileOnce(t, r)
@@ -1029,50 +1000,7 @@ func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
 	}
 }
 
-// Such a row was already being deleted when its template became unusable, so it never got a spec or a Volume.
-func TestDeletionWithoutASpec(t *testing.T) {
-	t.Parallel()
-	// Its name, but not its label: another writer's.
-	foreign := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: StateVolumeName(environmentName)}}
-	r, c := newReconciler(t, false, nil, foreign)
-	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
-		spec.Backend, spec.HarnessStoreUID, spec.WorkspaceVolumeUID = nil, "", ""
-	})
-	environment := getEnvironment(t, r)
-	environment.Status.Volumes = nil
-	recordLegacyEnvironment(t, r, environment)
-	deleteEnvironment(t, r)
-	reconcileOnce(t, r)
-	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("missing spec prevented deletion: %v", err)
-	}
-	if getPod(t, c) != nil {
-		t.Error("an Environment that never ran was started to seal")
-	}
-	if getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(foreign)) == nil {
-		t.Error("deleting an Environment deleted a state PVC it never created")
-	}
-}
-
-func TestDeletionWithoutASpecCannotRestartALostRuntime(t *testing.T) {
-	t.Parallel()
-	r, c := runningWithRuntime(t)
-	stateKey, _ := makeLegacy(t, r, c)
-	if err := c.Delete(t.Context(), getPod(t, c)); err != nil {
-		t.Fatal(err)
-	}
-	deleteEnvironment(t, r)
-	reconcileOnce(t, r)
-	if reason := runningReason(t, r); reason != "SpecMissing" || getPod(t, c) != nil {
-		t.Fatalf("Running reason = %s, Pod = %v; want SpecMissing and no Pod", reason, getPod(t, c))
-	}
-	if getOrNil[corev1.PersistentVolumeClaim](t, c, stateKey) == nil {
-		t.Fatal("deleted the unsealed Sessions")
-	}
-}
-
-func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
+func TestDeletionSealsThenRemovesPodThenLaunchConfig(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, podSetupConfigMap("test-image:v1"))
 	reconcileOnce(t, r)
@@ -1080,15 +1008,11 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	if record := policyOf(t, r).Workload(t, namespace, environmentName); record.Holder != (registration.Environment{Name: environmentName, UID: types.UID(environmentUID)}) {
 		t.Fatalf("the running Environment's registration = %+v, want one held by the Environment", record)
 	}
-	stateKey, workspaceKey := makeLegacy(t, r, c)
-	owned := func(key client.ObjectKey) *corev1.PersistentVolumeClaim {
-		return getOrNil[corev1.PersistentVolumeClaim](t, c, key)
-	}
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
-	if getPod(t, c) == nil || owned(stateKey) == nil || owned(workspaceKey) == nil {
-		t.Fatal("deletion removed the Pod or a retained PVC before the Sessions were sealed")
+	if getPod(t, c) == nil || getOrNil[corev1.ConfigMap](t, c, launchKey) == nil {
+		t.Fatal("deletion removed the Pod or its launch ConfigMap before the Sessions were sealed")
 	}
 	if incarnation := getEnvironment(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != environmentName || incarnation.UID != "uid-pod" {
 		t.Fatalf("deletion dropped the live Environment Runtime route before it sealed: incarnation=%v", incarnation)
@@ -1102,18 +1026,18 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	if getPod(t, c) != nil {
 		t.Fatal("deletion left the Pod once the Sessions were sealed")
 	}
-	if owned(stateKey) == nil || owned(workspaceKey) == nil {
-		t.Fatal("a retained PVC went in the same step as the Pod, while the Pod could still be writing")
+	if getOrNil[corev1.ConfigMap](t, c, launchKey) == nil {
+		t.Fatal("the launch ConfigMap went in the same step as the Pod")
 	}
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
 		t.Errorf("stopStage = %q while the sealed Environment's workload goes, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
-	if owned(stateKey) != nil || owned(workspaceKey) != nil || getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
-		t.Fatal("a retained PVC or the launch ConfigMap outlived the Pod")
+	if getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
+		t.Fatal("the launch ConfigMap outlived the Pod")
 	}
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
-		t.Errorf("stopStage = %q before the Environment saw its volumes go, want Deleting", stage)
+		t.Errorf("stopStage = %q before the Environment saw its launch ConfigMap go, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
@@ -1122,54 +1046,19 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	if registered(t, r, environmentKey) {
 		t.Fatal("the registration outlived its Environment's teardown")
 	}
-}
-
-// Without the Environment CR its children carry no owner reference, so teardown finds them by the UID label alone.
-func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
-	t.Parallel()
-	r, c := newReconciler(t, true, podSetupConfigMap("test-image:v1"))
-	reconcileOnce(t, r)
-	setRunning(t, r, false)
-	reconcileOnce(t, r)
-	reconcileOnce(t, r)
-
-	// Recreate both claims with their original names, labels and annotations.
-	stateKey, workspaceKey := makeLegacy(t, r, c)
-	var claims []*corev1.PersistentVolumeClaim
-	for _, key := range []client.ObjectKey{stateKey, workspaceKey} {
-		pvc := getOrNil[corev1.PersistentVolumeClaim](t, c, key)
-		claims = append(claims, pvc)
-		if err := c.Delete(t.Context(), pvc); err != nil {
-			t.Fatal(err)
-		}
-		pvc.ResourceVersion = ""
-		pvc.UID += "-replacement"
-		if err := c.Create(t.Context(), pvc); err != nil {
-			t.Fatal(err)
-		}
-	}
-	deleteEnvironment(t, r)
-	reconcileOnce(t, r)
-	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("replacements blocked Environment deletion: %v", err)
-	}
-	for _, pvc := range claims {
-		got := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(pvc))
-		if got == nil || got.UID != pvc.UID || !got.DeletionTimestamp.IsZero() {
-			t.Errorf("teardown did not preserve replacement %s", pvc.Name)
-		}
+	if pvc := getPVC(t, c); pvc == nil || !pvc.DeletionTimestamp.IsZero() || getWorkspacePVC(t, c) == nil {
+		t.Fatal("Environment deletion deleted an attached Volume's PVC")
 	}
 }
 
 func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	t.Parallel()
-	unowned := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
-		Namespace: namespace, Name: "test-unowned-claim", UID: "uid-test-unowned-claim", Finalizers: []string{"test.example/hold"},
+	unowned := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Namespace: namespace, Name: "test-unowned-config", UID: "uid-test-unowned-config", Finalizers: []string{"test.example/hold"},
 		Labels: map[string]string{reference.EnvironmentUIDLabel: environmentUID},
 	}}
-	foreign := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
-		Namespace: namespace, Name: "test-foreign-claim", UID: "uid-test-foreign-claim",
+	foreign := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Namespace: namespace, Name: "test-foreign-config", UID: "uid-test-foreign-config",
 		Labels: map[string]string{reference.EnvironmentUIDLabel: "previous-environment"},
 	}}
 	r, c := newReconciler(t, false, podSetupConfigMap("test-image:v1"), unowned, foreign)
@@ -1177,23 +1066,23 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
-	if held := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(unowned)); held == nil || held.DeletionTimestamp.IsZero() {
-		t.Fatalf("PVC with the Environment's UID label and no owner reference = %v, want it being deleted", held)
+	if held := getOrNil[corev1.ConfigMap](t, c, client.ObjectKeyFromObject(unowned)); held == nil || held.DeletionTimestamp.IsZero() {
+		t.Fatalf("ConfigMap with the Environment's UID label and no owner reference = %v, want it being deleted", held)
 	}
 	if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
-		t.Errorf("stopStage = %q while a labelled PVC remains, want Deleting", stage)
+		t.Errorf("stopStage = %q while a labelled ConfigMap remains, want Deleting", stage)
 	}
-	held := getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(unowned))
+	held := getOrNil[corev1.ConfigMap](t, c, client.ObjectKeyFromObject(unowned))
 	held.Finalizers = nil
 	if err := c.Update(context.Background(), held); err != nil {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r)
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("Environment still present once its labelled PVC was gone: %v", err)
+		t.Fatalf("Environment still present once its labelled ConfigMap was gone: %v", err)
 	}
-	if getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(foreign)) == nil {
-		t.Error("teardown deleted a PVC carrying only the Environment's name label")
+	if getOrNil[corev1.ConfigMap](t, c, client.ObjectKeyFromObject(foreign)) == nil {
+		t.Error("teardown deleted a ConfigMap carrying another Environment's UID label")
 	}
 }
 
@@ -1917,18 +1806,4 @@ func (r racingBind) Ensure(ctx context.Context, request requester.Request) (requ
 		return credential, r.race(ctx)
 	}
 	return credential, nil
-}
-
-func TestRetiredRuntimeClaimDeletionChecksOriginalUID(t *testing.T) {
-	environment := &environmentapi.Environment{}
-	environment.Status.Volumes = &environmentapi.EnvironmentVolumes{Runtime: &environmentapi.StateBinding{Name: "old-runtime", UID: "original"}}
-	pvc := &corev1.PersistentVolumeClaim{}
-	pvc.Name, pvc.UID = "old-runtime", "replacement"
-	if !skipClaim(environment, pvc) {
-		t.Fatal("would delete a replacement PVC")
-	}
-	pvc.UID = "original"
-	if skipClaim(environment, pvc) {
-		t.Fatal("would leak the original retired claim")
-	}
 }
