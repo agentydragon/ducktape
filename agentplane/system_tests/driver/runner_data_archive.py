@@ -89,12 +89,15 @@ def _add_tree(
     if arcname == "state/codex":
         # Codex can rename or discard a staging file between listing its home and opening it.
         # Read those first, then look for newly published names before visiting durable files.
-        staged = [child for child in children if re.fullmatch(r"\.tmp[a-zA-Z0-9]{6}", child.name)]
+        staging_name = re.compile(r"\.tmp[a-zA-Z0-9]{6}")
+        staged = [child for child in children if staging_name.fullmatch(child.name)]
         for child in staged:
             _add_tree(output, child, f"{arcname}/{child.name}", excluded, backup_dir, staging=True)
         if staged:
-            # Retain the original durable names too. Losing one must still fail capture.
-            children = sorted(set(children).union(source.iterdir()).difference(staged))
+            # Only look for durable names on the rescan. A new staging file could race again.
+            # Keep the original durable names too. Losing one must still fail capture.
+            published = (child for child in source.iterdir() if not staging_name.fullmatch(child.name))
+            children = sorted(set(children).difference(staged).union(published))
     for child in children:
         _add_tree(output, child, f"{arcname}/{child.name}", excluded, backup_dir)
 

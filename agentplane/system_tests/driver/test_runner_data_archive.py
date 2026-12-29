@@ -89,7 +89,7 @@ def test_archive_skips_only_successfully_backed_sqlite_sidecars(
     assert "state/durable.txt" in names
 
 
-@pytest.mark.parametrize("action", ["rename", "unlink", "replace_before_open"])
+@pytest.mark.parametrize("action", ["rename", "unlink", "replace_before_open", "next_writer"])
 def test_archive_follows_codex_tempfile_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
@@ -117,12 +117,19 @@ def test_archive_follows_codex_tempfile_publication(
         original_iterdir = Path.iterdir
 
         def publish_during_listing(path: Path):
+            if path == home and action == "next_writer" and published.exists():
+                # A second writer stages and discards a file during the rescan.
+                transient = home / ".tmpXYZ456"
+                transient.write_bytes(b"next writer")
+                children = list(original_iterdir(path))
+                transient.unlink()
+                return iter(children)
             children = list(original_iterdir(path))
             if staging in children:
-                if action == "rename":
-                    staging.replace(published)
-                else:
+                if action == "unlink":
                     staging.unlink()
+                else:
+                    staging.replace(published)
             return iter(children)
 
         monkeypatch.setattr(Path, "iterdir", publish_during_listing)
