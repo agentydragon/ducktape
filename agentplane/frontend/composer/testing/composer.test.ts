@@ -1,7 +1,6 @@
 import { expect } from "playwright/test";
-import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_ids";
 import type * as fixtures from "../../testing/app_fixtures";
 
@@ -12,10 +11,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 90000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.composerVisual.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.composerVisual.mountApp(route));
 visual("test_composer_drafts", "touch", async (page, capture, viewport) => {
   await page.evaluate(() => window.composerVisual.autosuspendCountdown());
   await mount(page, "/sessions/" + IDLE_SESSION);

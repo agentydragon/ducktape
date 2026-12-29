@@ -1,10 +1,39 @@
 import { expect } from "playwright/test";
 import { visual, mobile } from "../../../../testing/frontend_visual/visual_page";
-import { presentations, mountExample } from "./presentation_cases";
+import { type Example, presentations, mountExample } from "./presentation_cases";
+
+const CALENDAR_ID = "facilities@example.test";
+const CALENDAR_NAME = "Facilities calendar";
+const CALENDAR_RECORDED_NAME = "Facilities schedule";
+const CALENDAR_URL = "https://calendar.google.com/calendar?cid=ZmFjaWxpdGllc0BleGFtcGxlLnRlc3Q";
+const CALENDAR_LOCAL_RANGE = "Mon, Nov 23, 2026 · 5:00 PM – 5:30 PM";
+
+const calendar = {
+  async checkPreview(surface, link) {
+    await expect(link).toHaveAttribute("href", CALENDAR_URL);
+    await expect(surface.getByText(CALENDAR_ID, { exact: true })).toHaveCount(0);
+  },
+  async checkRaw(receipt, history, example) {
+    const rawKey = example.name === "list_events" ? "calendar_id" : "event_id";
+    for (const surface of [receipt, history] as const) {
+      const rawSwitch = surface.getByRole("switch", { name: "Raw", exact: true });
+      await rawSwitch.press("Space");
+      await expect(rawSwitch).toBeChecked();
+      await expect(surface).toContainText(`"${rawKey}": "${example.arguments[rawKey]}"`);
+    }
+  },
+} satisfies Partial<Example>;
+const event = {
+  ...calendar,
+  async checkResult(receipt, example) {
+    await expect(receipt.getByText(String(example.arguments.event_id), { exact: true })).toHaveCount(0);
+  },
+} satisfies Partial<Example>;
 
 presentations("google_calendar", [
   {
     name: "create_event",
+    checkPreview: calendar.checkPreview,
     arguments: {
       summary: "Facilities coordination",
       calendar_id: "facilities@example.test",
@@ -37,6 +66,26 @@ presentations("google_calendar", [
   },
   {
     name: "update_event",
+    compact: ["Facilities calendar", "Changes: title, location, attendees, reminders"],
+    expanded: ["Entire recurring series", "Remove all attendees"],
+    async checkExpanded(sidebar) {
+      const page = sidebar.page();
+      const when = sidebar.getByRole("button", { name: CALENDAR_LOCAL_RANGE, exact: true });
+      await when.hover();
+      const tooltip = page.getByRole("tooltip");
+      await expect(tooltip).toContainText("2026-11-23T09:00:00-08:00 · America/Los_Angeles");
+      await page.mouse.move(0, 0);
+      await expect(tooltip).toHaveCount(0);
+      await sidebar.getByRole("link", { name: "Facilities coordination", exact: true }).focus();
+      await page.keyboard.press("Tab");
+      await expect(when).toBeFocused();
+      await expect(tooltip).toContainText("2026-11-23T09:30:00-08:00 · America/Los_Angeles");
+      await when.click();
+      await expect(tooltip).toBeVisible();
+      await sidebar.locator(".agentplane-actions-sidebar-expand").focus();
+    },
+    pendingText: ["Entire recurring series", "Remove all attendees"],
+    ...event,
     arguments: {
       event_id: "facilities-series",
       calendar_id: "facilities@example.test",
@@ -75,6 +124,26 @@ presentations("google_calendar", [
   },
   {
     name: "delete_event",
+    compact: ["Facilities coordination", "Only this occurrence"],
+    async checkPending(pending) {
+      await expect(pending).toContainText("Only this occurrence");
+      const eventLink = pending.getByRole("link", { name: "Facilities coordination", exact: true });
+      await expect(eventLink).toHaveAttribute(
+        "href",
+        "https://calendar.google.com/calendar/event?eid=facilities-series_20261130T170000Z"
+      );
+    },
+    async checkRaw(receipt) {
+      await expect(receipt.getByRole("link", { name: "Facilities coordination", exact: true })).toHaveCount(0);
+      const rawSwitch = receipt.getByRole("switch", { name: "Raw", exact: true });
+      await rawSwitch.press("Space");
+      await expect(rawSwitch).toBeChecked();
+      await expect(receipt).toContainText('"event_id": "facilities-series_20261130T170000Z"');
+      await expect(receipt).toContainText(`"calendar_id": "${CALENDAR_ID}"`);
+      await expect(receipt).toContainText('"content": []');
+      await expect(receipt).toContainText('"result": null');
+    },
+    checkPreview: calendar.checkPreview,
     arguments: { event_id: "facilities-series_20261130T170000Z", calendar_id: "facilities@example.test" },
     result: null,
     resultText: "Deletion confirmed.",
@@ -96,6 +165,7 @@ presentations("google_calendar", [
   },
   {
     name: "get_event",
+    ...event,
     arguments: { event_id: "office-closure", calendar_id: "facilities@example.test" },
     result: {
       event_id: "office-closure",
@@ -123,6 +193,19 @@ presentations("google_calendar", [
   },
   {
     name: "list_events",
+    approval: "compact",
+    compact: [CALENDAR_NAME, CALENDAR_ID],
+    expanded: ["Ending after"],
+    async checkExpanded(sidebar) {
+      await expect(sidebar).toContainText("Starting before");
+    },
+    async checkResult(receipt) {
+      const calendarLink = receipt.getByRole("link", { name: CALENDAR_RECORDED_NAME, exact: true });
+      await expect(calendarLink).toHaveAttribute("href", CALENDAR_URL);
+      await expect(calendarLink).toHaveCount(1);
+      await expect(receipt.getByText(CALENDAR_ID, { exact: true })).toHaveCount(0);
+    },
+    ...calendar,
     arguments: {
       calendar_id: "facilities@example.test",
       time_min: "2026-11-23T00:00:00-08:00",
@@ -164,6 +247,7 @@ presentations("google_calendar", [
   },
   {
     name: "list_event_instances",
+    checkPreview: calendar.checkPreview,
     arguments: {
       calendar_id: "facilities@example.test",
       recurring_event_id: "facilities-series",

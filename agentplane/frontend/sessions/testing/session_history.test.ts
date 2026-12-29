@@ -1,7 +1,15 @@
 import { expect } from "playwright/test";
-import type { Page, Locator } from "playwright";
+import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import {
+  appMount,
+  inViewport,
+  scrollIntoView,
+  visual,
+  desktop,
+  mobile,
+  waitForStable,
+} from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "./session_ids";
 import type * as fixtures from "../../testing/app_fixtures";
 
@@ -12,10 +20,7 @@ declare global {
   }
 }
 vi.setConfig({ testTimeout: 90000 });
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.sessionHistoryVisual.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.sessionHistoryVisual.mountApp(route));
 async function expandToolSteps(page: Page) {
   const steps = page.locator(".transcript-step-details");
   await expect(steps.first()).toBeVisible();
@@ -83,15 +88,6 @@ function findToolSteps(page: Page) {
 async function openToolRun(page: Page) {
   await openRun(page);
   await expandToolSteps(page);
-}
-async function focus(page: Page, target: Locator) {
-  await target.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
-  await waitForStable(page);
-  await inViewport(target);
-}
-async function inViewport(target: Locator) {
-  await expect(target).toBeVisible();
-  await expect(target).toBeInViewport({ ratio: 1 });
 }
 for (const [id0, screen] of [["session-switch", { width: 828, height: 866, scale: 1.25 }]] as const) {
   visual("test_switching_to_short_session_keeps_history_compact" + "[" + id0 + "]", screen, async (page, capture) => {
@@ -265,14 +261,14 @@ visual("test_session_setup_output", desktop, async (page, capture) => {
 visual("test_recovery_tool_lower_states", mobile, async (page, capture) => {
   await recoveryTools(page);
   await inViewport(page.getByText("Failed, still in context", { exact: true }));
-  await focus(page, page.locator('[aria-label="Retention unknown"]').last());
+  await scrollIntoView(page.locator('[aria-label="Retention unknown"]').last());
   await capture();
 });
 
 visual("test_revised_recovery_tool_output", "both", async (page, capture, viewport) => {
   await recoveryTools(page);
   const output = page.locator(".agentplane-output-label").filter({ hasText: "Continuation output" });
-  await focus(page, page.getByText("aborted", { exact: true }));
+  await scrollIntoView(page.getByText("aborted", { exact: true }));
   await inViewport(output);
   if (viewport === desktop) {
     await inViewport(page.getByText("Failed, still in context", { exact: true }));
@@ -337,7 +333,7 @@ visual("test_open_tool_calls_and_output_session_shell_calls_open", "both", async
   await inViewport(outputControl);
   await expect(output).toContainText("step 16");
   await expect(history).toHaveAttribute("data-layout-settled", "true");
-  await focus(page, output);
+  await scrollIntoView(output);
   await expect(history).toHaveAttribute("data-layout-settled", "true");
   await history.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
@@ -379,6 +375,5 @@ visual("test_expanded_shell_output_sticks_while_scrolling", "both", async (page,
   await page.locator("[aria-label='Session history']").evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
-  await waitForStable(page);
   await capture();
 });

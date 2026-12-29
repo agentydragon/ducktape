@@ -162,7 +162,6 @@ ts_library(
         ":fetch_mock",
         ":network",
         ":visual_app",
-        ":visual_rollouts",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app/api:app_service_pb",
         "//agentplane/frontend/environments/testing:environment_inventory",

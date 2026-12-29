@@ -1,7 +1,6 @@
 import { expect } from "playwright/test";
-import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "./session_ids";
 import type * as fixtures from "../../testing/app_fixtures";
 
@@ -11,10 +10,7 @@ declare global {
   }
 }
 vi.setConfig({ testTimeout: 90000 });
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.sessionScenesVisual.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.sessionScenesVisual.mountApp(route));
 visual("test_session_recovery_messages", "both", async (page, capture) => {
   await page.evaluate((value) => window.sessionScenesVisual.recovery(value), "messages" as const);
   await mount(page, "/sessions/" + IDLE_SESSION);

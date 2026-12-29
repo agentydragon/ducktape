@@ -1,4 +1,29 @@
-import { presentations } from "./presentation_cases";
+import { expect } from "playwright/test";
+import { type Example, presentations } from "./presentation_cases";
+
+const labeledRead = {
+  summaries: { "gmail-resource-summaries": { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] } },
+  async checkResult(receipt) {
+    await expect(receipt).toContainText("Inbox, Deployments/Reviewed, Label_99");
+    await expect(receipt).not.toContainText("Label_19");
+  },
+  async checkRaw(receipt, _history, example) {
+    const rawSwitch = receipt.getByRole("switch", { name: "Raw", exact: true });
+    await rawSwitch.press("Space");
+    await expect(rawSwitch).toBeChecked();
+    const rawResult = receipt.getByTestId("action-execution-outcome");
+    if (example.name === "threads_get") {
+      await rawResult.getByRole("button", { name: "Show more", exact: true }).click();
+      await expect(rawResult.getByRole("button", { name: "Payload", exact: true })).toHaveAttribute(
+        "aria-expanded",
+        "true"
+      );
+      await rawResult.evaluate((element) => element.scrollIntoView({ block: "end" }));
+    }
+    await expect(rawResult).toContainText('"Label_19"');
+    await expect(rawResult).toContainText('"Label_99"');
+  },
+} satisfies Partial<Example>;
 
 presentations("gmail", [
   {
@@ -31,6 +56,41 @@ presentations("gmail", [
   },
   {
     name: "threads_modify_labels",
+    approval: "expanded",
+    compact: ["Reviewed", "Needs review"],
+    async checkCompact(sidebar) {
+      const thread = sidebar.getByRole("link", { name: "Deployment review", exact: true });
+      await expect(thread).toHaveAttribute("href", "https://mail.google.com/mail/u/0/#all/thread-123");
+      await expect(sidebar).not.toContainText("Creates missing labels");
+    },
+    async beforeExpand(sidebar, isMobile) {
+      const page = sidebar.page();
+      const disclosure = sidebar.getByRole("button", { name: "Expand ", exact: false });
+      const collapse = sidebar.getByRole("button", { name: "Collapse ", exact: false });
+      const thread = sidebar.getByRole("link", { name: "Deployment review", exact: true });
+      const gmailUrl = "https://mail.google.com/mail/u/0/#all/thread-123";
+      await page.context().route("https://mail.google.com/**", (route) => route.fulfill({ body: "Gmail fixture" }));
+      await thread.focus();
+      await expect(thread).toBeFocused();
+      const popupInfo = page.waitForEvent("popup");
+      if (isMobile) {
+        await thread.click();
+      } else {
+        await thread.press("Enter");
+      }
+      const popup = await popupInfo;
+      await expect(popup).toHaveURL(gmailUrl);
+      await popup.close();
+      await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+      await disclosure.press("Enter");
+      await expect(collapse).toHaveAttribute("aria-expanded", "true");
+      await collapse.press("Enter");
+    },
+    async checkPending(pending) {
+      const subjectLink = pending.getByRole("link", { name: "Deployment review", exact: true });
+      await expect(subjectLink).toHaveAttribute("href", "https://mail.google.com/mail/u/0/#all/thread-123");
+      await expect(subjectLink).toHaveAttribute("target", "_blank");
+    },
     arguments: { thread_ids: ["thread-123"], add: ["Reviewed"], remove: ["Needs review"] },
     result: {
       thread_count: 1,
@@ -91,6 +151,7 @@ presentations("gmail", [
   { name: "drafts_delete", arguments: { draft_id: "demo-draft" }, result: null, resultText: "Unsent draft deleted." },
   {
     name: "threads_get",
+    ...labeledRead,
     arguments: { id: "demo-thread", format: "full" },
     result: {
       id: "demo-thread",
@@ -116,6 +177,7 @@ presentations("gmail", [
   },
   {
     name: "messages_get",
+    ...labeledRead,
     arguments: { id: "demo-message", format: "metadata", metadataHeaders: ["Subject", "From"] },
     result: {
       id: "demo-message",

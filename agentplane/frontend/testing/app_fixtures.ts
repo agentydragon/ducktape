@@ -13,7 +13,7 @@ import {
   publishFlag,
 } from "./visual_app";
 import { registerRoutes } from "./fetch_mock";
-import { addProvisioningEnvironment, visualNativeSpec } from "../environments/testing/environment_inventory";
+import { addProvisioningEnvironment } from "../environments/testing/environment_inventory";
 import { IDLE_SESSION, RUNNING_SESSION } from "../sessions/testing/session_ids";
 import { observedActivity, sessionActivityOverrides } from "./dispatcher_inventory_fixtures";
 import { failedTurn } from "../sessions/testing/failed_turn";
@@ -23,7 +23,6 @@ import { createSessionHistorySync } from "../sessions/history_sync/sync";
 import { requiredSession } from "../sessions/testing/session_fixtures";
 import {
   collapsibleCommandRows,
-  confirmedInput,
   interleavedRows,
   item,
   lifecycleGroupRows,
@@ -43,12 +42,9 @@ import { publishStreams } from "./network";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { type SessionListItem } from "../sessions/inventory";
 import { AppService } from "../../app/api/app_service_pb";
-import { ItemKind, TurnStatus } from "../../proto/event_pb";
-import { Harness, HarnessState, SetupState } from "../../proto/session_pb";
-import { type SessionViewEntity } from "../../history_service/api/history_service_pb";
+import { ItemKind } from "../../proto/event_pb";
+import { HarnessState, SetupState } from "../../proto/session_pb";
 import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
-import rollout from "./realistic_rollout.json";
-import reportedRows from "./reported_rollout.json";
 import {
   recordDispatchCoverageLoss,
   rememberDispatch,
@@ -77,62 +73,6 @@ function withDormantSession(session: SessionListItem): SessionListItem {
 
 let currentLiveSession: LiveSession | null = null;
 let currentPagedHistory: ReturnType<typeof buildPagedHistory> | null = null;
-
-function realisticRolloutRows(sessionId: string, entries: typeof rollout | typeof reportedRows): SessionViewEntity[] {
-  const rows = entries.map((entry, index) => {
-    const cursor = index + 1;
-    const id = `rollout-${cursor}`;
-    const turn = `rollout-turn-${entry.turn}`;
-    if (entry.kind === "input") {
-      if (entry.text === null) throw new Error("Rollout input requires text");
-      return confirmedInput(cursor, id, id, [], entry.text, { sessionId, turnId: turn });
-    }
-    let kind: ItemKind;
-    switch (entry.kind) {
-      case "tool":
-        kind = ItemKind.TOOL_CALL;
-        break;
-      case "reasoning":
-        kind = ItemKind.REASONING;
-        break;
-      case "assistant":
-        kind = ItemKind.ASSISTANT_TEXT;
-        break;
-      default:
-        throw new Error(`Unknown rollout item kind: ${entry.kind}`);
-    }
-    return item(cursor, id, kind, entry.text, {
-      sessionId,
-      turn,
-      tool: entry.tool ?? undefined,
-      arguments: entry.arguments ?? undefined,
-      output: entry.output ?? undefined,
-      failed: entry.failed,
-    });
-  });
-  return [inSession(sessionId, viewState(entries.length, null)), ...rows];
-}
-
-/** Serves the idle Session as a finished Codex run named `name`, whose history is `entries`. */
-function serveRollout(name: string, entries: typeof rollout | typeof reportedRows): void {
-  sessionFixtures.mapSession = (session) =>
-    session.metadata.sessionId === IDLE_SESSION
-      ? {
-          ...session,
-          metadata: { ...session.metadata, name },
-          summary: {
-            ...session.summary,
-            lastTurnStatus: TurnStatus.COMPLETED,
-            attached: {
-              ...session.summary.attached!,
-              spec: visualNativeSpec(Harness.CODEX, "ready-environment"),
-              activeTurnId: "",
-            },
-          },
-        }
-      : session;
-  sessionFixtures.sessionViewRows = (id) => realisticRolloutRows(id, entries);
-}
 
 export {
   postKeys,
@@ -301,13 +241,6 @@ export function commandOutcomes(): void {
 export function rememberInputEcho(): Promise<void> {
   return rememberInput("This browser already knows the text it sent.");
 }
-export function completedRollout(): void {
-  serveRollout("Completed diagnostic run", rollout);
-}
-export function reportedRollout(): void {
-  serveRollout("Reported session excerpt", reportedRows);
-}
-
 export function startItem(id: string, kind: "assistant" | "tool", tool: string): number {
   return live().itemStarted(id, kind === "assistant" ? ItemKind.ASSISTANT_TEXT : ItemKind.TOOL_CALL, tool);
 }

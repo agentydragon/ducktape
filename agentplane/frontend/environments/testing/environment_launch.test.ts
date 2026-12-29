@@ -1,7 +1,6 @@
 import { expect } from "playwright/test";
-import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, scrollIntoView, visual, desktop } from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./environment_launch_controls";
 
 declare global {
@@ -11,19 +10,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.launch.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
-async function inViewport(target: Locator) {
-  await expect(target).toBeVisible();
-  await expect(target).toBeInViewport({ ratio: 1 });
-}
-async function focus(page: Page, target: Locator) {
-  await target.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
-  await waitForStable(page);
-  await inViewport(target);
-}
+const mount = appMount((route) => window.launch.mountApp(route));
 for (const [id, environment, pending, reason] of [
   ["suspended", "suspended-environment", false, "Resume it or enable wake on send"],
   ["not-ready", "pending-environment", false, "Waiting for the environment-runtime image"],
@@ -113,7 +100,7 @@ visual("test_environment", "both", async (page, capture) => {
     await toggle.click();
     const textarea = page.getByRole("textbox", { name: label });
     await expect(textarea).toBeVisible();
-    await focus(page, textarea);
+    await scrollIntoView(textarea);
     await page.mouse.move(0, 0);
     await capture({ target: page.locator("#app"), checkpoint: `${checkpoint}_expanded` });
   }
@@ -131,7 +118,7 @@ visual("test_central_sampler_launch", "both", async (page, capture) => {
   const script = page.getByRole("textbox", { name: "Session setup script" });
   await expect(script).toBeVisible();
   await script.fill("printf 'workspace ready\\n' > setup-marker.txt");
-  await focus(page, script);
+  await scrollIntoView(script);
   await page.mouse.move(0, 0);
   await capture({ target: page.locator("#app") });
 });

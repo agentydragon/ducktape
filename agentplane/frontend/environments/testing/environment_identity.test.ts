@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
-import { desktop, mobile, visual } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, desktop, mobile, visual } from "../../../../testing/frontend_visual/visual_page";
 import type * as identityControls from "./environment_identity_controls";
 
 vi.setConfig({ testTimeout: 30000 });
@@ -84,10 +84,7 @@ visual("test_stop_state_changes_during_save_keeps_refusal_visible", desktop, asy
   await capture({ target: panel, checkpoint: "identity_race_refusal" });
 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.identityControls.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.identityControls.mountApp(route));
 async function openIdentity(page: Page, name: string) {
   await mount(page, "/identities/" + name);
   await expect(page.getByRole("tab", { name: "Policy sets" })).toBeVisible();

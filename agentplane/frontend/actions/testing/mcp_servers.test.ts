@@ -1,7 +1,13 @@
 import { expect } from "playwright/test";
-import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import {
+  appMount,
+  inViewport,
+  scrollIntoView,
+  visual,
+  desktop,
+  mobile,
+} from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./mcp_servers_controls";
 
 declare global {
@@ -11,19 +17,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.mcp.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
-async function inViewport(target: Locator) {
-  await expect(target).toBeVisible();
-  await expect(target).toBeInViewport({ ratio: 1 });
-}
-async function focus(page: Page, target: Locator) {
-  await target.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
-  await waitForStable(page);
-  await inViewport(target);
-}
+const mount = appMount((route) => window.mcp.mountApp(route));
 visual("test_mcp_servers_linked_and_expired", "both", async (page, capture) => {
   await mount(page, "/mcp-servers");
   await expect(page.locator("[data-mcp-server]").first()).toBeAttached();
@@ -104,7 +98,7 @@ for (const [id, screen, rows] of [
     await expect(page.locator("[data-mcp-server]").first()).toBeAttached();
     for (const [index, [key, state]] of rows.entries()) {
       const label = page.locator(`[data-mcp-server="${key}"]`).getByText(state, { exact: true });
-      if (index === 0) await focus(page, label);
+      if (index === 0) await scrollIntoView(label);
       else await inViewport(label);
     }
     await capture({ target: page.locator("#app") });

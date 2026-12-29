@@ -1,7 +1,14 @@
-import type { Locator, Page } from "playwright";
+import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
-import { desktop, mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import {
+  inViewport,
+  scrollIntoView,
+  desktop,
+  mobile,
+  visual,
+  waitForStable,
+} from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./action_audit_controls";
 
 declare global {
@@ -22,15 +29,6 @@ async function actions(page: Page, ...flags: Parameters<(typeof Controls)["setFl
   await expect(page.locator("#app > *").first()).toBeAttached();
 }
 
-async function inViewport(target: Locator) {
-  await expect(target).toBeVisible();
-  await expect(target).toBeInViewport({ ratio: 1 });
-}
-async function focus(page: Page, target: Locator) {
-  await target.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
-  await waitForStable(page);
-  await inViewport(target);
-}
 async function receipts(page: Page) {
   const buttons = page.getByRole("button", { name: "Receipt details", exact: true });
   await expect(buttons.first()).toBeAttached();
@@ -56,7 +54,7 @@ visual("test_action_history_summaries", "both", async (page, capture) => {
     "false"
   );
   await expect(page.getByRole("link", { name: "View details for render the test diagram" })).toBeVisible();
-  await focus(page, page.getByText("render the test diagram", { exact: true }));
+  await scrollIntoView(page.getByText("render the test diagram", { exact: true }));
   await capture({ target: page.locator("#app") });
 });
 
@@ -78,7 +76,7 @@ for (const kind of ["diagram", "receipt"]) {
       );
       await waitForStable(page);
     }
-    await focus(page, kind === "diagram" ? image : page.getByText("list the test backup archive", { exact: true }));
+    await scrollIntoView(kind === "diagram" ? image : page.getByText("list the test backup archive", { exact: true }));
     await inViewport(page.getByText(kind === "diagram" ? "render the test diagram" : "History", { exact: true }));
     await capture({ target: page.locator("#app") });
   });
@@ -112,8 +110,7 @@ for (const kind of ["actions_raw_switches", "action_history_raw_receipt"]) {
     await expect(switches.first()).toBeVisible();
     for (const control of await switches.all()) await control.click();
     await expect(page.locator('input[type="checkbox"]:checked').first()).toBeAttached();
-    await focus(
-      page,
+    await scrollIntoView(
       kind === "actions_raw_switches" ? switches.last() : page.getByText("Result", { exact: true }).first()
     );
     await capture({ target: page.locator("#app") });
@@ -137,7 +134,7 @@ visual("test_action_history_automatic_paging", "both", async (page, capture) => 
   await expect(result.locator(".ui-code-block-placeholder")).toHaveCount(0);
   await expect(result.locator(".ui-code-block-container .cm-editor")).toBeVisible();
   await waitForStable(page);
-  await focus(page, end);
+  await scrollIntoView(end);
   await capture({ target: page.locator("#app") });
 });
 
@@ -149,12 +146,12 @@ visual("test_action_history_filter", "both", async (page, capture) => {
   await expect(page.getByRole("radio", { name: "Not auto-allowed", exact: true })).toBeChecked();
   await expect(page.getByText("list the test backup archive", { exact: true })).toBeVisible();
   await expect(auto).toHaveCount(0);
-  await focus(page, filtered);
+  await scrollIntoView(filtered);
   await capture();
   await all.click();
   await expect(page.getByRole("radio", { name: "All actions", exact: true })).toBeChecked();
   await expect(auto).toBeVisible();
-  await focus(page, all);
+  await scrollIntoView(all);
   await capture({ checkpoint: "all-actions" });
   await filtered.click();
   await expect(auto).toHaveCount(0);
@@ -185,7 +182,7 @@ visual("test_action_request_audit_details", "both", async (page, capture) => {
   const body = page.locator(".ui-disclosure-item").filter({ has: toggle }).first().locator(".ui-disclosure-body");
   for (const value of ["Requested by agentplane-visual/ready-environment", id])
     await expect(body.getByText(value, { exact: true })).toBeVisible();
-  await focus(page, body);
+  await scrollIntoView(body);
   await capture({ target: page.locator("#app"), clearHover: true });
 });
 

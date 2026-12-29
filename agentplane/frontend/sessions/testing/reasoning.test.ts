@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
-import { desktop, mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import { desktop, mobile, visual } from "../../../../testing/frontend_visual/visual_page";
 import type { mountReasoning } from "./reasoning_entry";
 
 vi.setConfig({ testTimeout: 30000 });
@@ -129,6 +129,5 @@ The complete result remains available when expanded.`;
   await expect(summary).toHaveAttribute("aria-expanded", "true");
   await expect(row.locator(".ui-disclosure-panel .ui-markdown")).toBeVisible();
   await expect(row.locator(".ui-code-block .cm-content")).toBeAttached();
-  await waitForStable(page);
   await capture({ target, checkpoint: "expanded", clearHover: true });
 });

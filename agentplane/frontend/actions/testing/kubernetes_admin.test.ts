@@ -1,3 +1,4 @@
+import { expect } from "playwright/test";
 import { presentations } from "./presentation_cases";
 
 presentations("kubernetes_admin", [
@@ -152,6 +153,11 @@ presentations("kubernetes_admin", [
   },
   {
     name: "pods_run",
+    approval: "compact",
+    compact: ["Expose TCP port 8080 through a ClusterIP Service."],
+    async checkCompact(sidebar) {
+      await expect(sidebar).not.toContainText("OpenShift Route");
+    },
     arguments: { name: "preview-web", namespace: "apps", image: "registry.example.test/web:v1", port: 8080 },
     result:
       "# The following resources (YAML) have been created or updated successfully\n- apiVersion: v1\n  kind: Pod\n  metadata: {name: preview-web, namespace: apps}\n  status: {phase: Pending}\n- apiVersion: v1\n  kind: Service\n  metadata: {name: preview-web, namespace: apps}\n",
@@ -160,6 +166,7 @@ presentations("kubernetes_admin", [
   },
   {
     name: "resources_scale",
+    approval: "compact",
     arguments: { apiVersion: "apps/v1", kind: "Deployment", name: "web", namespace: "apps", scale: 0 },
     result:
       "# Current resource scale (YAML) is below\napiVersion: autoscaling/v1\nkind: Scale\nmetadata: {name: web, namespace: apps}\nspec: {replicas: 0}\nstatus: {replicas: 2}\n",

@@ -3,7 +3,7 @@ import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
 import type { CardGallery } from "./card_visual";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
-import { visual, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import { scrollIntoView, visual, mobile } from "../../../../testing/frontend_visual/visual_page";
 
 vi.setConfig({ testTimeout: 90000 });
 declare global {
@@ -49,15 +49,6 @@ async function openRawSwitches(page: Page) {
     await switches.nth(index).click();
   }
   await expect(page.locator('input[type="checkbox"]:checked').first()).toBeAttached();
-}
-async function inViewport(target: Locator) {
-  await expect(target).toBeVisible();
-  await expect(target).toBeInViewport({ ratio: 1 });
-}
-async function focus(page: Page, target: Locator) {
-  await target.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
-  await waitForStable(page);
-  await inViewport(target);
 }
 for (const [id0, name, args, result, visible] of [
   [
@@ -179,12 +170,12 @@ for (const kind of ["text", "json", "email", "manifest"] as const) {
     await expect(block).toHaveCount(1);
     await expect(block).toBeVisible();
     await expect(block.locator('[data-clamped="true"]')).toBeVisible();
-    await focus(page, block);
+    await scrollIntoView(block);
     await capture({ target: block });
     await block.getByRole("button", { name: expandLabel, exact: typeof expandLabel === "string" }).click();
     await expect(block).toHaveAttribute("data-expanded", "true");
     await expect(block.locator('[data-clamped="true"]')).toHaveCount(0);
-    await focus(page, block);
+    await scrollIntoView(block);
     const lastLine =
       kind === "manifest" ? `line${lineCount - 1}: Long manifest content` : `Long action content line ${lineCount}`;
     const lines = block.locator(".cm-line");

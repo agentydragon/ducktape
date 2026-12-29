@@ -1,7 +1,14 @@
 import { expect } from "playwright/test";
-import type { Page, Locator } from "playwright";
+import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import {
+  appMount,
+  inViewport,
+  scrollIntoView,
+  visual,
+  desktop,
+  mobile,
+} from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./connections_controls";
 
 declare global {
@@ -11,22 +18,10 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.connections.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.connections.mountApp(route));
 async function openSettings(page: Page) {
   if (page.viewportSize()!.width < 600) await page.getByRole("button", { name: "Toggle navigation" }).click();
   await page.getByRole("button", { name: "Settings" }).click();
-}
-async function inViewport(target: Locator) {
-  await expect(target).toBeVisible();
-  await expect(target).toBeInViewport({ ratio: 1 });
-}
-async function focus(page: Page, target: Locator) {
-  await target.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
-  await waitForStable(page);
-  await inViewport(target);
 }
 const BOUND_CONNECTION = "10000000-0000-4000-8000-000000000001";
 async function reconnect(page: Page) {
@@ -138,7 +133,7 @@ visual("test_consent_reconnect_warning_phone", mobile, async (page, capture) => 
 visual("test_consent_reconnect_decision_phone", mobile, async (page, capture) => {
   await reconnect(page);
   const authorize = page.getByRole("button", { name: "Authorize" });
-  await focus(page, authorize);
+  await scrollIntoView(authorize);
   await inViewport(page.getByRole("button", { name: "Deny" }));
   await expect(authorize).toBeDisabled();
   await capture({ target: page.locator("#app") });

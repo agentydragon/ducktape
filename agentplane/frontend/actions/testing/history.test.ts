@@ -10,6 +10,8 @@ presentations("history", [
   },
   {
     name: "list_session_turns",
+    scopedRead: true,
+    compact: ["81000000-0000-4000-8000-000000000001", "Up to 20 turns before turn turn-9"],
     arguments: { session_id: "81000000-0000-4000-8000-000000000001", limit: 20, before_turn_id: "turn-9" },
     result: {
       turns: [
@@ -23,6 +25,8 @@ presentations("history", [
   },
   {
     name: "wait_for_turn",
+    scopedRead: true,
+    compact: ["81000000-0000-4000-8000-000000000001", "Wait up to 15 seconds", "After cursor 12"],
     arguments: { session_id: "81000000-0000-4000-8000-000000000001", after_cursor: "12", wait_seconds: 15 },
     result: {
       completed: true,

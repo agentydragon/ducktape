@@ -5,6 +5,10 @@ import { presentations, mountExample } from "./presentation_cases";
 presentations("github", [
   {
     name: "push_files",
+    summaries: { "github-push-files-preview": {} },
+    async checkExpanded(sidebar) {
+      await expect(sidebar.getByText("Comparison unavailable. Files show proposed contents.")).toBeVisible();
+    },
     arguments: {
       owner: "example",
       repo: "service",
@@ -296,6 +300,13 @@ presentations("github", [
   },
   {
     name: "issue_write",
+    approval: "review",
+    async checkCompact(sidebar) {
+      const issue = sidebar.getByRole("link", { name: "example/service#7", exact: true });
+      await expect(issue).toHaveAttribute("href", "https://github.com/example/service/issues/7");
+      await expect(sidebar).toContainText("Edit issue fields Priority");
+    },
+    expanded: ["Priority P1", "Decisions require full review."],
     arguments: {
       owner: "example",
       repo: "service",

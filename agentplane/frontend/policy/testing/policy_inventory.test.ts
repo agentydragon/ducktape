@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
-import { visual } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual } from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./policy_inventory_controls";
 
 declare global {
@@ -11,10 +11,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.grants.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.grants.mountApp(route));
 async function openSettings(page: Page) {
   if (page.viewportSize()!.width < 600) await page.getByRole("button", { name: "Toggle navigation" }).click();
   await page.getByRole("button", { name: "Settings" }).click();

@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, desktop } from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./identity_cleanup_controls";
 
 declare global {
@@ -11,10 +11,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.cleanup.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.cleanup.mountApp(route));
 async function openIdentity(page: Page, name: string) {
   await mount(page, "/identities/" + name);
   await expect(page.getByRole("tab", { name: "Policy sets" })).toBeVisible();

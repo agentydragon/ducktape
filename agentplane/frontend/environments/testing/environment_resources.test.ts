@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./environment_resources_controls";
 
 declare global {
@@ -11,10 +11,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.resourcesControls.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.resourcesControls.mountApp(route));
 async function openRawSwitches(page: Page) {
   const switches = page.locator("label").filter({ hasText: /^Raw$/ });
   await expect(switches.first()).toBeVisible();

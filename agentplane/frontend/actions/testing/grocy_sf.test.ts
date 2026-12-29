@@ -1,3 +1,4 @@
+import { expect } from "playwright/test";
 import { presentations } from "./presentation_cases";
 
 presentations("grocy_sf", [
@@ -30,6 +31,15 @@ presentations("grocy_sf", [
   },
   {
     name: "products_edit",
+    approval: "expanded",
+    pendingText: ["Cupboard → Pantry", "Keep dry → Clear"],
+    async checkReceipt(receipt) {
+      await expect(receipt.getByRole("link", { name: "Rolled oats", exact: true })).toHaveAttribute(
+        "href",
+        "https://grocy-sf.allegedly.works/product/2"
+      );
+      await expect(receipt.getByText("Product #2", { exact: true })).toHaveCount(0);
+    },
     arguments: { items: [{ product: 2, name: "Rolled oats", location: 5, clear_fields: ["description"] }] },
     result: [{ kind: "ok", object_id: 2 }],
     resultText: "1 product edited",
@@ -280,12 +290,26 @@ presentations("grocy_sf", [
   },
   {
     name: "shopping_list_items_add",
+    approval: "compact",
+    compact: ["2 stock units of Kefir for Weekly groceries", "Note · Plain"],
     arguments: { items: [{ shopping_list: "Weekly groceries", product: "Kefir", amount: 2, note: "Plain" }] },
     result: [{ kind: "ok", item_id: 52, product_name: "Kefir", amount: 2, qu_name: "Bottle" }],
     resultText: "1 item added",
   },
   {
     name: "shopping_list_items_remove",
+    pendingText: ["Weekly groceries · 2 Bottle"],
+    async checkReceipt(receipt) {
+      await expect(receipt.getByText("Kefir · 2 Bottle", { exact: true })).toBeVisible();
+      await expect(receipt.getByText("Shopping item #52", { exact: true })).toHaveCount(0);
+    },
+    async checkRaw(receipt) {
+      const rawSwitch = receipt.getByRole("switch", { name: "Raw", exact: true });
+      await rawSwitch.press("Space");
+      await expect(rawSwitch).toBeChecked();
+      await expect(receipt).toContainText('"item_ids": [');
+      await expect(receipt).toContainText('\\"item_id\\": 52');
+    },
     // The raw receipt includes the recorded MCP text, including its spacing.
     mcpText: '[{"kind": "ok", "item_id": 52, "product_name": "Kefir", "amount": 2, "qu_name": "Bottle"}]',
     arguments: { item_ids: [52] },
@@ -307,6 +331,16 @@ presentations("grocy_sf", [
   },
   {
     name: "shopping_list_item_edit",
+    approval: "compact",
+    compact: ["Kefir", "Mark done · Clear note"],
+    pendingText: ["Not done → Done"],
+    async checkReceipt(receipt) {
+      await expect(receipt.getByRole("link", { name: "Kefir", exact: true })).toHaveAttribute(
+        "href",
+        "https://grocy-sf.allegedly.works/shoppinglistitem/52"
+      );
+      await expect(receipt.getByText("Shopping item #52", { exact: true })).toHaveCount(0);
+    },
     arguments: { item_id: 52, done: true, clear_fields: ["note"] },
     result: { kind: "ok", item_id: 52, product_name: "Kefir", amount: 2, qu_name: "Bottle" },
     resultText: "1 item updated",
@@ -333,6 +367,7 @@ presentations("grocy_sf", [
   },
   {
     name: "shopping_lists_create",
+    approval: "compact",
     arguments: { items: [{ name: "Farmers market", description: "Saturday" }] },
     result: [{ kind: "ok", created_object_id: 3 }],
     resultText: "Created Farmers market",
@@ -354,6 +389,13 @@ presentations("grocy_sf", [
   },
   {
     name: "products_merge",
+    async checkPending(pending) {
+      await expect(pending.getByRole("link", { name: "Ground coffee", exact: true })).toHaveAttribute(
+        "href",
+        "https://grocy-sf.allegedly.works/product/16"
+      );
+      await expect(pending.getByRole("link", { name: "Product #15", exact: true })).toBeVisible();
+    },
     arguments: { productIdToKeep: 16, productIdToRemove: 15 },
     result: "null",
     resultText: "Products merged",
@@ -365,6 +407,7 @@ presentations("grocy_sf", [
   },
   {
     name: "locations_create",
+    approval: "compact",
     arguments: { items: [{ name: "Chest freezer", is_freezer: true }] },
     result: [{ kind: "ok", created_object_id: 4 }],
     resultText: "Created Chest freezer",
@@ -379,6 +422,7 @@ presentations("grocy_sf", [
   },
   {
     name: "product_groups_create",
+    approval: "compact",
     arguments: { items: [{ name: "Breakfast", description: "Morning staples" }] },
     result: [{ kind: "ok", created_object_id: 5 }],
     resultText: "Created Breakfast",
@@ -393,6 +437,7 @@ presentations("grocy_sf", [
   },
   {
     name: "quantity_units_create",
+    approval: "compact",
     arguments: { items: [{ name: "Bottle", name_plural: "Bottles" }] },
     result: [{ kind: "ok", created_object_id: 6 }],
     resultText: "Created Bottle",

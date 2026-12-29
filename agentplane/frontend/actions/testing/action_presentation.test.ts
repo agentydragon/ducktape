@@ -1,7 +1,7 @@
 import type { Locator, Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
-import { desktop, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import { desktop, visual } from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./action_presentation_controls";
 
 declare global {
@@ -432,7 +432,6 @@ for (const row of commands)
         expect(measured.clipped).toBe(true);
         expect(measured.height).toBeLessThan(4 * measured.lineHeight);
       }
-      await waitForStable(page);
       await capture({ target: section });
     });
   }

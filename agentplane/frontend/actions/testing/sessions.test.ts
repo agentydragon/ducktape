@@ -1,4 +1,28 @@
-import { presentations } from "./presentation_cases";
+import { expect } from "playwright/test";
+import { type Example, presentations } from "./presentation_cases";
+
+const EXAMPLE_ENVIRONMENT = { name: "review-box", uid: "environment-1" };
+const EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001";
+const changeSettings = {
+  async checkPending(pending, example) {
+    await expect(pending).toContainText(EXAMPLE_ENVIRONMENT.name);
+    await expect(pending).toContainText(`Sandbox UID ${EXAMPLE_ENVIRONMENT.uid}`);
+    if (example.name === "change_model") {
+      await expect(pending).toContainText(`Use ${example.arguments.model} for future turns`);
+    } else {
+      await expect(pending).toContainText(`Set reasoning effort to ${example.arguments.effort} for future turns`);
+    }
+    const sessionLink = pending.getByRole("link", { name: "Open Session", exact: true });
+    await expect(sessionLink).toHaveAttribute("href", `/sessions/${EXAMPLE_SESSION}`);
+  },
+  async checkReceipt(receipt) {
+    const sessionLinks = receipt.getByRole("link", { name: "Open Session", exact: true });
+    await expect(sessionLinks).toHaveCount(2);
+    for (const index of [0, 1]) {
+      await expect(sessionLinks.nth(index)).toHaveAttribute("href", `/sessions/${EXAMPLE_SESSION}`);
+    }
+  },
+} satisfies Partial<Example>;
 
 presentations("sessions", [
   {
@@ -24,6 +48,8 @@ presentations("sessions", [
   },
   {
     name: "get_session",
+    scopedRead: true,
+    compact: ["81000000-0000-4000-8000-000000000001"],
     arguments: { session_id: "81000000-0000-4000-8000-000000000001" },
     result: {
       session: {
@@ -36,6 +62,12 @@ presentations("sessions", [
   },
   {
     name: "list_sessions",
+    scopedRead: true,
+    compact: ["Up to 20 Sessions"],
+    async checkReceipt(receipt) {
+      const sessionLink = receipt.getByRole("link", { name: EXAMPLE_SESSION, exact: true });
+      await expect(sessionLink).toHaveAttribute("href", `/sessions/${EXAMPLE_SESSION}`);
+    },
     arguments: { limit: 20 },
     result: { sessions: [{ session_id: "81000000-0000-4000-8000-000000000001" }], next_page_token: "next-page" },
     resultText: "More Sessions available.",
@@ -90,6 +122,7 @@ presentations("sessions", [
   },
   {
     name: "change_model",
+    ...changeSettings,
     arguments: {
       target: { name: "review-box", uid: "environment-1" },
       session_id: "81000000-0000-4000-8000-000000000001",
@@ -103,6 +136,7 @@ presentations("sessions", [
   },
   {
     name: "change_reasoning_effort",
+    ...changeSettings,
     arguments: {
       target: { name: "review-box", uid: "environment-1" },
       session_id: "81000000-0000-4000-8000-000000000001",

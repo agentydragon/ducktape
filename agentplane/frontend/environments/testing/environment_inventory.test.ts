@@ -1,7 +1,6 @@
 import { expect } from "playwright/test";
-import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, desktop } from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./environment_inventory_controls";
 
 declare global {
@@ -11,10 +10,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.environments.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.environments.mountApp(route));
 
 visual("test_environments_waiting", desktop, async (page, capture) => {
   await page.evaluate(() => window.environments.setFlag("inventoryWaiting"));

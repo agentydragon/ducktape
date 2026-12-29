@@ -473,8 +473,14 @@ agentplane_ts_visual_test(
     suite = "rollouts",
     title = "rollouts",
     deps = [
-        "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        ":session_ids",
+        ":session_rows",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/testing:visual_rollouts",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+        "//agentplane/proto:session_pb",
     ],
 )
 

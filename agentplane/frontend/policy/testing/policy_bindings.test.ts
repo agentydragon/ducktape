@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./policy_bindings_controls";
 
 declare global {
@@ -11,10 +11,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.bindings.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.bindings.mountApp(route));
 async function openPolicySelector(page: Page) {
   const selector = page.getByRole("combobox", { name: "Policy sets", exact: true });
   await expect(selector).toBeEnabled();

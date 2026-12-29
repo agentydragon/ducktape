@@ -3,6 +3,8 @@ import { presentations } from "./presentation_cases";
 presentations("environments", [
   {
     name: "list",
+    scopedRead: true,
+    compact: ["Up to 12 environments"],
     arguments: { limit: 12 },
     result: {
       items: [
@@ -19,6 +21,8 @@ presentations("environments", [
   },
   {
     name: "get",
+    scopedRead: true,
+    compact: ["UID environment-1"],
     arguments: { environment_uid: "environment-1" },
     result: {
       environment: {

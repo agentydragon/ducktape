@@ -1,3 +1,4 @@
+import { expect } from "playwright/test";
 import { manageUpdates } from "./manage_updates";
 import { presentations } from "./presentation_cases";
 
@@ -202,6 +203,13 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_set_automation",
+    async afterPending(pending) {
+      await expect(pending.getByText("Study Lighting", { exact: false })).toBeVisible();
+      const config = pending.getByRole("button", { name: "Show configuration", exact: true });
+      await expect(config).toHaveAttribute("aria-expanded", "false");
+      await config.click();
+      await expect(pending.locator(".cm-editor").first()).toBeVisible();
+    },
     arguments: {
       identifier: "automation.study_lighting",
       config: {
@@ -777,6 +785,10 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_state",
+    async checkReceipt(receipt) {
+      await expect(receipt.getByRole("link", { name: "Greenhouse temperature", exact: true })).toBeVisible();
+      await expect(receipt.getByText("sensor.greenhouse_temperature", { exact: true })).toHaveCount(0);
+    },
     arguments: { entity_id: "sensor.greenhouse_temperature" },
     result: {
       data: {
@@ -790,6 +802,10 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_entity",
+    async checkReceipt(receipt) {
+      await expect(receipt.getByRole("link", { name: "Greenhouse fan", exact: true })).toBeVisible();
+      await expect(receipt.getByText("fan.greenhouse", { exact: true })).toHaveCount(0);
+    },
     arguments: { entity_id: "fan.greenhouse" },
     result: {
       success: true,

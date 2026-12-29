@@ -1,7 +1,9 @@
 import { expect } from "playwright/test";
-import type { Page, Locator } from "playwright";
+import type { Page } from "playwright";
 import { vi } from "vitest";
 import {
+  appMount,
+  scrollIntoView,
   type Diagnostics,
   visual,
   desktop,
@@ -9,18 +11,15 @@ import {
   waitForStable,
 } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION } from "./session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
+import type { rolloutsVisual } from "./rollouts_entry";
 
 declare global {
   interface Window {
-    rolloutsVisual: typeof fixtures;
+    rolloutsVisual: typeof rolloutsVisual;
   }
 }
 vi.setConfig({ testTimeout: 90000 });
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.rolloutsVisual.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.rolloutsVisual.mountApp(route));
 async function rolloutGeometry(page: Page, diagnostics: Diagnostics, state: string) {
   const geometry = await page.evaluate(() => {
     const box = (element: Element) => {
@@ -46,10 +45,6 @@ async function rolloutGeometry(page: Page, diagnostics: Diagnostics, state: stri
     };
   });
   diagnostics("geometry-" + state, geometry);
-}
-async function inViewport(target: Locator) {
-  await expect(target).toBeVisible();
-  await expect(target).toBeInViewport({ ratio: 1 });
 }
 async function reportedRollout(page: Page) {
   await page.evaluate(() => window.rolloutsVisual.reportedRollout());
@@ -78,7 +73,7 @@ async function rolloutRun(page: Page, diagnostics: Diagnostics, position: string
     expect(Math.abs(staticTitle.x - disclosureTitle.x) <= 1).toBeTruthy();
   }
   const target = position === "start" ? steps.locator(":scope > *").first() : steps.locator(":scope > *").last();
-  await focus(page, target);
+  await scrollIntoView(target);
   await target.hover();
   await rolloutGeometry(page, diagnostics, `run-${position}`);
 }
@@ -98,11 +93,6 @@ async function openRun(page: Page) {
     .first();
   await run.click();
   await expect(page.locator(".transcript-step-details").first()).toBeVisible();
-}
-async function focus(page: Page, target: Locator) {
-  await target.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
-  await waitForStable(page);
-  await inViewport(target);
 }
 for (const [id0, screen, colorScheme] of [
   ["desktop-light", desktop, "light"],
@@ -195,7 +185,7 @@ for (const colorScheme of ["light", "dark"] as const) {
           ".agentplane-output-disclosure > .ui-disclosure-item > .ui-disclosure-heading"
         );
         if (expandedOutput) {
-          await focus(page, output);
+          await scrollIntoView(output);
           await output.getByRole("button", { name: new RegExp("^Show all") }).click();
           await expect(output).toHaveAttribute("data-expanded", "true");
           let historyBox = await history.boundingBox();
@@ -277,7 +267,7 @@ for (const colorScheme of ["light", "dark"] as const) {
           );
           expect(indents.every((indent) => Math.abs(indent - 5) <= 1)).toBeTruthy();
         } else {
-          await focus(page, call.locator(".ui-clamped-block[data-label='Command']"));
+          await scrollIntoView(call.locator(".ui-clamped-block[data-label='Command']"));
         }
         await page.mouse.move(0, 0);
         await capture();

@@ -1,8 +1,15 @@
+import { expect } from "playwright/test";
 import { presentations } from "./presentation_cases";
 
 presentations("tana", [
   {
     name: "get_or_create_calendar_node",
+    approval: "compact",
+    async checkReceipt(receipt, example) {
+      const nodeLink = receipt.getByRole("link", { name: example.resultText });
+      await expect(nodeLink).toHaveAttribute("href", "https://app.tana.inc?nodeid=calendar-week-42");
+      await expect(receipt.getByText("calendar-week-42", { exact: true })).toHaveCount(0);
+    },
     arguments: { workspaceId: "workspace-123", granularity: "week", date: "2026-10-12" },
     result: '{"nodeId":"calendar-week-42"}',
     resultText: "Calendar node for week containing 2026-10-12",
@@ -15,6 +22,27 @@ presentations("tana", [
   },
   {
     name: "move_node",
+    compact: ["Draft notes", "Website project"],
+    async checkPending(pending) {
+      await expect(pending).toContainText(
+        "Move Draft notes to the start of Website project, keeping the source reference."
+      );
+      for (const [name, nodeId] of [
+        ["Draft notes", "draft"],
+        ["Website project", "website"],
+      ] as const) {
+        const nodeLink = pending.getByRole("link", { name, exact: true });
+        await expect(nodeLink).toHaveAttribute("href", `https://app.tana.inc?nodeid=${nodeId}`);
+        await expect(nodeLink).toHaveAttribute("target", "_blank");
+        await expect(pending.getByText(nodeId, { exact: true })).toHaveCount(0);
+      }
+    },
+    async checkReceipt(receipt) {
+      const result = receipt.getByTestId("action-execution-outcome");
+      const nodeLink = result.getByRole("link", { name: "Planning inbox" });
+      await expect(nodeLink).toHaveAttribute("href", "https://app.tana.inc?nodeid=inbox");
+      await expect(result.getByText("website", { exact: true })).toHaveCount(0);
+    },
     arguments: { nodeId: "draft", targetNodeId: "website", position: "start", keepSourceReference: true },
     result:
       'Moved "Draft notes" from "Planning inbox" to "Website project" (start)\n\nNode ID: draft\nPrevious parent: Planning inbox (inbox)\nNew parent: Website project (website)\nPosition: start',
@@ -32,6 +60,9 @@ presentations("tana", [
   },
   {
     name: "read_node",
+    scopedRead: true,
+    compact: ["Plan review", "Include descendants"],
+    expanded: ["Up to 2 levels of descendants"],
     arguments: { nodeId: "task-1", maxDepth: 2 },
     result: "- [ ] Plan review <!-- node-id: task-1 -->\n  - Review the milestones <!-- node-id: child-1 -->",
     resultText: "Review the milestones",
@@ -39,6 +70,9 @@ presentations("tana", [
   },
   {
     name: "get_children",
+    scopedRead: true,
+    compact: ["Direct children of Plan review"],
+    expanded: ["Up to 1 direct child, after the first 1"],
     arguments: { nodeId: "task-1", offset: 1, limit: 1 },
     result: {
       children: [
@@ -69,6 +103,8 @@ presentations("tana", [
   },
   {
     name: "list_workspaces",
+    scopedRead: true,
+    compact: ["List loaded Tana workspaces"],
     arguments: {},
     result: [{ id: "product", name: "Product workspace", homeNodeId: "home-1" }],
     resultText: "1 loaded workspace",
@@ -76,6 +112,9 @@ presentations("tana", [
   },
   {
     name: "list_tags",
+    scopedRead: true,
+    compact: ["Product workspace and linked workspaces"],
+    expanded: ["Up to 25 tags"],
     arguments: { workspaceId: "product", limit: 25 },
     result: [
       { id: "tag-1", name: "Task", color: "blue" },
@@ -90,6 +129,17 @@ presentations("tana", [
   },
   {
     name: "get_tag_schema",
+    approval: "compact",
+    expanded: ["Include inherited fields", "Include edit instructions"],
+    async checkCompact(sidebar) {
+      const tag = sidebar.getByRole("link", { name: "Task", exact: true });
+      await expect(tag).toHaveAttribute("href", "https://app.tana.inc?nodeid=tag-1");
+      await expect(sidebar.getByRole("button", { name: "Deny " })).toBeVisible();
+    },
+    async checkExpanded(sidebar) {
+      await expect(sidebar.getByRole("button", { name: "Approve " })).toBeVisible();
+    },
+    pendingText: ["Include inherited fields", "Include edit instructions"],
     arguments: { tagId: "tag-1", includeEditInstructions: true, includeInheritedFields: true },
     result:
       "# Tag definition: Task (id:tag-1)\n\n## Template Fields\n- **Status** (id:field-1):: Options = Active *[default]*\n  - Active (id:option-2) *[default]*\n  - Done (id:option-1)\n\n## Tag-Level Edit Instructions\nUpdate status after review.\n",
@@ -112,6 +162,8 @@ presentations("tana", [
   },
   {
     name: "check_node",
+    approval: "compact",
+    compact: ["Plan review", "Syncs the mapped field if configured"],
     arguments: { nodeId: "task-1" },
     result: 'Checked "Plan review"',
     resultText: "Completed Plan review",
@@ -119,6 +171,8 @@ presentations("tana", [
   },
   {
     name: "uncheck_node",
+    approval: "compact",
+    compact: ["Plan review", "Syncs the mapped field if configured"],
     arguments: { nodeId: "task-1" },
     result: 'Unchecked "Plan review"',
     resultText: "Reopened Plan review",
@@ -126,6 +180,8 @@ presentations("tana", [
   },
   {
     name: "tag",
+    approval: "compact",
+    compact: ["Add Task to Plan review"],
     arguments: { nodeId: "task-1", action: "add", tagIds: ["tag-1"] },
     result: 'Adding tags on "Plan review" (task-1):\n✓ Task: Added tag "Task"',
     resultText: 'Added tag "Task"',

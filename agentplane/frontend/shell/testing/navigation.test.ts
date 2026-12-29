@@ -3,7 +3,14 @@ import { readFileSync } from "node:fs";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, mobile, waitForStable, type Capture } from "../../../../testing/frontend_visual/visual_page";
+import {
+  appMount,
+  visual,
+  desktop,
+  mobile,
+  waitForStable,
+  type Capture,
+} from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_ids";
 import type * as fixtures from "../../testing/app_fixtures";
 
@@ -16,10 +23,7 @@ vi.setConfig({ testTimeout: 90000 });
 const smallMobile = { ...mobile, width: 360, height: 650 };
 const touch = { ...mobile, hasTouch: true };
 const readyEnvironment = { name: "ready-environment", uid: "0f9c1d2e-0000-4000-8000-00000000a1b2" };
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.navigationVisual.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.navigationVisual.mountApp(route));
 
 async function expectMatchingComposerControls(page: Page) {
   const sizes = [];
@@ -236,7 +240,6 @@ visual("test_system_status_page", "both", async (page, capture, viewport) => {
     const table = page.locator(".agentplane-system-status-table");
     expect(await table.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBeTruthy();
   }
-  await waitForStable(page);
   await capture({ target: page.locator("#app") });
 });
 
@@ -247,7 +250,6 @@ visual("test_system_status_waiting", mobile, async (page, capture) => {
   await expect(page.getByRole("status", { name: "Waiting for Health checks" })).toContainText(
     "Waiting for Health checks · 10 s"
   );
-  await waitForStable(page);
   await capture({ target: page.locator("#app") });
 });
 
@@ -257,7 +259,6 @@ visual("test_new_version_notice", "both", async (page, capture) => {
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const notice = page.getByRole("region", { name: "New version" });
   await expect(notice.getByRole("button", { name: "Reload" })).toBeVisible();
-  await waitForStable(page);
   await capture();
 });
 

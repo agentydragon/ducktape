@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Locator, Page } from "playwright";
 import { vi } from "vitest";
-import { desktop, mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
+import { inViewport, desktop, mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
 
 vi.setConfig({ testTimeout: 30000 });
 
@@ -39,11 +39,6 @@ async function bash(page: Page) {
     details: owner.locator(".transcript-step-details .ui-disclosure-summary"),
     button: owner.locator(".transcript-step-inspect > .transcript-inspection-toggle"),
   };
-}
-
-async function inViewport(control: Locator) {
-  await expect(control).toBeVisible();
-  await expect(control).toBeInViewport({ ratio: 1 });
 }
 
 visual(

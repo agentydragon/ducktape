@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 import { chromium, type Locator, type Page } from "playwright";
 import { publishFile } from "../../devinfra/testing/output_writer";
 
-import { expect, it } from "vitest";
+import { afterAll, it } from "vitest";
+import { expect } from "playwright/test";
 
 declare global {
   interface Window {
@@ -69,6 +70,24 @@ function env(key: string): string {
   return value;
 }
 
+export function appMount(mount: (route: string) => void): (page: Page, route: string) => Promise<void> {
+  return async (page: Page, route: string) => {
+    await page.evaluate(mount, route);
+    await expect(page.locator("#app > *").first()).toBeAttached();
+  };
+}
+
+export async function inViewport(target: Locator): Promise<void> {
+  await expect(target).toBeVisible();
+  await expect(target).toBeInViewport({ ratio: 1 });
+}
+
+export async function scrollIntoView(target: Locator): Promise<void> {
+  await target.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
+  await waitForStable(target.page());
+  await inViewport(target);
+}
+
 export async function waitForStable(page: Page): Promise<void> {
   await page.evaluate(async () => {
     // Match page_capture.py: require three quiet frames from harnesses with a fetch ledger.
@@ -92,17 +111,15 @@ export async function waitForStable(page: Page): Promise<void> {
   });
 }
 
-async function run(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
-  const publish = (role: "screenshot" | "trace" | "diagnostics", source: string, checkpoint?: string, label?: string) =>
-    publishFile(env("TEST_UNDECLARED_OUTPUTS_DIR"), {
-      caseId,
-      role,
-      source,
-      checkpoint,
-      label: label ?? checkpoint ?? caseId,
-      title: env("VISUAL_TITLE"),
-    });
-  const { width, height, scale, hasTouch } = viewport;
+// Chromium loads font preferences from the profile and fixes device scale at launch.
+// Keep the profile's default tab unused. Each case gets its own isolated storage.
+const workers = new Map<number, ReturnType<typeof launch>>();
+afterAll(async () => {
+  for (const worker of workers.values()) await (await worker).browser.close();
+  workers.clear();
+});
+
+async function launch(scale: number) {
   const root = env("TEST_SRCDIR");
   const workspace = join(root, env("TEST_WORKSPACE"));
   const assets = join(workspace, "testing/frontend_visual/assets");
@@ -129,6 +146,31 @@ async function run(caseId: string, viewport: Viewport, body: VisualBody): Promis
       "--allow-file-access-from-files",
       "--force-device-scale-factor=" + scale,
     ],
+  });
+  const browser = context.browser();
+  if (!browser) throw new Error("Chromium did not expose the profile browser");
+  return { browser, assets, root };
+}
+
+async function run(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
+  const publish = (role: "screenshot" | "trace" | "diagnostics", source: string, checkpoint?: string, label?: string) =>
+    publishFile(env("TEST_UNDECLARED_OUTPUTS_DIR"), {
+      caseId,
+      role,
+      source,
+      checkpoint,
+      label: label ?? checkpoint ?? caseId,
+      title: env("VISUAL_TITLE"),
+    });
+  const { width, height, scale, hasTouch } = viewport;
+  let worker = workers.get(scale);
+  if (!worker) {
+    worker = launch(scale);
+    workers.set(scale, worker);
+  }
+  const { browser, assets, root } = await worker;
+  const output = fs.mkdtempSync(join(env("TEST_TMPDIR"), "case-"));
+  const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: scale,
     hasTouch,
@@ -173,7 +215,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
             await session.detach();
           }
           expect(errors).toEqual([]);
-          const path = join(profile, "capture.png");
+          const path = join(output, "capture.png");
           const extra = await include?.boundingBox();
           if (include && !extra) throw new Error("Missing capture bounds for " + include.toString());
           const clip = await target?.evaluate(
@@ -186,7 +228,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
         },
         viewport,
         (checkpoint, data) => {
-          const path = join(profile, "diagnostics.json");
+          const path = join(output, "diagnostics.json");
           fs.writeFileSync(path, JSON.stringify(data));
           publish("diagnostics", path, checkpoint);
         }
@@ -194,7 +236,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       expect(errors).toEqual([]);
     } finally {
       if (trace) {
-        const path = join(profile, "trace.zip");
+        const path = join(output, "trace.zip");
         await context.tracing.stop({ path });
         publish("trace", path);
       }

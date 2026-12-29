@@ -1,7 +1,6 @@
 import { expect } from "playwright/test";
-import type { Page } from "playwright";
 import { vi } from "vitest";
-import { visual, mobile } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, mobile } from "../../../../testing/frontend_visual/visual_page";
 import type * as Controls from "./volumes_controls";
 
 declare global {
@@ -11,10 +10,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 60000 });
 
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.volumes.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.volumes.mountApp(route));
 
 visual("test_volumes_picker", "both", async (page, capture) => {
   await mount(page, "/environments");

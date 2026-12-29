@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION } from "./session_ids";
 import type * as fixtures from "../../testing/app_fixtures";
 
@@ -13,10 +13,7 @@ declare global {
   }
 }
 vi.setConfig({ testTimeout: 90000 });
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.historyLayoutVisual.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.historyLayoutVisual.mountApp(route));
 async function summaryLabelLeft(heading: Locator) {
   const label = heading.locator(".ui-disclosure-summary-content");
   await expect(label).toBeVisible();

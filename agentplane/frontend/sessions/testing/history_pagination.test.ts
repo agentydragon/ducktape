@@ -1,7 +1,7 @@
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
-import { visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import { RUNNING_SESSION } from "./session_ids";
 import type * as fixtures from "../../testing/app_fixtures";
 
@@ -21,10 +21,7 @@ declare global {
 }
 vi.setConfig({ testTimeout: 90000 });
 const touch = { ...mobile, hasTouch: true };
-async function mount(page: Page, route: string) {
-  await page.evaluate((route) => window.historyPaginationVisual.mountApp(route), route);
-  await expect(page.locator("#app > *").first()).toBeAttached();
-}
+const mount = appMount((route) => window.historyPaginationVisual.mountApp(route));
 async function holdPageAtTheHistoryStart(page: Page, history: Locator) {
   await page.evaluate((value) => window.historyPaginationVisual.holdEarlierHistory(value), true);
   await wheel(page, -20000);
