@@ -55,8 +55,8 @@ type Server struct {
 	environments    *environmentResolver
 	connections     *connections
 	objects         client.Reader
-	// observerQueue holds the names of Environments whose observer RunRuntimeObservers must reconcile.
-	observerQueue workqueue.TypedRateLimitingInterface[string]
+	// observerQueue holds row names or Pod owner UIDs for Environments whose observer RunRuntimeObservers must reconcile.
+	observerQueue workqueue.TypedRateLimitingInterface[observerKey]
 }
 
 // New reads Environment records from rows, Identities from policy and Pods and KubeVirt
@@ -102,7 +102,7 @@ func New(
 		executorMethods: executorMethods,
 		config:          config, objects: objects,
 		environments: environments, connections: newConnections(),
-		observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]()),
+		observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[observerKey]()),
 	}
 	return server, nil
 }

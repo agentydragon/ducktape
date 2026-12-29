@@ -337,7 +337,7 @@ must also remain denied node proxy access, and public coder and finance Secrets/
 their explicit permissions. Namespace diagnostic reads in staging are distinct from operator access. Do not treat
 a configured catalog or preset as proof that existing Sandboxes received bindings.
 
-The initial `sandbox-tool-config` catalog entry separately proves narrow ConfigMap
+The initial `environment-tool-config` catalog entry separately proves narrow ConfigMap
 read selection.
 
 ### Managed Haku additional authority

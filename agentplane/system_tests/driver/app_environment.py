@@ -20,7 +20,7 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait
 from agentplane.app.testing.client import Client
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
@@ -397,7 +397,7 @@ async def _write_environment_diagnostics(
 
     resource, pods, controller_logs, gateway_logs = await asyncio.gather(
         current_environment(),
-        kubectl("get", "pods", "-l", f"{ENVIRONMENT_LABEL}={name}", "-o", "json"),
+        kubectl("get", "pods", "-l", f"{ENVIRONMENT_UID_LABEL}={uid}", "-o", "json"),
         kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
         kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
     )

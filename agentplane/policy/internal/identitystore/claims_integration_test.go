@@ -149,26 +149,18 @@ func TestSyncReplacesOlderClaimsOfOneKindAndReportsDeadIncarnations(t *testing.T
 	}
 }
 
-func TestEnvironmentClaimAcrossOwnerRename(t *testing.T) {
+func TestEnvironmentClaimRejectsRetiredOwner(t *testing.T) {
 	store := openMigrated(t)
 	record := create(t, store, "claimed")
-	for _, kinds := range [][2]string{{"sandbox", "environment"}, {"environment", "sandbox"}} {
-		writer, reader := kinds[0], kinds[1]
-		register(t, store, writer, record, "key")
-		uid, err := store.GetClaimedIdentityUID(t.Context(), reader, record.Name, "key")
-		if err != nil || uid != record.UID.String() {
-			t.Fatalf("%s lookup after %s registration: %q, %v", reader, writer, uid, err)
-		}
-		register(t, store, reader, record, "key")
-		_, err = store.Delete(t.Context(), record.Name, record.UID, true)
-		if got := claimed(t, err); !slices.Equal(got, []Claim{{"environment", "key"}}) {
-			t.Fatalf("expected one Environment claim across owner rename, got: %v", got)
-		}
-		if err := store.ReleaseClaim(t.Context(), reader, record.UID, "key"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.Delete(t.Context(), record.Name, record.UID, true); err != nil {
-			t.Fatalf("%s release left a claim: %v", reader, err)
-		}
+	if _, err := store.RegisterClaim(t.Context(), "sandbox", record.Name, record.UID, "key"); err == nil {
+		t.Fatal("registered a claim under a retired owner kind")
+	}
+	register(t, store, "environment", record, "key")
+	if err := store.ReleaseClaim(t.Context(), "sandbox", record.UID, "key"); err != nil {
+		t.Fatal(err)
+	}
+	uid, err := store.GetClaimedIdentityUID(t.Context(), "environment", record.Name, "key")
+	if err != nil || uid != record.UID.String() {
+		t.Fatalf("retired owner released the Environment claim: %q, %v", uid, err)
 	}
 }

@@ -70,7 +70,7 @@ from kyverno_validatingpolicy_crds.io.kyverno.policies import (
 )
 
 from agentplane.egress import sidecar_config
-from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from cluster.cdk8s.agentplane import workload_pod
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.cert_manager import cluster_ca
@@ -111,8 +111,7 @@ def _launcher_variables(*, relay_name: str) -> dict[str, str]:
         "vmi": _get(_KUBEVIRT_API_VERSION, "virtualmachineinstances", "variables.vmiOwner.name"),
         "vmOwner": _owner("VirtualMachine", _KUBEVIRT_API_VERSION, "variables.vmi"),
         "vm": _get(_KUBEVIRT_API_VERSION, "virtualmachines", "variables.vmOwner.name"),
-        "sandboxName": f"variables.vm.metadata.labels['{ENVIRONMENT_LABEL}']",
-        "sandboxUID": f"variables.vm.metadata.labels['{ENVIRONMENT_UID_LABEL}']",
+        "environmentUID": f"variables.vm.metadata.labels['{ENVIRONMENT_UID_LABEL}']",
         "vmiVolumes": "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])",
         "runnerSecret": (
             f"variables.vmiVolumes.filter(v, v.name == '{RUNNER_TLS_SECRET_VOLUME_NAME}' && has(v.secret))"
@@ -162,8 +161,8 @@ def _launcher_validations(*, relay_name: str) -> list[ValidatingPolicySpecValida
         (
             # The Environment's controller writes the VMI UID annotation only after PolicyService accepted that VMI's
             # binding to the annotated credential (agentplane/controlplane/environments/internal/controller/vm.go).
-            "The launcher's VirtualMachine must be labelled as a Sandbox's that accepted its VMI's credential.",
-            f"{on_create}(variables.sandboxName != '' && variables.sandboxUID != '' "
+            "The launcher's VirtualMachine must be labelled with the Environment that accepted its VMI's credential.",
+            f"{on_create}(variables.environmentUID != '' "
             f"&& {annotations}['{RUNNER_CREDENTIAL_VMI_UID_ANNOTATION}'] == {uid} "
             f"&& {annotations}['{RUNNER_CREDENTIAL_ID_ANNOTATION}'] != '' "
             f"&& variables.vmi.metadata.labels['{RUNNER_CREDENTIAL_LABEL}'] == "
@@ -417,14 +416,14 @@ class LauncherRelayPolicy(Construct):
         # The policies read the relay PodTemplate; the injection names the VMI's credential Secret but never reads Secrets.
         reader = Role(
             self,
-            "sandbox-reader",
-            metadata=ApiObjectMetadata(name="launcher-relay-sandbox-reader", namespace=namespace),
+            "environment-reader",
+            metadata=ApiObjectMetadata(name="launcher-relay-environment-reader", namespace=namespace),
             rules=[RolePolicyRule(resources=[custom_resource("", "podtemplates")], verbs=["get"])],
         )
         RoleBinding(
             self,
-            "sandbox-reader-binding",
-            metadata=ApiObjectMetadata(name="launcher-relay-sandbox-reader", namespace=namespace),
+            "environment-reader-binding",
+            metadata=ApiObjectMetadata(name="launcher-relay-environment-reader", namespace=namespace),
             role=reader,
         ).add_subjects(
             ServiceAccount.from_service_account_name(

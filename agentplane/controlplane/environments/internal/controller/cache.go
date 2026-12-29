@@ -18,7 +18,7 @@ import (
 //
 // Every controller-created object filtered by the Environment label carries it.
 func CacheByObject(kubeVirt bool) (map[client.Object]cache.ByObject, error) {
-	labelled, err := labels.NewRequirement(reference.EnvironmentLabel, selection.Exists, nil)
+	labelled, err := labels.NewRequirement(reference.EnvironmentUIDLabel, selection.Exists, nil)
 	if err != nil {
 		return nil, err
 	}

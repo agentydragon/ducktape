@@ -553,10 +553,13 @@ func render(environment *environmentapi.Environment, setup *corev1.PodTemplateSp
 	}, nil
 }
 
-// environmentLabels label an object made for the Environment: its name maps the object's events back to the Environment, and its
-// UID makes the object the Environment's. No owner reference does: an Environment need not be a Kubernetes object.
+// Children belong to one Environment UID, even when the name is reused.
 func environmentLabels(environment *environmentapi.Environment) map[string]string {
-	return map[string]string{reference.EnvironmentLabel: environment.Name, reference.EnvironmentUIDLabel: string(environment.UID)}
+	return map[string]string{
+		reference.EnvironmentOwnerUIDLabel: string(environment.UID),
+
+		reference.EnvironmentUIDLabel: string(environment.UID),
+	}
 }
 
 // ownedBy reports whether obj is the Environment's: it carries the Environment's UID label.
@@ -785,12 +788,19 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Rows == nil || r.Namespace == "" {
 		return errors.New("the controller needs the Environment rows and their namespace")
 	}
-	environmentOfLabel := func(_ context.Context, obj client.Object) []reconcile.Request {
-		name, ok := obj.GetLabels()[reference.EnvironmentLabel]
-		if !ok {
+	environmentOfLabel := func(ctx context.Context, obj client.Object) []reconcile.Request {
+		uid := obj.GetLabels()[reference.EnvironmentUIDLabel]
+		if uid == "" || obj.GetNamespace() != r.Namespace {
 			return nil
 		}
-		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
+		environment, err := r.Rows.GetByUID(ctx, r.Namespace, uid)
+		if err != nil {
+			if !errors.Is(err, recordstore.ErrNotFound) {
+				ctrl.LoggerFrom(ctx).Error(err, "Resolve Environment child", "uid", uid)
+			}
+			return nil
+		}
+		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: r.Namespace, Name: environment.Name}}}
 	}
 	byEnvironmentLabel := handler.EnqueueRequestsFromMapFunc(environmentOfLabel)
 	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &corev1.Event{}, eventObjectUID, eventInvolvedUID); err != nil {

@@ -38,7 +38,7 @@ GROUP = "cert-manager.io"
 VERSION = "v1"
 NAMESPACE = "test-workload-sandboxes"
 OTHER_NAMESPACE = "test-workload-other"
-SANDBOX_CONTROLLER = ServiceAccountRef(namespace=NAMESPACE, name="test-sandbox-controller")
+ENVIRONMENT_CONTROLLER = ServiceAccountRef(namespace=NAMESPACE, name="test-environment-controller")
 RECORD_ISSUER = ServiceAccountRef(namespace=NAMESPACE, name="test-policy-controller")
 CREDENTIAL_ID = "0123456789abcdef0123456789abcdef"
 OTHER_ACCOUNT = f"system:serviceaccount:{NAMESPACE}:test-other-account"
@@ -135,7 +135,7 @@ async def test_only_named_requesters_get_workload_certificates(scratch_chart: Ch
         scratch_chart, workload_credential_issuers={RECORD_ISSUER}, service_requester=APPLIER, cert_manager=CERT_MANAGER
     )
     documents = scratch_chart.to_json()
-    controller = _username(SANDBOX_CONTROLLER)
+    controller = _username(ENVIRONMENT_CONTROLLER)
     runner = _certificate(uris=[_runtime_uri(NAMESPACE)])
     service = _certificate(uris=["spiffe://agentplane/test-service"])
     record_issuer = _username(RECORD_ISSUER)

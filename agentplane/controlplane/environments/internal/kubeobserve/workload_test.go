@@ -23,7 +23,7 @@ func TestReadDuringVMTeardown(t *testing.T) {
 	}}
 	launcher := func(name string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-			Namespace: environment.Namespace, Name: name, Labels: map[string]string{reference.EnvironmentLabel: environment.Name},
+			Namespace: environment.Namespace, Name: name, Labels: map[string]string{reference.EnvironmentUIDLabel: string(environment.UID)},
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(vmi, kubevirtv1.GroupVersion.WithKind("VirtualMachineInstance"))},
 		}}
 	}

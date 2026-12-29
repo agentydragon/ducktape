@@ -91,7 +91,7 @@ func readLauncher(ctx context.Context, r client.Reader, environment *environment
 		return nil, nil
 	}
 	var pods corev1.PodList
-	if err := r.List(ctx, &pods, client.InNamespace(environment.Namespace), client.MatchingLabels{reference.EnvironmentLabel: environment.Name}); err != nil {
+	if err := r.List(ctx, &pods, client.InNamespace(environment.Namespace), client.MatchingLabels{reference.EnvironmentUIDLabel: string(environment.UID)}); err != nil {
 		return nil, err
 	}
 	live := slices.DeleteFunc(pods.Items, func(p corev1.Pod) bool {

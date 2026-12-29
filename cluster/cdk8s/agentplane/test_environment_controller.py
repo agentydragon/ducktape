@@ -62,7 +62,7 @@ def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
 def test_environments_monitor_scrapes_the_controllers_metrics_listener(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    monitor = find_resource(staging_manifests, "ServiceMonitor", "sandbox-controller")
+    monitor = find_resource(staging_manifests, "ServiceMonitor", "environment-controller")
     selector = monitor["spec"]["selector"]["matchLabels"]
     service = one(
         doc

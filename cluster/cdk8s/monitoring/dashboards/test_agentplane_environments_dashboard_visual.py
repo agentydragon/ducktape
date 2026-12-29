@@ -17,7 +17,7 @@ _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
 
 _NS = 'namespace="agentplane-staging"'
-_ENVIRONMENT_LABEL = "label_agentplane_allegedly_works_sandbox"
+_ENVIRONMENT_LABEL = "label_agentplane_allegedly_works_sandbox_uid"
 
 
 def _samples() -> str:

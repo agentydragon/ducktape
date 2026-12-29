@@ -24,6 +24,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// Row notices carry a name; Kubernetes children carry only the immutable UID.
+type observerKey struct {
+	name string
+	uid  string
+}
+
 // runtimeObserver is one Environment's observer worker; done closes when the worker stops on its own.
 type runtimeObserver struct {
 	destination forwarding.Destination
@@ -49,18 +55,40 @@ func (g *Server) RunRuntimeObservers(ctx context.Context) error {
 		g.observerQueue.ShutDown()
 	}()
 	for {
-		name, shutdown := g.observerQueue.Get()
+		key, shutdown := g.observerQueue.Get()
 		if shutdown {
 			return ctx.Err()
 		}
-		if err := g.reconcileObserver(ctx, name, active, &workers); err != nil {
-			slog.Warn("Environment Runtime observer reconcile failed", "environment", name, "error", err)
-			g.observerQueue.AddRateLimited(name)
+		if err := g.reconcileObserverKey(ctx, key, active, &workers); err != nil {
+			slog.Warn("Environment Runtime observer reconcile failed", "environment", key, "error", err)
+			g.observerQueue.AddRateLimited(key)
 		} else {
-			g.observerQueue.Forget(name)
+			g.observerQueue.Forget(key)
 		}
-		g.observerQueue.Done(name)
+		g.observerQueue.Done(key)
 	}
+}
+
+func (g *Server) reconcileObserverKey(ctx context.Context, key observerKey, active map[string]runtimeObserver, workers *sync.WaitGroup) error {
+	if key.uid == "" {
+		return g.reconcileObserver(ctx, key.name, active, workers)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
+	defer cancel()
+	row, err := g.environments.rows.GetByUID(readCtx, g.config.Namespace, key.uid)
+	if errors.Is(err, recordstore.ErrNotFound) {
+		// A delete can arrive after the row is gone. Only revisit the observer for that UID.
+		for name, observer := range active {
+			if observer.destination.Identity.Uid == key.uid {
+				return g.reconcileObserver(ctx, name, active, workers)
+			}
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return g.reconcileObserver(ctx, row.Name, active, workers)
 }
 
 // reconcileObserver starts, replaces or stops the named Environment's observer to match its current Environment Runtime.
@@ -133,8 +161,8 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 // labelled with.
 func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	enqueue := func(obj any) {
-		if name, ok := observedEnvironment(obj); ok {
-			g.observerQueue.Add(name)
+		if uid, ok := observedEnvironment(obj); ok {
+			g.observerQueue.Add(observerKey{uid: uid})
 		}
 	}
 	return toolscache.ResourceEventHandlerFuncs{
@@ -151,7 +179,7 @@ func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 func (g *Server) FollowEnvironmentRows(ctx context.Context, rows *recordstore.Store) error {
 	reconnected, stop, err := rows.SubscribeNames(func(name types.NamespacedName) {
 		if name.Namespace == g.config.Namespace {
-			g.observerQueue.Add(name.Name)
+			g.observerQueue.Add(observerKey{name: name.Name})
 		}
 	})
 	if err != nil {
@@ -167,7 +195,7 @@ func (g *Server) FollowEnvironmentRows(ctx context.Context, rows *recordstore.St
 				return retry.RetryableError(err)
 			}
 			for _, environment := range recorded {
-				g.observerQueue.Add(environment.Name)
+				g.observerQueue.Add(observerKey{name: environment.Name})
 			}
 			return nil
 		}); err != nil {
@@ -191,8 +219,8 @@ func observedEnvironment(obj any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	name := pod.Labels[reference.EnvironmentLabel]
-	return name, name != ""
+	uid := pod.Labels[reference.EnvironmentUIDLabel]
+	return uid, uid != ""
 }
 
 func (g *Server) observeRuntime(ctx context.Context, destination forwarding.Destination) error {

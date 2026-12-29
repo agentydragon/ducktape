@@ -45,10 +45,10 @@ _CA_BUNDLE_PATH = str(CA_BUNDLE)
 # Shared Java trust store; Bazel's embedded JDK reads it only when told to.
 _JAVA_TRUST_STORE_PATH = JAVA_TRUST_STORE
 # Configuration files for the box's tools, one key each, mounted file by file.
-TOOL_CONFIG_MAP_NAME = "sandbox-tool-config"
-TOOL_CONFIG_READER_ROLE_NAME = "agentplane-sandbox-tool-config-reader"
+TOOL_CONFIG_MAP_NAME = "environment-tool-config"
+TOOL_CONFIG_READER_ROLE_NAME = "agentplane-environment-tool-config-reader"
 # The grant catalog entry and the PolicySet that let an Environment read the tool config.
-TOOL_CONFIG_GRANT = "sandbox-tool-config"
+TOOL_CONFIG_GRANT = "environment-tool-config"
 _TOOL_CONFIG_VOLUME_NAME = "tool-config"
 _BAZELRC_KEY = "bazel.bazelrc"
 PROXY_VAR_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
@@ -125,15 +125,22 @@ def add_tool_config(scope: Construct, env: Environment) -> None:
             f"startup --host_jvm_args=-Djavax.net.ssl.trustStore={_JAVA_TRUST_STORE_PATH}\ncommon {passthrough}\n"
         )
     }
+    # Existing Pods and retained launch specs may still mount the previous name.
+    ConfigMap(
+        scope,
+        "previous-tool-config",
+        metadata=ApiObjectMetadata(name="sandbox-tool-config", namespace=env.namespace),
+        data=tool_config_data,
+    )
     tool_config = ConfigMap(
         scope,
-        "sandbox-tool-config",
+        "environment-tool-config",
         metadata=ApiObjectMetadata(name=TOOL_CONFIG_MAP_NAME, namespace=env.namespace),
         data=tool_config_data,
     )
     Role(
         scope,
-        "sandbox-tool-config-reader-role",
+        "environment-tool-config-reader-role",
         metadata=ApiObjectMetadata(name=TOOL_CONFIG_READER_ROLE_NAME, namespace=env.namespace),
         rules=[RolePolicyRule(resources=[tool_config], verbs=["get"])],
     )

@@ -331,16 +331,16 @@ def test_llm_sidecar_route_uses_the_svid_listener(
 def test_runner_tool_config_role_is_scoped_to_the_canonical_map(
     staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
 ) -> None:
-    find_resource(staging_manifests, "ConfigMap", "sandbox-tool-config")
-    role = find_resource(staging_manifests, "Role", "agentplane-sandbox-tool-config-reader")
+    find_resource(staging_manifests, "ConfigMap", "environment-tool-config")
+    role = find_resource(staging_manifests, "Role", "agentplane-environment-tool-config-reader")
     assert role["rules"] == [
-        {"apiGroups": [""], "resourceNames": ["sandbox-tool-config"], "resources": ["configmaps"], "verbs": ["get"]}
+        {"apiGroups": [""], "resourceNames": ["environment-tool-config"], "resources": ["configmaps"], "verbs": ["get"]}
     ]
 
     volumes = staging_runner_pod["volumes"]
     config_maps = {volume["name"]: volume["configMap"]["name"] for volume in volumes if "configMap" in volume}
     assert config_maps["environment-runtime-config"] == f"{NAME}-config"
-    assert config_maps["tool-config"] == "sandbox-tool-config"
+    assert config_maps["tool-config"] == "environment-tool-config"
 
     for container in [*staging_runner_pod["containers"], *staging_runner_pod.get("initContainers", [])]:
         env_names = {item["name"] for item in container.get("env", [])}
