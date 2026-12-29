@@ -16,13 +16,13 @@ Reject non-string entries and disagreements. Combining grants could authorize an
 service.
 
 The PolicySet CRD accepts both formats. The [cdk8s builders](../../cluster/cdk8s/providers/agentplane/policy_set.py)
-emit both forms of each explicit action list. A caller-identity grant has no list. The
+emit only typed maps for explicit action lists. A caller-identity grant has no list. The
 [Policy RPC writer](internal/rpc/policy_crud.go) adds missing typed maps to the validated copy it persists,
 after deriving the create receipt from the original request. Keep that order so retries retain their meaning.
-A typed-only request stays typed-only. Deploy this writer before changing the manifests. Otherwise
-the provider will keep seeing drift as the old writer adds the arrays back.
+A typed-only request stays typed-only. The previous writer adds the arrays back. Restore dual
+manifests before rolling the writer back to that version.
 
-## Before writing only the typed maps
+## Before retiring the legacy fields
 
 1. Check the deployed reader and writer revisions, including restartable environments and supported rollback
    images. A source change alone says nothing about which binaries can still read or write stored grants.
@@ -33,7 +33,7 @@ the provider will keep seeing drift as the old writer adds the arrays back.
    remain, convert them in a versioned migration using the record decoder. Verify the encoded result by reading
    it back and comparing every key and ordered list. Stop on disagreement. Use the background migration
    sequence if the data volume requires it.
-4. Once every reader understands the typed fields, switch the writers, manifests and fixtures. Reconcile
+4. Once every reader understands the typed fields, verify writers, manifests and fixtures. Reconcile
    stored Kubernetes objects. Remove legacy data from binary records before retiring the legacy readers.
 
 ## Reclaim the original names
