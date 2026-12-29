@@ -18,7 +18,12 @@ from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
 
 # gazelle:include_dep //agentplane/system_tests/vm:pytest_plugin
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
-pytest_plugins = ("agentplane.system_tests.vm.pytest_plugin", "agentplane.system_tests.app_fixtures")
+# gazelle:include_dep //agentplane/system_tests/deployment:scripted_pytest_plugin
+pytest_plugins = (
+    "agentplane.system_tests.vm.pytest_plugin",
+    "agentplane.system_tests.app_fixtures",
+    "agentplane.system_tests.deployment.scripted_pytest_plugin",
+)
 
 pytestmark = pytest.mark.vm_sandboxes
 
