@@ -51,7 +51,7 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 		Use:   "resume UID --resume-token TOKEN",
 		Short: "Request resume of one exact eligible environment",
 		Long: `Requests desired running state for the exact existing Environment using a fresh opaque token from environments get.
-The token binds the request to the Sandbox UID and observed wake generation; the backend rechecks current caller policy.
+The token binds the request to the Environment UID and observed wake generation; the backend rechecks current caller policy.
 REQUESTED is acceptance, not readiness. Refresh with environments get to read current readiness before issuing new
 work. If the reply is uncertain, refresh the exact target and use only a fresh descriptor's token for another explicit
 request. This command never retries the mutation or replays an earlier command.`,
