@@ -74,7 +74,7 @@ def rendering(static_resources: list[dict[str, Any]], staging_manifests: list[di
     return Rendering(
         resources=docs,
         rbac=Rbac(docs),
-        launches={spec["name"]: list(dict.fromkeys(spec["policy_sets"])) for spec in presets},
+        launches={spec["name"]: list(dict.fromkeys(spec["new_identity"]["policy_sets"])) for spec in presets},
         bindings={doc["metadata"]["name"]: doc["spec"]["forProvider"] for doc in bindings},
     )
 
