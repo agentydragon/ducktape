@@ -99,6 +99,22 @@ pkg_tar(
     package_dir = "/usr/bin",
 )
 
+# Compress the two large CLI layers once in Bazel so a cold Pod fixture streams fewer
+# bytes into containerd. The VM guest still assembles its root from the original tars.
+pkg_tar(
+    name = "runner_claude_layer",
+    srcs = [":runner_claude_harness_files"],
+    compression_level = 1,
+    extension = "tar.gz",
+)
+
+pkg_tar(
+    name = "runner_codex_layer",
+    srcs = [":runner_codex_harness_files"],
+    compression_level = 1,
+    extension = "tar.gz",
+)
+
 # The runner Pod's environment-tools image. It keeps Debian's shell utilities for Session setup and
 # process-lifecycle fixtures, plus curl and git (the `trixie_e2e` package set) for scripted commands;
 # the Nix-built production image supplies the full toolset. As in production, the runner is not in it:
@@ -110,7 +126,7 @@ _ENVIRONMENT_TOOLS_TARS = [
 ]
 
 _CODEX_HARNESS_TARS = [
-    ":runner_codex_harness",
+    ":runner_codex_layer",
     ":runner_codex_link",
 ]
 
@@ -125,7 +141,7 @@ oci_image(
     name = "environment_tools_harnesses_image",
     base = "@debian_trixie_slim_linux_amd64",
     tars = _ENVIRONMENT_TOOLS_TARS + [
-        ":runner_claude_harness",
+        ":runner_claude_layer",
         ":runner_claude_link",
     ] + _CODEX_HARNESS_TARS + [":runner_kubectl"],
     user = "1000:1000",
