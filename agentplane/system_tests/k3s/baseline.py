@@ -532,7 +532,7 @@ class K3s:
     def sample_working_sets(self) -> Iterator[None]:
         """Record per-Pod and per-container working sets while workloads run.
 
-        The stage snapshots in `report_storage` miss Sandboxes, which exist only during cases. Each
+        The stage snapshots in `report_storage` miss Environments, which exist only during cases. Each
         sample appends one line to `memory/working-sets.jsonl`; `memory/peaks.json` holds the peak
         per namespace and container name across Pods, the figure Pod requests and limits are sized from."""
         output = undeclared_outputs_dir() / "memory"
@@ -960,7 +960,7 @@ class K3s:
             ).splitlines()
         )
         # The CRI plugin observes imports asynchronously. Its cached pin must also be
-        # published before a future Sandbox can rely on the registry-less local tag.
+        # published before a future Environment can rely on the registry-less local tag.
         pinned = {
             tag
             for image in json.loads(self.crictl("images", "-o", "json"))["images"]
@@ -989,7 +989,7 @@ class K3s:
                     "k8s.io",
                     "images",
                     "import",
-                    # Sandboxes are created after stack setup, and the fixture's local tags have no
+                    # Environments are created after stack setup, and the fixture's local tags have no
                     # registry fallback. Keep kubelet image GC from deleting an unused future image.
                     "--label=io.cri-containerd.pinned=pinned",
                     "-",

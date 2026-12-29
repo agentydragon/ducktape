@@ -22,7 +22,7 @@ def main() -> None:
         settings_config_map="unused-by-virtiofs-only-policy",
     )
     policy = cast(dict[str, Any], next(doc for doc in Testing.synth(chart) if doc["kind"] == "MutatingPolicy"))
-    # The direct VMI has no VirtualMachine/Sandbox chain. Keep the production daemon mutation, the last
+    # The direct VMI has no VirtualMachine/Environment chain. Keep the production daemon mutation, the last
     # one, which reads only the VMI lookup; the other mutations and variables are never evaluated.
     policy["spec"]["mutations"] = policy["spec"]["mutations"][-1:]
     policy["spec"]["variables"] = [

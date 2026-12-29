@@ -51,7 +51,7 @@ def launch(
                 "feature-gates=ImageVolume=true",
                 # K3s defaults to its issuer and the `k3s` audience. Production also accepts the
                 # projected Kubernetes workload audience; include it here so this fixture exercises
-                # the same token the egress proxy substitutes for a Sandbox.
+                # the same token the egress proxy substitutes for an Environment.
                 "--kube-apiserver-arg",
                 f"api-audiences={API_AUDIENCES}",
                 "--kubelet-arg",
