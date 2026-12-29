@@ -46,15 +46,17 @@ from agentplane.history_service.testing.browser_postgres import BrowserPostgres,
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     history_on,
-    history_service_fixture,
+    history_service,
     service_database_template,
+    workload_policy_controllers,
 )
-from agentplane.policy.testing.fixtures import policy_controllers
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.testing.kubernetes_apiserver import control_plane
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server
 from testing.postgres_fixtures import database_clones, database_names
 
-history_service = history_service_fixture(isolate_writer_namespace=True)
+# Authorize History when the Environment starts its controller, before History connects.
+policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI)
 
 
 @pytest.fixture(scope="session")

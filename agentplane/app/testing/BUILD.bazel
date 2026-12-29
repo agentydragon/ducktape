@@ -355,9 +355,9 @@ py_library(
     deps = [
         ":history",
         ":replication_source",
+        "//agentplane/controlplane/environments/testing:controller_site",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/history_service/testing:browser_postgres",
-        "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
