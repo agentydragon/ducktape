@@ -1,10 +1,10 @@
-# VM Sandboxes
+# VM Environments
 
-A `SandboxTemplate` with `vm` runs its Sandbox's runner in a NixOS guest under KubeVirt instead of
-in a Pod. The Sandbox Controller owns the lifecycle
+An Environment with `EnvironmentSpec.kubernetes_vm` runs its Runtime in a NixOS guest under KubeVirt instead of
+in a Pod. The Environment Controller owns the lifecycle
 ([`SPEC.md` § VMs](../SPEC.md)); the guest is
 [`env/images/vm.nix`](../../../env/images/vm.nix) and its shared configuration schema is [`env/config.proto`](../../../env/config.proto);
-the template is [`environment_vm.py`](../../../../cluster/cdk8s/agentplane/environment_vm.py) and the egress relay is
+the controller setup comes from [`environment_vm.py`](../../../../cluster/cdk8s/agentplane/environment_vm.py) and the egress relay is
 [`launcher_relay.py`](../../../../cluster/cdk8s/agentplane/launcher_relay.py). The traffic diagram is in
 [`agentplane/README.md`](../../../README.md). The Gateway dials the guest's private mTLS gRPC listener through KubeVirt's forwarded runner port
 ([runner control](../../../docs/runner_control.md)).
@@ -20,11 +20,11 @@ lost.
 - The runner credential Secret is mounted into the relay and the guest Runtime, not into workload
   containers. Real upstream credentials stay at the egress gateway; workloads use placeholders.
 - A launcher is admitted only when KubeVirt's controller creates it for a live VMI of a live
-  VirtualMachine carrying the Sandbox labels and accepted credential annotations. The policy checks
-  the live VM and VMI and their UIDs; it does not read the Sandbox record.
+  VirtualMachine carrying the Environment labels and accepted credential annotations. The policy checks
+  the live VM and VMI and their UIDs; it does not read the Environment record.
   Owner references are caller-supplied, so the chain authenticates the launcher, not who may write
   VirtualMachines, VMIs and Pods in the namespace; direct writes there stay restricted by RBAC.
-- The relay authenticates with the Sandbox workload SVID. PolicyService resolves its registration
+- The relay authenticates with the Environment workload SVID. PolicyService resolves its registration
   and Identity; a changed accepted binding revokes the old credential.
 - The config and trust disks are ConfigMap disks, snapshots taken at boot. A CA or launch-config
   change reaches a guest only on its next start.
@@ -45,7 +45,7 @@ lost.
 
 ## Guest and storage
 
-- [Sandbox storage layouts](environment_storage.md) separates PVC ownership, retained contents and
+- [Environment storage layouts](environment_storage.md) distinguish PVC ownership, retained contents and
   compatible Pod/VM attachments. A disk-image PVC is not an ordinary Pod filesystem mount, and
   changing a template never converts an existing volume.
 - The state PVC reaches the guest over virtiofs at `/state`, laid out as in a runner Pod. KubeVirt's
@@ -63,14 +63,14 @@ lost.
   `repoBuildClients` as the `environment-tools` Pod image, so the repository hooks and build clients are available on either
   runner type. A runner or CLI release republishes only that small disk. The harnesses and tools are
   still in the guest image.
-- The deployed `environment-vm` template declares a Sandbox-owned `BlockFilesystem` workspace with ext4
+- A VM Environment can mount a `BlockFilesystem` workspace with ext4
   directly on a block PVC. `RawDiskImage` remains supported for custom VM workspace claims backed
   by a filesystem PVC. The workspace claim survives stop/start and replacement of the VM object.
   The VM's separate state PVC remains a `DirectoryTree` on a `Filesystem` claim, attached through
   virtiofs; staging puts both VM claims on `piraeus-ssd-local`, the single-copy class, so a guest may run on
   any untainted node with an `ssd` pool (the OVH workers, wyrm2, optiplex) and then stays on the node holding
   its disk. The Pod runner keeps its
-  Sandbox-owned `DirectoryTree` workspace and existing storage class. Fresh VM claims use the new
+  `DirectoryTree` workspace and existing storage class. Fresh VM claims use the new
   layout; changing the template does not convert retained image-file workspaces. Custom VM
   templates may also declare generic DataVolume disks; those
   remain VM-owned and are not managed workspace declarations. The guest mounts its workspace disk
@@ -82,7 +82,7 @@ lost.
   migration nor RAM suspension. Adding live migration needs more than KubeVirt: the Runtime is bound
   to its virt-launcher Pod UID, and a migration that kept the Runtime under a new launcher Pod would
   need a trusted migration authority to transfer that binding; a new Gateway watch is not one.
-- Commands reach a VM Sandbox through the runner's private gRPC server. There is no guest exec path; `virt-launcher`
+- Commands reach a VM Environment through the runner's private gRPC server. There is no guest exec path; `virt-launcher`
   is not the guest. The operator console is output-only: the integration app attaches the VMI's serial
   console with its own `virtualmachineinstances/console` permission and relays it to a logged-in operator.
   KubeVirt serves one attached client per VMI, so a viewer holds out anyone else, and nothing is replayed.
@@ -111,20 +111,20 @@ does not establish deployed cgroup OOM behavior or storage-service recovery guar
 
 ## Guest resource controls
 
-The Sandbox is the security isolation boundary, not an individual Session or native harness. A VM
+The Environment is the security isolation boundary, not an individual Session or native harness. A VM
 places the Runner, its Sessions, native harnesses and tool children in one guest trust domain. The
-same boundary applies to Pod-backed Sandboxes: co-resident Sessions share the Sandbox filesystem,
+same boundary applies to Pod-backed Environments: co-resident Sessions share the Environment filesystem,
 credentials and bound Identity authority ([contract](../../../docs/session_layering.md#environment-isolation-boundary)).
-Use separate Sandboxes when workloads need different trust or credential boundaries.
+Use separate Environments when workloads need different trust or credential boundaries.
 
 Within a VM, the Runner runs as guest root and native harnesses run as uid/gid 107. Virtiofs presents
 `/state` files as 107:107, including the per-Session Runner and Claude state under
 `/state/sessions/<session_id>` and the shared Codex home under `/state/codex`. The guest does not create per-Session mount or PID namespaces or hide
-same-Sandbox processes from one another. The Runner's state-owner lock and systemd startup fencing barrier
+same-Environment processes from one another. The Runner's state-owner lock and systemd startup fencing barrier
 protect storage ownership across Runner restart and ensure harness descendants are reaped; they do not
-make Runner internals or sibling Session stores confidential from code in the same Sandbox.
+make Runner internals or sibling Session stores confidential from code in the same Environment.
 
-Systemd service cgroups provide resource containment and teardown within one Sandbox principal
+Systemd service cgroups provide resource containment and teardown within one Environment principal
 ([supervision](../../../env/runtime/supervision/docs/supervision.md)).
 In isolated Codex mode, the exec-server and its descendants have a sibling budget separate from the
 app-server. Claude, local Codex mode, and app-server-owned helpers share their native harness budget.
@@ -142,10 +142,10 @@ harness alive when its tools exceed their budget also requires a separate tool m
 The subsequent conversation-recovery failure is addressed separately in
 [PR #11091](https://github.com/agentydragon/ducktape/pull/11091).
 
-- The VM template and guest runner share the typed `GuestResources` policy. The template
+- The VM setup and guest runner share the typed `GuestResources` policy. The setup
   takes its KubeVirt memory request and vCPU count from that object; an `ExecStartPre` reads the same
   seed and applies the shared `agentplane.slice` caps after the ConfigMap disk is mounted and before the Runner
-  starts. The staging template specifies:
+  starts. The staging setup specifies:
 
   | Scope               | Memory                                                                                  | CPU                              | PID limit | Block I/O limit                                          |
   | ------------------- | --------------------------------------------------------------------------------------- | -------------------------------- | --------- | -------------------------------------------------------- |
@@ -177,13 +177,13 @@ The subsequent conversation-recovery failure is addressed separately in
 
 - [Tool memory isolation](../../../env/runtime/docs/harness_tool_memory_isolation.md) records optional research on putting
   tighter resource limits around a tool child. That would be a separate resource policy, not a change
-  to the Sandbox security boundary.
+  to the Environment security boundary.
 - Systemd owns native service cgroups and stops them when their owning service exits. After acquiring the state-owner
   lock, a replacement fences its prior owned services before opening Session stores and journals
   ([runner supervision](../../../env/runtime/supervision/docs/supervision.md#invocation-and-scope-fencing)).
 - Agent processes get no unrestricted guest root and no cgroup administration, so they cannot alter
   guest services or the configured resource budgets. This does not protect Runner-owned state from
-  other code in the same Sandbox; the journal is not tamper-proof against agent code.
+  other code in the same Environment; the journal is not tamper-proof against agent code.
 - The launcher's memory limit covers guest RAM plus QEMU overhead, disk helpers and the relay;
   a limit equal to guest RAM is not isolation. Guests need KVM-capable nodes (`kubevirt.io/schedulable`); do not fall back to
   software emulation.
@@ -213,5 +213,5 @@ Each was costed against KubeVirt v1.8.2 for adding the relay and its token mount
   (above).
 - **An implicitly portable guest disk.** A disk image on a filesystem PVC and a raw block filesystem
   need different Pod attachments from an ordinary directory tree. Block storage remains an option,
-  including an explicit stopped-Sandbox conversion; it does not make kind switches compatible by
+  including an explicit stopped-Environment conversion; it does not make kind switches compatible by
   itself. The [storage layout contract](environment_storage.md) defines that boundary.

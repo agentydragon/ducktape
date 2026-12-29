@@ -1,4 +1,4 @@
-"""What VM Sandboxes need on the k3s stack besides our own objects: KubeVirt and Kyverno's admission
+"""What VM Environments need on the k3s stack besides our own objects: KubeVirt and Kyverno's admission
 controller, which adds the egress relay to each VM's launcher Pod (cluster/cdk8s/agentplane/launcher_relay.py).
 Hosted RBE defaults to QEMU TCG; the manual KVM lane selects hardware acceleration after checking its device.
 Both are the releases production runs, from their release manifests, with images from Bazel-pulled layouts.
