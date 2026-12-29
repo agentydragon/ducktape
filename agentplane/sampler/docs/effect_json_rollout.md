@@ -4,7 +4,7 @@ December 4 and 10, 2026 — a tool printed executable bytes containing NUL. Post
 
 ## What recovery needs
 
-- Preserve opaque JSON in `sampler_intent.request_json`, `sampler_intent.result_json` and `sampler_interrupt.result_json`. SQL NULL means unresolved. JSON `null` can be a settled result. [`TestInterruptOutputRetainsRawJSON`](../internal/sessionstore/integration_test.go) checks escaped NUL and lone surrogates in both result copies.
+- Preserve opaque JSON in `sampler_intent.request_json`, `sampler_intent.result_json` and `sampler_interrupt.result_json`. Executor intents store binary [`executorintent`](../internal/executorintent/executor_intent.proto) `Request`/`Result` in `request_proto`/`result_proto` instead. An intent is unresolved while both result columns are NULL. JSON `null` can be a settled result. [`TestInterruptOutputRetainsRawJSON`](../internal/sessionstore/integration_test.go) checks escaped NUL and lone surrogates in both result copies.
 - Keep scheduling and recovery independent of JSON decoding. Use typed kind, settlement presence and status, failure class, retry suppression and capacity deadline. Retry suppression can change after the result is written. Check [provider controls](../internal/sessionstore/provider_attempt_test.go) against their latest owner, including after a lost reply.
 - A compatibility marker cannot recover a missing result. Check retained journal evidence. Older `jsonb` values can supply only normalized data. Never replay a command solely because persisting its outcome failed.
 

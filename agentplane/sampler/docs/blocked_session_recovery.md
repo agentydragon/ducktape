@@ -243,7 +243,8 @@ Omitting the field preserves the existing fence during this recovery. Ordinary e
 can automatically adopt a verified new incarnation of the same Environment UID without this operator step.
 
 Recovery preserves every request and boundary record, writes an `abandoned` result with
-`remote_outcome: unknown` and `automatic_replay: false`, and completes unanswered model calls with
+`remote_outcome: unknown` and `automatic_replay: false` (for an executor intent, `OUTCOME_UNKNOWN`
+with `abandoned`), and completes unanswered model calls with
 an aborted output matching each call ID. It retains provider history and adds a model-visible note
 that remote effects may have occurred and prior `store()` / `load()` values and live-cell handles are
 unavailable to the continuation. It does not kill remote processes or report them exited; their

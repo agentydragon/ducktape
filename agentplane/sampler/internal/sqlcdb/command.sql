@@ -60,7 +60,7 @@ LEFT JOIN LATERAL (
 WHERE c.id = sqlc.arg(conversation_id);
 
 -- name: FirstUnresolvedIntent :one
-SELECT id, effect_kind FROM sampler_intent WHERE conversation_id = sqlc.arg(conversation_id) AND result_json IS NULL ORDER BY id LIMIT 1;
+SELECT id, effect_kind FROM sampler_intent WHERE conversation_id = sqlc.arg(conversation_id) AND result_json IS NULL AND result_proto IS NULL ORDER BY id LIMIT 1;
 
 -- name: FirstLiveCell :one
 SELECT id FROM sampler_cell WHERE conversation_id = sqlc.arg(conversation_id) AND status = 'live' ORDER BY id LIMIT 1;

@@ -17,6 +17,7 @@ import (
 	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
@@ -133,9 +134,13 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	codeSessionID := execute.Operation.SessionID
 	sendNestedExecCommand(t, peer, codeSessionID, 9001)
 	eventually.Within(t, 3*time.Second, func() (bool, string) {
-		count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
-			WHERE conversation_id=$1 AND request_json->>'method'='process/start' AND result_json IS NULL`, session.ConversationID)
-		return count == 1, "expected one unsettled process start from the running cell"
+		unsettled := 0
+		for _, start := range storetest.MatchingExecutorIntents(t, store, session.ConversationID, isProcessStart) {
+			if start.Result == nil {
+				unsettled++
+			}
+		}
+		return unsettled == 1, "expected one unsettled process start from the running cell"
 	})
 	yieldCell(t, peer, execute.ID)
 
@@ -199,11 +204,12 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		t.Fatalf("sampling after wait omitted the linked completion: %s", result)
 	}
 	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
-	if starts := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
-		WHERE conversation_id=$1 AND request_json->>'method'='process/start'`, session.ConversationID); starts != 2 {
+	if starts := len(storetest.MatchingExecutorIntents(t, store, session.ConversationID, isProcessStart)); starts != 2 {
 		t.Fatalf("recorded process starts=%d, want one per delegate", starts)
 	}
 }
+
+func isProcessStart(request *executorintent.Request) bool { return request.GetStartProcess() != nil }
 
 func writeCompactionFixtureToolCall(w http.ResponseWriter, item responses.Item, tokens int) error {
 	w.Header().Set("Content-Type", "text/event-stream")

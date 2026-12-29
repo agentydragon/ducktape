@@ -344,11 +344,12 @@ const (
 	IntentResultAbandoned IntentResultStatus = "abandoned"
 )
 
-// NestedOutcome is the "outcome" of a nested executor effect's stored result. The rest of that
-// result is the per-method remote RPC result or its failure evidence.
+// NestedOutcome is a remote effect's outcome in tool and process evidence JSON.
 type NestedOutcome string
 
 const (
+	NestedCompleted     NestedOutcome = "completed"
+	NestedRejected      NestedOutcome = "rejected"
 	NestedUnknown       NestedOutcome = "unknown"
 	NestedNotDispatched NestedOutcome = "not_dispatched"
 )
@@ -368,7 +369,7 @@ type Intent struct {
 	Kind           IntentKind
 	// CallID is the model call a cell intent serves; empty for other intents.
 	CallID string
-	// ResultWire is the raw JSON result; nil while unresolved.
+	// ResultWire is the raw JSON result; nil while unresolved and for an executor intent, whose result is binary.
 	ResultWire []byte
 }
 

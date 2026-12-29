@@ -283,7 +283,7 @@ func (e *Executor) settleExecutionFailure(ctx context.Context, failure execution
 
 func executionEnvironmentStateFromError(err error) string {
 	if environment := transport.FindFailure(err, transport.FailureEnvironment); environment != nil {
-		return environment.EnvironmentState
+		return environmentStateText(environment.EnvironmentState)
 	}
 	return ""
 }

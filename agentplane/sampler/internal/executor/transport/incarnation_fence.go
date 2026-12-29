@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -82,7 +83,7 @@ func (e *Transport) setScope(scope *executorpb.ExecutionScope) {
 }
 
 // incarnationFenceError accepts only authenticated incarnation change details.
-func (e *Transport) incarnationFenceError(err error, scope *executorpb.ExecutionScope, method Method, intentID, processID, executionSessionID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome Outcome) *Failure {
+func (e *Transport) incarnationFenceError(err error, scope *executorpb.ExecutionScope, method Method, intentID, processID, executionSessionID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome executorintent.Outcome) *Failure {
 	changed, ok := environmentIncarnationChanged(err, scope)
 	if !ok {
 		return nil
@@ -90,7 +91,7 @@ func (e *Transport) incarnationFenceError(err error, scope *executorpb.Execution
 	return &Failure{
 		Kind: FailureIncarnationFence, Method: method, IntentID: intentID, ProcessID: processID,
 		ExecutionSessionID: executionSessionID, AfterSequence: afterSequence, Output: output,
-		RemoteOutcome: remoteOutcome, RequestOutcome: new(NotDispatched),
+		RemoteOutcome: remoteOutcome, RequestOutcome: new(executorintent.Outcome_OUTCOME_NOT_DISPATCHED),
 		CurrentIncarnationUID: changed.GetIncarnationUid(), Cause: err,
 	}
 }

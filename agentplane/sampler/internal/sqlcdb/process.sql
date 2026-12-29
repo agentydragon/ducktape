@@ -41,7 +41,7 @@ SELECT
     (SELECT count(*) FROM sampler_cell c WHERE c.conversation_id = sqlc.arg(conversation_id) AND c.status = 'live') AS live_cells,
     (SELECT count(*) FROM sampler_process p
      WHERE p.conversation_id = sqlc.arg(conversation_id) AND p.status NOT IN ('exited', 'exited_unread', 'abandoned')) AS live_processes,
-    (SELECT count(*) FROM sampler_intent i WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.result_json IS NULL) AS unresolved_intents;
+    (SELECT count(*) FROM sampler_intent i WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.result_json IS NULL AND i.result_proto IS NULL) AS unresolved_intents;
 
 -- name: HasLiveCell :one
 SELECT EXISTS (SELECT 1 FROM sampler_cell WHERE conversation_id = sqlc.arg(conversation_id) AND status = 'live');
@@ -92,7 +92,7 @@ VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), 'i
 
 -- name: UnresolvedIntents :many
 SELECT id, effect_kind FROM sampler_intent
-WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL;
+WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL AND result_proto IS NULL;
 
 -- name: SettlePendingInterrupts :exec
 UPDATE sampler_interrupt SET result_json = sqlc.arg(result)::text::json

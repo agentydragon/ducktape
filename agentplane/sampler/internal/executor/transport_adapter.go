@@ -6,19 +6,21 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 )
 
-func operationValue[T any](operation transport.Operation[T], err error) (*T, error) {
+func operationValue[T any](operation transport.Operation[T], err error) (T, error) {
+	var zero T
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
-	if operation.Outcome != transport.Completed {
+	if operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		if operation.Failure != nil {
-			return nil, operation.Failure
+			return zero, operation.Failure
 		}
-		return nil, errors.New("executor returned an incomplete operation without failure facts")
+		return zero, errors.New("executor returned an incomplete operation without failure facts")
 	}
-	return &operation.Value, nil
+	return operation.Value, nil
 }
 
 func (e *Executor) close() error {

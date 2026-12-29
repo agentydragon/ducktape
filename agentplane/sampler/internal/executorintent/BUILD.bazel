@@ -1,0 +1,17 @@
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+
+package(default_visibility = ["//agentplane/sampler:__subpackages__"])
+
+proto_library(
+    name = "executor_intent_proto",
+    srcs = ["executor_intent.proto"],
+    deps = ["//agentplane/env/api:executor_proto"],
+)
+
+go_proto_library(
+    name = "executorintent",
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent",
+    proto = ":executor_intent_proto",
+    deps = ["//agentplane/env/api:executor_go_proto"],
+)

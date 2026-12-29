@@ -3,9 +3,6 @@ package transport
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	executorfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -74,7 +72,7 @@ func TestEffectJournalUsesConfiguredDeadlineAfterCallerCancellation(t *testing.T
 	cancel()
 	for name, call := range map[string]func() error{
 		"outcome": func() error {
-			return transport.finishNested(ctx, "fake-intent", map[string]any{"outcome": "completed"})
+			return transport.finishNested(ctx, "fake-intent", &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_COMPLETED})
 		},
 		"native frame": func() error {
 			return transport.recordNativeFrames(ctx, "fake-intent", "fake-session", MethodProcessRead,
@@ -115,8 +113,8 @@ func TestInitializationTimeoutKeepsUnknownReceiveOutcome(t *testing.T) {
 		t.Fatalf("initialization timeout=%v, want unknown receive failure", err)
 	}
 	<-stream.Finished
-	result := journal.resultForMethod(MethodInitialize)
-	if result["remote_outcome"] != string(Unknown) || result["automatic_replay"] != false || result["phase"] != "receive" {
+	result := journal.resultFor(openSession)
+	if result.GetOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN || result.GetFailure().GetPhase() != "receive" {
 		t.Fatalf("initialization timeout evidence=%+v", result)
 	}
 }
@@ -146,8 +144,8 @@ func TestOpenSessionTransportFailurePreservesFailurePhase(t *testing.T) {
 			if !errors.As(err, &failure) || failure.Kind != FailureTransport || failure.Phase != tc.phase {
 				t.Fatalf("OpenSession error=%v, want transport phase %q", err, tc.phase)
 			}
-			result := journal.resultForMethod(MethodInitialize)
-			if result["phase"] != tc.phase || result["remote_outcome"] != string(Unknown) || result["automatic_replay"] != false {
+			result := journal.resultFor(openSession)
+			if result.GetFailure().GetPhase() != tc.phase || result.GetOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN {
 				t.Fatalf("OpenSession evidence=%+v", result)
 			}
 		})
@@ -182,7 +180,7 @@ func TestEnsureSessionPreservesIncarnationFenceAndJournalFailure(t *testing.T) {
 	if !errors.As(callErr, &failure) || failure.Kind != FailureIncarnationFence {
 		t.Fatalf("typed session ensure error=%v, want original incarnation fence retained", callErr)
 	}
-	if operation.Failure != nil || operation.Outcome != "" {
+	if operation.Failure != nil || operation.Outcome != executorintent.Outcome_OUTCOME_UNSPECIFIED {
 		t.Fatalf("operational journal failure was converted to a transport result: %+v", operation)
 	}
 }
@@ -204,8 +202,8 @@ func TestReconnectBudgetExhaustionIsNotDispatchedAndKeepsRetainedSession(t *test
 	transport, journal := newTestTransport(client, nil, "fake-retained-session", transportOptions{reconnectTimeout: 30 * time.Millisecond})
 	t.Cleanup(func() { _ = transport.Close() })
 
-	operation, err := transport.Start(t.Context(), StartRequest{ProcessID: "fake-new-process", Argv: []string{"touch", "fake-output"}})
-	if err != nil || operation.Outcome != NotDispatched || operation.Failure == nil || operation.Failure.Kind != FailureNotDispatched {
+	operation, err := transport.Start(t.Context(), &executorpb.StartProcessRequest{ProcessId: "fake-new-process", Argv: []string{"touch", "fake-output"}})
+	if err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || operation.Failure == nil || operation.Failure.Kind != FailureNotDispatched {
 		t.Fatalf("start after reconnect exhaustion=%+v error=%v, want typed not-dispatched", operation, err)
 	}
 	if opens == 0 || starts != 0 {
@@ -215,40 +213,13 @@ func TestReconnectBudgetExhaustionIsNotDispatchedAndKeepsRetainedSession(t *test
 		t.Fatalf("reconnect exhaustion changed retained session binding: %+v", journal.bindings)
 	}
 	for _, request := range journal.requests {
-		if request["method"] == string(MethodProcessStart) {
+		if request.GetStartProcess() != nil {
 			t.Fatalf("not-dispatched start created a process intent: %+v", request)
 		}
 	}
 }
 
-func TestEmptyOutputCollectionsAndBytes(t *testing.T) {
-	client := &executorfake.Client{}
-	transport, journal := newTestTransport(client, nil, "", transportOptions{})
-	t.Cleanup(func() { _ = transport.Close() })
-	read, err := transport.Read(t.Context(), ReadRequest{ProcessID: "p"})
-	if err != nil || read.Value.Chunks == nil || len(read.Value.Chunks) != 0 {
-		t.Fatalf("empty read=%+v, error=%v", read, err)
-	}
-	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-		return &executorpb.ReadProcessResponse{Status: executorfake.CompletedStatus(), Chunks: []*executorpb.ExecutionOutputChunk{{Seq: 1, Stream: "stdout"}}}, nil
-	}
-	read, err = transport.Read(t.Context(), ReadRequest{ProcessID: "p"})
-	if err != nil || len(read.Value.Chunks) != 1 || read.Value.Chunks[0].Chunk == nil {
-		t.Fatalf("empty output chunk=%+v, error=%v", read, err)
-	}
-	if chunks, ok := journal.result(read.IntentID)["chunks"].([]any); !ok || len(chunks) != 1 || chunks[0].(map[string]any)["chunk"] != "" {
-		t.Fatalf("journaled empty process chunk=%+v, want base64 empty string", chunks)
-	}
-	file, err := transport.ReadBlock(t.Context(), ReadBlockRequest{HandleID: "h", Len: 1024})
-	if err != nil || !file.Value.EOF || file.Value.Chunk == nil || len(file.Value.Chunk) != 0 {
-		t.Fatalf("empty block=%+v, error=%v", file, err)
-	}
-	if chunk, ok := journal.result(file.IntentID)["chunk"].(map[string]any); !ok || chunk["base64_bytes"] != float64(0) {
-		t.Fatalf("journaled empty block=%+v", chunk)
-	}
-}
-
-func TestReadBlockReturnsBytesAndJournalsOnlyBase64Digest(t *testing.T) {
+func TestReadBlockReturnsBytesAndJournalsOnlyDigest(t *testing.T) {
 	chunk := []byte("opaque image block")
 	client := &executorfake.Client{OnReadFile: func(context.Context, *executorpb.ReadFileRequest) (*executorpb.ReadFileResponse, error) {
 		return &executorpb.ReadFileResponse{Status: executorfake.CompletedStatus(), Data: chunk, Eof: true}, nil
@@ -256,19 +227,14 @@ func TestReadBlockReturnsBytesAndJournalsOnlyBase64Digest(t *testing.T) {
 	transport, journal := newTestTransport(client, nil, "", transportOptions{})
 	t.Cleanup(func() { _ = transport.Close() })
 
-	operation, err := transport.ReadBlock(t.Context(), ReadBlockRequest{HandleID: "fake-image", Len: len(chunk)})
-	if err != nil || operation.Outcome != Completed || string(operation.Value.Chunk) != string(chunk) || !operation.Value.EOF {
+	operation, err := transport.ReadBlock(t.Context(), &executorpb.ReadFileRequest{HandleId: "fake-image", Length: uint32(len(chunk))})
+	if err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED || string(operation.Value.Data) != string(chunk) || !operation.Value.Eof {
 		t.Fatalf("read block=%+v error=%v, want original bytes and EOF", operation, err)
 	}
-	evidence := journal.resultForMethod(MethodFSReadBlock)
-	encoded := base64.StdEncoding.EncodeToString(chunk)
-	chunkEvidence, ok := evidence["chunk"].(map[string]any)
-	if !ok || chunkEvidence["base64_bytes"] != float64(len(encoded)) {
-		t.Fatalf("read block intent evidence=%+v", evidence)
-	}
-	digest := sha256.Sum256([]byte(encoded))
-	if chunkEvidence["base64_sha256"] != hex.EncodeToString(digest[:]) || evidence["outcome"] != string(Completed) || evidence["response"] != nil {
-		t.Fatalf("read block intent result evidence=%+v", evidence)
+	digest := sha256.Sum256(chunk)
+	want := &executorintent.FileBlock{Length: uint64(len(chunk)), Sha256: digest[:], Eof: true}
+	if result := journal.resultFor(func(r *executorintent.Request) bool { return r.GetReadFile() != nil }); result.GetOutcome() != executorintent.Outcome_OUTCOME_COMPLETED || !proto.Equal(result.GetReadFile(), want) {
+		t.Fatalf("read block intent result=%v, want %v", result, want)
 	}
 }
 
@@ -306,20 +272,24 @@ func TestReadRetryReusesRequestIdentity(t *testing.T) {
 	t.Cleanup(func() { _ = transport.Close() })
 
 	cursor := uint64(7)
-	operation, err := transport.Read(t.Context(), ReadRequest{ProcessID: "fake-existing-process", AfterSeq: &cursor, MaxBytes: 65536, AttemptTimeout: attempt})
-	if err != nil || operation.Outcome != Completed {
+	operation, err := transport.Read(t.Context(),
+		&executorpb.ReadProcessRequest{ProcessId: "fake-existing-process", AfterSeq: &cursor, MaxBytes: 65536}, ReadOptions{AttemptTimeout: attempt})
+	if err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("read operation=%+v error=%v", operation, err)
-	}
-	journal.mu.Lock()
-	params, err := json.Marshal(journal.requests[operation.IntentID]["params"])
-	journal.mu.Unlock()
-	if err != nil || string(params) != `{"afterSeq":7,"maxBytes":65536,"processId":"fake-existing-process","waitMs":0}` {
-		t.Fatalf("journaled read params = %s, %v", params, err)
 	}
 	if len(reads) != 2 || !proto.Equal(reads[0], reads[1]) {
 		t.Fatalf("cursor read changed on retry: %+v", reads)
 	}
-	if reads[0].GetRequestId() == "" || len(opens()) != 2 || opens()[1].GetResumeSessionId() != "fake-execution-session" {
+	// The journal holds the dispatched request; its request ID is the intent's own ID.
+	dispatched := proto.CloneOf(reads[0])
+	dispatched.RequestId = ""
+	journal.mu.Lock()
+	journaled := journal.requests[operation.IntentID].GetReadProcess()
+	journal.mu.Unlock()
+	if !proto.Equal(journaled, dispatched) {
+		t.Fatalf("journaled read = %v, dispatched %v", journaled, reads[0])
+	}
+	if reads[0].GetRequestId() != operation.IntentID || len(opens()) != 2 || opens()[1].GetResumeSessionId() != "fake-execution-session" {
 		t.Fatalf("retry identity/session not retained: reads=%+v opens=%+v", reads, opens())
 	}
 }
@@ -338,8 +308,8 @@ func TestUnknownCursorReadRetriesAtMostOnce(t *testing.T) {
 	t.Cleanup(func() { _ = transport.Close() })
 
 	cursor := uint64(5)
-	operation, err := transport.Read(t.Context(), ReadRequest{ProcessID: "fake-existing-process", AfterSeq: &cursor, MaxBytes: 65536})
-	if err != nil || operation.Outcome != Unknown || operation.Failure == nil || operation.Failure.Kind != FailureTransport {
+	operation, err := transport.Read(t.Context(), &executorpb.ReadProcessRequest{ProcessId: "fake-existing-process", AfterSeq: &cursor, MaxBytes: 65536}, ReadOptions{})
+	if err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_UNKNOWN || operation.Failure == nil || operation.Failure.Kind != FailureTransport {
 		t.Fatalf("read operation=%+v error=%v, want explicit unknown outcome", operation, err)
 	}
 	if len(reads) != 2 || !proto.Equal(reads[0], reads[1]) || len(opens()) != 2 || opens()[1].GetResumeSessionId() != "fake-execution-session" {
@@ -354,19 +324,19 @@ func TestUnknownCursorReadRetriesAtMostOnce(t *testing.T) {
 func TestMutationsAreNeverReplayedAfterLostReply(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		call func(*Transport, context.Context) (Outcome, *Failure, error)
+		call func(*Transport, context.Context) (executorintent.Outcome, *Failure, error)
 	}{
 		{
 			name: "start",
-			call: func(transport *Transport, ctx context.Context) (Outcome, *Failure, error) {
-				operation, err := transport.Start(ctx, StartRequest{ProcessID: "fake-new-process", Argv: []string{"touch", "fake-once"}, Cwd: "/fake"})
+			call: func(transport *Transport, ctx context.Context) (executorintent.Outcome, *Failure, error) {
+				operation, err := transport.Start(ctx, &executorpb.StartProcessRequest{ProcessId: "fake-new-process", Argv: []string{"touch", "fake-once"}, Cwd: "/fake"})
 				return operation.Outcome, operation.Failure, err
 			},
 		},
 		{
 			name: "write",
-			call: func(transport *Transport, ctx context.Context) (Outcome, *Failure, error) {
-				operation, err := transport.Write(ctx, WriteRequest{ProcessID: "fake-existing-process", Chunk: []byte("fake input"), WriteID: "fake-write-id"})
+			call: func(transport *Transport, ctx context.Context) (executorintent.Outcome, *Failure, error) {
+				operation, err := transport.Write(ctx, &executorpb.WriteProcessRequest{ProcessId: "fake-existing-process", Data: []byte("fake input"), WriteId: "fake-write-id"})
 				return operation.Outcome, operation.Failure, err
 			},
 		},
@@ -386,7 +356,7 @@ func TestMutationsAreNeverReplayedAfterLostReply(t *testing.T) {
 			t.Cleanup(func() { _ = transport.Close() })
 
 			outcome, failure, err := tc.call(transport, t.Context())
-			if err != nil || outcome != Unknown || failure == nil || failure.Kind != FailureTransport || failure.IntentID == "" {
+			if err != nil || outcome != executorintent.Outcome_OUTCOME_UNKNOWN || failure == nil || failure.Kind != FailureTransport || failure.IntentID == "" {
 				t.Fatalf("mutation outcome=%q failure=%+v error=%v", outcome, failure, err)
 			}
 			if starts != boolInt(tc.name == "start") || writes != boolInt(tc.name == "write") {
@@ -425,8 +395,8 @@ func TestRecoveryNeverSubstitutesMissingRetainedSession(t *testing.T) {
 			transport, journal := newTestTransport(client, nil, "fake-retained-session", transportOptions{reconnectTimeout: 120 * time.Millisecond})
 			t.Cleanup(func() { _ = transport.Close() })
 
-			operation, err := transport.Read(t.Context(), ReadRequest{ProcessID: "fake-existing-process", MaxBytes: 65536})
-			if err != nil || operation.Outcome != NotDispatched {
+			operation, err := transport.Read(t.Context(), &executorpb.ReadProcessRequest{ProcessId: "fake-existing-process", MaxBytes: 65536}, ReadOptions{})
+			if err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_NOT_DISPATCHED {
 				t.Fatalf("recovery outcome=%q error=%v, want request refused before dispatch", operation.Outcome, err)
 			}
 			if reads != 0 || opens < 1 {
@@ -452,7 +422,7 @@ func TestOpenRejectionRequiresNativeEvidenceBeforeRecovery(t *testing.T) {
 		t.Fatalf("rejected open with missing native evidence error=%v", err)
 	}
 	result := journal.result("fake-intent")
-	if result["outcome"] != string(Rejected) {
+	if result.GetOutcome() != executorintent.Outcome_OUTCOME_REJECTED {
 		t.Fatalf("typed rejection was not durably settled: %+v", result)
 	}
 }
@@ -472,12 +442,12 @@ func TestNextOperationResumesAfterMutationFailureWithoutReplay(t *testing.T) {
 	transport, _ := newTestTransport(client, nil, "", transportOptions{})
 	t.Cleanup(func() { _ = transport.Close() })
 
-	start, err := transport.Start(t.Context(), StartRequest{ProcessID: "fake-lost-start", Argv: []string{"touch", "fake-once"}})
-	if err != nil || start.Outcome != Unknown || start.Failure == nil {
+	start, err := transport.Start(t.Context(), &executorpb.StartProcessRequest{ProcessId: "fake-lost-start", Argv: []string{"touch", "fake-once"}})
+	if err != nil || start.Outcome != executorintent.Outcome_OUTCOME_UNKNOWN || start.Failure == nil {
 		t.Fatalf("lost start operation=%+v error=%v", start, err)
 	}
-	read, err := transport.Read(t.Context(), ReadRequest{ProcessID: "fake-existing-process", MaxBytes: 65536})
-	if err != nil || read.Outcome != Completed {
+	read, err := transport.Read(t.Context(), &executorpb.ReadProcessRequest{ProcessId: "fake-existing-process", MaxBytes: 65536}, ReadOptions{})
+	if err != nil || read.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("next read operation=%+v error=%v", read, err)
 	}
 	if starts != 1 || reads != 1 || len(opens()) != 2 || opens()[1].GetResumeSessionId() != "fake-execution-session" {
@@ -495,10 +465,10 @@ func TestRetryableResumeFailureClassification(t *testing.T) {
 		{name: "deadline while receiving", failure: &Failure{Kind: FailureTransport, Phase: "receive", Cause: status.Error(codes.DeadlineExceeded, "fake resume deadline")}, want: true},
 		{name: "refusal after response", failure: &Failure{Kind: FailureTransport, Phase: "response", Cause: status.Error(codes.Unavailable, "fake resume refused")}},
 		{name: "permission denied", failure: &Failure{Kind: FailureTransport, Phase: "open", Cause: status.Error(codes.PermissionDenied, "fake resume denied")}},
-		{name: "control route unavailable during initialize", failure: &Failure{Kind: FailureEnvironment, Method: MethodInitialize, EnvironmentState: executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE.String(), RemoteOutcome: NotDispatched}, want: true},
-		{name: "control route unavailable for read", failure: &Failure{Kind: FailureEnvironment, Method: MethodProcessRead, EnvironmentState: executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE.String(), RemoteOutcome: NotDispatched}},
-		{name: "other environment state", failure: &Failure{Kind: FailureEnvironment, Method: MethodInitialize, EnvironmentState: executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY.String(), RemoteOutcome: NotDispatched}},
-		{name: "unknown initialize outcome", failure: &Failure{Kind: FailureEnvironment, Method: MethodInitialize, EnvironmentState: executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE.String(), RemoteOutcome: Unknown}},
+		{name: "control route unavailable during initialize", failure: &Failure{Kind: FailureEnvironment, Method: MethodInitialize, EnvironmentState: executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE, RemoteOutcome: executorintent.Outcome_OUTCOME_NOT_DISPATCHED}, want: true},
+		{name: "control route unavailable for read", failure: &Failure{Kind: FailureEnvironment, Method: MethodProcessRead, EnvironmentState: executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE, RemoteOutcome: executorintent.Outcome_OUTCOME_NOT_DISPATCHED}},
+		{name: "other environment state", failure: &Failure{Kind: FailureEnvironment, Method: MethodInitialize, EnvironmentState: executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY, RemoteOutcome: executorintent.Outcome_OUTCOME_NOT_DISPATCHED}},
+		{name: "unknown initialize outcome", failure: &Failure{Kind: FailureEnvironment, Method: MethodInitialize, EnvironmentState: executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE, RemoteOutcome: executorintent.Outcome_OUTCOME_UNKNOWN}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := retryableExecutorResumeFailure(tc.failure); got != tc.want {
@@ -525,7 +495,7 @@ func TestReconnectStopsOnCallerCancellation(t *testing.T) {
 	t.Cleanup(func() { _ = transport.Close() })
 
 	operation, err := transport.EnsureSession(ctx)
-	if !errors.Is(err, context.Canceled) || resumes != 1 || operation.Outcome != "" {
+	if !errors.Is(err, context.Canceled) || resumes != 1 || operation.Outcome != executorintent.Outcome_OUTCOME_UNSPECIFIED {
 		t.Fatalf("reconnect ignored cancellation: attempts=%d operation=%+v error=%v", resumes, operation, err)
 	}
 	if journal.bindings.sessionID != "fake-retained-session" || !journal.bindings.hasSession {
@@ -556,7 +526,7 @@ func TestReconnectDiscardsLateFirstFrameBeforeNextResume(t *testing.T) {
 	t.Cleanup(func() { _ = transport.Close() })
 
 	operation, err := transport.EnsureSession(t.Context())
-	if err != nil || operation.Outcome != Completed {
+	if err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("resume operation=%+v error=%v", operation, err)
 	}
 	if opens != 2 || transport.sessionGeneration != 1 || transport.sessionID != "fake-retained-session" {
@@ -608,22 +578,6 @@ func TestStaleWatcherCannotFenceCurrentSessionGeneration(t *testing.T) {
 	}
 }
 
-func TestFailureEvidencePreservesFullWidthCursorAtJSONBoundary(t *testing.T) {
-	cursor := ^uint64(0)
-	failure := &Failure{Method: MethodProcessRead, AfterSequence: &cursor, RemoteOutcome: Unknown}
-	wire, err := json.Marshal(failure.IntentEvidence())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded IntentEvidence
-	if err := json.Unmarshal(wire, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if decoded.AfterSeq == nil || *decoded.AfterSeq != cursor {
-		t.Fatalf("full-width cursor did not survive JSON boundary: wire=%s decoded=%+v", wire, decoded)
-	}
-}
-
 type transportOptions struct {
 	rpcTimeout           time.Duration
 	effectJournalTimeout time.Duration
@@ -660,8 +614,8 @@ type memoryJournal struct {
 	mu        sync.Mutex
 	bindings  *memoryBindings
 	nextID    int
-	requests  map[string]map[string]any
-	results   map[string]json.RawMessage
+	requests  map[string]*executorintent.Request
+	results   map[string]*executorintent.Result
 	frames    []NativeFrame
 	frameErr  error
 	finishErr error
@@ -669,19 +623,19 @@ type memoryJournal struct {
 	onFinish  func(context.Context) error
 }
 
-func (j *memoryJournal) BeginExecutorIntent(_ context.Context, request map[string]any) (string, error) {
+func (j *memoryJournal) BeginExecutorIntent(_ context.Context, request *executorintent.Request) (string, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.requests == nil {
-		j.requests = map[string]map[string]any{}
+		j.requests = map[string]*executorintent.Request{}
 	}
 	j.nextID++
 	id := "fake-intent-" + strconv.Itoa(j.nextID)
-	j.requests[id] = request
+	j.requests[id] = proto.CloneOf(request)
 	return id, nil
 }
 
-func (j *memoryJournal) FinishExecutorIntent(ctx context.Context, id string, evidence any) error {
+func (j *memoryJournal) FinishExecutorIntent(ctx context.Context, id string, result *executorintent.Result) error {
 	if j.onFinish != nil {
 		if err := j.onFinish(ctx); err != nil {
 			return err
@@ -690,16 +644,12 @@ func (j *memoryJournal) FinishExecutorIntent(ctx context.Context, id string, evi
 	if j.finishErr != nil {
 		return j.finishErr
 	}
-	wire, err := json.Marshal(evidence)
-	if err != nil {
-		return err
-	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.results == nil {
-		j.results = map[string]json.RawMessage{}
+		j.results = map[string]*executorintent.Result{}
 	}
-	j.results[id] = wire
+	j.results[id] = proto.CloneOf(result)
 	return nil
 }
 
@@ -717,30 +667,24 @@ func (j *memoryJournal) RecordExecutorNativeFrame(ctx context.Context, frame Nat
 	return frameErr
 }
 
-func (j *memoryJournal) resultForMethod(method Method) map[string]any {
+// resultFor is the result of the first journaled request that matches.
+func (j *memoryJournal) resultFor(match func(*executorintent.Request) bool) *executorintent.Result {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for id, request := range j.requests {
-		if request["method"] != string(method) && request["method"] != method {
-			continue
+		if match(request) {
+			return j.results[id]
 		}
-		var result map[string]any
-		if err := json.Unmarshal(j.results[id], &result); err != nil {
-			return nil
-		}
-		return result
 	}
 	return nil
 }
 
-func (j *memoryJournal) result(id string) map[string]any {
+func openSession(request *executorintent.Request) bool { return request.GetOpenSession() != nil }
+
+func (j *memoryJournal) result(id string) *executorintent.Result {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	var result map[string]any
-	if err := json.Unmarshal(j.results[id], &result); err != nil {
-		return nil
-	}
-	return result
+	return j.results[id]
 }
 
 func (j *memoryJournal) framesSnapshot() []NativeFrame {

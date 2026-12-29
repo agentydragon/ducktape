@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -41,7 +42,7 @@ func TestExecutorRejectsMalformedInputBeforeDispatch(t *testing.T) {
 		}}, nil
 	}}
 	executor := newFakeExecutor(t, store, owner, client)
-	if operation, err := executor.transport.EnsureSession(t.Context()); err != nil || operation.Outcome != transport.Completed {
+	if operation, err := executor.transport.EnsureSession(t.Context()); err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("initialize fake shell=%+v error=%v", operation, err)
 	}
 	starts := 0
@@ -118,7 +119,7 @@ func TestOpenSessionEnvironmentFailureIsCatchableAndNotDispatched(t *testing.T) 
 	if opens != 2 || starts != 1 {
 		t.Fatalf("later operation after known refusal opens=%d starts=%d, want a fresh open and one start", opens, starts)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestTypedStartEnvironmentFailureIsNotReplayed(t *testing.T) {
@@ -155,7 +156,7 @@ func TestTypedStartEnvironmentFailureIsNotReplayed(t *testing.T) {
 	if processStatus != string(executionstate.ProcessExited) {
 		t.Fatalf("known not-dispatched process status=%q, want exited", processStatus)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T) {
@@ -211,20 +212,14 @@ func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T
 		string(process.BufferedOutput) != "output before suspension\n" {
 		t.Fatalf("uncertain process state or output was lost: %+v", process)
 	}
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
-		t.Fatal(err)
+	read := storetest.OneExecutorIntent(t, store, owner.ConversationID, func(r *executorintent.Request) bool { return r.GetReadProcess() != nil })
+	failure := read.Result.GetFailure()
+	if read.Result.GetOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || failure.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED ||
+		failure.GetEnvironmentState() != executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED || read.Request.GetReadProcess().GetAfterSeq() != 8 ||
+		string(failure.GetOutput().GetRetained()) != "output before suspension\n" {
+		t.Fatalf("nested read intent did not retain pre-dispatch evidence: %v", read)
 	}
-	var evidence map[string]any
-	if err := json.Unmarshal(raw, &evidence); err != nil {
-		t.Fatal(err)
-	}
-	if evidence["remote_outcome"] != "not_dispatched" || evidence["request_outcome"] != "not_dispatched" ||
-		evidence["environment_state"] != "STATE_SUSPENDED" || evidence["after_seq"] != float64(8) ||
-		evidence["buffered_output_base64"] != base64.StdEncoding.EncodeToString([]byte("output before suspension\n")) {
-		t.Fatalf("nested read intent did not retain pre-dispatch evidence: %+v", evidence)
-	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestTypedNotDispatchedStartSettlesWithZeroCursor(t *testing.T) {
@@ -258,7 +253,7 @@ func TestTypedNotDispatchedStartSettlesWithZeroCursor(t *testing.T) {
 	if process.Status != executionstate.ProcessExited || process.AfterSequence == nil || *process.AfterSequence != 0 {
 		t.Fatalf("known not-dispatched start was not settled with its zero cursor: %+v", process)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestExecutionFailureEvidencePreservesCursorAndOutputPresence(t *testing.T) {
@@ -354,7 +349,7 @@ func TestTypedWriteEnvironmentFailureDoesNotReplayInput(t *testing.T) {
 	if err != nil || process.Status != executionstate.ProcessRunning {
 		t.Fatalf("not-dispatched write changed process state: process=%+v err=%v", process, err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestApplyPatchStartRejectionIsReturnedAsNestedToolFailure(t *testing.T) {
@@ -386,7 +381,7 @@ func TestApplyPatchStartRejectionIsReturnedAsNestedToolFailure(t *testing.T) {
 	if processStatus != "exited" {
 		t.Fatalf("rejected start process status=%q, want exited after durable settlement", processStatus)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestRejectedProcessReadDuringToolAbandonsOnlyThatHandle(t *testing.T) {
@@ -440,7 +435,7 @@ func TestRejectedProcessReadDuringToolAbandonsOnlyThatHandle(t *testing.T) {
 	if live.Status != "running" || live.AfterSequence == nil || *live.AfterSequence != 3 || string(live.BufferedOutput) != "other output" {
 		t.Fatalf("unrelated process changed after rejection: %+v", live)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestReconcileRejectedProcessReadContinuesPastUnrelatedLiveProcess(t *testing.T) {
@@ -479,14 +474,15 @@ func TestReconcileRejectedProcessReadContinuesPastUnrelatedLiveProcess(t *testin
 	if live.Status != "running" || live.AfterSequence == nil || *live.AfterSequence != 4 || string(live.BufferedOutput) != "other output" {
 		t.Fatalf("unrelated process changed during reconciliation: %+v", live)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.T) {
 	t.Run("intent result", func(t *testing.T) {
 		store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
+		// A Result encodes its outcome first: field 1, OUTCOME_REJECTED (2), is bytes 08 02.
 		_, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT test_rejected_executor_intent CHECK (
-			result_json IS NULL OR request_json->>'method' <> 'process/start' OR result_json->>'outcome' <> 'rejected')`)
+			result_proto IS NULL OR substring(result_proto FROM 1 FOR 2) <> '\x0802'::bytea)`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -528,7 +524,7 @@ func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.
 		if len(state.Processes) != 1 || state.Processes[0].Status != "starting" {
 			t.Fatalf("failed process settlement was converted into a settled tool rejection: %+v", state.Processes)
 		}
-		assertNoUnresolvedNestedIntents(t, store, owner)
+		storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 	})
 }
 
@@ -984,7 +980,7 @@ func TestExitedOpenProcessYieldsAndRetainsLateOutput(t *testing.T) {
 	if err != nil || retained.Output != "late output" || retained.ExitCode == nil || *retained.ExitCode != 0 || retained.SessionID != nil {
 		t.Fatalf("retained late output=%+v err=%v", retained, err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestCompletedReadIsJournaledAfterCallerCancellation(t *testing.T) {
@@ -999,14 +995,13 @@ func TestCompletedReadIsJournaledAfterCallerCancellation(t *testing.T) {
 		}, nil
 	}
 	e := newFakeExecutor(t, store, owner, client)
-	operation, err := e.transport.Read(ctx, transport.ReadRequest{ProcessID: "known-result", MaxBytes: 65536})
-	if err != nil || operation.Outcome != transport.Completed {
+	operation, err := e.transport.Read(ctx, &executorpb.ReadProcessRequest{ProcessId: "known-result", MaxBytes: 65536}, transport.ReadOptions{})
+	if err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("completed read lost to caller cancellation: %v", err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
-	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' AND result_json->>'outcome'='completed'`, owner.ConversationID)
-	if completed != 1 {
-		t.Fatalf("completed read intents=%d, want one", completed)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
+	if read := storetest.OneExecutorIntent(t, store, owner.ConversationID, func(r *executorintent.Request) bool { return r.GetReadProcess() != nil }); read.Result.GetOutcome() != executorintent.Outcome_OUTCOME_COMPLETED {
+		t.Fatalf("read intent=%v, want completed", read)
 	}
 	session, err := store.GetSessionForConversation(t.Context(), owner)
 	if err != nil {
@@ -1133,7 +1128,7 @@ func TestExecutorReplacesDefinitivelyLostSessionWithoutReplayingCurrentOperation
 	if err := e.close(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
@@ -1231,7 +1226,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	if err := e.close(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestProcessReadsKeepShortPerAttemptDeadlines(t *testing.T) {
@@ -1273,7 +1268,7 @@ func TestProcessReadsKeepShortPerAttemptDeadlines(t *testing.T) {
 			if reads != 1 {
 				t.Fatalf("unexpected read count: %d", reads)
 			}
-			assertNoUnresolvedNestedIntents(t, store, owner)
+			storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 		})
 	}
 }
@@ -1352,7 +1347,7 @@ func TestReadReportsDefinitiveSessionLossAfterGatewayReturns(t *testing.T) {
 	if err := e.close(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestReconcileRetainsFinalOutputWhenStreamClosesWithoutExit(t *testing.T) {
@@ -1429,16 +1424,18 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 	if len(state.Processes) != 0 {
 		t.Fatalf("abandoned process remains scheduled: %+v", state.Processes)
 	}
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' ORDER BY id LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
-		t.Fatal(err)
+	reads := 0
+	for _, intent := range storetest.ExecutorIntents(t, store, owner.ConversationID) {
+		if intent.Request.GetReadProcess() == nil {
+			continue
+		}
+		reads++
+		if intent.Result.GetOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN {
+			t.Fatalf("transport-lost read intent=%v, want unknown outcome", intent)
+		}
 	}
-	var evidence map[string]any
-	if err := json.Unmarshal(raw, &evidence); err != nil {
-		t.Fatal(err)
-	}
-	if evidence["remote_outcome"] != "unknown" || evidence["automatic_replay"] != false {
-		t.Fatalf("transport result evidence=%+v", evidence)
+	if reads == 0 {
+		t.Fatal("transport-lost reads left no intent")
 	}
 }
 
@@ -1462,12 +1459,12 @@ func TestEffectJournalWaitsForConversationLock(t *testing.T) {
 		return &executorpb.ReadProcessResponse{Status: execfake.CompletedStatus()}, nil
 	}
 	type read struct {
-		operation transport.Operation[transport.ReadResult]
+		operation transport.Operation[*executorpb.ReadProcessResponse]
 		err       error
 	}
 	done := make(chan read, 1)
 	go func() {
-		operation, err := e.transport.Read(t.Context(), transport.ReadRequest{ProcessID: "test-process", MaxBytes: 1024})
+		operation, err := e.transport.Read(t.Context(), &executorpb.ReadProcessRequest{ProcessId: "test-process", MaxBytes: 1024}, transport.ReadOptions{})
 		done <- read{operation, err}
 	}()
 	// Release the lock only once the outcome's journal write waits on it.
@@ -1482,10 +1479,10 @@ func TestEffectJournalWaitsForConversationLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := <-done
-	if result.err != nil || result.operation.Outcome != transport.Completed {
+	if result.err != nil || result.operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("read after lock release = %+v, %v; want completed", result.operation, result.err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 type fakeExecutorConfig struct {
@@ -1574,14 +1571,6 @@ func establishFakeExecutorSession(t *testing.T, e *Executor, client *execfake.Cl
 	client.OnOpenSession = recoverSession
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func assertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) {
-	t.Helper()
-	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL", owner.ConversationID)
-	if count != 0 {
-		t.Fatalf("unresolved nested intents=%d", count)
 	}
 }
 

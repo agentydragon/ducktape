@@ -2,12 +2,12 @@ package transport
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"google.golang.org/grpc"
 )
@@ -28,15 +28,6 @@ const (
 	MethodSessionNotice    Method = "session_notification"
 )
 
-type Outcome string
-
-const (
-	Completed     Outcome = "completed"
-	Rejected      Outcome = "rejected"
-	NotDispatched Outcome = "not_dispatched"
-	Unknown       Outcome = "unknown"
-)
-
 type FailureKind string
 
 const (
@@ -51,10 +42,9 @@ const (
 )
 
 type Operation[T any] struct {
-	Outcome            Outcome
+	Outcome            executorintent.Outcome
 	IntentID           string
 	ExecutionSessionID string
-	Evidence           json.RawMessage
 	Value              T
 	Failure            *Failure
 }
@@ -67,16 +57,15 @@ type Failure struct {
 	ProcessID             string
 	ExecutionSessionID    string
 	AfterSequence         *uint64
-	RemoteOutcome         Outcome
-	RequestOutcome        *Outcome
+	RemoteOutcome         executorintent.Outcome
+	RequestOutcome        *executorintent.Outcome
 	AutomaticReplay       bool
-	EnvironmentState      string
+	EnvironmentState      executorpb.ExecutionEnvironmentFailure_State
 	CurrentIncarnationUID string
 	TransportError        string
 	Output                *outputbuffer.Buffer
 	Cause                 error
 	Recorded              bool
-	Evidence              json.RawMessage
 	RejectionCode         int
 	RejectionMessage      string
 }
@@ -113,14 +102,14 @@ func (f *Failure) Error() string {
 		return fmt.Sprintf("%s %s %s failed%s: %v", guidance, f.Method, f.Phase, operation, f.Cause)
 	case FailureEnvironment:
 		message := fmt.Sprintf("%s Execution environment is %s; %s was not admitted", notDispatchedGuidance(f.Method), f.EnvironmentState, f.Method)
-		if f.RemoteOutcome == Unknown {
+		if f.RemoteOutcome == executorintent.Outcome_OUTCOME_UNKNOWN {
 			return message + "; the existing process outcome remains unknown and was not replayed"
 		}
 		return message + "; the request was not retried"
 	case FailureScopeUnavailable:
 		return "cannot fence execution because the retained scope has no incarnation or Environment UID"
 	case FailureIncarnationFence:
-		if f.RemoteOutcome == Unknown {
+		if f.RemoteOutcome == executorintent.Outcome_OUTCOME_UNKNOWN {
 			return fmt.Sprintf("execution incarnation fence rejected %s; the existing process outcome is unknown and was not replayed; current authorized incarnation UID is %s", f.Method, f.CurrentIncarnationUID)
 		}
 		return fmt.Sprintf("execution incarnation fence rejected %s before dispatch; current authorized incarnation UID is %s", f.Method, f.CurrentIncarnationUID)
@@ -142,8 +131,8 @@ func (f *Failure) Error() string {
 func (f *Failure) Unwrap() error { return f.Cause }
 
 type Journal interface {
-	BeginExecutorIntent(context.Context, map[string]any) (string, error)
-	FinishExecutorIntent(context.Context, string, any) error
+	BeginExecutorIntent(context.Context, *executorintent.Request) (string, error)
+	FinishExecutorIntent(context.Context, string, *executorintent.Result) error
 	RecordExecutorNativeFrame(context.Context, NativeFrame) error
 }
 

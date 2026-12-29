@@ -9,6 +9,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -520,7 +521,12 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 					return fmt.Errorf("intent %s has no effect kind", intent.ID)
 				}
 				kind := IntentKind(*intent.EffectKind)
-				if err := settleEffectResult(ctx, tx, intent.ID, kind, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
+				if kind == IntentExecutor {
+					interrupted := &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Interrupted{Interrupted: &executorintent.Interrupted{}}}
+					if err := settleExecutorIntent(ctx, tx, intent.ID, interrupted); err != nil {
+						return err
+					}
+				} else if err := settleEffectResult(ctx, tx, intent.ID, kind, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
 					return err
 				}
 				if kind == IntentSampling {

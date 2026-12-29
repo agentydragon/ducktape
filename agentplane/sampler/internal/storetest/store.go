@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -15,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 func NewWithDSN(t testing.TB, database *postgres.Database) (*sessionstore.Store, string) {
@@ -77,10 +79,71 @@ func ClaimedExecutorStore(t *testing.T, database *postgres.Database) (*sessionst
 
 func AssertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) {
 	t.Helper()
-	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL", owner.ConversationID)
+	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND result_proto IS NULL", owner.ConversationID)
 	if count != 0 {
 		t.Fatalf("unresolved nested intents=%d", count)
 	}
+}
+
+// ExecutorIntent is a stored executor intent. Result is nil while the intent is unresolved.
+type ExecutorIntent struct {
+	Request *executorintent.Request
+	Result  *executorintent.Result
+}
+
+// ExecutorIntents returns a conversation's executor intents, in no particular order.
+func ExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID string) []ExecutorIntent {
+	t.Helper()
+	rows, err := store.DB().QueryContext(t.Context(),
+		"SELECT request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='executor'", conversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var intents []ExecutorIntent
+	for rows.Next() {
+		var requestWire, resultWire []byte
+		if err := rows.Scan(&requestWire, &resultWire); err != nil {
+			t.Fatal(err)
+		}
+		intent := ExecutorIntent{Request: &executorintent.Request{}}
+		if err := proto.Unmarshal(requestWire, intent.Request); err != nil {
+			t.Fatal(err)
+		}
+		if resultWire != nil {
+			intent.Result = &executorintent.Result{}
+			if err := proto.Unmarshal(resultWire, intent.Result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		intents = append(intents, intent)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return intents
+}
+
+// MatchingExecutorIntents returns a conversation's executor intents whose requests match.
+func MatchingExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID string, match func(*executorintent.Request) bool) []ExecutorIntent {
+	t.Helper()
+	var matched []ExecutorIntent
+	for _, intent := range ExecutorIntents(t, store, conversationID) {
+		if match(intent.Request) {
+			matched = append(matched, intent)
+		}
+	}
+	return matched
+}
+
+// OneExecutorIntent is a conversation's only executor intent whose request matches.
+func OneExecutorIntent(t *testing.T, store *sessionstore.Store, conversationID string, match func(*executorintent.Request) bool) ExecutorIntent {
+	t.Helper()
+	matched := MatchingExecutorIntents(t, store, conversationID, match)
+	if len(matched) != 1 {
+		t.Fatalf("matching executor intents=%d, want 1: %v", len(matched), matched)
+	}
+	return matched[0]
 }
 
 func AdmitInput(t *testing.T, store *sessionstore.Store, sessionID, commandID, text string) {

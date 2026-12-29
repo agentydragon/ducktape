@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
-
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
-
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
 )
 
@@ -123,10 +123,13 @@ func executionFailureProjection(failure *transport.Failure) executionFailureReco
 		message: failure.Error(), method: failure.Method, phase: failure.Phase,
 		intentID: failure.IntentID, processID: failure.ProcessID,
 		executionSessionID: failure.ExecutionSessionID, afterSequence: failure.AfterSequence,
-		remoteOutcome: sessionstore.NestedOutcome(failure.RemoteOutcome), requestOutcome: (*sessionstore.NestedOutcome)(failure.RequestOutcome),
-		automaticReplay: failure.AutomaticReplay, environmentState: failure.EnvironmentState,
+		remoteOutcome: nestedOutcome(failure.RemoteOutcome), automaticReplay: failure.AutomaticReplay,
+		environmentState:      environmentStateText(failure.EnvironmentState),
 		currentIncarnationUID: failure.CurrentIncarnationUID, transportError: failure.TransportError,
 		output: failure.Output,
+	}
+	if failure.RequestOutcome != nil {
+		record.requestOutcome = new(nestedOutcome(*failure.RequestOutcome))
 	}
 	switch failure.Kind {
 	case transport.FailureTransport:
@@ -164,4 +167,28 @@ func (f executionFailureRecord) observedOutput() *observedProcessOutput {
 		DisplayOmittedBytes: displayOmitted, ShownHeadBytes: len(head), ShownTailBytes: len(tail),
 		Truncated: displayOmitted > 0 || output.OmittedBytes() > 0,
 	}
+}
+
+// nestedOutcome names outcome in the model-facing failure projection.
+func nestedOutcome(outcome executorintent.Outcome) sessionstore.NestedOutcome {
+	switch outcome {
+	case executorintent.Outcome_OUTCOME_COMPLETED:
+		return sessionstore.NestedCompleted
+	case executorintent.Outcome_OUTCOME_REJECTED:
+		return sessionstore.NestedRejected
+	case executorintent.Outcome_OUTCOME_NOT_DISPATCHED:
+		return sessionstore.NestedNotDispatched
+	case executorintent.Outcome_OUTCOME_UNKNOWN:
+		return sessionstore.NestedUnknown
+	default:
+		return ""
+	}
+}
+
+// environmentStateText is state's name in the model-facing failure projection; empty when unset.
+func environmentStateText(state executorpb.ExecutionEnvironmentFailure_State) string {
+	if state == executorpb.ExecutionEnvironmentFailure_STATE_UNSPECIFIED {
+		return ""
+	}
+	return state.String()
 }

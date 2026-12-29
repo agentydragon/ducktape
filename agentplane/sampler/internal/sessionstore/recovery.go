@@ -12,6 +12,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
@@ -83,11 +84,11 @@ func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lost
 	}
 	var intents []lostIntent
 	for _, row := range rows {
-		request, err := decodeIntentPayload(row.Request)
+		request, err := decodeIntentPayload(row.EffectKind, row.Request, row.RequestProto)
 		if err != nil {
 			return nil, err
 		}
-		intents = append(intents, lostIntent{ID: row.ID, Generation: int(row.Generation), Kind: request.Kind, Operation: request.operation()})
+		intents = append(intents, lostIntent{ID: row.ID, Generation: int(row.Generation), Kind: request.Kind, Operation: request.Operation})
 	}
 	return intents, nil
 }
@@ -392,6 +393,14 @@ const hostLossProviderFailureReason = "the sampler host running this provider at
 func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
 	intentID string, kind IntentKind, reconciliation *eventpb.Event, suppression ProviderRetrySuppression,
 ) error {
+	if kind == IntentExecutor {
+		abandoned := &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Abandoned{Abandoned: &executorintent.Abandoned{}}}
+		if err := settleExecutorIntent(ctx, tx, intentID, abandoned); err != nil {
+			return err
+		}
+		_, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)
+		return err
+	}
 	abandoned := map[string]any{"status": IntentResultAbandoned, "remote_outcome": NestedUnknown, "automatic_replay": false}
 	if kind == IntentSampling || kind == IntentCompaction {
 		abandoned["provider_completion_unknown"] = true

@@ -10,6 +10,7 @@ go_library(
         "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",
         "//agentplane/sampler:config_go_proto",
+        "//agentplane/sampler/internal/executorintent",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",
@@ -17,5 +18,6 @@ go_library(
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/responses",
         "//agentplane/testing/postgres",
+        "@org_golang_google_protobuf//proto",
     ],
 )

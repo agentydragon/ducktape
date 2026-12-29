@@ -1,0 +1,90 @@
+syntax = "proto3";
+// Stored in sampler_intent.request_proto and result_proto, and as binary payloads of the intent's History boundary records.
+package agentplane.sampler.internal.executorintent;
+
+import "agentplane/env/api/executor.proto";
+
+// Request is an executor RPC as the Sampler sends it, recorded before dispatch. request_id is empty:
+// the intent's own ID is the request ID.
+message Request {
+  oneof operation {
+    agentplane.executor.OpenSessionRequest open_session = 1;
+    agentplane.executor.StartProcessRequest start_process = 2;
+    agentplane.executor.ReadProcessRequest read_process = 3;
+    agentplane.executor.WriteProcessRequest write_process = 4;
+    agentplane.executor.SignalProcessRequest signal_process = 5;
+    agentplane.executor.TerminateProcessRequest terminate_process = 6;
+    agentplane.executor.GetFileMetadataRequest get_file_metadata = 7;
+    agentplane.executor.OpenFileRequest open_file = 8;
+    agentplane.executor.ReadFileRequest read_file = 9;
+    agentplane.executor.CloseFileRequest close_file = 10;
+  }
+  // An open_session after a verified Environment incarnation change names the incarnation it replaces.
+  string rebind_from_incarnation_uid = 11;
+}
+
+// Outcome is what the Sampler knows about a request's remote effect.
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_COMPLETED = 1;
+  OUTCOME_REJECTED = 2;
+  OUTCOME_NOT_DISPATCHED = 3;
+  OUTCOME_UNKNOWN = 4;
+}
+
+// Result settles a Request. A stored response omits its status, which outcome records, and its native
+// frames, which History records.
+message Result {
+  Outcome outcome = 1;
+  // The execution session the request ran in, when known.
+  string execution_session_id = 2;
+  oneof detail {
+    agentplane.executor.OpenSessionResponse open_session = 3;
+    agentplane.executor.StartProcessResponse start_process = 4;
+    agentplane.executor.ReadProcessResponse read_process = 5;
+    agentplane.executor.WriteProcessResponse write_process = 6;
+    agentplane.executor.SignalProcessResponse signal_process = 7;
+    agentplane.executor.TerminateProcessResponse terminate_process = 8;
+    agentplane.executor.GetFileMetadataResponse get_file_metadata = 9;
+    agentplane.executor.OpenFileResponse open_file = 10;
+    FileBlock read_file = 11;
+    agentplane.executor.CloseFileResponse close_file = 12;
+    // The executor's refusal.
+    agentplane.executor.ExecutionStatus rejected = 13;
+    Failure failure = 14;
+    // Recovery settled the request after its host was lost.
+    Abandoned abandoned = 15;
+    // A user interrupt settled the request; it may have had partial effects.
+    Interrupted interrupted = 16;
+  }
+}
+
+// FileBlock describes a block read from a file. The Sampler keeps no file contents.
+message FileBlock {
+  uint64 length = 1;
+  bytes sha256 = 2;
+  bool eof = 3;
+}
+
+// Failure is why no executor response settled the request.
+message Failure {
+  // Where the request failed: grpc, response, native, open or receive. Empty for refusals before dispatch.
+  string phase = 1;
+  // This request's own fate where it differs from outcome, such as a read refused before dispatch
+  // while its process may still be running.
+  optional Outcome request_outcome = 2;
+  agentplane.executor.ExecutionEnvironmentFailure.State environment_state = 3;
+  string current_incarnation_uid = 4;
+  string transport_error = 5;
+  // Process output a failed read had already observed.
+  RetainedOutput output = 6;
+}
+
+message RetainedOutput {
+  bytes retained = 1;
+  uint64 omitted_bytes = 2;
+}
+
+message Abandoned {}
+
+message Interrupted {}

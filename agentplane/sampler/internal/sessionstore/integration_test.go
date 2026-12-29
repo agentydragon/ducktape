@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -21,6 +22,7 @@ import (
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
@@ -109,11 +111,17 @@ func TestStoreOperationsExpireBeforeTheirCallerWhenBlockedOnDatabaseLocks(t *tes
 	}
 }
 
+var fixtureProcessStart = &executorintent.Request{
+	Operation: &executorintent.Request_StartProcess{StartProcess: &executorpb.StartProcessRequest{ProcessId: "fixture-process"}},
+}
+
 func TestFinishNestedDeadlineNamesTransactionAndAttemptedLock(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	owner := claim(t, store, session)
-	intent, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/read"})
+	intent, err := store.RecordExecutorIntent(t.Context(), owner, &executorintent.Request{
+		Operation: &executorintent.Request_ReadProcess{ReadProcess: &executorpb.ReadProcessRequest{ProcessId: "fixture-process"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,13 +133,14 @@ func TestFinishNestedDeadlineNamesTransactionAndAttemptedLock(t *testing.T) {
 	if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", session.ConversationID); err != nil {
 		t.Fatal(err)
 	}
-	err = New(store.DB(), 100*time.Millisecond, testSettings()).FinishNested(t.Context(), owner, intent, map[string]any{"outcome": "completed"})
+	err = New(store.DB(), 100*time.Millisecond, testSettings()).FinishExecutorIntent(t.Context(), owner, intent,
+		&executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_COMPLETED})
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("FinishNested error = %v, want deadline exceeded", err)
+		t.Fatalf("FinishExecutorIntent error = %v, want deadline exceeded", err)
 	}
 	for _, detail := range []string{"sampler.finish_nested", "backend PID", "started", "elapsed", "sampler_conversation row FOR UPDATE"} {
 		if !strings.Contains(err.Error(), detail) {
-			t.Errorf("FinishNested error %q missing %q", err, detail)
+			t.Errorf("FinishExecutorIntent error %q missing %q", err, detail)
 		}
 	}
 }
@@ -597,7 +606,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	executorIntent, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"})
+	executorIntent, err := store.RecordExecutorIntent(t.Context(), owner, fixtureProcessStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -667,7 +676,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	}
 
 	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "remote effects may have occurred")
-	for _, intentID := range []string{cellIntent, toolIntent, executorIntent} {
+	for _, intentID := range []string{cellIntent, toolIntent} {
 		result, err := intentResultForDB(t, store, intentID)
 		if err != nil {
 			t.Fatal(err)
@@ -676,6 +685,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 			t.Fatalf("abandoned intent %s result=%v", intentID, result)
 		}
 	}
+	assertAbandonedExecutorIntent(t, store, executorIntent)
 	var generation, epoch int
 	var ownerToken sql.NullString
 	var executorSession, executorShell sql.NullString
@@ -981,7 +991,7 @@ func TestStoreRecoverSessionRejectsSamplingWithOtherUnresolvedEffect(t *testing.
 	if _, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"}); err != nil {
+	if _, err := store.RecordExecutorIntent(t.Context(), owner, fixtureProcessStart); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("unknown outcomes")); err != nil {
@@ -1347,7 +1357,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intentID, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"})
+	intentID, err := store.RecordExecutorIntent(t.Context(), owner, fixtureProcessStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1393,10 +1403,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	}
 	firstRecovery := waitSince()
 	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "not replayed")
-	result, err := intentResultForDB(t, store, intentID)
-	if err != nil || result["status"] != string(IntentResultAbandoned) || result["remote_outcome"] != string(NestedUnknown) || result["automatic_replay"] != false {
-		t.Fatalf("abandoned intent result=%v err=%v", result, err)
-	}
+	assertAbandonedExecutorIntent(t, store, intentID)
 	unblocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil || unblocked.Blocked || unblocked.BlockedReason != nil {
 		t.Fatalf("automatic recovery left the Session blocked: %+v err=%v", unblocked, err)
@@ -1431,7 +1438,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 		!strings.Contains(contextText, "automatic recovery") || !strings.Contains(contextText, "not replayed") {
 		t.Fatalf("continuation lacks the automatic recovery notice: pending=%v context=%s", conversation.Pending, contextWire)
 	}
-	if _, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"}); !errors.As(err, new(*LostOwnershipError)) {
+	if _, err := store.RecordExecutorIntent(t.Context(), owner, fixtureProcessStart); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("old owner was not fenced after automatic recovery: %v", err)
 	}
 	if err := store.FinishCommand(t.Context(), newOwner, session.ID, command.ID, TurnInterrupted); err != nil {
@@ -1442,7 +1449,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	if err != nil || next == nil || next.ID != "repeat-turn" {
 		t.Fatalf("next command=%v err=%v, want repeat-turn", next, err)
 	}
-	if _, err := store.RecordNested(t.Context(), newOwner, IntentExecutor, map[string]any{"method": "process/start"}); err != nil {
+	if _, err := store.RecordExecutorIntent(t.Context(), newOwner, fixtureProcessStart); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.FailExecution(t.Context(), newOwner, session.ID, &next.ID, failure); err != nil {
@@ -2585,6 +2592,21 @@ func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, e
 	return result, nil
 }
 
+func assertAbandonedExecutorIntent(t *testing.T, store *Store, id string) {
+	t.Helper()
+	var wire []byte
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_intent WHERE id=$1`, id).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	result := &executorintent.Result{}
+	if err := proto.Unmarshal(wire, result); err != nil {
+		t.Fatal(err)
+	}
+	if result.GetOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN || result.GetAbandoned() == nil {
+		t.Fatalf("abandoned executor intent %s result=%v", id, result)
+	}
+}
+
 func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
 	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), id)
@@ -2746,7 +2768,7 @@ func TestFinishCommandWithUnknownNativeEffectsAutomaticallyRecovers(t *testing.T
 	if err != nil || active == nil || active.ID != "unknown-effects-turn" {
 		t.Fatalf("active command=%v err=%v", active, err)
 	}
-	intentID, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"})
+	intentID, err := store.RecordExecutorIntent(t.Context(), owner, fixtureProcessStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2778,10 +2800,7 @@ func TestFinishCommandWithUnknownNativeEffectsAutomaticallyRecovers(t *testing.T
 	if err != nil || command == nil || command.ID != "queued-after-unknown-effects" {
 		t.Fatalf("queued command after automatic recovery=%v err=%v", command, err)
 	}
-	result, err := intentResultForDB(t, store, intentID)
-	if err != nil || result["status"] != string(IntentResultAbandoned) || result["remote_outcome"] != string(NestedUnknown) || result["automatic_replay"] != false {
-		t.Fatalf("abandoned native intent result=%v err=%v", result, err)
-	}
+	assertAbandonedExecutorIntent(t, store, intentID)
 	conversation, err := store.Read(t.Context(), newOwner)
 	if err != nil {
 		t.Fatal(err)
