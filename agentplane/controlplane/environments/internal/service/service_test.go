@@ -325,7 +325,7 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 	pool := uuid.MustParse(createVolumePool(t, rpc, "fast"))
 	volume := func(purpose volumepb.VolumePurpose) string {
 		t.Helper()
-		v, err := objects.rows.CreatePoolVolume(ctx, recordstore.Volume{UID: uuid.New(), Purpose: purpose, PoolUID: pool, Layout: layout, CapacityBytes: 1 << 30})
+		v, err := objects.rows.CreateVolume(ctx, recordstore.Volume{UID: uuid.New(), Purpose: purpose, PoolUID: pool, Layout: layout, CapacityBytes: 1 << 30})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,12 +10,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// Pool records an unlimited storage pool of class.
+func Pool(t *testing.T, store *recordstore.Store, class string) uuid.UUID {
+	t.Helper()
+	key := uuid.NewString()
+	pool, err := store.CreateStoragePool(t.Context(), recordstore.StoragePool{Name: "test-pool-" + key, Kubernetes: recordstore.KubernetesPool{StorageClass: class}}, "test-caller", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pool.UID
+}
+
 // Volume records a Volume whose claim is ready in namespace.
 func Volume(t *testing.T, store *recordstore.Store, namespace string, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) string {
 	t.Helper()
 	v := recordstore.Volume{
-		UID: uuid.New(), Purpose: purpose, Layout: layout,
-		Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
+		UID: uuid.New(), PoolUID: Pool(t, store, "fast"), Purpose: purpose, Layout: layout, CapacityBytes: 1 << 30,
 	}
 	if _, err := store.CreateVolume(t.Context(), v); err != nil {
 		t.Fatal(err)

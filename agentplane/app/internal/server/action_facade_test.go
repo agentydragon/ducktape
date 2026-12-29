@@ -537,7 +537,7 @@ func (s *generatedEnvironmentService) ListVolumes(ctx context.Context, req *envi
 func (s *generatedEnvironmentService) CreateVolume(_ context.Context, req *environmentpb.CreateVolumeRequest) (*environmentpb.CreateVolumeResponse, error) {
 	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{
 		Uid: req.Uid, Purpose: req.Purpose, Layout: req.Layout, CapacityBytes: req.CapacityBytes,
-		PoolUid: proto.String(req.PoolUid), Backing: &environmentpb.Volume_Kubernetes{Kubernetes: &environmentpb.KubernetesVolumeBacking{ClaimUid: "pinned"}},
+		PoolUid: req.PoolUid, Backing: &environmentpb.Volume_Kubernetes{Kubernetes: &environmentpb.KubernetesVolumeBacking{ClaimUid: "pinned"}},
 	}}, nil
 }
 
@@ -564,7 +564,7 @@ func TestVolumeConnectUsesAppCredentialsAndDeadline(t *testing.T) {
 	want := &environmentpb.Volume{
 		Uid: "volume-a", CapacityBytes: 1 << 40,
 		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-		PoolUid: proto.String("pool-a"),
+		PoolUid: "pool-a",
 		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
 		Backing: &environmentpb.Volume_Kubernetes{Kubernetes: &environmentpb.KubernetesVolumeBacking{ClaimUid: "pinned"}},
 	}

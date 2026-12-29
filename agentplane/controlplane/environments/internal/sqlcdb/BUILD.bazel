@@ -17,7 +17,8 @@ sqlc_go_library(
         "storage_pool.ceiling_bytes": "*int64",
         "storage_pool.initial_ceiling_bytes": "*int64",
         "environment_volume.environment_uid": "*string",
-        "environment_volume.pool_uid": "*github.com/google/uuid.UUID",
+        # Retired rows may lack a pool, but no query reads theirs: environment_volume_pool_check.
+        "environment_volume.pool_uid": "github.com/google/uuid.UUID",
         "session_record.harness_store_uid": "github.com/google/uuid.UUID",
         "environment_volume.uid": "github.com/google/uuid.UUID",
         "environment_volume_kubernetes_claim.volume_uid": "github.com/google/uuid.UUID",

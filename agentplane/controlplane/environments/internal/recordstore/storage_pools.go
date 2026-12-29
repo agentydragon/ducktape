@@ -32,7 +32,7 @@ func poolUsage(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.StoragePool) (
 	if err != nil {
 		return StoragePool{}, err
 	}
-	used, err := q.StoragePoolUsage(ctx, &row.UID)
+	used, err := q.StoragePoolUsage(ctx, row.UID)
 	return StoragePool{UID: row.UID, Name: row.Name, Kubernetes: KubernetesPool{StorageClass: k}, CeilingBytes: row.CeilingBytes, RequestedBytes: used}, err
 }
 

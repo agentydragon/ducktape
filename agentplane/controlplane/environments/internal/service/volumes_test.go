@@ -6,11 +6,8 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
@@ -560,62 +557,22 @@ func TestStoragePoolIncarnation(t *testing.T) {
 	}
 }
 
-func TestUnpooledVolumeKeepsItsUID(t *testing.T) {
+func TestCreateVolumeRequiresExistingPool(t *testing.T) {
 	objects := baseReader(t)
 	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
-	const class = "ssd-retain"
-	legacy := &pb.CreateVolumeRequest{
-		Uid:     uuid.NewString(),
-		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 20 << 30,
+	r := &pb.CreateVolumeRequest{
+		Uid: uuid.NewString(), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout: volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 1 << 30,
 	}
-	if _, err := rpc.CreateVolume(ctx, legacy); status.Code(err) != codes.InvalidArgument {
+	if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("missing pool: %v", err)
 	}
-	// Simulate a Volume created before the pool API was available.
-	v, err := objects.rows.CreateVolume(ctx, recordstore.Volume{
-		UID: uuid.MustParse(legacy.Uid), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-		Layout:     environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree},
-		Kubernetes: recordstore.KubernetesVolume{StorageClass: class}, CapacityBytes: legacy.CapacityBytes,
-	})
-	if err != nil {
-		t.Fatal(err)
+	r.PoolUid = uuid.NewString()
+	if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.NotFound {
+		t.Fatalf("unknown pool: %v", err)
 	}
-	pin, err := volumebacking.Provision(ctx, objects.rows, objects.objects, claimServer{objects.objects}, discoveryNamespace, v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool, err := rpc.CreateStoragePool(ctx, testPool("builds", nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy.PoolUid = pool.Pool.Uid
-	rejectReplay := func() {
-		t.Helper()
-		if _, err := rpc.CreateVolume(ctx, legacy); status.Code(err) != codes.AlreadyExists {
-			t.Fatalf("pool request adopted legacy UID: %v", err)
-		}
-	}
-	rejectReplay()
-	got, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: legacy.Uid})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if vol := got.Volume; vol.PoolUid != nil || vol.Uid != legacy.Uid || vol.Purpose != legacy.Purpose ||
-		vol.Layout != legacy.Layout || vol.CapacityBytes != legacy.CapacityBytes ||
-		vol.GetKubernetes().GetStorageClass() != class || vol.GetKubernetes().GetClaimUid() != pin.UID || vol.GetKubernetes().GetState() != pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_BOUND {
-		t.Fatalf("legacy inventory changed: %v", vol)
-	}
-	usage, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: "builds"})
-	if err != nil || usage.Pool.RequestedBytes != 0 {
-		t.Fatalf("unpooled Volume charged: %v %v", usage, err)
-	}
-	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: legacy.Uid}); err != nil {
-		t.Fatal(err)
-	}
-	rejectReplay()
-	if _, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: legacy.Uid}); status.Code(err) != codes.NotFound {
-		t.Fatalf("retired Volume: %v", err)
+	if _, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: r.Uid}); status.Code(err) != codes.NotFound {
+		t.Fatalf("rejected request left a Volume: %v", err)
 	}
 }

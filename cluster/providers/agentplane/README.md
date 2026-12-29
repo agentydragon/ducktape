@@ -143,10 +143,8 @@ The service owns the pool UID. Check `status.atProvider.uid` against
 `GetStoragePool` before using it. Placement is immutable. Omit `ceilingBytes`
 for no ceiling. A conflicting name, ceiling below usage or deletion with active
 Volumes leaves reconciliation blocked. Never delete claims to clear the finalizer.
-For rollback disable reconciliation before reverting the provider, leave
-declarations and service records in place, and follow the
-[service rollout notes](../../../agentplane/controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools).
-Existing unpooled Volumes remain usable until the operator retires them.
+For rollback disable reconciliation before reverting the provider, and leave
+declarations and service records in place.
 
 ### Staging rollout and operator smoke check
 

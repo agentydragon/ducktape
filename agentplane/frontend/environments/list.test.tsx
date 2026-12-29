@@ -791,7 +791,6 @@ it("resolves pools by current UID and distinguishes zero, unlimited and unknown"
     [
       create(VolumeSchema, { uid: "assigned", poolUid: "current" }),
       create(VolumeSchema, { uid: "old", poolUid: "retired" }),
-      create(VolumeSchema, { uid: "legacy" }),
     ],
     async () => [
       create(StoragePoolSchema, {
@@ -807,7 +806,6 @@ it("resolves pools by current UID and distinguishes zero, unlimited and unknown"
     [...container.querySelectorAll('table[aria-label="Retained volumes"] tbody tr')].map((row) => row.textContent);
   await vi.waitFor(() => expect(rows().find((row) => row?.includes("assigned"))).toContain("blocked"));
   expect(rows().find((row) => row?.includes("old"))).toContain("Unknown pool · retired");
-  expect(rows().find((row) => row?.includes("legacy"))).toContain("Unpooled");
   const pools = container.querySelector('table[aria-label="Storage pools"]')!;
   for (const toggle of pools.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"))
     await act(async () => toggle.click());

@@ -176,24 +176,9 @@ missing and deleting Volumes. Only retirement after confirmed PVC absence
 ends a charge. The service never waits for physical storage reclamation:
 a Retain PV may still hold data. A pool confers no authority to use a Volume.
 
-### Roll out storage pools
-
-1. Deploy the app and service together. Explicit allocation can fail until both
-   images reconcile and an operator creates pools. Older clients send a class in
-   reserved field 4 and lack a pool UID; older servers require a class. For a
-   pre-upgrade request with a lost reply, look up the original UID with `GetVolume`.
-   A pooled request cannot reuse an unpooled UID, even for the same class.
-2. Verify new pooled creates, retries, attachment and requested capacity accounting.
-   Existing Volumes stay usable without a pool.
-   No pool is inferred from the class or backfilled. For rollback, revert the
-   clients and service together, keep the additive schema and check the original
-   claim UIDs before resuming writes.
-3. After upgrading all writers, inventory every `ListVolumes` page for active Volumes without a pool UID.
-   Have the operator review each one for retained data and Session dependencies.
-   Retire only those explicitly approved, through the normal deletion flow.
-4. Require a pool on active records only after no active unpooled Volumes remain.
-   Keep retired rows, including those with no pool, to prevent late retries from
-   recreating storage under an old UID.
+Every live Volume belongs to a pool. Retired rows keep their UIDs so a late
+retry cannot recreate storage under an old UID; rows retired before pools
+existed have no pool.
 
 The existing database still requires a resolved class on every Volume. Move
 it to Kubernetes-specific storage and retire that constraint before adding a

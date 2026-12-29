@@ -76,46 +76,30 @@ type ClaimPin struct {
 
 // CreateVolume accepts a stable caller-assigned UID so retries after a lost
 // response cannot allocate another Volume or change the original intent.
+// The pool fixes the StorageClass, so the caller supplies none.
 func (s *Store) CreateVolume(ctx context.Context, v Volume) (Volume, error) {
-	return s.createVolume(ctx, v)
-}
-
-func (s *Store) CreatePoolVolume(ctx context.Context, v Volume) (Volume, error) {
 	if v.PoolUID == uuid.Nil || v.Kubernetes.StorageClass != "" {
 		return Volume{}, ErrPoolPlacement
 	}
-	return s.createVolume(ctx, v)
-}
-
-func (s *Store) createVolume(ctx context.Context, v Volume) (Volume, error) {
 	purpose, err := storedPurpose(v.Purpose)
 	if err != nil {
 		return Volume{}, err
 	}
 	err = s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
-		var pool StoragePool
-		var poolUID *uuid.UUID
-		if v.PoolUID != uuid.Nil {
-			var err error
-			pool, err = lockPool(ctx, q, v.PoolUID)
-			if err != nil {
-				return err
-			}
-			poolUID = &v.PoolUID
-			v.Kubernetes.StorageClass = pool.Kubernetes.StorageClass
+		pool, err := lockPool(ctx, q, v.PoolUID)
+		if err != nil {
+			return err
 		}
+		v.Kubernetes.StorageClass = pool.Kubernetes.StorageClass
 		inserted, err := q.InsertVolume(ctx, sqlcdb.InsertVolumeParams{
-			UID: v.UID, Purpose: purpose, Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: poolUID,
+			UID: v.UID, Purpose: purpose, Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: v.PoolUID,
 		})
 		if err != nil {
 			return err
 		}
 		if inserted == 1 {
 			// Only a new row spends capacity. A rejected insert rolls back before any PVC call.
-			if poolUID != nil {
-				return pool.checkCapacity(v.CapacityBytes)
-			}
-			return nil
+			return pool.checkCapacity(v.CapacityBytes)
 		}
 		existing, _, err := volume(ctx, q, v.UID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -124,8 +108,7 @@ func (s *Store) createVolume(ctx context.Context, v Volume) (Volume, error) {
 		if err != nil {
 			return err
 		}
-		// Pool identity is part of the original request, even if the class
-		// matches an unpooled Volume or another pool.
+		// Pool identity is part of the original request, even if another pool has the same class.
 		if existing != v {
 			return ErrVolumeConflict
 		}
@@ -173,10 +156,7 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 	if err != nil {
 		return Volume{}, nil, err
 	}
-	v := Volume{UID: uid, Purpose: purpose, Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
-	if row.PoolUID != nil {
-		v.PoolUID = *row.PoolUID
-	}
+	v := Volume{UID: uid, PoolUID: row.PoolUID, Purpose: purpose, Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
 	v.Layout.Type, v.Layout.Filesystem = environmentapi.VolumeLayoutType(row.Layout), row.Filesystem
 	if row.ClaimUID == nil {
 		return v, nil, nil

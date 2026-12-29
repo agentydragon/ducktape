@@ -401,11 +401,9 @@ function VolumeDetails({ volume: v }: { volume: Volume }): JSX.Element {
         <Field label="Volume UID" mono>
           {v.uid}
         </Field>
-        {v.poolUid && (
-          <Field label="Pool UID" mono>
-            {v.poolUid}
-          </Field>
-        )}
+        <Field label="Pool UID" mono>
+          {v.poolUid}
+        </Field>
         {v.environmentUid && (
           <Field label="Environment UID" mono>
             {v.environmentUid}
@@ -507,7 +505,6 @@ const PICKER_COLUMNS = 5;
 const INVENTORY_COLUMNS = 9;
 
 function poolLabel(v: Volume, poolNames: ReadonlyMap<string, string> | undefined): string {
-  if (!v.poolUid) return "Unpooled";
   return poolNames?.get(v.poolUid) ?? (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid;
 }
 
@@ -540,7 +537,7 @@ function VolumeTable({
     [
       v.uid,
       v.poolUid,
-      v.poolUid && poolNames?.get(v.poolUid),
+      poolNames?.get(v.poolUid),
       storageClass(v),
       layoutName(v.layout),
       purposeName(v.purpose),
@@ -778,7 +775,7 @@ export function VolumesPage(): JSX.Element {
   const { items, current, status } = useVolumeInventory();
   // Pools have a list but no watch. Re-read their totals when reservations
   // change. A response for an older set of volumes must not replace this one.
-  const reservations = useMemo(() => items?.flatMap((v) => (v.poolUid ? [[v.poolUid, v.uid]] : [])) ?? [], [items]);
+  const reservations = useMemo(() => items?.map((v) => [v.poolUid, v.uid]) ?? [], [items]);
   const pools = useQuery({
     queryKey: ["storage-pool-inventory", reservations],
     queryFn: listStoragePools,

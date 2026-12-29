@@ -53,7 +53,6 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
   const row = (id: string) =>
     table.getByRole("row").filter({ has: page.getByRole("button", { name: id, exact: true }) });
   await expect(row("98f6fba0")).toContainText("builds");
-  await expect(row("fc25c091")).toContainText("Unpooled");
   await expect(row("0a5e7c31").getByRole("img", { name: /cannot use it/ })).toBeVisible();
   await expect(table.getByRole("link", { name: "ready-environment" })).toHaveAttribute(
     "href",

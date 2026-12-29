@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
@@ -164,8 +165,8 @@ func TestProvisionReservedVolumesBeforeLaunch(t *testing.T) {
 	box.Status.Volumes = nil
 	recordLegacyEnvironment(t, r, box)
 	for _, v := range []recordstore.Volume{
-		{UID: uuid.MustParse(box.Spec.HarnessStoreUID), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: box.Spec.Backend.StateLayout(), Kubernetes: recordstore.KubernetesVolume{StorageClass: "ssd"}, CapacityBytes: 10 << 30},
-		{UID: uuid.MustParse(box.Spec.WorkspaceVolumeUID), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: box.Spec.Backend.WorkspaceLayout(), Kubernetes: recordstore.KubernetesVolume{StorageClass: "hdd"}, CapacityBytes: 100 << 30},
+		{UID: uuid.MustParse(box.Spec.HarnessStoreUID), PoolUID: recordstoretesting.Pool(t, r.Rows, "ssd"), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: box.Spec.Backend.StateLayout(), CapacityBytes: 10 << 30},
+		{UID: uuid.MustParse(box.Spec.WorkspaceVolumeUID), PoolUID: recordstoretesting.Pool(t, r.Rows, "hdd"), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: box.Spec.Backend.WorkspaceLayout(), CapacityBytes: 100 << 30},
 	} {
 		if _, err := r.Rows.CreateVolume(t.Context(), v); err != nil {
 			t.Fatal(err)
