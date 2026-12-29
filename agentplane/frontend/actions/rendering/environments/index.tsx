@@ -5,14 +5,18 @@ import {
   type EnvironmentDescriptor,
   EnvironmentPhaseSchema,
   EnvironmentService,
+  KubernetesVolumeStateSchema,
   OperatingModeSchema,
   ReadinessStateSchema,
   ResumeOutcome,
+  type Volume,
 } from "../../../../controlplane/environments/api/environment_service_pb";
+import { VolumePurposeSchema } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
-import { getEnvironmentRead, listEnvironmentsRead } from "../../schemas/environment_reads";
+import { getEnvironmentRead, listEnvironmentsRead, listVolumesRead } from "../../schemas/environment_reads";
 import { enumLabel } from "../session_widgets";
 import { EnvironmentLink } from "../../../references/links";
+import { formatBytes } from "../../../ui/format_bytes";
 import type { ActionPresentation } from "../presentation";
 
 function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
@@ -35,6 +39,27 @@ function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
       ) : (
         phase && <Text size="sm">{phase}</Text>
       )}
+    </Stack>
+  );
+}
+
+function VolumeEntry({ value }: { value: Volume }): ReactNode {
+  const backing = value.backing;
+  const facts = [
+    enumLabel(VolumePurposeSchema, value.purpose),
+    value.capacityBytes > 0n && formatBytes(value.capacityBytes),
+    backing.case === "kubernetes" && enumLabel(KubernetesVolumeStateSchema, backing.value.state),
+    value.deleting && "Deleting",
+  ].filter(Boolean);
+  return (
+    <Stack gap={4}>
+      <Text size="sm" fw={600}>
+        Volume {value.uid}
+      </Text>
+      {facts.length > 0 && <Text size="sm">{facts.join(" · ")}</Text>}
+      <Text size="sm">
+        {value.environmentUid ? `Attached to environment UID ${value.environmentUid}` : "Unattached"}
+      </Text>
     </Stack>
   );
 }
@@ -78,6 +103,24 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
         ) : (
           <Text size="sm">No environment returned.</Text>
         ),
+    }),
+    rpcRead(listVolumesRead, {
+      label: "List volumes",
+      args: ({ args }) => <Text size="sm">Retained volumes{args.afterUid ? ` · after UID ${args.afterUid}` : ""}</Text>,
+      result: ({ result }) => (
+        <Stack gap="sm">
+          {result.volumes.length ? (
+            result.volumes.map((item) => <VolumeEntry key={item.uid} value={item} />)
+          ) : (
+            <Text size="sm">No retained volumes.</Text>
+          )}
+          {result.nextAfterUid && (
+            <Text size="sm" c="dimmed">
+              More volumes available.
+            </Text>
+          )}
+        </Stack>
+      ),
     }),
     rpcCall(EnvironmentService.method.resumeEnvironment, {
       label: "Resume environment",

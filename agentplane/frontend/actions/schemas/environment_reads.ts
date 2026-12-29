@@ -12,3 +12,9 @@ export const getEnvironmentRead: NativeRead<typeof EnvironmentService.method.get
   { environmentUid: true },
   ({ environmentUid }) => `UID ${environmentUid}`
 );
+
+export const listVolumesRead: NativeRead<typeof EnvironmentService.method.listVolumes> = nativeRead(
+  EnvironmentService.method.listVolumes,
+  { afterUid: true },
+  ({ afterUid }) => `Retained volumes${afterUid ? ` · after UID ${afterUid}` : ""}`
+);
