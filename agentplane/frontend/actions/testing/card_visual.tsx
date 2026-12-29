@@ -49,28 +49,28 @@ function mountCard(width: number, card: ReactNode): void {
   );
 }
 
-Object.assign(window, {
-  agentplaneVisual: {
-    mountSshApproval(width: number): void {
-      const actions = {
-        requests: [SSH_PENDING_ACTION],
-        loading: false,
-        stream: null,
-        applyDecision: () => {
-          throw new Error("Action presentation fixtures do not execute decisions.");
-        },
-      };
-      mountCard(
-        width,
-        <ActionRequestsContext.Provider value={actions}>
-          <PendingActionCard request={SSH_PENDING_ACTION} />
-        </ActionRequestsContext.Provider>
-      );
-    },
-    mountReceipt(width: number, action: ActionKey, args: ActionArguments, result: JsonValue, compact: boolean): void {
-      const receipt = actionReceipt(action, args, result);
-      if (action.group === "sandbox") receipt.title = `Review ${action.name} result`;
-      mountCard(width, <ActionHistoryCard request={receipt} mcp={action.group !== "sandbox"} compact={compact} />);
-    },
+export const cardGallery = {
+  mountSshApproval(width: number): void {
+    const actions = {
+      requests: [SSH_PENDING_ACTION],
+      loading: false,
+      stream: null,
+      applyDecision: () => {
+        throw new Error("Action presentation fixtures do not execute decisions.");
+      },
+    };
+    mountCard(
+      width,
+      <ActionRequestsContext.Provider value={actions}>
+        <PendingActionCard request={SSH_PENDING_ACTION} />
+      </ActionRequestsContext.Provider>
+    );
   },
-});
+  mountReceipt(width: number, action: ActionKey, args: ActionArguments, result: JsonValue, compact: boolean): void {
+    const receipt = actionReceipt(action, args, result);
+    if (action.group === "sandbox") receipt.title = `Review ${action.name} result`;
+    mountCard(width, <ActionHistoryCard request={receipt} mcp={action.group !== "sandbox"} compact={compact} />);
+  },
+};
+Object.assign(window, { cardGallery });
+export type CardGallery = typeof cardGallery;

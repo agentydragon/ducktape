@@ -1,9 +1,7 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle", "agentplane_visual_test")
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
-
-# gazelle:exclude test_visual_rule_renderer.py
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
@@ -154,14 +152,6 @@ copy_file(
     testonly = True,
     src = "//agentplane/frontend/testing:visual_index_html",
     out = "rule_renderer_visual/index.html",
-)
-
-agentplane_visual_test(
-    name = "visual_rule_renderer",
-    src = "test_visual_rule_renderer.py",
-    bundle = ":rule_renderer_visual_bundle",
-    index = ":rule_renderer_visual_index",
-    title = "Agentplane: PolicySet rule renderers",
 )
 
 agentplane_vitest_test(

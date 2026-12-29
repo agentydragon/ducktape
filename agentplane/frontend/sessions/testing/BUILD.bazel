@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
@@ -444,6 +445,86 @@ agentplane_ts_visual_test(
         "//agentplane/app/api:app_service_pb",
         "//agentplane/frontend/testing:network",
         "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["session_scenes_entry.ts"],
+    suite = "session_scenes",
+    title = "session scenes",
+    deps = [
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:app_fixtures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["session_history_entry.ts"],
+    suite = "session_history",
+    title = "session history",
+    deps = [
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:app_fixtures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["rollouts_entry.ts"],
+    suite = "rollouts",
+    title = "rollouts",
+    deps = [
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:app_fixtures",
+    ],
+)
+
+ts_library(
+    name = "history_gestures",
+    srcs = ["history_gestures.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/playwright"],
+)
+
+js_library(
+    name = "history_recorders",
+    srcs = [
+        "session_page.js",
+    ],
+    deps = ["//agentplane/app/testing:session_view_recorder"],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["live_history_entry.ts"],
+    suite = "live_history",
+    title = "live history",
+    deps = [
+        ":history_gestures",
+        ":history_recorders",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:app_fixtures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["history_pagination_entry.ts"],
+    suite = "history_pagination",
+    title = "history pagination",
+    deps = [
+        ":history_gestures",
+        ":history_recorders",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:app_fixtures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["history_layout_entry.ts"],
+    suite = "history_layout",
+    title = "history layout",
+    deps = [
+        ":history_gestures",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:app_fixtures",
     ],
 )
 

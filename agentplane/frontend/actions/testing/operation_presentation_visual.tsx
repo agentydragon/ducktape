@@ -62,5 +62,5 @@ export function OperationPresentationVisual(): JSX.Element {
 }
 
 Object.assign(window, {
-  agentplaneVisual: { mountOperationPresentation: () => mount(<OperationPresentationVisual />) },
+  mountOperations: () => mount(<OperationPresentationVisual />),
 });

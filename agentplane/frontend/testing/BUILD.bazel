@@ -1,38 +1,14 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
-load("//devinfra/python:defs.bzl", "py_library")
 
 package(
     default_testonly = True,
     default_visibility = [
         "//agentplane/app:__subpackages__",
         "//agentplane/frontend:__subpackages__",
-    ],
-)
-
-py_library(
-    name = "visual_assertions",
-    srcs = ["visual_assertions.py"],
-    deps = [
-        "//testing/frontend_visual:capture",
-        "//testing/frontend_visual:page_capture",
-        "@pypi//playwright",
-    ],
-)
-
-py_library(
-    name = "visual_fixtures",
-    srcs = ["visual_fixtures.py"],
-    deps = [
-        ":app",
-        "//testing/frontend_visual:capture",
-        "//testing/frontend_visual:viewports",
-        "@pypi//pytest",
-        "@pypi//pytest_asyncio",
     ],
 )
 
@@ -85,23 +61,11 @@ ts_library(
     tsconfig = TSCONFIG,
 )
 
-py_library(
-    name = "app",
-    srcs = ["app.py"],
-    deps = [
-        "//agentplane/proto:event_pb2",
-        "@pypi//playwright",
-        "@pypi//protobuf",
-    ],
-)
-
 typed_lint_sources(
     name = "typed_lint_srcs",
     visibility = ["//agentplane/frontend:__pkg__"],
 )
 
-# Python visual tests mount the app against canned inventory and runner events.
-# Python calls fixture builders and mounts explicitly; JSON files contain recorded event rows only.
 js_library(
     name = "visual_rollouts",
     srcs = [
@@ -187,11 +151,11 @@ ts_library(
 )
 
 ts_library(
-    name = "python_entry",
+    name = "app_fixtures",
     srcs = [
+        "app_fixtures.ts",
         "live_session.ts",
         "paged_history.ts",
-        "python_entry.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
@@ -217,13 +181,6 @@ ts_library(
         "//agentplane/proto:session_pb",
         "//util/frontend/transcript:history_sizes",
     ],
-)
-
-agentplane_visual_bundle(
-    name = "visual_bundle",
-    entry_point = "python_entry.js",
-    output_dir = "visual",
-    deps = [":python_entry"],
 )
 
 ts_library(

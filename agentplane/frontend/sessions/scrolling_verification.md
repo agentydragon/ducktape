@@ -51,7 +51,7 @@ real backend. Finished command layout uses deterministic fixtures.
   reading earlier pages. Exercise older pages arriving mid-gesture, continuous scrolling across a
   prepend, repeated pagination through uneven heights, and following on from the same cursor with the draft intact after a
   long offline gap.
-- [`//agentplane/frontend:visual_history_layout`](../test_visual_history_layout.py) checks
+- [`//agentplane/frontend/sessions/testing:visual_history_layout_test`](testing/history_layout.test.ts) checks
   disclosure position and whether long output stays collapsible while reading it, both mid-session
   and following on desktop and phone. For nested tool steps, the shared
   [viewport test](../../../util/frontend/transcript/test_virtualized_history_scroll.py) isolates
@@ -65,7 +65,7 @@ precedent, including for a `content-visibility` and native `overflow-anchor` exp
 [#7829](https://github.com/agentydragon/ducktape/issues/7829).
 
 1. Run each candidate and an unmodified `devel` control three times. Include the Agentplane targets
-   above, all `visual_*` targets in `//agentplane/frontend`, the frontend Vitest specs
+   above, all `visual_*` targets in `//agentplane/frontend/...`, the frontend Vitest specs
    (`*_test` under `//agentplane/frontend/...`) and
    `//agentplane/frontend/actions/push/service_worker:sw_test`.
 2. Require **3/3 for every guarantee**, including streaming and idle resize. Verify the setup

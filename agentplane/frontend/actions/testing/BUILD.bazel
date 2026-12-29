@@ -1,9 +1,8 @@
 load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test", "agentplane_visual_bundle")
-load("//agentplane/frontend/actions:visual_groups.bzl", "visual_group_bundles")
+load("//agentplane/frontend/actions:visual_groups.bzl", "gallery_test", "visual_group_bundles", "visual_group_tests")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
-load("//devinfra/python:defs.bzl", "py_library")
 
 package(
     default_testonly = True,
@@ -133,26 +132,6 @@ agentplane_visual_bundle(
 
 visual_group_bundles()
 
-py_library(
-    name = "home_assistant",
-    srcs = ["home_assistant.py"],
-    deps = [":action_presentation_cases"],
-)
-
-py_library(
-    name = "action_presentation_cases",
-    srcs = ["action_presentation_cases.py"],
-    deps = [
-        "//agentplane/frontend/testing:app",
-        "//agentplane/frontend/testing:visual_fixtures",
-        "//testing/frontend_visual:capture",
-        "//testing/frontend_visual:page_capture",
-        "//testing/frontend_visual:viewports",
-        "@pypi//playwright",
-        "@pypi//pytest",
-    ],
-)
-
 ts_library(
     name = "card_harness",
     srcs = ["card_visual.tsx"],
@@ -231,5 +210,52 @@ agentplane_ts_visual_test(
     title = "mcp servers",
     deps = ["//agentplane/frontend/testing:visual_app"],
 )
+
+ts_library(
+    name = "presentation_cases",
+    srcs = ["presentation_cases.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":visual_harness",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/playwright",
+        "//:node_modules/vitest",
+        "//testing/frontend_visual:visual_page",
+    ],
+)
+
+ts_library(
+    name = "manage_updates",
+    srcs = ["manage_updates.ts"],
+    tsconfig = TSCONFIG,
+    deps = [":presentation_cases"],
+)
+
+gallery_test(
+    "operation_presentation",
+    "operation",
+    [":operation_harness"],
+)
+
+gallery_test(
+    "action_cards",
+    "card",
+    [
+        ":card_harness",
+        "//:node_modules/@bufbuild/protobuf",
+    ],
+)
+
+gallery_test(
+    "sticky_receipt",
+    "home_assistant",
+    [
+        ":presentation_cases",
+        ":manage_updates",
+    ],
+    tags = ["manual"],
+)
+
+visual_group_tests()
 
 check_vitest_specs()

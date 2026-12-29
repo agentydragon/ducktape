@@ -27,17 +27,31 @@ interface Viewport {
 export const desktop: Viewport = { width: 1200, height: 900, scale: 1 };
 export const mobile: Viewport = { width: 412, height: 915, scale: 2.625 };
 
-type Capture = (options?: {
+export type Capture = (options?: {
   checkpoint?: string;
+  label?: string;
   target?: Locator;
   include?: Locator;
   clearHover?: boolean;
-}) => Promise<void>;
-type VisualBody = (page: Page, capture: Capture, viewport: Viewport) => Promise<void>;
+}) => Promise<Buffer>;
+export type Diagnostics = (checkpoint: string, data: unknown) => void;
+type VisualBody = (page: Page, capture: Capture, viewport: Viewport, diagnostics: Diagnostics) => Promise<void>;
+
+// Bazel shards a spec by case. Keep registration order deterministic so every
+// desktop and phone case runs on exactly one worker.
+let ordinal = 0;
+function register(id: string, viewport: Viewport, body: VisualBody): void {
+  const count = Number(process.env.TEST_TOTAL_SHARDS ?? 1);
+  if (count > 1) {
+    if (ordinal === 0) fs.writeFileSync(env("TEST_SHARD_STATUS_FILE"), "");
+    if (ordinal++ % count !== Number(env("TEST_SHARD_INDEX"))) return;
+  }
+  it(id, () => run(id, viewport, body));
+}
 
 export function visual(name: string, screens: Viewport | "both" | "touch", body: VisualBody): void {
   if (typeof screens !== "string") {
-    it(name, () => run(name, screens, body));
+    register(name, screens, body);
     return;
   }
   for (const [label, viewport] of [
@@ -45,7 +59,7 @@ export function visual(name: string, screens: Viewport | "both" | "touch", body:
     ["mobile", { ...mobile, hasTouch: screens === "touch" }],
   ] as const) {
     const id = name + "[" + label + "]";
-    it(id, () => run(id, viewport, body));
+    register(id, viewport, body);
   }
 }
 
@@ -79,13 +93,13 @@ export async function waitForStable(page: Page): Promise<void> {
 }
 
 async function run(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
-  const publish = (role: "screenshot" | "trace", source: string, checkpoint?: string) =>
+  const publish = (role: "screenshot" | "trace" | "diagnostics", source: string, checkpoint?: string, label?: string) =>
     publishFile(env("TEST_UNDECLARED_OUTPUTS_DIR"), {
       caseId,
       role,
       source,
       checkpoint,
-      label: checkpoint ?? caseId,
+      label: label ?? checkpoint ?? caseId,
       title: env("VISUAL_TITLE"),
     });
   const { width, height, scale, hasTouch } = viewport;
@@ -145,7 +159,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       await page.goto(pathToFileURL(join(root, env("HARNESS_PATH"))).href);
       await body(
         page,
-        async ({ checkpoint, target, include, clearHover } = {}) => {
+        async ({ checkpoint, label, target, include, clearHover } = {}) => {
           if (clearHover) await page.mouse.move(0, 0);
           await waitForStable(page);
           // Match testing/frontend_visual/page_capture.py: repaint after scrolling so
@@ -166,10 +180,16 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
             (element, extra) => window.captureDiagnostics([element], extra).clip,
             extra
           );
-          await page.screenshot({ path, clip, fullPage: clip !== undefined });
-          publish("screenshot", path, checkpoint);
+          const png = await page.screenshot({ path, clip, fullPage: clip !== undefined });
+          publish("screenshot", path, checkpoint, label);
+          return png;
         },
-        viewport
+        viewport,
+        (checkpoint, data) => {
+          const path = join(profile, "diagnostics.json");
+          fs.writeFileSync(path, JSON.stringify(data));
+          publish("diagnostics", path, checkpoint);
+        }
       );
       expect(errors).toEqual([]);
     } finally {

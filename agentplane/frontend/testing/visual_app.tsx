@@ -1020,7 +1020,7 @@ registerRoutes(
   })
 );
 
-// Mutable mock service state; Python fixture methods change it before mounting React.
+// Mutable mock service state; fixture builders change it before mounting React.
 let previewAction: ActionRequest | null = null;
 let actionIntegrationSummaries: Record<string, JsonValue> | null = null;
 export function mountApp(

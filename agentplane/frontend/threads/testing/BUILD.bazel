@@ -1,0 +1,28 @@
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(
+    default_testonly = True,
+    default_visibility = [
+        "//agentplane/app:__subpackages__",
+        "//agentplane/frontend:__subpackages__",
+    ],
+)
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["authored_threads_entry.ts"],
+    suite = "authored_threads",
+    title = "authored threads",
+    deps = [
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:app_fixtures",
+    ],
+)
+
+check_vitest_specs()

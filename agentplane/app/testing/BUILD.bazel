@@ -1,3 +1,5 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+
 # gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
 # gazelle:resolve py agentplane.app.api.app_service_pb2 //agentplane/app/api:app_service_pb2
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
@@ -460,4 +462,10 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
+)
+
+js_library(
+    name = "session_view_recorder",
+    srcs = ["session_view_marks.js"],
+    visibility = ["//agentplane/frontend/sessions/testing:__pkg__"],
 )

@@ -1,7 +1,9 @@
 load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
 
 package(
     default_testonly = True,
@@ -64,6 +66,18 @@ agentplane_ts_visual_test(
         "//agentplane/frontend/identities/testing:identities",
         "//agentplane/frontend/testing:visual_app",
     ],
+)
+
+ts_visual_test(
+    name = "visual_rule_renderer_test",
+    srcs = ["rule_renderer.test.ts"],
+    assets = [
+        "//agentplane/frontend/policy:rule_renderer_visual_bundle_js",
+        "//agentplane/frontend/policy:rule_renderer_visual_bundle_css",
+    ],
+    harness = "//agentplane/frontend/policy:rule_renderer_visual_index",
+    test_rule = agentplane_vitest_test,
+    title = "Agentplane: policy rule renderer",
 )
 
 check_vitest_specs()

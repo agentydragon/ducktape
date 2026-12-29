@@ -16,6 +16,13 @@ import {
 } from "./visual_fixtures";
 import { mount } from "../../testing/mount";
 
+export interface ActionControls {
+  actionRendererKeys(): string[];
+  showActionPreview(action: ActionKey, args: ActionArguments, summaries: Record<string, JsonValue> | null): void;
+  showActionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): void;
+  mountActionPresentations(sidebarWidth: number, detailWidth: number, mcp: boolean): void;
+}
+
 export function installActionVisuals(registry: ActionRegistry): void {
   const rendering = new ActionRendering(registry);
   let pending: ActionRequest | undefined;
@@ -24,7 +31,7 @@ export function installActionVisuals(registry: ActionRegistry): void {
   registerRoutes(...actionIntegrationSummaryRoutes(() => integrationSummaries));
 
   Object.assign(window, {
-    agentplaneVisual: {
+    actionGallery: {
       actionRendererKeys(): string[] {
         return Array.from(registry, ([group, renderers]) =>
           Array.from(renderers.keys(), (name) => `${group}.${name}`)
@@ -53,6 +60,6 @@ export function installActionVisuals(registry: ActionRegistry): void {
           </ActionRenderingContext.Provider>
         );
       },
-    },
+    } satisfies ActionControls,
   });
 }

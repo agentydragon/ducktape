@@ -1,16 +1,9 @@
-# gazelle:exclude test_visual_history.py
-# gazelle:exclude test_visual_history_layout.py
-# gazelle:exclude test_visual_live_history.py
-# gazelle:exclude test_visual_navigation.py
-# gazelle:exclude test_visual_scenes.py
-
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_test")
-load(":visual_tests.bzl", "agentplane_visual_test")
 
 package(default_visibility = [
     "//agentplane/app:__subpackages__",
@@ -44,13 +37,16 @@ typed_lint_sources(
         "//agentplane/frontend/environments/testing:typed_lint_srcs",
         "//agentplane/frontend/sessions:typed_lint_srcs",
         "//agentplane/frontend/threads:typed_lint_srcs",
+        "//agentplane/frontend/threads/testing:typed_lint_srcs",
         "//agentplane/frontend/thread_sessions:typed_lint_srcs",
         "//agentplane/frontend/storage:typed_lint_srcs",
         "//agentplane/frontend/composer:typed_lint_srcs",
+        "//agentplane/frontend/composer/testing:typed_lint_srcs",
         "//agentplane/frontend/sessions/fold:typed_lint_srcs",
         "//agentplane/frontend/sessions/history_sync:typed_lint_srcs",
         "//agentplane/frontend/sessions/testing:typed_lint_srcs",
         "//agentplane/frontend/shell:typed_lint_srcs",
+        "//agentplane/frontend/shell/testing:typed_lint_srcs",
         "//agentplane/frontend/system:typed_lint_srcs",
         "//agentplane/frontend/testing:typed_lint_srcs",
         "//agentplane/frontend/transport:typed_lint_srcs",
@@ -177,48 +173,6 @@ vitest_config(
     ],
     environment = "node",
     setup_files = ["//util/frontend:test_setup.js"],
-)
-
-agentplane_visual_test(
-    name = "visual_scenes",
-    src = "test_visual_scenes.py",
-    shard_count = 4,
-    title = "Agentplane: mounted views",
-)
-
-agentplane_visual_test(
-    name = "visual_history",
-    src = "test_visual_history.py",
-    shard_count = 4,
-    title = "Agentplane: history",
-)
-
-agentplane_visual_test(
-    name = "visual_history_layout",
-    src = "test_visual_history_layout.py",
-    shard_count = 2,
-    test_deps = ["//agentplane/frontend/sessions/testing:history_interactions"],
-    title = "Agentplane: history layout",
-)
-
-agentplane_visual_test(
-    name = "visual_live_history",
-    src = "test_visual_live_history.py",
-    shard_count = 2,
-    test_deps = [
-        "//agentplane/app/testing:session_view_marks",
-        "//agentplane/frontend/sessions/testing:history_interactions",
-        "//agentplane/proto:event_pb2",
-        "@pypi//protobuf",
-    ],
-    title = "Agentplane: live history",
-)
-
-agentplane_visual_test(
-    name = "visual_navigation",
-    src = "test_visual_navigation.py",
-    shard_count = 2,
-    title = "Agentplane: navigation",
 )
 
 check_vitest_specs()
