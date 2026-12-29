@@ -116,12 +116,12 @@ BEGIN
     END IF;
     RETURN NEW;
 END $$;
-CREATE TRIGGER test_hold_delivery_settlement BEFORE UPDATE ON dispatch
+CREATE TRIGGER test_hold_delivery_settlement BEFORE UPDATE ON dispatch_record
 FOR EACH ROW EXECUTE FUNCTION test_hold_delivery_settlement('{command}');
 SELECT pg_advisory_lock(16422, 1);
 SELECT 'test-gate-held';
 """
-    release = "SELECT pg_advisory_unlock(16422, 1);\nDROP TRIGGER IF EXISTS test_hold_delivery_settlement ON dispatch;\nDROP FUNCTION IF EXISTS test_hold_delivery_settlement();\n"
+    release = "SELECT pg_advisory_unlock(16422, 1);\nDROP TRIGGER IF EXISTS test_hold_delivery_settlement ON dispatch_record;\nDROP FUNCTION IF EXISTS test_hold_delivery_settlement();\n"
     async with _held_database_gate(cluster, DATABASE, setup, release):
         yield
 
