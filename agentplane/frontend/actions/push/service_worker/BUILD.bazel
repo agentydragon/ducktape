@@ -46,6 +46,7 @@ ts_library(
         "//agentplane/frontend/actions:action_client",
         "//agentplane/frontend/actions:notifications",
         "//agentplane/frontend/actions/push:preview_preference",
+        "//agentplane/frontend/actions/push:target_names",
     ],
 )
 
@@ -71,12 +72,14 @@ vitest_test(
         "//agentplane/action_service/api:action_service_pb",
         "//agentplane/action_service/api:execution_profile_mode_pb",
         "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/actions/testing:proto_fixtures",
         "//agentplane/frontend/actions/testing:rpc_fixtures",
         "//agentplane/frontend/testing:connect_fetch",
         "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:volume_pb",
     ],
 )
 

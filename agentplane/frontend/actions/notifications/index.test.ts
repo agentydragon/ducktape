@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "@bufbuild/protobuf";
 
 import { actionRequest } from "../testing/proto_fixtures";
-import { formatActionNotification } from "./index";
+import { formatActionNotification, notificationTarget } from "./index";
 import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HistoryService } from "../../../history_service/api/history_service_pb";
@@ -210,6 +210,42 @@ describe("action notification formatting", () => {
         actionRequest({ action: { group, name }, arguments: args, title: "", description: "Requested from a Session." })
       )
     ).toEqual({ title, text: "Requested from a Session." });
+  });
+
+  it.each([
+    {
+      ...rpcInvocation(environments.deleteEnvironment, { environmentUid: "uid-1" }),
+      resolved: "box",
+      title: "Delete environment · box",
+    },
+    {
+      ...rpcInvocation(environments.getVolume, { uid: "uid-1" }),
+      resolved: "workspace of box",
+      title: "Inspect volume · workspace of box",
+    },
+    {
+      ...rpcInvocation(sessions.submitInput, { sessionId: "uid-1", commandId: TEST_COMMAND }),
+      resolved: "Fix export",
+      title: "Submit Session input · Fix export",
+    },
+    {
+      group: "history",
+      name: "wait_for_turn",
+      args: { session_id: "uid-1" },
+      resolved: "Fix export",
+      title: "Wait for a Session turn · Fix export",
+    },
+  ])("names the target of $group / $name by its resolved name", ({ group, name, args, resolved, title }) => {
+    const request = actionRequest({ action: { group, name }, arguments: args, title: "" });
+    expect(notificationTarget(request)?.id).toBe("uid-1");
+    expect(formatActionNotification(request, new Map([["uid-1", resolved]])).title).toBe(title);
+  });
+
+  it.each([
+    rpcInvocation(sessions.createSession, { sessionId: TEST_SESSION }),
+    rpcInvocation(environments.createVolume, { uid: "volume-1" }),
+  ])("looks up no name for the record $group / $name creates", ({ group, name, args }) => {
+    expect(notificationTarget(actionRequest({ action: { group, name }, arguments: args, title: "" }))).toBeUndefined();
   });
 
   it("snapshots the fallback for an unhandled Action", () => {

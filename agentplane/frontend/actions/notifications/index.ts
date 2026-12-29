@@ -5,10 +5,14 @@ import { gmailTitles } from "../schemas/gmail_titles";
 import { grocyTitles } from "../schemas/grocy_titles";
 import { homeAssistantTitles } from "../schemas/home_assistant_titles";
 import { tanaTitles } from "../schemas/tana_titles";
-import { fixedActionNotification } from "./common";
-import { environmentActionGroup, environmentNotificationFormatters } from "./environments";
-import { historyActionGroup, historyNotificationFormatters } from "./history";
-import { sessionActionGroup, sessionNotificationFormatters } from "./sessions";
+import { fixedActionNotification, type NotificationTarget, targetId } from "./common";
+import {
+  environmentActionGroup,
+  environmentNotificationFormatters,
+  environmentNotificationTargets,
+} from "./environments";
+import { historyActionGroup, historyNotificationFormatters, historyNotificationTargets } from "./history";
+import { sessionActionGroup, sessionNotificationFormatters, sessionNotificationTargets } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
 import { pushFilesNotification } from "./github/push_files";
@@ -145,6 +149,22 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
 ]);
+
+const NOTIFICATION_TARGETS: ReadonlyMap<string, ReadonlyMap<string, NotificationTarget>> = new Map([
+  [environmentActionGroup, environmentNotificationTargets],
+  [sessionActionGroup, sessionNotificationTargets],
+  [historyActionGroup, historyNotificationTargets],
+]);
+
+/** The existing record the request's notification names, for the service worker to look up by ID. Its current
+ * name, keyed by that ID, goes to `formatActionNotification`. */
+export function notificationTarget(
+  request: ActionRequest
+): { kind: NotificationTarget["kind"]; id: string } | undefined {
+  const target = actionPresentation(NOTIFICATION_TARGETS, actionIdentity(request));
+  const id = target && targetId(request, target);
+  return id ? { kind: target.kind, id } : undefined;
+}
 
 /** Format a pending Action for the OS notification surface. Unknown Actions use only their
  * caller-authored summary and description; arbitrary arguments can be large or sensitive. */
