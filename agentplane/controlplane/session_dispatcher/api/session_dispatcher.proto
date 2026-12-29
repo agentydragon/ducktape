@@ -17,8 +17,6 @@ import "agentplane/proto/browser_access.proto";
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/empty.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb";
-
 // One RPC per command, mirroring the runner's. Each stores the command durably and answers with its
 // `Dispatch` in `DELIVERY_STATE_QUEUED_IN_DISPATCHER`, or fail `NOT_FOUND` for an Environment that does not exist;
 // none waits for delivery. `command_id` is the
