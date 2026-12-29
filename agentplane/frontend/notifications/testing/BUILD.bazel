@@ -19,10 +19,10 @@ ts_library(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sessions/testing:session_ids",
         "//agentplane/frontend/testing:clock",
         "//agentplane/frontend/testing:fetch_mock",
         "//agentplane/frontend/testing:network",
-        "//agentplane/frontend/testing:session_ids",
         "//agentplane/subscriptions/api:notifications_pb",
     ],
 )

@@ -1,11 +1,8 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_test")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
-load(":visual_groups.bzl", "visual_group_tests")
-# gazelle:exclude test_visual_*.py
 
 package(default_visibility = [
     "//agentplane/app:__subpackages__",
@@ -491,35 +488,3 @@ agentplane_vitest_test(
 )
 
 check_vitest_specs()
-
-visual_group_tests()
-
-agentplane_visual_test(
-    name = "visual_operation_presentation",
-    src = "test_visual_operation_presentation.py",
-    bundle = "//agentplane/frontend/actions/testing:operation_bundle",
-    index = "//agentplane/frontend/actions/testing:operation_index",
-    title = "Agentplane: shared Action presentation",
-)
-
-agentplane_visual_test(
-    name = "visual_action_cards",
-    src = "test_visual_action_cards.py",
-    bundle = "//agentplane/frontend/actions/testing:card_bundle",
-    index = "//agentplane/frontend/actions/testing:card_index",
-    title = "Agentplane: Action approvals and receipts",
-)
-
-# The compositor bug is intermittent. Run the pixel comparison explicitly when testing a fix.
-agentplane_visual_test(
-    name = "visual_sticky_receipt",
-    src = "test_visual_sticky_receipt.py",
-    bundle = "//agentplane/frontend/actions/testing:home_assistant_bundle",
-    index = "//agentplane/frontend/actions/testing:home_assistant_index",
-    tags = ["manual"],
-    test_deps = [
-        "//agentplane/frontend/actions/testing:home_assistant",
-        "@pypi//pillow",
-    ],
-    title = "Agentplane: sticky receipt after a scroll round trip",
-)

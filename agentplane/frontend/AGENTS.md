@@ -7,40 +7,39 @@ mounted without an uncaught error. Before calling a component/stylesheet change 
 rendered PNG of every state you touched, via either:
 
 - CI's `pr-visuals` PR comment (before/after/diff for every visual scenario), or
-- `bbr test //agentplane/frontend:visual_history --test_filter=<test-name> --noremote_accept_cached --nocache_test_results`,
-  then fetch the PNG from undeclared outputs with `bbapi artifact list <invocation-id>` (name as
-  passed to `view.capture()`) and `bbapi artifact download <invocation-id> "<name>.png"`. Failure
-  in another shard: `bbapi target log <invocation-id> //agentplane/frontend:visual_history --failed`.
+- `bbr test //agentplane/frontend/sessions/visual:visual_session_history_test --nocache_test_results`,
+  then inspect the PNGs from `bbapi artifact list <invocation-id>` and
+  `bbapi artifact download <invocation-id> "<name>.png"`. For a failing shard, use
+  `bbapi target log <invocation-id> //agentplane/frontend/sessions/visual:visual_session_history_test --failed`.
 
 Run the app interactively only when a static screenshot cannot show the change (motion itself;
 visual tests disable animations).
 
 ## Adding a visual test
 
-Configure mock services through `AgentplaneFixture` (`testing/app.py`), then explicitly mount the app
-at a route (or the isolated disclosure specimen). The TypeScript harness exposes data builders and
-component mounts only: it never selects setup from a scene name or interprets a recipe object, and
-gets no switches that click, focus, scroll or inspect the DOM. Keep recorded payloads (e.g. rollout
-rows) as data, not route/flag catalogs.
+Put production-facing Playwright specs, browser entries and Bazel test targets in the feature's `visual/` package.
+Reserve `testing/` for shared fixtures, helpers and tests of that infrastructure.
 
-```python
-@pytest.mark.parametrize("viewport", [MOBILE], ids=["mobile"])
-async def test_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.recovery("tools")
-    await app.mount_thread(IDLE_SESSION)
-    # Assert readiness, interact with locators, then capture.
-    await view.capture()
-```
+- For an Action renderer example, add data to the provider's existing spec, e.g.
+  [environments](actions/visual/environments.test.ts). The shared [gallery runner](actions/visual/presentation_cases.ts)
+  handles rendering and capture.
+- For a dedicated suite, `agentplane_ts_visual_test(suite = "mcp_servers", ...)` pairs
+  [mcp_servers.fixture.ts](actions/visual/mcp_servers.fixture.ts) (or `.tsx`) with
+  [mcp_servers.test.ts](actions/visual/mcp_servers.test.ts). The fixture runs in Chromium.
+  Declare the suite's Window property alongside its assignment. In the Node spec, use
+  `import type {} from "./mcp_servers.fixture"` to load the declaration and
+  `page.evaluate(() => window.mcp.open("stale"))` to run the browser code.
 
-- Python owns readiness, clicks, scrolls, assertions and capture. Pass geometry explicitly from
-  `testing/frontend_visual/viewports.py` and crop locators to `view.capture()`.
-- `agentplane_visual_test` loads both fixture plugins. `view` owns browser cleanup. The app plugin
-  provides `app` and the default desktop viewport.
-- Screenshot names default to the pytest case ID and never select behavior; pass explicit names
-  only for extra checkpoints.
-- Each `visual_*` target owns one Python test file; BUILD names the module, not scenes. No
-  aggregate runner: run a target, or the group via `--test_tag_filters=visual`; filter by test
-  function or case ID.
+Run a single target or use `--test_tag_filters=visual` on `//agentplane/frontend/...`.
+
+- The browser entry exposes typed fixture builders and component mounts. Prefer a direct component
+  mount when the scenario doesn't depend on the shell. For app tests, explicitly configure mock
+  services and mount at a route. Keep recorded payloads as data, not route or flag catalogs.
+- The Vitest spec owns readiness, clicks, scrolls, assertions and captures. Pass the viewport to
+  `visual` and crop with `await capture({ target: locator })`. Use a distinct `checkpoint` for
+  each additional capture. Case IDs and checkpoints never select behavior.
+- See [the transcript message suite](sessions/visual/messages.test.ts) and
+  [the session inventory suite](sessions/visual/session_inventory.test.ts) for examples.
 
 ## Scrolling review scenes
 

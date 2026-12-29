@@ -2,6 +2,11 @@ load("//devinfra/python:defs.bzl", "py_library")
 
 package(default_testonly = True)
 
+exports_files(
+    ["chromium-flags.json"],
+    visibility = ["//testing/frontend_visual:__pkg__"],
+)
+
 py_library(
     name = "launcher",
     srcs = ["launcher.py"],

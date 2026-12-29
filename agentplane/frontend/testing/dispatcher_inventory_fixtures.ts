@@ -2,7 +2,12 @@ import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { HOUR, timestampAgo } from "./clock";
 import { liveRpcWatch, publishStreams } from "./network";
 import { rpcRoute, type Route } from "./fetch_mock";
-import { requiredSession, sessionById, SESSIONS, SESSIONS_WITH_ENVIRONMENTS } from "./session_fixtures";
+import {
+  requiredSession,
+  sessionById,
+  SESSIONS,
+  SESSIONS_WITH_ENVIRONMENTS,
+} from "../sessions/testing/session_fixtures";
 import {
   ARCHIVED_SESSION,
   CODEX_ACTIVITY_HISTORY_IDLE_SESSION,
@@ -16,8 +21,8 @@ import {
   SUSPENDED_SESSION,
   THREE_UNPROCESSED_SESSION,
   UNNAMED_STOPPED_SESSION,
-} from "./session_ids";
-import { sessionFixture, sessionView } from "./session_fixture";
+} from "../sessions/testing/session_ids";
+import { sessionFixture, sessionView } from "../sessions/testing/session_fixture";
 import { type SessionListItem } from "../sessions/inventory";
 import { AppService } from "../../app/api/app_service_pb";
 import { FeedStatus, HistoryService } from "../../history_service/api/history_service_pb";
@@ -284,7 +289,7 @@ function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: R
             session.metadata.archived || (flags.has("closedSession") && session.metadata.sessionId === IDLE_SESSION)
               ? SessionStatus_Admission.CLOSED
               : SessionStatus_Admission.OPEN,
-          // The retained HarnessStore volume in visual_entry.tsx, so its row shows the linked Session.
+          // The retained HarnessStore volume in visual_app.tsx, so its row shows the linked Session.
           harnessStoreUid: session.metadata.sessionId === RUNNING_SESSION ? "de124a9d-f271-4533-a721-b15667023ab2" : "",
         },
       })

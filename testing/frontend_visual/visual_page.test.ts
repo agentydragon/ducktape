@@ -1,0 +1,70 @@
+/// <reference types="node" />
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { desktop, runVisualCase } from "./visual_page";
+
+let output: string;
+beforeEach(() => {
+  // Keep the test's synthetic captures out of PR review.
+  output = mkdtempSync(join(process.env.TEST_TMPDIR ?? tmpdir(), "runner-"));
+  vi.stubEnv("TEST_UNDECLARED_OUTPUTS_DIR", output);
+  vi.stubEnv("VISUAL_TRACE", "0");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+for (const phase of ["without a capture", "after the last capture"]) {
+  it(
+    "rejects a handled unmatched request " + phase,
+    async () => {
+      await expect(
+        runVisualCase(phase, desktop, async (page, capture) => {
+          if (phase === "after the last capture") await capture();
+          await page.evaluate(async () => {
+            const ledger = { pending: [], violations: [] as string[] };
+            window.__visualNetworkLedger__ = ledger;
+            window.fetch = async () => {
+              ledger.violations.push("unmatched GET /unexpected");
+              return new Response(null, { status: 503 });
+            };
+            await fetch("/unexpected");
+          });
+        })
+      ).rejects.toThrow("unmatched GET /unexpected");
+    },
+    30000
+  );
+}
+
+it("pairs viewport and element screenshots with pre-capture diagnostics", async () => {
+  await runVisualCase("pair", desktop, async (page, capture) => {
+    await capture();
+    await capture({ target: page.getByRole("button"), checkpoint: "button" });
+  });
+  const root = join(output, "test-outputs");
+  const records = readdirSync(join(root, "records")).map(
+    (name) =>
+      JSON.parse(readFileSync(join(root, "records", name), "utf8")) as {
+        role: string;
+        checkpoint: string | null;
+        path: string;
+      }
+  );
+  expect(records).toHaveLength(4);
+  for (const checkpoint of [null, "button"]) {
+    const pair = records.filter((record) => record.checkpoint === checkpoint);
+    expect(pair.map((record) => record.role).sort()).toEqual(["diagnostics", "screenshot"]);
+    const record = pair.find((record) => record.role === "diagnostics");
+    if (!record) throw new Error("Missing capture diagnostics");
+    expect(JSON.parse(readFileSync(join(root, record.path), "utf8"))).toMatchObject({
+      case_id: "pair",
+      checkpoint,
+      sample: "before_screenshot",
+      viewport: { width: desktop.width, height: desktop.height },
+      target: checkpoint ? { tag: "button" } : null,
+    });
+  }
+}, 30000);
