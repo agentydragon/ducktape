@@ -1,5 +1,6 @@
 -- name: Claims :many
-SELECT owner_kind, claim_key FROM identity_claim WHERE identity_uid = $1
+SELECT (CASE WHEN owner_kind = 'sandbox' THEN 'environment' ELSE owner_kind END)::text AS owner_kind, claim_key
+FROM identity_claim WHERE identity_uid = $1
 ORDER BY owner_kind, claim_key LIMIT $2;
 
 -- name: LockClaimOwner :one

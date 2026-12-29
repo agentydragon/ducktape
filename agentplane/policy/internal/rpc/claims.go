@@ -19,7 +19,7 @@ import (
 
 // claimViolationTypes are the PreconditionFailure violation types of a refusal for claims, by owner kind.
 var claimViolationTypes = map[ClaimOwnerKind]string{
-	ClaimOwnerEnvironment: "SandboxClaim",
+	ClaimOwnerEnvironment: "EnvironmentClaim",
 	ClaimOwnerSession:     "SessionClaim",
 	ClaimOwnerConnection:  "ConnectionClaim",
 }

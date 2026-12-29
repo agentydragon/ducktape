@@ -51,8 +51,8 @@ type Service struct {
 type ClaimOwnerKind string
 
 const (
-	// Stored in the identity_claim primary key; all replicas must agree on this value.
-	ClaimOwnerEnvironment ClaimOwnerKind = "sandbox"
+	// The store maps this kind to the existing claim key during rollout.
+	ClaimOwnerEnvironment ClaimOwnerKind = "environment"
 	ClaimOwnerSession     ClaimOwnerKind = "session"
 	ClaimOwnerConnection  ClaimOwnerKind = "connection"
 )

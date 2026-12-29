@@ -71,7 +71,7 @@ func (w serverWorld) delete(t *testing.T, identity auth.Identity) bool {
 
 func newServerWorld(t *testing.T) world {
 	t.Helper()
-	peer := policyservice.ServeClaimOwner(t, namespace, peertls.EnvironmentControllerURI, "sandbox")
+	peer := policyservice.ServeClaimOwner(t, namespace, peertls.EnvironmentControllerURI, "environment")
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)

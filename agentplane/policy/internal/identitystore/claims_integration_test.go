@@ -35,7 +35,7 @@ func TestConcurrentRegisterAndDeleteHaveExactlyOneWinner(t *testing.T) {
 		var registerErr, deleteErr error
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			_, registerErr = store.RegisterClaim(t.Context(), "sandbox", record.Name, record.UID, "owner/object")
+			_, registerErr = store.RegisterClaim(t.Context(), "environment", record.Name, record.UID, "owner/object")
 		})
 		wg.Go(func() { _, deleteErr = store.Delete(t.Context(), record.Name, record.UID, false) })
 		wg.Wait()
@@ -58,27 +58,27 @@ func TestConcurrentRegisterAndDeleteHaveExactlyOneWinner(t *testing.T) {
 func TestRegisterIsFencedByTheIncarnationAndIsIdempotent(t *testing.T) {
 	store := openMigrated(t)
 	record := create(t, store, "claimed")
-	if _, err := store.RegisterClaim(t.Context(), "sandbox", record.Name, uuid.New(), "key"); !errors.Is(err, ErrNotFound) {
+	if _, err := store.RegisterClaim(t.Context(), "environment", record.Name, uuid.New(), "key"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("register on another UID = %v, want ErrNotFound", err)
 	}
-	if _, err := store.RegisterClaim(t.Context(), "sandbox", "other-name", record.UID, "key"); !errors.Is(err, ErrNotFound) {
+	if _, err := store.RegisterClaim(t.Context(), "environment", "other-name", record.UID, "key"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("register on another name = %v, want ErrNotFound", err)
 	}
-	first, err := store.RegisterClaim(t.Context(), "sandbox", record.Name, record.UID, "key")
+	first, err := store.RegisterClaim(t.Context(), "environment", record.Name, record.UID, "key")
 	if err != nil || first != revisionOf(t, store) {
 		t.Fatalf("register = %d, %v; want the current revision %d", first, err, revisionOf(t, store))
 	}
-	register(t, store, "sandbox", record, "key")
-	if err := store.ReleaseClaim(t.Context(), "sandbox", record.UID, "key"); err != nil {
+	register(t, store, "environment", record, "key")
+	if err := store.ReleaseClaim(t.Context(), "environment", record.UID, "key"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ReleaseClaim(t.Context(), "sandbox", record.UID, "key"); err != nil {
+	if err := store.ReleaseClaim(t.Context(), "environment", record.UID, "key"); err != nil {
 		t.Fatalf("second release = %v, want OK", err)
 	}
 	if _, err := store.Delete(t.Context(), record.Name, record.UID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RegisterClaim(t.Context(), "sandbox", record.Name, record.UID, "key"); !errors.Is(err, ErrNotFound) {
+	if _, err := store.RegisterClaim(t.Context(), "environment", record.Name, record.UID, "key"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("register on a tombstoned UID = %v, want ErrNotFound", err)
 	}
 }
@@ -87,9 +87,9 @@ func TestDeleteAndWithdrawRefuseWhileClaimedAndValidateOnlyAgrees(t *testing.T) 
 	store := openMigrated(t)
 	plain := create(t, store, "plain")
 	register(t, store, "session", plain, "s-2")
-	register(t, store, "sandbox", plain, "ns/box/uid")
+	register(t, store, "environment", plain, "ns/box/uid")
 	register(t, store, "session", plain, "s-1")
-	want := []Claim{{"sandbox", "ns/box/uid"}, {"session", "s-1"}, {"session", "s-2"}}
+	want := []Claim{{"environment", "ns/box/uid"}, {"session", "s-1"}, {"session", "s-2"}}
 	before := revisionOf(t, store)
 	for _, validateOnly := range []bool{true, false} {
 		_, err := store.Delete(t.Context(), plain.Name, plain.UID, validateOnly)
@@ -123,16 +123,16 @@ func TestDeleteAndWithdrawRefuseWhileClaimedAndValidateOnlyAgrees(t *testing.T) 
 func TestSyncReplacesOlderClaimsOfOneKindAndReportsDeadIncarnations(t *testing.T) {
 	store := openMigrated(t)
 	live, other := create(t, store, "live"), create(t, store, "other")
-	register(t, store, "sandbox", live, "kept")
-	register(t, store, "sandbox", live, "stray")
+	register(t, store, "environment", live, "kept")
+	register(t, store, "environment", live, "stray")
 	register(t, store, "session", live, "other-kind")
-	register(t, store, "sandbox", other, "stray-elsewhere")
+	register(t, store, "environment", other, "stray-elsewhere")
 
 	fence, err := store.ClaimFence(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	register(t, store, "sandbox", live, "registered-after-fence")
+	register(t, store, "environment", live, "registered-after-fence")
 	dead := SyncClaim{Name: "live", UID: uuid.New(), Key: "dead-uid"}
 	sent := []SyncClaim{{Name: "live", UID: live.UID, Key: "kept"}, {Name: "live", UID: live.UID, Key: "new"}, dead}
 	gone, err := store.SyncClaims(t.Context(), "environment", fence, sent)
@@ -141,7 +141,7 @@ func TestSyncReplacesOlderClaimsOfOneKindAndReportsDeadIncarnations(t *testing.T
 	}
 
 	_, err = store.Delete(t.Context(), "live", live.UID, true)
-	if got := claimed(t, err); !slices.Equal(got, []Claim{{"sandbox", "kept"}, {"sandbox", "new"}, {"sandbox", "registered-after-fence"}, {"session", "other-kind"}}) {
+	if got := claimed(t, err); !slices.Equal(got, []Claim{{"environment", "kept"}, {"environment", "new"}, {"environment", "registered-after-fence"}, {"session", "other-kind"}}) {
 		t.Fatalf("claims after sync = %v", got)
 	}
 	if _, err := store.Delete(t.Context(), "other", other.UID, false); err != nil {
@@ -161,8 +161,8 @@ func TestEnvironmentClaimAcrossOwnerRename(t *testing.T) {
 		}
 		register(t, store, reader, record, "key")
 		_, err = store.Delete(t.Context(), record.Name, record.UID, true)
-		if got := claimed(t, err); len(got) != 1 {
-			t.Fatalf("duplicate claim across owner rename: %v", got)
+		if got := claimed(t, err); !slices.Equal(got, []Claim{{"environment", "key"}}) {
+			t.Fatalf("expected one Environment claim across owner rename, got: %v", got)
 		}
 		if err := store.ReleaseClaim(t.Context(), reader, record.UID, "key"); err != nil {
 			t.Fatal(err)
