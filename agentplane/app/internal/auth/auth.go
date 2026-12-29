@@ -37,7 +37,7 @@ func New(cfg Config) (*Auth, error) {
 	if cfg.OIDC == nil {
 		return a, nil
 	}
-	settings := cfg.OIDC.withDefaults()
+	settings := *cfg.OIDC
 	if err := settings.validate(); err != nil {
 		return nil, err
 	}

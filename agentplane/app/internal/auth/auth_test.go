@@ -57,6 +57,7 @@ func TestOIDCDiscoveryIsDeferredUntilLogin(t *testing.T) {
 		OIDC: &OIDCConfig{
 			Issuer: server.URL, ClientID: "client", ClientSecret: "secret",
 			SessionSecret: "session-secret", PublicBaseURL: "https://agentplane.test",
+			SessionMaxSeconds: 3600, SessionIdleSeconds: 600, SessionActivityStepSeconds: 60,
 		},
 		Database:   new(sql.DB),
 		HTTPClient: server.Client(),
@@ -94,6 +95,7 @@ func TestAuthTraceIdentifiesBlockedDiscoveryWithoutLoggingCredentials(t *testing
 		OIDC: &OIDCConfig{
 			Issuer: provider.URL, ClientID: "client", ClientSecret: "private-client-secret",
 			SessionSecret: "private-session-secret", PublicBaseURL: "https://agentplane.test",
+			SessionMaxSeconds: 3600, SessionIdleSeconds: 600, SessionActivityStepSeconds: 60,
 		},
 		Database: new(sql.DB), HTTPClient: provider.Client(),
 	})
@@ -265,7 +267,8 @@ func pinnedAuth(t testing.TB) (*Auth, ed25519.PrivateKey) {
 		OIDC: &OIDCConfig{
 			Issuer: pinnedTestIssuer, ClientID: "test-client", ClientSecret: "test-client-secret",
 			SessionSecret: "test-session-secret", PublicBaseURL: "https://agentplane.test",
-			StaticKeys: []ed25519.PublicKey{public},
+			StaticKeys:        []ed25519.PublicKey{public},
+			SessionMaxSeconds: 3600, SessionIdleSeconds: 600, SessionActivityStepSeconds: 60,
 		},
 		Database: new(sql.DB),
 	})
@@ -365,6 +368,7 @@ func TestDiscoveredIDTokenAuthenticatesTheOperator(t *testing.T) {
 		OIDC: &OIDCConfig{
 			Issuer: issuer, ClientID: "test-client", ClientSecret: "test-client-secret",
 			SessionSecret: "test-session-secret", PublicBaseURL: "https://agentplane.test",
+			SessionMaxSeconds: 3600, SessionIdleSeconds: 600, SessionActivityStepSeconds: 60,
 		},
 		Database: new(sql.DB), HTTPClient: server.Client(),
 	})

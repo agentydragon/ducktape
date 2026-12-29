@@ -132,7 +132,6 @@ py_test(
         "//agentplane/action_service/api:action_service_pb2",
         "//agentplane/action_service/api:executor_kind_pb2",
         "//agentplane/action_service/api:operator_action_service_pb2",
-        "//agentplane/app:config_pb2",
         "//agentplane/app/testing:browser_certificate",
         "//agentplane/app/testing:browser_frontend_fixtures",
         "//agentplane/app/testing:connect",

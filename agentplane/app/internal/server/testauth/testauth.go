@@ -33,6 +33,7 @@ func New(t testing.TB) *Fixture {
 		OIDC: &auth.OIDCConfig{
 			Issuer: issuer, ClientID: "test-client", ClientSecret: "test-client-secret",
 			SessionSecret: "test-session-secret", PublicBaseURL: "https://agentplane.test",
+			SessionMaxSeconds: 3600, SessionIdleSeconds: 600, SessionActivityStepSeconds: 60,
 			StaticKeys: []ed25519.PublicKey{public},
 		},
 		Database: new(sql.DB),

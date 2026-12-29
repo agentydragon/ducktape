@@ -25,13 +25,10 @@ from python.runfiles import Runfiles
 # Aliased: the MCP edge's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import action_service_pb2, executor_kind_pb2, operator_action_service_pb2
-
-# Aliased: the MCP edge's config_pb2 below holds this test's other settings messages.
-from agentplane.app import config_pb2 as app_config
 from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import browser_certificate
 from agentplane.app.testing.connect import rpc
-from agentplane.app.testing.go_app import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
+from agentplane.app.testing.go_app import AppProcess, OIDCProviderOptions, oidc_provider, oidc_settings, spawn_go_app
 from agentplane.app.testing.http2_proxy import BrowserFrontend, http2_proxy
 from agentplane.identity.auth import listener_pb2
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
@@ -336,7 +333,7 @@ async def external_mcp(
                         "scope": "openid",
                     },
                 },
-                oidc=app_config.Oidc(issuer=issuer, public_base_url=app_url),
+                oidc=oidc_settings(issuer=issuer, public_base_url=app_url),
                 oidc_secrets=app_secrets,
                 env={"SSL_CERT_FILE": str(issuer_ca)},
                 listener=app_listener,

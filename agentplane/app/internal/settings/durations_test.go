@@ -52,7 +52,10 @@ func durationSettings(t *testing.T, f durationField) (settings, section map[stri
 	t.Setenv("AGENTPLANE_OIDC_CLIENT_SECRET", "client-secret")
 	t.Setenv("AGENTPLANE_OIDC_SESSION_SECRET", "session-secret")
 	settings = requiredSettings()
-	settings["oidc"] = map[string]any{"issuer": "https://auth.example.test/issuer/", "public_base_url": "https://app.example.test"}
+	settings["oidc"] = map[string]any{
+		"issuer": "https://auth.example.test/issuer/", "public_base_url": "https://app.example.test",
+		"session_max": "3600s", "session_idle": "600s", "session_activity_step": "60s", "token_renew_before": "45s",
+	}
 	settings["new_environment_defaults"] = map[string]any{}
 	section = settings
 	if f.section != "" {
@@ -124,6 +127,20 @@ func TestDurationFieldsRefuseOutOfRangeValues(t *testing.T) {
 			section[f.field] = f.outOfRange
 			if got := violations(t, settings); !slices.Contains(got, f.rule) {
 				t.Fatalf("%s violated %v, want %q", f.outOfRange, got, f.rule)
+			}
+		})
+	}
+}
+
+func TestLoginLifetimesAreRequired(t *testing.T) {
+	for _, f := range durationFields {
+		if f.section != "oidc" {
+			continue
+		}
+		t.Run(f.field, func(t *testing.T) {
+			settings, _ := durationSettings(t, f)
+			if got := violations(t, settings); !slices.Contains(got, "required") {
+				t.Fatalf("without oidc.%s violated %v, want required", f.field, got)
 			}
 		})
 	}
