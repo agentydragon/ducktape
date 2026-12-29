@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package agentplane.runner_gateway.dispatcher;
+
+import "agentplane/proto/identity.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/journalauthorizationpb";
+
+// History ingress only. This grants no read or control access to a Session.
+service JournalAuthorizationService {
+  rpc CheckJournalExporter(CheckJournalExporterRequest) returns (CheckJournalExporterResponse) {}
+}
+
+message CheckJournalExporterRequest {
+  string session_id = 1;
+  agentplane.proto.Identity execution_identity = 2;
+  string environment_uid = 3;
+  string harness_store_uid = 4;
+  int64 placement_generation = 5;
+}
+
+message CheckJournalExporterResponse {}
