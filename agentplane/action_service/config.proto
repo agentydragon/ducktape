@@ -391,8 +391,8 @@ message Executor {
   };
   option (buf.validate.message).cel = {
     id: "executor.pod_fields"
-    message: "templates, max_timeout and max_output_bytes are for a pod executor, which needs a template"
-    expression: "this.executor_kind == 2 ? size(this.templates) > 0 : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_output_bytes)"
+    message: "templates, max_timeout and max_output_bytes are for a pod executor, which needs a template and max_timeout"
+    expression: "this.executor_kind == 2 ? size(this.templates) > 0 && has(this.max_timeout) : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_output_bytes)"
   };
   option (buf.validate.message).cel = {
     id: "executor.max_timeout.whole_seconds"
@@ -455,7 +455,7 @@ message Executor {
   map<string, string> templates = 7;
   reserved 8;
   reserved max_timeout_seconds;
-  // pod: the longest timeout a caller may ask for; defaults to 30 minutes.
+  // pod: the longest timeout a caller may ask for.
   google.protobuf.Duration max_timeout = 11 [(buf.validate.field).duration = {
     gte: {seconds: 1}
     lte: {seconds: 3600}

@@ -94,7 +94,6 @@ func TestDurationSettingsRead(t *testing.T) {
 		{"argument pattern budget", "argument_pattern_budget: 0.25s\n", (*config).argumentPatternBudget, 250 * time.Millisecond},
 		{"peer request timeout", durationTestPeer(`request_timeout: "1.5s"`), peerTimeout, 1500 * time.Millisecond},
 		{"pod max timeout", durationTestPod("max_timeout: 30s"), podTimeout, 30 * time.Second},
-		{"default pod max timeout", "action_groups:\n" + podGroup("test-pod", ", templates: {test-box: A box.}"), podTimeout, 30 * time.Minute},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c, err := loadTestConfig(t, requiredFile+test.document)
@@ -115,6 +114,7 @@ func TestDurationSettingsRefuseInvalidValues(t *testing.T) {
 		{"zero peer timeout", durationTestPeer("request_timeout: 0s"), "duration.gt"},
 		{"pod max timeout over an hour", durationTestPod("max_timeout: 3601s"), "duration.gte_lte"},
 		{"pod max timeout with a fraction", durationTestPod("max_timeout: 1.5s"), "executor.max_timeout.whole_seconds"},
+		{"pod without a max timeout", "action_groups:\n" + podGroup("test-pod", ", templates: {test-box: A box.}"), "executor.pod_fields"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := loadTestConfig(t, requiredFile+test.document)

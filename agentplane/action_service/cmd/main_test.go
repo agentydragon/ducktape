@@ -657,7 +657,7 @@ func TestTheServiceAnswersItsCatalogOverGRPC(t *testing.T) {
 	namespace := sandboxNamespace(t, kube, true)
 	service := start(t, kube.Config, newCatalog(t, `{"test-sandbox": {"title": "t", "description": "d",
 		"executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "`+namespace+`",
-			"templates": {"test-template": "the test box"}}}}`))
+			"templates": {"test-template": "the test box"}, "max_timeout": "1800s"}}}`))
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
 	listed, err := service.reader.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{})

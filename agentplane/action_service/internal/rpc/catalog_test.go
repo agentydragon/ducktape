@@ -37,7 +37,7 @@ const testCatalog = `{
 		"actions": {"test-read": {"description": "test read description"}}, "direct_tools": ["test-read"]},
 	"test-sandbox": {"title": "test sandbox group", "description": "test sandbox group description",
 		"executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "test pod executor", "namespace": "test-namespace",
-			"templates": {"test-template": "a test box"}}}
+			"templates": {"test-template": "a test box"}, "max_timeout": "1800s"}}
 }`
 
 // offlineHealth is the test-offline group's connection as an MCP executor would report it.
@@ -292,7 +292,7 @@ func TestAGroupWatchOfACatalogThatDoesNotChangeHoldsUntilTheClientsDeadline(t *t
 func TestAGroupWatchOpensWithEachMCPGroupInKeyOrder(t *testing.T) {
 	settings := map[string]any{"test-sandbox": map[string]any{
 		"title": "t", "description": "d",
-		"executor": map[string]any{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-namespace", "templates": map[string]any{"test-template": "t"}},
+		"executor": map[string]any{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-namespace", "templates": map[string]any{"test-template": "t"}, "max_timeout": "1800s"},
 	}}
 	empty, err := json.Marshal(settings)
 	if err != nil {
