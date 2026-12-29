@@ -15,10 +15,10 @@ for (const [name, screen] of [
     const groups = page.locator("[data-policy-rule-group]");
     await expect(groups).toHaveCount(6);
     const groupCases = [
-      ["Compact rule previews", 20, "policy_rule_compact_previews"],
+      ["Compact rule previews", 21, "policy_rule_compact_previews"],
       ["Egress and Action rules", 9, "policy_rule_egress_actions"],
       ["Session inbox and environment rules", 4, "policy_rule_sessions_environments"],
-      ["Session and storage access", 3, "policy_rule_session_storage"],
+      ["Session, storage and model access", 4, "policy_rule_session_storage"],
       ["Git rules", 3, "policy_rule_git"],
       ["PostgreSQL rules", 1, "policy_rule_postgres"],
     ] as const;

@@ -214,10 +214,17 @@ message Grant {
     GitAccess git = 7;
     GitHubAccess github = 8;
     PostgresAccess postgres = 9;
+    ModelAccess model = 10;
   }
 }
 
 message ReadStoragePoolInventory {}
+
+// ModelAccess lets its holder call these inference models through LLM ingress.
+message ModelAccess {
+  // Exact route IDs, as LiteLLM names its models, such as basalt/oai-chat/<model>.
+  repeated string names = 1;
+}
 
 message HttpAccess {
   repeated string hosts = 1;

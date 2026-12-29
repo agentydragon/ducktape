@@ -216,7 +216,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     ],
   },
   {
-    name: "Session and storage access",
+    name: "Session, storage and model access",
     rules: [
       {
         title: "Session read",
@@ -242,6 +242,15 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       {
         title: "Read inventory",
         rule: create(GrantSchema, { permission: { case: "readStoragePoolInventory", value: {} } }),
+      },
+      {
+        title: "Inference models",
+        rule: create(GrantSchema, {
+          permission: {
+            case: "model",
+            value: { names: ["test-provider/test-shape/test-model-a", "test-provider/test-shape/test-model-b"] },
+          },
+        }),
       },
     ],
   },

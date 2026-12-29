@@ -1,0 +1,23 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "modelaccess",
+    srcs = ["policy.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/client/modelaccess",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/policy/client/modelaccess/modelrule",
+        "//agentplane/policy/client/reader",
+    ],
+)
+
+go_test(
+    name = "modelaccess_test",
+    srcs = ["policy_test.go"],
+    embed = [":modelaccess"],
+    deps = [
+        "//agentplane/policy/api:policy_service_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
+        "//agentplane/policy/client/reader",
+    ],
+)

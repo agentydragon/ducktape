@@ -167,6 +167,7 @@ it("renders every supported rule family with its configured scope and restrictio
       },
     }),
     create(GrantSchema, { permission: { case: "readStoragePoolInventory", value: {} } }),
+    create(GrantSchema, { permission: { case: "model", value: { names: ["test-provider/test-shape/test-model"] } } }),
     create(GrantSchema, {
       permission: {
         case: "git",
@@ -217,6 +218,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "test-session-owner",
       "target Identity the binding subject's own Identity",
       "Storage pool inventory",
+      "test-provider/test-shape/test-model",
       "refs/heads/test-*",
       "https://api.github.com",
       "credential principal",

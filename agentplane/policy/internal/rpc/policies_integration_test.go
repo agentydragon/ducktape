@@ -101,6 +101,20 @@ func TestStoragePoolReadPolicy(t *testing.T) {
 	wantCode(t, "unknown pool selector", err, codes.InvalidArgument)
 }
 
+func TestModelPolicy(t *testing.T) {
+	f := openPolicyFixture(t)
+	models := &resourcepb.ModelAccess{Names: []string{"test-provider/test-shape/test-model"}}
+	request := &policypb.CreatePolicySetRequest{Name: "test-models", IdempotencyKey: "models", Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Model{Model: models}}}}}
+	result, err := f.provider.CreatePolicySet(t.Context(), request)
+	if err != nil || !proto.Equal(result.GetPolicySet().GetSpec().GetGrants()[0].GetModel(), models) {
+		t.Fatalf("model set: %v, %v", result, err)
+	}
+	request.Name, request.IdempotencyKey = "test-repeated-models", "repeated"
+	models.Names = append(models.Names, models.Names[0])
+	_, err = f.provider.CreatePolicySet(t.Context(), request)
+	wantCode(t, "repeated model", err, codes.InvalidArgument)
+}
+
 func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)

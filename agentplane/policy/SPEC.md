@@ -58,13 +58,14 @@ Readers skip that reference; a replacement needs a new pin.
 | Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                    |
 
 For the matching rules see [Environment access](../controlplane/environments/client/access/policy.go),
-[inbox access](client/inboxaccess/policy.go), [session access](client/sessionaccess/policy.go)
-and [credential resolution](../egress/internal/policy/index.go).
+[inbox access](client/inboxaccess/policy.go), [session access](client/sessionaccess/policy.go),
+[model access](client/modelaccess/policy.go) and [credential resolution](../egress/internal/policy/index.go).
 
 ## Typed permissions
 
 A PolicySet contains one to 256 ordered grants. Each grant selects one permission.
-A storage inventory read takes no arguments. A Session or Environment permission
+A storage inventory read takes no arguments. A model grant lists 1 to 256 distinct route IDs,
+matched exactly; no model is granted by default. A Session or Environment permission
 uses the operations of that resource only. Every operation in an Environment grant
 applies to each listed selector; a single selector must match all of its constraints.
 Use separate grants for different operation/target pairs. Binding a Session requires
