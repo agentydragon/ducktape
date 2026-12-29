@@ -571,7 +571,8 @@ function VolumeTable({
       {visible.length === 0 ? (
         <Text size="sm">No matching volumes.</Text>
       ) : (
-        <Table.ScrollContainer>
+        <Table.ScrollContainer minWidth="auto">
+          {/* No fixed width: phones fold columns away, and the cells decide when the table scrolls. */}
           <Table highlightOnHover aria-label={onPick ? "Available volumes" : "Retained volumes"}>
             <VolumeTableHead picking={onPick !== undefined} />
             <Table.Tbody>
@@ -862,7 +863,7 @@ export function VolumesPage(): JSX.Element {
         <Stack gap="xs">
           {/* Where the list's search goes, so the table does not move when the list arrives. */}
           <TextInput type="search" aria-label="Search volumes" placeholder="Search volumes" disabled />
-          <Table.ScrollContainer>
+          <Table.ScrollContainer minWidth="auto">
             <Table aria-label="Retained volumes">
               <VolumeTableHead picking={false} />
               <Placeholder
