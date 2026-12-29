@@ -121,7 +121,7 @@ func (c Config) ValidateControlPlane(namespace string) error {
 	if c.settings.EnvironmentService == nil {
 		return errors.New("Environments needs environment_service")
 	}
-	if c.settings.GetNamespace() != namespace {
+	if namespace != "" && c.settings.GetNamespace() != namespace {
 		return errors.New("Environments namespace must match sandbox_namespace")
 	}
 	return nil

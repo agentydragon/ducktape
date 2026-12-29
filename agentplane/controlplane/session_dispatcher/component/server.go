@@ -133,7 +133,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	policyClient, identities := state.client, state.view.Identities
 	runnerTimeout := timing.runnerRequestTimeout
 	local := api.Sessions(runnerTimeout)
-	wakeManager, err := wake.NewAtomicManager(local, s.GetSandboxNamespace(), queueStore)
+	wakeManager, err := wake.NewAtomicManager(local, api.KubernetesNamespace, queueStore)
 	if err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	if err != nil {
 		return err
 	}
-	dispatcherSVIDs, err := policyservice.SVIDResolver(policyClient, []string{s.GetSandboxNamespace()}, identities)
+	dispatcherSVIDs, err := policyservice.SVIDResolver(policyClient, []string{api.KubernetesNamespace}, identities)
 	if err != nil {
 		return fmt.Errorf("configure Gateway SVID authentication: %w", err)
 	}
@@ -158,9 +158,9 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	}
 	defer hub.Close()
 	host := &dispatcher.HarnessHostClient{
-		Namespace: s.GetSandboxNamespace(), Timeout: runnerTimeout,
-		GatewayTLS:     c.runtimeGatewayTLS(),
-		TargetTemplate: s.GetRunnerControlTargetTemplate(),
+		Timeout:       runnerTimeout,
+		GatewayTLS:    c.runtimeGatewayTLS(),
+		GatewayTarget: s.GetRunnerControlTargetTemplate(),
 	}
 	watched := environmentinventory.Watched{Inventory: catalog}
 	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: watched, Client: host, Hub: hub}

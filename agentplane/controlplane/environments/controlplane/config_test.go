@@ -402,6 +402,9 @@ func TestControlPlaneNamespaceMatchesTheDispatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := c.ValidateControlPlane(""); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.ValidateControlPlane(c.settings.GetNamespace()); err != nil {
 		t.Fatal(err)
 	}

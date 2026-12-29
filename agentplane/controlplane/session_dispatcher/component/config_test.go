@@ -20,7 +20,7 @@ const (
 background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
 policy_namespace: agentplane
 identity_claims: disabled
-runner_control_target_template: 'runtime-gateway.{namespace}.svc:8082'
+runner_control_target_template: 'runtime-gateway.agentplane.svc:8082'
 gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/runtime-proxy, ` + sessionsSVID + `}
 rpc:
   listen_address: ':8080'
@@ -42,7 +42,7 @@ const sessionsSVID = "cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key
 var loadTestConfig = configtest.FileLoader(settingPrefix, LoadConfig, databaseURLEnv)
 
 func TestSettingsLoadWithTheirDefaults(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile)
+	c, err := loadTestConfig(t, strings.Replace(requiredFile, "sandbox_namespace: agentplane\n", "", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 		"no unacknowledged messages":   requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
 		"empty policy_namespace":       strings.Replace(requiredFile, "policy_namespace: agentplane", `policy_namespace: ""`, 1),
 		"no policy_namespace":          strings.Replace(requiredFile, "policy_namespace: agentplane\n", "", 1),
-		"no sandbox_namespace":         strings.Replace(requiredFile, "sandbox_namespace: agentplane\n", "", 1),
+		"unresolved gateway template":  strings.Replace(requiredFile, "runtime-gateway.agentplane.svc:8082", "runtime-gateway.{namespace}.svc:8082", 1),
 		"no Gateway caller SVID":       strings.Replace(requiredFile, ", "+sessionsSVID+"}", "}", 1),
 		"listener SVID without TLS":    strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
 		"listener without SPIFFE":      strings.Replace(requiredFile, "  spiffe: {ca_file: /tmp/workload-ca}\n", "", 1),
@@ -223,8 +223,8 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 
 func TestHostProcessTargetsAreAccepted(t *testing.T) {
 	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
-	settings = strings.Replace(settings, "runner_control_target_template: 'runtime-gateway.{namespace}.svc:8082'",
-		"runner_control_target_template: 127.0.0.1:41001", 1)
+	settings = strings.Replace(settings, "runner_control_target_template: 'runtime-gateway.agentplane.svc:8082'",
+		"gateway_target: 127.0.0.1:41001", 1)
 	if _, err := loadTestConfig(t, settings); err != nil {
 		t.Fatal(err)
 	}
