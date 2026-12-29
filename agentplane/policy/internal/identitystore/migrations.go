@@ -12,7 +12,7 @@ import (
 // Table and LockID are part of the deployed database; see migrate.Schema.
 var schema = migrate.Schema{
 	Files: migrations.Files, Table: "policy_controller_goose_version", LockID: 0x5043_4944,
-	GoMigrations: []*goose.Migration{recordBackfill, grantBackfill, evaluatorBackfill, gitSelectors, credentialUIDs},
+	GoMigrations: []*goose.Migration{recordBackfill, grantBackfill, evaluatorBackfill, gitSelectors, credentialUIDs, actionLists},
 }
 
 // Up applies the Policy Controller database's pending migrations. It is the up function migrate.Run takes.

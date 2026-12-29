@@ -8,9 +8,11 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	postgresdb "github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -289,5 +291,60 @@ func TestGitSelectorMigration(t *testing.T) {
 		if got := read(); !proto.Equal(got, set) {
 			t.Fatalf("migrated policy = %v, want %v", got, set)
 		}
+	}
+}
+
+func TestActionListBackfill(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	set := &recordspb.PolicySet{Generation: 7, Spec: &resourcepb.PolicySetSpec{}}
+	if err := protojson.Unmarshal([]byte(`{"grants":[{"autoApprove":{
+		"executionProfileId":"home", "actions":{"ha":["inspect","change"],"tools":["read"]},
+		"homeAssistantEntityControl":{"entities":{"light.office":["turn_on","turn_off"]}}
+	}}]}`), set.Spec); err != nil {
+		t.Fatal(err)
+	}
+	set.ProtoReflect().SetUnknown([]byte{0xa0, 0x06, 7})
+	insert := func(uid string, spec *recordspb.PolicySet) {
+		t.Helper()
+		wire, err := proto.Marshal(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		postgres.Exec(t, store.db, `INSERT INTO policy_object(kind,name,uid,revision,record) VALUES ('PolicySet',$1,$2,11,$3)`, uid, uid, wire)
+	}
+	insert(firstUID, set)
+	bad := proto.CloneOf(set)
+	bad.Spec.Grants[0].GetAutoApprove().GetHomeAssistantEntityControl().EntitiesV2 = map[string]*resourcepb.EntityServices{
+		"light.office": {Services: []string{"turn_off", "turn_on"}},
+	}
+	insert(secondUID, bad)
+	apply := func() error {
+		return postgresdb.Transaction(ctx, store.db, sql.TxOptions{}, func(tx *sql.Tx) error { return backfillActionLists(ctx, tx) })
+	}
+	check := func() {
+		t.Helper()
+		record, err := store.Policy(ctx, Set, firstUID)
+		if err != nil || record.Revision != 11 || !proto.Equal(record.Proto, set) {
+			t.Fatalf("stored policy = %+v, %v", record, err)
+		}
+	}
+	if err := apply(); err == nil {
+		t.Fatal("accepted reordered services")
+	}
+	check()
+	postgres.Exec(t, store.db, "DELETE FROM policy_object WHERE uid = $1", secondUID)
+	policy := set.Spec.Grants[0].GetAutoApprove()
+	policy.ActionsV2 = map[string]*resourcepb.ActionNames{
+		"ha": {Names: []string{"inspect", "change"}}, "tools": {Names: []string{"read"}},
+	}
+	policy.GetHomeAssistantEntityControl().EntitiesV2 = map[string]*resourcepb.EntityServices{
+		"light.office": {Services: []string{"turn_on", "turn_off"}},
+	}
+	for range 2 {
+		if err := apply(); err != nil {
+			t.Fatal(err)
+		}
+		check()
 	}
 }
