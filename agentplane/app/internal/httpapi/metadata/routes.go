@@ -34,7 +34,7 @@ func (h *Handler) subscribeSessionMetadata(ctx context.Context) (<-chan struct{}
 	if h.updates == nil {
 		return nil, nil, status.Error(codes.Unavailable, "Session metadata updates are unavailable")
 	}
-	updates, unsubscribe, err := h.updates.Subscribe(metadatastore.LegacyMetadataChannel)
+	updates, unsubscribe, err := h.updates.Subscribe(metadatastore.SessionMetadataChannel)
 	if err != nil {
 		return nil, nil, rpcerror.Fail(ctx, codes.Internal, "subscribe to Session metadata updates", err)
 	}

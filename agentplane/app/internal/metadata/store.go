@@ -16,8 +16,7 @@ import (
 
 const (
 	SessionMetadataChannel = "agentplane_session_metadata"
-	// Keep readers here until all writers publish both channels. Switch readers in the
-	// next rollout, then remove this notification once all legacy listeners have drained.
+	// Notify older App listeners until every replica subscribes to SessionMetadataChannel.
 	LegacyMetadataChannel = "agentplane_thread_updates"
 	MaxPage               = 200
 )
