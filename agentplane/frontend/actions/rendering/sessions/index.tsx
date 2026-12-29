@@ -37,45 +37,60 @@ function MailboxCursors({ mailbox }: { mailbox: Mailbox | undefined }): ReactNod
   if (!mailbox) return <Text size="sm">No inbox returned.</Text>;
   return (
     <Text size="sm">
-      Acknowledged through {mailbox.acknowledged.toString()} of {mailbox.lastCursor.toString()}
+      Acknowledged through entry {mailbox.acknowledged.toString()}; the newest is entry {mailbox.lastCursor.toString()}.
     </Text>
   );
 }
+
+function entryCount(count: bigint): string {
+  return count === 1n ? "1 entry" : `${count} entries`;
+}
+
+// The providers that write mailbox events.
+const eventNames: ReadonlyMap<string, string> = new Map([
+  ["actions", "an Actions event"],
+  ["dispatcher", "a Dispatcher notice"],
+  ["github", "a GitHub event"],
+  ["sessions", "a Session event"],
+  ["threads", "a Threads event"],
+]);
 
 function MailboxEntryLine({ entry }: { entry: MailboxEntry }): ReactNode {
   const content = entry.content;
   const what =
     content.case === "event"
-      ? `${content.value.provider} event`
+      ? (eventNames.get(content.value.provider) ?? `an event from ${content.value.provider}`)
       : content.case === "message"
-        ? `Message from ${content.value.sender?.name || content.value.senderEnvironmentName || "unknown sender"}`
-        : "Unknown entry";
+        ? `a message from ${content.value.sender?.name || content.value.senderEnvironmentName || "an unknown sender"}`
+        : "an entry this page cannot show";
   return (
     <Text size="sm">
-      #{entry.cursor.toString()} · {what}
+      Entry {entry.cursor.toString()} is {what}.
     </Text>
   );
 }
 
-const sourceLabels: ReadonlyMap<string, string> = new Map([
-  ["actions", "Actions"],
-  ["github", "GitHub"],
-  ["threads", "Threads"],
-  ["session", "Session"],
-]);
+type SubscriptionSource = NonNullable<NonNullable<MailboxSubscription["source"]>["provider"]["case"]>;
+
+const sourceNames: Record<SubscriptionSource, string> = {
+  actions: "Actions",
+  github: "GitHub",
+  threads: "Threads",
+  session: "Session",
+};
 
 function SubscriptionLine({ subscription }: { subscription: MailboxSubscription }): ReactNode {
-  const provider = subscription.source?.provider.case;
+  const source = subscription.source?.provider.case;
   const state = subscription.cancelled
-    ? "cancelled"
+    ? "was cancelled"
     : subscription.accepted === false
-      ? "refused"
+      ? "was refused"
       : subscription.accepted
-        ? "accepted"
-        : "pending";
+        ? "is active"
+        : "waits for its provider to accept it";
   return (
     <Text size="sm">
-      {sourceLabels.get(provider ?? "") ?? "Unknown"} subscription {subscription.subscriptionId} · {state}
+      {source ? `${sourceNames[source]} subscription` : "Subscription"} {subscription.subscriptionId} {state}.
     </Text>
   );
 }
@@ -145,12 +160,9 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     rpcRead(readMailboxRead, {
       label: "Read Session inbox",
       args: ({ args }) => (
-        <Stack gap={4}>
-          <SessionLink id={args.sessionId} size="sm" />
-          <Text size="sm">
-            Up to {args.limit || 50} entries after cursor {args.afterCursor.toString()}, without acknowledging
-          </Text>
-        </Stack>
+        <Text size="sm">
+          Entries in the inbox of <SessionLink id={args.sessionId} />, without acknowledging them.
+        </Text>
       ),
       result: ({ result }) => (
         <Stack gap={4}>
@@ -165,14 +177,18 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     }),
     rpcRead(getMailboxStatusRead, {
       label: "Check Session inbox",
-      args: ({ args }) => <SessionLink id={args.sessionId} size="sm" />,
+      args: ({ args }) => (
+        <Text size="sm">
+          The inbox status of <SessionLink id={args.sessionId} />.
+        </Text>
+      ),
       result: ({ result }) => (
         <Stack gap={4}>
           <MailboxCursors mailbox={result.status?.mailbox} />
           {result.status && (
             <Text size="sm">
-              {result.status.unacknowledgedCount.toString()} unacknowledged ·{" "}
-              {result.status.unannouncedCount.toString()} not yet announced
+              {entryCount(result.status.unacknowledgedCount)} awaiting acknowledgement,{" "}
+              {entryCount(result.status.unannouncedCount)} not yet announced.
             </Text>
           )}
         </Stack>
@@ -180,19 +196,17 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     }),
     rpcRead(getMailboxMessageRead, {
       label: "Check sent message",
-      args: ({ args }) => <Text size="sm">Message {args.messageId}</Text>,
+      args: ({ args }) => <Text size="sm">Whether sent message {args.messageId} was acknowledged.</Text>,
       result: ({ result }) =>
         result.message ? (
-          <Stack gap={4}>
-            <SessionLink id={result.message.sessionId} size="sm" />
-            <Text size="sm">
-              {result.message.acknowledged
-                ? "Acknowledged"
-                : result.message.covered
-                  ? "Announced"
-                  : "Not yet announced"}
-            </Text>
-          </Stack>
+          <Text size="sm">
+            <SessionLink id={result.message.sessionId} />{" "}
+            {result.message.acknowledged
+              ? "has acknowledged it."
+              : result.message.covered
+                ? "was told about it and has not acknowledged it yet."
+                : "has not been told about it yet."}
+          </Text>
         ) : (
           <Text size="sm">No message returned.</Text>
         ),
@@ -200,20 +214,18 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     rpcCall(methods.acknowledgeMailbox, {
       label: "Acknowledge Session inbox",
       args: ({ args }) => (
-        <Stack gap={4}>
-          <SessionLink id={args.sessionId} size="sm" />
-          <Text size="sm">Through cursor {args.throughCursor.toString()}</Text>
-        </Stack>
+        <Text size="sm">
+          Acknowledges the inbox of <SessionLink id={args.sessionId} /> through entry {args.throughCursor.toString()}.
+        </Text>
       ),
       result: ({ result }) => <MailboxCursors mailbox={result.mailbox} />,
     }),
     rpcRead(getSubscriptionRead, {
       label: "Inspect Session subscription",
       args: ({ args }) => (
-        <Stack gap={4}>
-          <SessionLink id={args.sessionId} size="sm" />
-          <Text size="sm">Subscription {args.subscriptionId}</Text>
-        </Stack>
+        <Text size="sm">
+          Subscription {args.subscriptionId} of <SessionLink id={args.sessionId} />.
+        </Text>
       ),
       result: ({ result }) =>
         result.subscription ? (
@@ -225,10 +237,9 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     rpcRead(listSubscriptionsRead, {
       label: "List Session subscriptions",
       args: ({ args }) => (
-        <Stack gap={4}>
-          <SessionLink id={args.sessionId} size="sm" />
-          {args.afterVersion > 0n && <Text size="sm">After version {args.afterVersion.toString()}</Text>}
-        </Stack>
+        <Text size="sm">
+          The subscriptions of <SessionLink id={args.sessionId} />.
+        </Text>
       ),
       result: ({ result }) => (
         <Stack gap={4}>

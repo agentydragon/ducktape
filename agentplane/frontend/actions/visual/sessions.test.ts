@@ -125,7 +125,7 @@ presentations("sessions", [
   }),
   rpcExample(methods.readMailbox, {
     scopedRead: true,
-    compact: ["Up to 20 entries after cursor 4, without acknowledging"],
+    compact: ["Entries in the inbox of", "without acknowledging them."],
     arguments: { sessionId: EXAMPLE_SESSION, afterCursor: 4n, limit: 20 },
     result: {
       mailbox: inbox({ acknowledged: 4n }),
@@ -146,7 +146,7 @@ presentations("sessions", [
         },
       ],
     },
-    resultText: "#5 · Message from test-sender",
+    resultText: "Entry 5 is a message from test-sender.",
     compactCardExpands: false,
   }),
   rpcExample(methods.getMailboxStatus, {
@@ -155,12 +155,12 @@ presentations("sessions", [
     result: {
       status: { mailbox: inbox({ acknowledged: 4n, covered: 5n }), unannouncedCount: 1n, unacknowledgedCount: 2n },
     },
-    resultText: "2 unacknowledged · 1 not yet announced",
+    resultText: "2 entries awaiting acknowledgement, 1 entry not yet announced.",
     compactCardExpands: false,
   }),
   rpcExample(methods.getMailboxMessage, {
     scopedRead: true,
-    compact: ["Message announced-message"],
+    compact: ["Whether sent message announced-message was acknowledged."],
     arguments: { messageId: "announced-message" },
     result: {
       message: {
@@ -170,26 +170,26 @@ presentations("sessions", [
         covered: true,
       },
     },
-    resultText: "Announced",
+    resultText: "was told about it and has not acknowledged it yet.",
     compactCardExpands: false,
   }),
   rpcExample(methods.acknowledgeMailbox, {
     arguments: { sessionId: EXAMPLE_SESSION, throughCursor: 6n },
-    pendingText: ["Through cursor 6"],
+    pendingText: ["Acknowledges the inbox of", "through entry 6."],
     result: { mailbox: inbox({ acknowledged: 6n }) },
-    resultText: "Acknowledged through 6 of 6",
+    resultText: "Acknowledged through entry 6; the newest is entry 6.",
   }),
   rpcExample(methods.getSubscription, {
     scopedRead: true,
-    compact: ["Subscription accepted-subscription"],
+    compact: ["Subscription accepted-subscription of"],
     arguments: { sessionId: EXAMPLE_SESSION, subscriptionId: "accepted-subscription" },
     result: { subscription: acceptedSubscription },
-    resultText: "GitHub subscription accepted-subscription · accepted",
+    resultText: "GitHub subscription accepted-subscription is active.",
     compactCardExpands: false,
   }),
   rpcExample(methods.listSubscriptions, {
     scopedRead: true,
-    compact: ["After version 2"],
+    compact: ["The subscriptions of"],
     arguments: { sessionId: EXAMPLE_SESSION, afterVersion: 2n },
     result: {
       subscriptions: [
@@ -203,7 +203,7 @@ presentations("sessions", [
         },
       ],
     },
-    resultText: "Threads subscription cancelled-subscription · cancelled",
+    resultText: "Threads subscription cancelled-subscription was cancelled.",
     compactCardExpands: false,
   }),
 ]);

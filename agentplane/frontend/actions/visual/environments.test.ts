@@ -95,7 +95,7 @@ presentations("environments", [
       purpose: VolumePurpose.WORKSPACE,
       layout: VolumeLayout.DIRECTORY_TREE,
     },
-    pendingText: ["20.0 GiB · Workspace · Directory tree", "Storage pool UID test-pool"],
+    pendingText: ["Creates a 20.0 GiB workspace volume, stored as a directory tree, in storage pool test-pool."],
     result: {
       volume: {
         uid: "new-workspace",
@@ -113,7 +113,7 @@ presentations("environments", [
   }),
   rpcExample(methods.deleteVolume, {
     arguments: { uid: "unattached-workspace" },
-    pendingText: ["Volume unattached-workspace", "Permanently deletes the volume and its data."],
+    pendingText: ["Permanently deletes volume unattached-workspace and its data."],
     result: {},
     resultText: "Volume deleted.",
   }),
@@ -139,16 +139,18 @@ presentations("environments", [
       inboxTags: ["review"],
     },
     pendingText: [
-      "Pod · requests 2 CPU, 8Gi memory · limits 4 CPU, 16Gi memory, 20Gi ephemeral storage",
-      "Workspace volume new-workspace",
-      "Suspends after 30 minutes idle · wakes on new messages",
+      "A Pod acting as Identity example-, requesting 2 CPU and 8Gi memory, limited to 4 CPU, 16Gi memory, and 20Gi ephemeral storage.",
+      "Its workspace is volume new-workspace.",
+      "Its harness store is volume new-harness-store.",
+      "It suspends after 30 minutes idle, and a new message resumes it.",
+      "Its Sessions take messages sent to inbox tag review.",
     ],
     result: { name: "new-review-box", uid: "environment-2" },
-    resultText: "new-review-box",
+    resultText: "Created new-review-box.",
   }),
   rpcExample(methods.deleteEnvironment, {
     arguments: { environmentUid: "suspended-environment" },
-    pendingText: ["Environment suspende"],
+    pendingText: ["Begins tearing down Environment suspende. Its retained volumes become available afterwards."],
     result: {},
     resultText: "Teardown started.",
   }),

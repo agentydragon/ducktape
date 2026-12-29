@@ -2,6 +2,7 @@ import { Badge, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 
 import {
+  type CreateEnvironmentRequest,
   type EnvironmentDescriptor,
   EnvironmentPhaseSchema,
   EnvironmentService,
@@ -12,7 +13,7 @@ import {
   ResumeOutcome,
   type Volume,
 } from "../../../../controlplane/environments/api/environment_service_pb";
-import { VolumeLayoutSchema, VolumePurposeSchema } from "../../../../proto/volume_pb";
+import { VolumeLayout } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import {
   getEnvironmentRead,
@@ -21,8 +22,8 @@ import {
   listVolumesRead,
 } from "../../schemas/environment_reads";
 import { enumLabel } from "../session_widgets";
-import { EnvironmentLink } from "../../../references/links";
-import { purposeName } from "../../../environments/volume_purpose";
+import { EnvironmentLink, IdentityLink } from "../../../references/links";
+import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
 import type { ActionPresentation } from "../presentation";
@@ -89,8 +90,57 @@ function VolumeEntry({ value }: { value: Volume }): ReactNode {
   );
 }
 
+const conjunction = new Intl.ListFormat("en", { type: "conjunction" });
+const disjunction = new Intl.ListFormat("en", { type: "disjunction" });
+
 function resourceText({ cpu, memory, ephemeralStorage }: KubernetesResources): string {
-  return `${cpu} CPU, ${memory} memory${ephemeralStorage ? `, ${ephemeralStorage} ephemeral storage` : ""}`;
+  return conjunction.format(
+    [`${cpu} CPU`, `${memory} memory`, ephemeralStorage && `${ephemeralStorage} ephemeral storage`].filter(
+      (part) => part !== ""
+    )
+  );
+}
+
+const layouts: Record<VolumeLayout, string | undefined> = {
+  [VolumeLayout.UNSPECIFIED]: undefined,
+  [VolumeLayout.DIRECTORY_TREE]: "a directory tree",
+  [VolumeLayout.RAW_DISK_IMAGE]: "a raw disk image",
+  [VolumeLayout.BLOCK_FILESYSTEM]: "a filesystem on a block device",
+};
+
+function NewEnvironment({ args }: { args: CreateEnvironmentRequest }): ReactNode {
+  const backend = args.spec?.backend;
+  const workspace = args.spec?.workspace?.source;
+  const harnessStore = args.spec?.harnessStoreUid;
+  const idle = args.idleSuspendAfter && durationLabel(Number(args.idleSuspendAfter.seconds));
+  return (
+    <Stack gap={4}>
+      <Text size="sm" fw={600}>
+        {args.name}
+      </Text>
+      <Text size="sm">
+        {backend?.case === "kubernetesVm" ? "A VM" : "A Pod"} acting as <IdentityLink uid={args.actingIdentityUid} />
+        {backend?.case === "kubernetesPod" && backend.value.resources?.requests && (
+          <>, requesting {resourceText(backend.value.resources.requests)}</>
+        )}
+        {backend?.case === "kubernetesPod" && backend.value.resources?.limits && (
+          <>, limited to {resourceText(backend.value.resources.limits)}</>
+        )}
+        .
+      </Text>
+      {workspace?.case === "volumeUid" && <Text size="sm">Its workspace is volume {workspace.value}.</Text>}
+      {harnessStore && <Text size="sm">Its harness store is volume {harnessStore}.</Text>}
+      <Text size="sm">
+        {idle && args.wakeOnSend && `It suspends after ${idle} idle, and a new message resumes it.`}
+        {idle && !args.wakeOnSend && `It suspends after ${idle} idle and stays suspended until resumed.`}
+        {!idle && args.wakeOnSend && "It never suspends when idle. A new message resumes it after a suspension."}
+        {!idle && !args.wakeOnSend && "It never suspends when idle."}
+      </Text>
+      {args.inboxTags.length > 0 && (
+        <Text size="sm">Its Sessions take messages sent to inbox tag {disjunction.format(args.inboxTags)}.</Text>
+      )}
+    </Stack>
+  );
 }
 
 function VolumeResult({ volume }: { volume: Volume | undefined }): ReactNode {
@@ -164,76 +214,38 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcCall(methods.createVolume, {
       label: "Create volume",
-      args: ({ args }) => (
-        <Stack gap={4}>
-          <Text size="sm" fw={600}>
-            {[
-              formatBytes(args.capacityBytes),
-              enumLabel(VolumePurposeSchema, args.purpose),
-              enumLabel(VolumeLayoutSchema, args.layout),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+      args: ({ args }) => {
+        const layout = layouts[args.layout];
+        return (
+          <Text size="sm">
+            Creates a {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
+            {layout && `, stored as ${layout},`} in storage pool {args.poolUid}.
           </Text>
-          <Text size="sm">Volume UID {args.uid}</Text>
-          <Text size="sm">Storage pool UID {args.poolUid}</Text>
-        </Stack>
-      ),
+        );
+      },
       result: ({ result }) => <VolumeResult volume={result.volume} />,
     }),
     rpcCall(methods.deleteVolume, {
       label: "Delete volume",
-      args: ({ args }) => (
-        <Stack gap={4}>
-          <Text size="sm" fw={600}>
-            Volume {args.uid}
-          </Text>
-          <Text size="sm">Permanently deletes the volume and its data.</Text>
-        </Stack>
-      ),
+      args: ({ args }) => <Text size="sm">Permanently deletes volume {args.uid} and its data.</Text>,
       result: () => <Text size="sm">Volume deleted.</Text>,
     }),
     rpcCall(methods.createEnvironment, {
       label: "Create environment",
-      args: ({ args }) => {
-        const backend = args.spec?.backend;
-        const resources = backend?.case === "kubernetesPod" ? backend.value.resources : undefined;
-        const workspace = args.spec?.workspace?.source;
-        return (
-          <Stack gap={4}>
-            <Text size="sm" fw={600}>
-              {args.name}
-            </Text>
-            {backend?.case === "kubernetesVm" && <Text size="sm">VM</Text>}
-            {backend?.case === "kubernetesPod" && (
-              <Text size="sm">
-                Pod
-                {resources?.requests && ` · requests ${resourceText(resources.requests)}`}
-                {resources?.limits && ` · limits ${resourceText(resources.limits)}`}
-              </Text>
-            )}
-            <Text size="sm">Acting Identity UID {args.actingIdentityUid}</Text>
-            {workspace?.case === "volumeUid" && <Text size="sm">Workspace volume {workspace.value}</Text>}
-            {args.spec?.harnessStoreUid && <Text size="sm">Harness store volume {args.spec.harnessStoreUid}</Text>}
-            <Text size="sm">
-              {args.idleSuspendAfter
-                ? `Suspends after ${durationLabel(Number(args.idleSuspendAfter.seconds))} idle`
-                : "Never suspends when idle"}
-              {args.wakeOnSend && " · wakes on new messages"}
-            </Text>
-            {args.inboxTags.length > 0 && <Text size="sm">Inbox tags {args.inboxTags.join(", ")}</Text>}
-          </Stack>
-        );
-      },
-      result: ({ result }) => <EnvironmentLink uid={result.uid} recordedName={result.name} size="sm" />,
+      args: ({ args }) => <NewEnvironment args={args} />,
+      result: ({ result }) => (
+        <Text size="sm">
+          Created <EnvironmentLink uid={result.uid} recordedName={result.name} />.
+        </Text>
+      ),
     }),
     rpcCall(methods.deleteEnvironment, {
       label: "Delete environment",
       args: ({ args }) => (
-        <Stack gap={4}>
-          <EnvironmentLink uid={args.environmentUid} size="sm" />
-          <Text size="sm">Begins teardown. Its retained volumes become available afterwards.</Text>
-        </Stack>
+        <Text size="sm">
+          Begins tearing down <EnvironmentLink uid={args.environmentUid} />. Its retained volumes become available
+          afterwards.
+        </Text>
       ),
       result: () => <Text size="sm">Teardown started.</Text>,
     }),
