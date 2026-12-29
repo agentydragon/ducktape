@@ -99,20 +99,20 @@ func (c Config) wakePolicy() store.WakePolicy {
 	}
 }
 
-// durations resolves each duration setting, an absent one to its default; the claim settings have none.
+// durations reads each duration setting; the claim settings are zero when claims are disabled.
 type durations struct {
-	identityClaimSyncInterval, identityClaimTimeout, dispatcherWatchLease time.Duration
-	mailboxNoticeQuiet, mailboxNoticeMaxWait, runnerRequestTimeout        time.Duration
+	identityClaimSyncInterval, identityClaimTimeout, watchLease         time.Duration
+	mailboxNoticeQuiet, mailboxNoticeMaxWait, harnessHostRequestTimeout time.Duration
 }
 
 func (c Config) durations() durations {
 	s := c.settings
 	return durations{
-		identityClaimSyncInterval: protosettings.DurationOr(s.GetIdentityClaimSyncInterval(), 0),
-		identityClaimTimeout:      protosettings.DurationOr(s.GetIdentityClaimTimeout(), 0),
-		dispatcherWatchLease:      protosettings.DurationOr(s.GetDispatcherWatchLease(), 300*time.Second),
-		mailboxNoticeQuiet:        protosettings.DurationOr(s.GetMailboxNoticeQuiet(), 2*time.Second),
-		mailboxNoticeMaxWait:      protosettings.DurationOr(s.GetMailboxNoticeMaxWait(), 10*time.Second),
-		runnerRequestTimeout:      protosettings.DurationOr(s.GetRunnerRequestTimeout(), 10*time.Second),
+		identityClaimSyncInterval: s.GetIdentityClaimSyncInterval().AsDuration(),
+		identityClaimTimeout:      s.GetIdentityClaimTimeout().AsDuration(),
+		watchLease:                s.GetWatchLease().AsDuration(),
+		mailboxNoticeQuiet:        s.GetMailboxNoticeQuiet().AsDuration(),
+		mailboxNoticeMaxWait:      s.GetMailboxNoticeMaxWait().AsDuration(),
+		harnessHostRequestTimeout: s.GetHarnessHostRequestTimeout().AsDuration(),
 	}
 }

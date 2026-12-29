@@ -103,9 +103,12 @@ message Settings {
     (buf.validate.field).int32.gte = 1
   ];
   reserved 15;
-  reserved dispatcher_watch_lease_seconds;
-  // Default 300s.
-  google.protobuf.Duration dispatcher_watch_lease = 27 [(buf.validate.field).duration.gte = {seconds: 1}];
+  reserved dispatcher_watch_lease_seconds, dispatcher_watch_lease;
+  // How long a watch stream lasts before planned renewal.
+  google.protobuf.Duration watch_lease = 27 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {seconds: 1}
+  ];
   // Most UTF-8 bytes in one direct message body.
   int32 mailbox_message_body_limit_bytes = 16 [
     default = 32768,
@@ -113,27 +116,37 @@ message Settings {
   ];
   reserved 17;
   reserved mailbox_notice_quiet_seconds;
-  // Wait after the newest unannounced mailbox entry before a notice is prepared. Default 2s.
-  google.protobuf.Duration mailbox_notice_quiet = 28 [(buf.validate.field).duration = {
-    gte: {}
-    lte: {seconds: 3600}
-  }];
+  // Wait after the newest unannounced mailbox entry before a notice is prepared.
+  google.protobuf.Duration mailbox_notice_quiet = 28 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {}
+      lte: {seconds: 3600}
+    }
+  ];
   reserved 18;
   reserved mailbox_notice_max_wait_seconds;
-  // Most a mailbox's oldest unannounced entry waits for a notice, however busy it is. Default 10s.
-  google.protobuf.Duration mailbox_notice_max_wait = 29 [(buf.validate.field).duration = {
-    gt: {}
-    lte: {seconds: 3600}
-  }];
+  // Most a mailbox's oldest unannounced entry waits for a notice, however busy it is.
+  google.protobuf.Duration mailbox_notice_max_wait = 29 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 3600}
+    }
+  ];
   // Unacknowledged direct messages one sender Identity may hold in a mailbox.
   int32 unacknowledged_mailbox_messages_per_sender = 19 [
     default = 128,
     (buf.validate.field).int32.gte = 1
   ];
   reserved 20;
-  reserved runner_request_timeout_seconds;
-  // Per-Environment Runner call timeout. Default 10s.
-  google.protobuf.Duration runner_request_timeout = 30 [(buf.validate.field).duration.gte = {seconds: 1}];
+  reserved runner_request_timeout_seconds, runner_request_timeout;
+  // Bounds each HarnessHost call, through the Runtime gateway or to the central Sampler, and each EnvironmentService read
+  // or wake that finds or starts a Session's HarnessHost.
+  google.protobuf.Duration harness_host_request_timeout = 30 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {seconds: 1}
+  ];
   reserved 21;
   reserved subscription_cutover_before;
   // Enables Dispatcher subscription management; set only when a provider is ready.
@@ -154,8 +167,11 @@ message Settings {
 
   agentplane.proto.DatabasePool database_pool = 37 [(buf.validate.field).required = true];
 
-  // Bounds each watch response write to a slow reader. Defaults to 5s.
-  google.protobuf.Duration watch_write_timeout = 39 [(buf.validate.field).duration.gt = {}];
+  // Bounds each watch response write to a slow reader.
+  google.protobuf.Duration watch_write_timeout = 39 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 
   // Older settings omit this block. Each limit defaults independently.
   DispatchLimits dispatch_limits = 40;

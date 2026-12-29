@@ -21,21 +21,23 @@ func withClaimsEnabled(extra string) string {
 	return strings.Replace(requiredFile, "identity_claims: disabled\n", claimsEnabledFile, 1) + extra
 }
 
-func TestDurationSettingsResolveOrTakeTheirDefaults(t *testing.T) {
-	want := durations{
-		identityClaimSyncInterval: time.Minute, identityClaimTimeout: 5 * time.Second, dispatcherWatchLease: 30 * time.Second,
-		mailboxNoticeQuiet: 1500 * time.Millisecond, mailboxNoticeMaxWait: 10 * time.Second, runnerRequestTimeout: 7 * time.Second,
-	}
+func TestDurationSettingsResolve(t *testing.T) {
 	for name, test := range map[string]struct {
 		file string
 		want durations
 	}{
-		"defaults": {requiredFile, durations{
-			dispatcherWatchLease: 300 * time.Second, mailboxNoticeQuiet: 2 * time.Second,
-			mailboxNoticeMaxWait: 10 * time.Second, runnerRequestTimeout: 10 * time.Second,
+		"claims disabled": {requiredFile, durations{
+			watchLease: 300 * time.Second, mailboxNoticeQuiet: 2 * time.Second,
+			mailboxNoticeMaxWait: 10 * time.Second, harnessHostRequestTimeout: 10 * time.Second,
 		}},
-		"Duration": {withClaimsEnabled("identity_claim_sync_interval: 60s\nidentity_claim_timeout: 5s\n" +
-			"dispatcher_watch_lease: 30s\nmailbox_notice_quiet: 1.5s\nmailbox_notice_max_wait: 10s\nrunner_request_timeout: 7s\n"), want},
+		"claims enabled": {
+			strings.Replace(withDuration(t, "harness_host_request_timeout: 7s\n"), "identity_claims: disabled\n", claimsEnabledFile, 1) +
+				"identity_claim_sync_interval: 60s\nidentity_claim_timeout: 5s\n",
+			durations{
+				identityClaimSyncInterval: time.Minute, identityClaimTimeout: 5 * time.Second, watchLease: 300 * time.Second,
+				mailboxNoticeQuiet: 2 * time.Second, mailboxNoticeMaxWait: 10 * time.Second, harnessHostRequestTimeout: 7 * time.Second,
+			},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, err := loadTestConfig(t, test.file)
@@ -51,8 +53,13 @@ func TestDurationSettingsResolveOrTakeTheirDefaults(t *testing.T) {
 
 func TestDurationSettingsRejectOutOfRangeValues(t *testing.T) {
 	for name, test := range map[string]struct{ file, rule string }{
-		"sub-second runner timeout": {requiredFile + "runner_request_timeout: 0.5s\n", "duration.gte"},
-		"no notice wait":            {requiredFile + "mailbox_notice_max_wait: 0s\n", "duration.gt_lte"},
+		"sub-second HarnessHost timeout": {withDuration(t, "harness_host_request_timeout: 0.5s\n"), "duration.gte"},
+		"no notice wait":                 {withDuration(t, "mailbox_notice_max_wait: 0s\n"), "duration.gt_lte"},
+		"no watch lease":                 {withDuration(t, "watch_lease:"), "required"},
+		"no notice quiet period":         {withDuration(t, "mailbox_notice_quiet:"), "required"},
+		"no notice max wait":             {withDuration(t, "mailbox_notice_max_wait:"), "required"},
+		"no HarnessHost timeout":         {withDuration(t, "harness_host_request_timeout:"), "required"},
+		"no watch write timeout":         {withDuration(t, "watch_write_timeout:"), "required"},
 		"claim timeout past interval": {
 			withClaimsEnabled("identity_claim_sync_interval: 10s\nidentity_claim_timeout: 60s\n"),
 			"settings.identity_claims_enabled",

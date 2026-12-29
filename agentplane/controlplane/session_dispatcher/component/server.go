@@ -118,8 +118,8 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities := state.client, state.view.Identities
-	runnerTimeout := timing.runnerRequestTimeout
-	local := api.Sessions(runnerTimeout)
+	hostTimeout := timing.harnessHostRequestTimeout
+	local := api.Sessions(hostTimeout)
 	wakeManager, err := wake.NewAtomicManager(local, queueStore)
 	if err != nil {
 		return err
@@ -145,14 +145,14 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	}
 	defer hub.Close()
 	host := &dispatcher.HarnessHostClient{
-		Timeout:       runnerTimeout,
+		Timeout:       hostTimeout,
 		GatewayTLS:    c.runtimeGatewayTLS(),
 		GatewayTarget: s.GetGatewayTarget(),
 	}
 	watched := environmentinventory.Watched{Inventory: catalog}
 	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: watched, Client: host, Hub: hub}
 	if sampler := s.GetCentralSampler(); sampler != nil {
-		activity.Sampler = &dispatcher.CentralActivityClient{Target: sampler, Timeout: runnerTimeout}
+		activity.Sampler = &dispatcher.CentralActivityClient{Target: sampler, Timeout: hostTimeout}
 	}
 	go func() { reportUnexpected(ctx, failed, "HarnessHost activity observer", activity.Run(ctx)) }()
 
@@ -185,7 +185,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		LookupSenderIdentity:    identities.LookupUID,
 		LookupSenderEnvironment: catalog.LookupEnvironmentName,
 		SessionRules:            sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
-		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.dispatcherWatchLease,
+		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.watchLease,
 		WatchWriteTimeout:  s.GetWatchWriteTimeout().AsDuration(),
 		DispatchLimits:     s.GetDispatchLimits(),
 		SubscriptionLimits: s.GetSubscriptionLimits(),
