@@ -19,7 +19,7 @@ const readyPod = {
 presentations("environments", [
   rpcExample(methods.listEnvironments, {
     scopedRead: true,
-    compact: ["Up to 12 environments"],
+    compact: ["All eligible environments"],
     arguments: { limit: 12 },
     result: { items: [readyPod] },
     resultText: "Pod",

@@ -20,9 +20,10 @@ export function notificationDecision(request: ActionRequest): { body?: string } 
   if (!readDecision || readDecision.kind === "not-read") return request.executionProfile ? undefined : {};
   if (readDecision.kind === "invalid" || !supportsSessionReadProfile(request.executionProfile)) return undefined;
 
-  const body = action.group + "/" + action.name + " · " + readDecision.scope;
+  // The title names the Action; the body says what it reads and, under a profile, who reads it.
+  const body = readDecision.scope;
   if (!request.executionProfile) return { body };
   const principal = executionPrincipal(request);
   if (!principal?.canApprove) return undefined;
-  return { body: `${body} · ${request.executionProfile.id} · ${principal.label}` };
+  return { body: `${body}\nRuns as ${principal.label}, under profile ${request.executionProfile.id}` };
 }

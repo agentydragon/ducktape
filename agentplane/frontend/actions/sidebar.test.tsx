@@ -193,7 +193,7 @@ it.each([
     ...rpcInvocation(EnvironmentService.method.getEnvironment, { environmentUid: "uid-1" }),
     scope: "uid-1",
   },
-  { ...rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 25 }), scope: "Up to 25 environments" },
+  { ...rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 25 }), scope: "All eligible environments" },
 ])("shows the principal and decisions on a profiled $group/$name read", async ({ group, name, args, scope }) => {
   const container = await mount(
     <ActionsTestApp>

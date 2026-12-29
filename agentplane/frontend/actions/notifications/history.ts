@@ -46,11 +46,8 @@ export function historyReadDecision(name: string, input: unknown): ActionReadDec
   if (name === "wait_for_turn") {
     const parsed = waitForTurnArguments.safeParse(input);
     if (!parsed.success) return { kind: "invalid" };
-    const args = parsed.data;
-    return {
-      kind: "scoped",
-      scope: `Session ${args.session_id} · wait ${args.wait_seconds}s after ${args.after_cursor ?? "0"}`,
-    };
+    // How long it waits and from which cursor do not change what it reads.
+    return { kind: "scoped", scope: `Next turn of Session ${parsed.data.session_id}` };
   }
   return readDecision(reads, name, input, "not-read");
 }

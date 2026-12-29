@@ -181,7 +181,6 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcRead(listVolumesRead, {
       label: "List volumes",
-      args: () => <Text size="sm">All retained volumes</Text>,
       result: ({ result }) => (
         <Stack gap="sm">
           {result.volumes.length ? (
@@ -199,7 +198,6 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcRead(getVolumeRead, {
       label: "Inspect volume",
-      args: ({ args }) => <Text size="sm">Volume {args.uid}</Text>,
       result: ({ result }) => <VolumeResult volume={result.volume} />,
     }),
     rpcCall(methods.createVolume, {

@@ -10,13 +10,14 @@ export const getSessionRead: NativeRead<typeof SessionDispatcherService.method.g
 export const getDispatchRead: NativeRead<typeof SessionDispatcherService.method.getDispatch> = nativeRead(
   SessionDispatcherService.method.getDispatch,
   { commandId: true },
-  ({ commandId }) => `Input ${commandId}`
+  ({ commandId }) => `Delivery of input ${commandId}`
 );
 
 export const listSessionsRead: NativeRead<typeof SessionDispatcherService.method.listSessions> = nativeRead(
   SessionDispatcherService.method.listSessions,
+  // The limit and page token only shape the returned page, so the read names neither.
   { limit: true, pageToken: true },
-  ({ limit, pageToken }) => `Sessions · up to ${limit || 50}${pageToken ? " · next page" : ""}`
+  () => "All Sessions"
 );
 
 export const readMailboxRead: NativeRead<typeof SessionDispatcherService.method.readMailbox> = nativeRead(

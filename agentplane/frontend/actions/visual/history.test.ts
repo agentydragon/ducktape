@@ -16,7 +16,7 @@ presentations("history", [
   }),
   rpcExample(methods.listSessionTurns, {
     scopedRead: true,
-    compact: [SESSION_LABEL, "Up to 20 turns before turn turn-9"],
+    compact: [`Turns of ${SESSION_LABEL}`],
     arguments: { sessionId: EXAMPLE_SESSION, limit: 20, beforeTurnId: "turn-9" },
     result: {
       turns: [
@@ -32,7 +32,7 @@ presentations("history", [
   {
     name: "wait_for_turn",
     scopedRead: true,
-    compact: [SESSION_LABEL, "Wait up to 15 seconds", "After cursor 12"],
+    compact: [`Next turn of ${SESSION_LABEL}`],
     arguments: { session_id: EXAMPLE_SESSION, after_cursor: "12", wait_seconds: 15 },
     result: {
       completed: true,

@@ -126,12 +126,6 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     }),
     rpcRead(listSessionsRead, {
       label: "List Sessions",
-      args: ({ args }) => (
-        <Text size="sm">
-          {args.limit ? `Up to ${args.limit} Sessions` : "A page of Sessions"}
-          {args.pageToken ? " · next page" : ""}
-        </Text>
-      ),
       result: ({ result }) => (
         <Stack gap="sm">
           {result.sessions.length ? (
@@ -149,7 +143,6 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     }),
     rpcRead(getDispatchRead, {
       label: "Read command delivery",
-      args: ({ args }) => <Text size="sm">Command {args.commandId}</Text>,
       result: ({ result }) => (
         <Stack gap={4}>
           {result.dispatch && <Text size="sm">Command {result.dispatch.commandId.slice(0, 8)}</Text>}
@@ -196,7 +189,6 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
     }),
     rpcRead(getMailboxMessageRead, {
       label: "Check sent message",
-      args: ({ args }) => <Text size="sm">Whether sent message {args.messageId} was acknowledged.</Text>,
       result: ({ result }) =>
         result.message ? (
           <Text size="sm">
