@@ -216,7 +216,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "deleted UID without a name", err, codes.NotFound)
 	bound.Uid = replacement
-	spec.Grants[0].GetEnvironment().Environments[0].Sandbox = &resourcepb.SandboxTarget{Uid: uuid.NewString()}
+	spec.Grants[0].GetEnvironment().Environments[0].Sandbox = &resourcepb.EnvironmentTarget{Uid: uuid.NewString()}
 	changed, err = f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
@@ -611,7 +611,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		return got.GetPolicySet()
 	}
 	good := createSet("good", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-		{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{AllSandboxes: true}}},
+		{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.EnvironmentTargets{AllSandboxes: true}}},
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"allowed.example.org"}}}},
 	}})
 	db, err := f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "db-reader", Spec: testBearerCredentialSpec()})

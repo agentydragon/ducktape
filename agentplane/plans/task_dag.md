@@ -2736,7 +2736,7 @@ display and Git. Choose pinning or following replacement per declaration.
 - Keep [mail sender admission](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-an-environment)
   narrow pending the privilege decision. Resolve names at API and CLI edges, display UIDs
   and remove namespace dependencies from service targets.
-- Remove the name fields still carried beside UIDs: `IdentityRef`, `SandboxTarget`,
+- Remove the name fields still carried beside UIDs: `IdentityRef`, `EnvironmentTarget`,
   `BoundIdentitySelector` and `SetReference` in the
   [policy records](../../cluster/providers/agentplane/apis/v1alpha1/policy_rule_types.go) and their protos.
   `CredentialRef` still [looks up by name](../policy/SPEC.md#where-names-still-matter).

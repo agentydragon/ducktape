@@ -12,7 +12,9 @@ import (
 )
 
 // Rule is a `session_inbox_access` rule that allows `send_message` to its targets.
-type Rule struct{ Targets *resourcepb.SandboxTargets }
+type Rule struct {
+	Targets *resourcepb.EnvironmentTargets
+}
 
 // ParseRule reads a rule, refusing one this service cannot enforce as written.
 func ParseRule(g *resourcepb.Grant) (Rule, error) {
