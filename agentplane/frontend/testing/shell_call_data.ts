@@ -10,7 +10,7 @@ export type ShellCallFixtureName = "containerList" | "holdings" | "failedScript"
 
 export type ShellCallFixtures = Record<ShellCallFixtureName, ShellCallFixture>;
 
-/** Recorded Bash and Codex shell payloads shared by thread and isolated-row visuals. */
+/** Recorded Bash and Codex shell payloads shared by session and isolated-row visuals. */
 export function shellCallFixtureData(): ShellCallFixtures {
   const codexShellCommand = (script: string) => `/bin/bash -lc "${script.replace(/["\\$`]/g, "\\$&")}"`;
   const longQueryScript = [

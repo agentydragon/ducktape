@@ -39,16 +39,16 @@ func newFixture(t *testing.T) fixture {
 	}
 }
 
-// session records a Session written by a Sandbox called `sandbox`, with the summary row the fold's discovery gives it.
+// session records a Session written by an Environment called `environment`, with the summary row the fold's discovery gives it.
 // Its entries are stored with `history`.
 func (f fixture) session(t *testing.T, history *storage.Store, environment string, entries ...*eventlogpb.EventEntry) uuid.UUID {
 	t.Helper()
 	sessionID := uuid.New()
-	writer := storage.ServiceAccountWriter{Namespace: "test-sandbox-namespace", Name: environment, UID: "test-runner-account-uid"}
+	writer := storage.ServiceAccountWriter{Namespace: "test-environment-namespace", Name: environment, UID: "test-runner-account-uid"}
 	if _, err := history.BindWriter(t.Context(), sessionID, writer, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec("INSERT INTO thread_history_summary (thread_id) VALUES ($1)", sessionID); err != nil {
+	if _, err := f.db.Exec("INSERT INTO session_history_summary (session_id) VALUES ($1)", sessionID); err != nil {
 		t.Fatal(err)
 	}
 	f.appendTo(t, history, sessionID, entries...)

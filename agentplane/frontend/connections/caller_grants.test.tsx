@@ -57,7 +57,6 @@ it("watches the selected subject and displays empty grants without mutation cont
 it("shows missing referenced sets", async () => {
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },
-    subjectIdentityUid: "caller-uid",
     spec: {
       subject: { selector: { case: "identity", value: { name: "caller", uid: "caller-uid" } } },
       policySetRefs: [{ uid: "removed-uid" }],
@@ -90,7 +89,6 @@ it("closes policy set details before Settings when Escape is pressed", async () 
   });
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },
-    subjectIdentityUid: "caller-uid",
     spec: {
       subject: { selector: { case: "identity", value: { name: "caller", uid: "caller-uid" } } },
       policySetRefs: [{ uid: "set-1" }],

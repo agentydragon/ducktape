@@ -1,4 +1,4 @@
-"""Completed conversations survive a real Sandbox suspend/resume: the runner gets a new credential, the
+"""Completed conversations survive a real Environment suspend/resume: the runner gets a new credential, the
 journal continues, and each native session resumes with its own context."""
 
 from __future__ import annotations
@@ -62,15 +62,15 @@ def _storage_volumes(cluster: Cluster, sandbox_uid: str) -> dict[str, tuple[str,
         for claim in json.loads(result.stdout)["items"]
         if claim["metadata"].get("labels", {}).get(SANDBOX_UID_LABEL) == sandbox_uid
     ]
-    assert claims, "expected Sandbox-owned storage PVCs"
+    assert claims, "expected Environment-owned storage PVCs"
     for claim in claims:
         assert claim["status"]["phase"] == "Bound"
     return {claim["metadata"]["name"]: (claim["metadata"]["uid"], claim["spec"]["volumeName"]) for claim in claims}
 
 
-async def _committed_history(client: Client, thread_id: UUID) -> list[event_log_pb2.EventEntry]:
-    watermark = (await client.session_summary(thread_id)).committed_cursor
-    reader = SessionEventReader(client, thread_id)
+async def _committed_history(client: Client, session_id: UUID) -> list[event_log_pb2.EventEntry]:
+    watermark = (await client.session_summary(session_id)).committed_cursor
+    reader = SessionEventReader(client, session_id)
     async with asyncio.timeout(TURN_SECONDS):
         while reader.cursor < watermark:
             await reader.read_page()
@@ -81,7 +81,7 @@ async def _committed_history(client: Client, thread_id: UUID) -> list[event_log_
 
 @dataclass
 class _ResumeRun:
-    """One Sandbox's Threads through a suspend/resume, checked and recorded at each step.
+    """One Environment's Sessions through a suspend/resume, checked and recorded at each step.
 
     Each test plays the model itself.
     """
@@ -112,11 +112,11 @@ class _ResumeRun:
         client: Client,
         dispatcher: SessionDispatcherClient,
         control: EnvironmentControlClient,
-        sandbox: Environments,
+        environments: Environments,
         *,
         template: str,
     ) -> _ResumeRun:
-        view = await sandbox(f"systest-resume-{template}-{uuid4().hex[:8]}", template=template)
+        view = await environments(f"systest-resume-{template}-{uuid4().hex[:8]}", template=template)
         assert view.kubernetes_diagnostics.HasField("pod")
         incarnation, credential = await runner_identity.identity(cluster, view.kubernetes_diagnostics.pod.name)
         assert incarnation == view.kubernetes_diagnostics.pod.uid
@@ -137,16 +137,16 @@ class _ResumeRun:
 
     @property
     def pod_name(self) -> str:
-        """The Sandbox's current Pod: a Pod Sandbox's every incarnation keeps its name, a VM's launcher does not."""
+        """The Environment's current Pod: a Pod Environment's every incarnation keeps its name, a VM's launcher does not."""
         assert self.view.kubernetes_diagnostics.HasField("pod")
         return self.view.kubernetes_diagnostics.pod.name
 
     async def create(self, harness: session_pb2.Harness, *, cwd: str, instructions: str = "") -> Agent:
-        """A Thread on the first model the deployment offers `harness`, with no native process yet."""
+        """A Session on the first model the deployment offers `harness`, with no native process yet."""
         agent = await Agent.create(
             self.client,
             self.dispatcher,
-            sandbox=self.view,
+            environment=self.view,
             harness=harness,
             model=(await models_offered_for(self.client, [harness]))[harness],
             cwd=cwd,
@@ -159,14 +159,14 @@ class _ResumeRun:
         async for attempt in assertion_attempts(timeout=30, interval=0.1):
             with attempt:
                 reserved = next(
-                    (row for row in await self._host_sessions() if row.session_id == str(agent.thread_id)), None
+                    (row for row in await self._host_sessions() if row.session_id == str(agent.session_id)), None
                 )
                 assert reserved is not None, "Dispatcher accepted a Session before the Runtime reserved it"
                 assert reserved.WhichOneof("host") == "environment_hosted"
                 assert reserved.environment_hosted.harness.state != harness_host_pb2.HarnessAttachment.STATE_ATTACHED
                 diagnostics = await self.client.runtime_diagnostics(self.view)
                 assert not any(
-                    str(agent.thread_id) in process.assigned_session_ids for process in diagnostics.processes
+                    str(agent.session_id) in process.assigned_session_ids for process in diagnostics.processes
                 ), "CreateSession unexpectedly started a native harness"
         self.agents[harness] = agent
         return agent
@@ -175,9 +175,9 @@ class _ResumeRun:
         """Check the seed turn and the native session it started."""
         assert seed.input_confirmed, f"{session_pb2.Harness.Name(harness)} did not confirm the seed input"
         agent = self.agents[harness]
-        self.seeded_history[harness] = await history_through_turn(self.client, agent.thread_id, completed_turns=1)
+        self.seeded_history[harness] = await history_through_turn(self.client, agent.session_id, completed_turns=1)
         snapshot = await self.client.runtime_diagnostics(self.view)
-        ready = next(row for row in await self._host_sessions() if row.session_id == str(agent.thread_id))
+        ready = next(row for row in await self._host_sessions() if row.session_id == str(agent.session_id))
         assert ready.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
         assert not ready.active_turn_id
         assert not ready.pending_commands
@@ -189,12 +189,12 @@ class _ResumeRun:
             "system_test.sandbox.suspend_resume",
             attributes={"sandbox.name": self.view.name, "sandbox.uid": str(self.view.uid)},
         ):
-            assert len({agent.thread_id for agent in self.agents.values()}) == len(self.agents)
-            await self.client.suspend_sandbox(self.view)
+            assert len({agent.session_id for agent in self.agents.values()}) == len(self.agents)
+            await self.client.suspend_environment(self.view)
             await wait_until_suspended_without_pod(self.client, self.view)
             assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
             for harness, agent in self.agents.items():
-                self.suspended_history[harness] = await _committed_history(self.client, agent.thread_id)
+                self.suspended_history[harness] = await _committed_history(self.client, agent.session_id)
                 assert_history_prefix(self.seeded_history[harness], self.suspended_history[harness])
                 # Dispatcher returns its durable receipt without contacting the suspended runner.
                 (seed,) = [entry for entry in self.seeded_history[harness] if entry.event.HasField("command_admitted")]
@@ -211,7 +211,7 @@ class _ResumeRun:
                 ]
             )
             self.save()
-            await self.client.resume_sandbox(self.view)
+            await self.client.resume_environment(self.view)
 
             resumed = await wait_until_running(self.client, self.view)
             assert resumed.uid == self.view.uid
@@ -220,7 +220,7 @@ class _ResumeRun:
             assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
             self.view = resumed
             self.resumed_incarnation = resumed.kubernetes_diagnostics.pod.uid
-            self.checks.append("same_sandbox_new_incarnation_same_volumes")
+            self.checks.append("same_environment_new_incarnation_same_volumes")
             incarnation, self.resumed_credential = await runner_identity.identity(self.cluster, self.pod_name)
             assert incarnation == self.resumed_incarnation
             assert self.resumed_credential != self.original_credential
@@ -233,7 +233,7 @@ class _ResumeRun:
                     snapshot = await self.client.runtime_diagnostics(self.view)
             assert snapshot.environment_runtime_boot_id != self.initial_boot_id
             sessions = await self._host_sessions()
-            assert {row.session_id for row in sessions} == {str(agent.thread_id) for agent in self.agents.values()}
+            assert {row.session_id for row in sessions} == {str(agent.session_id) for agent in self.agents.values()}
             assert all(
                 row.WhichOneof("host") == "environment_hosted"
                 and row.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
@@ -258,7 +258,7 @@ class _ResumeRun:
         assert turn.resumed, f"{harness_name} did not report native session resume"
         assert turn.input_confirmed, f"{harness_name} did not confirm the resumed input"
         agent = self.agents[harness]
-        history = await history_through_turn(self.client, agent.thread_id, completed_turns=2)
+        history = await history_through_turn(self.client, agent.session_id, completed_turns=2)
         before = self.suspended_history[harness]
         assert_history_prefix(before, history)
         # History may settle streamed deltas; retained entries must still be ordered and unique.
@@ -274,7 +274,7 @@ class _ResumeRun:
         self.sessions.append(
             {
                 "harness": harness_name,
-                "thread_id": str(agent.thread_id),
+                "session_id": str(agent.session_id),
                 "sealed_cursor": before[-1].cursor,
                 "reopened_cursor": continued[0].cursor,
                 "continued_cursor": history[-1].cursor,
@@ -286,15 +286,15 @@ class _ResumeRun:
 
     def save(self) -> None:
         evidence = {
-            "sandbox": self.view.name,
+            "environment": self.view.name,
             "template": self.template,
             "storage_volumes": self.storage_volumes,
             "old_incarnation": self.original_incarnation,
             "new_incarnation": self.resumed_incarnation,
             "old_credential": self.original_credential,
             "new_credential": self.resumed_credential,
-            "threads": {
-                session_pb2.Harness.Name(harness): str(agent.thread_id) for harness, agent in self.agents.items()
+            "session_ids_by_harness": {
+                session_pb2.Harness.Name(harness): str(agent.session_id) for harness, agent in self.agents.items()
             },
             "sessions": self.sessions,
             "checks": self.checks,
@@ -307,21 +307,21 @@ def _marker(harness: session_pb2.Harness) -> str:
     return f"{session_pb2.Harness.Name(harness)}-{uuid4().hex}"
 
 
-async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
+async def two_harness_sessions_keep_their_context_after_environment_suspend_resume(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
     control: EnvironmentControlClient,
-    sandbox: Environments,
+    environments: Environments,
     scripted: ScriptedUpstream,
     executor: Executor,
 ) -> None:
-    """One replacement of the Sandbox's Pod, or of a VM's launcher, exercises both native stores.
+    """One replacement of the Environment's Pod, or of a VM's launcher, exercises both native stores.
 
     Codex also keeps its standing instructions when the replacement resumes its thread.
     """
     template, cwd = executor.template, executor.cwd
-    run = await _ResumeRun.start(cluster, client, dispatcher, control, sandbox, template=template)
+    run = await _ResumeRun.start(cluster, client, dispatcher, control, environments, template=template)
     instructions = {session_pb2.HARNESS_CLAUDE: "", session_pb2.HARNESS_CODEX: STANDING_INSTRUCTIONS}
     markers = {harness: _marker(harness) for harness in instructions}
     models = {harness: scripted.model(run.view.uid, harness) for harness in markers}

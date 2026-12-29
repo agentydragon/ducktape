@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -106,7 +107,7 @@ func TestBlockedReasonNamesUnresolvedIntentInGetSession(t *testing.T) {
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn", "effects_unknown"); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	blocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}

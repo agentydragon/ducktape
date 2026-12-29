@@ -52,8 +52,8 @@ func renew(t *testing.T, db *sql.DB, held Lease) bool {
 	return renewed
 }
 
-func fence(db *sql.DB, held Lease, threadID uuid.UUID) error {
-	return inTx(db, func(tx *sql.Tx) error { return FenceLease(context.Background(), tx, held, threadID) })
+func fence(db *sql.DB, held Lease, sessionID uuid.UUID) error {
+	return inTx(db, func(tx *sql.Tx) error { return FenceLease(context.Background(), tx, held, sessionID) })
 }
 
 func TestLeaseOwnsOnlyItsSession(t *testing.T) {

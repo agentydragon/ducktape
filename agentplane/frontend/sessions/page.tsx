@@ -14,61 +14,64 @@ import { Harness } from "../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
-import { LifecycleFailure, ResumeSandboxButton } from "../environments/lifecycle";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments/live";
+import { LifecycleFailure, ResumeEnvironmentButton } from "../environments/lifecycle";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
 import { useRequiredSessionsLive } from "./live";
 import { ChronologicalDebugProvider } from "./history/chronological_debug";
 import { BackToThread, useThreadAttachment } from "../thread_sessions/links";
 import { SessionRenameFailure, SessionTitle } from "./session_title";
 import { SessionStatusIndicator } from "./session_status_indicator";
-import { installThreadFavicon } from "./session_favicon";
+import { installSessionFavicon } from "./session_favicon";
 import { sessionActivityFresh, sessionMaterializationLabel, sessionDisplayStatus } from "./session_status";
 import {
-  sandboxReady,
-  sandboxStarting,
-  sandboxSummary,
-  sandboxSuspended,
+  environmentReady,
+  environmentStarting,
+  environmentSummary,
+  environmentSuspended,
   suspensionReason,
 } from "../environments/environment_status";
 import { useSessionNotices } from "../notifications/session_notices";
 import { TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { useFrontendConfig } from "../app_config/frontend_config";
-import { appDocumentTitle, threadDocumentTitle } from "../shell/tab_metadata";
+import { appDocumentTitle, sessionDocumentTitle } from "../shell/tab_metadata";
 import { useSessionHistorySync } from "./history/sync_context";
 import { ProjectionEpochContext } from "./history/evidence";
 import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./commands/command_delivery_history";
-import { ThreadConversation } from "./conversation";
+import { SessionConversation } from "./conversation";
 import { OutstandingDispatchCommands, inlineDispatches } from "./commands/outcomes";
-import { useThreadDelivery } from "./commands/session_delivery";
+import { useSessionDelivery } from "./commands/session_delivery";
 import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "../composer/composer";
 import { useComposerDrafts } from "../composer/drafts";
 import "./page.css";
 import "./conversation.css";
 
 /** The Environment inventory supplies command availability and wake policy independently of Session activity. */
-function suspendedSandboxLabel(sandbox: EnvironmentDescriptor): string {
-  const reason = suspensionReason(sandbox);
+function suspendedEnvironmentLabel(environment: EnvironmentDescriptor): string {
+  const reason = suspensionReason(environment);
   return reason === null ? "Environment is suspended." : `Environment is suspended (${reason}).`;
 }
 
-function sandboxComposerPlaceholder(sandbox: EnvironmentDescriptor | undefined, inventoryFresh: boolean): string {
-  if (!sandbox || !inventoryFresh || !sandboxSuspended(sandbox)) return DEFAULT_COMPOSER_PLACEHOLDER;
-  return sandbox.configuration?.wakeOnSend
-    ? `${suspendedSandboxLabel(sandbox)} Wake on message is on; submitted commands will queue while it wakes. ${DEFAULT_COMPOSER_PLACEHOLDER}`
-    : `${suspendedSandboxLabel(sandbox)} Wake on message is off; submitted commands stay queued until you resume it manually.`;
+function environmentComposerPlaceholder(
+  environment: EnvironmentDescriptor | undefined,
+  inventoryFresh: boolean
+): string {
+  if (!environment || !inventoryFresh || !environmentSuspended(environment)) return DEFAULT_COMPOSER_PLACEHOLDER;
+  return environment.configuration?.wakeOnSend
+    ? `${suspendedEnvironmentLabel(environment)} Wake on message is on; submitted commands will queue while it wakes. ${DEFAULT_COMPOSER_PLACEHOLDER}`
+    : `${suspendedEnvironmentLabel(environment)} Wake on message is off; submitted commands stay queued until you resume it manually.`;
 }
 
-function sandboxNotice(sandbox: EnvironmentDescriptor | undefined, inventoryFresh: boolean): string | null {
-  if (sandbox === undefined) {
+function environmentNotice(environment: EnvironmentDescriptor | undefined, inventoryFresh: boolean): string | null {
+  if (environment === undefined) {
     return inventoryFresh
       ? "Environment no longer exists. Showing retained Session history; sending and runtime controls are unavailable."
       : "Environment absent from last inventory snapshot. Current availability unknown; sending and runtime controls are unavailable.";
   }
-  if (sandboxReady(sandbox)) return null;
-  if (sandboxSuspended(sandbox) && inventoryFresh) return null;
-  const summary = sandboxSummary(sandbox);
-  if (inventoryFresh && sandboxStarting(sandbox)) {
+  if (environmentReady(environment)) return null;
+  if (environmentSuspended(environment) && inventoryFresh) return null;
+  const summary = environmentSummary(environment);
+  if (inventoryFresh && environmentStarting(environment)) {
     return "Environment is starting. Submitted commands will queue until it is ready.";
   }
   return `Last observed Environment and Pod: ${summary.label}. Showing retained Session history; sending and runtime controls are unavailable.`;
@@ -94,9 +97,9 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const snapshotItem = sessionsLive.snapshot?.sessionItems.find(
     (candidate) => candidate.metadata.sessionId === sessionId
   );
-  const threadWindowReady = sessionsLive.snapshot !== null;
+  const sessionWindowReady = sessionsLive.snapshot !== null;
   const [sessionItem, setSessionItem] = useState<SessionListItem | null>(snapshotItem ?? null);
-  const delivery = useThreadDelivery(
+  const delivery = useSessionDelivery(
     sessionId,
     !sessionItem?.historical && sessionItem?.metadata.sessionId === sessionId
   );
@@ -105,8 +108,8 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     submittedDrafts(delivery.local)
   );
   const notices = useSessionNotices(sessionItem === null || sessionItem.historical ? [] : [sessionId]);
-  const environment = useRequiredSandboxesLive();
-  const inventoryFresh = sandboxInventoryFresh(environment);
+  const inventory = useRequiredEnvironmentsLive();
+  const inventoryFresh = environmentInventoryFresh(inventory);
   const target =
     sessionItem === null || sessionItem.historical
       ? undefined
@@ -114,16 +117,16 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         ? sessionEnvironmentUid(sessionItem.session)
         : sessionItem.summary.environmentUid;
   // The top bar and the composer read the one Environment row, so they cannot disagree about it.
-  const sandbox = environment.snapshot?.find(
+  const environment = inventory.snapshot?.find(
     (candidate) => sessionItem !== null && Boolean(target) && candidate.uid === target
   );
   // History can omit the name or still describe the previous placement after a handoff.
   // A detached Session can retain a display name without a live target.
   const recordedName =
     !target || sessionItem?.summary.environmentUid === target ? sessionItem?.summary.environmentName : undefined;
-  const sandboxLabel = sandbox?.name || recordedName || target || "Unavailable";
+  const environmentLabel = environment?.name || recordedName || target || "Unavailable";
   const topbarStatus = sessionDisplayStatus(snapshotItem, sessionActivityFresh(sessionsLive));
-  // A failed read of the Thread; changes report at their own controls.
+  // A failed read of the Session; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
@@ -136,7 +139,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
       : placement?.case === "environmentHosted"
         ? placement.value.harness
         : undefined);
-  const { commandsRequireReadySandbox } = harnessBehavior(harness);
+  const { commandsRequireReadyEnvironment } = harnessBehavior(harness);
   const materialization = sessionItem?.session?.status?.materialization;
   const materializationUnconfirmed =
     materialization === SessionStatus_Materialization.FAILED ||
@@ -147,7 +150,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     !sessionItem.historical &&
     sessionItem.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
-  const attachChange = itemMutation("thread", sessionId, "attach", `Attach sessionItem ${sessionId} to an Environment`);
+  const attachChange = itemMutation("session", sessionId, "attach", `Attach Session ${sessionId} to an Environment`);
   const attach = useMutation({
     ...attachChange,
     mutationFn: ({ generation, environment }: { generation: bigint; environment: EnvironmentDescriptor }) =>
@@ -158,9 +161,9 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const storeUid = session?.status?.harnessStoreUid;
   const candidates =
     detached && session?.status?.hasNativeContinuation && inventoryFresh && session.identity?.uid
-      ? (environment.snapshot?.filter(
+      ? (inventory.snapshot?.filter(
           (candidate) =>
-            sandboxReady(candidate) &&
+            environmentReady(candidate) &&
             candidate.uid !== target &&
             (!storeUid || candidate.configuration?.harnessStoreUid === storeUid) &&
             candidate.identityUid === session.identity?.uid &&
@@ -175,41 +178,41 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
       : session?.status?.detached
         ? "Session detached. The previous Environment was deleted. You can still read the conversation."
         : !materializationUnconfirmed &&
-            !commandsRequireReadySandbox &&
-            sandbox &&
+            !commandsRequireReadyEnvironment &&
+            environment &&
             inventoryFresh &&
-            !sandboxReady(sandbox)
+            !environmentReady(environment)
           ? "Execution Environment is unavailable. Central sampling controls remain available."
           : sessionItem &&
-            environment.snapshot &&
+            inventory.snapshot &&
             (target
-              ? sandboxNotice(sandbox, inventoryFresh)
+              ? environmentNotice(environment, inventoryFresh)
               : "Environment identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
-  const suspended = sandboxSuspended(sandbox);
-  const composerPlaceholder = !commandsRequireReadySandbox
+  const suspended = environmentSuspended(environment);
+  const composerPlaceholder = !commandsRequireReadyEnvironment
     ? DEFAULT_COMPOSER_PLACEHOLDER
-    : sandboxComposerPlaceholder(sandbox, inventoryFresh);
+    : environmentComposerPlaceholder(environment, inventoryFresh);
   const canQueueCommands =
     detached ||
     (!sessionItem?.historical &&
       !materializationUnconfirmed &&
-      commandsRequireReadySandbox &&
+      commandsRequireReadyEnvironment &&
       inventoryFresh &&
-      sandbox !== undefined &&
-      ((suspended && sandbox.configuration?.wakeOnSend) || sandboxStarting(sandbox)));
-  const canResumeSandbox =
+      environment !== undefined &&
+      ((suspended && environment.configuration?.wakeOnSend) || environmentStarting(environment)));
+  const canResumeEnvironment =
     !sessionItem?.historical &&
     !materializationUnconfirmed &&
-    commandsRequireReadySandbox &&
+    commandsRequireReadyEnvironment &&
     inventoryFresh &&
     suspended &&
-    sandbox?.configuration?.wakeOnSend === false;
+    environment?.configuration?.wakeOnSend === false;
   useEffect(() => {
     let current = true;
     setError(null);
     if (snapshotItem) {
       setSessionItem(snapshotItem);
-    } else if (!threadWindowReady) {
+    } else if (!sessionWindowReady) {
       setSessionItem(null);
     } else {
       setSessionItem(null);
@@ -225,18 +228,18 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     return () => {
       current = false;
     };
-  }, [snapshotItem, threadWindowReady, sessionId]);
+  }, [snapshotItem, sessionWindowReady, sessionId]);
   useEffect(() => {
     if (sessionItem !== null) finishSessionCreate(sessionId);
   }, [sessionItem, sessionId]);
   const documentTitle = settingsOpen
     ? appDocumentTitle("/", true)
-    : threadDocumentTitle(sessionItem?.metadata.name, sessionId, topbarStatus);
+    : sessionDocumentTitle(sessionItem?.metadata.name, sessionId, topbarStatus);
   useEffect(() => {
     document.title = documentTitle;
   }, [documentTitle]);
   useEffect(
-    () => installThreadFavicon(topbarStatus.kind, topbarStatus.closed, topbarStatus.stale),
+    () => installSessionFavicon(topbarStatus.kind, topbarStatus.closed, topbarStatus.stale),
     [topbarStatus.kind, topbarStatus.closed, topbarStatus.stale]
   );
   return (
@@ -272,7 +275,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
               <Text size="xs" c="dimmed" className="agentplane-session-heading-environment">
                 {sessionItem.historical
                   ? "Historical transcript · read only"
-                  : `${sandboxLabel} · ${harnessLabel(harness)}`}
+                  : `${environmentLabel} · ${harnessLabel(harness)}`}
               </Text>
             )}
           </Box>
@@ -292,7 +295,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         )}
         {/* The rename in the header and the composer's Resume Environment report here. */}
         <SessionRenameFailure sessionId={sessionId} />
-        {sandbox && <LifecycleFailure sandbox={sandbox} />}
+        {environment && <LifecycleFailure environment={environment} />}
         {sessionItem && materializationUnconfirmed && (
           <Text role="alert" c="red">
             {sessionMaterializationLabel(sessionItem)}
@@ -348,7 +351,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         {sessionItem && showConversation && (
           <sync.HistoryProvider key={sessionId} sessionId={sessionId}>
             <ProjectionEpochContext.Provider value={sessionItem.summary.projectionEpoch ?? ""}>
-              <ThreadConversation
+              <SessionConversation
                 showInput={showInput}
                 sessionId={sessionId}
                 drafts={drafts}
@@ -357,16 +360,18 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                   !sessionItem.historical &&
                   !materializationUnconfirmed &&
                   inventoryFresh &&
-                  (commandsRequireReadySandbox ? sandboxReady(sandbox) : sandbox !== undefined)
+                  (commandsRequireReadyEnvironment ? environmentReady(environment) : environment !== undefined)
                 }
                 canQueueCommands={canQueueCommands}
-                resumeControl={canResumeSandbox && sandbox ? <ResumeSandboxButton sandbox={sandbox} /> : null}
+                resumeControl={
+                  canResumeEnvironment && environment ? <ResumeEnvironmentButton environment={environment} /> : null
+                }
                 composerPlaceholder={composerPlaceholder}
                 onOpenDeliveryHistory={openDeliveryHistory}
                 traceSearch={traceSearch}
                 langfuseSearch={langfuseSearch}
-                sandbox={sandbox}
-                sandboxLabel={sandboxLabel}
+                environment={environment}
+                environmentLabel={environmentLabel}
                 inventoryFresh={inventoryFresh}
                 delivery={delivery}
               />

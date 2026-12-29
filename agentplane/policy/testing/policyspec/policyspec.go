@@ -25,6 +25,18 @@ func ActionNames(names ...string) *structpb.ListValue {
 	return list
 }
 
+// TypedActionNames builds the additive typed representation for reader-compatibility tests. Production and fixture
+// writers continue to use ActionNames until the reader rollout is complete.
+func TypedActionNames(names ...string) *resourcepb.ActionNames {
+	return &resourcepb.ActionNames{Names: names}
+}
+
+// TypedEntityServices builds the additive typed representation for reader-compatibility tests. Production and
+// fixture writers continue to use ListValue until the reader rollout is complete.
+func TypedEntityServices(services ...string) *resourcepb.EntityServices {
+	return &resourcepb.EntityServices{Services: services}
+}
+
 // Object is a JSON object document, such as an argument_schema policy's schema. It panics on a document that is not
 // a JSON object, which is a fault of the test that wrote it.
 func Object(document string) *structpb.Struct {

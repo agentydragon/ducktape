@@ -101,7 +101,7 @@ func TestRetainedCensus(t *testing.T) {
 
 	attached := &sessionpb.Attached{Spec: hosted}
 	postgres.Exec(t, db, `INSERT INTO session_history VALUES (gen_random_uuid(),NULL,$1), (gen_random_uuid(),$2,NULL), (gen_random_uuid(),'',$3)`, encode(&historypb.SessionFeedState{Attached: attached}), current, []byte{0xff})
-	postgres.Exec(t, db, "INSERT INTO thread_history_summary VALUES (gen_random_uuid(),$1),(gen_random_uuid(),$2)", encode(attached), encode(&sessionpb.Attached{HistoricalHarness: sessionpb.Harness_HARNESS_CLAUDE}))
+	postgres.Exec(t, db, "INSERT INTO session_history_summary VALUES (gen_random_uuid(),$1),(gen_random_uuid(),$2)", encode(attached), encode(&sessionpb.Attached{HistoricalHarness: sessionpb.Harness_HARNESS_CLAUDE}))
 	check("sandbox_service", map[string]int{
 		"rows":                      5,
 		"feed/all/uid_gap":          2,
@@ -112,11 +112,11 @@ func TestRetainedCensus(t *testing.T) {
 		"summary/all/no_placement":  1,
 	})
 
-	postgres.Exec(t, db, "INSERT INTO thread_history_summary SELECT gen_random_uuid(), NULL FROM generate_series(1,257)")
+	postgres.Exec(t, db, "INSERT INTO session_history_summary SELECT gen_random_uuid(), NULL FROM generate_series(1,257)")
 	if got, err := census(ctx, db, "sandbox_service"); err != nil || got["summary/all/absent"] != 257 || got["rows"] != 262 {
 		t.Fatalf("incomplete pagination: %v %v", got, err)
 	}
-	postgres.Exec(t, db, "DROP TABLE thread_history_summary")
+	postgres.Exec(t, db, "DROP TABLE session_history_summary")
 	if got, err := census(ctx, db, "sandbox_service"); err == nil || got != nil {
 		t.Fatal("published partial feed counts after summary failure")
 	}

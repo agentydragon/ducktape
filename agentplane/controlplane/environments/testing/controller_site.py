@@ -151,7 +151,7 @@ class ControllerSite(EnvironmentSite):
                 await asyncio.sleep(0.2)
 
 
-@pytest.fixture(name="sandbox")
+@pytest.fixture(name="environment")
 async def reconciled_site(api_server: KubernetesApiServer, policy_controllers: PolicyControllers) -> ControllerSite:
     namespace = f"controller-{uuid4().hex[:12]}"
     policy = await policy_controllers.serving(namespace, workload_registrations=True)

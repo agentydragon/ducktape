@@ -10,6 +10,17 @@
         "usageStats": {
           "cpuNanos": "220214262000"
         }
+      },
+      "commandSnippet": "test/test-setup.sh bazel-out/k8-fastbuild/bin/agentplane/app/test_thread_browser"
+    },
+    {
+      "targetLabel": "//agentplane/app:test_thread_browser",
+      "actionMnemonic": "TestRunner",
+      "commandSnippet": "test/generate-xml.sh bazel-out/k8-fastbuild/testlogs/agentplane/app/test_thread_browser/shard_1_of_2/test.log ...",
+      "invocationLinkType": 1,
+      "executedActionMetadata": {
+        "executionStartTimestamp": "2026-10-28T04:38:14.402312Z",
+        "executionCompletedTimestamp": "2026-10-28T04:38:14.721754Z"
       }
     },
     {

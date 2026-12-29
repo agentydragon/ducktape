@@ -84,6 +84,7 @@ import {
 } from "../../policy/api/policy_service_pb";
 import { EgressAdminService, WatchDecisionsResponseSchema } from "../../egress/api/egress_admin_pb";
 import { SubjectSchema } from "../../policy/api/policy_types_pb";
+import { bindingSubjectIdentityUid } from "../policy/metadata";
 import { ConnectionService } from "../../mcp_edge/api/connection_service_pb";
 import {
   EnvironmentService,
@@ -124,16 +125,16 @@ import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
 import { Harness, HarnessState, ProcessState, SetupState } from "../../proto/session_pb";
 import {
   HistoryService,
-  ReadThreadEntitiesResponseSchema,
-  ThreadEntityKind,
+  ReadSessionViewEntitiesResponseSchema,
+  SessionViewEntityKind,
   SessionSummarySchema,
-  type ThreadEntity,
+  type SessionViewEntity,
   WatchSessionSummariesResponseSchema,
 } from "../../history_service/api/history_service_pb";
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
 import { maskSessionSummary } from "../sessions/testing/session_summary_mask";
 import { NotificationStatus } from "../notifications/notification_status";
-import { SandboxStatusTrigger } from "../environments/status_tooltip";
+import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
 import { StatusView } from "../environments/environment_status_view";
 import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -234,7 +235,10 @@ const sessionFixtures: EnvironmentSessionFixtureState = {
     sessionId === SESSIONS[2].metadata.sessionId ? statesRows(sessionId) : standardRows(sessionId),
 };
 
-function realisticRolloutRows(sessionId: string, entries: typeof rollout | typeof reportedRollout): ThreadEntity[] {
+function realisticRolloutRows(
+  sessionId: string,
+  entries: typeof rollout | typeof reportedRollout
+): SessionViewEntity[] {
   const rows = entries.map((entry, index) => {
     const cursor = index + 1;
     const id = `rollout-${cursor}`;
@@ -269,7 +273,7 @@ function realisticRolloutRows(sessionId: string, entries: typeof rollout | typeo
   return [inSession(sessionId, viewState(entries.length, null)), ...rows];
 }
 
-/** Serves the idle Thread as a finished Codex run named `name`, whose history is `entries`. */
+/** Serves the idle Session as a finished Codex run named `name`, whose history is `entries`. */
 function serveRollout(name: string, entries: typeof rollout | typeof reportedRollout): void {
   sessionFixtures.mapSession = (session) =>
     session.metadata.sessionId === IDLE_SESSION
@@ -425,8 +429,8 @@ registerRoutes(
         baseUrl: "https://langfuse.test.invalid",
         projectId: "langfuse-visual-test",
         sessionMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
-        sandboxIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
-        sandboxIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
+        environmentIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+        environmentIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
       },
     },
   })),
@@ -597,7 +601,7 @@ registerRoutes(
       ),
     "sampler"
   ),
-  rpcRoute(AppService.method.listSandboxPresets, () => ({
+  rpcRoute(AppService.method.listEnvironmentPresets, () => ({
     presets: [
       {
         name: "test-coder",
@@ -605,12 +609,12 @@ registerRoutes(
         template: "runner",
         policySets: [...TEST_CODER_POLICY_SETS],
         inboxTags: [],
-        threadPreset: "test-coder-session",
+        sessionPreset: "test-coder-session",
         workspace: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 20n << 30n },
         harnessStore: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 8_000_000_000n },
       },
     ],
-    threadPresets: {
+    sessionPresets: {
       "test-coder-session": {
         title: "Test coder session",
         harness: Harness.CODEX,
@@ -702,9 +706,9 @@ registerRoutes(
     )
   ),
   rpcRoute(EnvironmentService.method.listEnvironmentTemplates, () => ({ names: ["runner"] })),
-  rpcRoute(AppService.method.getSandboxForm, () => ({
+  rpcRoute(AppService.method.getEnvironmentForm, () => ({
     policySets: [...TEST_CODER_POLICY_SETS, "pypi", "github-public"],
-    newSandboxDefaults: { wakeOnSend: false },
+    newEnvironmentDefaults: { wakeOnSend: false },
   })),
   rpcRoute(ActionService.method.watchActionRequests, (_input, signal) => {
     if (flags.has("actionsWaiting")) return rpcWatch([], signal);
@@ -864,15 +868,15 @@ const archive = historyArchive();
 registerRoutes(
   ...commandRoutes(flags),
   // The delivery history reads old commands' rows from History's own fold.
-  rpcRoute(HistoryService.method.readThreadEntities, ({ sessionId, window }) => {
+  rpcRoute(HistoryService.method.readSessionViewEntities, ({ sessionId, window }) => {
     if (window.case !== "keys") throw new Error("the app reads History's fold only by command key");
     const ids = new Set(
       window.value.keys
-        .filter(({ entityKind }) => entityKind === ThreadEntityKind.COMMAND)
+        .filter(({ entityKind }) => entityKind === SessionViewEntityKind.COMMAND)
         .map(({ entityId }) => entityId)
     );
     const rows = sessionFixtures.sessionViewRows(sessionId);
-    return create(ReadThreadEntitiesResponseSchema, {
+    return create(ReadSessionViewEntitiesResponseSchema, {
       projectionEpoch: CONVERSATION_EPOCH,
       throughCursor: rows.find((row) => row.entity.case === "viewState")?.revisionCursor ?? 0n,
       entities: rows
@@ -1159,9 +1163,8 @@ registerRoutes(
       input.selector.case === "everyIdentity"
         ? identityBindings
         : identityUid !== null
-          ? identityBindings.filter((item) => item.subjectIdentityUid === identityUid)
+          ? identityBindings.filter((item) => bindingSubjectIdentityUid(item) === identityUid)
           : BINDINGS.map((item) => clone(PolicyBindingSchema, item)).map((item) => {
-              item.subjectIdentityUid = "";
               item.spec!.subject = create(SubjectSchema, subject);
               return item;
             });
@@ -1317,7 +1320,7 @@ const visualHarness = {
     identityBindings.push(
       fixture.identityBinding,
       fixture.operatorBinding,
-      fixture.sandboxBinding,
+      fixture.environmentBinding,
       fixture.callerBinding
     );
   },
@@ -1361,7 +1364,7 @@ const visualHarness = {
     const environment = requiredEnvironment(name);
     mount(
       <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
-        <SandboxStatusTrigger sandbox={environment} />
+        <EnvironmentStatusTrigger environment={environment} />
       </div>
     );
   },
@@ -1371,7 +1374,7 @@ const visualHarness = {
       <div style={{ width, marginInline: "auto" }}>
         <QueryClientProvider client={createAppQueryClient()}>
           <StatusView
-            sandbox={environment}
+            environment={environment}
             current
             headlamp={create(HeadlampSchema, {
               baseUrl: "https://headlamp.test.invalid",
@@ -1388,7 +1391,7 @@ const visualHarness = {
     if (environment === undefined) throw new Error(`Missing Environment for Thread ${sessionId}`);
     mount(
       <NotificationStatus
-        sandbox={environment}
+        environment={environment}
         sessionIds={[sessionId]}
         deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
         opened

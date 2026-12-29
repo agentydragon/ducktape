@@ -2,6 +2,7 @@ package policy
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -20,6 +21,11 @@ type referenceService struct {
 	credentials map[string]string
 	lookupErr   map[string]error
 	lookups     map[string]int
+	batchCalls  int
+	batchNames  [][]string
+	batchErr    error
+	batchReply  *policypb.ResolvePolicySetReferencesResponse
+	getSetCalls int
 }
 
 func (f *referenceService) lookup(kind, name string, values map[string]string) (string, error) {
@@ -49,6 +55,7 @@ func (f *referenceService) GetIdentity(_ context.Context, in *policypb.GetIdenti
 }
 
 func (f *referenceService) GetPolicySet(_ context.Context, in *policypb.GetPolicySetRequest, _ ...grpc.CallOption) (*policypb.GetPolicySetResponse, error) {
+	f.getSetCalls++
 	uid, err := f.lookup("policySet", in.GetName(), f.policySets)
 	if err != nil {
 		return nil, err
@@ -56,6 +63,26 @@ func (f *referenceService) GetPolicySet(_ context.Context, in *policypb.GetPolic
 	return &policypb.GetPolicySetResponse{PolicySet: &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: uid},
 	}}, nil
+}
+
+func (f *referenceService) ResolvePolicySetReferences(_ context.Context, in *policypb.ResolvePolicySetReferencesRequest, _ ...grpc.CallOption) (*policypb.ResolvePolicySetReferencesResponse, error) {
+	f.batchCalls++
+	f.batchNames = append(f.batchNames, append([]string(nil), in.GetNames()...))
+	if f.batchErr != nil {
+		return nil, f.batchErr
+	}
+	if f.batchReply != nil {
+		return f.batchReply, nil
+	}
+	response := &policypb.ResolvePolicySetReferencesResponse{}
+	for _, name := range in.GetNames() {
+		uid, err := f.lookup("policySet", name, f.policySets)
+		if err != nil {
+			return nil, err
+		}
+		response.PolicySetIdentities = append(response.PolicySetIdentities, &policypb.PolicyResourceIdentity{Name: name, Uid: uid})
+	}
+	return response, nil
 }
 
 func (f *referenceService) GetEgressCredential(_ context.Context, in *policypb.GetEgressCredentialRequest, _ ...grpc.CallOption) (*policypb.GetEgressCredentialResponse, error) {
@@ -194,6 +221,9 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 	if service.lookups["identity/agent"] != 1 || service.lookups["policySet/access"] != 1 {
 		t.Fatalf("IfNotPresent repeated lookups: %v", service.lookups)
 	}
+	if service.batchCalls != 1 || service.getSetCalls != 0 {
+		t.Fatalf("initial named PolicySet resolution used %d batched and %d legacy calls", service.batchCalls, service.getSetCalls)
+	}
 
 	cr.Spec.ReferencePolicies = &v1alpha1.PolicyBindingReferencePolicies{
 		Identity:   &v1alpha1.ReferencePolicy{Resolve: v1alpha1.ReferenceResolveAlways},
@@ -205,6 +235,9 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 	}
 	if got.GetSubject().GetIdentity().GetUid() != "identity-replacement" || got.GetPolicySetRefs()[0].GetUid() != "policy-set-replacement" {
 		t.Fatalf("Always did not resolve replacements: %v", got)
+	}
+	if service.batchCalls != 2 || service.getSetCalls != 0 {
+		t.Fatalf("Always replacement resolution used %d batched and %d legacy calls", service.batchCalls, service.getSetCalls)
 	}
 }
 
@@ -327,6 +360,56 @@ func TestBindingDesiredPreservesDuplicateSetNames(t *testing.T) {
 	}
 	if service.lookups["policySet/access"] != 1 || service.lookups["policySet/write"] != 1 {
 		t.Fatalf("duplicate declaration caused repeated lookups: %v", service.lookups)
+	}
+	if service.batchCalls != 1 || service.getSetCalls != 0 || len(service.batchNames) != 1 || !slices.Equal(service.batchNames[0], []string{"access", "write"}) {
+		t.Fatalf("named PolicySet resolutions = %v batched calls and %d legacy calls, want one ordered batch", service.batchNames, service.getSetCalls)
+	}
+}
+
+func TestBindingPolicySetResolutionSupportsDeploymentSequencing(t *testing.T) {
+	ctx := context.Background()
+	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
+		Subject:       v1alpha1.Subject{AllIdentities: true},
+		PolicySetRefs: []v1alpha1.SetReference{{Name: "one"}, {Name: "two"}},
+	}}}
+	service := &referenceService{
+		policySets: map[string]string{"one": "set-one", "two": "set-two"},
+		batchErr:   status.Error(codes.Unimplemented, "older PolicyService"),
+	}
+	got, err := bindingDesired(ctx, service, cr, nil)
+	if err != nil || got.GetPolicySetRefs()[0].GetUid() != "set-one" || got.GetPolicySetRefs()[1].GetUid() != "set-two" {
+		t.Fatalf("legacy PolicyService rollout resolution = %v, %v", got, err)
+	}
+	if service.batchCalls != 1 || service.getSetCalls != 2 {
+		t.Fatalf("version-skew resolution used %d batch and %d legacy calls, want one batch probe and two fallback lookups", service.batchCalls, service.getSetCalls)
+	}
+
+	service = &referenceService{
+		policySets: map[string]string{"one": "set-one", "two": "set-two"},
+		batchErr:   status.Error(codes.Unavailable, "temporarily unavailable"),
+	}
+	if _, err := bindingDesired(ctx, service, cr, nil); status.Code(err) != codes.Unavailable {
+		t.Fatalf("unavailable batch resolution error = %v, want Unavailable", err)
+	}
+	if service.batchCalls != 1 || service.getSetCalls != 0 {
+		t.Fatalf("non-version-skew error used %d batch and %d legacy calls", service.batchCalls, service.getSetCalls)
+	}
+}
+
+func TestBindingPolicySetResolutionRejectsMisorderedBatchResponse(t *testing.T) {
+	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
+		Subject:       v1alpha1.Subject{AllIdentities: true},
+		PolicySetRefs: []v1alpha1.SetReference{{Name: "one"}, {Name: "two"}},
+	}}}
+	service := &referenceService{batchReply: &policypb.ResolvePolicySetReferencesResponse{PolicySetIdentities: []*policypb.PolicyResourceIdentity{
+		{Name: "two", Uid: "set-two"},
+		{Name: "one", Uid: "set-one"},
+	}}}
+	if _, err := bindingDesired(context.Background(), service, cr, nil); err == nil {
+		t.Fatal("accepted a PolicyService response out of request order")
+	}
+	if service.batchCalls != 1 || service.getSetCalls != 0 {
+		t.Fatalf("malformed batch response used %d batch and %d legacy calls, want fail-closed batch handling", service.batchCalls, service.getSetCalls)
 	}
 }
 

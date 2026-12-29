@@ -39,7 +39,7 @@ func (c Config) ShutdownDrainTimeout() time.Duration {
 
 // IdleSuspendAfter is the Environment form's initial idle suspension time; false starts it at never.
 func (c Config) IdleSuspendAfter() (time.Duration, bool) {
-	idle := c.Settings.GetNewSandboxDefaults().GetIdleSuspendAfter()
+	idle := c.Settings.GetNewEnvironmentDefaults().GetIdleSuspendAfter()
 	if idle == nil {
 		return 0, false
 	}

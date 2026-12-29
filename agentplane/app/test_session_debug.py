@@ -8,7 +8,7 @@ import pytest_bazel
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess
-from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
+from agentplane.app.testing.replication_source import ENVIRONMENT, SESSION, ReplicationSource
 from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.history import History
@@ -29,11 +29,11 @@ async def test_lazy_scoped_evidence_and_native_expansion(
     history: History,
     operator_auth: dict[str, str],
 ) -> None:
-    thread = await event_logs.seed(SANDBOX, SESSION)
-    seeded = await event_logs.session_summary(thread)
+    session_id = await event_logs.seed(ENVIRONMENT, SESSION)
+    seeded = await event_logs.session_summary(session_id)
     assert seeded is not None
     assert seeded.environment_uid
-    source = ReplicationSource(sandbox_uid=seeded.environment_uid)
+    source = ReplicationSource(environment_uid=seeded.environment_uid)
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="turn", model="test-model")))
     source.append(event_pb2.Event(native=event_pb2.Native(direction=event_pb2.DIRECTION_FROM_HARNESS, line="first")))
@@ -56,23 +56,23 @@ async def test_lazy_scoped_evidence_and_native_expansion(
     source.append(
         event_pb2.Event(item_started=event_pb2.ItemStarted(item_id="second", kind=event_pb2.ITEM_KIND_ASSISTANT_TEXT))
     )
-    await history.set_attached(thread, source.attached)
-    await history.record(thread, source.entries)
-    scope = await content.session_summary(thread)
+    await history.set_attached(session_id, source.attached)
+    await history.record(session_id, source.entries)
+    scope = await content.session_summary(session_id)
     assert scope is not None
     assert scope.HasField("projection_epoch")
-    await store.wait_for_history(thread)
+    await store.wait_for_history(session_id)
 
-    def entity_key(kind: history_service_pb2.ThreadEntityKind, entity_id: str) -> history_service_pb2.EntityKey:
+    def entity_key(kind: history_service_pb2.SessionViewEntityKind, entity_id: str) -> history_service_pb2.EntityKey:
         return history_service_pb2.EntityKey(entity_kind=kind, entity_id=entity_id)
 
     def evidence_request(
         *, entity: history_service_pb2.EntityKey | None = None, after_cursor: int = 0, limit: int = 30, epoch: str = ""
     ) -> history_service_pb2.ReadEntityEvidenceRequest:
         return history_service_pb2.ReadEntityEvidenceRequest(
-            session_id=str(thread),
+            session_id=str(session_id),
             projection_epoch=epoch or scope.projection_epoch,
-            entity=entity or entity_key(history_service_pb2.THREAD_ENTITY_KIND_ITEM, "first"),
+            entity=entity or entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_ITEM, "first"),
             after_cursor=after_cursor,
             limit=limit,
         )
@@ -85,9 +85,9 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         limit: int = 30,
     ) -> history_service_pb2.ReadNativeFramesRequest:
         return history_service_pb2.ReadNativeFramesRequest(
-            session_id=str(thread),
+            session_id=str(session_id),
             projection_epoch=scope.projection_epoch,
-            entity=entity or entity_key(history_service_pb2.THREAD_ENTITY_KIND_ITEM, "first"),
+            entity=entity or entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_ITEM, "first"),
             observation_cursor=observation_cursor,
             after_sequence=after_sequence,
             limit=limit,
@@ -96,7 +96,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
     def observations_request(
         *, limit: int = 30, before_cursor: int | None = None, after_cursor: int | None = None
     ) -> history_service_pb2.ReadSessionObservationsRequest:
-        request = history_service_pb2.ReadSessionObservationsRequest(session_id=str(thread), limit=limit)
+        request = history_service_pb2.ReadSessionObservationsRequest(session_id=str(session_id), limit=limit)
         if before_cursor is not None:
             request.before_cursor = before_cursor
         if after_cursor is not None:
@@ -143,7 +143,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
             "history",
             "ReadNativeFrames",
             frames_request(
-                entity=entity_key(history_service_pb2.THREAD_ENTITY_KIND_ITEM, "second"), observation_cursor=8
+                entity=entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_ITEM, "second"), observation_cursor=8
             ),
             headers=operator_auth,
         )
@@ -156,7 +156,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
             client,
             "history",
             "ReadEntityEvidence",
-            evidence_request(entity=entity_key(history_service_pb2.THREAD_ENTITY_KIND_LIFECYCLE, "2")),
+            evidence_request(entity=entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_LIFECYCLE, "2")),
             headers=operator_auth,
         )
         assert lifecycle.json() == {"observations": [{"observationCursor": "2"}]}
@@ -205,11 +205,11 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         )
         assert empty_archive.json().get("observations", []) == []
         invalid_bounds: tuple[dict[str, object], ...] = (
-            {"sessionId": str(thread), "beforeCursor": "7", "afterCursor": "3"},
-            {"sessionId": str(thread), "beforeCursor": "-1"},
-            {"sessionId": str(thread), "beforeCursor": str(2**64)},
-            {"sessionId": str(thread), "limit": 0},
-            {"sessionId": str(thread), "limit": 201},
+            {"sessionId": str(session_id), "beforeCursor": "7", "afterCursor": "3"},
+            {"sessionId": str(session_id), "beforeCursor": "-1"},
+            {"sessionId": str(session_id), "beforeCursor": str(2**64)},
+            {"sessionId": str(session_id), "limit": 0},
+            {"sessionId": str(session_id), "limit": 201},
         )
         for invalid in invalid_bounds:
             response = await rpc(client, "history", "ReadSessionObservations", invalid, headers=operator_auth)
@@ -222,7 +222,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         stderr = "λ" * (1024 * 1024 + 1)
         source.append(event_pb2.Event(harness_stderr=event_pb2.HarnessStderr(data=stderr.encode())))
         source.append(event_pb2.Event(debug_checkpoint=event_pb2.DebugCheckpoint(name="unlinked checkpoint")))
-        await history.record(thread, source.entries[-3:])
+        await history.record(session_id, source.entries[-3:])
         debug_tail = await rpc(
             client, "history", "ReadSessionObservations", observations_request(limit=3), headers=operator_auth
         )
@@ -241,7 +241,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
                 "history",
                 "ReadSessionEvents",
                 history_service_pb2.ReadSessionEventsRequest(
-                    session_id=str(thread), after_cursor=int(row["cursor"]) - 1, limit=1
+                    session_id=str(session_id), after_cursor=int(row["cursor"]) - 1, limit=1
                 ),
                 headers=operator_auth,
             )
@@ -255,7 +255,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
             client,
             "history",
             "ReadSessionEvents",
-            history_service_pb2.ReadSessionEventsRequest(session_id=str(thread), after_cursor=99998, limit=1),
+            history_service_pb2.ReadSessionEventsRequest(session_id=str(session_id), after_cursor=99998, limit=1),
             headers=operator_auth,
         )
         assert absent.status_code == 400, absent.text
@@ -281,9 +281,9 @@ async def test_lazy_scoped_evidence_and_native_expansion(
                 command_noop=event_pb2.CommandNoop(command_id="noop-debug", reason="unchanged"), source_sequences=[6]
             )
         )
-        await history.record(thread, source.entries[-4:])
+        await history.record(session_id, source.entries[-4:])
         for command_id, admission_cursor, outcome_cursor in (("failed-debug", "13", "15"), ("noop-debug", "14", "16")):
-            command_entity = entity_key(history_service_pb2.THREAD_ENTITY_KIND_COMMAND, command_id)
+            command_entity = entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_COMMAND, command_id)
             command_evidence = await rpc(
                 client, "history", "ReadEntityEvidence", evidence_request(entity=command_entity), headers=operator_auth
             )

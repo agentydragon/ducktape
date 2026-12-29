@@ -62,7 +62,7 @@ _PROGRESS_BOUND_SECONDS = 30
 # announces one beyond any history a test writes.
 _UNCOVERED_CURSOR = 2**62
 
-WRITER = ServiceAccountRef(namespace="test-sandbox-namespace", name="test-sandbox-runner")
+WRITER = ServiceAccountRef(namespace="test-environment-namespace", name="test-environment-runner")
 
 
 # Tests run every background migration at once: their databases are small and have no replication slots.
@@ -160,7 +160,7 @@ class GoHistoryService:
     svid_ca: CertificateAuthority
     directory: Path
     policy_controller: PolicyController
-    # Each writer's Sandbox is registered through the Policy Controller of its namespace, whose EnvironmentService
+    # Each writer's Environment is registered through the Policy Controller of its namespace, whose EnvironmentService
     # serves it.
     policy_controllers: PolicyControllers
     _restart: RestartGoProcess
@@ -219,8 +219,8 @@ class GoHistoryService:
     ) -> tuple[policy_service_pb2.WorkloadRegistrationOwner, str]:
         """The registration `writer`'s runner writes as, and its URI.
 
-        A Sandbox named `writer` lends its runner's registration when it runs as the Identity asked for, and is
-        registered for a runner Pod when it has none and names that Identity. Otherwise a Sandbox of the writer's own,
+        An Environment named `writer` lends its runner's registration when it runs as the Identity asked for, and is
+        registered for a runner Pod when it has none and names that Identity. Otherwise an Environment of the writer's own,
         running as the Identity, is registered for a runner Pod.
         """
         core = k8s_client.CoreV1Api(self.api.api)
@@ -231,15 +231,15 @@ class GoHistoryService:
                 if error.status != 409:
                     raise
         site = await self.writer_site(writer.namespace)
-        if (sandbox := await site.find(writer.name)) is not None:
+        if (environment := await site.find(writer.name)) is not None:
             owner = policy_service_pb2.WorkloadRegistrationOwner(
-                namespace=writer.namespace, name=writer.name, environment_uid=sandbox.uid
+                namespace=writer.namespace, name=writer.name, environment_uid=environment.uid
             )
             async with site.policy.client(SANDBOX_CONTROLLER_URI) as policy:
                 current = await policy.inspect_workload_registration(owner)
             if current is not None and identity_name in {None, current.subject.name}:
                 if identity_uid not in {None, current.subject.uid}:
-                    raise ValueError(f"Sandbox {writer} runs as another incarnation of Identity {identity_name!r}")
+                    raise ValueError(f"Environment {writer} runs as another incarnation of Identity {identity_name!r}")
                 owner.subject.CopyFrom(current.subject)
                 return owner, workload_uri(writer.namespace, writer.name, current.credential_id)
 
@@ -397,7 +397,7 @@ async def go_history_service(
 ) -> AsyncIterator[GoHistoryService]:
     """The Go History Service on `database_url`, using service SVID reads and workload SVID writes.
 
-    It resolves Identities through `policy_controller`, one of `policy_controllers`, which register writers' Sandboxes.
+    It resolves Identities through `policy_controller`, one of `policy_controllers`, which register writers' Environments.
     """
     with listen_tcp() as reader_listener:
         svid_ca = svid_ca or make_ca("history test services")

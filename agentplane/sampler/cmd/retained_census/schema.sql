@@ -5,4 +5,4 @@ CREATE TABLE sampler_conversation (id uuid PRIMARY KEY, stopped boolean NOT NULL
 CREATE TABLE sampler_session (id varchar PRIMARY KEY, conversation_id uuid NOT NULL, configuration bytea NOT NULL);
 CREATE TABLE session_history (id uuid PRIMARY KEY, environment_uid varchar, feed_state bytea);
 -- History Goose 38 replaces the original JSON column with binary Attached.
-CREATE TABLE thread_history_summary (thread_id uuid PRIMARY KEY, attached bytea);
+CREATE TABLE session_history_summary (session_id uuid PRIMARY KEY, attached bytea);

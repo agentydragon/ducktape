@@ -5,15 +5,15 @@ import type * as InventoryModule from "./inventory";
 import type * as Dispatcher from "./dispatcher_client";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
-  ThreadPayloadField,
-  ThreadCommandOutcome,
-  ThreadFeedStatus,
+  SessionViewPayloadField,
+  SessionViewCommandOutcome,
+  SessionViewFeedStatus,
   FeedStatus,
-  type ThreadEntity,
+  type SessionViewEntity,
 } from "../../history_service/api/history_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import { DurationSchema, TimestampSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { changedSandbox, readySandbox, suspendedSandbox } from "../environments/testing/environment";
+import { changedEnvironment, readyEnvironment, suspendedEnvironment } from "../environments/testing/environment";
 import {
   EnvironmentConditionSchema,
   EnvironmentPhase,
@@ -56,7 +56,7 @@ import {
   type DispatchWorksetSchema,
   SessionStatus_Materialization,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import type * as SandboxClientModule from "../environments/client";
+import type * as EnvironmentClientModule from "../environments/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { sessionMetadataRoute } from "./testing/session_metadata";
 import * as appConfigClient from "../app_config/client";
@@ -69,9 +69,9 @@ import {
   listSessionDispatches,
 } from "./dispatcher_client";
 import { getSessionListItem } from "./inventory";
-import { resumeSandbox } from "../environments/client";
+import { resumeEnvironment } from "../environments/client";
 import { historyRows, rowKey } from "./history/rows";
-import { SandboxesLiveProvider, useRequiredSandboxesLive } from "../environments/live";
+import { EnvironmentsLiveProvider, useRequiredEnvironmentsLive } from "../environments/live";
 import { SessionsLiveProvider, useRequiredSessionsLive } from "./live";
 import { LocalCommands } from "./commands/local_commands";
 import { STREAMING_CURSOR } from "../../../util/frontend/markdown";
@@ -88,12 +88,12 @@ import {
   observedHostedSession,
   reference,
   serving,
-  THREAD,
+  SESSION,
   sessionPageState,
   sessionListFixture,
   toggle,
   viewState,
-  type ThreadViewInit,
+  type SessionListItemInit,
 } from "./testing/state";
 import { SessionHistorySyncContext, type SessionHistoryState, type SessionHistorySync } from "./history/sync_context";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
@@ -102,7 +102,7 @@ import { sessionListWatchRoutes } from "./testing/session_list_watch_routes";
 const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
 function dispatchFixture(fields: MessageInitShape<typeof DispatchSchema>): Dispatch {
-  return create(DispatchSchema, { sessionId: THREAD.metadata.sessionId, ...fields });
+  return create(DispatchSchema, { sessionId: SESSION.metadata.sessionId, ...fields });
 }
 
 type SessionListItem = InventoryModule.SessionListItem;
@@ -121,43 +121,43 @@ vi.mock("./inventory", async (importOriginal) => ({
   getSessionListItem: vi.fn(),
 }));
 vi.mock("../environments/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof SandboxClientModule>()),
-  resumeSandbox: vi.fn(),
+  ...(await importOriginal<typeof EnvironmentClientModule>()),
+  resumeEnvironment: vi.fn(),
 }));
 
 let favicon: HTMLLinkElement;
 
-// What the sandbox inventory stream reports -- nothing at all while `sandboxes` is null -- and
-// whether it then drops. By default the Session's sandbox is running on a current inventory, so its
+// What the environment inventory stream reports -- nothing at all while `environments` is null -- and
+// whether it then drops. By default the Session's environment is running on a current inventory, so its
 // controls are live.
 type Inventory = EnvironmentDescriptor[] | null;
 
-function inventorySandbox(scenario: "ready" | "suspended" = "ready", wakeOnSend = false): EnvironmentDescriptor {
+function inventoryEnvironment(scenario: "ready" | "suspended" = "ready", wakeOnSend = false): EnvironmentDescriptor {
   const uid = "20000000-0000-4000-8000-000000000001";
-  const sandbox =
+  const environment =
     scenario === "ready"
-      ? readySandbox(THREAD.summary.environmentName!, uid)
-      : suspendedSandbox(THREAD.summary.environmentName!, uid);
-  sandbox.identityName = "composer-test-identity";
-  sandbox.identityUid = "00000000-0000-4000-8000-000000000003";
-  if (sandbox.kubernetesDiagnostics?.pod) sandbox.kubernetesDiagnostics.pod.uid = "test-pod-1";
-  sandbox.configuration!.wakeOnSend = wakeOnSend;
-  return sandbox;
+      ? readyEnvironment(SESSION.summary.environmentName!, uid)
+      : suspendedEnvironment(SESSION.summary.environmentName!, uid);
+  environment.identityName = "composer-test-identity";
+  environment.identityUid = "00000000-0000-4000-8000-000000000003";
+  if (environment.kubernetesDiagnostics?.pod) environment.kubernetesDiagnostics.pod.uid = "test-pod-1";
+  environment.configuration!.wakeOnSend = wakeOnSend;
+  return environment;
 }
 
-function autosuspendSandbox(idle_suspend_at: string | null): EnvironmentDescriptor {
-  return changedSandbox(inventorySandbox(), {
+function autosuspendEnvironment(idle_suspend_at: string | null): EnvironmentDescriptor {
+  return changedEnvironment(inventoryEnvironment(), {
     configuration: { idleSuspendAfter: create(DurationSchema, { seconds: 900n }) },
     observedState: {
       idleSuspendAt: idle_suspend_at === null ? undefined : timestampFromDate(new Date(idle_suspend_at)),
     },
   });
 }
-let sandboxes: Inventory = [];
+let environments: Inventory = [];
 let inventoryFresh = true;
 let inventoryDrops = false;
 let sharedFeed: FeedStatus = FeedStatus.ACTIVE;
-let sharedSession: ThreadViewInit = {};
+let sharedSession: SessionListItemInit = {};
 let inventoryWatches: ServedRpcWatch<typeof EnvironmentService.method.watchEnvironments>[];
 let mailboxWatches: ServedRpcWatch<typeof SessionDispatcherService.method.watchMailboxStatus>[];
 const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
@@ -198,12 +198,12 @@ let receiptBatchRequests: Array<{ commandIds?: string[]; sessionId?: string }>;
 function sharedSessionView(): SessionListItem {
   const sharedSummary = sharedSession.summary;
   const attachedOverride =
-    sharedSummary && Object.hasOwn(sharedSummary, "attached") ? sharedSummary.attached : THREAD.summary.attached;
-  const attached = attachedOverride === undefined ? undefined : { ...THREAD.summary.attached, ...attachedOverride };
+    sharedSummary && Object.hasOwn(sharedSummary, "attached") ? sharedSummary.attached : SESSION.summary.attached;
+  const attached = attachedOverride === undefined ? undefined : { ...SESSION.summary.attached, ...attachedOverride };
   return sessionListFixture({
-    metadata: { ...THREAD.metadata, ...sharedSession.metadata },
+    metadata: { ...SESSION.metadata, ...sharedSession.metadata },
     summary: {
-      ...THREAD.summary,
+      ...SESSION.summary,
       ...sharedSummary,
       feedStatus: sharedSummary?.feedStatus ?? sharedFeed,
       attached,
@@ -212,8 +212,8 @@ function sharedSessionView(): SessionListItem {
   });
 }
 
-function dispatcherSnapshotThreads(): SessionListItem[] {
-  const candidates = sessionRows ?? [THREAD, sharedSessionView()];
+function dispatcherSnapshotSessions(): SessionListItem[] {
+  const candidates = sessionRows ?? [SESSION, sharedSessionView()];
   const unique = new Map(candidates.map((sessionItem) => [sessionItem.metadata.sessionId, sessionItem]));
   return [...unique.values()];
 }
@@ -238,7 +238,7 @@ beforeEach(async () => {
   document.head.append(favicon);
   localStorage.clear();
   vi.stubGlobal("indexedDB", new IDBFactory());
-  await restoredStore(THREAD.metadata.sessionId);
+  await restoredStore(SESSION.metadata.sessionId);
   commits.length = 0;
   const start = IDBDatabase.prototype.transaction;
   vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
@@ -254,7 +254,7 @@ beforeEach(async () => {
     );
     return tx;
   });
-  sandboxes = [inventorySandbox()];
+  environments = [inventoryEnvironment()];
   inventoryFresh = true;
   inventoryDrops = false;
   sharedFeed = FeedStatus.ACTIVE;
@@ -300,13 +300,13 @@ beforeEach(async () => {
     });
   });
   const environmentRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
-    if (sandboxes === null || inventoryWatches.some((previous) => previous.dropped)) return;
-    for (const value of sandboxes) watch.send({ frame: { case: "upsert", value } });
+    if (environments === null || inventoryWatches.some((previous) => previous.dropped)) return;
+    for (const value of environments) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
     if (!inventoryFresh || inventoryDrops) watch.drop();
   });
   const sessionWatches = sessionListWatchRoutes(() => sessionRows ?? [sharedSessionView()], {
-    sessions: dispatcherSnapshotThreads,
+    sessions: dispatcherSnapshotSessions,
     historical: () => sessionRows ?? [],
   });
   const dispatchRoute = rpcWatchRoute(SessionDispatcherService.method.watchDispatches, (watch) => {
@@ -342,7 +342,7 @@ beforeEach(async () => {
       rpcRoute(SessionDispatcherService.method.listSubscriptions, () => ({ subscriptions: [] })),
       rpcRoute(SessionDispatcherService.method.batchGetDispatches, (request) => {
         receiptBatchRequests.push(request);
-        const sessionId = request.sessionId || THREAD.metadata.sessionId;
+        const sessionId = request.sessionId || SESSION.metadata.sessionId;
         const results = request.commandIds.map((commandId) => {
           const found = selectedReceipts.find((row) => row.commandId === commandId);
           if (!found)
@@ -378,7 +378,7 @@ it("offers a Grafana trace link from the Session menu when configured", async ()
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
 });
 
-it("offers an Environment-scoped Langfuse link from the active Thread menu", async () => {
+it("offers an Environment-scoped Langfuse link from the active Session menu", async () => {
   const link = menuItem(await sessionMenuItems(), "Identity LLM traces Langfuse");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   const url = new URL((link as HTMLAnchorElement).href);
@@ -395,9 +395,9 @@ it("keeps the Langfuse link available from a stale Environment snapshot", async 
 });
 
 it("hides the Environment Langfuse link when the snapshot lacks an Identity UID", async () => {
-  const sandbox = inventorySandbox();
-  sandbox.identityUid = undefined;
-  sandboxes = [sandbox];
+  const environment = inventoryEnvironment();
+  environment.identityUid = undefined;
+  environments = [environment];
   expect(menuItem(await sessionMenuItems(), "Identity LLM traces Langfuse")).toBeUndefined();
 });
 
@@ -424,7 +424,7 @@ it("resolves a UID-only central Environment in More and keeps its Langfuse link 
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
     "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;" +
-      THREAD.metadata.sessionId
+      SESSION.metadata.sessionId
   );
 });
 
@@ -446,9 +446,9 @@ function TestLiveProviders({ sessionId, children }: { sessionId: string; childre
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <SessionsLiveProvider openSessionId={sessionId}>
-          <SandboxesLiveProvider>
+          <EnvironmentsLiveProvider>
             <WaitForInventory>{children}</WaitForInventory>
-          </SandboxesLiveProvider>
+          </EnvironmentsLiveProvider>
         </SessionsLiveProvider>
       </MemoryRouter>
     </QueryClientProvider>
@@ -456,8 +456,8 @@ function TestLiveProviders({ sessionId, children }: { sessionId: string; childre
 }
 
 function WaitForInventory({ children }: { children: JSX.Element }): JSX.Element | null {
-  const live = useRequiredSandboxesLive();
-  return sandboxes === null || live.snapshot !== null ? children : null;
+  const live = useRequiredEnvironmentsLive();
+  return environments === null || live.snapshot !== null ? children : null;
 }
 
 function WaitForSessionsSnapshot({ children }: { children: JSX.Element }): JSX.Element | null {
@@ -469,7 +469,7 @@ function page(
   state: SessionHistoryState = sessionPageState(),
   {
     mountKey,
-    sessionId = THREAD.metadata.sessionId,
+    sessionId = SESSION.metadata.sessionId,
     afterSessionsSnapshot = false,
   }: {
     mountKey?: string;
@@ -638,7 +638,7 @@ it("keeps distinct model activity and idle ages visible", async () => {
 it("counts down from the controller deadline on the UI clock without reconnecting inventory", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.setSystemTime(Date.parse("2026-01-01T12:00:00Z"));
-  sandboxes = [autosuspendSandbox("2026-01-01T12:12:00Z")];
+  environments = [autosuspendEnvironment("2026-01-01T12:12:00Z")];
   const container = await render();
   const hint = container.querySelector(".agentplane-composer-autosuspend");
   expect(hint?.textContent).toBe("Environment autosuspends in ~12m");
@@ -652,14 +652,14 @@ it("counts down from the controller deadline on the UI clock without reconnectin
 });
 
 it("reports the autosuspend policy while no idle deadline is active", async () => {
-  sandboxes = [autosuspendSandbox(null)];
+  environments = [autosuspendEnvironment(null)];
   const container = await render();
   expect(container.querySelector(".agentplane-composer-autosuspend")?.textContent).toBe("Autosuspend after 15m idle");
 });
 
 it("shows an unfamiliar autosuspend blocker without breaking the inventory", async () => {
-  sandboxes = [
-    changedSandbox(autosuspendSandbox(null), {
+  environments = [
+    changedEnvironment(autosuspendEnvironment(null), {
       observedState: { autosuspendBlockers: [create(AutosuspendBlockerSchema, { reason: "FutureReason" })] },
     }),
   ];
@@ -671,11 +671,11 @@ it("shows an unfamiliar autosuspend blocker without breaking the inventory", asy
 
 it("explains every runner blocker and links sessions outside the loaded Session listing", async () => {
   const unlistedSession = "00000000-0000-4000-8000-000000000099";
-  sandboxes = [
-    changedSandbox(autosuspendSandbox(null), {
+  environments = [
+    changedEnvironment(autosuspendEnvironment(null), {
       observedState: {
         autosuspendBlockers: [
-          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: THREAD.metadata.sessionId }),
+          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: SESSION.metadata.sessionId }),
           create(AutosuspendBlockerSchema, { reason: "PendingCommand", sessionId: unlistedSession }),
           create(AutosuspendBlockerSchema, { reason: "Setup", sessionId: unlistedSession }),
           create(AutosuspendBlockerSchema, { reason: "Activation", sessionId: unlistedSession }),
@@ -695,8 +695,8 @@ it("explains every runner blocker and links sessions outside the loaded Session 
   expect(details?.textContent).toContain("Setup running");
   expect(details?.textContent).toContain("Session starting");
   expect(details?.textContent).toContain("Command being admitted");
-  expect(details?.querySelector(`a[href="/sessions/${THREAD.metadata.sessionId}"]`)?.textContent).toBe(
-    THREAD.metadata.name
+  expect(details?.querySelector(`a[href="/sessions/${SESSION.metadata.sessionId}"]`)?.textContent).toBe(
+    SESSION.metadata.name
   );
   expect(details?.querySelector(`a[href="/sessions/${unlistedSession}"]`)?.textContent).toBe("Session 00000000");
   expect(inventoryWatches).toHaveLength(inventories);
@@ -707,22 +707,22 @@ it.each([null, "2026-01-01T12:12:00Z"])(
   "links the busy sibling from an idle Session even with a retained deadline (%s)",
   async (deadline) => {
     const sibling = sessionListFixture({
-      metadata: { ...THREAD.metadata, sessionId: "00000000-0000-4000-8000-000000000098", name: "Busy sibling" },
-      summary: THREAD.summary,
+      metadata: { ...SESSION.metadata, sessionId: "00000000-0000-4000-8000-000000000098", name: "Busy sibling" },
+      summary: SESSION.summary,
       session: observedHostedSession("00000000-0000-4000-8000-000000000098", { activeTurnId: "sibling-turn" }),
     });
     const active = sessionListFixture({
-      metadata: THREAD.metadata,
-      summary: { ...THREAD.summary, feedStatus: FeedStatus.ENDED, attached: { harnessState: HarnessState.STOPPED } },
-      session: observedHostedSession(THREAD.metadata.sessionId, { activeTurnId: "current-turn" }),
+      metadata: SESSION.metadata,
+      summary: { ...SESSION.summary, feedStatus: FeedStatus.ENDED, attached: { harnessState: HarnessState.STOPPED } },
+      session: observedHostedSession(SESSION.metadata.sessionId, { activeTurnId: "current-turn" }),
     });
     sessionRows = [active, sibling];
     sharedFeed = FeedStatus.ENDED;
-    sandboxes = [
-      changedSandbox(autosuspendSandbox(deadline), {
+    environments = [
+      changedEnvironment(autosuspendEnvironment(deadline), {
         observedState: {
           autosuspendBlockers: [
-            create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: THREAD.metadata.sessionId }),
+            create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: SESSION.metadata.sessionId }),
             create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: sibling.metadata.sessionId }),
           ],
         },
@@ -737,16 +737,16 @@ it.each([null, "2026-01-01T12:12:00Z"])(
 );
 
 it("shows the current session's busy reason instead of a retained deadline", async () => {
-  sandboxes = [
-    changedSandbox(autosuspendSandbox("2026-01-01T12:12:00Z"), {
+  environments = [
+    changedEnvironment(autosuspendEnvironment("2026-01-01T12:12:00Z"), {
       observedState: {
         autosuspendBlockers: [
-          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: THREAD.metadata.sessionId }),
+          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: SESSION.metadata.sessionId }),
         ],
       },
     }),
   ];
-  sharedSession = { session: observedHostedSession(THREAD.metadata.sessionId, { activeTurnId: "current-turn" }) };
+  sharedSession = { session: observedHostedSession(SESSION.metadata.sessionId, { activeTurnId: "current-turn" }) };
   const hint = (await render()).querySelector(".agentplane-composer-autosuspend");
   expect(hint?.textContent).toBe("Autosuspend waiting: Turn running");
   expect(hint?.querySelector("a")).toBeNull();
@@ -757,14 +757,14 @@ it.each([
   ["disabled", true, null, "Autosuspend off"],
 ] as const)("does not present %s blockers as currently preventing autosuspend", async (_case, fresh, after, text) => {
   inventoryFresh = fresh;
-  sandboxes = [
-    changedSandbox(autosuspendSandbox(null), {
+  environments = [
+    changedEnvironment(autosuspendEnvironment(null), {
       configuration: {
         idleSuspendAfter: after === null ? undefined : create(DurationSchema, { seconds: BigInt(after) }),
       },
       observedState: {
         autosuspendBlockers: [
-          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: THREAD.metadata.sessionId }),
+          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: SESSION.metadata.sessionId }),
         ],
       },
     }),
@@ -775,8 +775,8 @@ it.each([
 });
 
 it("explains executor activity before the Environment becomes ready", async () => {
-  sandboxes = [
-    changedSandbox(autosuspendSandbox(null), {
+  environments = [
+    changedEnvironment(autosuspendEnvironment(null), {
       observedState: {
         readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
         autosuspendBlockers: [create(AutosuspendBlockerSchema, { reason: "ExecutorRelay", sessionId: undefined })],
@@ -788,20 +788,20 @@ it("explains executor activity before the Environment becomes ready", async () =
   expect(hint?.textContent).toBe("Autosuspend waiting: Executor connected");
 });
 
-it("reports stale timing as unavailable and does not call a missing loading sandbox disabled", async () => {
-  sandboxes = [autosuspendSandbox("2026-01-01T12:12:00Z")];
+it("reports stale timing as unavailable and does not call a missing loading environment disabled", async () => {
+  environments = [autosuspendEnvironment("2026-01-01T12:12:00Z")];
   inventoryFresh = false;
   const stale = await render();
   expect(stale.querySelector(".agentplane-composer-autosuspend")?.textContent).toBe("Autosuspend timing unavailable");
 
-  sandboxes = null;
+  environments = null;
   const loading = await render();
   expect(loading.querySelector(".agentplane-composer-autosuspend")).toBeNull();
 });
 
 it("handles a past deadline without showing a negative countdown", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T12:00:00Z"));
-  sandboxes = [autosuspendSandbox("2026-01-01T11:59:00Z")];
+  environments = [autosuspendEnvironment("2026-01-01T11:59:00Z")];
   const container = await render();
   expect(container.querySelector(".agentplane-composer-autosuspend")?.textContent).toBe("Autosuspend pending");
 });
@@ -860,25 +860,25 @@ it("sends the draft on Enter and clears it", async () => {
 });
 
 function stoppedSession(): SessionHistoryState {
-  return sessionPageState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
+  return sessionPageState({ rows: [viewState({ harness: "stopped", status: SessionViewFeedStatus.ENDED })] });
 }
 
 function sessionDuringSetup(): typeof sharedSession {
   return {
     summary: { attached: { setupState: SetupState.SUCCEEDED, harnessState: HarnessState.RUNNING } },
-    session: observedHostedSession(THREAD.metadata.sessionId, {
+    session: observedHostedSession(SESSION.metadata.sessionId, {
       setup: SetupState.RUNNING,
       harnessState: HarnessAttachment_State.DETACHED,
     }),
   };
 }
 
-function renderSuspendedThread({ wakeOnSend }: { wakeOnSend: boolean }): Promise<HTMLDivElement> {
-  sandboxes = [
-    changedSandbox(inventorySandbox("suspended", wakeOnSend), { observedState: { suspendedBy: "Requested" } }),
+function renderSuspendedSession({ wakeOnSend }: { wakeOnSend: boolean }): Promise<HTMLDivElement> {
+  environments = [
+    changedEnvironment(inventoryEnvironment("suspended", wakeOnSend), { observedState: { suspendedBy: "Requested" } }),
   ];
   sharedSession = {
-    session: environmentDownSession(THREAD.metadata.sessionId),
+    session: environmentDownSession(SESSION.metadata.sessionId),
     summary: {
       feedStatus: FeedStatus.ENDED,
       attached: {
@@ -892,7 +892,7 @@ function renderSuspendedThread({ wakeOnSend }: { wakeOnSend: boolean }): Promise
 }
 
 it("queues a message through the Dispatcher for a fresh suspended Environment with wake-on-message", async () => {
-  const container = await renderSuspendedThread({ wakeOnSend: true });
+  const container = await renderSuspendedSession({ wakeOnSend: true });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(button(container, "Send").disabled).toBe(true);
@@ -906,13 +906,13 @@ it("queues a message through the Dispatcher for a fresh suspended Environment wi
   await press(field, {});
 
   expect(field.value).toBe("");
-  expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(THREAD.metadata.sessionId);
+  expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(SESSION.metadata.sessionId);
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Continue after resume" } }]);
 });
 
 it("allows drafting and offers resume for a fresh suspended Environment without wake-on-message", async () => {
-  vi.mocked(resumeSandbox).mockResolvedValue(undefined);
-  const container = await renderSuspendedThread({ wakeOnSend: false });
+  vi.mocked(resumeEnvironment).mockResolvedValue(undefined);
+  const container = await renderSuspendedSession({ wakeOnSend: false });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(field.placeholder).toBe(
@@ -924,8 +924,8 @@ it("allows drafting and offers resume for a fresh suspended Environment without 
   const resume = buttonIn(container.querySelector(".agentplane-composer-controls"), "Resume Environment");
   expect(resume).toBeDefined();
   await act(async () => resume?.click());
-  expect(resumeSandbox).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ name: THREAD.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
+  expect(resumeEnvironment).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: SESSION.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
 
@@ -936,15 +936,15 @@ async function expectDraftRetained(container: HTMLDivElement): Promise<void> {
   await type(field, draft);
   await press(field, {});
   expect(composer(container).value).toBe(draft);
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toEqual([]);
 }
 
 it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
   "does not send input when the observed Session setup is %s",
   async (setupState) => {
-    sandboxes = [inventorySandbox("ready", true)];
+    environments = [inventoryEnvironment("ready", true)];
     sharedSession = {
-      session: observedHostedSession(THREAD.metadata.sessionId, {
+      session: observedHostedSession(SESSION.metadata.sessionId, {
         setup: setupState,
         harnessState: HarnessAttachment_State.DETACHED,
       }),
@@ -963,24 +963,24 @@ it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
 );
 
 it.each<[string, Inventory, boolean]>([
-  ["a stale suspended Environment", [inventorySandbox("suspended", true)], false],
+  ["a stale suspended Environment", [inventoryEnvironment("suspended", true)], false],
   ["a missing Environment", [], true],
 ])("does not submit through %s inventory", async (_name, inventory, fresh) => {
-  sandboxes = inventory;
+  environments = inventory;
   inventoryFresh = fresh;
   await expectDraftRetained(await render());
   expect(submitInput).not.toHaveBeenCalled();
 });
 
-it("blocks sending on an archived Thread when its suspended Environment would wake on message", async () => {
-  sandboxes = [inventorySandbox("suspended", true)];
+it("blocks sending on an archived Session when its suspended Environment would wake on message", async () => {
+  environments = [inventoryEnvironment("suspended", true)];
   sharedSession = { metadata: { archived: true } };
   await expectDraftRetained(await render());
   expect(submitInput).not.toHaveBeenCalled();
 });
 
 it("submits once for two Enters before the cleared draft renders, then takes the next draft", async () => {
-  sandboxes = [inventorySandbox("suspended", true)];
+  environments = [inventoryEnvironment("suspended", true)];
   const field = composer(await render());
   await type(field, "hello");
   await act(async () => {
@@ -1021,7 +1021,7 @@ it.each([
           launchOutcome: LaunchOutcome.PENDING,
         },
       },
-      session: observedHostedSession(THREAD.metadata.sessionId, { harnessState: HarnessAttachment_State.DETACHED }),
+      session: observedHostedSession(SESSION.metadata.sessionId, { harnessState: HarnessAttachment_State.DETACHED }),
     },
   ],
   [
@@ -1035,7 +1035,7 @@ it.each([
           launchOutcome: LaunchOutcome.STARTED,
         },
       },
-      session: observedHostedSession(THREAD.metadata.sessionId, { harnessState: HarnessAttachment_State.DETACHED }),
+      session: observedHostedSession(SESSION.metadata.sessionId, { harnessState: HarnessAttachment_State.DETACHED }),
     },
   ],
 ] as const)("sends input to %s without an explicit resume action", async (_name, snapshot) => {
@@ -1049,7 +1049,7 @@ it.each([
   await type(composer(container), "Wake for this message");
   await press(composer(container), {});
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Wake for this message" } }]);
-  expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(THREAD.metadata.sessionId);
+  expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(SESSION.metadata.sessionId);
 });
 
 it("queues input while one-shot setup runs", async () => {
@@ -1062,7 +1062,7 @@ it("queues input while one-shot setup runs", async () => {
 });
 
 it.each([
-  ["a failed Thread operation", sessionPageState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] })],
+  ["a failed Session operation", sessionPageState({ rows: [viewState({ status: SessionViewFeedStatus.FAILED })] })],
   ["failed Session synchronization", sessionPageState({ windowError: "shape unavailable" })],
 ] as const)("allows drafting but blocks sending during %s", async (_label, state) => {
   await expectDraftRetained(await render(state));
@@ -1071,14 +1071,14 @@ it.each([
 
 it("shows the Session id in the More menu, not inline once a name is set", async () => {
   const container = await render();
-  expect(document.body.textContent).not.toContain(THREAD.metadata.sessionId);
+  expect(document.body.textContent).not.toContain(SESSION.metadata.sessionId);
   await act(async () => button(container, "More").click());
-  expect(document.body.textContent).toContain(THREAD.metadata.sessionId);
+  expect(document.body.textContent).toContain(SESSION.metadata.sessionId);
 });
 
-it("shows a historical Thread as read only and hides live Session controls", async () => {
+it("shows a historical Session as read only and hides live Session controls", async () => {
   const historical = sessionListFixture({
-    metadata: { sessionId: THREAD.metadata.sessionId, name: "Retained Session" },
+    metadata: { sessionId: SESSION.metadata.sessionId, name: "Retained Session" },
     summary: { environment: undefined },
     session: undefined,
     historical: true,
@@ -1105,7 +1105,7 @@ it("lists the Session's Environment and harness in the More menu", async () => {
   const container = await render();
   await act(async () => button(container, "More").click());
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain(THREAD.summary.environmentName!);
+  expect(menu?.textContent).toContain(SESSION.summary.environmentName!);
   expect(menu?.textContent).toContain("Claude");
 });
 
@@ -1115,7 +1115,7 @@ it("shows the placement UID when History still names a previous Environment afte
     session,
     summary: { environment: { name: "previous", uid: "20000000-0000-4000-8000-000000000002" } },
   };
-  sandboxes = [readySandbox("previous", "20000000-0000-4000-8000-000000000002")];
+  environments = [readyEnvironment("previous", "20000000-0000-4000-8000-000000000002")];
   await sessionMenuItems();
   const menu = document.querySelector('[role="menu"]');
   expect(menu?.textContent).toContain(`Environment: ${COMMAND_TARGET.environmentUid}`);
@@ -1124,20 +1124,22 @@ it("shows the placement UID when History still names a previous Environment afte
 });
 
 it("keeps the recorded name as text without linking to a same-name replacement", async () => {
-  const replacement = inventorySandbox();
+  const replacement = inventoryEnvironment();
   replacement.uid = "20000000-0000-4000-8000-000000000002";
-  sandboxes = [replacement];
+  environments = [replacement];
   const items = await sessionMenuItems();
   const menu = document.querySelector('[role="menu"]');
   expect(menu?.textContent).toContain("Environment: composer-test");
-  expect(menu?.querySelector('a[href*="/sandboxes/"]')).toBeNull();
+  expect(menu?.querySelector('a[href*="/environments/"]')).toBeNull();
   expect(menuItem(items, "Identity LLM traces Langfuse")).toBeUndefined();
   expect(document.body.textContent).not.toContain("Autosuspend off");
 });
 
 it("reads the Environment for the topbar and the composer from the one inventory stream", async () => {
-  sandboxes = [changedSandbox(inventorySandbox("suspended", true), { observedState: { suspendedBy: "Requested" } })];
-  sharedSession = { session: environmentDownSession(THREAD.metadata.sessionId) };
+  environments = [
+    changedEnvironment(inventoryEnvironment("suspended", true), { observedState: { suspendedBy: "Requested" } }),
+  ];
+  sharedSession = { session: environmentDownSession(SESSION.metadata.sessionId) };
   const { container, title } = await mountWithTopbar(page());
   const indicator = title.querySelector(".agentplane-session-status-indicator");
   expect(indicator?.getAttribute("data-status")).toBe("suspended");
@@ -1150,8 +1152,8 @@ it.each<["Idle" | "Requested", string]>([
 ])(
   "says an Environment suspended by %s was suspended %s, in the indicator and composer",
   async (suspendedBy, reason) => {
-    sandboxes = [changedSandbox(inventorySandbox("suspended"), { observedState: { suspendedBy } })];
-    sharedSession = { session: environmentDownSession(THREAD.metadata.sessionId) };
+    environments = [changedEnvironment(inventoryEnvironment("suspended"), { observedState: { suspendedBy } })];
+    sharedSession = { session: environmentDownSession(SESSION.metadata.sessionId) };
     const container = await render();
     expect(container.querySelector(".agentplane-session-status-indicator")?.getAttribute("aria-label")).toBe(
       "Environment suspended"
@@ -1162,34 +1164,34 @@ it.each<["Idle" | "Requested", string]>([
 );
 
 it("offers to resume a suspended Environment, and only from a current inventory", async () => {
-  vi.mocked(resumeSandbox).mockResolvedValue(undefined);
-  sandboxes = [inventorySandbox("suspended")];
+  vi.mocked(resumeEnvironment).mockResolvedValue(undefined);
+  environments = [inventoryEnvironment("suspended")];
   const container = await render();
   const button = buttonIn(container, "Resume Environment");
   await act(async () => button?.click());
-  expect(resumeSandbox).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ name: THREAD.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
+  expect(resumeEnvironment).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: SESSION.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
 
 it.each([
-  ["a running Environment", [inventorySandbox()], true],
-  ["a suspended Environment on a stale inventory", [inventorySandbox("suspended")], false],
+  ["a running Environment", [inventoryEnvironment()], true],
+  ["a suspended Environment on a stale inventory", [inventoryEnvironment("suspended")], false],
 ])("does not offer to resume %s", async (_, inventory, fresh) => {
-  sandboxes = inventory;
+  environments = inventory;
   inventoryFresh = fresh;
   expect(buttonIn(await render(), "Resume Environment")).toBeUndefined();
 });
 
 it("holds Resume Environment while its resume is sent, then shows why it was refused", async () => {
   let refuse: (reason: Error) => void = () => undefined;
-  vi.mocked(resumeSandbox).mockImplementation(
+  vi.mocked(resumeEnvironment).mockImplementation(
     () =>
       new Promise<void>((_, reject) => {
         refuse = reject;
       })
   );
-  sandboxes = [inventorySandbox("suspended")];
+  environments = [inventoryEnvironment("suspended")];
   const container = await render();
   await act(async () => buttonIn(container, "Resume Environment")?.click());
 
@@ -1205,7 +1207,7 @@ it("holds Resume Environment while its resume is sent, then shows why it was ref
 
 // A send to a suspended Environment wakes it: it is Running again with no Pod and no Ready condition until
 // the controller has started the incarnation.
-const waking: EnvironmentDescriptor = changedSandbox(autosuspendSandbox(null), {
+const waking: EnvironmentDescriptor = changedEnvironment(autosuspendEnvironment(null), {
   observedState: {
     phase: EnvironmentPhase.CREATING,
     readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
@@ -1222,7 +1224,7 @@ it.each([
     "Last observed Environment and Pod: Not started. Showing retained Session history; sending and runtime controls are unavailable.",
   ],
 ])("words a waking Environment on %s inventory without calling it a lasting state", async (_, fresh, notice) => {
-  sandboxes = [waking];
+  environments = [waking];
   inventoryFresh = fresh;
   const container = await render();
   expect(container.querySelector('[role="status"]')?.textContent).toBe(notice);
@@ -1235,9 +1237,9 @@ it.each([
 it.each([null, "2026-01-01T12:12:00Z"])(
   "explains startup while the incarnation waits for runner readiness, with deadline %s",
   async (deadline) => {
-    const starting = autosuspendSandbox(deadline);
-    sandboxes = [
-      changedSandbox(starting, {
+    const starting = autosuspendEnvironment(deadline);
+    environments = [
+      changedEnvironment(starting, {
         observedState: {
           readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
           conditions: [
@@ -1257,9 +1259,9 @@ it.each([null, "2026-01-01T12:12:00Z"])(
 );
 
 it("does not call a failed Pod an Environment that is starting", async () => {
-  const running = autosuspendSandbox(null);
-  sandboxes = [
-    changedSandbox(running, {
+  const running = autosuspendEnvironment(null);
+  environments = [
+    changedEnvironment(running, {
       observedState: { readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }), conditions: [] },
       kubernetesDiagnostics: {
         pod: running.kubernetesDiagnostics?.pod && {
@@ -1281,13 +1283,13 @@ it("does not call a failed Pod an Environment that is starting", async () => {
 it("shows the Dispatcher's active turn when History reports the runner stopped", async () => {
   sessionRows = [
     sessionListFixture({
-      metadata: THREAD.metadata,
+      metadata: SESSION.metadata,
       summary: {
-        ...THREAD.summary,
+        ...SESSION.summary,
         feedStatus: FeedStatus.ENDED,
         attached: { harnessState: HarnessState.STOPPED, activeTurnId: "" },
       },
-      session: observedHostedSession(THREAD.metadata.sessionId, { activeTurnId: "turn-1" }),
+      session: observedHostedSession(SESSION.metadata.sessionId, { activeTurnId: "turn-1" }),
     }),
   ];
   const indicator = (await render()).querySelector(".agentplane-session-status-indicator");
@@ -1297,25 +1299,25 @@ it("shows the Dispatcher's active turn when History reports the runner stopped",
 
 it("does not infer Dispatcher activity from missing Environment inventory", async () => {
   sharedSession = { metadata: { archived: false } };
-  sandboxes = [];
+  environments = [];
   const indicator = (
-    await render(sessionPageState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] }))
+    await render(sessionPageState({ rows: [viewState({ status: SessionViewFeedStatus.FAILED })] }))
   ).querySelector(".agentplane-session-status-indicator");
   expect(indicator?.getAttribute("aria-label")).toBe("Harness attached · ready for input");
   expect(indicator?.getAttribute("data-status")).toBe("idle");
 });
 
-const RUNNING = inventorySandbox();
-const SUSPENDED = inventorySandbox("suspended");
+const RUNNING = inventoryEnvironment();
+const SUSPENDED = inventoryEnvironment("suspended");
 const ABSENT = "Environment absent from last inventory snapshot. Current availability unknown";
 
 function matching(text: string | RegExp): unknown {
   return typeof text === "string" ? expect.stringContaining(text) : expect.stringMatching(text);
 }
 
-it("keeps one sandbox inventory stream mounted across Session route remounts", async () => {
+it("keeps one environment inventory stream mounted across Session route remounts", async () => {
   const view = await mountWithTopbar(page());
-  await view.rerender(page(sessionPageState(), { mountKey: "next-thread" }));
+  await view.rerender(page(sessionPageState(), { mountKey: "next-session" }));
 
   expect(inventoryWatches).toHaveLength(1);
 });
@@ -1332,7 +1334,7 @@ it("fetches Session metadata when it is absent from the live snapshot", async ()
 
   const container = await renderAfterSessionsSnapshot();
 
-  expect(getSessionListItem).toHaveBeenCalledExactlyOnceWith(THREAD.metadata.sessionId);
+  expect(getSessionListItem).toHaveBeenCalledExactlyOnceWith(SESSION.metadata.sessionId);
   expect(container.querySelector("textarea")).not.toBeNull();
 });
 
@@ -1345,7 +1347,7 @@ it.each([
     sharedSession = {
       summary: { environment: undefined, attached: undefined },
       session: {
-        sessionId: THREAD.metadata.sessionId,
+        sessionId: SESSION.metadata.sessionId,
         placement: {
           kind: {
             case: "centralSamplerV1",
@@ -1376,7 +1378,7 @@ it.each([
   sharedSession = {
     summary: { projectionEpoch: "retained-epoch" },
     session: {
-      sessionId: THREAD.metadata.sessionId,
+      sessionId: SESSION.metadata.sessionId,
       status: {
         materialization,
         reason: "invalid model",
@@ -1402,20 +1404,25 @@ it("does not infer deletion when no exact Environment identity is known", async 
 // The Environment inventory controls whether commands can run or queue; Dispatcher activity owns the
 // Session status and stays independent from stale or missing Environment inventory.
 it.each<[string, Inventory, { fresh?: boolean; droppedFor?: number }, string | null]>([
-  ["a running sandbox", [RUNNING], {}, null],
+  ["a running environment", [RUNNING], {}, null],
   ["an inventory not yet heard from", null, {}, null],
-  ["a suspended sandbox", [SUSPENDED], {}, null],
-  ["a deleted sandbox", [], {}, "Environment no longer exists."],
-  ["a running sandbox on a stale inventory", [RUNNING], { fresh: false }, null],
+  ["a suspended environment", [SUSPENDED], {}, null],
+  ["a deleted environment", [], {}, "Environment no longer exists."],
+  ["a running environment on a stale inventory", [RUNNING], { fresh: false }, null],
   ["an absence from a stale inventory", [], { fresh: false }, ABSENT],
-  ["a running sandbox on a stream that just dropped", [RUNNING], { droppedFor: 0 }, null],
+  ["a running environment on a stream that just dropped", [RUNNING], { droppedFor: 0 }, null],
   ["an absence from a stream that just dropped", [], { droppedFor: 0 }, ABSENT],
   ["an absence from a stream down past the grace", [], { droppedFor: DEGRADED_AFTER_MS }, ABSENT],
-  ["a running sandbox on a stream down a minute", [RUNNING], { droppedFor: STALE_AFTER_MS }, null],
-  ["a suspended sandbox on a stream down a minute", [SUSPENDED], { droppedFor: STALE_AFTER_MS }, "and Pod: Suspended."],
+  ["a running environment on a stream down a minute", [RUNNING], { droppedFor: STALE_AFTER_MS }, null],
+  [
+    "a suspended environment on a stream down a minute",
+    [SUSPENDED],
+    { droppedFor: STALE_AFTER_MS },
+    "and Pod: Suspended.",
+  ],
 ])("explains %s in the header", async (_, inventory, { fresh = true, droppedFor }, status) => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-  sandboxes = inventory;
+  environments = inventory;
   inventoryFresh = fresh;
   inventoryDrops = droppedFor !== undefined;
   const container = await render();
@@ -1428,8 +1435,8 @@ it.each<[string, Inventory, { fresh?: boolean; droppedFor?: number }, string | n
 it.each(["running", "dormant", "setup", "suspended", "waking"])(
   "queues an effort change with a %s harness or Environment without optimistically changing it",
   async (state) => {
-    if (state === "suspended") sandboxes = [inventorySandbox("suspended", true)];
-    if (state === "waking") sandboxes = [waking];
+    if (state === "suspended") environments = [inventoryEnvironment("suspended", true)];
+    if (state === "waking") environments = [waking];
     if (state === "setup") sharedSession = sessionDuringSetup();
     const { container, rerender } = await mountWithTopbar(
       page(state === "running" ? sessionPageState() : stoppedSession())
@@ -1459,7 +1466,7 @@ it.each(["running", "dormant", "setup", "suspended", "waking"])(
 it.each([
   [{ caughtUp: false }, "Model", true],
   [{ windowError: "test shape gone" }, "Model unavailable", false],
-  [{ rows: [viewState({ status: ThreadFeedStatus.FAILED, model: null })] }, "Model unavailable", false],
+  [{ rows: [viewState({ status: SessionViewFeedStatus.FAILED, model: null })] }, "Model unavailable", false],
   [{ rows: [viewState({ model: null })] }, "Model", false],
 ])("names why %o shows no model: %s", async (state, placeholder, waiting) => {
   const container = await render(sessionPageState(state));
@@ -1520,7 +1527,7 @@ function admission(value: Command): EventEntry {
   });
 }
 
-async function admit(_threadId: string, commandId: string, text: string): Promise<Dispatch> {
+async function admit(_sessionId: string, commandId: string, text: string): Promise<Dispatch> {
   const command = create(CommandSchema, {
     commandId,
     operation: { case: "submitInput", value: { text } },
@@ -1569,7 +1576,7 @@ function retry(container: HTMLDivElement, commandId: string): HTMLButtonElement 
 }
 
 it("does not send a retained command whose admission it already holds", async () => {
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   const command = message("retained-admitted");
   await store.remember(command);
   await store.acknowledgeDispatch(
@@ -1604,7 +1611,7 @@ it.each([
   ],
 ])("shows a queued Dispatcher receipt for %s without offering a retry", async (reason, expectedLabel) => {
   const queued = message("queued-by-dispatcher");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(queued);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(queued);
   vi.mocked(submitInput).mockResolvedValue(
     dispatchFixture({
       commandId: queued.commandId,
@@ -1627,7 +1634,7 @@ it.each([
 
 it("shows the cause when a send-triggered Environment wake misses its deadline", async () => {
   const failed = message("wake-deadline");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(failed);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(failed);
   const reason = "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound";
   const dispatch = dispatchFixture({
     commandId: failed.commandId,
@@ -1651,7 +1658,7 @@ it("shows the cause when a send-triggered Environment wake misses its deadline",
 
 it("shows a runner's refusal at runner admission, apart from delivery failures", async () => {
   const refused = message("runner-refused");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(refused);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(refused);
   const reason = "runner FailedPrecondition: session is blocked";
   vi.mocked(submitInput).mockResolvedValue(
     dispatchFixture({
@@ -1725,7 +1732,7 @@ function selectedWorksetWatch(
 ): Promise<ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>> {
   return vi.waitFor(() => {
     const watch = dispatchWatches.find(
-      ({ request, signal }) => request.worksetSessionId === THREAD.metadata.sessionId && !signal.aborted
+      ({ request, signal }) => request.worksetSessionId === SESSION.metadata.sessionId && !signal.aborted
     );
     if (!watch || watch === previous) throw new Error("No Session workset watch");
     return watch;
@@ -1747,7 +1754,7 @@ it("shows Dispatcher delivery before History materializes and keeps one watch wh
     watch.send(
       worksetFrame({
         workset: {
-          sessionId: THREAD.metadata.sessionId,
+          sessionId: SESSION.metadata.sessionId,
           active: [
             {
               commandId: "pre-history",
@@ -1772,7 +1779,7 @@ it("discards the old workset when a Session becomes unavailable and is selected 
     const view = useDispatchWorkset(sessionId);
     return <span>{view.snapshot?.recentIssues[0]?.reason ?? "no current workset"}</span>;
   }
-  const { container, rerender } = await mountReact(<WorksetProbe sessionId={THREAD.metadata.sessionId} />);
+  const { container, rerender } = await mountReact(<WorksetProbe sessionId={SESSION.metadata.sessionId} />);
   const first = await selectedWorksetWatch();
   await showIssues(first, issueReceipt("same-session", 1n, "First workset"));
   expect(container.textContent).toBe("First workset");
@@ -1781,7 +1788,7 @@ it("discards the old workset when a Session becomes unavailable and is selected 
   expect(first.signal.aborted).toBe(true);
   expect(container.textContent).toBe("no current workset");
   sendWorksetOnOpen = false;
-  await rerender(<WorksetProbe sessionId={THREAD.metadata.sessionId} />);
+  await rerender(<WorksetProbe sessionId={SESSION.metadata.sessionId} />);
   const next = await selectedWorksetWatch(first);
   expect(next.request.resumeToken).toBe("");
   expect(container.textContent).toBe("no current workset");
@@ -1792,7 +1799,7 @@ it("discards the old workset when a Session becomes unavailable and is selected 
 it("expires the connection that supplied transfer evidence immediately on clean lease renewal", async () => {
   let connection: AbortSignal | null = null;
   function WorksetProbe() {
-    const view = useDispatchWorkset(THREAD.metadata.sessionId);
+    const view = useDispatchWorkset(SESSION.metadata.sessionId);
     connection = view.connection;
     return <span>{view.stale ? "stale" : "current"}</span>;
   }
@@ -1809,7 +1816,7 @@ it("expires the connection that supplied transfer evidence immediately on clean 
 });
 
 it("releases verified originals from the live Session owner without recovering drafts from the archive", async () => {
-  const sessionId = THREAD.metadata.sessionId;
+  const sessionId = SESSION.metadata.sessionId;
   sendWorksetOnOpen = false;
   const command = message("guarded-transfer");
   const draft = message("never-posted");
@@ -1823,7 +1830,7 @@ it("releases verified originals from the live Session owner without recovering d
       operation: Operation.SUBMIT_INPUT,
       state: DeliveryState.QUEUED_IN_DISPATCHER,
       receiptVersion: 31n,
-      environmentUid: "sandbox-uid",
+      environmentUid: "environment-uid",
       command,
     },
   ];
@@ -1848,7 +1855,7 @@ it("shows server delivery for a fresh browser and defers to settled History", as
     case: "command",
     value: {
       operation: Operation.CHANGE_MODEL,
-      outcome: ThreadCommandOutcome.EFFECTED,
+      outcome: SessionViewCommandOutcome.EFFECTED,
       outcomeCursor: 2n,
       outcomeReason: undefined,
       requestedValue: "test-model",
@@ -1863,7 +1870,7 @@ it("shows server delivery for a fresh browser and defers to settled History", as
     watch.send(
       worksetFrame({
         workset: {
-          sessionId: THREAD.metadata.sessionId,
+          sessionId: SESSION.metadata.sessionId,
           active: [
             {
               commandId: "remote-message",
@@ -1921,13 +1928,13 @@ it("shows server delivery for a fresh browser and defers to settled History", as
   expect(container.querySelector('[data-command-id="remote-effort"]')).toBeNull();
   expect(container.textContent).not.toContain("Intermediate delivery receipt");
   expect(buttonIn(container, "Older delivery issues")).toBeDefined();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
 });
 
 it("keeps one History bubble for an unresolved receipt across dismissal and a newer revision", async () => {
   const input = entity({
     case: "command",
-    value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.PENDING },
+    value: { operation: Operation.SUBMIT_INPUT, outcome: SessionViewCommandOutcome.PENDING },
   });
   input.entityId = "projected-unknown";
   const { container, rerender } = await mountWithTopbar(page({ window: null, error: null }));
@@ -1955,7 +1962,7 @@ it("keeps one History bubble for an unresolved receipt across dismissal and a ne
 it("shows the Dispatcher input when an unspecified History command has no rendered bubble", async () => {
   const command = entity({
     case: "command",
-    value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.UNSPECIFIED },
+    value: { operation: Operation.SUBMIT_INPUT, outcome: SessionViewCommandOutcome.UNSPECIFIED },
   });
   command.entityId = "unprojected-input";
   const container = await render(sessionPageState({ rows: [viewState(), command] }));
@@ -1969,14 +1976,14 @@ it("shows the Dispatcher input when an unspecified History command has no render
 
 it("leaves a locally retained command with its existing browser row", async () => {
   const local = message("local-workset");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(local);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(local);
   const container = await render();
   const watch = await selectedWorksetWatch();
   await act(async () => {
     watch.send(
       worksetFrame({
         workset: {
-          sessionId: THREAD.metadata.sessionId,
+          sessionId: SESSION.metadata.sessionId,
           active: [
             {
               commandId: local.commandId,
@@ -1991,7 +1998,7 @@ it("leaves a locally retained command with its existing browser row", async () =
   });
   expect(pendingRow(container, local.commandId)).not.toBeNull();
   expect(container.querySelectorAll(`[data-command-id="${local.commandId}"]`)).toHaveLength(1);
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
 });
 
 const ISSUE_TIMESTAMP = "2026-11-20T12:00:00.123456Z";
@@ -2014,7 +2021,7 @@ async function showIssues(
   await act(async () => {
     watch.send(
       worksetFrame({
-        workset: { sessionId: THREAD.metadata.sessionId, recentIssues },
+        workset: { sessionId: SESSION.metadata.sessionId, recentIssues },
         resumeToken: "delivery-issues",
       })
     );
@@ -2026,7 +2033,7 @@ it("acknowledges only the exact revision, including a matching local notice, and
   const first = issueReceipt(local.commandId, 9007199254740993n);
   const newer = issueReceipt(local.commandId, 9007199254740994n, "Dispatcher found a new problem");
   selectedReceipts = [first];
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   await store.remember(local);
   await store.updateDispatch(local.commandId, dispatchFixture(first));
   const writes: AcknowledgeNoticeRequest[] = [];
@@ -2042,10 +2049,13 @@ it("acknowledges only the exact revision, including a matching local notice, and
   expect(container.querySelectorAll(`[data-command-id="${local.commandId}"]`)).toHaveLength(1);
   await act(async () => buttonIn(localRow!, "Dismiss")!.click());
   expect(writes).toMatchObject([
-    { sessionId: THREAD.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 9007199254740993n } },
+    {
+      sessionId: SESSION.metadata.sessionId,
+      notice: { commandId: local.commandId, receiptVersion: 9007199254740993n },
+    },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
   await showIssues(watch);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   expect(receiptBatchRequests.at(-1)?.commandIds).toEqual([local.commandId]);
@@ -2060,7 +2070,7 @@ it("reconciles a missing receipt by exact ID and original content", async () => 
   const local = message("missing-receipt", ".");
   const unrelated = message("other-missing-receipt", ".");
   for (const command of [local, unrelated]) {
-    const store = await restoredStore(THREAD.metadata.sessionId);
+    const store = await restoredStore(SESSION.metadata.sessionId);
     await store.remember(command);
     await store.updateDispatch(
       command.commandId,
@@ -2090,7 +2100,7 @@ it("reconciles a missing receipt by exact ID and original content", async () => 
   expect((await openDeliveryDetails(bubble)).textContent).toContain(exact.reason);
   await act(async () => buttonIn(bubble, "Dismiss")!.click());
   expect(writes).toMatchObject([
-    { sessionId: THREAD.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 91n } },
+    { sessionId: SESSION.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 91n } },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   const unmatched = pendingRow(container, unrelated.commandId);
@@ -2098,13 +2108,13 @@ it("reconciles a missing receipt by exact ID and original content", async () => 
     "Dispatcher did not return a receipt for this command"
   );
   expect(buttonIn(unmatched, "Dismiss")).toBeUndefined();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(2);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(2);
 });
 
 it("keeps a saved local failure with no authoritative receipt for acknowledgement", async () => {
   const local = message("unverified-saved-issue");
   const receipt = issueReceipt(local.commandId, 51n, "Saved local failure");
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   await store.remember(local);
   await store.updateDispatch(local.commandId, dispatchFixture(receipt));
   const request = vi.fn(() => ({
@@ -2116,11 +2126,11 @@ it("keeps a saved local failure with no authoritative receipt for acknowledgemen
   expect((await openDeliveryDetails(row)).textContent).toContain(receipt.reason);
   expect(buttonIn(row, "Dismiss")).toBeUndefined();
   expect(request).not.toHaveBeenCalled();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
 });
 
 it("bounds exact lookup and shared acknowledgement batches when a browser has over 100 saved issues", async () => {
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   for (let index = 1; index <= 105; index++) {
     const command = message(`saved-issue-${index}`);
     const receipt = issueReceipt(command.commandId, BigInt(index));
@@ -2138,7 +2148,7 @@ it("bounds exact lookup and shared acknowledgement batches when a browser has ov
   expect(largeBatches).toEqual([16, 16, 16, 16, 16, 16, 9]);
   expect(appBatchSizes).toEqual([100, 5]);
   expect(container.querySelector('[data-command-id="saved-issue-105"]')).toBeNull();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(105);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(105);
 });
 
 it("dismisses one delivery issue while another's dismissal is saving, and reports a failure at its own issue", async () => {
@@ -2261,13 +2271,13 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
   await act(async () => {
     watch.send(
       worksetFrame({
-        workset: { sessionId: THREAD.metadata.sessionId, recentIssues: recent, moreRecentIssuesAvailable: true },
+        workset: { sessionId: SESSION.metadata.sessionId, recentIssues: recent, moreRecentIssuesAvailable: true },
         resumeToken: "clipped-workset",
       })
     );
   });
   expect(container.textContent).not.toContain("Already acknowledged");
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
   await act(async () => buttonIn(container, "Older delivery issues")!.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   await act(async () => buttonIn(dialog, "Older")!.click());
@@ -2275,7 +2285,7 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
   await act(async () => buttonIn(dialog, "Dismiss")!.click());
   expect(writes).toMatchObject([
     {
-      sessionId: THREAD.metadata.sessionId,
+      sessionId: SESSION.metadata.sessionId,
       notice: { commandId: prior.commandId, receiptVersion: prior.receiptVersion },
     },
   ]);
@@ -2287,7 +2297,7 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
 it("refreshes saved receipts and dismissals on return to the tab and ignores the superseded lookup", async () => {
   const local = message("saved-while-away");
   const issue = issueReceipt(local.commandId, 9007199254740993n);
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   await store.remember(local);
   await store.updateDispatch(local.commandId, dispatchFixture(issue));
   selectedReceipts = [issue];
@@ -2429,7 +2439,7 @@ it("reads a full current reason by command ID and retains the view across expire
     watch.send(
       worksetFrame({
         workset: {
-          sessionId: THREAD.metadata.sessionId,
+          sessionId: SESSION.metadata.sessionId,
           recentIssues: [{ ...row, reason: "Runner effect could not be confirmed", reasonTruncated: true }],
         },
         resumeToken: "legacy-workset",
@@ -2455,7 +2465,7 @@ it("reads a full current reason by command ID and retains the view across expire
     const replacement = await selectedWorksetWatch(watch);
     expect(replacement.request.resumeToken).toBe("");
     await act(async () =>
-      replacement.send(worksetFrame({ workset: { sessionId: THREAD.metadata.sessionId }, resumeToken: "fresh" }))
+      replacement.send(worksetFrame({ workset: { sessionId: SESSION.metadata.sessionId }, resumeToken: "fresh" }))
     );
     expect(container.textContent).not.toContain(reason);
     expect(container.querySelector('.agentplane-last-seen[data-stale="true"]')).toBeNull();
@@ -2467,7 +2477,7 @@ it("reads a full current reason by command ID and retains the view across expire
 
 it("replaces a queued Dispatcher receipt with the failure its stream reports", async () => {
   const waiting = message("queued-then-failed");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(waiting);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   const queued = dispatchReceipt(
     waiting.commandId,
     DeliveryState.QUEUED_IN_DISPATCHER,
@@ -2494,7 +2504,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
 
 it("follows the dispatches of queued commands only until they settle", async () => {
   const waiting = message("followed-until-admitted");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(waiting);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   const queued = dispatchReceipt(
     waiting.commandId,
     DeliveryState.QUEUED_IN_DISPATCHER,
@@ -2515,7 +2525,7 @@ it("follows the dispatches of queued commands only until they settle", async () 
 
 it("keeps queued commands under Last seen while their Dispatcher watch is out, until it catches up again", async () => {
   const waiting = message("queued-through-outage");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(waiting);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   const queued = (at: string) =>
     dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", at);
   vi.mocked(submitInput).mockResolvedValue(queued("2026-10-17T12:26:30Z"));
@@ -2549,7 +2559,7 @@ it("keeps queued commands under Last seen while their Dispatcher watch is out, u
 
 it("keeps a missing Dispatcher receipt unconfirmed", async () => {
   const waiting = message("missing-dispatch-receipt");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(waiting);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   vi.mocked(submitInput).mockResolvedValue(
     dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", "2026-10-17T12:26:30Z")
   );
@@ -2569,7 +2579,7 @@ it("keeps a missing Dispatcher receipt unconfirmed", async () => {
 });
 
 it("opens compact command detail on touch and closes on blur or Escape", async () => {
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("touch"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("touch"));
   const container = await render();
   const progress = pendingRow(container, "touch").querySelector<HTMLElement>(".agentplane-command-progress");
   const indicator = progress?.querySelector<HTMLButtonElement>(".agentplane-command-progress-hit");
@@ -2601,14 +2611,14 @@ it("opens compact command detail on touch and closes on blur or Escape", async (
 
 it("lets the browser cancel only a locally queued, never-sent message", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("unsent"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("unsent"));
   const container = await render();
   expect(vi.mocked(submitInput)).not.toHaveBeenCalled();
   const row = pendingRow(container, "unsent");
   expect(buttonIn(row, "Cancel")).toBeDefined();
   expect(buttonIn(row, "Retry")).toBeUndefined();
   await act(async () => buttonIn(row, "Cancel")?.click());
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toEqual([]);
   online.mockReturnValue(true);
   await act(async () => window.dispatchEvent(new Event("online")));
   await settleOutbox();
@@ -2618,7 +2628,7 @@ it("lets the browser cancel only a locally queued, never-sent message", async ()
 
 it("does not offer Cancel once an offline command has begun its first HTTP attempt", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("queued"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("queued"));
   const container = await render();
   expect(buttonIn(pendingRow(container, "queued"), "Cancel")).toBeDefined();
   online.mockReturnValue(true);
@@ -2626,12 +2636,12 @@ it("does not offer Cancel once an offline command has begun its first HTTP attem
   await settleOutbox();
 
   expect(sentIds()).toEqual(["queued"]);
-  expect(await (await restoredStore(THREAD.metadata.sessionId)).cancelUnsent("queued")).toBe(false);
+  expect(await (await restoredStore(SESSION.metadata.sessionId)).cancelUnsent("queued")).toBe(false);
   expect(buttonIn(pendingRow(container, "queued"), "Cancel")).toBeUndefined();
 });
 
 it("checks an ambiguous submission against the stored command without resending it", async () => {
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("hung"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("hung"));
   let expire!: (reason: unknown) => void;
   vi.mocked(submitInput).mockReturnValueOnce(
     new Promise((_resolve, reject) => {
@@ -2665,13 +2675,13 @@ it("checks an ambiguous submission against the stored command without resending 
   await settleOutbox();
 
   expect(sentIds()).toEqual(["hung"]);
-  expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.sessionId, "hung", expect.any(AbortSignal));
+  expect(getDispatch).toHaveBeenCalledWith(SESSION.metadata.sessionId, "hung", expect.any(AbortSignal));
   expect(progressLabel(container, "hung")).toContain("Runner accepted · waiting for agent confirmation");
   expect(progressLabel(container, "hung")).not.toContain("signal timed out");
 });
 
 it("leaves a command whose delivery reply was lost unconfirmed", async () => {
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("lost"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("lost"));
   vi.mocked(submitInput).mockRejectedValueOnce(new Error("Command admission unconfirmed: 503"));
   const container = await render();
   expect(progressLabel(container, "lost")).toBe("Dispatcher receipt unconfirmed");
@@ -2683,26 +2693,26 @@ it("leaves a command whose delivery reply was lost unconfirmed", async () => {
 it("keeps authored input when reconnect cannot recover its receipt", async () => {
   vi.mocked(getDispatch).mockRejectedValue(new Error("receipt lookup unavailable"));
   const command = message("offline");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(command);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(command);
   vi.mocked(submitInput).mockRejectedValueOnce(new Error("lost reply"));
   const container = await render();
   expect((await openDeliveryDetails(pendingRow(container, "offline"))).textContent).toContain("lost reply");
   await act(async () => window.dispatchEvent(new Event("online")));
   await settleOutbox();
 
-  expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.sessionId, command.commandId, expect.any(AbortSignal));
+  expect(getDispatch).toHaveBeenCalledWith(SESSION.metadata.sessionId, command.commandId, expect.any(AbortSignal));
   expect(sentIds()).toEqual(["offline"]);
   expect((await openDeliveryDetails(pendingRow(container, "offline"))).textContent).toContain(
     "receipt lookup unavailable"
   );
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands[0].command).toEqual(command);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands[0].command).toEqual(command);
 });
 
 it.each([
   ["missing payload", undefined],
   ["conflicting payload", message("uncertain", "different authored text")],
 ])("keeps an attempted command after reload with a %s", async (_label, returnedCommand) => {
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   const command = message("uncertain");
   await store.remember(command);
   expect(await store.markAttempted(command.commandId)).toBe(true);
@@ -2716,9 +2726,9 @@ it.each([
   );
   const container = await render();
   expect(sentIds()).toEqual([]);
-  expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.sessionId, command.commandId, expect.any(AbortSignal));
+  expect(getDispatch).toHaveBeenCalledWith(SESSION.metadata.sessionId, command.commandId, expect.any(AbortSignal));
   expect(pendingRow(container, command.commandId).querySelector('[data-stage="unconfirmed"]')).not.toBeNull();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands[0]).toMatchObject({
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands[0]).toMatchObject({
     command,
     dispatch: null,
   });
@@ -2726,7 +2736,7 @@ it.each([
 
 it("does not retry an old Session after leaving while its recovery read is pending", async () => {
   const command = message("navigate-during-recovery");
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   await store.remember(command);
   expect(await store.markAttempted(command.commandId)).toBe(true);
   let finishRecovery!: () => void;
@@ -2739,9 +2749,9 @@ it("does not retry an old Session after leaving while its recovery read is pendi
 
   await settleOutbox();
   const call = vi.mocked(getDispatch).mock.calls[0];
-  expect(call).toEqual([THREAD.metadata.sessionId, command.commandId, expect.any(AbortSignal)]);
+  expect(call).toEqual([SESSION.metadata.sessionId, command.commandId, expect.any(AbortSignal)]);
   vi.mocked(getSessionListItem).mockImplementation(async (sessionId) =>
-    sessionListFixture({ metadata: { ...THREAD.metadata, sessionId } })
+    sessionListFixture({ metadata: { ...SESSION.metadata, sessionId } })
   );
   await view.rerender(page(sessionPageState(), { sessionId: "other-session" }));
   expect(call[2]?.aborted).toBe(true);
@@ -2753,7 +2763,7 @@ it("does not retry an old Session after leaving while its recovery read is pendi
 it("moves a local control into chronological history once projected and retains its effected outcome", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await (
-    await restoredStore(THREAD.metadata.sessionId)
+    await restoredStore(SESSION.metadata.sessionId)
   ).remember(
     create(CommandSchema, {
       commandId: "inline-model",
@@ -2770,7 +2780,7 @@ it("moves a local control into chronological history once projected and retains 
     case: "command",
     value: {
       operation: Operation.CHANGE_MODEL,
-      outcome: ThreadCommandOutcome.EFFECTED,
+      outcome: SessionViewCommandOutcome.EFFECTED,
       outcomeCursor: 2n,
       outcomeReason: undefined,
       requestedValue: "next-model",
@@ -2787,13 +2797,13 @@ it("moves a local control into chronological history once projected and retains 
   expect(settled.querySelector('[data-stage="local"]')).toBeNull();
   expect(settled.querySelector(".agentplane-command-check")).not.toBeNull();
   expect(settled.textContent).toContain("Set model: next-model");
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
   online.mockRestore();
 });
 
 it("shows a server-only pending command as saved, not as a local delivery", async () => {
   const section = await renderServerOnlyChangeModelSection({
-    outcome: ThreadCommandOutcome.PENDING,
+    outcome: SessionViewCommandOutcome.PENDING,
     outcomeCursor: undefined,
     outcomeReason: undefined,
     requestedValue: "next-model",
@@ -2822,7 +2832,7 @@ it.each([
           case: "command",
           value: {
             operation,
-            outcome: ThreadCommandOutcome.FAILED,
+            outcome: SessionViewCommandOutcome.FAILED,
             outcomeCursor: 1n,
             outcomeReason: "Command refused",
           },
@@ -2840,7 +2850,7 @@ it.each([
 
 it("renders a server-only no-op control as a settled label, not a progress light", async () => {
   const section = await renderServerOnlyChangeModelSection({
-    outcome: ThreadCommandOutcome.NOOP,
+    outcome: SessionViewCommandOutcome.NOOP,
     outcomeCursor: 1n,
     outcomeReason: "model already selected",
     requestedValue: "current-model",
@@ -2855,7 +2865,7 @@ it("renders a server-only no-op control as a settled label, not a progress light
 it("does not repeat a confirmed input at the tail when its message precedes the displayed window", async () => {
   const command = entity({
     case: "command",
-    value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.EFFECTED, outcomeCursor: 2n },
+    value: { operation: Operation.SUBMIT_INPUT, outcome: SessionViewCommandOutcome.EFFECTED, outcomeCursor: 2n },
   });
   const confirmation = entity({
     case: "confirmedInput",
@@ -2882,14 +2892,14 @@ it.each([
             operation: Operation.SUBMIT_INPUT,
             outcome:
               outcome === "failed"
-                ? ThreadCommandOutcome.FAILED
+                ? SessionViewCommandOutcome.FAILED
                 : outcome === "noop"
-                  ? ThreadCommandOutcome.NOOP
-                  : ThreadCommandOutcome.EFFECTED,
+                  ? SessionViewCommandOutcome.NOOP
+                  : SessionViewCommandOutcome.EFFECTED,
             outcomeCursor: 2n,
             outcomeReason: reason,
             requestedValue: undefined,
-            inputRef: reference("failed-input", ThreadPayloadField.COMMAND_INPUT),
+            inputRef: reference("failed-input", SessionViewPayloadField.COMMAND_INPUT),
           },
         }),
       ],
@@ -2918,9 +2928,9 @@ it.each([
 });
 
 it.each([
-  [Operation.SUBMIT_INPUT, ThreadCommandOutcome.FAILED],
-  [Operation.SUBMIT_INPUT, ThreadCommandOutcome.NOOP],
-  [Operation.CHANGE_MODEL, ThreadCommandOutcome.FAILED],
+  [Operation.SUBMIT_INPUT, SessionViewCommandOutcome.FAILED],
+  [Operation.SUBMIT_INPUT, SessionViewCommandOutcome.NOOP],
+  [Operation.CHANGE_MODEL, SessionViewCommandOutcome.FAILED],
 ] as const)(
   "hides the exact dismissed History outcome for operation %s and outcome %s across reloads",
   async (operation, outcome) => {
@@ -2963,11 +2973,11 @@ it("keeps a still-pending sent message out of the pending-commands box, since it
           case: "command",
           value: {
             operation: Operation.SUBMIT_INPUT,
-            outcome: ThreadCommandOutcome.PENDING,
+            outcome: SessionViewCommandOutcome.PENDING,
             outcomeCursor: undefined,
             outcomeReason: undefined,
             requestedValue: undefined,
-            inputRef: reference("test-message", ThreadPayloadField.COMMAND_INPUT),
+            inputRef: reference("test-message", SessionViewPayloadField.COMMAND_INPUT),
           },
         }),
       ],
@@ -2978,7 +2988,7 @@ it("keeps a still-pending sent message out of the pending-commands box, since it
 
 /** One element per history row, each holding what the Session view renders for it. */
 async function renderHistory(
-  segments: ThreadEntity[],
+  segments: SessionViewEntity[],
   live: boolean,
   bodies: Record<string, string> = {},
   inputEchoes: ReadonlyMap<string, string> = new Map(),
@@ -2991,7 +3001,7 @@ async function renderHistory(
         {historyRows(segments).map((row) => (
           <section key={rowKey(row)}>
             <HistoryRowView
-              sessionId="test-thread"
+              sessionId="test-session"
               row={row}
               live={() => live}
               inputEchoes={inputEchoes}
@@ -3006,7 +3016,7 @@ async function renderHistory(
 }
 
 async function renderServerOnlyChangeModelSection(value: {
-  outcome: ThreadCommandOutcome;
+  outcome: SessionViewCommandOutcome;
   outcomeCursor: bigint | undefined;
   outcomeReason: string | undefined;
   requestedValue: string | undefined;
@@ -3023,16 +3033,16 @@ async function renderServerOnlyChangeModelSection(value: {
   return section;
 }
 
-function pendingInput(id: string, cursor: string): ThreadEntity {
+function pendingInput(id: string, cursor: string): SessionViewEntity {
   const row = entity({
     case: "command",
     value: {
       operation: Operation.SUBMIT_INPUT,
-      outcome: ThreadCommandOutcome.PENDING,
+      outcome: SessionViewCommandOutcome.PENDING,
       outcomeCursor: undefined,
       outcomeReason: undefined,
       requestedValue: undefined,
-      inputRef: reference(id, ThreadPayloadField.COMMAND_INPUT),
+      inputRef: reference(id, SessionViewPayloadField.COMMAND_INPUT),
     },
   });
   row.entityId = id;
@@ -3085,7 +3095,7 @@ it.each(["Bash", "commandExecution"])(
           toolName: toolName,
           completion: { case: "tool", value: { succeeded: false } },
         }),
-        testItem(2, ItemKind.REASONING, {}, { textRef: reference("entity-2", ThreadPayloadField.TEXT) }),
+        testItem(2, ItemKind.REASONING, {}, { textRef: reference("entity-2", SessionViewPayloadField.TEXT) }),
       ],
       false,
       { "entity-2:text": "A command may exit nonzero as part of normal investigation." }
@@ -3103,7 +3113,7 @@ it("folds a run of tool calls and reasoning behind its summary until it is opene
         toolName: "test-read",
         completion: { case: "tool", value: { succeeded: true } },
       }),
-      testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", ThreadPayloadField.TEXT) }),
+      testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", SessionViewPayloadField.TEXT) }),
       testItem(3, ItemKind.TOOL_CALL, {
         toolName: "test-shell",
         completion: { case: "tool", value: { succeeded: false } },
@@ -3145,7 +3155,7 @@ it("puts a live assistant-text cursor inline after its Markdown body", async () 
         1,
         ItemKind.ASSISTANT_TEXT,
         { completion: { case: undefined } },
-        { textRef: reference("streaming-reply", ThreadPayloadField.TEXT) }
+        { textRef: reference("streaming-reply", SessionViewPayloadField.TEXT) }
       ),
     ],
     true,
@@ -3167,7 +3177,7 @@ it("shows a lone tool call directly and opens its details with one click", async
         ItemKind.TOOL_CALL,
         { toolName: "test-read", completion: { case: "tool", value: { succeeded: true } } },
         {
-          argumentsRef: reference("single-tool", ThreadPayloadField.ARGUMENTS),
+          argumentsRef: reference("single-tool", SessionViewPayloadField.ARGUMENTS),
         }
       ),
     ],
@@ -3192,7 +3202,7 @@ describe("recovery presentation", () => {
             1,
             ItemKind.ASSISTANT_TEXT,
             { completion: { case: undefined }, recovery },
-            { textRef: reference("recovered-reply", ThreadPayloadField.TEXT) }
+            { textRef: reference("recovered-reply", SessionViewPayloadField.TEXT) }
           ),
         ],
         true,
@@ -3205,7 +3215,7 @@ describe("recovery presentation", () => {
 });
 
 it("reads an older original on a fresh Session page while the History window is unavailable", async () => {
-  const sid = THREAD.metadata.sessionId;
+  const sid = SESSION.metadata.sessionId;
   const old = {
     sessionId: sid,
     commandId: "older",

@@ -1,7 +1,7 @@
 -- name: LockSessionPlacementGeneration :one
 SELECT generation FROM session_placement WHERE session_id = $1 FOR SHARE;
 
--- name: SessionSandboxUID :one
+-- name: SessionEnvironmentUID :one
 SELECT sandbox_uid FROM session WHERE session_id = $1;
 
 -- Lock after the lease, through settlement. A placement writer must use the same order.

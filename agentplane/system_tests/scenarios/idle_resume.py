@@ -56,11 +56,11 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Environments,
+    environments: Environments,
     scripted: ScriptedUpstream,
 ) -> None:
     """An explicit grant controls Identity resume; an operator later resumes without replaying work."""
-    view = await sandbox(
+    view = await environments(
         f"systest-explicit-resume-{uuid4().hex[:8]}", template=POD_TEMPLATE, idle_suspend_after_seconds=20
     )
     assert view.kubernetes_diagnostics.HasField("pod")
@@ -70,7 +70,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
     agent = await Agent.create(
-        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
+        client, dispatcher, environment=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
     )
     model = scripted.model(view.uid, harness)
     # A token is a generation precondition, not authority. Even the operator's current token
@@ -101,7 +101,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     else:
         raise AssertionError("the scripted upstream errors did not fail the original command")
 
-    failed_history = await history_through_turn(client, agent.thread_id, completed_turns=3)
+    failed_history = await history_through_turn(client, agent.session_id, completed_turns=3)
     failed_entry = [entry for entry in failed_history if entry.event.HasField("command_admitted")][-1]
     failed_command_id = failed_entry.event.command_admitted.command.command_id
     (failed_turn_entry,) = [
@@ -114,7 +114,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
         suspended = await wait_until_suspended_without_pod(client, view, idle=True)
     assert suspended.uid == view.uid
 
-    resume = await client.resume_sandbox(view)
+    resume = await client.resume_environment(view)
     assert resume.outcome == environment_service_pb2.RESUME_OUTCOME_REQUESTED, resume
     assert resume.HasField("wake_generation"), resume
     assert resume.wake_generation == suspended.actions.wake_generation + 1, (suspended, resume)
@@ -130,7 +130,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     assert fresh_turn.resumed
     assert any("EXPLICIT_RESUME_EXEC_OK" in output for output in fresh_turn.tool_outputs), fresh_turn.transcript
 
-    resumed_history = await history_through_turn(client, agent.thread_id, completed_turns=4)
+    resumed_history = await history_through_turn(client, agent.session_id, completed_turns=4)
     assert_history_prefix(failed_history, resumed_history)
     admitted = [
         entry.event.command_admitted.command.command_id

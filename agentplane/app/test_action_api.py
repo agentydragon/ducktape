@@ -27,8 +27,8 @@ from agentplane.app.testing.replication_process import AppProcess, EnvironmentsA
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
-# gazelle:include_dep //agentplane/app/testing:integration_fixtures
-pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
+# gazelle:include_dep //agentplane/app/testing:app_fixtures
+pytest_plugins = ("agentplane.app.testing.app_fixtures",)
 
 ACTION_AUDIENCE = "test-actions"
 ACTION_POLICY_SUBJECT_NAMESPACE = "action-federation-tests"
@@ -91,7 +91,7 @@ async def federation_review(
         async with app_process(
             db_url,
             history_service,
-            sandboxes=EnvironmentsAccess(api_server.kubeconfig, ACTION_POLICY_SUBJECT_NAMESPACE),
+            environments=EnvironmentsAccess(api_server.kubeconfig, ACTION_POLICY_SUBJECT_NAMESPACE),
             gateway=None,
             oidc_provider_options=provider,
             config_for_oidc_issuer=action_federation,

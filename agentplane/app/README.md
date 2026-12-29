@@ -12,7 +12,7 @@ EnvironmentDown is shown only when the Dispatcher confirms it. The browser sends
 to Dispatcher, which closes admission atomically and leaves the Session closed after unarchive.
 The UI disables archive while it observes unfinished work or unknown activity. It reads archived Session conversation history from the
 History Service, Session membership and materialization from the Dispatcher, and serves History's
-reads to the browser, which folds the thread view from them. It also presents
+reads to the browser, which folds the Session view from them. It also presents
 Actions, operator decisions and Connection consent. The staging instance lives in
 `cluster/k8s/agentplane-staging/`.
 
@@ -72,10 +72,10 @@ The status page probes the same `environment_service` peer that the App uses for
 ## Environment lifecycle ownership
 
 The Environment Controller serves `EnvironmentService` on every replica for Environment creation, templates, suspend, delete, wake
-policy, idle suspend policy, and stopped-Sandbox identity changes. The app authenticates the operator and forwards Connect requests over native
+policy, idle suspend policy, and stopped-Environment identity changes. The app authenticates the operator and forwards Connect requests over native
 gRPC with its App service SVID, verifying the exact Environment Controller server SVID. The service applies configured default policy
 sets and fences mutations on Environment UID and resourceVersion. Identity changes additionally use
-Dispatcher's per-Sandbox Session admission lock and retained-Session check. The app still reads Environment inventory
+Dispatcher's per-Environment Session admission lock and retained-Session check. The app still reads Environment inventory
 through its existing read routes and watch. The Environment Controller reconciles the requested `spec`
 and owns `status`.
 
@@ -91,7 +91,7 @@ app endpoint. EnvironmentService on the Environment Controller owns inventory re
 the app calls its authenticated gRPC API. The app retains Thread and policy composition. The [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md)
 owns logical Session records and durable command delivery; [Environments](../controlplane/environments/README.md)
 owns Runtime transport and the EnvironmentService diagnostics API; the
-[History Service](../history_service/README.md) owns the Session Event archive and its Thread fold.
+[History Service](../history_service/README.md) owns the Session Event archive and its Session view fold.
 The app is a client of each service for its distinct operation. The browser's pure History reads
 use binary Connect under `/upstream/history/`. The app forwards them to
 History over gRPC using its App service SVID. History grants that exact SVID its configured read
@@ -99,8 +99,8 @@ scope, while browser-session authorization stays at the App boundary. These read
 app Session metadata row. The app's Session metadata routes have their own checks. History streams end when the
 app drains and, for a browser session, when it logs out.
 GitHub Observer depends on the Dispatcher, not this app. The app's own state is browser
-sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name an operator
-sets; like any state the app holds, these are candidates to move into a dedicated
+sessions and the operator-assigned names keyed by Session ID in its `session_metadata` table.
+Like other App state, these are candidates to move into a dedicated
 service ([principles](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole)).
 
 The current bridge's session-scoped runner attachment is implementation state, not
@@ -114,10 +114,10 @@ bbr test //agentplane/app/...
 
 ### While the History Service is down or rolling
 
-Session membership and App metadata stay available. History summaries, Thread views, and retained-event
+Session membership and App metadata stay available. History summaries, Session views, and retained-event
 reads report the History Service error.
 The Dispatcher Connect facade remains available: it validates the Session and current Environment
-UID independently of History. A selected Thread with a live Dispatcher workset can verify retained
+UID independently of History. A selected Session with a live Dispatcher workset can verify retained
 originals and release their browser copies while History is unavailable. Running marks and the
 archive guard read Dispatcher activity independently of History. Environment lifecycle and Action review
 keep working. Browser History watches reconnect and refresh summaries when the service recovers.
@@ -127,7 +127,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 - `internal/server/`: route registration, the HTTP server and service composition.
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
 - `internal/drafts/` and `internal/httpapi/drafts/`: shared storage and App routes for Session and authored Thread drafts.
-- `internal/threads/`: operator-owned Session metadata. Generated Dispatcher HTTP routes own command submissions.
+- `internal/metadata/`: operator-owned Session metadata. Generated Dispatcher HTTP routes own command submissions.
   History owns event storage, folding and evidence.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   App forwards Connect RPCs over native gRPC with request-bound credentials.
@@ -155,8 +155,8 @@ placement. Each command returns its stored `Dispatch`, including an exact-turn i
 response is lost, the browser keeps the authored command and reads its Dispatch by the original ID on
 reload, reconnect, or Retry. A matching stored command confirms the receipt. A missing live receipt
 permits a Session-addressed retry with the same command ID and payload under Dispatcher's immutable
-Session placement and deleted-Sandbox fence. An unreadable or conflicting receipt leaves the original
-saved. Older commands with uncertain or Sandbox-addressed destinations support read-only status checks.
+Session placement and deleted-Environment fence. An unreadable or conflicting receipt leaves the original
+saved. Older commands with uncertain or Environment-addressed destinations support read-only status checks.
 
 An operator can acknowledge a Dispatcher delivery receipt or a History execution failure. Each
 acknowledgement identifies the Session, command ID and either the exact positive receipt version or
@@ -184,7 +184,7 @@ unchanged commands alone. A cursor below the retained legacy floor returns `OUT_
 clears it and takes a fresh snapshot, retaining a visible warning that earlier Dispatcher changes may be unavailable.
 A runner admission proves the command reached the runner journal. History supplies evidence of its effect.
 
-While the selected Thread has a live Session workset, the browser checks attempted commands with
+While the selected Session has a live Dispatcher workset, the browser checks attempted commands with
 `BatchGetDispatches`. A current receipt can release the persisted browser copy when the Session,
 command ID, operation and payload match and the receipt agrees with any saved Environment name and UID.
 A missing receipt, an unreadable response, or a workset disconnect during the
@@ -197,7 +197,7 @@ The BFF routes call generated gRPC methods with the app's service SVID and send 
 Delivery history uses `ListSessionDispatches`. The
 [routing test](../../cluster/cdk8s/agentplane/test_frontend.py) checks the static path exceptions
 and the one-hour request timeout. Dispatcher watches end when the operator
-session ends, the app drains or the browser disconnects. Reads carry no Thread check, so an operator can read
+session ends, the app drains or the browser disconnects. Reads carry no Session check, so an operator can read
 the Dispatches of any Session id. Command writes do not check the app's History feed state or model
 catalog before reaching the Dispatcher. The frontend model picker remains catalog-backed; the backend
 and executor report command failures after submission.
@@ -256,24 +256,24 @@ the app catalog and session-creation requests contain no service name or URL. Se
 central Session, a suspended or unready execution Environment leaves conversation history and central
 controls available while the bound Environment object remains in the current inventory.
 
-Thread names are set, changed, or cleared explicitly by operators in the thread view.
+Session names are set, changed, or cleared explicitly by operators in the Session view.
 
 The app ConfigMap groups browser-safe links under one optional `frontend_config` key. The
 `AppService.GetFrontendConfig` response contains only the explicitly whitelisted settings below
 under `frontendConfig`. The browser maps absent settings to `null` in its view model.
 
 `frontend_config.trace_search` is null unless the app configures a Grafana base URL, Tempo datasource
-UID, and deployment environment. When configured, Environment, Session, and active Thread ellipsis menus
+UID, and deployment environment. When configured, Environment and Session ellipsis menus
 link to Grafana Explore with a Tempo TraceQL search scoped to
-`resource.deployment.environment.name`. Environment links match `span.sandbox.name`; Session and Thread
+`resource.deployment.environment.name`. Environment links match `span.sandbox.name`; Session
 links match `span.session.id`. Current spans do not carry an Environment UID, so an Environment name reused
 after deletion can match traces from both Environment instances.
 
 `frontend_config.langfuse_search` is null unless the app configures a Langfuse base URL, project ID,
 and metadata keys for the Environment namespace and ServiceAccount. When configured, Environment and active
-Thread ellipsis menus link to the project's last-24-hour traces. Native Thread and Environment links
+Session ellipsis menus link to the project's last-24-hour traces. Native Session and Environment links
 filter by those two metadata values; they can include other Sessions and older same-name Environment
-instances. Central Thread links instead filter by the public Session ID, using `session_metadata_key`
+instances. Central Session links instead filter by the public Session ID, using `session_metadata_key`
 (default `attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id`). That attribution
 requires an explicitly trusted sampler, LLM ingress and LiteLLM metadata promotion. The configured
 keys must match the producer's exported attributes; links alone do not create trace attribution.
@@ -287,7 +287,7 @@ History Service's ingress, and the History Service folds them under per-Session 
 ([History Service](../history_service/README.md)); the app reads both through the History Service.
 
 App metadata rows are created on first title write, independently of History recording.
-Opening a Thread does not restart its harness.
+Opening a Session does not restart its harness.
 A composer may submit
 input to an eligible dormant Session; the Dispatcher wakes and admits the Session as needed. A
 suspended Environment still follows its `wake_on_send` policy. Exact-turn interruption remains available
@@ -299,7 +299,7 @@ revised continuation content gets a new payload revision without changing the ob
 execution result. Original observations remain in the archive. The app does not infer recovery
 behavior from the harness type.
 
-The thread UI badges revised and unknown continuation state; retained content, the ordinary
+The Session UI badges revised and unknown continuation state; retained content, the ordinary
 outcome, and a succeeded tool call carry no badge. Absent content is collapsed under "not retained
 in model context" and remains expandable. Revised tool content is labeled "Continuation output";
 the execution outcome stays separate (a failure is badged, a success is not). Tool runs summarize
@@ -308,18 +308,18 @@ a later turn starts.
 
 The History facade reads archived events through the History Service on whichever app replica
 receives its request. Archive readers capture History's `committed_cursor`, independently of the
-lagging folded Thread view. The History Service's fold-commit notices and the app's transactional
-`NOTIFY` wake Thread and inventory readers; both are hints, and durable reads remain authoritative.
+lagging folded Session view. The History Service's fold-commit notices and the app's transactional
+`NOTIFY` wake Session and inventory readers; both are hints, and durable reads remain authoritative.
 
 `/#/sessions/{id}` combines app-owned Session metadata from `AppService.GetSessionMetadata` with the
 result of `HistoryService.GetSessionSummary`, using generated protobuf
-TypeScript schemas, and loads the thread's tail independently of runner discovery. The
-browser lists the thread's newest turns, follows its Events from History and folds them into rows;
+TypeScript schemas, and loads the Session's tail independently of runner discovery. The
+browser lists the Session's newest turns, follows its Events from History and folds them into rows;
 it reads the page before the oldest entry it holds whenever the top of what it holds is in view, and
-the commands this browser sent by ID, so an outcome stays visible however far the thread has moved
+the commands this browser sent by ID, so an outcome stays visible however far the Session has moved
 on. Text and tool arguments arrive within their byte budgets, while the rest of a long body, tool
 output and associated debug frames are read on demand. Local authored intent, unsent drafts and
-viewport/disclosure state remain separate from the synchronized rows. The Thread history
+viewport/disclosure state remain separate from the synchronized rows. The Session history
 coalesces consecutive setup observations into one disclosure: its summary shows the latest
 bounded stdout/stderr progress lines (carriage-return updates replace the current line), then
 the exit/interruption outcome. Expanding retains the original ordered, unmodified setup events;
@@ -330,14 +330,14 @@ remaining acceptance gates.
 Sidebar entries remain navigable after Environment deletion. Availability comes from the separate
 live inventory snapshot; suspended/deleted Environments disable runner controls. Unfinished
 retained items are labelled incomplete rather than actively streaming. Environments
-owns Runtime attachment; loading a thread never rebuilds its history.
+owns Runtime attachment; loading a Session never rebuilds its history.
 
 `browser/test_session_browser.py` loads the built SPA in hermetic Chromium against real application
 processes, PostgreSQL and History through a real HTTP/2 ingress. Only the runner source,
 Kubernetes and authentication boundaries are controlled. Its cases are split across Bazel
 shards. Traces and screenshots are test artifacts; inspect the images as well as results.
 
-Coverage includes older-item streaming, selective bodies/debug, archived threads,
+Coverage includes older-item streaming, selective bodies/debug, archived Sessions,
 reload/offline/reconnect, admission responses ahead of projection, lost HTTP replies, exact
 same-ID retries, and failed/noop outcomes after history eviction and explicit dismissal.
 Fault injection holds History's streams while ingestion continues. A suffix the fold
@@ -362,7 +362,7 @@ and lookup failures leave the draft available. A closed browser can defer retire
 
 [Draft compaction](migrations/00012_baseline.sql) retires a UUIDv8 revision when a
 successor replaces it, the operator discards it, or the browser confirms submission. The database
-retains exact ranges of retired counters and fork decisions per operator, Thread and random composer
+retains exact ranges of retired counters and fork decisions per operator, draft target and random composer
 writer. Holes allow out-of-order edits. A fresh composer always starts a new writer, even when
 restoring another tab's queued edits. Retired ranges keep retries idempotent across reloads.
 
@@ -388,11 +388,16 @@ Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy i
 only after all App replicas and rollback images use the migration 13 queries.
 
 [Migration 15](migrations/00015_compact_all_draft_retirements.sql) extends
-compaction to all retired revisions in `thread_draft_replay`, including
+compaction to all retired revisions in `draft_replay`, including
 rows retired after migration 11 that still have a null body. The 12-byte writer key
 and 4-byte ordinal preserve the entire ID even for an older random revision.
 Visible drafts keep their IDs for pending edits and submission receipts. Once
 retired, they follow the same compaction path as new drafts.
+
+[Migration 18](migrations/00018_draft_targets.sql) renames the shared tables to
+`draft_revision` and `draft_replay`. Their `target_id` identifies a Session or
+authored Thread in the operator namespace. Older replicas can still insert,
+retire and replay revisions through updatable views over the same rows.
 
 ### Inventory snapshots
 
@@ -407,7 +412,7 @@ Action Service watch separately streams the execution account's effective Action
 The Environment page filters the Dispatcher Session inventory by the exact Environment UID, then joins
 App titles and History summaries; archive state comes from Dispatcher. Harness and turn fields remain last-observed
 History values. Sessions without History appear with their materialization state; removing a runner
-Pod does not remove a Session. Archived Threads stay hidden unless the operator chooses **Show archived**.
+Pod does not remove a Session. Archived Sessions stay hidden unless the operator chooses **Show archived**.
 The archived count uses the same Dispatcher membership and Environment UID filter.
 
 The Egress log follows `EgressAdminService.WatchDecisions` over Connect.
@@ -445,7 +450,9 @@ and all are cryptographic:
   from the issuer's discovery document; `oidc.static_ed25519_keys` pins keys instead, which the
   settings allow only for an issuer under the reserved `.test` domain. The k3s system tests use that.
   ```sh
-  curl -H "Authorization: Bearer $AGENTPLANE_SYSTEM_TEST_TOKEN" https://agentplane-staging.allegedly.works/sandboxes
+  curl -H "Authorization: Bearer $AGENTPLANE_SYSTEM_TEST_TOKEN" \
+    -H 'Connect-Protocol-Version: 1' --json '{"limit":1}' \
+    https://agentplane-staging.allegedly.works/upstream/environments/agentplane.environments.v1.EnvironmentService/ListEnvironments
   ```
 
 Kubernetes ServiceAccount tokens are rejected; the app does not call TokenReview.
@@ -479,31 +486,31 @@ state comes from Dispatcher. History-only metadata cannot add a Session to the l
 and pagination apply to Dispatcher members; the open Session stays pinned outside the visible page.
 A missing History summary yields a row showing Dispatcher materialization, with no invented
 running/idle state. App metadata watch frames reload metadata; summary frames and inventory
-upserts reselect the window. There is no list polling loop. Thread content comes from each thread's
+upserts reselect the window. There is no list polling loop. Session content comes from each Session's
 own History reads. The App metadata list and watch expose only App-held titles, keyed by
 Session ID; metadata creation time orders metadata pages. They do not read
 History, filter by Environment, synthesize membership, or relay History notifications. Browsers get
 summary updates from `HistoryService.WatchSessionSummaries` over Connect.
 
-The shell shares its EnvironmentService inventory watch across its Environment views. Thread connection
+The shell shares its EnvironmentService inventory watch across its Environment views. Session connection
 health combines the inventory, History and App metadata watches and PostgreSQL listener state.
 
-The landing route (`/`) is the same Thread list as a whole page, with each Thread's harness, model
-and last activity, so a phone opens on its Environments and Threads rather than behind the drawer. The
+The landing route (`/`) is the same Session list as a whole page, with each Session's harness, model
+and last activity, so a phone opens on its Environments and Sessions rather than behind the drawer. The
 sidebar and the landing page share one browser listing and its search.
 
 The retained snapshot stays navigable during an outage, and the browser connection, stale
 Kubernetes watch, and disconnected database listener all show in the topbar's one connection
-indicator rather than as page banners. A Thread's status dot follows Dispatcher activity; History
-contributes only how the Thread's last completed turn ended (`last_turn_status`), so the sidebar and
-open-thread composer can use the same status-dot component. These are operational snapshots, not
-replacements for a Thread's runner Event prefix.
+indicator rather than as page banners. A Session's status dot follows Dispatcher activity; History
+contributes only how the Session's last completed turn ended (`last_turn_status`), so the sidebar and
+open-Session composer can use the same status-dot component. These are operational snapshots, not
+replacements for a Session's runner Event prefix.
 
-Every status indicator is drawn from one table, [`frontend/ui/status_mark.ts`](../frontend/ui/status_mark.ts), which gives each thread
+Every status indicator is drawn from one table, [`frontend/ui/status_mark.ts`](../frontend/ui/status_mark.ts), which gives each Session
 and Environment status its icon component (a Tabler icon, or one of `custom_mark_icons.tsx`) and color,
-and each thread status also its favicon shape and tab-title glyph. The in-page glyph (`mark_glyph.tsx`)
-and the browser-tab favicon (`thread_favicon.ts`, which hand-draws its own SVG) only render what it
-says. A thread shows two green chevrons moving left to right in the page while a turn runs, a steady
+and each Session status also its favicon shape and tab-title glyph. The in-page glyph (`mark_glyph.tsx`)
+and the browser-tab favicon (`session_favicon.ts`, which hand-draws its own SVG) only render what it
+says. A Session shows two green chevrons moving left to right in the page while a turn runs, a steady
 light blue dot when its harness is live and waiting, a red warning triangle instead of that dot while
 the last turn to complete failed, was lost or ended without a status (an interrupt does not count; the
 next turn to complete without an error brings the dot back), a gray power icon when its harness is
@@ -513,12 +520,12 @@ play icon when its Pod is ready, a yellow clock while it comes up, a gray pause 
 cross when failed, and a gray cross once deleted or ended.
 
 The favicon draws the same marks but never moves, and the tab title leads with a plain text glyph for
-the thread's status (`»` running, `●` idle, `!` last turn errored, `⏻` harness down, `○` not live, `×` failed). A favicon is only seen in a
+the Session's status (`»` running, `●` idle, `!` last turn errored, `⏻` harness down, `○` not live, `×` failed). A favicon is only seen in a
 background tab, where browsers throttle timers, so both change on status events rather than on a clock.
 
-The Thread composer shows an approximate age of this Thread's latest model-originated activity
-beside its send controls on wider screens, or at the scrollable Thread history tail on narrow screens.
-The fold records it on the Thread's summary in the same transaction as the events it folds, using
+The Session composer shows an approximate age of this Session's latest model-originated activity
+beside its send controls on wider screens, or at the scrollable Session history tail on narrow screens.
+The fold records it on the Session's summary in the same transaction as the events it folds, using
 assistant/reasoning output and generated tool calls/arguments; it ignores tool
 output, user input, harness bookkeeping and turn completion. The timestamp is a **proxy** for
 LLM-request recency: model output can arrive well after
@@ -526,13 +533,13 @@ an upstream request, and a request with no model output may not be represented. 
 not report a provider request time or a cache hit. The value remains meaningful during a
 long-running tool or an active turn, and is unknown when no qualifying event was observed.
 There is no ingress-side measurement: ingress can authenticate an Environment, but not distinguish its
-co-resident Threads.
+co-resident Sessions.
 
 The composer also shows the Environment Controller's next autosuspend deadline, counting down on the
 browser's clock. Runner busy reasons take precedence over a retained deadline. When a sibling
-Session keeps the Environment busy, the hint links directly to that Thread. Opening the details lists
-every reason and links to the responsible Thread for Session work, including a Session outside
-the current Thread listing. The reasons describe active turns, pending commands,
+Session keeps the Environment busy, the hint links directly to that Session. Opening the details lists
+every reason and links to the responsible Session, including a Session outside
+the current Session listing. The reasons describe active turns, pending commands,
 setup, activation and command admission; terminals and background processes do not count.
 During startup, including message-triggered wake, the hint identifies the Environment as starting;
 the countdown waits for readiness. Stale inventory shows timing as unavailable. These facts use the
@@ -575,7 +582,7 @@ integration app
 
 Environments owns Environment inventory and reconciles workloads in Kubernetes. An Environment carries its
 preset label; the app resolves Session defaults from its configured catalog at launch. History
-retains the event archive and Thread projection after an Environment is deleted.
+retains the event archive and Session view projection after an Environment is deleted.
 
 ## External-client consent
 
@@ -643,7 +650,7 @@ There is no app-owned Action/Decision/Execution authority.
 The sidebar footer's gear button opens a modal with OAuth clients/MCP servers/Notifications tabs; it
 has no dedicated route of its own. The one exception is `/#/mcp-servers`, the MCP-linkage OAuth
 callback's redirect target (see below): landing there opens the modal pre-selected to that tab
-instead of showing the Threads landing view as if the linkage completed silently.
+instead of showing the Sessions landing view as if the linkage completed silently.
 
 The OAuth clients tab lists the MCP edge's Connections, each row showing its most recent grant's
 OAuth client ID and its current bound ServiceAccount; superseded grants stay in the MCP edge's
@@ -652,7 +659,7 @@ ServiceAccount and explicitly confirm rebinding: the existing client token remai
 future Actions act as the new account. The version-checked update never silently retries a stale
 choice. Unlink instead revokes active/pending authority without deleting history or stopping
 already claimed executions. An ineligible current account is flagged separately from the grant's
-lifecycle status. A Connection's name is edited in place, like a Thread's name: Enter or moving
+lifecycle status. A Connection's name is edited in place, like a Session's name: Enter or moving
 away commits, Escape restores, and a blank name keeps the stored one.
 
 Each current account has a **View grants** disclosure, reusing the Environment bindings list and Action-policy
@@ -700,13 +707,13 @@ constructing OIDC callback URLs, so there is no released-port allocation window.
 ## Launch presets
 
 The browser reads configured models, Environment presets and browser-safe search settings through the
-generated `AppService` methods `ListModels`, `ListSandboxPresets` and `GetFrontendConfig`.
+generated `AppService` methods `ListModels`, `ListEnvironmentPresets` and `GetFrontendConfig`.
 These in-process handlers share the app's caller authentication boundary.
 `EnvironmentService.CreateEnvironment` stores the selected preset
 label alongside the concrete Environment choices; it does not
-store per-Sandbox Session defaults. When creating a new Thread, the app resolves the defaults from its
+store per-Environment Session defaults. When creating a new Session, the app resolves the defaults from its
 configured preset catalog using that Environment label, then overlays fields explicitly supplied for
-the Thread. `policy_sets` are the Environment's grants beside the deployment's defaults, and a set name
+the Session. `policy_sets` are the Environment's grants beside the deployment's defaults, and a set name
 the namespace does not hold is refused with 422 before the Environment exists.
 The form records the picked preset in the URL (`/#/?preset=<name>`) so a launch form can be linked
 to.
@@ -716,8 +723,8 @@ Each group lists its member route IDs. Harness offers control eligibility and de
 
 An Environment takes `policy_sets` alone. The shared inventory validates the app's configured default sets
 with the submitted policy sets; Action policy sets and Kubernetes grants are not create inputs.
-`AppService.GetSandboxForm` returns a sorted snapshot of the PolicySet names visible to the app and
-the app-level `new_sandbox_defaults`; it does not expose policy rules. A preset names `PolicySet`s
+`AppService.GetEnvironmentForm` returns a sorted snapshot of the PolicySet names visible to the app and
+the app-level `new_environment_defaults`; it does not expose policy rules. A preset names `PolicySet`s
 only. The wake-on-message and idle-suspend values are the form's initial values regardless of the
 preset; the EnvironmentService create request stores only what the caller sends, so an API caller
 that omits them gets neither. A preset's `inbox_tags` likewise prefill the form, and the create request writes the submitted
@@ -731,21 +738,21 @@ the platform's egress and Actions Service protocol and how to query their effect
 permissions; a preset and the per-turn task remain the place for workload-specific constraints and
 the requested outcome.
 
-Thread defaults may also include a one-time setup script. The app includes the resolved cwd and
+Session defaults may also include a one-time setup script. The app includes the resolved cwd and
 setup source in `CreateSession`; the placement owner records setup stdout, stderr and completion in
 Session History, then starts the harness only after setup succeeds. A setup failure is
 recorded against the Session and setup cannot be replayed under the same Session ID. The Environment page
 uses the configured cwd template instead of replacing it with a hardcoded workspace path.
 
-A new Thread's id is the public Session ID the browser mints and the `CreateSession` API preserves;
+The browser mints a public Session ID and `CreateSession` preserves it;
 `{session_id}` in a cwd resolves server-side. The browser sends a fresh Session ID with the original
 overrides once and keeps only that ID in `sessionStorage`, never the spec or setup script. An uncertain
 result is reconciled by `GetSession` with the same ID; creation and setup are not replayed. **Check
 Session status** reads the minimal Dispatcher `Session` resource by its globally unique Session ID
 through the operator-authenticated facade, then checks app metadata and the independent History
-summary for the projected Thread. `Session.status.materialization` distinguishes waiting, in-progress,
+summary for the projected Session. `Session.status.materialization` distinguishes waiting, in-progress,
 accepted, failed and unknown owner materialization; accepted does not prove native-harness readiness
-or History projection. The page keeps status and reason visible while the Thread projection catches
+or History projection. The page keeps status and reason visible while the Session view projection catches
 up.
 
 ## Policy bindings
@@ -753,7 +760,7 @@ up.
 The Environment page's Identity tab lists the bindings of the Identity it acts as. The Identity's
 Bindings tab manages grants, which apply to all clients and workloads using that Identity. Grant
 policy sets creates an Identity-owned binding with an optional expiry. Identity-owned grants can be
-revoked there, as can existing Sandbox-owned operator grants; the latter retain their Environment
+revoked there, as can existing Environment-owned operator grants; the latter retain their Environment
 lifecycle. Flux-managed and controller-owned bindings are not revoked from the UI. Binding rows
 show provenance, expiry, sets, and catalog diagnostics. A binding with issues can still grant
 access through its valid sets; verify actual access through the proxy in use.
@@ -777,7 +784,7 @@ access through its valid sets; verify actual access through the proxy in use.
   service rechecks target state and operator authority before changing desired state; the app does
   not patch `running` or `wakeGeneration`. A response confirms acceptance only, not readiness.
   `wake_on_send` remains a separate setting for automatic wake caused by queued work.
-- **Raw is additive:** both modes use the same chronological thread blocks and disclosure
+- **Raw is additive:** both modes use the same chronological Session blocks and disclosure
   state. Compact Event summaries sit between those blocks; expanded details retain the full generated
   envelope, native payload, and causal references. JSON wraps instead of forcing horizontal scrolling.
   Cards are labelled as current aggregates, not historical snapshots at their first cursor. The
@@ -804,7 +811,7 @@ expiry closes the response, and the browser cannot supply an upstream bearer or 
 
 While the navigation sidebar is closed (phone width by default) and the route is not under
 `/actions`, a strip under the top bar shows the first two pending Actions as the sidebar's compact
-cards, decision buttons included, so a pending decision is visible over an open Thread. A longer
+cards, decision buttons included, so a pending decision is visible over an open Session. A longer
 queue adds "Show N more", which expands the rest in place and stays expanded across a visit to an
 Action's details page, such as approving there and being sent back (`ActionsAttentionBar`). The
 sidebar's own Actions section is left out on `/actions`, whose page is the queue; details pages keep it.
@@ -823,7 +830,7 @@ before enrollment can work. Browser permission is requested only from an explici
 click. Real browser/OS push-service delivery still needs operator acceptance; transport and
 service-worker tests do not establish that production experience.
 
-### Lazy thread evidence
+### Lazy Session evidence
 
 The browser reads History evidence over Connect with
 `HistoryService.ReadEntityEvidence`. The request carries the exact
@@ -851,10 +858,10 @@ settles it, including shared input confirmations and lifecycle effects.
 ## Notification diagnostics
 
 The Notifications drawer follows the Session Dispatcher's generated Session-addressed inbox,
-entry-summary and subscription watches for the loaded Threads. The app authenticates the browser
+entry-summary and subscription watches for the loaded Sessions. The app authenticates the browser
 operator and proxies each generated gRPC/HTTP route with the app's service SVID. The
 browser consumes generated protobuf types. Summaries include the first 100 retained unacknowledged
 entry identities and safe lifecycle fields, never provider payloads; inspection changes nothing.
 
-Thread badges follow each listed Session's inbox watch and distinguish entries awaiting a notice
+Session badges follow each listed Session's inbox watch and distinguish entries awaiting a notice
 from those delivered but not acknowledged. A disconnected watch dims the last known badge.

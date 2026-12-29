@@ -1,4 +1,4 @@
-// The runner's push of its Sessions' journals to the one ingress its Sandbox names, served by the
+// The runner's push of its Sessions' journals to the one ingress its Environment names, served by the
 // History Service or by a client that keeps no history; contract in
 // agentplane/docs/runner_control.md § Event ingress.
 syntax = "proto3";
@@ -9,7 +9,7 @@ import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
-// Runtimes in running Sandboxes call this name; renaming it would break them.
+// Runtimes in running Environments call this name; renaming it would break them.
 // buf:lint:ignore SERVICE_SUFFIX
 service SessionJournalIngress {
   // Each call carries one Session; concurrent calls may copy the same immutable journal.

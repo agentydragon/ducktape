@@ -81,9 +81,6 @@ func PolicyBindingMessage(record identitystore.PolicyRecord, namespace string) (
 		Spec: stored.GetSpec(), Status: stored.GetStatus(),
 		ResourceVersion: resourceVersion(record),
 	}
-	if record.IdentityUID.Valid && stored.GetSpec().GetSubject().GetIdentity() != nil {
-		message.SubjectIdentityUid = record.IdentityUID.UUID.String()
-	}
 	return message, nil
 }
 

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { LangfuseSearch } from "../../app/public_config_pb";
-import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "./langfuse_search";
+import { langfuseEnvironmentTraceUrl, langfuseSessionTraceUrl } from "./langfuse_search";
 import { LANGFUSE_SEARCH_SETTINGS } from "./langfuse_search_fixture";
 
 const settings: LangfuseSearch = {
@@ -12,8 +12,8 @@ const settings: LangfuseSearch = {
 
 it("builds Langfuse's metadata-filter URL for the Environment's bound Identity incarnation", () => {
   const url = new URL(
-    langfuseSandboxTraceUrl(settings, {
-      name: "ready-sandbox-identity",
+    langfuseEnvironmentTraceUrl(settings, {
+      name: "ready-environment-identity",
       uid: "00000000-0000-4000-8000-000000000001",
     })!
   );
@@ -21,7 +21,7 @@ it("builds Langfuse's metadata-filter URL for the Environment's bound Identity i
   expect(url.pathname).toBe("/observability/project/langfuse-litellm-project/traces");
   expect(url.searchParams.get("dateRange")).toBe("1d");
   expect(url.searchParams.get("filter")).toBe(
-    "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity;=;ready-sandbox-identity," +
+    "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity;=;ready-environment-identity," +
       "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid;=;00000000-0000-4000-8000-000000000001"
   );
 });
@@ -30,10 +30,10 @@ it("escapes configured filter keys and metadata values before the outer URL enco
   const adversarial: LangfuseSearch = {
     ...settings,
     projectId: "project;one,west",
-    sandboxIdentityMetadataKey: "metadata.agentplane;untrusted,identity",
+    environmentIdentityMetadataKey: "metadata.agentplane;untrusted,identity",
   };
   const url = new URL(
-    langfuseSandboxTraceUrl(adversarial, {
+    langfuseEnvironmentTraceUrl(adversarial, {
       name: "identity west;qa,blue%",
       uid: 'identity "quoted"',
     })!
@@ -48,10 +48,10 @@ it("escapes configured filter keys and metadata values before the outer URL enco
 
 it("uses the Langfuse origin when the configured base URL has no path", () => {
   const url = new URL(
-    langfuseSandboxTraceUrl(
+    langfuseEnvironmentTraceUrl(
       { ...settings, baseUrl: "https://langfuse.example.test" },
       {
-        name: "ready-sandbox-identity",
+        name: "ready-environment-identity",
         uid: "00000000-0000-4000-8000-000000000001",
       }
     )!
@@ -61,18 +61,18 @@ it("uses the Langfuse origin when the configured base URL has no path", () => {
 
 it("does not build an Environment filter when Identity metadata keys are absent", () => {
   expect(
-    langfuseSandboxTraceUrl(
-      { ...settings, sandboxIdentityMetadataKey: "", sandboxIdentityUidMetadataKey: "" },
-      { name: "ready-sandbox-identity", uid: "00000000-0000-4000-8000-000000000001" }
+    langfuseEnvironmentTraceUrl(
+      { ...settings, environmentIdentityMetadataKey: "", environmentIdentityUidMetadataKey: "" },
+      { name: "ready-environment-identity", uid: "00000000-0000-4000-8000-000000000001" }
     )
   ).toBeNull();
 });
 
 it("does not build an Environment filter with only one Identity metadata key", () => {
   expect(
-    langfuseSandboxTraceUrl(
-      { ...settings, sandboxIdentityUidMetadataKey: "" },
-      { name: "ready-sandbox-identity", uid: "00000000-0000-4000-8000-000000000001" }
+    langfuseEnvironmentTraceUrl(
+      { ...settings, environmentIdentityUidMetadataKey: "" },
+      { name: "ready-environment-identity", uid: "00000000-0000-4000-8000-000000000001" }
     )
   ).toBeNull();
 });

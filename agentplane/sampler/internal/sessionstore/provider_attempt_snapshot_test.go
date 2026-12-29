@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -61,7 +62,7 @@ func snapshotFixtureRead(t *testing.T, store *Store, owner Owner) *Conversation 
 
 func snapshotFixtureCursor(t *testing.T, store *Store, sessionID string) uint64 {
 	t.Helper()
-	session, err := store.GetSession(t.Context(), sessionID, "fixture-account")
+	session, err := store.GetSession(t.Context(), sessionID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestPreparedSamplingParity(t *testing.T) {
 				session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 					SessionId: "91000000-0000-4000-8000-000000000001",
 					Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-				}, "fixture-account", protocol.APIStyleResponses)
+				}, peertls.SessionsURI, protocol.APIStyleResponses)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -134,7 +135,7 @@ func TestPreparedSamplingParity(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				retained, err := store.LoadProviderRequest(t.Context(), session.ID, "fixture-account", id)
+				retained, err := store.LoadProviderRequest(t.Context(), session.ID, peertls.SessionsURI, id)
 				if err != nil || !bytes.Equal(wire, retained.Body) {
 					t.Fatalf("retained request parity: err=%v", err)
 				}

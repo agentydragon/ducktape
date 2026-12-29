@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { historyRows, rowKey, summarizeLifecycleGroup, summarizeRun, setupPreview } from "./rows";
 import { testEntity, testItem } from "../testing/entity";
-import type { ThreadEntity } from "../../../history_service/api/history_service_pb";
+import type { SessionViewEntity } from "../../../history_service/api/history_service_pb";
 
 /** A lifecycle entity carrying a real, parseable `Event`: grouping a lifecycle observation depends
  * on what it says, not just its kind. */
-function lifecycleItem(cursor: number, value: MessageInitShape<typeof EventSchema>["observation"]): ThreadEntity {
+function lifecycleItem(cursor: number, value: MessageInitShape<typeof EventSchema>["observation"]): SessionViewEntity {
   return testEntity(cursor, { case: "lifecycle", value: { event: create(EventSchema, { observation: value }) } });
 }
 
@@ -95,8 +95,8 @@ describe("historyRows", () => {
     ];
     expect(historyRows(segments).map((row) => row.kind)).toEqual(["setup", "lifecycle_group"]);
     expect(historyRows(segments)[0]?.entities).toEqual(segments.slice(0, 3));
-    expect(setupPreview(segments.slice(0, 2))).toEqual({ summary: "Thread setup running", lines: ["ok"] });
-    expect(setupPreview(segments.slice(0, 3))).toEqual({ summary: "Thread setup failed (exit 7)", lines: ["ok"] });
+    expect(setupPreview(segments.slice(0, 2))).toEqual({ summary: "Session setup running", lines: ["ok"] });
+    expect(setupPreview(segments.slice(0, 3))).toEqual({ summary: "Session setup failed (exit 7)", lines: ["ok"] });
   });
 });
 
@@ -124,7 +124,7 @@ describe("setupPreview", () => {
     ]);
     const finished = [...partial, lifecycleItem(5, { case: "setupFinished", value: { exitCode: 7 } })];
     expect(setupPreview(finished)).toEqual({
-      summary: "Thread setup failed (exit 7)",
+      summary: "Session setup failed (exit 7)",
       lines: setupPreview(partial).lines,
     });
     expect(historyRows(finished)[0]?.entities).toEqual(finished); // Raw evidence remains available on expansion.
@@ -140,7 +140,7 @@ describe("setupPreview", () => {
     ];
     expect(setupPreview(partial).lines).toEqual(["Ready", "€"]);
     expect(setupPreview([...partial, lifecycleItem(5, { case: "setupInterrupted", value: {} })])).toEqual({
-      summary: "Thread setup interrupted",
+      summary: "Session setup interrupted",
       lines: ["Ready", "€"],
     });
   });

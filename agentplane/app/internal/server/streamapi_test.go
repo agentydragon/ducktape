@@ -92,20 +92,20 @@ func TestHistoryFacadeRequiresAnAuthenticatedCaller(t *testing.T) {
 
 type typedHistoryServer struct {
 	historypb.UnimplementedHistoryServiceServer
-	requests         chan *historypb.ReadThreadEntitiesRequest
+	requests         chan *historypb.ReadSessionViewEntitiesRequest
 	selectedRequests chan *historypb.WatchSessionSummariesRequest
 	holdSelected     bool
 }
 
-func (s *typedHistoryServer) ReadThreadEntities(_ context.Context, request *historypb.ReadThreadEntitiesRequest) (*historypb.ReadThreadEntitiesResponse, error) {
+func (s *typedHistoryServer) ReadSessionViewEntities(_ context.Context, request *historypb.ReadSessionViewEntitiesRequest) (*historypb.ReadSessionViewEntitiesResponse, error) {
 	s.requests <- request
-	return &historypb.ReadThreadEntitiesResponse{
+	return &historypb.ReadSessionViewEntitiesResponse{
 		ProjectionEpoch: "history-v1", ThroughCursor: 1<<53 + 7,
-		Entities: []*historypb.ThreadEntity{{
+		Entities: []*historypb.SessionViewEntity{{
 			SessionId: request.SessionId, EntityId: "tool", EntityIndex: 2,
-			Entity: &historypb.ThreadEntity_Item{Item: &historypb.ThreadItem{
+			Entity: &historypb.SessionViewEntity_Item{Item: &historypb.SessionViewItem{
 				Kind:       eventpb.ItemKind_ITEM_KIND_TOOL_CALL,
-				Completion: &historypb.ThreadItem_Tool{Tool: &historypb.ThreadItemToolCompletion{Succeeded: false}},
+				Completion: &historypb.SessionViewItem_Tool{Tool: &historypb.SessionViewItemToolCompletion{Succeeded: false}},
 			}},
 		}},
 	}, nil
@@ -113,7 +113,7 @@ func (s *typedHistoryServer) ReadThreadEntities(_ context.Context, request *hist
 
 func TestHistoryEntityGeneratedFacade(t *testing.T) {
 	grpcServer := grpc.NewServer()
-	servicer := &typedHistoryServer{requests: make(chan *historypb.ReadThreadEntitiesRequest, 1)}
+	servicer := &typedHistoryServer{requests: make(chan *historypb.ReadSessionViewEntitiesRequest, 1)}
 	historypb.RegisterHistoryServiceServer(grpcServer, servicer)
 	target := grpcserver.Serve(t, grpcServer)
 	generated, err := newFacade(t.Context(), target, time.Second, nil, &historypb.HistoryService_ServiceDesc)
@@ -124,8 +124,8 @@ func TestHistoryEntityGeneratedFacade(t *testing.T) {
 	app := newHTTPServer(authentication.Auth)
 	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: generated})
 	const id = "9b6d568a-2253-43d7-a7d4-190e98359594"
-	procedure := "/upstream/history" + historypb.HistoryService_ReadThreadEntities_FullMethodName
-	body, err := proto.Marshal(&historypb.ReadThreadEntitiesRequest{SessionId: id, Window: &historypb.ReadThreadEntitiesRequest_Range{
+	procedure := "/upstream/history" + historypb.HistoryService_ReadSessionViewEntities_FullMethodName
+	body, err := proto.Marshal(&historypb.ReadSessionViewEntitiesRequest{SessionId: id, Window: &historypb.ReadSessionViewEntitiesRequest_Range{
 		Range: &historypb.EntityRange{StartEntityIndex: 2, Limit: 1},
 	}})
 	if err != nil {
@@ -140,7 +140,7 @@ func TestHistoryEntityGeneratedFacade(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("entity facade status = %d: %s", response.Code, response.Body.String())
 	}
-	got := &historypb.ReadThreadEntitiesResponse{}
+	got := &historypb.ReadSessionViewEntitiesResponse{}
 	if err := proto.Unmarshal(response.Body.Bytes(), got); err != nil {
 		t.Fatal(err)
 	}
@@ -151,8 +151,8 @@ func TestHistoryEntityGeneratedFacade(t *testing.T) {
 	if received.SessionId != id || received.GetRange().GetStartEntityIndex() != 2 || received.GetRange().GetLimit() != 1 {
 		t.Fatalf("entity request = %v", received)
 	}
-	body, err = proto.Marshal(&historypb.ReadThreadEntitiesRequest{SessionId: id, Window: &historypb.ReadThreadEntitiesRequest_Keys{
-		Keys: &historypb.EntityKeys{Keys: []*historypb.EntityKey{{EntityKind: historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM, EntityId: "tool"}}},
+	body, err = proto.Marshal(&historypb.ReadSessionViewEntitiesRequest{SessionId: id, Window: &historypb.ReadSessionViewEntitiesRequest_Keys{
+		Keys: &historypb.EntityKeys{Keys: []*historypb.EntityKey{{EntityKind: historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_ITEM, EntityId: "tool"}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestHistoryEntityGeneratedFacade(t *testing.T) {
 		t.Fatalf("keyed entity facade status = %d: %s", response.Code, response.Body.String())
 	}
 	received = <-servicer.requests
-	if len(received.GetKeys().GetKeys()) != 1 || received.GetKeys().GetKeys()[0].GetEntityKind() != historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM {
+	if len(received.GetKeys().GetKeys()) != 1 || received.GetKeys().GetKeys()[0].GetEntityKind() != historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_ITEM {
 		t.Fatalf("keyed entity request = %v", received)
 	}
 }

@@ -79,6 +79,42 @@ func (s *Service) GetPolicySet(ctx context.Context, request *policypb.GetPolicyS
 	return &policypb.GetPolicySetResponse{PolicySet: message}, policyError(ctx, err)
 }
 
+// ResolvePolicySetReferences returns only the identities needed to pin a binding's named PolicySets.
+func (s *Service) ResolvePolicySetReferences(ctx context.Context, request *policypb.ResolvePolicySetReferencesRequest) (*policypb.ResolvePolicySetReferencesResponse, error) {
+	if err := s.requireReader(ctx); err != nil {
+		return nil, err
+	}
+	names := request.GetNames()
+	for _, name := range names {
+		if err := checkedPolicyName(name); err != nil {
+			return nil, err
+		}
+	}
+	response := &policypb.ResolvePolicySetReferencesResponse{}
+	if len(names) == 0 {
+		return response, nil
+	}
+	references, err := s.policies.PolicySetReferences(ctx, names)
+	if err != nil {
+		return nil, policyError(ctx, err)
+	}
+	uids := make(map[string]string, len(references))
+	for _, reference := range references {
+		uids[reference.Name] = reference.UID.String()
+	}
+	response.PolicySetIdentities = make([]*policypb.PolicyResourceIdentity, 0, len(names))
+	for _, name := range names {
+		uid := uids[name]
+		if uid == "" {
+			return nil, status.Error(codes.NotFound, "policy record not found")
+		}
+		response.PolicySetIdentities = append(response.PolicySetIdentities, &policypb.PolicyResourceIdentity{
+			Namespace: s.namespace, Name: name, Uid: uid,
+		})
+	}
+	return response, nil
+}
+
 func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPolicyBindingRequest) (*policypb.GetPolicyBindingResponse, error) {
 	record, err := s.readPolicy(ctx, identitystore.Binding, request.GetName(), request.GetCreateIdempotencyKey())
 	if err != nil {

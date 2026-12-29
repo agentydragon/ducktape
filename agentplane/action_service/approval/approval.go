@@ -29,9 +29,13 @@ func Compile(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (*Compi
 	if err := grants.CheckAction(spec); err != nil {
 		return nil, err
 	}
-	c := &Compiled{Actions: make(map[string]sets.Set[string], len(spec.Actions))}
-	for group, list := range spec.Actions {
-		c.Actions[group] = names(list)
+	actions, err := grants.EffectiveActionNames(spec)
+	if err != nil {
+		return nil, err
+	}
+	c := &Compiled{Actions: make(map[string]sets.Set[string], len(actions))}
+	for group, names := range actions {
+		c.Actions[group] = sets.New(names...)
 	}
 	if schema := spec.GetArgumentSchema(); schema != nil {
 		compiled, err := parseArgumentSchema(schema, patternBudget)
@@ -46,12 +50,16 @@ func Compile(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (*Compi
 				return nil, fmt.Errorf("group %q: only %s is reviewed", group, serviceCallAction)
 			}
 		}
-		c.Entities = make(map[string]sets.Set[string], len(control.Entities))
-		for id, list := range control.Entities {
+		entities, err := grants.EffectiveEntityServices(control)
+		if err != nil {
+			return nil, err
+		}
+		c.Entities = make(map[string]sets.Set[string], len(entities))
+		for id, names := range entities {
 			if !entityIDPattern.MatchString(id) {
 				return nil, errors.New("invalid Home Assistant entity ID")
 			}
-			services := names(list)
+			services := sets.New(names...)
 			for service := range services {
 				if !servicePattern.MatchString(service) {
 					return nil, errors.New("invalid Home Assistant service name")
@@ -61,15 +69,6 @@ func Compile(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (*Compi
 		}
 	}
 	return c, nil
-}
-
-// CheckAction has checked every element's type.
-func names(list *structpb.ListValue) sets.Set[string] {
-	result := sets.New[string]()
-	for _, v := range list.Values {
-		result.Insert(v.GetStringValue())
-	}
-	return result
 }
 
 // serviceCallAction is the upstream Home Assistant MCP server's one write tool. Listing it under exact_actions would

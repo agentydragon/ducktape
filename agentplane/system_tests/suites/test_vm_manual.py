@@ -18,7 +18,12 @@ from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
 
 # gazelle:include_dep //agentplane/system_tests/vm:pytest_plugin
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
-pytest_plugins = ("agentplane.system_tests.vm.pytest_plugin", "agentplane.system_tests.app_fixtures")
+# gazelle:include_dep //agentplane/system_tests/deployment:scripted_pytest_plugin
+pytest_plugins = (
+    "agentplane.system_tests.vm.pytest_plugin",
+    "agentplane.system_tests.app_fixtures",
+    "agentplane.system_tests.deployment.scripted_pytest_plugin",
+)
 
 pytestmark = pytest.mark.vm_sandboxes
 
@@ -36,17 +41,17 @@ def executor() -> Executor:
 
 
 @pytest.mark.scripted_model
-async def test_two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
+async def test_two_harness_sessions_keep_their_context_after_environment_suspend_resume(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Environments,
+    environments: Environments,
     scripted: ScriptedUpstream,
     executor: Executor,
 ) -> None:
     async with environment_harness_host(cluster) as control:
-        await suspend_resume.two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
-            cluster, client, dispatcher, control, sandbox, scripted, executor
+        await suspend_resume.two_harness_sessions_keep_their_context_after_environment_suspend_resume(
+            cluster, client, dispatcher, control, environments, scripted, executor
         )
 
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -39,7 +40,7 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/%s/%s", samplersettings.API(config), samplersettings.Dialect(config), samplersettings.ExecEncoding(config)), func(t *testing.T) {
 			store := newTestStore(t)
 			launch := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}}
-			session, err := openStoreSession(t, store, launch, "fixture-account", samplersettings.API(config))
+			session, err := openStoreSession(t, store, launch, peertls.SessionsURI, samplersettings.API(config))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,7 +126,7 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 					firstID, firstWire = id, wire
 				}
 			}
-			first, err := store.LoadProviderRequest(t.Context(), session.ID, "fixture-account", firstID)
+			first, err := store.LoadProviderRequest(t.Context(), session.ID, peertls.SessionsURI, firstID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,7 +168,7 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 	store.now = clock
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-	}, "fixture-account", protocol.APIStyleChatCompletions)
+	}, peertls.SessionsURI, protocol.APIStyleChatCompletions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +308,7 @@ func TestRecordOriginsDistinguishIdenticalRecordsAndPreserveUnknownKinds(t *test
 	ctx := t.Context()
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-	}, "fixture-account", protocol.APIStyleAnthropicMessages)
+	}, peertls.SessionsURI, protocol.APIStyleAnthropicMessages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +416,7 @@ func TestContextSourceWritesCanRollForwardAndBack(t *testing.T) {
 
 func TestRequestRecipeReconstructsIndependentSuffix(t *testing.T) {
 	store := newTestStore(t)
-	session, owner := openContentStoreSession(t, store, "fixture-account")
+	session, owner := openContentStoreSession(t, store, peertls.SessionsURI)
 	if err := store.AppendInput(t.Context(), owner, "question"); err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +443,7 @@ func TestRequestRecipeReconstructsIndependentSuffix(t *testing.T) {
 	if !strings.Contains(string(request.Input[len(request.Input)-1]), string(responses.ItemCompactionTrigger)) {
 		t.Fatal("compaction suffix lost")
 	}
-	retained, err := store.LoadProviderRequest(t.Context(), session.ID, "fixture-account", id)
+	retained, err := store.LoadProviderRequest(t.Context(), session.ID, peertls.SessionsURI, id)
 	if err != nil {
 		t.Fatal(err)
 	}

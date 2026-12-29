@@ -211,6 +211,9 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	if err != nil || !slices.Equal(names.GetNames(), []string{"base"}) {
 		t.Fatalf("allowlisted service reader: names=%v, error=%v", names.GetNames(), err)
 	}
+	if _, err := readerClient.ResolvePolicySetReferences(context.Background(), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); err != nil {
+		t.Fatalf("allowlisted service reader could not resolve PolicySet metadata: %v", err)
+	}
 	if _, err := readerClient.CreateIdentity(context.Background(), &policypb.CreateIdentityRequest{Name: "service-created", Description: "test"}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("read-only service caller created an Identity: %v", err)
 	}
@@ -222,13 +225,22 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	if _, err := writerClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("write-only service caller read PolicySets: %v", err)
 	}
+	if _, err := writerClient.ResolvePolicySetReferences(context.Background(), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("write-only service caller resolved PolicySet metadata: %v", err)
+	}
 
 	wrongClient := dial(t, clientTLS(peertls.GitHubObserverURI))
 	if _, err := wrongClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("unlisted service caller read PolicySets: %v", err)
 	}
+	if _, err := wrongClient.ResolvePolicySetReferences(context.Background(), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unlisted service caller resolved PolicySet metadata: %v", err)
+	}
 	if _, err := readerClient.ListPolicySetNames(tokenContext(t, "app"), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("service certificate was combined with a bearer: %v", err)
+	}
+	if _, err := readerClient.ResolvePolicySetReferences(tokenContext(t, "app"), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("service certificate was combined with a bearer for PolicySet resolution: %v", err)
 	}
 
 	bearerTLS, err := (peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI}).TLSConfig()
@@ -238,6 +250,9 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	bearerClient := dial(t, bearerTLS)
 	if _, err := bearerClient.ListPolicySetNames(tokenContext(t, "app"), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("bearer read over TLS: %v", err)
+	}
+	if _, err := bearerClient.ResolvePolicySetReferences(tokenContext(t, "app"), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("bearer PolicySet resolution over TLS: %v", err)
 	}
 
 	untrustedCA := transporttesting.NewCA(t)
@@ -249,6 +264,9 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	untrustedClient := dial(t, untrustedTLS)
 	if _, err := untrustedClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); err == nil {
 		t.Fatal("service certificate from an untrusted CA was admitted")
+	}
+	if _, err := untrustedClient.ResolvePolicySetReferences(context.Background(), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); err == nil {
+		t.Fatal("untrusted service certificate resolved PolicySet metadata")
 	}
 }
 
@@ -611,6 +629,46 @@ func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
 	}
 }
 
+func TestResolvePolicySetReferencesReturnsRequestedMetadataInOrder(t *testing.T) {
+	api, _ := fixture(t, policySet("zeta"), policySet("alpha"))
+	sets := map[string]string{}
+	for _, name := range []string{"zeta", "alpha"} {
+		got, err := api["app"].GetPolicySet(testContext(t), &policypb.GetPolicySetRequest{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sets[name] = got.GetPolicySet().GetIdentity().GetUid()
+	}
+
+	response, err := api["app"].ResolvePolicySetReferences(testContext(t), &policypb.ResolvePolicySetReferencesRequest{
+		Names: []string{"zeta", "alpha", "zeta"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNames := []string{"zeta", "alpha", "zeta"}
+	identities := response.GetPolicySetIdentities()
+	if len(identities) != len(wantNames) {
+		t.Fatalf("resolved references = %v, want %d items", identities, len(wantNames))
+	}
+	for i, name := range wantNames {
+		if identities[i].GetNamespace() != policyNS || identities[i].GetName() != name || identities[i].GetUid() != sets[name] {
+			t.Errorf("reference %d = %v, want %s/%s UID %s", i, identities[i], policyNS, name, sets[name])
+		}
+	}
+
+	if _, err := api["app"].ResolvePolicySetReferences(testContext(t), &policypb.ResolvePolicySetReferencesRequest{
+		Names: []string{"alpha", "missing"},
+	}); status.Code(err) != codes.NotFound {
+		t.Fatalf("missing member of batch returned %v, want NotFound", err)
+	}
+	if _, err := api["app"].ResolvePolicySetReferences(testContext(t), &policypb.ResolvePolicySetReferencesRequest{
+		Names: []string{"alpha", ""},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("invalid member of batch returned %v, want InvalidArgument", err)
+	}
+}
+
 func testIdentity(name string) *identitySeed {
 	return &identitySeed{Identity: auth.Identity{Name: name, UID: "uid-" + name}, Description: "Fake agent " + name}
 }
@@ -621,6 +679,16 @@ func identityBinding(name, identity string) *identitystore.PolicyRecord {
 	return bound
 }
 
+func allIdentitiesBinding(name string) *identitystore.PolicyRecord {
+	return &identitystore.PolicyRecord{
+		Kind: identitystore.Binding, Name: name, UID: uuid.New(),
+		Proto: &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
+			PolicySetRefs: requestedSets([]string{"base"}),
+		}},
+	}
+}
+
 func identityCredential(namespace, name string, identity *identitySeed) *registration.Registration {
 	return &registration.Registration{
 		Namespace: namespace, Name: name, Holder: testStandingHolder,
@@ -628,29 +696,20 @@ func identityCredential(namespace, name string, identity *identitySeed) *registr
 	}
 }
 
-func TestBindingMessageUsesOnlyTheStoredIdentityUIDField(t *testing.T) {
-	storedUID := uuid.New()
-	claimedUID := uuid.New()
+func TestBindingMessagePreservesTheTypedIdentitySubject(t *testing.T) {
+	uid := uuid.New()
 	record := identitystore.PolicyRecord{
-		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: storedUID, Valid: true},
+		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: uid, Valid: true},
 		Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: claimedUID.String()}}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: uid.String()}}},
 		}},
 	}
 	message, err := PolicyBindingMessage(record, policyNS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := message.GetSubjectIdentityUid(); got != storedUID.String() {
-		t.Fatalf("subject_identity_uid = %q, want stored UID %q", got, storedUID)
-	}
-	record.IdentityUID = uuid.NullUUID{}
-	message, err = PolicyBindingMessage(record, policyNS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := message.GetSubjectIdentityUid(); got != "" {
-		t.Fatalf("subject_identity_uid without a stored Identity FK = %q, want empty", got)
+	if got := message.GetSpec().GetSubject().GetIdentity().GetUid(); got != uid.String() {
+		t.Fatalf("typed subject UID = %q, want %q", got, uid)
 	}
 }
 
@@ -660,7 +719,7 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 	secondBinding := identityBinding("second-other", otherIdentity.Name)
 	api, _ := fixture(t, identity, otherIdentity,
 		identityBinding("names-agent", identity.Name), identityBinding("names-other", otherIdentity.Name),
-		secondBinding, binding("account", "fake-agent", "base"))
+		secondBinding, allIdentitiesBinding("everyone"), binding("account", "fake-agent", "base"))
 	byUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: identity.UID}}
 	otherUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: otherIdentity.UID}}
 	absentUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: uuid.NewString()}}
@@ -673,20 +732,24 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 		{byUID, []string{"names-agent"}},
 		{otherUID, []string{"names-other", "second-other"}},
 		{absentUID, nil},
-		{every, []string{"names-agent", "names-other", "second-other"}},
+		{every, []string{"everyone", "names-agent", "names-other", "second-other"}},
 		{account, []string{"account"}},
 	} {
 		got := bindingWatchSnapshot(t, api["app"], tc.request)
 		var names []string
 		for _, item := range got {
-			names = append(names, item.GetIdentity().GetName())
+			name := item.GetIdentity().GetName()
+			names = append(names, name)
 			wantUID := map[string]string{
 				"names-agent":  identity.UID,
 				"names-other":  otherIdentity.UID,
 				"second-other": otherIdentity.UID,
-			}[item.GetIdentity().GetName()]
-			if wantUID != "" && item.GetSubjectIdentityUid() != wantUID {
-				t.Errorf("%s subject Identity UID = %q, want %q", item.GetIdentity().GetName(), item.GetSubjectIdentityUid(), wantUID)
+			}[name]
+			if gotUID := item.GetSpec().GetSubject().GetIdentity().GetUid(); gotUID != wantUID {
+				t.Errorf("%s typed subject Identity UID = %q, want %q", name, gotUID, wantUID)
+			}
+			if gotAll := item.GetSpec().GetSubject().GetAllIdentities(); gotAll != (name == "everyone") {
+				t.Errorf("%s allIdentities = %t, want %t", name, gotAll, name == "everyone")
 			}
 		}
 		if !reflect.DeepEqual(names, tc.want) {

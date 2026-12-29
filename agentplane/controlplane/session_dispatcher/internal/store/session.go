@@ -349,8 +349,8 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 			DelegatedIdentityUID: attribution.service.uid, ActionRequestID: attribution.service.requestID,
 			ActionExecutionID: attribution.service.executionID,
 		})
-		if threadIDConflict(err) {
-			return ErrThreadIDInUse
+		if sessionIDConflict(err) {
+			return ErrSessionIDInUse
 		}
 		if err != nil {
 			return err
@@ -398,7 +398,7 @@ func (s *Store) ListSessionsForCaller(ctx context.Context, after string, limit i
 
 // EnvironmentSessions limits a catalog invalidation to the affected incarnation.
 func (s *Store) EnvironmentSessions(ctx context.Context, environmentUID string) ([]string, error) {
-	return s.q.SandboxSessions(ctx, environmentUID)
+	return s.q.EnvironmentSessions(ctx, environmentUID)
 }
 
 func ptrString(s *string) sql.NullString {

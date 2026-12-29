@@ -54,10 +54,10 @@ def _stale_scope(destination, expected_incarnation_uid: str, session_id: str) ->
 
 
 async def test_gateway_shell_patch_and_history_survive_executor_loss(
-    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
+    environment: EnvironmentCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path / "workspace")
-    request.spec.placement.central_sampler_v1.executor_environment_uid = sandbox.uid
+    request.spec.placement.central_sampler_v1.executor_environment_uid = environment.uid
     request.setup_script = (
         "printf before > artifact.txt\nprintf 'gateway setup stdout\\n'\nprintf 'gateway setup stderr\\n' >&2\n"
     )
@@ -81,7 +81,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         await create_and_wait(
             dispatcher,
             request.spec,
-            sandbox.execution_identity,
+            environment.execution_identity,
             session_id=session_id,
             setup_script=request.setup_script,
         )
@@ -126,7 +126,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         ) as gateway_channel:
             stale_stream = executor_pb2_grpc.ExecutorStub(gateway_channel).OpenSession(
                 executor_pb2.OpenSessionRequest(
-                    scope=_stale_scope(sandbox.destination, "stale-" + sandbox.pod_uid, session_id),
+                    scope=_stale_scope(environment.destination, "stale-" + environment.pod_uid, session_id),
                     request_id=str(uuid4()),
                 )
             )
@@ -138,7 +138,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         outage_prompt = "Complete this input while History is unavailable."
         dispatch = await dispatcher.submit_input(session_id, outage_command_id, outage_prompt)
         assert dispatch.command_id == outage_command_id
-        assert (await admitted(dispatcher, dispatch)).environment_uid == sandbox.uid
+        assert (await admitted(dispatcher, dispatch)).environment_uid == environment.uid
         outage_request = await endpoint.next()
         parsed = ResponsesRequest.model_validate(outage_request.request.body)
         assert parsed.client_metadata.session_id == session_id
@@ -156,7 +156,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                 outage_reader.request_timeout_s = 0.5
                 with pytest.raises(TimeoutError):
                     await outage_reader.get_session_summary(session_id)
-            await remote.list_sessions(sandbox.destination)
+            await remote.list_sessions(environment.destination)
             async with outage_request as exchange:
                 await exchange.send(
                     *response_stream(
@@ -190,7 +190,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         next_prompt = "Complete a fresh input after History recovery."
         dispatch = await dispatcher.submit_input(session_id, next_command_id, next_prompt)
         assert dispatch.command_id == next_command_id
-        assert (await admitted(dispatcher, dispatch)).environment_uid == sandbox.uid
+        assert (await admitted(dispatcher, dispatch)).environment_uid == environment.uid
         async with await endpoint.next() as exchange:
             parsed = ResponsesRequest.model_validate(exchange.request.body)
             assert parsed.client_metadata.session_id == session_id
@@ -273,8 +273,8 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             entry.event.item_completed.tool.succeeded and "after" in entry.event.item_completed.tool.output
             for entry in completed
         )
-        entities = await history.reader.read_thread_entities(
-            history_service_pb2.ReadThreadEntitiesRequest(
+        entities = await history.reader.read_session_view_entities(
+            history_service_pb2.ReadSessionViewEntitiesRequest(
                 session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
             )
         )
@@ -295,19 +295,19 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             for entity in entities.entities
         )
         summary = await history.reader.get_session_summary(session_id)
-        assert summary.environment_uid == sandbox.uid
+        assert summary.environment_uid == environment.uid
 
 
 @pytest.mark.parametrize("delegated", [True])
 async def test_parent_cli_delegates_to_native_and_central_children(
-    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, postgres_admin_url: str, tmp_path: Path
+    environment: EnvironmentCluster, gateway_stack: GatewayStack, postgres_admin_url: str, tmp_path: Path
 ) -> None:
     stack = gateway_stack
     async with (
         workload_actions(
-            sandbox, stack.dispatcher_service, stack.history, postgres_admin_url, tmp_path / "actions"
+            environment, stack.dispatcher_service, stack.history, postgres_admin_url, tmp_path / "actions"
         ) as actions,
-        sandbox.policy_controller.client(POLICY_MANAGER_URI) as manager,
+        environment.policy_controller.client(POLICY_MANAGER_URI) as manager,
     ):
         instructions = "Standing child instruction: include the marker from the request."
         await manager.create_policy_set(
@@ -334,7 +334,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         await manager.create_policy_binding(
             "parent-actions",
             {
-                "subject": {"identity": {"name": sandbox.execution_identity_name}},
+                "subject": {"identity": {"name": environment.execution_identity_name}},
                 "policySetRefs": [{"name": "parent-actions"}],
             },
         )
@@ -345,14 +345,14 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 session_pb2.SessionSpec(
                     placement=session_pb2.SessionPlacement(
                         environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                            environment_uid=sandbox.uid, harness=session_pb2.HARNESS_CODEX
+                            environment_uid=environment.uid, harness=session_pb2.HARNESS_CODEX
                         )
                     ),
                     cwd=str(tmp_path),
                     model="test-model",
                     instructions=instructions,
                 ),
-                sandbox.execution_identity,
+                environment.execution_identity,
                 session_id=session_id,
             )
 
@@ -424,7 +424,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             assert len(receipts) == 1, output
             receipt = Parse(receipts[0], action_service_pb2.ActionRequest())
             assert (receipt.action.group, receipt.action.name) == (group, name)
-            assert receipt.caller_identity == sandbox.execution_identity
+            assert receipt.caller_identity == environment.execution_identity
             assert receipt.state == state, receipt
             return receipt
 
@@ -442,12 +442,12 @@ async def test_parent_cli_delegates_to_native_and_central_children(
 
         def creation(session_id: str, harness: str) -> dict:
             placement = (
-                {"central_sampler_v1": {"executor_environment_uid": sandbox.uid}}
+                {"central_sampler_v1": {"executor_environment_uid": environment.uid}}
                 if harness == "HARNESS_CENTRAL_SAMPLER"
-                else {"environment_hosted": {"environment_uid": sandbox.uid, "harness": harness}}
+                else {"environment_hosted": {"environment_uid": environment.uid, "harness": harness}}
             )
             return {
-                "identity": {"uid": sandbox.execution_identity.uid},
+                "identity": {"uid": environment.execution_identity.uid},
                 "session_id": session_id,
                 "spec": {
                     "placement": placement,
@@ -467,7 +467,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         await open_native(native, instructions=instructions)
         existing = await succeeded("sessions", "get_session", session_id=native)
         assert existing["session"]["session_id"] == native
-        assert existing["session"]["identity"] == MessageToDict(sandbox.execution_identity)
+        assert existing["session"]["identity"] == MessageToDict(environment.execution_identity)
         await manager.create_policy_set(
             "bind-child",
             {
@@ -475,14 +475,17 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                     {
                         "session": {
                             "operations": ["OPERATION_CREATE"],
-                            "targetIdentity": MessageToDict(sandbox.execution_identity),
+                            "targetIdentity": MessageToDict(environment.execution_identity),
                         }
                     },
                     {
                         "environment": {
                             "operations": ["OPERATION_BIND_SESSION"],
                             "environments": [
-                                {"sandbox": {"name": sandbox.name, "uid": sandbox.uid}, "boundIdentity": {"self": True}}
+                                {
+                                    "sandbox": {"name": environment.name, "uid": environment.uid},
+                                    "boundIdentity": {"self": True},
+                                }
                             ],
                         }
                     },
@@ -492,15 +495,15 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         await manager.create_policy_binding(
             "bind-child",
             {
-                "subject": {"identity": {"name": sandbox.execution_identity_name}},
+                "subject": {"identity": {"name": environment.execution_identity_name}},
                 "policySetRefs": [{"name": "bind-child"}],
             },
         )
         await manager.wait_for_binding("bind-child", "EnvironmentReady", timeout_s=15, poll_s=0.1)
         created = await succeeded("sessions", "create", **creation(central, "HARNESS_CENTRAL_SAMPLER"))
-        assert created["session"]["identity"] == MessageToDict(sandbox.execution_identity)
+        assert created["session"]["identity"] == MessageToDict(environment.execution_identity)
         retained = await stack.dispatcher.get_session(central)
-        assert retained.placement.central_sampler_v1.executor_environment_uid == sandbox.uid
+        assert retained.placement.central_sampler_v1.executor_environment_uid == environment.uid
 
         async def list_turns(child: str) -> history_service_pb2.ListSessionTurnsResponse:
             listed = await succeeded("history", "list_session_turns", session_id=child, limit=10)

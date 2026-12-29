@@ -30,7 +30,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.tes
 
 
 async def test_history_openings_do_not_create_app_session_metadata(
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
     http: httpx.AsyncClient,
@@ -38,7 +38,7 @@ async def test_history_openings_do_not_create_app_session_metadata(
 ) -> None:
     # No app HTTP request created this Session; History owns its record independently of App metadata.
     session_id = uuid4()
-    await create_and_wait(session_dispatcher, spec, sandbox.execution_identity, session_id=str(session_id))
+    await create_and_wait(session_dispatcher, spec, environment.execution_identity, session_id=str(session_id))
     # History records the Session, while the App has no metadata row for this History-only Session.
     async for attempt in assertion_attempts(timeout=10, interval=0.1):
         with attempt:
@@ -55,10 +55,12 @@ async def test_history_openings_do_not_create_app_session_metadata(
     )
     assert metadata.status_code == 404
     client = Client(http)
-    view = await client.wait_for_thread_projection(session_id, timeout_s=10)
+    view = await client.wait_for_session_view(session_id, timeout_s=10)
     assert view.id == session_id
     assert view.name is None
-    assert session_id in {thread.id async for thread in client.threads(sandbox_uid=sandbox.destination.target.uid)}
+    assert session_id in {
+        view.id async for view in client.session_views(environment_uid=environment.destination.target.uid)
+    }
     # Client-side defaults must not create an App metadata row.
     assert (
         await rpc(
@@ -67,15 +69,15 @@ async def test_history_openings_do_not_create_app_session_metadata(
     ).status_code == 404
 
 
-async def test_app_session_route_records_the_exact_dispatcher_session_and_thread(
-    sandbox: EnvironmentCluster,
+async def test_app_session_route_records_the_exact_dispatcher_session_and_metadata(
+    environment: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
     http: httpx.AsyncClient,
     spec: session_pb2.SessionSpec,
 ) -> None:
     session_id = uuid4()
-    sandbox_uid = sandbox.destination.target.uid
+    environment_uid = environment.destination.target.uid
 
     opened = await rpc(
         http,
@@ -83,8 +85,8 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
         "CreateSession",
         app_service_pb2.CreateSessionRequest(
             session_id=str(session_id),
-            environment_uid=sandbox_uid,
-            identity_uid=sandbox.execution_identity_uid,
+            environment_uid=environment_uid,
+            identity_uid=environment.execution_identity_uid,
             spec=MessageToDict(spec),
         ),
     )
@@ -115,7 +117,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
             assert summary.json()["summary"]["sessionId"] == str(session_id)
             assert (summary.json()["summary"]["environmentName"], summary.json()["summary"]["environmentUid"]) == (
                 ENVIRONMENT,
-                sandbox_uid,
+                environment_uid,
             )
 
 

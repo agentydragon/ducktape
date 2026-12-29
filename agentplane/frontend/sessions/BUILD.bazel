@@ -559,7 +559,7 @@ agentplane_vitest_test(
     ],
 )
 
-# The shell tool calls of both harnesses, parsed into one shape for the thread to draw.
+# The shell tool calls of both harnesses, parsed into one shape for the session to draw.
 ts_library(
     name = "shell_calls",
     srcs = ["history/shell_calls.ts"],

@@ -1,10 +1,10 @@
-"""How fast the deployment answers a one-word turn, and how fast a browser can open that thread.
+"""How fast the deployment answers a one-word turn, and how fast a browser can open that session.
 
 **The turn.** A session at low reasoning effort, on the model the deployment offers its harness, is
 asked to say PING. Session creation starts the harness and completes its handshake before the app
 answers, so the turn runs on a started harness. Timed on the test's clock: from the app answering
 the input as accepted (the Dispatcher's receipt, `Turn.accepted`) to the turn's
-`TurnCompleted` arriving on the thread's event stream. The harness reports the same turn on its own
+`TurnCompleted` arriving on the session's event stream. The harness reports the same turn on its own
 clock in the frame that ends it: Claude's `result` `duration_ms`, Codex's `turn/completed`
 `turn.durationMs`. That span holds the model call and the proxies on its path. The ceiling is on the
 difference, the runner's and the app's share, since the model's leg alone varies by seconds.
@@ -14,7 +14,7 @@ through the app's plain proxy to History, each stage timed from sending its requ
 
 - `listing`: `HistoryService.ListSessionTurns`, from which the browser picks where to start.
 - `follow`: `HistoryService.FollowSession` from there, with the browser's kinds and body budgets, until
-  `caught_up`. The thread holds one turn, so the browser follows it from the Session's start.
+  `caught_up`. The session holds one turn, so the browser follows it from the Session's start.
 
 The follow's size on the wire is recorded beside its time.
 """
@@ -126,15 +126,15 @@ VIEW = history_service_pb2.ViewFilter(
 class Timings(BaseModel):
     harness: str = Field(description="The Harness enum name.")
     model: str
-    thread_id: UUID
+    session_id: UUID
     turn_seconds: float = Field(description="From the app admitting the PING input to its TurnCompleted arriving.")
     harness_seconds: float = Field(description="The same turn as the harness reports it on its own clock.")
-    open: dict[Stage, float] = Field(description="Each stage of opening the thread.")
+    open: dict[Stage, float] = Field(description="Each stage of opening the session.")
     follow_bytes: int = Field(description="What the follow read off the wire, as the test's HTTP client received it.")
 
 
 @dataclass(frozen=True)
-class ThreadOpen:
+class SessionOpen:
     seconds: dict[Stage, float]
     follow_bytes: int
     answers: list[str]
@@ -185,14 +185,14 @@ def _answers(entries: list[event_log_pb2.EventEntry]) -> list[str]:
     ]
 
 
-async def _open_thread(http: httpx.AsyncClient, thread_id: UUID) -> ThreadOpen:
+async def _open_session(http: httpx.AsyncClient, session_id: UUID) -> SessionOpen:
     seconds: dict[Stage, float] = {}
     with _timed(seconds, Stage.LISTING):
         response = await rpc(
             http,
             "history",
             "ListSessionTurns",
-            history_service_pb2.ListSessionTurnsRequest(session_id=str(thread_id), limit=LISTED_TURNS),
+            history_service_pb2.ListSessionTurnsRequest(session_id=str(session_id), limit=LISTED_TURNS),
         )
         response.raise_for_status()
         listing = ParseDict(response.json(), history_service_pb2.ListSessionTurnsResponse())
@@ -200,7 +200,7 @@ async def _open_thread(http: httpx.AsyncClient, thread_id: UUID) -> ThreadOpen:
     assert len(listing.turns) < LISTED_TURNS, listing
     entries: list[event_log_pb2.EventEntry] = []
     request = history_service_pb2.FollowSessionRequest(
-        session_id=str(thread_id), after_cursor=0, kinds=VIEW_KINDS, follow=False, view=VIEW
+        session_id=str(session_id), after_cursor=0, kinds=VIEW_KINDS, follow=False, view=VIEW
     )
     with _timed(seconds, Stage.FOLLOW):
         async with rpc_stream(http, "history", "FollowSession", request, binary=True) as stream:
@@ -213,22 +213,22 @@ async def _open_thread(http: httpx.AsyncClient, thread_id: UUID) -> ThreadOpen:
                     case "context":
                         entries.extend(frame.context.entries)
             follow_bytes = stream.num_bytes_downloaded
-    return ThreadOpen(
+    return SessionOpen(
         seconds=seconds, follow_bytes=follow_bytes, answers=_answers(sorted(entries, key=lambda entry: entry.cursor))
     )
 
 
-async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
+async def test_a_one_word_turn_answers_and_its_session_opens_in_time(
     client: Client,
     dispatcher: SessionDispatcherClient,
     base_url: str,
     token: str,
-    sandbox: Environments,
+    environments: Environments,
     harness: session_pb2.Harness,
     model: str,
 ) -> None:
-    view = await sandbox(f"systest-latency-{harness}")
-    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model)
+    view = await environments(f"systest-latency-{harness}")
+    agent = await Agent.create(client, dispatcher, environment=view, harness=harness, model=model)
     turn = await agent.run(PING)
     turn_seconds = time.monotonic() - turn.accepted
     assert "PING" in turn.answer, turn.transcript
@@ -237,18 +237,18 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
     async with httpx.AsyncClient(
         base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=REQUEST_SECONDS
     ) as http:
-        opened = await _open_thread(http, agent.thread_id)
+        opened = await _open_session(http, agent.session_id)
 
     timings = Timings(
         harness=session_pb2.Harness.Name(harness),
         model=model,
-        thread_id=agent.thread_id,
+        session_id=agent.session_id,
         turn_seconds=turn_seconds,
         harness_seconds=harness_seconds,
         open=opened.seconds,
         follow_bytes=opened.follow_bytes,
     )
-    (undeclared_outputs_dir() / f"thread_latency-{timings.harness}.json").write_text(timings.model_dump_json(indent=2))
+    (undeclared_outputs_dir() / f"session_latency-{timings.harness}.json").write_text(timings.model_dump_json(indent=2))
 
     # The open read the answer back, so no stage was fast by returning nothing.
     assert any("PING" in answer for answer in opened.answers), opened.answers

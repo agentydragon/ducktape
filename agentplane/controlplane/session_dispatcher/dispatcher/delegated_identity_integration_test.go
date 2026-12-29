@@ -171,7 +171,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		}
 		if _, err := client.SubmitInput(actingFor(ownerIdentity), &dispatcherpb.SubmitInputRequest{
 			CommandId: uuid.NewString(), SessionId: foreign, Text: "foreign",
-		}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "target Session or Sandbox may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send" {
+		}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "target Session or Environment may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send" {
 			t.Fatalf("delegated input to another Identity's Session should be refused with an inbox hint: %v", err)
 		}
 	}

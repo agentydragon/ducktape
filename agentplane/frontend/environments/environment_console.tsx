@@ -6,7 +6,7 @@ import { consoleText } from "./console_text";
 import { followStream } from "../transport/live_stream";
 import type { EnvironmentRef } from "./client";
 
-export function SandboxConsole({ target }: { target: EnvironmentRef }): JSX.Element {
+export function EnvironmentConsole({ target }: { target: EnvironmentRef }): JSX.Element {
   const { name, uid } = target;
   const [text, setText] = useState("");
   const [unavailable, setUnavailable] = useState<string | null>(null);

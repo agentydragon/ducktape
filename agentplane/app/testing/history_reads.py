@@ -46,10 +46,10 @@ class SessionEventReader(SessionEventPages):
     loop. Archive readers stop at their previously captured committed watermark.
     """
 
-    def __init__(self, client: Client, thread_id: UUID, *, after_cursor: int = 0, limit: int = 128) -> None:
+    def __init__(self, client: Client, session_id: UUID, *, after_cursor: int = 0, limit: int = 128) -> None:
         super().__init__(after_cursor=after_cursor, limit=limit)
         self.client = client
-        self.thread_id = thread_id
+        self.session_id = session_id
         self.pending_attachment = False
         self._has_read = False
 
@@ -73,7 +73,7 @@ class SessionEventReader(SessionEventPages):
             return
         try:
             if self.pending_attachment:
-                await self.client.wait_for_history_session(self.thread_id)
+                await self.client.wait_for_history_session(self.session_id)
             else:
                 await self._wait_for_commit()
         except ConnectStreamError as error:
@@ -91,14 +91,14 @@ class SessionEventReader(SessionEventPages):
             await self._pause_after(error)
 
     async def _wait_for_commit(self) -> None:
-        async with aclosing(self.client.follow_session(self.thread_id, after_cursor=self.cursor)) as frames:
+        async with aclosing(self.client.follow_session(self.session_id, after_cursor=self.cursor)) as frames:
             async for frame in frames:
                 # The opening catch-up reports the cursor already read when nothing newer is committed.
                 if frame.through_cursor > self.cursor:
                     return
 
     async def _pause_after(self, error: BaseException) -> None:
-        logger.warning(f"History wakeup failed, reading again: {self.thread_id=} {error=}")
+        logger.warning(f"History wakeup failed, reading again: {self.session_id=} {error=}")
         await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
     async def _read_page(self) -> history_service_pb2.ReadSessionEventsResponse | None:
@@ -111,18 +111,18 @@ class SessionEventReader(SessionEventPages):
             )(self._read_page_once)
         except _RetryableHistoryReadError as error:
             raise TimeoutError(
-                f"History read for Thread {self.thread_id} stayed unavailable after cursor {self.cursor}: {error.cause}"
+                f"History read for Session {self.session_id} stayed unavailable after cursor {self.cursor}: {error.cause}"
             ) from error.cause
 
     async def _read_page_once(self) -> history_service_pb2.ReadSessionEventsResponse | None:
         try:
-            page = await self.client.read_session_events(self.thread_id, after_cursor=self.cursor, limit=self.limit)
+            page = await self.client.read_session_events(self.session_id, after_cursor=self.cursor, limit=self.limit)
         except httpx.HTTPStatusError as error:
             if error.response.status_code == HTTPStatus.NOT_FOUND:
                 if self._has_read:
                     raise
                 try:
-                    await self.client.session(self.thread_id)
+                    await self.client.session(self.session_id)
                 except httpx.HTTPStatusError as session_error:
                     if session_error.response.status_code == HTTPStatus.NOT_FOUND:
                         raise error

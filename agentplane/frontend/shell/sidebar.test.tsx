@@ -11,7 +11,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { changedSandbox, readySandbox, type SandboxChanges } from "../environments/testing/environment";
+import { changedEnvironment, readyEnvironment, type EnvironmentChanges } from "../environments/testing/environment";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { type JSX, act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -30,7 +30,7 @@ import {
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../proto/session_pb";
 import { RoutedSessionsLiveProvider } from "../sessions/live";
-import { SandboxesLiveProvider } from "../environments/live";
+import { EnvironmentsLiveProvider } from "../environments/live";
 import { Sidebar } from "./sidebar";
 import { sessionViewRecorder } from "../sessions/history/view_recorder";
 import { sessionListWatchRoutes } from "../sessions/testing/session_list_watch_routes";
@@ -41,7 +41,7 @@ import {
   environmentDownSession,
   observedHostedSession,
   sessionListFixture,
-  type ThreadViewInit,
+  type SessionListItemInit,
 } from "../sessions/testing/state";
 
 const dispatcher = SessionDispatcherService.method;
@@ -66,19 +66,19 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function sandbox(name: string, overrides: SandboxChanges = {}): EnvironmentDescriptor {
+function makeEnvironment(name: string, overrides: EnvironmentChanges = {}): EnvironmentDescriptor {
   const uid = `00000000-0000-4000-8000-${name.padStart(12, "0").slice(-12)}`;
-  return changedSandbox(readySandbox(name, uid), overrides);
+  return changedEnvironment(readyEnvironment(name, uid), overrides);
 }
 
-function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): SessionListItem {
-  const sandboxName = summary.environment?.name ?? "test-sandbox";
-  const uid = summary.environment?.uid ?? sandbox(sandboxName).uid;
+function sessionItem({ metadata = {}, summary = {}, ...init }: SessionListItemInit): SessionListItem {
+  const environmentName = summary.environment?.name ?? "test-environment";
+  const uid = summary.environment?.uid ?? makeEnvironment(environmentName).uid;
   const environment = Object.hasOwn(summary, "environment")
     ? summary.environment === undefined
       ? undefined
       : { uid, ...summary.environment }
-    : { name: sandboxName, uid };
+    : { name: environmentName, uid };
   const attachment = Object.hasOwn(summary, "attached") ? summary.attached : {};
   const attached =
     attachment === undefined
@@ -101,8 +101,8 @@ function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): Sessi
   });
 }
 
-function sandboxThread(sessionId: string, name: string, sandboxName: string): SessionListItem {
-  return thread({ metadata: { sessionId, name }, summary: { environment: { name: sandboxName } } });
+function environmentSession(sessionId: string, name: string, environmentName: string): SessionListItem {
+  return sessionItem({ metadata: { sessionId, name }, summary: { environment: { name: environmentName } } });
 }
 
 function LocationProbe(): JSX.Element {
@@ -115,7 +115,7 @@ type InventoryWatches = ServedRpcWatch<typeof EnvironmentService.method.watchEnv
 let listedSessions: SessionListItem[] = [];
 let sessionWatches: ServedRpcWatch<typeof dispatcher.watchSessions>[] = [];
 
-/** Send every listed Thread, then caughtUp: a connection's opening, or a batch of changes. */
+/** Send every listed Session, then caughtUp: a connection's opening, or a batch of changes. */
 function sendListedSessions(watch: SessionMetadataWatches[number], connected: boolean): void {
   for (const row of listedSessions)
     watch.send({ frame: { case: "upsert", value: row.metadata }, updatesConnected: connected });
@@ -126,7 +126,7 @@ async function pushMetadataChange(stream: SessionMetadataWatches, connected = tr
   await act(async () => sendListedSessions(stream.at(-1)!, connected));
 }
 
-async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>): Promise<void> {
+async function pushSessionChange(session: NonNullable<SessionListItemInit["session"]>): Promise<void> {
   const sessionId = session.sessionId;
   if (!sessionId) throw new Error("Expected a Session id");
   const updated = sessionListFixture({
@@ -142,7 +142,7 @@ async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>
   });
 }
 
-async function pushSandboxChanges(
+async function pushEnvironmentChanges(
   stream: InventoryWatches,
   upserts: EnvironmentDescriptor[],
   removed: EnvironmentDescriptor[] = []
@@ -155,8 +155,8 @@ async function pushSandboxChanges(
 }
 
 async function render(
-  threads: SessionListItem[],
-  sandboxes: Record<string, EnvironmentDescriptor>,
+  sessions: SessionListItem[],
+  environments: Record<string, EnvironmentDescriptor>,
   options: {
     initialPath?: string;
     settingsOpen?: boolean;
@@ -177,11 +177,11 @@ async function render(
   onOpenSettings: ReturnType<typeof vi.fn>;
   onClose: ReturnType<typeof vi.fn>;
   stream: SessionMetadataWatches;
-  sandboxStream: InventoryWatches;
+  environmentStream: InventoryWatches;
   noticeSessionIds: string[];
 }> {
   const noticeSessionIds: string[] = [];
-  listedSessions = threads;
+  listedSessions = sessions;
   const mailboxes = rpcWatchRoute(dispatcher.watchMailboxStatus, (watch) => {
     const session = watch.request.sessionId;
     noticeSessionIds.push(session);
@@ -205,7 +205,7 @@ async function render(
   });
   const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (inventory.served.some((previous) => previous.dropped)) return;
-    for (const value of Object.values(sandboxes)) watch.send({ frame: { case: "upsert", value } });
+    for (const value of Object.values(environments)) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const metadata = rpcWatchRoute(AppService.method.watchSessionMetadata, (watch) => {
@@ -236,7 +236,7 @@ async function render(
       <ActionRenderingContext.Provider value={appActionRendering}>
         <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
           <RoutedSessionsLiveProvider>
-            <SandboxesLiveProvider>
+            <EnvironmentsLiveProvider>
               <ConnectionIndicator changes={[]} />
               <Sidebar
                 settingsOpen={options.settingsOpen ?? false}
@@ -247,7 +247,7 @@ async function render(
               <Routes>
                 <Route path="*" element={<LocationProbe />} />
               </Routes>
-            </SandboxesLiveProvider>
+            </EnvironmentsLiveProvider>
           </RoutedSessionsLiveProvider>
         </MemoryRouter>
       </ActionRenderingContext.Provider>
@@ -257,7 +257,7 @@ async function render(
     onOpenSettings,
     onClose,
     stream: metadata.served,
-    sandboxStream: inventory.served,
+    environmentStream: inventory.served,
     noticeSessionIds,
   };
 }
@@ -277,53 +277,57 @@ function location(): string | null | undefined {
 }
 
 it("applies pushed renames and Environment state without marking a suspended harness live", async () => {
-  const running = thread({
+  const running = sessionItem({
     metadata: {
       sessionId: "t-1",
       name: "Before rename",
     },
     summary: {
       environment: {
-        name: "test-sandbox",
+        name: "test-environment",
       },
       attached: {
         harnessState: HarnessState.RUNNING,
       },
     },
   });
-  const sandboxes = { "test-sandbox": sandbox("test-sandbox") };
-  const { stream, sandboxStream } = await render([running], sandboxes, { initialPath: "/sessions/t-1" });
+  const environments = { "test-environment": makeEnvironment("test-environment") };
+  const { stream, environmentStream } = await render([running], environments, { initialPath: "/sessions/t-1" });
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='idle']")).toHaveLength(1);
 
   const renamed = { ...running, metadata: { ...running.metadata, name: "Renamed in another replica" } };
   listedSessions = [renamed];
   await pushMetadataChange(stream);
-  await pushSandboxChanges(sandboxStream, [
-    sandbox("test-sandbox", {
+  await pushEnvironmentChanges(environmentStream, [
+    makeEnvironment("test-environment", {
       observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED, conditions: [] },
       kubernetesDiagnostics: { pod: undefined },
     }),
-    sandbox("test-threadless", { kubernetesDiagnostics: { pod: undefined } }),
+    makeEnvironment("test-sessionless", { kubernetesDiagnostics: { pod: undefined } }),
   ]);
   await pushSessionChange(environmentDownSession("t-1"));
   expect(container.textContent).not.toContain("Before rename");
   expect(row(renamed.metadata.name!).className).toContain("current");
   expect(container.querySelector(".agentplane-sidebar-list-state-icon[data-status='suspended']")).not.toBeNull();
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='idle']")).toHaveLength(0);
-  expect(container.textContent).toContain("test-threadless");
+  expect(container.textContent).toContain("test-sessionless");
   expect(listModels).not.toHaveBeenCalled();
   expect(listSubscriptions).not.toHaveBeenCalled();
   expect(archiveSession).not.toHaveBeenCalled();
 
-  await pushSandboxChanges(sandboxStream, [], [sandbox("test-sandbox"), sandbox("test-threadless")]);
-  expect(container.querySelector('a[href="/sandboxes/test-sandbox"]')).toBeNull();
+  await pushEnvironmentChanges(
+    environmentStream,
+    [],
+    [makeEnvironment("test-environment"), makeEnvironment("test-sessionless")]
+  );
+  expect(container.querySelector('a[href="/environments/test-environment"]')).toBeNull();
   await act(async () => row(renamed.metadata.name!).click());
   expect(location()).toBe("/sessions/t-1");
 });
 
 it("labels the last complete Environment inventory through partial and rejected replays", async () => {
   vi.useFakeTimers();
-  const { sandboxStream: served } = await render([], { original: sandbox("original") });
+  const { environmentStream: served } = await render([], { original: makeEnvironment("original") });
   const mark = () => container.querySelector("button.agentplane-sidebar-list-state-icon")?.getAttribute("aria-label");
   const first = served.at(-1)!;
   const label = mark();
@@ -335,17 +339,17 @@ it("labels the last complete Environment inventory through partial and rejected 
     await vi.advanceTimersByTimeAsync(5000);
   });
   const partial = served.at(-1)!;
-  await act(async () => partial.send({ frame: { case: "upsert", value: sandbox("replacement") } }));
+  await act(async () => partial.send({ frame: { case: "upsert", value: makeEnvironment("replacement") } }));
   expect(mark()).toBe(stale);
   expect(container.textContent).not.toContain("replacement");
-  await act(async () => partial.send({ frame: { case: "removed", value: { uid: sandbox("original").uid } } }));
+  await act(async () => partial.send({ frame: { case: "removed", value: { uid: makeEnvironment("original").uid } } }));
   expect(mark()).toBe(stale);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });
   const complete = served.at(-1)!;
   await act(async () => {
-    complete.send({ frame: { case: "upsert", value: sandbox("replacement") } });
+    complete.send({ frame: { case: "upsert", value: makeEnvironment("replacement") } });
     complete.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(mark()).toBe(label);
@@ -355,8 +359,8 @@ it("labels the last complete Environment inventory through partial and rejected 
 
 it("marks a group whose Environment the inventory has not shown with a dot named for its watch, until it answers", async () => {
   vi.useFakeTimers();
-  const { sandboxStream: served } = await render(
-    [sandboxThread("t-1", "Test unlisted thread", "test-unlisted-sandbox")],
+  const { environmentStream: served } = await render(
+    [environmentSession("t-1", "Test unlisted session", "test-unlisted-environment")],
     {}
   );
   const group = () => container.querySelector(".agentplane-sidebar-list-group-label")!;
@@ -370,18 +374,18 @@ it("marks a group whose Environment the inventory has not shown with a dot named
   });
   expect(waiting()).not.toBeNull();
   expect(group().querySelector('[data-status="gone"]')).toBeNull();
-  expect(container.textContent).toContain("Test unlisted thread");
+  expect(container.textContent).toContain("Test unlisted session");
 });
 
-it("shows chevrons in the shared status indicator when a fresh sidebar thread has an active turn", async () => {
-  const active = thread({
+it("shows chevrons in the shared status indicator when a fresh sidebar session has an active turn", async () => {
+  const active = sessionItem({
     metadata: {
       sessionId: "t-1",
-      name: "Active thread",
+      name: "Active session",
     },
     summary: {
       environment: {
-        name: "test-sandbox",
+        name: "test-environment",
       },
       attached: {
         harnessState: HarnessState.STOPPED,
@@ -390,7 +394,7 @@ it("shows chevrons in the shared status indicator when a fresh sidebar thread ha
     },
     session: observedHostedSession("t-1", { activeTurnId: "turn-1" }),
   });
-  const { stream } = await render([active], { "test-sandbox": sandbox("test-sandbox") });
+  const { stream } = await render([active], { "test-environment": makeEnvironment("test-environment") });
   const indicator = container.querySelector('.agentplane-session-status-indicator[aria-label^="Turn running"]');
   expect(indicator?.getAttribute("data-status")).toBe("running");
   expect(indicator?.querySelector("svg")).not.toBeNull();
@@ -401,15 +405,15 @@ it("shows chevrons in the shared status indicator when a fresh sidebar thread ha
 });
 
 it("keeps Dispatcher activity live while retained History rows reconnect", async () => {
-  const threads = [
-    thread({
+  const sessions = [
+    sessionItem({
       metadata: {
         sessionId: "t-1",
-        name: "Retained thread",
+        name: "Retained session",
       },
       summary: {
         environment: {
-          name: "test-sandbox",
+          name: "test-environment",
         },
         attached: {
           harnessState: HarnessState.RUNNING,
@@ -417,9 +421,9 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
       },
     }),
   ];
-  const sandboxes = { "test-sandbox": sandbox("test-sandbox") };
+  const environments = { "test-environment": makeEnvironment("test-environment") };
   vi.useFakeTimers({ now: new Date(2026, 0, 1, 17, 21, 4) });
-  const { stream } = await render(threads, sandboxes);
+  const { stream } = await render(sessions, environments);
   // A drop shorter than the grace is a blip, and changes nothing on screen.
   await act(async () => stream.at(-1)!.drop());
   expect(container.querySelector("[data-connection]")).toBeNull();
@@ -428,7 +432,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   expect(container.querySelector('[data-connection="degraded"]')?.getAttribute("aria-label")).toMatch(
     /^Sessions: reconnecting since 5 s ago \(.+\) · attempt 1 · \[unavailable\] test stream dropped$/
   );
-  expect(container.textContent).toContain("Retained thread");
+  expect(container.textContent).toContain("Retained session");
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='idle']")).toHaveLength(1);
 
   await pushMetadataChange(stream, false);
@@ -437,19 +441,19 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   );
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='idle']")).toHaveLength(1);
 
-  listedSessions = [{ ...threads[0], metadata: { ...threads[0].metadata, name: "Current thread" } }];
+  listedSessions = [{ ...sessions[0], metadata: { ...sessions[0].metadata, name: "Current session" } }];
   await pushMetadataChange(stream, true);
-  expect(container.textContent).not.toContain("Retained thread");
+  expect(container.textContent).not.toContain("Retained session");
   expect(container.querySelector("[data-connection]")).toBeNull();
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='idle']")).toHaveLength(1);
 });
 
-it("groups threads by sandbox, showing each group's state and name", async () => {
+it("groups sessions by environment, showing each group's state and name", async () => {
   await render(
     [
-      sandboxThread("t-1", "List the repository files", "demo-a1b2"),
-      sandboxThread("t-2", "Clean up the stale branch", "demo-a1b2"),
-      thread({
+      environmentSession("t-1", "List the repository files", "demo-a1b2"),
+      environmentSession("t-2", "Clean up the stale branch", "demo-a1b2"),
+      sessionItem({
         metadata: {
           sessionId: "t-3",
           name: "Investigate flaky CI",
@@ -463,8 +467,8 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
       }),
     ],
     {
-      "demo-a1b2": sandbox("demo-a1b2"),
-      "prod-x7f2": sandbox("prod-x7f2", {
+      "demo-a1b2": makeEnvironment("demo-a1b2"),
+      "prod-x7f2": makeEnvironment("prod-x7f2", {
         observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
         kubernetesDiagnostics: { pod: undefined },
       }),
@@ -481,13 +485,13 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
 });
 
 it("opens retained Session history even when its Environment is gone", async () => {
-  await render([sandboxThread("t-1", "Why did the migration hang", "old-debug-3f9c")], {});
+  await render([environmentSession("t-1", "Why did the migration hang", "old-debug-3f9c")], {});
 
   const label = [...container.querySelectorAll(".agentplane-sidebar-list-group-name")].find(
     (node) => node.textContent === "old-debug-3f9c"
   );
   expect(label).toBeDefined();
-  expect(container.querySelector('a[href="/sandboxes/old-debug-3f9c"]')).toBeNull();
+  expect(container.querySelector('a[href="/environments/old-debug-3f9c"]')).toBeNull();
 
   const readonlyRow = [...container.querySelectorAll(".agentplane-sidebar-list-row.readonly")].find((node) =>
     node.textContent?.includes("Why did the migration hang")
@@ -515,20 +519,20 @@ it.each([
   ],
   ["an Environment being deleted", { observedState: { phase: EnvironmentPhase.TEARING_DOWN } }, "gone"],
 ] as const)("marks a group's Environment by its status: %s", async (_name, overrides, status) => {
-  const box = sandbox("test-marked", overrides);
+  const box = makeEnvironment("test-marked", overrides);
   await render([], { [box.name]: box });
   expect(container.querySelector(`.agentplane-sidebar-list-state-icon[data-status='${status}']`)).not.toBeNull();
 });
 
 it("renders only a suspended Environment's name in its icon's gray, not the link blue", async () => {
-  const running = sandbox("test-running");
-  const suspended = sandbox("test-suspended", {
+  const running = makeEnvironment("test-running");
+  const suspended = makeEnvironment("test-suspended", {
     observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
     kubernetesDiagnostics: { pod: undefined },
   });
   await render([], { [running.name]: running, [suspended.name]: suspended });
   const link = (name: string): HTMLElement => {
-    const node = container.querySelector<HTMLElement>(`a[href="/sandboxes/${name}"]`);
+    const node = container.querySelector<HTMLElement>(`a[href="/environments/${name}"]`);
     if (!node) throw new Error(`missing Environment link ${name}`);
     return node;
   };
@@ -540,113 +544,113 @@ it("renders only a suspended Environment's name in its icon's gray, not the link
   expect(link("test-running").style.color).toBe("");
 });
 
-it("dims only the rows of threads whose harness is stopped", async () => {
+it("dims only the rows of sessions whose harness is stopped", async () => {
   await render(
     [
-      thread({
-        metadata: { sessionId: "t-1", name: "Idle thread" },
+      sessionItem({
+        metadata: { sessionId: "t-1", name: "Idle session" },
         summary: {
-          environment: { name: "test-sandbox" },
+          environment: { name: "test-environment" },
           attached: { harnessState: HarnessState.RUNNING },
           feedStatus: FeedStatus.ACTIVE,
         },
       }),
-      thread({
-        metadata: { sessionId: "t-2", name: "Stopped thread" },
+      sessionItem({
+        metadata: { sessionId: "t-2", name: "Stopped session" },
         summary: {
-          environment: { name: "test-sandbox" },
+          environment: { name: "test-environment" },
           attached: { harnessState: HarnessState.RUNNING },
           feedStatus: FeedStatus.ACTIVE,
         },
         session: observedHostedSession("t-2", { harnessState: HarnessAttachment_State.DETACHED }),
       }),
     ],
-    { "test-sandbox": sandbox("test-sandbox") }
+    { "test-environment": makeEnvironment("test-environment") }
   );
-  expect(row("Stopped thread").className).toContain("stopped");
-  expect(row("Idle thread").className).not.toContain("stopped");
+  expect(row("Stopped session").className).toContain("stopped");
+  expect(row("Idle session").className).not.toContain("stopped");
 });
 
-it("opens the details of a provisioning Environment with no Threads", async () => {
-  const pending = sandbox("test-provisioning", { kubernetesDiagnostics: { pod: undefined } });
+it("opens the details of a provisioning Environment with no Sessions", async () => {
+  const pending = makeEnvironment("test-provisioning", { kubernetesDiagnostics: { pod: undefined } });
   await render([], { [pending.name]: pending });
   expect(container.querySelector(".agentplane-sidebar-list-state-icon[data-status='pending']")).not.toBeNull();
-  const link = container.querySelector('a[href="/sandboxes/test-provisioning"]');
+  const link = container.querySelector('a[href="/environments/test-provisioning"]');
   if (!(link instanceof HTMLAnchorElement)) throw new Error("missing provisioning Environment link");
   await act(async () => link.click());
-  expect(location()).toBe("/sandboxes/test-provisioning");
+  expect(location()).toBe("/environments/test-provisioning");
 });
 
-it("links an Environment name to its details without changing Thread navigation", async () => {
+it("links an Environment name to its details without changing Session navigation", async () => {
   await render(
-    [sandboxThread("t-1", "First thread", "demo-a1b2")],
-    { "demo-a1b2": sandbox("demo-a1b2") },
+    [environmentSession("t-1", "First session", "demo-a1b2")],
+    { "demo-a1b2": makeEnvironment("demo-a1b2") },
     { initialPath: "/sessions/t-1" }
   );
-  const link = container.querySelector('a[href="/sandboxes/demo-a1b2"]');
+  const link = container.querySelector('a[href="/environments/demo-a1b2"]');
   if (!(link instanceof HTMLAnchorElement)) throw new Error("missing Environment details link");
   expect(link.querySelector(".agentplane-sidebar-list-group-name")?.textContent).toBe("demo-a1b2");
 
   await act(async () => link.click());
-  expect(location()).toBe("/sandboxes/demo-a1b2");
+  expect(location()).toBe("/environments/demo-a1b2");
 
-  await act(async () => row("First thread").click());
+  await act(async () => row("First session").click());
   expect(location()).toBe("/sessions/t-1");
 });
 
 it("highlights only the current Environment group on its details route", async () => {
   const name = "demo a1b2";
   await render(
-    [sandboxThread("t-1", "First thread", name)],
-    { [name]: sandbox(name), other: sandbox("other") },
-    { initialPath: "/sandboxes/demo%20a1b2?tab=status" }
+    [environmentSession("t-1", "First session", name)],
+    { [name]: makeEnvironment(name), other: makeEnvironment("other") },
+    { initialPath: "/environments/demo%20a1b2?tab=status" }
   );
-  const selected = container.querySelector<HTMLAnchorElement>('a[href="/sandboxes/demo%20a1b2"]');
-  const other = container.querySelector<HTMLAnchorElement>('a[href="/sandboxes/other"]');
+  const selected = container.querySelector<HTMLAnchorElement>('a[href="/environments/demo%20a1b2"]');
+  const other = container.querySelector<HTMLAnchorElement>('a[href="/environments/other"]');
   expect(selected?.getAttribute("aria-current")).toBe("page");
   expect(selected?.closest(".agentplane-sidebar-list-group-label")?.classList.contains("current")).toBe(true);
   expect(other?.hasAttribute("aria-current")).toBe(false);
   expect(other?.closest(".agentplane-sidebar-list-group-label")?.classList.contains("current")).toBe(false);
-  expect(row("First thread").classList.contains("current")).toBe(false);
+  expect(row("First session").classList.contains("current")).toBe(false);
 
-  await act(async () => row("First thread").click());
+  await act(async () => row("First session").click());
   expect(selected?.hasAttribute("aria-current")).toBe(false);
   expect(selected?.closest(".agentplane-sidebar-list-group-label")?.classList.contains("current")).toBe(false);
-  expect(row("First thread").classList.contains("current")).toBe(true);
+  expect(row("First session").classList.contains("current")).toBe(true);
 });
 
-it("opens the stable Thread route and highlights that Thread", async () => {
+it("opens the stable Session route and highlights that Session", async () => {
   await render(
-    [sandboxThread("t-1", "First thread", "demo-a1b2"), sandboxThread("t-2", "Second thread", "demo-a1b2")],
-    { "demo-a1b2": sandbox("demo-a1b2") },
+    [environmentSession("t-1", "First session", "demo-a1b2"), environmentSession("t-2", "Second session", "demo-a1b2")],
+    { "demo-a1b2": makeEnvironment("demo-a1b2") },
     { initialPath: "/sessions/t-2" }
   );
 
-  expect(row("Second thread").className).toContain("current");
-  expect(row("First thread").className).not.toContain("current");
+  expect(row("Second session").className).toContain("current");
+  expect(row("First session").className).not.toContain("current");
 
-  await act(async () => row("First thread").click());
+  await act(async () => row("First session").click());
   expect(location()).toBe("/sessions/t-1");
 });
 
-it("opens the Session inspector without looking up a Thread attachment", async () => {
-  await render([sandboxThread("t-1", "Review", "demo")], { demo: sandbox("demo") });
+it("opens the Session inspector without looking up a Session attachment", async () => {
+  await render([environmentSession("t-1", "Review", "demo")], { demo: makeEnvironment("demo") });
   await act(async () => row("Review").click());
   expect(location()).toBe("/sessions/t-1");
   expect(listSubscriptions).not.toHaveBeenCalled();
 });
 
-async function openThreadFilters(): Promise<void> {
+async function openSessionFilters(): Promise<void> {
   const filters = container.querySelector('button[aria-label="Session filters"]');
   if (!(filters instanceof HTMLButtonElement)) throw new Error("missing Session filters button");
   await act(async () => filters.click());
 }
 
-it("shows archived threads through the expanded filters and archives a thread from its row action", async () => {
+it("shows archived sessions through the expanded filters and archives a session from its row action", async () => {
   await render(
     [
-      sandboxThread("t-1", "Active thread", "demo-a1b2"),
-      thread({
+      environmentSession("t-1", "Active session", "demo-a1b2"),
+      sessionItem({
         metadata: {
           sessionId: "t-2",
           name: "Old spike",
@@ -659,14 +663,14 @@ it("shows archived threads through the expanded filters and archives a thread fr
         },
       }),
     ],
-    { "demo-a1b2": sandbox("demo-a1b2") }
+    { "demo-a1b2": makeEnvironment("demo-a1b2") }
   );
 
   expect(container.textContent).not.toContain("Old spike");
   const archivedSwitch = () => document.querySelector('input[aria-label="Show archived sessions"]');
   expect(archivedSwitch()).toBeNull();
 
-  await openThreadFilters();
+  await openSessionFilters();
   const toggle = archivedSwitch();
   if (!(toggle instanceof HTMLInputElement)) throw new Error("missing Show archived switch");
   expect(toggle.checked).toBe(false);
@@ -675,44 +679,44 @@ it("shows archived threads through the expanded filters and archives a thread fr
   expect(container.textContent).toContain("Old spike");
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='archived']")).toHaveLength(1);
 
-  const archiveButton = container.querySelector('button[aria-label="Archive Active thread"]');
+  const archiveButton = container.querySelector('button[aria-label="Archive Active session"]');
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   await act(async () => archiveButton.click());
   expect(archiveSession.mock.calls[0]?.[0].sessionId).toBe("t-1");
 });
 
 it("grows the window a page at a time and narrows it to a search", async () => {
-  const threads = Array.from({ length: 51 }, (_, index) => {
-    const row = sandboxThread(`t-${index}`, `Listed thread ${index}`, "demo");
+  const sessions = Array.from({ length: 51 }, (_, index) => {
+    const row = environmentSession(`t-${index}`, `Listed session ${index}`, "demo");
     row.session!.createdAt = timestampFromDate(new Date(Date.parse("2026-01-01T00:00:00Z") - index * 1000));
     return row;
   });
-  await render(threads, { demo: sandbox("demo") });
-  expect(container.textContent).not.toContain("Listed thread 50");
+  await render(sessions, { demo: makeEnvironment("demo") });
+  expect(container.textContent).not.toContain("Listed session 50");
 
   const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show more sessions");
   if (!more) throw new Error("missing show-more button");
   await act(async () => more.click());
-  expect(container.textContent).toContain("Listed thread 50");
+  expect(container.textContent).toContain("Listed session 50");
   expect(container.textContent).not.toContain("Show more sessions");
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const search = container.querySelector('input[aria-label="Search sessions"]');
   if (!(search instanceof HTMLInputElement)) throw new Error("missing search box");
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "thread 50");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "session 50");
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => vi.advanceTimersByTimeAsync(300));
-  expect(container.textContent).toContain("Listed thread 50");
-  expect(container.textContent).not.toContain("Listed thread 49");
+  expect(container.textContent).toContain("Listed session 50");
+  expect(container.textContent).not.toContain("Listed session 49");
 });
 
-it("keeps the open Thread in the list while it is archived and the archive filter is off", async () => {
+it("keeps the open Session in the list while it is archived and the archive filter is off", async () => {
   await render(
     [
-      sandboxThread("t-1", "Active thread", "demo-a1b2"),
-      thread({
+      environmentSession("t-1", "Active session", "demo-a1b2"),
+      sessionItem({
         metadata: {
           sessionId: "t-2",
           name: "Open archive",
@@ -724,7 +728,7 @@ it("keeps the open Thread in the list while it is archived and the archive filte
           },
         },
       }),
-      thread({
+      sessionItem({
         metadata: {
           sessionId: "t-3",
           name: "Other archive",
@@ -737,34 +741,34 @@ it("keeps the open Thread in the list while it is archived and the archive filte
         },
       }),
     ],
-    { "demo-a1b2": sandbox("demo-a1b2") },
+    { "demo-a1b2": makeEnvironment("demo-a1b2") },
     { initialPath: "/sessions/t-2" }
   );
 
   expect(row("Open archive").className).toContain("current");
   expect(container.textContent).not.toContain("Other archive");
 
-  await act(async () => row("Active thread").click());
+  await act(async () => row("Active session").click());
   expect(container.textContent).not.toContain("Open archive");
 });
 
 it.each([
   {
     scenario: "an idle Session while its harness process remains running",
-    name: "Live thread",
+    name: "Live session",
     attached: { harnessState: HarnessState.RUNNING },
     session: observedHostedSession("t-1"),
   },
   {
     scenario: "a reserved dormant Session before its first input",
-    name: "Reserved thread",
+    name: "Reserved session",
     attached: { harnessState: HarnessState.STOPPED, launchOutcome: LaunchOutcome.PENDING },
     session: observedHostedSession("t-1", { harnessState: HarnessAttachment_State.DETACHED }),
   },
 ])("archives $scenario", async ({ name, attached, session }) => {
   await render(
     [
-      thread({
+      sessionItem({
         metadata: {
           sessionId: "t-1",
           name,
@@ -778,7 +782,7 @@ it.each([
         session,
       }),
     ],
-    { demo: sandbox("demo") }
+    { demo: makeEnvironment("demo") }
   );
   const archiveButton = container.querySelector(`button[aria-label="Archive ${name}"]`);
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
@@ -799,8 +803,8 @@ it.each([
 ] as const)("blocks archiving while Dispatcher Session work is visible: %o", async (session, reason) => {
   await render(
     [
-      thread({
-        metadata: { sessionId: "t-1", name: "Live thread" },
+      sessionItem({
+        metadata: { sessionId: "t-1", name: "Live session" },
         summary: {
           environment: { name: "demo" },
           attached: { harnessState: HarnessState.STOPPED },
@@ -808,29 +812,32 @@ it.each([
         session,
       }),
     ],
-    { demo: sandbox("demo") }
+    { demo: makeEnvironment("demo") }
   );
-  const archiveButton = container.querySelector(`button[aria-label="${reason} · Live thread"]`);
+  const archiveButton = container.querySelector(`button[aria-label="${reason} · Live session"]`);
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing blocked archive button");
   expect(archiveButton.disabled).toBe(true);
 });
 
 it("keeps the last snapshot when archiving fails and reports the error", async () => {
-  await render([sandboxThread("t-1", "Keep this thread", "demo")], { demo: sandbox("demo") });
+  await render([environmentSession("t-1", "Keep this session", "demo")], { demo: makeEnvironment("demo") });
   archiveSession.mockImplementationOnce(() => {
     throw new ConnectError("Archive unavailable", Code.Unavailable);
   });
-  const archiveButton = container.querySelector('button[aria-label="Archive Keep this thread"]');
+  const archiveButton = container.querySelector('button[aria-label="Archive Keep this session"]');
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   await act(async () => archiveButton.click());
-  expect(row("Keep this thread")).toBeDefined();
+  expect(row("Keep this session")).toBeDefined();
   expect(container.textContent).toContain("Archive unavailable");
 });
 
-it("holds and reports only the Thread whose archive is being sent", async () => {
+it("holds and reports only the Session whose archive is being sent", async () => {
   await render(
-    [sandboxThread("t-1", "First archived thread", "demo"), sandboxThread("t-2", "Second archived thread", "demo")],
-    { demo: sandbox("demo") }
+    [
+      environmentSession("t-1", "First archived session", "demo"),
+      environmentSession("t-2", "Second archived session", "demo"),
+    ],
+    { demo: makeEnvironment("demo") }
   );
   let refuse!: (reason: ConnectError) => void;
   archiveSession.mockImplementationOnce(() => new Promise<never>((_, reject) => (refuse = reject)));
@@ -841,14 +848,14 @@ it("holds and reports only the Thread whose archive is being sent", async () => 
   };
   const failure = (name: string) => row(name).querySelector('[role="alert"]')?.textContent;
 
-  await act(async () => archiveButton("First archived thread").click());
-  await vi.waitFor(() => expect(archiveButton("First archived thread").dataset.loading).toBe("true"));
-  expect(archiveButton("Second archived thread").disabled).toBe(false);
-  await act(async () => archiveButton("Second archived thread").click());
+  await act(async () => archiveButton("First archived session").click());
+  await vi.waitFor(() => expect(archiveButton("First archived session").dataset.loading).toBe("true"));
+  expect(archiveButton("Second archived session").disabled).toBe(false);
+  await act(async () => archiveButton("Second archived session").click());
   await act(async () => refuse(new ConnectError("Test archive refused", Code.FailedPrecondition)));
 
-  await vi.waitFor(() => expect(failure("First archived thread")).toContain("Test archive refused"));
-  expect(failure("Second archived thread")).toBeUndefined();
+  await vi.waitFor(() => expect(failure("First archived session")).toContain("Test archive refused"));
+  expect(failure("Second archived session")).toBeUndefined();
   expect(archiveSession.mock.calls.map(([request]) => request.sessionId)).toEqual(["t-1", "t-2"]);
 });
 
@@ -862,7 +869,7 @@ it("routes the footer icons to Environments, All actions, and Settings", async (
   const { onOpenSettings } = await render([], {});
 
   await act(async () => footerButton("Environments").click());
-  expect(location()).toBe("/sandboxes");
+  expect(location()).toBe("/environments");
 
   await act(async () => footerButton("All actions").click());
   expect(location()).toBe("/actions");
@@ -972,16 +979,16 @@ it("closes on its own close button regardless of width, but on Escape only at ph
   expect(phoneClose).toHaveBeenCalledOnce();
 });
 
-it("closes the phone-width overlay, but leaves the desktop column open, on opening a thread, the Environments stub, or a footer icon", async () => {
+it("closes the phone-width overlay, but leaves the desktop column open, on opening a session, the Environments stub, or a footer icon", async () => {
   for (const phone of [true, false]) {
     stubPhoneWidth(phone);
-    const { onClose: closeOnOpenThread } = await render(
-      [sandboxThread("t-1", "First thread", "demo-a1b2")],
-      { "demo-a1b2": sandbox("demo-a1b2") },
+    const { onClose: closeOnOpenSession } = await render(
+      [environmentSession("t-1", "First session", "demo-a1b2")],
+      { "demo-a1b2": makeEnvironment("demo-a1b2") },
       { open: true }
     );
-    await act(async () => row("First thread").click());
-    expect(closeOnOpenThread).toHaveBeenCalledTimes(phone ? 1 : 0);
+    await act(async () => row("First session").click());
+    expect(closeOnOpenSession).toHaveBeenCalledTimes(phone ? 1 : 0);
 
     await cleanupMounted();
     const { onClose: closeOnFooter } = await render([], {}, { open: true });
@@ -992,10 +999,10 @@ it("closes the phone-width overlay, but leaves the desktop column open, on openi
   }
 });
 
-it("keeps the scroll recorder in the lower-left sidebar across a threadless route", async () => {
+it("keeps the scroll recorder in the lower-left sidebar across a sessionless route", async () => {
   const startRecording = vi.spyOn(sessionViewRecorder, "startRecording").mockImplementation(() => {});
   const stopRecording = vi.spyOn(sessionViewRecorder, "stopRecording").mockReturnValue(null);
-  await render([], {}, { initialPath: "/sandboxes", open: true });
+  await render([], {}, { initialPath: "/environments", open: true });
   const footer = container.querySelector(".agentplane-sidebar-footer");
   const debug = footer?.querySelector<HTMLButtonElement>(
     '.agentplane-sidebar-recorder button[aria-label="Session view recorder"]'
@@ -1023,15 +1030,15 @@ it("keeps the scroll recorder in the lower-left sidebar across a threadless rout
   expect(stopRecording).toHaveBeenCalledOnce();
 });
 
-it("counts each listed thread's unprocessed notifications and flags failed delivery without acknowledging any", async () => {
-  const sandboxes = { box: sandbox("box") };
-  const threads = [
-    sandboxThread("00000000-0000-4000-8000-000000000001", "Three unprocessed thread", "box"),
-    sandboxThread("00000000-0000-4000-8000-000000000002", "One unprocessed thread", "box"),
-    sandboxThread("00000000-0000-4000-8000-000000000003", "Delivery-failed thread", "box"),
-    sandboxThread("00000000-0000-4000-8000-000000000004", "Empty-inbox thread", "box"),
+it("counts each listed session's unprocessed notifications and flags failed delivery without acknowledging any", async () => {
+  const environments = { box: makeEnvironment("box") };
+  const sessions = [
+    environmentSession("00000000-0000-4000-8000-000000000001", "Three unprocessed session", "box"),
+    environmentSession("00000000-0000-4000-8000-000000000002", "One unprocessed session", "box"),
+    environmentSession("00000000-0000-4000-8000-000000000003", "Delivery-failed session", "box"),
+    environmentSession("00000000-0000-4000-8000-000000000004", "Empty-inbox session", "box"),
   ];
-  const { noticeSessionIds } = await render(threads, sandboxes, {
+  const { noticeSessionIds } = await render(sessions, environments, {
     notices: {
       "00000000-0000-4000-8000-000000000001": {
         queued: 2,
@@ -1048,16 +1055,16 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
     },
   });
   await act(async () => {});
-  expect(noticeSessionIds.sort()).toEqual(threads.map(({ metadata }) => metadata.sessionId).sort());
+  expect(noticeSessionIds.sort()).toEqual(sessions.map(({ metadata }) => metadata.sessionId).sort());
   const badge = (name: string): [string | null, string | null] | undefined => {
     const element = row(name).querySelector(".agentplane-sidebar-list-row-notices");
     return element === null ? undefined : [element.getAttribute("data-state"), element.textContent];
   };
   // Queued and delivered-but-unacknowledged entries count alike: both still wait on the agent.
-  expect(badge("Three unprocessed thread")).toEqual(["pending", "3"]);
-  expect(badge("One unprocessed thread")).toEqual(["pending", "1"]);
-  expect(badge("Delivery-failed thread")).toEqual(["error", "1"]);
-  expect(badge("Empty-inbox thread")).toBeUndefined();
+  expect(badge("Three unprocessed session")).toEqual(["pending", "3"]);
+  expect(badge("One unprocessed session")).toEqual(["pending", "1"]);
+  expect(badge("Delivery-failed session")).toEqual(["error", "1"]);
+  expect(badge("Empty-inbox session")).toBeUndefined();
   // Viewing the list sends nothing back: only the agent acknowledges its inbox.
   expect(acknowledgeMailbox).not.toHaveBeenCalled();
 });

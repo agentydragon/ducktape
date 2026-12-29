@@ -15,7 +15,7 @@ from agentplane.proto import event_pb2
 
 IDLE_SESSION = "5f1c4a2e-0000-4000-8000-000000000001"
 RUNNING_SESSION = "5f1c4a2e-0000-4000-8000-000000000002"
-UNNAMED_THREAD = "5f1c4a2e-0000-4000-8000-000000000000"
+UNNAMED_SESSION = "5f1c4a2e-0000-4000-8000-000000000000"
 SUSPENDED_SESSION = "5f1c4a2e-0000-4000-8000-000000000004"
 DELETED_ENVIRONMENT_SESSION = "5f1c4a2e-0000-4000-8000-000000000005"
 CODEX_ACTIVITY_HISTORY_IDLE_SESSION = "5f1c4a2e-0000-4000-8000-000000000010"
@@ -30,8 +30,8 @@ class Flag(StrEnum):
 
     ROUTE_GROUPS = "routeGroups"
     AUTHORED_THREADS = "authoredThreads"
-    CLOSED_THREAD_SESSION = "closedSession"
-    MANY_THREADS = "manySessions"
+    CLOSED_SESSION = "closedSession"
+    MANY_SESSIONS = "manySessions"
     READ_POSITION_OUTAGE = "readPositionOutage"
     READ_POSITION_DENIED = "readPositionDenied"
     CENTRAL_SAMPLER_ENABLED = "centralSamplerEnabled"
@@ -73,7 +73,7 @@ class Flag(StrEnum):
     VOLUME_STREAM_DROPPED = "volumeStreamDropped"
     # The health checks watch opens and sends nothing.
     HEALTH_CHECKS_WAITING = "healthChecksWaiting"
-    # The Thread metadata watch opens and sends nothing.
+    # The Session metadata watch opens and sends nothing.
     SESSIONS_WAITING = "sessionsWaiting"
     # The Environments inventory watch opens and sends nothing.
     INVENTORY_WAITING = "inventoryWaiting"
@@ -84,14 +84,14 @@ class Flag(StrEnum):
 class Scene(StrEnum):
     """A fixture builder taking no arguments; the value is its name on `window.agentplaneVisual`."""
 
-    ADD_PROVISIONING_SANDBOX = "addProvisioningEnvironment"
-    ADD_SUSPENDED_SANDBOXES = "addSuspendedEnvironments"
+    ADD_PROVISIONING_ENVIRONMENT = "addProvisioningEnvironment"
+    ADD_SUSPENDED_ENVIRONMENTES = "addSuspendedEnvironments"
     LONG_PENDING_ACTION = "longPendingAction"
     HIDDEN_CODEPOINTS = "hiddenCodepoints"
     DORMANT_SESSION = "dormantSession"
     DISPATCHER_ACTIVITY_HOST = "dispatcherActivityHost"
     INTERLEAVED_EVENTS = "interleavedEvents"
-    SHORT_THREAD_SWITCH_HISTORY = "shortSessionSwitchHistory"
+    SHORT_SESSION_SWITCH_HISTORY = "shortSessionSwitchHistory"
     LIFECYCLE_GROUP = "lifecycleGroup"
     SESSION_SETUP = "sessionSetup"
     SESSION_SETUP_RUNNING = "sessionSetupRunning"
@@ -101,7 +101,7 @@ class Scene(StrEnum):
     SHELL_CALLS = "shellCalls"
     WRAPPED_OUTPUT_HISTORY = "wrappedOutputHistory"
     COLLAPSIBLE_COMMAND_HISTORY = "collapsibleCommandHistory"
-    MID_THREAD_COMMAND_HISTORY = "midSessionCommandHistory"
+    MID_SESSION_COMMAND_HISTORY = "midSessionCommandHistory"
     STREAMING_INTERLEAVED = "streamingInterleaved"
     LONG_STANDALONE_REASONING = "longStandaloneReasoning"
     UNFINISHED_REASONING = "unfinishedReasoning"
@@ -288,7 +288,7 @@ class AgentplaneFixture:
         await self.page.evaluate(
             "([name, width]) => window.agentplaneVisual.mountEnvironmentStatus(name, width)", [name, width]
         )
-        await expect(self.page.get_by_test_id("sandbox-environment-runtime-diagnostics")).to_be_attached()
+        await expect(self.page.get_by_test_id("environment-environment-runtime-diagnostics")).to_be_attached()
 
     async def mount_debug_history(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")

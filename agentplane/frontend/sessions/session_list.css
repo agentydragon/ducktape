@@ -1,4 +1,4 @@
-/* The Sandbox-grouped Session list (`session_list.tsx`), in the sidebar and on the landing page.
+/* The Environment-grouped Session list (`session_list.tsx`), in the sidebar and on the landing page.
    Mantine's own CSS variables, so colors follow the same light/dark scheme as the rest of the app. */
 
 .agentplane-sidebar-list,
@@ -31,7 +31,7 @@
   overflow: hidden;
 }
 
-/* Sandbox details select the group header, not the threads beneath it. Keep status colors
+/* Environment details select the group header, not the sessions beneath it. Keep status colors
  * (notably suspended) on the icon and link while giving the active group a clear surface. */
 .agentplane-sidebar-list-group-label.current {
   background: var(--mantine-primary-color-light);
@@ -121,7 +121,7 @@
   background: var(--mantine-color-default-hover);
 }
 
-/* Before `.current`, so a selected stopped thread still shows the selection. */
+/* Before `.current`, so a selected stopped session still shows the selection. */
 .agentplane-sidebar-list-row.stopped {
   color: var(--mantine-color-dimmed);
 }
@@ -173,7 +173,7 @@
    the full width otherwise. `:focus-visible` rather than `:focus-within`, so a row focused by a click
    does not keep it open. Hidden, it stays out of flow but focusable: with `display: none`, Tab toward it
    drops focus to the page, because the row stops matching as focus moves. Without hover (touch), it
-   always shows, since a tap on the row opens the Thread. While its change is sent, it shows either way. */
+   always shows, since a tap on the row opens the Session. While its change is sent, it shows either way. */
 @media (hover: hover) {
   :is(.agentplane-sidebar-list-row, .authored-thread-row):not(:hover, :focus-visible, :has(:focus-visible))
     .agentplane-sidebar-list-row-action:not([data-loading]) {
@@ -210,7 +210,7 @@
   }
 }
 
-/* A failed archive or unarchive, under the row's name until the Thread's next one. */
+/* A failed archive or unarchive, under the row's name until the Session's next one. */
 .agentplane-sidebar-list-row-failure {
   flex: 1 0 100%;
 }

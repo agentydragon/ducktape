@@ -5,13 +5,13 @@ import { WatchSessionSummariesResponseSchema } from "../../history_service/api/h
 import { act, type JSX } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  HistoricalThreadSchema,
+  HistoricalSessionSchema,
   SessionSchema,
-  WatchHistoricalThreadsResponseSchema,
+  WatchHistoricalSessionsResponseSchema,
   WatchSessionsResponseSchema,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { cleanupMounted, mountWithMantine } from "../../../util/frontend/testing/react";
-import { followSessions, followHistoricalThreads } from "../transport/session_dispatcher_client";
+import { followSessions, followHistoricalSessions } from "../transport/session_dispatcher_client";
 import { followSessionMetadata } from "../transport/session_metadata";
 import { type SessionMetadata, WatchSessionMetadataResponseSchema } from "../../app/api/app_service_pb";
 import { followSessionSummaries } from "../transport/history_service_client";
@@ -40,7 +40,7 @@ it.each([
 
 vi.mock("../transport/session_dispatcher_client", () => ({
   followSessions: vi.fn(),
-  followHistoricalThreads: vi.fn(),
+  followHistoricalSessions: vi.fn(),
 }));
 vi.mock("../transport/session_metadata", () => ({ followSessionMetadata: vi.fn(() => () => {}) }));
 
@@ -69,7 +69,7 @@ afterEach(async () => {
 
 /**
  * Mounts a probe of `useSessionsLive` over mocked watches, once the inventory, App metadata and selected
- * summaries watches have delivered one Thread. The probe shows what `read` makes of the live Threads.
+ * summaries watches have delivered one Session. The probe shows what `read` makes of the live Sessions.
  */
 async function liveSession(
   read: (live: ReturnType<typeof useSessionsLive>) => string,
@@ -82,13 +82,13 @@ async function liveSession(
   } = {}
 ) {
   let inventory!: Parameters<typeof followSessions>[0];
-  let historical!: Parameters<typeof followHistoricalThreads>[0];
+  let historical!: Parameters<typeof followHistoricalSessions>[0];
   const watches: SummaryWatch[] = [];
   vi.mocked(followSessions).mockImplementation((handlers) => {
     inventory = handlers;
     return () => {};
   });
-  vi.mocked(followHistoricalThreads).mockImplementation((handlers) => {
+  vi.mocked(followHistoricalSessions).mockImplementation((handlers) => {
     historical = handlers;
     return () => {};
   });
@@ -127,11 +127,11 @@ async function liveSession(
     historical.onConnection({ phase: "live", since: 0 });
     for (const record of options.historical ?? [])
       historical.onFrame(
-        create(WatchHistoricalThreadsResponseSchema, {
-          frame: { case: "thread", value: create(HistoricalThreadSchema, record) },
+        create(WatchHistoricalSessionsResponseSchema, {
+          frame: { case: "session", value: create(HistoricalSessionSchema, record) },
         })
       );
-    historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+    historical.onFrame(create(WatchHistoricalSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
     metadataOpening([value.metadata, ...historicalMetadata]);
   });
   const [request, selected] = watches.find(([request]) => request.selected !== undefined)!;
@@ -242,15 +242,15 @@ it("keeps the previous historical snapshot until a reconnect snapshot catches up
   await act(async () => {
     historical.onConnection({ phase: "reconnecting", since: 1, attempt: 1, lastError: "disconnected" });
     historical.onFrame(
-      create(WatchHistoricalThreadsResponseSchema, { frame: { case: "reconnectRequired", value: {} } })
+      create(WatchHistoricalSessionsResponseSchema, { frame: { case: "reconnectRequired", value: {} } })
     );
     historical.onOpen(true);
     historical.onConnection({ phase: "live", since: 2 });
     historical.onFrame(
-      create(WatchHistoricalThreadsResponseSchema, {
+      create(WatchHistoricalSessionsResponseSchema, {
         frame: {
-          case: "thread",
-          value: create(HistoricalThreadSchema, { sessionId: id, archived: true }),
+          case: "session",
+          value: create(HistoricalSessionSchema, { sessionId: id, archived: true }),
         },
       })
     );
@@ -258,7 +258,7 @@ it("keeps the previous historical snapshot until a reconnect snapshot catches up
   expect(probe.textContent).toBe("0:2");
 
   await act(async () =>
-    historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }))
+    historical.onFrame(create(WatchHistoricalSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }))
   );
   expect(probe.textContent).toBe("1:2");
 });
@@ -276,15 +276,15 @@ it.each([
   expect(fields.includes("idle_since")).toBe(model);
 });
 
-it("watches activity only for the open Thread and switches it when navigation changes", async () => {
+it("watches activity only for the open Session and switches it when navigation changes", async () => {
   let inventory!: Parameters<typeof followSessions>[0];
-  let historical!: Parameters<typeof followHistoricalThreads>[0];
+  let historical!: Parameters<typeof followHistoricalSessions>[0];
   const watches: { request: SummaryWatch[0]; handlers: SummaryWatch[1]; stopped: boolean }[] = [];
   vi.mocked(followSessions).mockImplementation((handlers) => {
     inventory = handlers;
     return () => {};
   });
-  vi.mocked(followHistoricalThreads).mockImplementation((handlers) => {
+  vi.mocked(followHistoricalSessions).mockImplementation((handlers) => {
     historical = handlers;
     return () => {};
   });
@@ -331,7 +331,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
     inventory.onFrame(create(WatchSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
     historical.onOpen(true);
     historical.onConnection({ phase: "live", since: 0 });
-    historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+    historical.onFrame(create(WatchHistoricalSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
     metadataOpening(sessionItems.map((sessionItem) => sessionItem.metadata));
   });
   const active = () => watches.filter((watch) => !watch.stopped && watch.request.selected !== undefined);

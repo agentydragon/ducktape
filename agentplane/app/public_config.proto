@@ -10,7 +10,7 @@ import "agentplane/proto/volume.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
-message ThreadPreset {
+message SessionPreset {
   string title = 1 [(buf.validate.field).required = true];
   // Go checks it against models.harnesses.
   agentplane.proto.Harness harness = 2 [
@@ -47,7 +47,7 @@ message VolumeDefaults {
   ];
 }
 
-message SandboxPreset {
+message EnvironmentPreset {
   // Stable, displayable key; Settings requires it non-empty and unique.
   string name = 1;
   string title = 2 [(buf.validate.field).required = true];
@@ -59,20 +59,20 @@ message SandboxPreset {
     min_len: 1
     max_len: 63
   }];
-  string thread_preset = 6 [(buf.validate.field).required = true];
+  string session_preset = 6 [(buf.validate.field).required = true];
   reserved 7;
   reserved bootstrap;
   // Omit a slot to keep the runtime template's storage behavior.
   VolumeDefaults workspace = 8;
   VolumeDefaults harness_store = 9 [(buf.validate.field).cel = {
-    id: "sandbox_preset.harness_store_layout"
+    id: "environment_preset.harness_store_layout"
     message: "harness stores require DirectoryTree"
     expression: "this.layout == 1"
   }];
 }
 
-// Initial lifecycle policies the operator may change on the Sandbox creation form.
-message NewSandboxDefaults {
+// Initial lifecycle policies the operator may change on the Environment creation form.
+message NewEnvironmentDefaults {
   // Whether the form starts with wake on message on.
   bool wake_on_send = 1;
   // The idle suspension time the form starts with; absent starts it at never. EnvironmentService's minimum is a minute.
@@ -85,17 +85,17 @@ message NewSandboxDefaults {
 
 // Browser-safe settings. URLs must be HTTPS.
 message FrontendConfig {
-  // Grafana Tempo trace links in sandbox and session menus.
+  // Grafana Tempo trace links in environment and session menus.
   TraceSearch trace_search = 1;
-  // Langfuse links filtered by the configured Sandbox Identity name and UID or Session metadata.
+  // Langfuse links filtered by the configured Environment Identity name and UID or Session metadata.
   LangfuseSearch langfuse_search = 2;
-  // Headlamp links to a Sandbox's Kubernetes objects.
+  // Headlamp links to a Environment's Kubernetes objects.
   Headlamp headlamp = 3;
   // Offer new authored conversations. Existing links are independent.
   bool authored_threads = 4;
 }
 
-// Grafana Tempo Explore target for sandbox and session trace searches.
+// Grafana Tempo Explore target for environment and session trace searches.
 message TraceSearch {
   // Grafana base URL, without query or fragment.
   string grafana_base_url = 1 [(buf.validate.field).required = true];
@@ -111,12 +111,12 @@ message TraceSearch {
   ];
 }
 
-// Langfuse project and metadata keys used to find a Sandbox Identity's LLM traces.
+// Langfuse project and metadata keys used to find a Environment Identity's LLM traces.
 message LangfuseSearch {
   option (buf.validate.message).cel = {
-    id: "langfuse_search.sandbox_identity_keys"
-    message: "frontend_config.langfuse_search requires both Sandbox Identity metadata keys"
-    expression: "has(this.sandbox_identity_metadata_key) == has(this.sandbox_identity_uid_metadata_key)"
+    id: "langfuse_search.environment_identity_keys"
+    message: "frontend_config.langfuse_search requires both Environment Identity metadata keys"
+    expression: "has(this.environment_identity_metadata_key) == has(this.environment_identity_uid_metadata_key)"
   };
 
   // Langfuse base URL, without query or fragment.
@@ -131,13 +131,13 @@ message LangfuseSearch {
     default = "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
     (buf.validate.field).string.min_len = 1
   ];
-  // Langfuse trace metadata key holding the Sandbox's bound Identity name.
-  string sandbox_identity_metadata_key = 4 [(buf.validate.field).string.min_len = 1];
+  // Langfuse trace metadata key holding the Environment's bound Identity name.
+  string environment_identity_metadata_key = 4 [(buf.validate.field).string.min_len = 1];
   // Langfuse trace metadata key holding the bound Identity UID.
-  string sandbox_identity_uid_metadata_key = 5 [(buf.validate.field).string.min_len = 1];
+  string environment_identity_uid_metadata_key = 5 [(buf.validate.field).string.min_len = 1];
 }
 
-// Headlamp cluster that Sandbox pages link their Kubernetes objects into.
+// Headlamp cluster that Environment pages link their Kubernetes objects into.
 message Headlamp {
   // Headlamp base URL, without query or fragment.
   string base_url = 1 [(buf.validate.field).required = true];

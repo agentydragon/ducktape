@@ -17,8 +17,8 @@ import (
 
 const maxEntities = 200
 
-// ReadThreadEntities reads a window of the Session's current Thread entities, as the views browsers sync.
-func (r *Reader) ReadThreadEntities(ctx context.Context, request *historypb.ReadThreadEntitiesRequest) (*historypb.ReadThreadEntitiesResponse, error) {
+// ReadSessionViewEntities reads a window of the Session's current Session view entities, as the views browsers sync.
+func (r *Reader) ReadSessionViewEntities(ctx context.Context, request *historypb.ReadSessionViewEntitiesRequest) (*historypb.ReadSessionViewEntitiesResponse, error) {
 	sessionID, err := parseSessionID(request.GetSessionId())
 	if err != nil {
 		return nil, err
@@ -26,13 +26,13 @@ func (r *Reader) ReadThreadEntities(ctx context.Context, request *historypb.Read
 	var start, end int64
 	var kinds, ids []string
 	switch selected := request.GetWindow().(type) {
-	case *historypb.ReadThreadEntitiesRequest_Range:
+	case *historypb.ReadSessionViewEntitiesRequest_Range:
 		first, limit := selected.Range.GetStartEntityIndex(), uint64(selected.Range.GetLimit())
 		if limit < 1 || limit > maxEntities || first > math.MaxInt64-limit {
 			return nil, invalid("entity window")
 		}
 		start, end = int64(first), int64(first+limit-1)
-	case *historypb.ReadThreadEntitiesRequest_Keys:
+	case *historypb.ReadSessionViewEntitiesRequest_Keys:
 		keys := selected.Keys.GetKeys()
 		if len(keys) < 1 || len(keys) > maxEntities {
 			return nil, invalid("entity window")
@@ -49,7 +49,7 @@ func (r *Reader) ReadThreadEntities(ctx context.Context, request *historypb.Read
 		return nil, invalid("entity window")
 	}
 	// The fold commits the checkpoint and the rows it covers together. Read both from one snapshot.
-	var response *historypb.ReadThreadEntitiesResponse
+	var response *historypb.ReadSessionViewEntitiesResponse
 	err = postgres.ReadTransaction(ctx, r.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := r.requireSession(ctx, tx, sessionID); err != nil {
 			return err
@@ -61,12 +61,12 @@ func (r *Reader) ReadThreadEntities(ctx context.Context, request *historypb.Read
 		if request.GetProjectionEpoch() != "" && (checkpoint == nil || checkpoint.projectionEpoch != request.GetProjectionEpoch()) {
 			return fmt.Errorf("%w: %s", ErrScopeReset, sessionID)
 		}
-		response = &historypb.ReadThreadEntitiesResponse{}
+		response = &historypb.ReadSessionViewEntitiesResponse{}
 		if checkpoint == nil {
 			return nil
 		}
 		response.ProjectionEpoch, response.ThroughCursor = checkpoint.projectionEpoch, checkpoint.throughCursor
-		rows, err := sqlcdb.New(tx).EntityWindow(ctx, sqlcdb.EntityWindowParams{ThreadID: sessionID, ProjectionEpoch: checkpoint.projectionEpoch, ByIndex: kinds == nil, FirstIndex: start, LastIndex: end, Kinds: kinds, Ids: ids})
+		rows, err := sqlcdb.New(tx).EntityWindow(ctx, sqlcdb.EntityWindowParams{SessionID: sessionID, ProjectionEpoch: checkpoint.projectionEpoch, ByIndex: kinds == nil, FirstIndex: start, LastIndex: end, Kinds: kinds, Ids: ids})
 		if err != nil {
 			return err
 		}
@@ -105,8 +105,8 @@ func readCheckpoint(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*chec
 	return &found, err
 }
 
-func decodeEntity(row sqlcdb.EntityWindowRow, sessionID uuid.UUID, projectionEpoch string) (*historypb.ThreadEntity, error) {
-	entity := &historypb.ThreadEntity{SessionId: sessionID.String(), ProjectionEpoch: projectionEpoch}
+func decodeEntity(row sqlcdb.EntityWindowRow, sessionID uuid.UUID, projectionEpoch string) (*historypb.SessionViewEntity, error) {
+	entity := &historypb.SessionViewEntity{SessionId: sessionID.String(), ProjectionEpoch: projectionEpoch}
 	entity.EntityIndex = uint64(row.EntityIndex)
 	entity.EntityId = row.EntityID
 	entity.Cursor = uint64(row.Cursor)

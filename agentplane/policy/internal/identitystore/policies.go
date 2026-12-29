@@ -47,6 +47,12 @@ type PolicyRecord struct {
 	IdentityOwned bool
 }
 
+// PolicySetReference is the metadata needed to pin a named PolicySet without reading its spec.
+type PolicySetReference struct {
+	Name string
+	UID  uuid.UUID
+}
+
 // Validate on both read and write. Never strip a retired owner and expose
 // the remaining Identity label as an independent grant.
 func (p PolicyRecord) checkOwner() error {
@@ -122,6 +128,9 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 	if err := proto.Unmarshal(row.Record, p.Proto); err != nil {
 		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
 	}
+	if err := p.checkBindingIdentityUID(); err != nil {
+		return PolicyRecord{}, err
+	}
 	if set, ok := p.Proto.(*recordspb.PolicySet); ok {
 		if len(set.GetSpec().GetGrants()) == 0 || len(set.GetSpec().ProtoReflect().GetUnknown()) != 0 {
 			return PolicyRecord{}, fmt.Errorf("read PolicySet %q: invalid grant encoding", p.Name)
@@ -138,8 +147,43 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 	return p, nil
 }
 
+// checkBindingIdentityUID keeps the indexed SQL subject UID in step with the typed binding spec.
+// The column is null for ServiceAccount and allIdentities subjects; a direct Identity subject must
+// carry the same UID in both places. Check this on every read so watches and point lookups fail
+// closed even for rows written before the typed record became authoritative.
+func (p PolicyRecord) checkBindingIdentityUID() error {
+	binding, ok := p.Proto.(*recordspb.PolicyBinding)
+	if p.Kind != Binding || !ok {
+		return nil
+	}
+	identity := binding.GetSpec().GetSubject().GetIdentity()
+	if identity != nil {
+		if !p.IdentityUID.Valid || identity.GetUid() != p.IdentityUID.UUID.String() {
+			return fmt.Errorf("read PolicyBinding %q: typed subject Identity UID does not match identity_uid", p.Name)
+		}
+		return nil
+	}
+	if p.IdentityUID.Valid {
+		return fmt.Errorf("read PolicyBinding %q: identity_uid is set for a non-Identity subject", p.Name)
+	}
+	return nil
+}
+
 func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (PolicyRecord, error) {
 	return policyRecord(sqlcdb.New(s.db).PolicyByName(ctx, string(kind), name))
+}
+
+// PolicySetReferences resolves names with one metadata-only query.
+func (s *Store) PolicySetReferences(ctx context.Context, names []string) ([]PolicySetReference, error) {
+	rows, err := sqlcdb.New(s.db).PolicySetIdentitiesByNames(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	references := make([]PolicySetReference, 0, len(rows))
+	for _, row := range rows {
+		references = append(references, PolicySetReference{Name: row.Name, UID: row.UID})
+	}
+	return references, nil
 }
 
 // ReferencedSet reads an exact incarnation. Never bind a newly created set

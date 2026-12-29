@@ -1,4 +1,4 @@
--- Provider attempt readers select the same columns as CurrentProviderAttempt.
+-- Recovery frontier and due retry share the CurrentProviderAttempt projection.
 
 -- name: CurrentProviderAttempt :one
 SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS predecessor_id,
@@ -63,19 +63,10 @@ WHERE i.id = sqlc.arg(intent_id) AND step.conversation_id = sqlc.arg(conversatio
 FOR UPDATE OF i;
 
 -- name: LockHostLossPredecessor :one
-SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS predecessor_id,
-    COALESCE(step.command_id, '')::text AS command_id, step.kind, a.attempt_no, step.budget, i.generation,
-    (a.lease_until <= clock_timestamp())::bool AS expired, COALESCE(a.failure_class, '')::text AS failure_class,
-    COALESCE(a.retry_suppression, '')::text AS retry_suppression,
-    (COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before IS NOT NULL AND a.attempt_no < step.budget)::bool AS retryable,
-    COALESCE(COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before <= clock_timestamp() AND a.attempt_no < step.budget,
-        FALSE)::bool AS ready,
-    GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before - clock_timestamp())), 0), 0)::double precision AS retry_in_seconds,
-    COALESCE(i.request_json, r.request_json) AS request, i.result_json
+SELECT a.intent_id, a.step_id, a.attempt_no, step.budget, COALESCE(a.failure_class, '')::text AS failure_class
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
-LEFT JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)
 WHERE i.id = sqlc.arg(intent_id) AND step.conversation_id = sqlc.arg(conversation_id) AND step.kind = sqlc.arg(kind)
     AND a.result_status = 'abandoned' AND a.retry_suppression = 'host_loss'
     AND step.command_id = sqlc.arg(command_id)::text
@@ -196,7 +187,7 @@ JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)
 JOIN sampler_model_step step ON step.step_id = a.step_id
 JOIN sampler_session s ON s.conversation_id = step.conversation_id
-WHERE s.id = sqlc.arg(session_id) AND COALESCE(s.service_spiffe_id, s.account_uid) = sqlc.arg(owner_key)::text
+WHERE s.id = sqlc.arg(session_id) AND s.service_spiffe_id = sqlc.arg(owner_key)::text
     AND a.intent_id = sqlc.arg(intent_id);
 
 -- name: PreviousProjection :one

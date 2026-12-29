@@ -46,13 +46,13 @@ def _assert_native_service_cgroup(cgroup: str, slice_name: str) -> None:
 async def vm_environment_turn(
     cluster: Cluster,
     platform: NativePlatformClients,
-    sandbox: Environments,
+    environments: Environments,
     harness: session_pb2.Harness,
     model_id: str,
     scripted: ScriptedUpstream,
     template: str,
 ) -> str:
-    view = await sandbox(f"systest-vm-{harness}", template=template)
+    view = await environments(f"systest-vm-{harness}", template=template)
     assert view.kubernetes_diagnostics.HasField("pod")
     identity = await runner_identity.check_vm_runner_certificate(cluster, view)
     if template == SUPERVISION_TEMPLATE:

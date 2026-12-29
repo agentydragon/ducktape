@@ -24,8 +24,8 @@ import {
   type ReadEventBodiesResponse,
   type ReadSessionEventsRequestSchema,
   type ReadSessionEventsResponse,
-  type ThreadEntity,
-  type ThreadPayloadReference,
+  type SessionViewEntity,
+  type SessionViewPayloadReference,
 } from "../../../history_service/api/history_service_pb";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
 import { SessionFold } from "../fold/session_fold";
@@ -112,9 +112,9 @@ export function opening(listing: ListSessionTurnsResponse, saved: SavedEvents | 
 
 export interface WindowState {
   /** The rows the window's entries made or changed, and every command row held. */
-  rows: readonly ThreadEntity[];
+  rows: readonly SessionViewEntity[];
   /** Every row held, the context's included. */
-  held: readonly ThreadEntity[];
+  held: readonly SessionViewEntity[];
   /** Whether `rows` are ready to show: the window has caught up once, or folded saved Events. */
   shown: boolean;
   /** Whether the window has reached the tail since it opened or last resumed. */
@@ -209,7 +209,7 @@ export class HistoryWindow extends Listeners {
     }
   }
 
-  get previousRows(): readonly ThreadEntity[] | null {
+  get previousRows(): readonly SessionViewEntity[] | null {
     const saved = this.#earlier[0];
     if (!saved || !this.#preview) return null;
     return this.#preview.rows.filter((row) => row.revisionCursor >= BigInt(saved.start));
@@ -387,7 +387,7 @@ export class HistoryWindow extends Listeners {
   }
 
   /** The referenced body as far as it has come, and why reading the rest failed. */
-  payload(reference: ThreadPayloadReference): { body: string | null; error: string | null } {
+  payload(reference: SessionViewPayloadReference): { body: string | null; error: string | null } {
     const text = this.#preview?.body(reference) ?? this.#fold.body(reference);
     const cut = this.#preview?.cut(reference) ?? this.#fold.cut(reference);
     return {
@@ -398,7 +398,7 @@ export class HistoryWindow extends Listeners {
   }
 
   /** Reads the rest of the referenced body, if a budget cut it. */
-  want(reference: ThreadPayloadReference): void {
+  want(reference: SessionViewPayloadReference): void {
     const cut = this.#preview?.cut(reference) ?? this.#fold.cut(reference);
     if (cut === null || this.#closed) return;
     const entry = this.#entry(cut.cursor);
@@ -415,7 +415,7 @@ export class HistoryWindow extends Listeners {
   }
 
   /** Reads the referenced body again at once after a failure. */
-  retryBody(reference: ThreadPayloadReference): void {
+  retryBody(reference: SessionViewPayloadReference): void {
     const cut = this.#preview?.cut(reference) ?? this.#fold.cut(reference);
     if (cut === null) return;
     const failure = this.#bodyFailures.get(cutKey(cut));

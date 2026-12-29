@@ -160,15 +160,15 @@ func fetchEntityBatch(ctx context.Context, tx *sql.Tx) (pq.StringArray, pq.Bytea
 		var value proto.Message
 		switch kind {
 		case "item":
-			value = new(historypb.ThreadItem)
+			value = new(historypb.SessionViewItem)
 		case "command":
-			value = new(historypb.ThreadCommand)
+			value = new(historypb.SessionViewCommand)
 		case "lifecycle":
-			value = new(historypb.ThreadLifecycle)
+			value = new(historypb.SessionViewLifecycle)
 		case "view_state":
-			value = new(historypb.ThreadViewState)
+			value = new(historypb.SessionViewState)
 		case "confirmed_input":
-			value = new(historypb.ThreadConfirmedInput)
+			value = new(historypb.SessionViewConfirmedInput)
 		default:
 			return nil, nil, fmt.Errorf("unknown thread entity kind %q", kind)
 		}

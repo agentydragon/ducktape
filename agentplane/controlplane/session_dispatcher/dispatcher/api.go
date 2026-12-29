@@ -41,13 +41,13 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// EnvironmentSnapshotReader looks up a Sandbox by UID. Service uses authoritative
+// EnvironmentSnapshotReader looks up an Environment by UID. Service uses authoritative
 // reads for admission. Workers can use the synchronized watch for readiness.
 type EnvironmentSnapshotReader interface {
 	GetEnvironmentSnapshot(context.Context, string) (EnvironmentSnapshot, bool, error)
 }
 
-// ExecutionIdentityReader resolves the exact Identity the live Sandbox names. Its UID is live
+// ExecutionIdentityReader resolves the exact Identity the live Environment names. Its UID is live
 // delivery/write authority; retained reads use the UID recorded in the Session.
 type ExecutionIdentityReader interface {
 	GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*identitypb.Identity, bool, error)
@@ -55,7 +55,7 @@ type ExecutionIdentityReader interface {
 
 // EnvironmentReader reads the exact live Environment selected by a native CreateSession placement
 // from EnvironmentService, uncached. Identity grants are evaluated against its current
-// configuration after Dispatcher has taken the shared Sandbox admission lock.
+// configuration after Dispatcher has taken the shared Environment admission lock.
 type EnvironmentReader interface {
 	GetEnvironment(context.Context, EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error)
 }
@@ -244,7 +244,7 @@ func identityCaller(principal auth.IdentityPrincipal) (store.IdentityCaller, err
 func (s *Service) executionIdentity(ctx context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	reader, ok := s.Environments.(ExecutionIdentityReader)
 	if !ok {
-		return nil, false, errors.New("Sandbox execution Identity reader unavailable")
+		return nil, false, errors.New("Environment execution Identity reader unavailable")
 	}
 	return reader.GetExecutionIdentity(ctx, environment)
 }
@@ -262,22 +262,22 @@ func (s *Service) authorizeIdentityPlacement(
 	}
 	environmentReader, ok := s.Environments.(EnvironmentReader)
 	if !ok {
-		return nil, status.Error(codes.Unavailable, "sandbox environment reader unavailable")
+		return nil, status.Error(codes.Unavailable, "environment reader unavailable")
 	}
 	environment, found, err := environmentReader.GetEnvironment(ctx, snapshot)
 	if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "sandbox environment unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "environment unavailable", err)
 	}
 	if !found || environment.GetName() != snapshot.Name || environment.GetUid() != snapshot.UID {
-		return nil, status.Error(codes.NotFound, "sandbox not found")
+		return nil, status.Error(codes.NotFound, "Environment not found")
 	}
 	identity, identityFound, err := s.executionIdentity(ctx, snapshot)
 	if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
 	}
 	if !identityFound || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
 		environment.GetIdentityName() != identity.GetName() || environment.GetIdentityUid() != identity.GetUid() {
-		return nil, status.Error(codes.NotFound, "sandbox not found")
+		return nil, status.Error(codes.NotFound, "Environment not found")
 	}
 	policyCaller := identityKey(caller.Identity)
 	executionIdentity := identityKey(identity)
@@ -285,12 +285,12 @@ func (s *Service) authorizeIdentityPlacement(
 	if access.Evaluate(s.EnvironmentRules, policyCaller, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, bound) == access.Denied ||
 		!sessionaccess.Resolve(s.SessionRules, policyCaller).Allows(executionIdentity, sessionaccess.Create) {
 		if store.SameIdentity(identity, caller.Identity) {
-			return nil, status.Error(codes.PermissionDenied, "caller may not bind a Session to this sandbox")
+			return nil, status.Error(codes.PermissionDenied, "caller may not bind a Session to this Environment")
 		}
-		return nil, status.Error(codes.NotFound, "sandbox not found")
+		return nil, status.Error(codes.NotFound, "Environment not found")
 	}
 	if stopRequested(environment) {
-		return nil, status.Error(codes.FailedPrecondition, "sandbox cannot accept a new Session")
+		return nil, status.Error(codes.FailedPrecondition, "Environment cannot accept a new Session")
 	}
 	return identity, nil
 }
@@ -306,7 +306,7 @@ func (s *Service) checkIdentityPlacement(
 		return err
 	}
 	if !store.SameIdentity(identity, execution) {
-		return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
+		return status.Error(codes.FailedPrecondition, "Environment execution identity changed")
 	}
 	return nil
 }
@@ -327,7 +327,7 @@ func (s *Service) requireLiveExecution(ctx context.Context, session *store.Sessi
 	}
 }
 
-// requireLiveIdentity proves an Identity caller controls the Session and its Sandbox still names that
+// requireLiveIdentity proves an Identity caller controls the Session and its Environment still names that
 // exact Identity incarnation.
 func (s *Service) requireLiveIdentity(ctx context.Context, session *store.Session, environment EnvironmentSnapshot, caller store.IdentityCaller) error {
 	if !store.SameIdentity(session.ExecutionIdentity, caller.Identity) && !slices.ContainsFunc(caller.AdditionalOwners, func(owner *identitypb.Identity) bool { return store.SameIdentity(owner, session.ExecutionIdentity) }) {
@@ -335,10 +335,10 @@ func (s *Service) requireLiveIdentity(ctx context.Context, session *store.Sessio
 	}
 	identity, found, err := s.executionIdentity(ctx, environment)
 	if err != nil {
-		return rpcerror.Fail(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
+		return rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
 	}
 	if !found || !store.SameIdentity(identity, session.ExecutionIdentity) {
-		return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
+		return status.Error(codes.FailedPrecondition, "Environment execution identity changed")
 	}
 	return nil
 }
@@ -349,14 +349,14 @@ func apiError(err error) error {
 		return nil
 	case errors.Is(err, store.ErrCommandConflict):
 		return status.Error(codes.AlreadyExists, "command_id was used for other work")
-	case errors.Is(err, store.ErrThreadIDInUse):
+	case errors.Is(err, store.ErrSessionIDInUse):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, store.ErrHandoff):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrSessionConflict):
 		return status.Error(codes.AlreadyExists, "session_id was opened with another request")
 	case errors.Is(err, store.ErrEnvironmentDeleted):
-		return status.Error(codes.FailedPrecondition, "sandbox was deleted")
+		return status.Error(codes.FailedPrecondition, "Environment was deleted")
 	case errors.Is(err, store.ErrSessionUnconfirmed):
 		return status.Error(codes.FailedPrecondition, "Session is not confirmed")
 	case errors.Is(err, store.ErrSessionArchived):
@@ -401,16 +401,16 @@ func required(values ...string) error {
 func (s *Service) environment(ctx context.Context, uid string) (EnvironmentSnapshot, error) {
 	current, found, err := s.Environments.GetEnvironmentSnapshot(ctx, uid)
 	if err != nil {
-		return EnvironmentSnapshot{}, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
+		return EnvironmentSnapshot{}, rpcerror.Fail(ctx, codes.Unavailable, "Environment inventory unavailable", err)
 	}
 	if !found || current.UID != uid || current.Name == "" {
-		return EnvironmentSnapshot{}, status.Error(codes.NotFound, "sandbox not found")
+		return EnvironmentSnapshot{}, status.Error(codes.NotFound, "Environment not found")
 	}
 	return current, nil
 }
 
 // Detached input is authorized against the durable Session owner. Never look
-// up a replacement Sandbox by name to authorize a retained Session.
+// up a replacement Environment by name to authorize a retained Session.
 func (s *Service) commandTarget(ctx context.Context, sessionID string, caller store.Caller, input bool) (*store.Session, error) {
 	session, err := s.Store.GetSessionForCaller(ctx, sessionID, caller)
 	if err != nil {
@@ -459,7 +459,7 @@ func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitI
 			SubmitInput: &commandpb.SubmitInput{Text: request.GetText()},
 		}})
 	if status.Code(err) == codes.NotFound {
-		return nil, status.Error(codes.NotFound, "target Session or Sandbox may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send")
+		return nil, status.Error(codes.NotFound, "target Session or Environment may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send")
 	}
 	if err != nil {
 		return nil, err
@@ -553,7 +553,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	// The Dispatcher is the authority for the Identity a Session executes as: the exact Identity its
-	// Sandbox names now, recorded once with its UID. ServiceAccounts authenticate platform actors;
+	// Environment names now, recorded once with its UID. ServiceAccounts authenticate platform actors;
 	// they are never Session execution principals.
 	var execution store.SessionExecution
 	if isIdentityCaller {
@@ -565,13 +565,13 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	} else {
 		identity, identityFound, err := s.executionIdentity(ctx, current)
 		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
+			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
 		}
 		if !identityFound {
-			return nil, status.Error(codes.FailedPrecondition, "sandbox execution identity unavailable")
+			return nil, status.Error(codes.FailedPrecondition, "Environment execution identity unavailable")
 		}
 		if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
-			return nil, status.Error(codes.FailedPrecondition, "sandbox execution identity is incomplete")
+			return nil, status.Error(codes.FailedPrecondition, "Environment execution identity is incomplete")
 		}
 		execution.Identity = identity
 	}
@@ -579,7 +579,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		named.Name = execution.Identity.GetName()
 	}
 	if !store.SameIdentity(named, execution.Identity) {
-		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
+		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as")
 	}
 	commit := func(ctx context.Context) (*store.Session, error) {
 		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.Name, current.UID, sessionPlacement,
@@ -592,14 +592,14 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 					return err
 				}
 				if latest.UID != current.UID || latest.Name != current.Name {
-					return status.Error(codes.FailedPrecondition, "sandbox identity changed")
+					return status.Error(codes.FailedPrecondition, "Environment identity changed")
 				}
 				identityNow, found, err := s.executionIdentity(ctx, latest)
 				if err != nil {
-					return rpcerror.Fail(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
+					return rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
 				}
 				if !found || identityNow == nil || identityNow.GetName() == "" || identityNow.GetUid() == "" || !store.SameIdentity(identityNow, execution.Identity) {
-					return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
+					return status.Error(codes.FailedPrecondition, "Environment execution identity changed")
 				}
 				return nil
 			})
@@ -610,11 +610,11 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		row, err = commit(ctx)
 	}
 	if err != nil {
-		if errors.Is(err, store.ErrThreadIDInUse) && !isAppCaller(caller) {
+		if errors.Is(err, store.ErrSessionIDInUse) && !isAppCaller(caller) {
 			return nil, status.Error(codes.NotFound, "session not found")
 		}
 		if isIdentityCaller && errors.Is(err, store.ErrEnvironmentDeleted) {
-			return nil, status.Error(codes.NotFound, "sandbox not found")
+			return nil, status.Error(codes.NotFound, "Environment not found")
 		}
 		return nil, apiError(err)
 	}

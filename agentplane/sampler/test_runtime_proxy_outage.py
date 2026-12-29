@@ -158,16 +158,16 @@ async def _settled_cell(
 
 
 async def _start_live_read(
-    stack: GatewayStack, sandbox: EnvironmentCluster, tmp_path: Path, read_call_id: str
+    stack: GatewayStack, environment: EnvironmentCluster, tmp_path: Path, read_call_id: str
 ) -> LiveRead:
     """Start a turn whose process prints `once` and waits; dispatch a blocking read of it to the executor."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     release = workspace / "release"
     request = create_request(workspace)
-    request.spec.placement.central_sampler_v1.executor_environment_uid = sandbox.uid
+    request.spec.placement.central_sampler_v1.executor_environment_uid = environment.uid
     session_id = request.session_id
-    await create_and_wait(stack.dispatcher, request.spec, sandbox.execution_identity, session_id=session_id)
+    await create_and_wait(stack.dispatcher, request.spec, environment.execution_identity, session_id=session_id)
     await admitted(
         stack.dispatcher,
         await stack.dispatcher.submit_input(session_id, FIRST_TURN, "Run one process across a Runtime proxy outage."),
@@ -269,13 +269,13 @@ async def _finish_and_accept_next_input(
 
 @pytest.mark.parametrize("stop", ["roll", "crash"])
 async def test_live_read_resumes_across_runtime_proxy_outage(
-    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path, stop: Literal["roll", "crash"]
+    environment: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path, stop: Literal["roll", "crash"]
 ) -> None:
     """The in-flight read fails over to the same native session once a rolled or crashed proxy returns."""
     stack = gateway_stack
     proxy = stack.environments.runtime_proxy
     assert proxy is not None
-    live = await _start_live_read(stack, sandbox, tmp_path, "read")
+    live = await _start_live_read(stack, environment, tmp_path, "read")
     async with capture_sampler_failure(stack.store, live.session_id):
 
         async def while_stopped() -> None:
@@ -297,13 +297,13 @@ async def test_live_read_resumes_across_runtime_proxy_outage(
 
 @pytest.mark.parametrize("executor_reconnect_timeout_s", [3])
 async def test_outage_past_resume_budget_reports_unknown_outcome(
-    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path
+    environment: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path
 ) -> None:
     """An outage longer than the resume budget fails the read as uncertain; the next call resumes the session."""
     stack = gateway_stack
     proxy = stack.environments.runtime_proxy
     assert proxy is not None
-    live = await _start_live_read(stack, sandbox, tmp_path, "read")
+    live = await _start_live_read(stack, environment, tmp_path, "read")
     async with capture_sampler_failure(stack.store, live.session_id):
         settled: list[tuple[ModelExchange[Request], str]] = []
 
@@ -323,7 +323,7 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
         assert "Output interrupted" in read, read
         assert "The command was not replayed" in read, read
 
-        await stack.environments.wait_for_runner(stack.remote, sandbox)
+        await stack.environments.wait_for_runner(stack.remote, environment)
         await send_cell(exchange, "probe", f'text((await tools.exec_command({{cmd: "cat {MARKER}"}})).output);')
         exchange, probe = await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "probe")
         assert "Script completed" in probe, probe
@@ -335,13 +335,13 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
 
 
 async def test_exec_server_loss_during_outage_notifies_model(
-    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
+    environment: EnvironmentCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
 ) -> None:
     """The exec-server dies while the proxy is down; the model learns its session is gone and continues on a new one."""
     stack = gateway_stack
     proxy = stack.environments.runtime_proxy
     assert proxy is not None
-    live = await _start_live_read(stack, sandbox, tmp_path, "read")
+    live = await _start_live_read(stack, environment, tmp_path, "read")
     async with capture_sampler_failure(stack.store, live.session_id):
 
         async def while_stopped() -> None:

@@ -113,7 +113,8 @@ from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
-from cluster.cdk8s.agentplane.database import DbProps
+from cluster.cdk8s.agentplane.database import DbProps, postgres
+from cluster.cdk8s.agentplane.database_reader import grant_job
 from cluster.cdk8s.agentplane.egress_credentials import (
     STAGING_CREDENTIALS_NAMESPACE,
     EgressCredentials,
@@ -134,7 +135,7 @@ from cluster.cdk8s.agentplane.environment import (
     ServiceActionGroupProps,
     WebPushProps,
 )
-from cluster.cdk8s.agentplane.environment_pod import KeyFile, RunnerPodTemplate
+from cluster.cdk8s.agentplane.environment_pod import RunnerPodTemplate
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
@@ -318,15 +319,6 @@ _RUNTIME_CATALOG = runtime_catalog(
     STAGING_APP_MODELS, templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME), central_sampler_enabled=True
 )
 _ENVIRONMENT_TOOLS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/environment-tools"
-# The canonical BuildBuddy key, projected into the Environment Runtime workload containers for real `bbr` runs and
-# named there for the harnesses it spawns (agentplane/egress/docs/buildbuddy_remote_auth.md's stopgap). ESO
-# copies the secret below; the egress policy still bounds where the key can travel.
-_BUILDBUDDY_KEY = KeyFile(
-    secret_name="buildbuddy-api-key",
-    mount_path="/run/buildbuddy",
-    file_name="api-key",
-    env_var="BBR_BUILDBUDDY_API_KEY_FILE",
-)
 
 # The token the app exchanges its login for, and the one the Action Service accepts
 # from operators: the same Authentik application.
@@ -804,7 +796,7 @@ def environment() -> Environment:
     )
     # Only the operator app allocates Volumes.
     pod_pools = {POD_TEMPLATE: _HDD_POOL, SSD_POD_TEMPLATE: _SSD_POOL}
-    for preset in config.sandbox_preset_list:
+    for preset in config.environment_preset_list:
         for slot, size_gib in (
             (preset.workspace, _WORKSPACE_SIZE_GIB),
             (preset.harness_store, template_storage.STATE_SIZE_GIB),
@@ -1178,7 +1170,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         ),
         environment_template_name=POD_TEMPLATE,
         environment_tools_image=_ENVIRONMENT_TOOLS_IMAGE,
-        environment_runtime_key_files=(_BUILDBUDDY_KEY,),
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
@@ -1217,7 +1208,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         env,
         name=SSD_POD_TEMPLATE,
         image=_ENVIRONMENT_TOOLS_IMAGE,
-        key_files=(_BUILDBUDDY_KEY,),
         storage_class=piraeus_storage.SSD_LOCAL,
         codex_config_values=PRODUCTION_CONFIG,
     )
@@ -1240,14 +1230,14 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     haku_gitlab_ci_egress = egress_gateway.add_gateway(
         chart, env, namespace=haku_gitlab_ci.NAMESPACE, clients=(haku_gitlab_ci.JOB_PODS,)
     )
-    # Reuse the canonical key via ESO; do not grant the sandbox ServiceAccount get-secrets RBAC. The
-    # environment-tools template projects `_BUILDBUDDY_KEY` into its workload containers only.
+    # TODO: Let agents that run builds read this Secret with a placeholder Kubernetes token, so `bbr` can
+    # authenticate in an Environment. Pods started before the templates stopped mounting it still use it.
     credential_external_secret(
         chart,
         namespace=STAGING_NAMESPACE,
-        target=_BUILDBUDDY_KEY.secret_name,
+        target="buildbuddy-api-key",
         source="buildbuddy-api-key",
-        key=_BUILDBUDDY_KEY.file_name,
+        key="api-key",
         store=external_creds.STORE_NAME,
     )
     observer_webhook = github_observer.webhook_service(STAGING_NAMESPACE)
@@ -1504,7 +1494,15 @@ def _add_standing_identity_access(chart: Chart, env: Environment) -> None:
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    return control_plane_workload.serving_chart(app, env=env)
+    chart = control_plane_workload.serving_chart(app, env=env)
+    grant_job(
+        chart,
+        cluster=postgres(env),
+        database=Database.SESSION_DISPATCHER,
+        tables=READER_TABLES.public[Database.SESSION_DISPATCHER],
+        records=READER_TABLES.environment_records,
+    )
+    return chart
 
 
 def _add_session_secret(scope: Chart) -> None:

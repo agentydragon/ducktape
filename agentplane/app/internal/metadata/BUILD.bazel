@@ -3,13 +3,13 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
 go_library(
-    name = "threads",
+    name = "metadata",
     srcs = [
         "notices.go",
         "seen.go",
         "store.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/threads",
+    importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/metadata",
     deps = [
         "//agentplane/app/internal/preferences",
         "//agentplane/app/internal/sqlcdb",
@@ -22,7 +22,7 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = ["store_integration_test.go"],
-    embed = [":threads"],
+    embed = [":metadata"],
     tags = ["requires_docker"],
     deps = [
         "//agentplane/app/internal/preferences",

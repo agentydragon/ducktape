@@ -1,10 +1,10 @@
 /**
- * The visual harness's thread sync: a scene's rows and bodies, each thread held whole as a window
+ * The visual harness's session sync: a scene's rows and bodies, each session held whole as a window
  * that has caught up holds it, or in the sync state the scene names.
  */
 import { createContext, type JSX, type ReactNode, useContext, useSyncExternalStore } from "react";
 
-import type { ThreadEntity, ThreadPayloadReference } from "../../history_service/api/history_service_pb";
+import type { SessionViewEntity, SessionViewPayloadReference } from "../../history_service/api/history_service_pb";
 import {
   confirmedCommandIds,
   type Payload,
@@ -14,7 +14,7 @@ import {
 import { Listeners } from "../transport/listeners";
 import type { StreamConnection } from "../transport/stream_reader";
 
-/** How a scene's threads stand with History, whatever their rows. */
+/** How a scene's sessions stand with History, whatever their rows. */
 export type FixtureSyncState =
   /** Every row, followed live. */
   | "live"
@@ -24,25 +24,28 @@ export type FixtureSyncState =
   | "savedCatchingUp"
   /** Every row, while the stream that follows them is retried after `lastError`. */
   | "reconnecting"
-  /** No window: opening the thread fails with `lastError` and is retried. */
+  /** No window: opening the session fails with `lastError` and is retried. */
   | "unavailable"
-  /** No window yet: the thread's first one has not opened. */
+  /** No window yet: the session's first one has not opened. */
   | "waiting";
 
-export const FIXTURE_SYNC_ERROR = "thread stream is temporarily unavailable";
+export const FIXTURE_SYNC_ERROR = "session stream is temporarily unavailable";
 
-export interface FixtureThreads {
-  rows(sessionId: string): ThreadEntity[];
+export interface FixtureSessions {
+  rows(sessionId: string): SessionViewEntity[];
   /** The body a reference names, as far as its revision reaches; null if it has none yet. */
-  body(reference: ThreadPayloadReference): string | null;
+  body(reference: SessionViewPayloadReference): string | null;
   state(): FixtureSyncState;
 }
 
-/** A thread sync over `threads`; `changed` tells the threads' readers to read them again. */
-export function fixtureSessionHistorySync(threads: FixtureThreads): { sync: SessionHistorySync; changed: () => void } {
+/** A session sync over `sessions`; `changed` tells the sessions' readers to read them again. */
+export function fixtureSessionHistorySync(sessions: FixtureSessions): {
+  sync: SessionHistorySync;
+  changed: () => void;
+} {
   const changes = new Listeners();
   let version = 0;
-  let shownState = threads.state();
+  let shownState = sessions.state();
   // One object per state, as a window keeps its connection until it changes: the stream status
   // registry re-reports a connection whenever its identity changes.
   let connection = connectionFor(shownState, Date.now());
@@ -63,7 +66,7 @@ export function fixtureSessionHistorySync(threads: FixtureThreads): { sync: Sess
     const sessionId = useSessionId();
     if (shownState === "unavailable") return { window: null, error: FIXTURE_SYNC_ERROR };
     if (shownState === "waiting") return { window: null, error: null };
-    const rows = shownState === "catchingUp" ? [] : threads.rows(sessionId);
+    const rows = shownState === "catchingUp" ? [] : sessions.rows(sessionId);
     return {
       window: {
         rows,
@@ -80,20 +83,20 @@ export function fixtureSessionHistorySync(threads: FixtureThreads): { sync: Sess
     };
   }
 
-  function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
+  function useCommandRows(commandIds: readonly string[]): SessionViewEntity[] {
     const selected = new Set(commandIds);
-    return threads.rows(useSessionId()).filter((row) => row.entity.case === "command" && selected.has(row.entityId));
+    return sessions.rows(useSessionId()).filter((row) => row.entity.case === "command" && selected.has(row.entityId));
   }
 
-  function usePayload(reference: ThreadPayloadReference): Payload {
+  function usePayload(reference: SessionViewPayloadReference): Payload {
     useSessionId();
-    return { body: threads.body(reference), error: null, retry: () => undefined };
+    return { body: sessions.body(reference), error: null, retry: () => undefined };
   }
 
   return {
     sync: { HistoryProvider, useHistory, useCommandRows, usePayload },
     changed: () => {
-      const state = threads.state();
+      const state = sessions.state();
       if (state !== shownState) {
         // A reconnecting stream counts its outage from when the scene's sync last left `live`.
         connection = connectionFor(state, shownState === "live" ? Date.now() : connection.since);

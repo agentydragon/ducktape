@@ -40,7 +40,7 @@ from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, RUNTIME_
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
-from agentplane.testing.native_gateway_fixtures import runtime_client as sandbox_control
+from agentplane.testing.native_gateway_fixtures import runtime_client as environment_control
 from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.tls import TEST_SERVER_DNS
 
@@ -56,7 +56,7 @@ pytest_plugins = (
 )
 
 
-__all__ = ["history_service", "history_writer_namespaces", "sandbox_control"]
+__all__ = ["environment_control", "history_service", "history_writer_namespaces"]
 
 
 @pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids=["codex"])
@@ -70,12 +70,12 @@ class TestGatewayContinuity:
         self,
         api_server: KubernetesApiServer,
         policy_controllers: PolicyControllers,
-        sandbox: EnvironmentCluster,
+        environment: EnvironmentCluster,
         tmp_path: Path,
     ) -> AsyncIterator[DispatcherProcess]:
         async with run_dispatcher_with_environment(
             api_server.kubeconfig,
-            policy_controller=await policy_controllers.serving(sandbox.namespace),
+            policy_controller=await policy_controllers.serving(environment.namespace),
             runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
         ) as gateway:
             yield gateway
@@ -84,7 +84,7 @@ class TestGatewayContinuity:
     async def sibling_environment_service(
         self,
         api_server: KubernetesApiServer,
-        sandbox: EnvironmentCluster,
+        environment: EnvironmentCluster,
         gateway_service: DispatcherProcess,
         runner: RunningRunner,
     ) -> AsyncIterator[EnvironmentServiceProcess]:
@@ -105,14 +105,14 @@ class TestGatewayContinuity:
                 request_timeout_s=20,
                 channel_credentials=replica.channel_credentials(SESSIONS_URI),
             )
-            await replica.wait_for_runner(replica_client, sandbox)
+            await replica.wait_for_runner(replica_client, environment)
             yield replica
 
     async def test_runtime_reads_and_incarnation_fences(
-        self, sibling_environment_service: EnvironmentServiceProcess, sandbox: EnvironmentCluster
+        self, sibling_environment_service: EnvironmentServiceProcess, environment: EnvironmentCluster
     ) -> None:
         peer = sibling_environment_service
-        metadata = ((ENVIRONMENT_UID_HEADER, sandbox.uid),)
+        metadata = ((ENVIRONMENT_UID_HEADER, environment.uid),)
         async with (
             grpc.aio.secure_channel(peer.runtime_target, peer.channel_credentials(SESSIONS_URI)) as gateway_channel,
             grpc.aio.secure_channel(peer.target, peer.channel_credentials(SESSIONS_URI)) as runtime_channel,
@@ -122,17 +122,20 @@ class TestGatewayContinuity:
             for _ in range(2):
                 async with grpc.aio.secure_channel(peer.target, peer.channel_credentials(APP_URI)) as watch_channel:
                     watch = environment_service_pb2_grpc.EnvironmentServiceStub(watch_channel).WatchEnvironment(
-                        environment_service_pb2.WatchEnvironmentRequest(environment_uid=sandbox.uid), timeout=15
+                        environment_service_pb2.WatchEnvironmentRequest(environment_uid=environment.uid), timeout=15
                     )
                     observation = await watch.read()
                     assert isinstance(observation, environment_service_pb2.WatchEnvironmentResponse)
-                    assert (observation.environment.name, observation.environment.uid) == (sandbox.name, sandbox.uid)
+                    assert (observation.environment.name, observation.environment.uid) == (
+                        environment.name,
+                        environment.uid,
+                    )
             runtime: environment_runtime_pb2_grpc.EnvironmentRuntimeAsyncStub = (
                 environment_runtime_pb2_grpc.EnvironmentRuntimeStub(runtime_channel)
             )
             status = await runtime.GetStatus(
                 session_pb2.GetStatusRequest(),
-                metadata=(*metadata, (INCARNATION_UID_HEADER, sandbox.pod_uid)),
+                metadata=(*metadata, (INCARNATION_UID_HEADER, environment.pod_uid)),
                 timeout=5,
             )
             assert status.environment_runtime_boot_id
@@ -154,11 +157,11 @@ class TestGatewayContinuity:
             environments = environment_service_pb2_grpc.EnvironmentServiceStub(channel)
             diagnostics = (
                 await environments.GetRuntimeDiagnostics(
-                    environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=sandbox.uid), timeout=5
+                    environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=environment.uid), timeout=5
                 )
             ).diagnostics
-            assert diagnostics.environment_uid == sandbox.uid
-            assert diagnostics.incarnation_uid == sandbox.pod_uid
+            assert diagnostics.environment_uid == environment.uid
+            assert diagnostics.incarnation_uid == environment.pod_uid
             assert diagnostics.HasField("observed_at")
             assert diagnostics.status.environment_runtime_boot_id == status.environment_runtime_boot_id
             app_runtime = environment_runtime_pb2_grpc.EnvironmentRuntimeStub(channel)
@@ -184,7 +187,7 @@ class TestGatewayContinuity:
         self,
         gateway_service: DispatcherProcess,
         sibling_environment_service: EnvironmentServiceProcess,
-        sandbox: EnvironmentCluster,
+        environment: EnvironmentCluster,
         runner: RunningRunner,
         tmp_path: Path,
     ) -> None:
@@ -197,19 +200,21 @@ class TestGatewayContinuity:
             request_timeout_s=20,
             channel_credentials=sibling_environment_service.channel_credentials(SESSIONS_URI),
         )
-        gateway_a_runner = gateway_a_client.runner(sandbox.destination)
-        gateway_b_runner = gateway_b_client.runner(sandbox.destination)
+        gateway_a_runner = gateway_a_client.runner(environment.destination)
+        gateway_b_runner = gateway_b_client.runner(environment.destination)
         boot_id = (await gateway_a_runner.status()).environment_runtime_boot_id
         assert boot_id
 
         async def check_runtime(peer: EnvironmentRunner) -> None:
             assert (await peer.status()).environment_runtime_boot_id == boot_id
-            await peer.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+            await peer.list_sessions(expected_incarnation_uid=environment.pod_uid)
 
-        await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+        await gateway_a_runner.list_sessions(expected_incarnation_uid=environment.pod_uid)
         await check_runtime(gateway_b_runner)
 
-        scope = executor_pb2.ExecutionScope(destination=sandbox.destination, expected_incarnation_uid=sandbox.pod_uid)
+        scope = executor_pb2.ExecutionScope(
+            destination=environment.destination, expected_incarnation_uid=environment.pod_uid
+        )
         scope.session_id = f"gateway-replica-{uuid4().hex}"
         workspace = tmp_path
         ready = workspace / "replica-process-ready"
@@ -246,8 +251,8 @@ class TestGatewayContinuity:
             executor_b = executor_pb2_grpc.ExecutorStub(sibling_channel)
             dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(dispatcher_channel)
             management = environment_service_pb2_grpc.EnvironmentServiceStub(dispatcher_channel)
-            request = environment_service_pb2.GetEnvironmentRequest(environment_uid=sandbox.uid)
-            assert (await management.GetEnvironment(request, timeout=5)).environment.uid == sandbox.uid
+            request = environment_service_pb2.GetEnvironmentRequest(environment_uid=environment.uid)
+            assert (await management.GetEnvironment(request, timeout=5)).environment.uid == environment.uid
             opened = cast(
                 grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
                 executor_a.OpenSession(executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex)),
@@ -304,8 +309,8 @@ class TestGatewayContinuity:
                 await asyncio.wait_for(runtime_channel.channel_ready(), timeout=10)
                 direct_executor = executor_pb2_grpc.ExecutorStub(runtime_channel)
                 current_runtime_metadata = {
-                    "agentplane-sandbox-uid": sandbox.uid,
-                    "agentplane-incarnation-uid": sandbox.pod_uid,
+                    "agentplane-sandbox-uid": environment.uid,
+                    "agentplane-incarnation-uid": environment.pod_uid,
                     "agentplane-environment-runtime-boot-id": boot_id,
                 }
                 stale_runtime_cases = (
@@ -368,7 +373,7 @@ class TestGatewayContinuity:
 
             async def check_environment_a_gap() -> None:
                 assert gateway_service.environment_service.process.returncode is not None
-                await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+                await gateway_a_runner.list_sessions(expected_incarnation_uid=environment.pod_uid)
                 held = await resume(executor_a)
                 held.cancel()
                 await check_runtime(gateway_b_runner)
@@ -383,20 +388,20 @@ class TestGatewayContinuity:
                 async with asyncio.timeout(15):
                     while True:
                         try:
-                            await gateway_b_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+                            await gateway_b_runner.list_sessions(expected_incarnation_uid=environment.pod_uid)
                         except ServiceError as exc:
                             if exc.code != grpc.StatusCode.UNAVAILABLE:
                                 raise
                             break
                         await asyncio.sleep(0.2)
-                await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+                await gateway_a_runner.list_sessions(expected_incarnation_uid=environment.pod_uid)
                 replacement = await resume(executor_a)
                 replacement.cancel()
 
             await sibling_environment_service.restart(while_stopped=check_expired_peer)
-            await sibling_environment_service.wait_for_runner(gateway_b_client, sandbox)
+            await sibling_environment_service.wait_for_runner(gateway_b_client, environment)
             opened.cancel()
-            await gateway_service.environment_service.wait_for_runner(gateway_a_client, sandbox)
+            await gateway_service.environment_service.wait_for_runner(gateway_a_client, environment)
             await check_runtime(gateway_a_runner)
             await check_runtime(gateway_b_runner)
             resumed = await resume(executor_a)
@@ -417,7 +422,7 @@ class TestGatewayContinuity:
             await gateway_service.restart(while_stopped=check_control_plane_gap)
             assert old_control_plane_process.returncode is not None
             await dispatcher.ListSessions(session_dispatcher_pb2.ListSessionsRequest(), timeout=5)
-            assert (await management.GetEnvironment(request, timeout=5)).environment.uid == sandbox.uid
+            assert (await management.GetEnvironment(request, timeout=5)).environment.uid == environment.uid
             assert not release.exists()
             release.touch()
             async with asyncio.timeout(15):
@@ -455,13 +460,13 @@ class TestGatewayContinuity:
             resumed.cancel()
 
         await runner.restart()
-        await sibling_environment_service.wait_for_runner(gateway_b_client, sandbox)
+        await sibling_environment_service.wait_for_runner(gateway_b_client, environment)
         new_boot = (await gateway_a_runner.status()).environment_runtime_boot_id
         assert new_boot
         assert new_boot != boot_id
         assert (await gateway_b_runner.status()).environment_runtime_boot_id == new_boot
         for peer in (gateway_a_runner, gateway_b_runner):
-            await peer.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+            await peer.list_sessions(expected_incarnation_uid=environment.pod_uid)
 
 
 if __name__ == "__main__":

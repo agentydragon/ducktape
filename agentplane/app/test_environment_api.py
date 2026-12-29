@@ -17,21 +17,21 @@ __all__ = ["reconciled_site"]
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
-async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
-    http: httpx.AsyncClient, sandbox: ControllerSite, gateway_access: GatewayAccess
+async def test_go_app_creates_an_environment_and_rejects_invalid_create_requests(
+    http: httpx.AsyncClient, environment: ControllerSite, gateway_access: GatewayAccess
 ) -> None:
     record = await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
     response = await rpc(
         http,
         "environments",
         "CreateEnvironment",
-        {"name": "created", "template": sandbox.template, "actingIdentityUid": record.identity.uid},
+        {"name": "created", "template": environment.template, "actingIdentityUid": record.identity.uid},
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "created"
     assert response.json()["uid"]
     target = ParseDict(response.json(), environment_service_pb2.CreateEnvironmentResponse())
-    await sandbox.run_pod(target)
+    await environment.run_pod(target)
     target_request = {"environmentUid": target.uid}
     created_response = await rpc(http, "environments", "GetEnvironment", target_request)
     assert created_response.status_code == 200, created_response.text
@@ -69,10 +69,10 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     assert (await rpc(http, "environments", "GetEnvironment", target_request)).status_code == 200
     suspended = await rpc(http, "environments", "SuspendEnvironment", target_request)
     assert suspended.status_code == 200, suspended.text
-    await sandbox.wait_suspended(target.uid)
+    await environment.wait_suspended(target.uid)
     deleted = await rpc(http, "environments", "DeleteEnvironment", target_request)
     assert deleted.status_code == 200, deleted.text
-    await sandbox.wait_removed(target)
+    await environment.wait_removed(target)
     assert (await rpc(http, "environments", "GetEnvironment", target_request)).status_code == 404
 
     invalid = await rpc(

@@ -25,22 +25,22 @@ async def open_resources(
         client = await resources.enter_async_context(
             Client.connect(base_url=base_url, token=token, dispatcher=dispatcher)
         )
-        sandbox = await resources.enter_async_context(environment_scope(cluster, client, phase_tracer))
+        environments = await resources.enter_async_context(environment_scope(cluster, client, phase_tracer))
 
         if native_diagnostics:
 
             async def diagnostics() -> None:
-                for uid in client.opened_sandbox_uids:
+                for uid in client.opened_environment_uids:
                     with phase_tracer.start_as_current_span(
                         "system_test.diagnostics", attributes={"sandbox.uid": str(uid)}
                     ):
-                        await native_artifacts.capture(client, sandbox_uid=uid)
+                        await native_artifacts.capture(client, environment_uid=uid)
 
             # ExitStack runs diagnostics before deleting guests, and closes their client last.
             resources.push_async_callback(diagnostics)
         error: BaseException | None = None
         try:
-            yield client, sandbox
+            yield client, environments
         except BaseException as caught:
             error = caught
             raise

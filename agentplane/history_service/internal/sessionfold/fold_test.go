@@ -254,7 +254,7 @@ func TestEffortChangeSettlesItsCommandAndUpdatesControls(t *testing.T) {
 	if got := store.state.Controls.AppliedReasoningEffort; got == nil || *got != "high" {
 		t.Errorf("applied reasoning effort = %v, want high", got)
 	}
-	if command.Outcome != historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_EFFECTED || command.RequestedValue == nil || *command.RequestedValue != "high" {
+	if command.Outcome != historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_EFFECTED || command.RequestedValue == nil || *command.RequestedValue != "high" {
 		t.Errorf("command = %+v, want effected with requested value high", command)
 	}
 	if got := result.LifecycleUpserts[0].Event.GetReasoningEffortChanged(); got == nil {
@@ -295,7 +295,7 @@ func TestParallelOldItemUpdatesKeepPositionsFieldsAndEvidence(t *testing.T) {
 	if got := store.payloads[*first.Output]; got != "" {
 		t.Errorf("output body = %q, want the authoritative empty output", got)
 	}
-	if first.Output.Field != historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_OUTPUT || first.Arguments.Field != historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_ARGUMENTS {
+	if first.Output.Field != historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT || first.Arguments.Field != historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS {
 		t.Errorf("payload fields = %s, %s", first.Output.Field, first.Arguments.Field)
 	}
 	if first.Completion != (ToolCompletion{Succeeded: false}) || answer.Completion != (TextCompletion{}) {
@@ -312,21 +312,21 @@ func TestParallelOldItemUpdatesKeepPositionsFieldsAndEvidence(t *testing.T) {
 	}
 }
 
-func streaming(cursor uint64, field historypb.ThreadPayloadField, text string) *eventlogpb.EventEntry {
+func streaming(cursor uint64, field historypb.SessionViewPayloadField, text string) *eventlogpb.EventEntry {
 	switch field {
-	case historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT:
+	case historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT:
 		return textDelta(cursor, "item", text)
-	case historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_ARGUMENTS:
+	case historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS:
 		return argumentsDelta(cursor, "item", text)
 	}
 	return outputDelta(cursor, "item", text)
 }
 
-func authoritative(cursor uint64, field historypb.ThreadPayloadField, text string) *eventlogpb.EventEntry {
+func authoritative(cursor uint64, field historypb.SessionViewPayloadField, text string) *eventlogpb.EventEntry {
 	switch field {
-	case historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT:
+	case historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT:
 		return textCompleted(cursor, "item", text)
-	case historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_ARGUMENTS:
+	case historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS:
 		return toolArguments(cursor, "item", text)
 	}
 	return toolCompleted(cursor, "item", text, true)
@@ -348,7 +348,7 @@ func partitions(entries []*eventlogpb.EventEntry, visit func([][]*eventlogpb.Eve
 }
 
 func TestAnAuthoritativeValueKeepsTheBodyOnlyWhenItIsWhatStreamed(t *testing.T) {
-	for _, field := range []historypb.ThreadPayloadField{historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT, historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_ARGUMENTS, historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_OUTPUT} {
+	for _, field := range []historypb.SessionViewPayloadField{historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT} {
 		for _, test := range []struct {
 			name   string
 			deltas []string
@@ -407,7 +407,7 @@ func TestAnAuthoritativeValueKeepsTheBodyOnlyWhenItIsWhatStreamed(t *testing.T) 
 func TestCommandsSettleCoalescedInputAndObservedModelEffect(t *testing.T) {
 	store := replay(t, script(), 17)
 	for _, id := range []string{"input-1", "input-2", "model-1"} {
-		if got := store.commands[id].Outcome; got != historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_EFFECTED {
+		if got := store.commands[id].Outcome; got != historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_EFFECTED {
 			t.Errorf("command %s outcome = %s, want effected", id, got)
 		}
 	}
@@ -460,7 +460,7 @@ func TestBlockedQueueFailureAfterConfirmedInputPreservesOutcomeAndEvidenceAcross
 	)
 
 	command := store.commands["test-input"]
-	if command.Outcome != historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_EFFECTED || command.OutcomeCursor == nil || *command.OutcomeCursor != 2 || command.OutcomeReason != nil {
+	if command.Outcome != historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_EFFECTED || command.OutcomeCursor == nil || *command.OutcomeCursor != 2 || command.OutcomeReason != nil {
 		t.Fatalf("command = %+v, want the confirmed input effect at cursor 2", command)
 	}
 	if got := result.State.Position.ThroughCursor; got != 6 {
@@ -582,7 +582,7 @@ func TestRejectsWrongFieldRefAndUnknownKindWithoutMutatingInputs(t *testing.T) {
 	prior := store.items["item"]
 	invalid := Item{
 		ProjectionEpoch: testEpoch, ItemID: "item", Cursor: prior.Cursor, RevisionCursor: prior.RevisionCursor,
-		Text: &PayloadRef{testEpoch, 1, "item", historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_OUTPUT, 1, 1},
+		Text: &PayloadRef{testEpoch, 1, "item", historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT, 1, 1},
 	}
 	_, err := Advance(store.state, EventBatch{
 		SourceID: testSource, AfterCursor: 1, Entries: []*eventlogpb.EventEntry{textDelta(2, "item", "y")},
@@ -798,7 +798,7 @@ func TestTouchedKeysAreSortedAndDropEmptyIdentities(t *testing.T) {
 	if want := []string{"m"}; !reflect.DeepEqual(keys.CommandIDs, want) {
 		t.Errorf("command ids = %v, want %v", keys.CommandIDs, want)
 	}
-	if want := []ItemField{{"a", historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_ARGUMENTS}, {"b", historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT}}; !reflect.DeepEqual(keys.Completed, want) {
+	if want := []ItemField{{"a", historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS}, {"b", historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT}}; !reflect.DeepEqual(keys.Completed, want) {
 		t.Errorf("completed = %v, want %v", keys.Completed, want)
 	}
 }

@@ -193,14 +193,11 @@ func (s *Store) RevokeWorkloadRegistration(ctx context.Context, record registrat
 }
 
 func notifyRegistration(ctx context.Context, tx *sql.Tx, record registration.Registration) error {
-	// Keep waking name-keyed readers through a mixed-version rollout.
-	if err := postgres.Notify(ctx, tx, RegistrationsChannel, record.Namespace+"/"+record.Name); err != nil {
-		return err
-	}
+	payload := ""
 	if env, ok := record.Holder.(registration.Environment); ok {
-		return postgres.Notify(ctx, tx, RegistrationsChannel, "environment:"+string(env.UID))
+		payload = "environment:" + string(env.UID)
 	}
-	return nil
+	return postgres.Notify(ctx, tx, RegistrationsChannel, payload)
 }
 
 // SubscribeRegistrations wakes after a registration row changed in any replica, or the LISTEN
@@ -213,12 +210,11 @@ func (s *Store) SubscribeRegistrations() (<-chan struct{}, func(), error) {
 }
 
 // SubscribeRegistration follows the Environment across registration replacement.
-// Legacy writers send only the name key or an empty notification.
-func (s *Store) SubscribeRegistration(environmentUID, namespace, name string) (<-chan struct{}, func(), error) {
+func (s *Store) SubscribeRegistration(environmentUID string) (<-chan struct{}, func(), error) {
 	if s.changes == nil {
 		return nil, nil, errors.New("registration store is not listening")
 	}
-	return s.changes.SubscribeKey(RegistrationsChannel, "environment:"+environmentUID, namespace+"/"+name, "")
+	return s.changes.SubscribeKey(RegistrationsChannel, "environment:"+environmentUID)
 }
 
 func checkRegistrationWrite(result int64, err error) error {

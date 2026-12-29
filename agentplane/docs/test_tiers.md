@@ -39,7 +39,7 @@ must finish before it allows.
 Use the named synchronization point before injecting a fault. Check recovery on the same
 Session. A successful follow-up alone cannot prove what happened to the original operation.
 
-- **Sandbox owner lost mid-write.** Component tests hand the Sandbox to a successor at each step:
+- **Environment owner lost mid-write.** Component tests hand the Environment to a successor at each step:
   [TestLostPodCreateReplyAcrossRestart](../controlplane/environments/internal/controller/controller_test.go)
   (Pod create), [TestStaleEmptyWorkloadCannotUnbindSuccessor](../controlplane/environments/internal/controller/controller_test.go)
   and [TestWriterLossDuringCredentialRevocation](../controlplane/environments/controlplane/writer_test.go)
@@ -64,9 +64,9 @@ Session. A successful follow-up alone cannot prove what happened to the original
 - **History unavailable.** [test_gateway_shell_patch_and_history_survive_executor_loss](../sampler/test_gateway_integration.py)
   stops History with a turn active. Finish the turn, restart History and compare its backfill
   with the exact sampler event suffix before submitting more input.
-- **Executor replaced after suspension.** [test_pod_central_sampler_exec_resumes_after_sandbox_suspend_resume](../system_tests/suites/mcp/test_services_central.py)
-  requires a new Pod UID under the same Sandbox and records the incarnation transition.
-  [two_harness_threads_keep_their_context_after_sandbox_suspend_resume](../system_tests/scenarios/suspend_resume.py)
+- **Executor replaced after suspension.** [test_pod_central_sampler_exec_resumes_after_environment_suspend_resume](../system_tests/suites/mcp/test_services_central.py)
+  requires a new Pod UID under the same Environment and records the incarnation transition.
+  [two_harness_sessions_keep_their_context_after_environment_suspend_resume](../system_tests/scenarios/suspend_resume.py)
   checks credential replacement, the archived prefix and each resumed conversation.
 - **Interrupt during notification delivery.** [test_interrupt_discards_queued_notify_output](../sampler/test_service.py)
   holds the provider request until a cell notification is durably queued. Interrupt, restart

@@ -34,7 +34,7 @@ import {
   SessionActivitySchema,
   type SessionActivity,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { FeedStatus, type ThreadEntity } from "../../history_service/api/history_service_pb";
+import { FeedStatus, type SessionViewEntity } from "../../history_service/api/history_service_pb";
 import { type SessionListItem } from "../sessions/inventory";
 import { identities } from "./identities";
 import { interleavedRows } from "./session_rows";
@@ -53,7 +53,7 @@ export const RETAINED_IDENTITY_RECORDS: Map<string, string> = new Map([
 ]);
 
 export type EnvironmentSessionFixtureState = {
-  sessionViewRows: (sessionId: string) => ThreadEntity[];
+  sessionViewRows: (sessionId: string) => SessionViewEntity[];
   mapSession: (session: SessionListItem) => SessionListItem;
 };
 
@@ -225,7 +225,7 @@ export async function autosuspendStarting(
     return session.metadata.sessionId === IDLE_SESSION
       ? {
           ...mapped,
-          metadata: { ...mapped.metadata, name: "Thread waiting for Environment startup" },
+          metadata: { ...mapped.metadata, name: "Session waiting for Environment startup" },
           summary: {
             ...mapped.summary,
             environmentName: "starting-environment",
@@ -321,7 +321,7 @@ export function centralSamplerOnEnvironment(
   const session = requiredSession(sessionId);
   const target = requiredEnvironment(environmentName);
   const spec = session.summary.attached?.spec;
-  if (!spec) throw new Error(`Thread fixture ${sessionId} has no attached Session spec`);
+  if (!spec) throw new Error(`Session fixture ${sessionId} has no attached Session spec`);
   // New central admissions retain the executor UID without a routing name.
   session.summary.environmentName = undefined;
   session.summary.environmentUid = target.uid;

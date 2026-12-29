@@ -9,17 +9,17 @@ import { clone, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import {
-  ThreadEntitySchema,
-  ThreadPayloadReferenceSchema,
-  type ThreadEntity,
-  type ThreadPayloadReference,
+  SessionViewEntitySchema,
+  SessionViewPayloadReferenceSchema,
+  type SessionViewEntity,
+  type SessionViewPayloadReference,
 } from "../../../history_service/api/history_service_pb";
 import golden from "../../../history_service/internal/sessionfold/golden.json";
 import { EventEntrySchema } from "../../../proto/event_log_pb";
 import { ObservationNotUnderstoodError, SessionFold } from "./session_fold";
 
 interface Golden {
-  thread_id: string;
+  session_id: string;
   scenarios: { name: string; batches: Batch[] }[];
 }
 
@@ -50,11 +50,11 @@ function failureOf(fold: SessionFold): Batch["error"] | null {
   };
 }
 
-function key(entity: ThreadEntity): string {
+function key(entity: SessionViewEntity): string {
   return `${entity.entity.case}/${entity.entityId}`;
 }
 
-function referenceKey(reference: ThreadPayloadReference): string {
+function referenceKey(reference: SessionViewPayloadReference): string {
   return JSON.stringify([
     reference.field,
     String(reference.ownerCursor),
@@ -64,7 +64,7 @@ function referenceKey(reference: ThreadPayloadReference): string {
   ]);
 }
 
-function references(entity: ThreadEntity): ThreadPayloadReference[] {
+function references(entity: SessionViewEntity): SessionViewPayloadReference[] {
   switch (entity.entity.case) {
     case "item": {
       const { textRef, argumentsRef, outputRef } = entity.entity.value;
@@ -78,20 +78,20 @@ function references(entity: ThreadEntity): ThreadPayloadReference[] {
   }
 }
 
-function withoutStorage(row: ThreadEntity, keepOperational: boolean): JsonValue {
-  const entity = clone(ThreadEntitySchema, row);
+function withoutStorage(row: SessionViewEntity, keepOperational: boolean): JsonValue {
+  const entity = clone(SessionViewEntitySchema, row);
   entity.projectionEpoch = "";
   for (const reference of references(entity)) {
     reference.projectionEpoch = "";
     reference.chunkCount = 0n;
   }
   if (!keepOperational && entity.entity.case === "viewState") entity.entity.value.operational = undefined;
-  return toJson(ThreadEntitySchema, entity);
+  return toJson(SessionViewEntitySchema, entity);
 }
 
 describe.each(VECTORS.scenarios.filter((scenario) => !BATCH_CONTRACT.has(scenario.name)))("$name", ({ batches }) => {
   it("folds as History does", () => {
-    const fold = new SessionFold(VECTORS.thread_id);
+    const fold = new SessionFold(VECTORS.session_id);
     const rows = new Map<string, JsonValue>();
     const bodies = new Map<string, string>();
     const evidence = new Map<bigint, Set<bigint>>();
@@ -104,12 +104,14 @@ describe.each(VECTORS.scenarios.filter((scenario) => !BATCH_CONTRACT.has(scenari
       if (expected === undefined) throw new Error(`batch ${number} has neither rows nor an error`);
       const ownOperational = batch.operational === undefined || batch.operational === null;
       for (const raw of expected.rows) {
-        const row = fromJson(ThreadEntitySchema, raw);
+        const row = fromJson(SessionViewEntitySchema, raw);
         rows.set(key(row), withoutStorage(row, ownOperational));
       }
       for (const write of expected.payload_writes) {
-        const base = write.base ? bodies.get(referenceKey(fromJson(ThreadPayloadReferenceSchema, write.base))) : "";
-        bodies.set(referenceKey(fromJson(ThreadPayloadReferenceSchema, write.reference)), base + write.text);
+        const base = write.base
+          ? bodies.get(referenceKey(fromJson(SessionViewPayloadReferenceSchema, write.base)))
+          : "";
+        bodies.set(referenceKey(fromJson(SessionViewPayloadReferenceSchema, write.reference)), base + write.text);
       }
       for (const association of expected.evidence) {
         const cursor = BigInt(association.entity_cursor);

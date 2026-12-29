@@ -57,6 +57,16 @@ func (bindingService) GetPolicySet(_ context.Context, in *policypb.GetPolicySetR
 	}}, nil
 }
 
+func (bindingService) ResolvePolicySetReferences(_ context.Context, in *policypb.ResolvePolicySetReferencesRequest, _ ...grpc.CallOption) (*policypb.ResolvePolicySetReferencesResponse, error) {
+	response := &policypb.ResolvePolicySetReferencesResponse{}
+	for _, name := range in.GetNames() {
+		response.PolicySetIdentities = append(response.PolicySetIdentities, &policypb.PolicyResourceIdentity{
+			Name: name, Uid: "policy-set-" + name,
+		})
+	}
+	return response, nil
+}
+
 func (f bindingService) GetPolicyBinding(_ context.Context, in *policypb.GetPolicyBindingRequest, _ ...grpc.CallOption) (*policypb.GetPolicyBindingResponse, error) {
 	got, err := f.Get(in.GetName(), in.GetCreateIdempotencyKey())
 	if err != nil {
@@ -105,6 +115,20 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	}
 	if got := wire.GetGrants()[0]; got.GetAutoApprove().GetExecutionProfileId() != "caller" {
 		t.Fatalf("PolicyService received %v", got)
+	}
+}
+
+func TestPolicySetRejectsDisagreeingActionLists(t *testing.T) {
+	approval := &v1alpha1.ActionApproval{
+		ExactActions: &v1alpha1.Marker{},
+		Actions:      map[string]v1alpha1.ActionNames{"sessions": {"open", "read"}},
+		ActionsV2:    map[string]v1alpha1.ActionGroupNames{"sessions": {Names: v1alpha1.ActionNames{"read", "open"}}},
+	}
+	cr := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
+		ForProvider: v1alpha1.PolicySetParameters{Grants: []v1alpha1.Grant{{AutoApprove: approval}}},
+	}}
+	if _, err := sets(nil).Desired(t.Context(), cr, nil); err == nil {
+		t.Fatal("accepted reordered actions")
 	}
 }
 

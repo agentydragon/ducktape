@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	testNamespace = "test-sandbox-namespace"
+	testNamespace = "test-environment-namespace"
 	// callDeadline only bounds a call that stopped making progress, so a hang fails the test.
 	callDeadline = 30 * time.Second
 	// admissionTimeout is History's default request_timeout. Every heartbeat's acknowledgement re-reads the

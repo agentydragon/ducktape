@@ -1,20 +1,16 @@
 # BuildBuddy hosted remote-run authentication
 
-The staging direct-key stopgap and the limitations of placeholder-only authentication for
-BuildBuddy-hosted runs. The implemented proxy transport contract is
+The limitations of placeholder-only authentication for BuildBuddy-hosted runs. The implemented proxy transport contract is
 [the egress specification](../SPEC.md); request-body rewriting below is an unselected
-alternative, not a prerequisite for the staging stopgap.
+alternative.
 
-## Staging-only direct-key stopgap
+## No key in Environments yet
 
-The staging runner template (`environment-tools`, `cluster/cdk8s/agentplane/staging.py`) projects the existing canonical BuildBuddy key through
-ESO into its **workload container only**. The launcher consumes the projected file via
-`BBR_BUILDBUDDY_API_KEY_FILE` for real `bbr` runs.
-The existing BuildBuddy egress policy still limits the sandbox's destination hosts. This does **not** keep the key secret from agent-controlled sandbox code or the
-BuildBuddy-hosted runner: `bb remote` embeds it in the hosted Bazel command. It must not be
-represented as credential isolation, and the egress sidecar does not mount
-it. Revoking the canonical key affects all its consumers; this change does not introduce
-a new key or a new credential lifecycle.
+Environments do not receive the BuildBuddy key, so `bbr` cannot authenticate in one. The
+`buildbuddy` egress policy still substitutes the key in the `x-buildbuddy-api-key` header, which is
+enough to read invocations and logs. A hosted run needs the real key, because `bb remote` embeds it in
+the hosted Bazel command. Giving agents that key does not keep it secret from code they control or
+from the hosted runner.
 
 ## Validation and execution policy
 

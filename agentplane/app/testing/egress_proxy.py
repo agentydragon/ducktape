@@ -65,7 +65,7 @@ def decision(at: str, method: str, host: str, outcome: str) -> pb.Decision:
         substituted=outcome == "allow" and method != "CONNECT",
     )
     if outcome == "allow":
-        row.binding = "test-sandbox-github-writes"
+        row.binding = "test-environment-github-writes"
         row.policy = "test-github-writes"
         row.rule = 0
     return row

@@ -12,29 +12,29 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { changedSandbox, type SandboxChanges, testSandbox } from "./testing/environment";
+import { changedEnvironment, type EnvironmentChanges, testEnvironment } from "./testing/environment";
 import {
   hasVmConsole,
   podIp,
   podPhase,
-  sandboxIdleSuspendAfterSeconds,
-  sandboxOperatingMode,
-  sandboxPhase,
-  sandboxReady,
-  sandboxPreviewDetail,
-  sandboxSummary,
-  sandboxSuspended,
+  environmentIdleSuspendAfterSeconds,
+  environmentOperatingMode,
+  environmentPhase,
+  environmentReady,
+  environmentPreviewDetail,
+  environmentSummary,
+  environmentSuspended,
 } from "./environment_status";
 
 const UID = "00000000-0000-4000-8000-000000000001";
 
-function sandbox(conditions: { type: string; status: string }[]): EnvironmentDescriptor {
-  const value = testSandbox("test-sandbox", UID);
+function environment(conditions: { type: string; status: string }[]): EnvironmentDescriptor {
+  const value = testEnvironment("test-environment", UID);
   value.observedState!.operatingMode = OperatingMode.RUNNING;
   value.observedState!.phase = EnvironmentPhase.RUNNING;
   value.observedState!.conditions = conditions.map((condition) => create(EnvironmentConditionSchema, condition));
   value.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
-    name: "test-sandbox-launcher",
+    name: "test-environment-launcher",
     namespace: "agentplane-test",
     uid: `${UID}-pod`,
     nodeName: "test-node",
@@ -43,17 +43,17 @@ function sandbox(conditions: { type: string; status: string }[]): EnvironmentDes
   return value;
 }
 
-function protoSandbox(overrides: SandboxChanges = {}): EnvironmentDescriptor {
-  return changedSandbox(testSandbox("test-sandbox", UID), overrides);
+function protoEnvironment(overrides: EnvironmentChanges = {}): EnvironmentDescriptor {
+  return changedEnvironment(testEnvironment("test-environment", UID), overrides);
 }
 
 describe("an Environment exposes the VM console only for a VMI-backed incarnation", () => {
   it("distinguishes its own Pod from a KubeVirt launcher Pod", () => {
-    const podSandbox = sandbox([{ type: "Ready", status: "True" }]);
-    const vmSandbox = changedSandbox(podSandbox, {
+    const podEnvironment = environment([{ type: "Ready", status: "True" }]);
+    const vmEnvironment = changedEnvironment(podEnvironment, {
       kubernetesDiagnostics: {
         pod: create(EnvironmentPodSchema, {
-          name: "test-sandbox-launcher",
+          name: "test-environment-launcher",
           namespace: "agentplane-test",
           uid: "vmi-launcher-pod",
           nodeName: "test-node",
@@ -61,7 +61,7 @@ describe("an Environment exposes the VM console only for a VMI-backed incarnatio
             {
               apiVersion: "kubevirt.io/v1",
               kind: "VirtualMachineInstance",
-              name: "test-sandbox",
+              name: "test-environment",
               uid: "vmi-uid",
               controller: true,
             },
@@ -70,48 +70,48 @@ describe("an Environment exposes the VM console only for a VMI-backed incarnatio
         }),
       },
     });
-    expect(hasVmConsole(podSandbox)).toBe(false);
-    expect(hasVmConsole(vmSandbox)).toBe(true);
-    expect(hasVmConsole(changedSandbox(podSandbox, { kubernetesDiagnostics: { pod: undefined } }))).toBe(false);
+    expect(hasVmConsole(podEnvironment)).toBe(false);
+    expect(hasVmConsole(vmEnvironment)).toBe(true);
+    expect(hasVmConsole(changedEnvironment(podEnvironment, { kubernetesDiagnostics: { pod: undefined } }))).toBe(false);
   });
 });
 
 describe("environment readiness uses the service descriptor", () => {
   it("uses canonical readiness independently of controller conditions", () => {
-    const ready = sandbox([{ type: "Ready", status: "False" }]);
+    const ready = environment([{ type: "Ready", status: "False" }]);
     ready.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.READY });
-    expect(sandboxReady(ready)).toBe(true);
-    expect(sandboxSummary(ready).kind).toBe("ready");
+    expect(environmentReady(ready)).toBe(true);
+    expect(environmentSummary(ready).kind).toBe("ready");
   });
 
   it.each([ReadinessState.UNSPECIFIED, ReadinessState.NOT_READY])(
     "is not ready for state %s, even with a Ready Pod and condition",
     (state) => {
-      const notReady = sandbox([{ type: "Ready", status: "True" }]);
+      const notReady = environment([{ type: "Ready", status: "True" }]);
       notReady.observedState!.readiness = create(ReadinessSchema, { state });
-      expect(sandboxReady(notReady)).toBe(false);
+      expect(environmentReady(notReady)).toBe(false);
     }
   );
 });
 
 describe("the shared status helpers accept generated environment descriptors", () => {
   it("normalizes generated phases and keeps them separate from operating mode", () => {
-    const unreconciled = protoSandbox({
+    const unreconciled = protoEnvironment({
       observedState: { phase: EnvironmentPhase.UNSPECIFIED, operatingMode: OperatingMode.RUNNING },
     });
-    expect(sandboxPhase(unreconciled)).toBe("Unspecified");
-    expect(sandboxOperatingMode(unreconciled)).toBe("Running");
-    expect(sandboxSummary(unreconciled)).toEqual({ label: "Status unknown", kind: "pending" });
+    expect(environmentPhase(unreconciled)).toBe("Unspecified");
+    expect(environmentOperatingMode(unreconciled)).toBe("Running");
+    expect(environmentSummary(unreconciled)).toEqual({ label: "Status unknown", kind: "pending" });
 
-    const suspended = protoSandbox({
+    const suspended = protoEnvironment({
       observedState: { phase: EnvironmentPhase.SUSPENDED, operatingMode: OperatingMode.SUSPENDED },
     });
-    expect(sandboxPhase(suspended)).toBe("Suspended");
-    expect(sandboxSuspended(suspended)).toBe(true);
+    expect(environmentPhase(suspended)).toBe("Suspended");
+    expect(environmentSuspended(suspended)).toBe(true);
   });
 
   it("reads controller and Pod status, owner references, and common policy fields", () => {
-    const running = protoSandbox({
+    const running = protoEnvironment({
       observedState: {
         phase: EnvironmentPhase.RUNNING,
         operatingMode: OperatingMode.RUNNING,
@@ -121,7 +121,7 @@ describe("the shared status helpers accept generated environment descriptors", (
       configuration: { wakeOnSend: true },
       kubernetesDiagnostics: {
         pod: create(EnvironmentPodSchema, {
-          name: "test-sandbox-launcher",
+          name: "test-environment-launcher",
           namespace: "agentplane-test",
           uid: `${UID}-pod`,
           ownerReferences: [
@@ -136,23 +136,23 @@ describe("the shared status helpers accept generated environment descriptors", (
         }),
       },
     });
-    expect(sandboxReady(running)).toBe(true);
-    expect(sandboxSummary(running)).toEqual({ label: "Ready", kind: "ready" });
+    expect(environmentReady(running)).toBe(true);
+    expect(environmentSummary(running)).toEqual({ label: "Ready", kind: "ready" });
     expect(hasVmConsole(running)).toBe(true);
     expect(podPhase(running)).toBe("Running");
     expect(podIp(running)).toBe("10.0.0.1");
   });
 
   it("preserves duration presence, zero, and fractional seconds", () => {
-    expect(sandboxIdleSuspendAfterSeconds(protoSandbox())).toBeNull();
+    expect(environmentIdleSuspendAfterSeconds(protoEnvironment())).toBeNull();
     expect(
-      sandboxIdleSuspendAfterSeconds(
-        protoSandbox({ configuration: { idleSuspendAfter: create(DurationSchema, { seconds: 0n }) } })
+      environmentIdleSuspendAfterSeconds(
+        protoEnvironment({ configuration: { idleSuspendAfter: create(DurationSchema, { seconds: 0n }) } })
       )
     ).toBe(0);
     expect(
-      sandboxIdleSuspendAfterSeconds(
-        protoSandbox({
+      environmentIdleSuspendAfterSeconds(
+        protoEnvironment({
           configuration: { idleSuspendAfter: create(DurationSchema, { seconds: 90n, nanos: 500_000_000 }) },
         })
       )
@@ -168,22 +168,24 @@ describe("an Environment's summary follows its phase over its Pod", () => {
     [EnvironmentPhase.SUSPENDED, { label: "Suspended", kind: "suspended" }],
   ] as const)("%s", (phase, summary) => {
     expect(
-      sandboxSummary(changedSandbox(sandbox([{ type: "Ready", status: "False" }]), { observedState: { phase } }))
+      environmentSummary(
+        changedEnvironment(environment([{ type: "Ready", status: "False" }]), { observedState: { phase } })
+      )
     ).toEqual(summary);
   });
 
   it("does not report an unreconciled Environment as suspended", () => {
-    const unknown = changedSandbox(sandbox([{ type: "Ready", status: "True" }]), {
+    const unknown = changedEnvironment(environment([{ type: "Ready", status: "True" }]), {
       observedState: { operatingMode: OperatingMode.UNSPECIFIED, phase: EnvironmentPhase.UNSPECIFIED },
       kubernetesDiagnostics: { pod: undefined },
     });
-    expect(sandboxSummary(unknown)).toEqual({
+    expect(environmentSummary(unknown)).toEqual({
       label: "Status unknown",
       kind: "pending",
     });
     expect(
-      sandboxReady(
-        changedSandbox(sandbox([{ type: "Ready", status: "True" }]), {
+      environmentReady(
+        changedEnvironment(environment([{ type: "Ready", status: "True" }]), {
           observedState: { operatingMode: OperatingMode.UNSPECIFIED },
         })
       )
@@ -192,32 +194,32 @@ describe("an Environment's summary follows its phase over its Pod", () => {
 });
 
 describe("a suspended Environment says why it is suspended", () => {
-  const suspended = changedSandbox(sandbox([]), {
+  const suspended = changedEnvironment(environment([]), {
     observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
     kubernetesDiagnostics: { pod: undefined },
   });
 
   it("names an idle suspension and the time that triggered it", () => {
-    const idle = changedSandbox(suspended, {
+    const idle = changedEnvironment(suspended, {
       observedState: { ...suspended.observedState, suspendedBy: "Idle" },
       configuration: { idleSuspendAfter: create(DurationSchema, { seconds: 5400n }) },
     });
-    expect(sandboxSummary(idle)).toEqual({ label: "Suspended (idle)", kind: "suspended" });
-    expect(sandboxPreviewDetail(idle)).toBe("Idle for 1 hour 30 minutes");
+    expect(environmentSummary(idle)).toEqual({ label: "Suspended (idle)", kind: "suspended" });
+    expect(environmentPreviewDetail(idle)).toBe("Idle for 1 hour 30 minutes");
   });
 
   it("names a suspension a requester made", () => {
-    const requested = changedSandbox(suspended, { observedState: { suspendedBy: "Requested" } });
-    expect(sandboxSummary(requested)).toEqual({ label: "Suspended (on request)", kind: "suspended" });
-    expect(sandboxPreviewDetail(requested)).toBeNull();
+    const requested = changedEnvironment(suspended, { observedState: { suspendedBy: "Requested" } });
+    expect(environmentSummary(requested)).toEqual({ label: "Suspended (on request)", kind: "suspended" });
+    expect(environmentPreviewDetail(requested)).toBeNull();
   });
 
   it("names it while the Environment is still suspending, and says nothing before the controller reports", () => {
     expect(
-      sandboxSummary(
-        changedSandbox(suspended, { observedState: { phase: EnvironmentPhase.SUSPENDING, suspendedBy: "Idle" } })
+      environmentSummary(
+        changedEnvironment(suspended, { observedState: { phase: EnvironmentPhase.SUSPENDING, suspendedBy: "Idle" } })
       ).label
     ).toBe("Suspending (idle)");
-    expect(sandboxSummary(suspended).label).toBe("Suspended");
+    expect(environmentSummary(suspended).label).toBe("Suspended");
   });
 });

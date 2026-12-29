@@ -23,12 +23,12 @@ from agentplane.testing.scripted_model import ScriptedModel
 # gazelle:include_dep @pypi//protobuf
 
 
-async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-4000-8000-000000000001") -> None:
+async def _create_agent(client: Client, *, environment_uid: str = "00000000-0000-4000-8000-000000000001") -> None:
     await Agent.create(
         client,
         create_autospec(SessionDispatcherClient, instance=True),
-        sandbox=environment_service_pb2.EnvironmentDescriptor(
-            name="test-sandbox", uid=sandbox_uid, identity_uid="test-identity-uid"
+        environment=environment_service_pb2.EnvironmentDescriptor(
+            name="test-environment", uid=environment_uid, identity_uid="test-identity-uid"
         ),
         harness=session_pb2.HARNESS_CODEX,
         model="test-model",
@@ -44,10 +44,10 @@ def _create_error(status: int) -> httpx.HTTPStatusError:
     return httpx.HTTPStatusError("open refused", request=request, response=httpx.Response(status, request=request))
 
 
-async def test_agent_rejects_an_empty_sandbox_uid_before_creating_a_session() -> None:
+async def test_agent_rejects_an_empty_environment_uid_before_creating_a_session() -> None:
     client = create_autospec(Client, instance=True)
     with pytest.raises(ValueError, match="Sandbox UID must be nonempty"):
-        await _create_agent(client, sandbox_uid="")
+        await _create_agent(client, environment_uid="")
     client.create_session_and_wait.assert_not_called()
 
 
@@ -59,7 +59,7 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
 
     first, retry = client.create_session_and_wait.call_args_list
     assert first == retry
-    assert first.kwargs["sandbox_uid"] == "00000000-0000-4000-8000-000000000001"
+    assert first.kwargs["environment_uid"] == "00000000-0000-4000-8000-000000000001"
     assert first.kwargs["identity_uid"] == "test-identity-uid"
     assert isinstance(first.args[0], UUID)
     assert first.kwargs["overrides"]["model"] == "test-model"
@@ -67,7 +67,7 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
         "environmentUid": "00000000-0000-4000-8000-000000000001",
         "harness": "HARNESS_CODEX",
     }
-    client.wait_for_thread_projection.assert_awaited_once_with(first.args[0], timeout_s=RUNNER_ANSWERS_SECONDS)
+    client.wait_for_session_view.assert_awaited_once_with(first.args[0], timeout_s=RUNNER_ANSWERS_SECONDS)
 
 
 @pytest.mark.parametrize("status", [400, 409, 500, 502])
@@ -81,8 +81,8 @@ async def test_create_refusals_and_other_server_failures_are_not_retried(status:
 
     assert caught.value.response is error.response
     client.create_session_and_wait.assert_awaited_once()
-    client.wait_for_thread_projection.assert_not_awaited()
-    client.thread.assert_not_awaited()
+    client.wait_for_session_view.assert_not_awaited()
+    client.session_view.assert_not_awaited()
 
 
 async def test_run_deadline_bounds_empty_history_pages(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -91,14 +91,16 @@ async def test_run_deadline_bounds_empty_history_pages(monkeypatch: pytest.Monke
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
     client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
 
-    async def quiet(_thread_id: UUID, *, after_cursor: int) -> AsyncIterator[history_service_pb2.FollowSessionResponse]:
+    async def quiet(
+        _session_id: UUID, *, after_cursor: int
+    ) -> AsyncIterator[history_service_pb2.FollowSessionResponse]:
         del after_cursor
         await asyncio.Event().wait()  # History commits nothing more
         yield history_service_pb2.FollowSessionResponse()
 
     client.follow_session.side_effect = quiet
     with pytest.raises(TimeoutError):
-        await Agent(client, dispatcher, thread_id=uuid4(), cursor=0).run("test prompt")
+        await Agent(client, dispatcher, session_id=uuid4(), cursor=0).run("test prompt")
     client.read_session_events.assert_awaited_once()
     dispatcher.submit_input.assert_awaited_once()
 
@@ -119,8 +121,8 @@ class _AgentHistory:
             events.extend(events_for(command))
             return session_dispatcher_pb2.Dispatch(command_id=command_id, operation=command_pb2.OPERATION_SUBMIT_INPUT)
 
-        def read(thread_id: UUID, *, after_cursor: int, limit: int) -> history_service_pb2.ReadSessionEventsResponse:
-            assert thread_id == expected_id
+        def read(session_id: UUID, *, after_cursor: int, limit: int) -> history_service_pb2.ReadSessionEventsResponse:
+            assert session_id == expected_id
             self.reads.append(after_cursor)
             offset = after_cursor - cursor
             assert 0 <= offset < len(events)
@@ -132,7 +134,7 @@ class _AgentHistory:
         client.read_session_events.side_effect = read
         dispatcher = create_autospec(SessionDispatcherClient, instance=True)
         dispatcher.submit_input.side_effect = submit
-        self.agent = Agent(client, dispatcher, thread_id=expected_id, cursor=cursor)
+        self.agent = Agent(client, dispatcher, session_id=expected_id, cursor=cursor)
 
 
 def _admitted(command: command_pb2.Command) -> event_pb2.Event:
@@ -242,7 +244,7 @@ async def test_next_turn_reports_a_new_command_failure_without_an_awaited_id() -
         0, event_pb2.Event(command_failed=event_pb2.CommandFailed(command_id="incoming-command", reason=diagnostic))
     )
     with pytest.raises(AssertionError) as caught:
-        await Agent(client, dispatcher, thread_id=uuid4(), cursor=0).next_turn()
+        await Agent(client, dispatcher, session_id=uuid4(), cursor=0).next_turn()
 
     assert repr(diagnostic) in str(caught.value)
 
@@ -269,7 +271,7 @@ async def test_credentials_turn_cancels_model_wait_when_collection_fails() -> No
     model.request.side_effect = blocked_request
 
     async def history_page(
-        _thread_id: UUID, *, after_cursor: int, limit: int
+        _session_id: UUID, *, after_cursor: int, limit: int
     ) -> history_service_pb2.ReadSessionEventsResponse:
         del after_cursor, limit
         await request_started.wait()
@@ -278,7 +280,7 @@ async def test_credentials_turn_cancels_model_wait_when_collection_fails() -> No
         )
 
     client.read_session_events.side_effect = history_page
-    agent = Agent(client, dispatcher, thread_id=uuid4(), cursor=0)
+    agent = Agent(client, dispatcher, session_id=uuid4(), cursor=0)
     async with asyncio.timeout(1):
         with pytest.raises(ExceptionGroup) as caught:
             await scripted_turn_with_admission_and_history(
@@ -294,7 +296,7 @@ async def test_credentials_turn_cancels_model_wait_when_collection_fails() -> No
 @pytest.mark.parametrize(
     ("tool_succeeded", "tool_output"),
     [
-        (True, 'Output:\n{"identity":{"name":"sandbox"}}'),
+        (True, 'Output:\n{"identity":{"name":"environment"}}'),
         (False, 'Exit code: 3\n{"error":{"code":"UNAVAILABLE","message":"egress rules unavailable"}}'),
     ],
 )
@@ -324,7 +326,7 @@ async def test_run_preserves_tool_outcome_on_completed_turn(tool_succeeded: bool
     assert turn.tool_outputs == [tool_output]
     command = "agentplane --json egress rules"
     if tool_succeeded:
-        assert turn.shell_json(command) == {"identity": {"name": "sandbox"}}
+        assert turn.shell_json(command) == {"identity": {"name": "environment"}}
     else:
         with pytest.raises(AssertionError, match=r"egress rules.*failed") as caught:
             turn.shell_json(command)

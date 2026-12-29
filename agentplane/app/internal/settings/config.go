@@ -90,7 +90,7 @@ func (c Config) validate() error {
 			}
 		}
 	}
-	return validateCatalog(c.Models, s.GetThreadPresets())
+	return validateCatalog(c.Models, s.GetSessionPresets())
 }
 
 func validateHTTPURL(name, raw string) error {
@@ -132,7 +132,7 @@ func validateHTTPSOrLoopbackURL(name, raw string) error {
 }
 
 // validateCatalog checks what reads the parsed harness lists: protovalidate-py has no ListValue-to-list conversion.
-func validateCatalog(catalog runtimeconfig.ModelCatalog, threadPresets map[string]*publicconfig.ThreadPreset) error {
+func validateCatalog(catalog runtimeconfig.ModelCatalog, sessionPresets map[string]*publicconfig.SessionPreset) error {
 	hasOffer := false
 	for _, models := range catalog.Harnesses {
 		hasOffer = hasOffer || len(models) > 0
@@ -140,13 +140,13 @@ func validateCatalog(catalog runtimeconfig.ModelCatalog, threadPresets map[strin
 	if !hasOffer {
 		return errors.New("models.harnesses must offer at least one model")
 	}
-	for name, preset := range threadPresets {
+	for name, preset := range sessionPresets {
 		offered, exists := catalog.Harnesses[preset.GetHarness().String()]
 		if !exists {
-			return fmt.Errorf("ThreadPreset %q harness %s is not in models.harnesses", name, preset.GetHarness())
+			return fmt.Errorf("SessionPreset %q harness %s is not in models.harnesses", name, preset.GetHarness())
 		}
 		if !slices.Contains(offered, preset.GetModel()) {
-			return fmt.Errorf("ThreadPreset %q model %q is not offered by %s", name, preset.GetModel(), preset.GetHarness())
+			return fmt.Errorf("SessionPreset %q model %q is not offered by %s", name, preset.GetModel(), preset.GetHarness())
 		}
 		if preset.ReasoningEffort == nil {
 			continue
@@ -156,7 +156,7 @@ func validateCatalog(catalog runtimeconfig.ModelCatalog, threadPresets map[strin
 			return option.Model == preset.GetModel()
 		})]
 		if !slices.Contains(model.ReasoningEfforts, preset.GetReasoningEffort()) {
-			return fmt.Errorf("ThreadPreset %q reasoning effort %q is not supported by %q", name, preset.GetReasoningEffort(), preset.GetModel())
+			return fmt.Errorf("SessionPreset %q reasoning effort %q is not supported by %q", name, preset.GetReasoningEffort(), preset.GetModel())
 		}
 	}
 	return nil

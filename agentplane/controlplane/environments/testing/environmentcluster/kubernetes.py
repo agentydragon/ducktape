@@ -55,7 +55,7 @@ class EnvironmentCluster(EnvironmentSite):
     def destination(self) -> SandboxDestination:
         return SandboxDestination(target=EnvironmentTarget(uid=self.uid))
 
-    async def remove_sandbox(self) -> None:
+    async def remove_environment(self) -> None:
         await self.site.remove(pb.CreateEnvironmentResponse(name=self.name, uid=self.uid))
 
     @property

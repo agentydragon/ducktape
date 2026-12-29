@@ -1,4 +1,4 @@
-import { SandboxStatusTrigger } from "./status_tooltip";
+import { EnvironmentStatusTrigger } from "./status_tooltip";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
@@ -22,32 +22,38 @@ import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
-import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
+import { useEnvironmentWatch, environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
 import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, LifecycleFailure, SuspendResume } from "./lifecycle";
 import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { BindingsPlaceholder, BindingsTable } from "../policy/table";
-import { SandboxConsole } from "./environment_console";
+import { EnvironmentConsole } from "./environment_console";
 import { StatusView } from "./environment_status_view";
-import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./environment_status";
+import {
+  containerStatuses,
+  hasVmConsole,
+  environmentReady,
+  environmentSummary,
+  environmentSuspended,
+} from "./environment_status";
 import { sessionActivityFresh } from "../sessions/session_status";
 import { pendingThread, threadPath } from "../thread_sessions/attachments";
 import { NewSessionForm } from "../sessions/new_session_form";
 import { EnvironmentSessionsPlaceholder, EnvironmentSessionsTable } from "../sessions/environment_sessions";
 import { useSessionsLive } from "../sessions/live";
 import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
-import { langfuseSandboxTraceUrl } from "../observability/langfuse_search";
+import { langfuseEnvironmentTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { TopbarActions, TopbarTitle } from "../shell/topbar";
 import type { SessionSpec } from "../../proto/session_pb";
 
 // Persist only the Session ID, never instructions or setup scripts (which can contain secrets).
-function pendingCreateKey(sandbox: string): string {
-  return `agentplane:pending-create:${sandbox}`;
+function pendingCreateKey(environment: string): string {
+  return `agentplane:pending-create:${environment}`;
 }
 
-type PendingCreate = { threadId: string; state?: SessionStatus_Materialization; reason?: string };
+type PendingCreate = { sessionId: string; state?: SessionStatus_Materialization; reason?: string };
 
 function sessionStateLabel(state: SessionStatus_Materialization | undefined): string {
   switch (state) {
@@ -75,8 +81,8 @@ function isTab(value: string | null): value is Tab {
   return TABS.includes(value as Tab);
 }
 
-function notReadyReason(sandbox: EnvironmentDescriptor): JSX.Element {
-  const containers = containerStatuses(sandbox.kubernetesDiagnostics?.pod?.status);
+function notReadyReason(environment: EnvironmentDescriptor): JSX.Element {
+  const containers = containerStatuses(environment.kubernetesDiagnostics?.pod?.status);
   const waiting = containers.find(
     (container) =>
       container.state === "waiting" && (container.reason === "ImagePullBackOff" || container.reason === "ErrImagePull")
@@ -88,34 +94,34 @@ function notReadyReason(sandbox: EnvironmentDescriptor): JSX.Element {
         {waiting.message && <div>{waiting.message}</div>}
       </>
     );
-  return <>Environment: {sandboxSummary(sandbox).label}. See Status for details.</>;
+  return <>Environment: {environmentSummary(environment).label}. See Status for details.</>;
 }
 
-/** The `/sandboxes/:name` route: each Environment gets a fresh page, forms included. */
-export function SandboxRoute(): JSX.Element {
+/** The `/environments/:name` route: each Environment gets a fresh page, forms included. */
+export function EnvironmentRoute(): JSX.Element {
   const { name } = useParams();
   if (name === undefined) throw new Error("route parameter name is missing");
   const navigate = useNavigate();
   return (
-    <SandboxPage
+    <EnvironmentPage
       key={name}
       name={name}
-      onBack={() => void navigate("/sandboxes")}
-      onOpenThread={(threadId) => {
-        const pending = sessionStorage.getItem(pendingThread(threadId));
-        void navigate(pending ? threadPath(pending, threadId) : "/sessions/" + encodeURIComponent(threadId));
+      onBack={() => void navigate("/environments")}
+      onOpenSession={(sessionId) => {
+        const pending = sessionStorage.getItem(pendingThread(sessionId));
+        void navigate(pending ? threadPath(pending, sessionId) : "/sessions/" + encodeURIComponent(sessionId));
       }}
     />
   );
 }
 
-export function SandboxPage({
+export function EnvironmentPage({
   name,
-  onOpenThread,
+  onOpenSession,
   onBack,
 }: {
   name: string;
-  onOpenThread: (threadId: string) => void;
+  onOpenSession: (sessionId: string) => void;
   onBack: () => void;
 }): JSX.Element {
   const frontendConfig = useFrontendConfig();
@@ -127,30 +133,30 @@ export function SandboxPage({
   const requestedTab = searchParams.get("tab") === "policy" ? "identity" : searchParams.get("tab");
   const [error, setError] = useState<string | null>(null);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(() => {
-    const threadId = sessionStorage.getItem(pendingCreateKey(name));
-    return threadId ? { threadId } : null;
+    const sessionId = sessionStorage.getItem(pendingCreateKey(name));
+    return sessionId ? { sessionId } : null;
   });
   // Creating a session and checking its attempt run one at a time. Each reports its own outcome on the page; the
   // mutations only say that one is running.
-  const createChange = itemMutation("new-thread", name, "create", `Create a session in ${name}`);
-  const checkChange = itemMutation("new-thread", name, "check", `Check the new session in ${name}`);
+  const createChange = itemMutation("new-session", name, "create", `Create a session in ${name}`);
+  const checkChange = itemMutation("new-session", name, "check", `Check the new session in ${name}`);
   const creation = useMutation({
     ...createChange,
     mutationFn: ({ spec, setupScript, authored }: { spec: SessionSpec; setupScript: string; authored: boolean }) =>
-      createThread(spec, setupScript, authored),
+      launchSession(spec, setupScript, authored),
   });
   const check = useMutation({ ...checkChange, mutationFn: checkPendingCreate });
   const createProgress = useMutationProgress(createChange.mutationKey);
   const checkProgress = useMutationProgress(checkChange.mutationKey);
-  const creatingThread = createProgress.pending || checkProgress.pending;
+  const creatingSession = createProgress.pending || checkProgress.pending;
   const queryClient = useQueryClient();
   const resolvingCreateAttempt = useRef<string | null>(null);
   useEffect(() => {
-    const threadId = sessionStorage.getItem(pendingCreateKey(name));
-    setPendingCreate(threadId ? { threadId } : null);
+    const sessionId = sessionStorage.getItem(pendingCreateKey(name));
+    setPendingCreate(sessionId ? { sessionId } : null);
   }, [name]);
   function rememberCreateAttempt(attempt: PendingCreate | null): void {
-    if (attempt) sessionStorage.setItem(pendingCreateKey(name), attempt.threadId);
+    if (attempt) sessionStorage.setItem(pendingCreateKey(name), attempt.sessionId);
     else sessionStorage.removeItem(pendingCreateKey(name));
     setPendingCreate(attempt);
   }
@@ -165,36 +171,39 @@ export function SandboxPage({
     identityUid?: string;
   } | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [threadLimit, setThreadLimit] = useState(200);
+  const [sessionLimit, setSessionLimit] = useState(200);
 
-  const inventory = useRequiredSandboxesLive();
+  const inventory = useRequiredEnvironmentsLive();
   const candidate = inventory.snapshot?.find((item) => item.name === name);
-  const selected = sandboxInventoryFresh(inventory) ? candidate : undefined;
+  const selected = environmentInventoryFresh(inventory) ? candidate : undefined;
   const target = selected?.name && selected.uid ? selected : undefined;
-  const sandboxUID = target?.uid;
+  const environmentUID = target?.uid;
   const [lastTarget, setLastTarget] = useState<EnvironmentRef | null>(null);
   useEffect(() => {
-    if (sandboxUID) setLastTarget({ name, uid: sandboxUID });
-  }, [name, sandboxUID]);
+    if (environmentUID) setLastTarget({ name, uid: environmentUID });
+  }, [name, environmentUID]);
   // History remains available after the resource disappears; do not use a prior route's UID.
-  const threadUID = sandboxUID ?? (lastTarget?.name === name ? lastTarget.uid : undefined);
-  const threadRequest = useMemo(
-    () => (threadUID ? { sandboxUID: threadUID, limit: threadLimit, search: null, includeArchived } : null),
-    [threadUID, threadLimit, includeArchived]
+  const listingEnvironmentUID = environmentUID ?? (lastTarget?.name === name ? lastTarget.uid : undefined);
+  const sessionRequest = useMemo(
+    () =>
+      listingEnvironmentUID
+        ? { environmentUID: listingEnvironmentUID, limit: sessionLimit, search: null, includeArchived }
+        : null,
+    [listingEnvironmentUID, sessionLimit, includeArchived]
   );
-  const threadLive = useSessionsLive(threadRequest, null, true);
-  // Never combine policy or thread data from an old incarnation with its same-name replacement. Through an inventory
+  const sessionLive = useSessionsLive(sessionRequest, null, true);
+  // Never combine policy or session data from an old incarnation with its same-name replacement. Through an inventory
   // reconnect, the exact-UID Environment watch follows the last row seen, for display only; only a current inventory
   // picks the target.
   const observation = useEnvironmentWatch(candidate?.name && candidate.uid ? candidate : undefined);
   const statusStream = target ? observation.stream : inventory.stream;
-  const sandbox =
+  const environment =
     target && observation.stream.standing === "current" && observation.stream.connection.phase === "live"
       ? observation.environment
       : null;
-  const displayedSandbox = sandbox ?? observation.environment ?? candidate;
-  const identityName = sandbox?.identityName ?? "";
-  const identityUid = sandbox?.identityUid;
+  const displayedEnvironment = environment ?? observation.environment ?? candidate;
+  const identityName = environment?.identityName ?? "";
+  const identityUid = environment?.identityUid;
   const identities = useIdentities();
   const identity =
     identityName && identityUid
@@ -202,73 +211,76 @@ export function SandboxPage({
           (item) => item.identity?.name === identityName && item.identity.uid === identityUid
         ) ?? null)
       : null;
-  const langfuseSandboxUrl =
+  const langfuseEnvironmentUrl =
     langfuseSearch && identityName && identityUid
-      ? langfuseSandboxTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
+      ? langfuseEnvironmentTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
       : null;
   // Fence policy watches by both the Environment and its verified Identity incarnation.
   const verifiedUid = identity?.identity?.uid;
   const policySelector = verifiedUid ? { case: "identityUid" as const, value: verifiedUid } : undefined;
   const policyFence = target?.uid && verifiedUid ? `${target.uid}\0${verifiedUid}` : undefined;
   const policy = usePolicyResources(policySelector, policyFence);
-  const deleted = sandboxInventoryFresh(inventory) && !candidate;
-  const vmConsoleAvailable = hasVmConsole(sandbox);
+  const deleted = environmentInventoryFresh(inventory) && !candidate;
+  const vmConsoleAvailable = hasVmConsole(environment);
   const tab: Tab =
     isTab(requestedTab) && (requestedTab !== "console" || vmConsoleAvailable) ? requestedTab : DEFAULT_TAB;
-  const currentSessions = threadUID && threadLive.snapshot?.sandbox_uid === threadUID ? threadLive.snapshot : null;
-  const threadsUnavailable = threadLive.stream.stalled;
-  // Until the Environment's UID is known, its threads wait on the inventory that names it.
-  const threadsSource = threadUID ? threadLive.stream : inventory.stream;
-  const threads = currentSessions?.sessionItems ?? [];
-  const ready = sandboxReady(sandbox);
-  const canWakeForThread = sandboxSuspended(sandbox) && sandbox?.configuration?.wakeOnSend === true;
-  const threadUnavailableReason = pendingCreate
+  const currentSessions =
+    listingEnvironmentUID && sessionLive.snapshot?.environmentUID === listingEnvironmentUID
+      ? sessionLive.snapshot
+      : null;
+  const sessionsUnavailable = sessionLive.stream.stalled;
+  // Until the Environment's UID is known, its sessions wait on the inventory that names it.
+  const sessionsSource = listingEnvironmentUID ? sessionLive.stream : inventory.stream;
+  const sessions = currentSessions?.sessionItems ?? [];
+  const ready = environmentReady(environment);
+  const canWakeForSession = environmentSuspended(environment) && environment?.configuration?.wakeOnSend === true;
+  const sessionUnavailableReason = pendingCreate
     ? "An earlier Session creation is unconfirmed. Check its status before creating another session."
-    : !sandbox
+    : !environment
       ? deleted
         ? "This Environment no longer exists."
         : "Waiting for Environment status to load."
-      : !ready && !canWakeForThread
-        ? sandboxSuspended(sandbox)
+      : !ready && !canWakeForSession
+        ? environmentSuspended(environment)
           ? "The Environment is suspended. Resume it or enable wake on send before creating a session."
-          : notReadyReason(sandbox)
+          : notReadyReason(environment)
         : null;
   useEffect(() => {
-    if (requestedTab === "console" && sandbox !== null && !vmConsoleAvailable) {
+    if (requestedTab === "console" && environment !== null && !vmConsoleAvailable) {
       setSearchParams({}, { replace: true });
     }
-  }, [requestedTab, sandbox, setSearchParams, vmConsoleAvailable]);
-  // History's retained Thread projection, keyed by its ID.
+  }, [requestedTab, environment, setSearchParams, vmConsoleAvailable]);
+  // History's retained Session projection, keyed by its ID.
   const sessionById: Record<string, SessionListItem> = Object.fromEntries(
-    threads.map((thread) => [thread.metadata.sessionId, thread])
+    sessions.map((session) => [session.metadata.sessionId, session])
   );
-  const pendingThreadId = pendingCreate?.threadId;
-  const projectedPendingThread = pendingThreadId ? sessionById[pendingThreadId] : undefined;
-  const visibleThreads = threads.filter((thread) => includeArchived || !thread.metadata.archived);
-  const openProjectedPending = useEffectEvent((threadId: string) => {
-    void openThread(threadId, threadId);
+  const pendingSessionId = pendingCreate?.sessionId;
+  const projectedPendingSession = pendingSessionId ? sessionById[pendingSessionId] : undefined;
+  const visibleSessions = sessions.filter((session) => includeArchived || !session.metadata.archived);
+  const openProjectedPending = useEffectEvent((sessionId: string) => {
+    void openSession(sessionId, sessionId);
   });
 
-  // A Session can be accepted before History projects its Thread, so the History stream completes
-  // it. Match by the client-minted Thread ID; unrelated Threads never resolve the pending attempt.
+  // A Session can be accepted before History projects its Session view, so the History stream completes
+  // it. Match by the client-minted Session ID; unrelated Sessions never resolve the pending attempt.
   useEffect(() => {
-    if (!pendingThreadId) {
+    if (!pendingSessionId) {
       resolvingCreateAttempt.current = null;
       return;
     }
-    if (projectedPendingThread) openProjectedPending(pendingThreadId);
-  }, [pendingThreadId, projectedPendingThread]);
+    if (projectedPendingSession) openProjectedPending(pendingSessionId);
+  }, [pendingSessionId, projectedPendingSession]);
 
-  async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
-    if (!sandbox || pendingCreate) return;
+  async function launchSession(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
+    if (!environment || pendingCreate) return;
     if (!identityUid) {
       setError("This Environment has no Identity. Assign one before creating a session.");
       return;
     }
-    const threadId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
     if (authored) {
       const id = crypto.randomUUID();
-      sessionStorage.setItem(pendingThread(threadId), id);
+      sessionStorage.setItem(pendingThread(sessionId), id);
       // TODO: Publish shared guidance through the Thread service (e.g. in tool descriptions)
       // so the launcher only needs to pass the Thread ID and a pointer to the guidance.
       spec.instructions += [
@@ -283,37 +295,37 @@ export function SandboxPage({
       ].join("\n");
     }
     // Only the independent IDs survive reload. In particular, never persist instructions or setup.
-    rememberCreateAttempt({ threadId });
-    beginSessionCreate(threadId, name);
+    rememberCreateAttempt({ sessionId });
+    beginSessionCreate(sessionId, name);
     setLaunching(false);
     setError(null);
     let createAccepted = false;
     try {
-      const session = await withinSessionCreate(threadId, () =>
-        createSession(sandbox, identityUid, threadId, spec, setupScript)
+      const session = await withinSessionCreate(sessionId, () =>
+        createSession(environment, identityUid, sessionId, spec, setupScript)
       );
       if (!session.sessionId) throw new Error("Create returned without a Session ID");
       createAccepted = true;
       // The live projection may have resolved this attempt while the Create response was in flight.
       // Do not resurrect its pending record after navigation, or after the user forgot it.
-      if (sessionStorage.getItem(pendingCreateKey(name)) !== threadId) {
-        finishSessionCreate(threadId, "unknown");
+      if (sessionStorage.getItem(pendingCreateKey(name)) !== sessionId) {
+        finishSessionCreate(sessionId, "unknown");
         return;
       }
-      rememberCreateAttempt({ threadId, state: session.status?.materialization, reason: session.status?.reason });
+      rememberCreateAttempt({ sessionId, state: session.status?.materialization, reason: session.status?.reason });
       if (session.status?.materialization === SessionStatus_Materialization.FAILED)
-        finishSessionCreate(threadId, "failed");
+        finishSessionCreate(sessionId, "failed");
       if (
         session.status?.materialization === SessionStatus_Materialization.ACCEPTED &&
-        (sessionById[threadId] || (await withinSessionCreate(threadId, () => findSessionListItem(threadId))))
+        (sessionById[sessionId] || (await withinSessionCreate(sessionId, () => findSessionListItem(sessionId))))
       ) {
-        await openThread(threadId, threadId);
+        await openSession(sessionId, sessionId);
       }
     } catch (reason: unknown) {
       // Outcome may be ambiguous. Do not replay Create or setup, even in this tab.
       if (!createAccepted) {
         const rejectedStatus = sessionCreateRejected(reason);
-        finishSessionCreate(threadId, rejectedStatus ? "rejected" : "unknown");
+        finishSessionCreate(sessionId, rejectedStatus ? "rejected" : "unknown");
       }
       setError(`${displayableError(reason)} Check this attempt before creating another session.`);
     }
@@ -323,21 +335,21 @@ export function SandboxPage({
     if (!pendingCreate) return;
     setError(null);
     try {
-      const { threadId } = pendingCreate;
-      if (sessionById[threadId] || (await withinSessionCreate(threadId, () => findSessionListItem(threadId)))) {
-        await openThread(threadId, threadId);
+      const { sessionId } = pendingCreate;
+      if (sessionById[sessionId] || (await withinSessionCreate(sessionId, () => findSessionListItem(sessionId)))) {
+        await openSession(sessionId, sessionId);
       } else {
         try {
-          const session = await withinSessionCreate(threadId, () => getSession(threadId));
-          rememberCreateAttempt({ threadId, state: session.status?.materialization, reason: session.status?.reason });
+          const session = await withinSessionCreate(sessionId, () => getSession(sessionId));
+          rememberCreateAttempt({ sessionId, state: session.status?.materialization, reason: session.status?.reason });
           if (session.status?.materialization === SessionStatus_Materialization.FAILED)
-            finishSessionCreate(threadId, "failed");
+            finishSessionCreate(sessionId, "failed");
           const state = session.status?.materialization;
           const reason = session.status?.reason;
           setError(`${sessionStateLabel(state)}${reason ? `: ${reason}` : "."}`);
         } catch (reason: unknown) {
           if (sessionNotVisible(reason)) {
-            setError("No runner Thread or Session is visible yet. Check later; this attempt is never retried.");
+            setError("The Session isn’t visible yet. Check later; this attempt is never retried.");
           } else {
             setError(displayableError(reason));
           }
@@ -348,18 +360,21 @@ export function SandboxPage({
     }
   }
 
-  async function openThread(threadId: string, resolvedAttempt?: string): Promise<void> {
+  async function openSession(sessionId: string, resolvedAttempt?: string): Promise<void> {
     const attempt =
-      resolvedAttempt ?? (sessionStorage.getItem(pendingCreateKey(name)) === threadId ? threadId : undefined);
+      resolvedAttempt ?? (sessionStorage.getItem(pendingCreateKey(name)) === sessionId ? sessionId : undefined);
     if (attempt) {
       if (sessionStorage.getItem(pendingCreateKey(name)) !== attempt || resolvingCreateAttempt.current === attempt)
         return;
       resolvingCreateAttempt.current = attempt;
     }
     try {
-      const thread = attempt
-        ? await withinSessionCreate(attempt, async () => sessionById[threadId] ?? (await getSessionListItem(threadId)))
-        : (sessionById[threadId] ?? (await getSessionListItem(threadId)));
+      const session = attempt
+        ? await withinSessionCreate(
+            attempt,
+            async () => sessionById[sessionId] ?? (await getSessionListItem(sessionId))
+          )
+        : (sessionById[sessionId] ?? (await getSessionListItem(sessionId)));
       if (attempt) {
         if (sessionStorage.getItem(pendingCreateKey(name)) !== attempt) {
           resolvingCreateAttempt.current = null;
@@ -367,7 +382,7 @@ export function SandboxPage({
         }
         rememberCreateAttempt(null);
       }
-      onOpenThread(thread.metadata.sessionId);
+      onOpenSession(session.metadata.sessionId);
     } catch (reason: unknown) {
       if (attempt) resolvingCreateAttempt.current = null;
       setError(displayableError(reason));
@@ -378,7 +393,7 @@ export function SandboxPage({
     <Stack>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          {displayedSandbox && <SandboxStatusTrigger stale={!sandbox} sandbox={displayedSandbox} />}
+          {displayedEnvironment && <EnvironmentStatusTrigger stale={!environment} environment={displayedEnvironment} />}
           <Anchor component="button" type="button" size="sm" c="dimmed" visibleFrom="sm" onClick={onBack}>
             Environments ›
           </Anchor>
@@ -397,18 +412,18 @@ export function SandboxPage({
           </Title>
         </Group>
       </TopbarTitle>
-      {sandbox && (
+      {environment && (
         <TopbarActions>
           <Button size="xs" variant="subtle" visibleFrom="sm" onClick={() => setNotificationsOpen(true)}>
             Notifications
           </Button>
           <NotificationStatus
-            sandbox={name}
-            sessionIds={visibleThreads.map((thread) => thread.metadata.sessionId)}
+            environment={name}
+            sessionIds={visibleSessions.map((session) => session.metadata.sessionId)}
             opened={notificationsOpen}
             onClose={() => setNotificationsOpen(false)}
           />
-          <SuspendResume sandbox={sandbox} />
+          <SuspendResume environment={environment} />
           <Menu position="bottom-end">
             <Menu.Target>
               <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More Environment actions">
@@ -422,7 +437,7 @@ export function SandboxPage({
               {traceSearch && (
                 <Menu.Item
                   component="a"
-                  href={traceSearchUrl(traceSearch, { kind: "sandbox", id: name })}
+                  href={traceSearchUrl(traceSearch, { kind: "environment", id: name })}
                   target="_blank"
                   rel="noreferrer"
                   leftSection={<GrafanaIcon />}
@@ -430,10 +445,10 @@ export function SandboxPage({
                   Environment traces Grafana
                 </Menu.Item>
               )}
-              {langfuseSandboxUrl && (
+              {langfuseEnvironmentUrl && (
                 <Menu.Item
                   component="a"
-                  href={langfuseSandboxUrl}
+                  href={langfuseEnvironmentUrl}
                   target="_blank"
                   rel="noreferrer"
                   leftSection={<LangfuseIcon />}
@@ -442,7 +457,7 @@ export function SandboxPage({
                 </Menu.Item>
               )}
               {headlamp &&
-                headlampLinks(headlamp, sandbox).map((link) => (
+                headlampLinks(headlamp, environment).map((link) => (
                   <Menu.Item
                     key={link.url}
                     component="a"
@@ -457,17 +472,17 @@ export function SandboxPage({
               <Menu.Item
                 color="red"
                 leftSection={<IconTrash />}
-                disabled={!deletable(sandbox)}
+                disabled={!deletable(environment)}
                 onClick={() =>
                   setConfirmingDelete({
-                    target: { name: sandbox.name, uid: sandbox.uid },
-                    identityName: sandbox.identityName ?? "",
-                    identityUid: sandbox.identityUid,
+                    target: { name: environment.name, uid: environment.uid },
+                    identityName: environment.identityName ?? "",
+                    identityUid: environment.identityUid,
                   })
                 }
               >
                 Delete
-                {!deletable(sandbox) && (
+                {!deletable(environment) && (
                   <Text size="xs" c="dimmed">
                     {DELETE_NEEDS_SUSPENDED}
                   </Text>
@@ -490,7 +505,7 @@ export function SandboxPage({
         />
       )}
       {/* The suspend and resume in the topbar report here. */}
-      {sandbox && <LifecycleFailure sandbox={sandbox} />}
+      {environment && <LifecycleFailure environment={environment} />}
       {error && (
         <Alert color="red" role="alert">
           {error}
@@ -498,13 +513,13 @@ export function SandboxPage({
       )}
       {deleted && (
         <Alert color="red" role="alert">
-          There is no sandbox {name} any more.
+          There is no environment {name} any more.
         </Alert>
       )}
-      {sandbox && !ready && (
+      {environment && !ready && (
         <Alert color="gray" role="status">
-          Environment status: {sandboxSummary(sandbox).label}.{" "}
-          {canWakeForThread
+          Environment status: {environmentSummary(environment).label}.{" "}
+          {canWakeForSession
             ? "Creating a session will wake the Environment."
             : "New sessions need a ready Environment or a suspended Environment with wake on send enabled."}
         </Alert>
@@ -513,14 +528,14 @@ export function SandboxPage({
         <Alert ref={createProgress.shownBy} color="yellow" role="status" title="Session creation">
           <Stack gap="xs">
             <Text size="sm">
-              Session {pendingCreate.threadId}: {sessionStateLabel(pendingCreate.state)}
+              Session {pendingCreate.sessionId}: {sessionStateLabel(pendingCreate.state)}
               {pendingCreate.reason ? ` — ${pendingCreate.reason}` : ""}. Check before creating another session. An
               unconfirmed attempt is never retried automatically.
             </Text>
             <Group gap="xs">
               <Button
                 ref={checkProgress.shownBy}
-                disabled={creatingThread}
+                disabled={creatingSession}
                 loading={checkProgress.pending}
                 variant="light"
                 onClick={() => check.mutate()}
@@ -528,7 +543,7 @@ export function SandboxPage({
                 Check Session status
               </Button>
               <Button
-                disabled={creatingThread}
+                disabled={creatingSession}
                 variant="subtle"
                 color="red"
                 onClick={() => {
@@ -566,7 +581,7 @@ export function SandboxPage({
                 The egress log requires a verified Environment Identity binding.
               </Text>
             ))}
-          {sandbox && !sandbox.identityName && (
+          {environment && !environment.identityName && (
             <Text role="status" size="sm" c="dimmed">
               This Environment has no Identity, so there is no egress log to show.
             </Text>
@@ -598,7 +613,7 @@ export function SandboxPage({
             {target && identityName && !identity && identities.identities !== null && (
               <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
             )}
-            {target && sandbox && !identityName && (
+            {target && environment && !identityName && (
               <Text role="status">This Environment has no Identity for policy bindings.</Text>
             )}
             {target && !policy.resources && policy.status && <BindingsPlaceholder status={policy.status} />}
@@ -612,10 +627,10 @@ export function SandboxPage({
             (observation.environment ? (
               <LastSeen status={statusStream}>
                 <Stack>
-                  <EnvironmentIdentity sandbox={observation.environment} current={sandbox !== null} />
+                  <EnvironmentIdentity environment={observation.environment} current={environment !== null} />
                   <StatusView
-                    sandbox={observation.environment}
-                    current={sandbox !== null}
+                    environment={observation.environment}
+                    current={environment !== null}
                     headlamp={headlamp}
                     active={tab === "status"}
                   />
@@ -634,14 +649,14 @@ export function SandboxPage({
         </Tabs.Panel>
         {vmConsoleAvailable && (
           <Tabs.Panel value="console" pt="sm">
-            {tab === "console" && target && <SandboxConsole target={target} />}
+            {tab === "console" && target && <EnvironmentConsole target={target} />}
           </Tabs.Panel>
         )}
         <Tabs.Panel value="sessions" pt="sm">
           <Stack>
-            {threadsUnavailable && (
+            {sessionsUnavailable && (
               <Alert color="red" role="alert">
-                Session summaries are unavailable ({threadsUnavailable}).
+                Session summaries are unavailable ({sessionsUnavailable}).
               </Alert>
             )}
             <Group justify="space-between">
@@ -663,20 +678,20 @@ export function SandboxPage({
             {/* Hidden, not unmounted: what was entered, and the model catalog, outlive closing the form. */}
             <div hidden={!launching}>
               <NewSessionForm
-                target={sandbox}
-                identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
-                identityUid={sandbox ? (sandbox.identityUid ?? null) : undefined}
+                target={environment}
+                identityName={environment ? (environment.identityName ?? null) : undefined}
+                identityUid={environment ? (environment.identityUid ?? null) : undefined}
                 environmentStream={statusStream}
                 showIdentity={launching}
-                presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
-                unavailableReason={threadUnavailableReason}
-                creating={creatingThread}
+                presetName={environment ? (environment.configuration?.preset ?? null) : undefined}
+                unavailableReason={sessionUnavailableReason}
+                creating={creatingSession}
                 offerAuthored={frontendConfig?.authoredThreads}
                 launch={launch}
                 onCreate={(spec, setupScript, authored) => {
                   // The cache counts a change the moment it starts, before the form re-renders as held: a second
                   // click in between must not create a second Session.
-                  if (queryClient.isMutating({ mutationKey: ["new-thread", name] }) > 0) return;
+                  if (queryClient.isMutating({ mutationKey: ["new-session", name] }) > 0) return;
                   creation.mutate({ spec, setupScript, authored });
                 }}
                 onClose={() => setLaunching(false)}
@@ -684,19 +699,19 @@ export function SandboxPage({
               />
             </div>
             {currentSessions === null ? (
-              !threadsUnavailable && <EnvironmentSessionsPlaceholder status={threadsSource} />
-            ) : visibleThreads.length === 0 && !threadsUnavailable ? (
+              !sessionsUnavailable && <EnvironmentSessionsPlaceholder status={sessionsSource} />
+            ) : visibleSessions.length === 0 && !sessionsUnavailable ? (
               <Text c="dimmed">No sessions yet.</Text>
             ) : (
               <EnvironmentSessionsTable
-                sessionItems={visibleThreads}
+                sessionItems={visibleSessions}
                 traceSearch={traceSearch}
-                fresh={sessionActivityFresh(threadLive)}
-                onOpen={(threadId) => void openThread(threadId)}
+                fresh={sessionActivityFresh(sessionLive)}
+                onOpen={(sessionId) => void openSession(sessionId)}
               />
             )}
             {currentSessions?.more && (
-              <Button variant="subtle" onClick={() => setThreadLimit((limit) => limit + 200)}>
+              <Button variant="subtle" onClick={() => setSessionLimit((limit) => limit + 200)}>
                 Load more sessions
               </Button>
             )}

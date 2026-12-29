@@ -9,13 +9,13 @@ import {
 } from "../../controlplane/environments/api/environment_service_pb";
 
 import { durationLabel } from "../ui/format_time";
-import type { SandboxStatusKind } from "../ui/status_mark";
+import type { EnvironmentStatusKind } from "../ui/status_mark";
 
 type RawObject = Record<string, unknown>;
 
 /** The controller's lifecycle phase, normalized without deriving it from the requested operating mode. */
-export function sandboxPhase(sandbox: EnvironmentDescriptor): string {
-  switch (sandbox.observedState?.phase) {
+export function environmentPhase(environment: EnvironmentDescriptor): string {
+  switch (environment.observedState?.phase) {
     case EnvironmentPhase.UNSPECIFIED:
       return "Unspecified";
     case EnvironmentPhase.CREATING:
@@ -35,8 +35,8 @@ export function sandboxPhase(sandbox: EnvironmentDescriptor): string {
   }
 }
 
-export function sandboxOperatingMode(sandbox: EnvironmentDescriptor): string | null {
-  switch (sandbox.observedState?.operatingMode) {
+export function environmentOperatingMode(environment: EnvironmentDescriptor): string | null {
+  switch (environment.observedState?.operatingMode) {
     case OperatingMode.RUNNING:
       return "Running";
     case OperatingMode.SUSPENDED:
@@ -47,8 +47,8 @@ export function sandboxOperatingMode(sandbox: EnvironmentDescriptor): string | n
 }
 
 /** Converts a present protobuf Duration to seconds while keeping absent and zero durations distinct. */
-export function sandboxIdleSuspendAfterSeconds(sandbox: EnvironmentDescriptor): number | null {
-  const duration = sandbox.configuration?.idleSuspendAfter;
+export function environmentIdleSuspendAfterSeconds(environment: EnvironmentDescriptor): number | null {
+  const duration = environment.configuration?.idleSuspendAfter;
   return duration === undefined ? null : durationMs(duration) / 1000;
 }
 
@@ -108,54 +108,54 @@ export function rawConditions(status: RawObject | null | undefined): ConditionRo
   });
 }
 
-export function podPhase(sandbox: EnvironmentDescriptor): string | null {
-  return rawString(rawObject(sandbox.kubernetesDiagnostics?.pod?.status)?.phase);
+export function podPhase(environment: EnvironmentDescriptor): string | null {
+  return rawString(rawObject(environment.kubernetesDiagnostics?.pod?.status)?.phase);
 }
 
-export function podIp(sandbox: EnvironmentDescriptor): string | null {
-  return rawString(rawObject(sandbox.kubernetesDiagnostics?.pod?.status)?.podIP);
+export function podIp(environment: EnvironmentDescriptor): string | null {
+  return rawString(rawObject(environment.kubernetesDiagnostics?.pod?.status)?.podIP);
 }
 
 /** The KubeVirt VirtualMachineInstance that owns the current incarnation's launcher Pod, if it is VM-backed. */
-export function launcherVmi(sandbox: EnvironmentDescriptor | null): OwnerReference | undefined {
-  return sandbox?.kubernetesDiagnostics?.pod?.ownerReferences.find(
+export function launcherVmi(environment: EnvironmentDescriptor | null): OwnerReference | undefined {
+  return environment?.kubernetesDiagnostics?.pod?.ownerReferences.find(
     (owner) =>
       owner.controller && owner.kind === "VirtualMachineInstance" && owner.apiVersion.startsWith("kubevirt.io/")
   );
 }
 
 /** Whether the current Environment incarnation is the VMI-backed Pod whose serial console is available. */
-export function hasVmConsole(sandbox: EnvironmentDescriptor | null): boolean {
-  return launcherVmi(sandbox) !== undefined;
+export function hasVmConsole(environment: EnvironmentDescriptor | null): boolean {
+  return launcherVmi(environment) !== undefined;
 }
 
-export function sandboxReady(sandbox: EnvironmentDescriptor | null | undefined): boolean {
+export function environmentReady(environment: EnvironmentDescriptor | null | undefined): boolean {
   return (
-    sandbox?.observedState?.operatingMode === OperatingMode.RUNNING &&
-    sandbox.observedState?.readiness?.state === ReadinessState.READY
+    environment?.observedState?.operatingMode === OperatingMode.RUNNING &&
+    environment.observedState?.readiness?.state === ReadinessState.READY
   );
 }
 
-export function sandboxSuspended(sandbox: EnvironmentDescriptor | null | undefined): boolean {
+export function environmentSuspended(environment: EnvironmentDescriptor | null | undefined): boolean {
   return (
-    sandbox !== null &&
-    sandbox !== undefined &&
-    sandboxPhase(sandbox) === "Suspended" &&
-    sandboxOperatingMode(sandbox) === "Suspended"
+    environment !== null &&
+    environment !== undefined &&
+    environmentPhase(environment) === "Suspended" &&
+    environmentOperatingMode(environment) === "Suspended"
   );
 }
 
-export function sandboxStarting(sandbox: EnvironmentDescriptor): boolean {
+export function environmentStarting(environment: EnvironmentDescriptor): boolean {
   return (
-    sandboxOperatingMode(sandbox) === "Running" &&
-    ["Creating", "Running"].includes(sandboxPhase(sandbox)) &&
-    sandboxSummary(sandbox).kind === "pending"
+    environmentOperatingMode(environment) === "Running" &&
+    ["Creating", "Running"].includes(environmentPhase(environment)) &&
+    environmentSummary(environment).kind === "pending"
   );
 }
 
 /** Why an Environment is suspended, as the views word it; null while it runs and until the controller reports. */
-export function suspensionReason(sandbox: EnvironmentDescriptor): "idle" | "on request" | null {
-  const suspendedBy = sandbox.observedState?.suspendedBy;
+export function suspensionReason(environment: EnvironmentDescriptor): "idle" | "on request" | null {
+  const suspendedBy = environment.observedState?.suspendedBy;
   switch (suspendedBy) {
     case "Idle":
       return "idle";
@@ -166,10 +166,10 @@ export function suspensionReason(sandbox: EnvironmentDescriptor): "idle" | "on r
   }
 }
 
-export function sandboxSummary(sandbox: EnvironmentDescriptor): { label: string; kind: SandboxStatusKind } {
-  const phase = sandboxPhase(sandbox);
-  const pod = sandbox.kubernetesDiagnostics?.pod;
-  const reason = suspensionReason(sandbox);
+export function environmentSummary(environment: EnvironmentDescriptor): { label: string; kind: EnvironmentStatusKind } {
+  const phase = environmentPhase(environment);
+  const pod = environment.kubernetesDiagnostics?.pod;
+  const reason = suspensionReason(environment);
   const withReason = (label: string): string => (reason === null ? label : `${label} (${reason})`);
   if (phase === "Unspecified") return { label: "Status unknown", kind: "pending" };
   if (phase === "Tearing down") return { label: "Deleting", kind: "gone" };
@@ -178,8 +178,8 @@ export function sandboxSummary(sandbox: EnvironmentDescriptor): { label: string;
   if (phase === "Suspended") return { label: withReason("Suspended"), kind: "suspended" };
   if (!pod) return { label: "Not started", kind: "pending" };
   if (pod.deleting) return { label: "Shutting down", kind: "gone" };
-  if (sandboxReady(sandbox)) return { label: "Ready", kind: "ready" };
-  const currentPodPhase = podPhase(sandbox);
+  if (environmentReady(environment)) return { label: "Ready", kind: "ready" };
+  const currentPodPhase = podPhase(environment);
   if (currentPodPhase === "Failed") return { label: "Failed", kind: "failed" };
   if (currentPodPhase === "Succeeded") return { label: "Exited", kind: "gone" };
   return {
@@ -235,17 +235,17 @@ export function containerStatuses(status: RawObject | null | undefined): Contain
 }
 
 /** One supporting line for the lifecycle headline. Raw condition tables belong in Status. */
-export function sandboxPreviewDetail(sandbox: EnvironmentDescriptor): string | null {
-  if (sandboxSuspended(sandbox) || sandboxPhase(sandbox) === "Suspending") {
-    const seconds = sandboxIdleSuspendAfterSeconds(sandbox);
-    return suspensionReason(sandbox) === "idle" && seconds ? `Idle for ${durationLabel(seconds)}` : null;
+export function environmentPreviewDetail(environment: EnvironmentDescriptor): string | null {
+  if (environmentSuspended(environment) || environmentPhase(environment) === "Suspending") {
+    const seconds = environmentIdleSuspendAfterSeconds(environment);
+    return suspensionReason(environment) === "idle" && seconds ? `Idle for ${durationLabel(seconds)}` : null;
   }
-  if (sandboxPhase(sandbox) !== "Running" && sandboxPhase(sandbox) !== "Creating") return null;
-  if (!sandboxReady(sandbox)) {
-    const readiness = sandbox.observedState?.readiness;
+  if (environmentPhase(environment) !== "Running" && environmentPhase(environment) !== "Creating") return null;
+  if (!environmentReady(environment)) {
+    const readiness = environment.observedState?.readiness;
     return readiness?.detail || readiness?.reason || null;
   }
-  const containers = containerStatuses(sandbox.kubernetesDiagnostics?.pod?.status);
+  const containers = containerStatuses(environment.kubernetesDiagnostics?.pod?.status);
   if (!containers.length) return null;
   const running = containers.filter(({ state }) => state === "running").length;
   const restarts = containers.reduce((sum, container) => sum + container.restartCount, 0);

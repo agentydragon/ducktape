@@ -73,7 +73,7 @@ async def seeded(namespace: EnvironmentNamespace, policy_controllers: PolicyCont
 
 @pytest.fixture
 def event_logs(history: History, namespace: EnvironmentNamespace) -> SessionHistory:
-    return SessionHistory(history, sandbox_namespaces={"runner-1": namespace.name, "shelved": namespace.name})
+    return SessionHistory(history, environment_namespaces={"runner-1": namespace.name, "shelved": namespace.name})
 
 
 @pytest.fixture
@@ -111,7 +111,7 @@ async def gateway_service(
 
 
 async def _upserts_until_updates_connected(stream: AsyncIterator[dict[str, Any]], *, connected: bool) -> list[str]:
-    """The Thread IDs upserted until a caught_up reports `connected`."""
+    """The Session IDs upserted until a caught_up reports `connected`."""
     upserted: list[str] = []
     async for frame in stream:
         if "upsert" in frame:
@@ -149,23 +149,23 @@ async def test_the_streams_need_a_caller(app: AppProcess) -> None:
 async def test_history_summary_watch_does_not_create_app_session_metadata(
     http: httpx.AsyncClient, event_logs: SessionHistory
 ) -> None:
-    thread_id = uuid4()
-    request = {"selected": {"sessionIds": [str(thread_id)], "fieldMask": "committedCursor"}}
+    session_id = uuid4()
+    request = {"selected": {"sessionIds": [str(session_id)], "fieldMask": "committedCursor"}}
     async with asyncio.timeout(10), rpc_stream(http, "history", "WatchSessionSummaries", request) as response:
         stream = results(response)
         assert await anext(stream) == {"caughtUp": {}}
-        await event_logs.seed("runner-1", str(thread_id))
-        assert (await anext(stream))["upsert"]["sessionId"] == str(thread_id)
+        await event_logs.seed("runner-1", str(session_id))
+        assert (await anext(stream))["upsert"]["sessionId"] == str(session_id)
 
-        summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(thread_id)})
+        summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(session_id)})
         assert summary.status_code == 200, summary.text
-        metadata = await rpc(http, "app", "GetSessionMetadata", {"sessionId": str(thread_id)})
+        metadata = await rpc(http, "app", "GetSessionMetadata", {"sessionId": str(session_id)})
         assert metadata.status_code == 404
         store = SessionHTTP(http)
         assert await store.metadata() == []
 
-        await store.rename(thread_id, "Explicit App metadata")
-        assert [thread.session_id for thread in await store.metadata()] == [thread_id]
+        await store.rename(session_id, "Explicit App metadata")
+        assert [row.session_id for row in await store.metadata()] == [session_id]
 
 
 async def test_session_metadata_watch_does_not_depend_on_history(
@@ -181,17 +181,17 @@ async def test_session_metadata_watch_does_not_depend_on_history(
         app_process(
             db_url,
             history_service,
-            sandboxes=EnvironmentsAccess(api_server.kubeconfig, namespace.name),
+            environments=EnvironmentsAccess(api_server.kubeconfig, namespace.name),
             gateway=gateway_access,
             config=app_config | {"history_service_target": refused_address, "history_service_request_timeout": "0.5s"},
         ) as app,
         httpx.AsyncClient(base_url=app.url, cookies=app.cookies, headers={"Origin": app.url}) as http,
         asyncio.timeout(10),
     ):
-        thread_id = uuid4()
+        session_id = uuid4()
         store = SessionHTTP(http)
-        await store.rename(thread_id, "Metadata without History")
-        assert [thread.session_id for thread in await store.metadata()] == [thread_id]
+        await store.rename(session_id, "Metadata without History")
+        assert [row.session_id for row in await store.metadata()] == [session_id]
 
 
 async def test_session_metadata_watch_follows_replica_commits(
@@ -210,7 +210,7 @@ async def test_session_metadata_watch_follows_replica_commits(
         app_process(
             db_url,
             history_service,
-            sandboxes=EnvironmentsAccess(api_server.kubeconfig, namespace.name),
+            environments=EnvironmentsAccess(api_server.kubeconfig, namespace.name),
             gateway=gateway_access,
             config=app_config,
         ) as replica,
@@ -220,24 +220,26 @@ async def test_session_metadata_watch_follows_replica_commits(
         async with asyncio.timeout(15), rpc_stream(http, "app", "WatchSessionMetadata") as response:
             stream = results(response)
             assert await anext(stream) == {"caughtUp": {}, "updatesConnected": True}
-            thread_id = await event_logs.seed("shelved", "test-global-thread")
+            session_id = await event_logs.seed("shelved", "test-global-session")
             controller = await policy_controllers.serving(namespace.name)
             identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
-            sandbox = await namespace.site.find("shelved")
-            assert sandbox is not None
+            environment = await namespace.site.find("shelved")
+            assert environment is not None
             await namespace.site.service.SetEnvironmentIdentity(
-                SetEnvironmentIdentityRequest(environment_uid=sandbox.uid, acting_identity_uid=identity.identity.uid),
+                SetEnvironmentIdentityRequest(
+                    environment_uid=environment.uid, acting_identity_uid=identity.identity.uid
+                ),
                 timeout=10,
             )
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(
-                    session_id=str(thread_id),
+                    session_id=str(session_id),
                     identity=identity_pb2.Identity(name=identity.identity.name, uid=identity.identity.uid),
                     spec=session_pb2.SessionSpec(
                         placement=session_pb2.SessionPlacement(
                             environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                                environment_uid=sandbox.uid, harness=session_pb2.HARNESS_CODEX
+                                environment_uid=environment.uid, harness=session_pb2.HARNESS_CODEX
                             )
                         ),
                         cwd="/test-workspace",
@@ -249,7 +251,7 @@ async def test_session_metadata_watch_follows_replica_commits(
             activity_watch = session_dispatcher.stub.WatchSessions(session_dispatcher_pb2.WatchSessionsRequest())
             try:
                 async for frame in activity_watch:
-                    if frame.session.session_id == str(thread_id) and frame.session.status.activity.HasField(
+                    if frame.session.session_id == str(session_id) and frame.session.status.activity.HasField(
                         "environment_down"
                     ):
                         assert (
@@ -261,19 +263,19 @@ async def test_session_metadata_watch_follows_replica_commits(
                     raise AssertionError("Dispatcher activity watch ended before confirming suspension")
             finally:
                 activity_watch.cancel()
-            await store.rename(thread_id, "Added in another app replica")
+            await store.rename(session_id, "Added in another app replica")
             (added,) = await _next_change(stream)
-            assert (added["sessionId"], added["name"]) == (str(thread_id), "Added in another app replica")
-            await store.rename(thread_id, "Renamed in another app replica")
+            assert (added["sessionId"], added["name"]) == (str(session_id), "Added in another app replica")
+            await store.rename(session_id, "Renamed in another app replica")
             (renamed,) = await _next_change(stream)
-            assert (renamed["sessionId"], renamed["name"]) == (str(thread_id), "Renamed in another app replica")
-            await store.archive(thread_id)
-            session = (await rpc(http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})).json()["session"]
+            assert (renamed["sessionId"], renamed["name"]) == (str(session_id), "Renamed in another app replica")
+            await store.archive(session_id)
+            session = (await rpc(http, "dispatcher", "GetSession", {"sessionId": str(session_id)})).json()["session"]
             assert session["status"]["archived"] is True
             assert session["status"]["admission"] == "ADMISSION_CLOSED"
-            reopened = await rpc(http, "dispatcher", "ReopenSession", {"sessionId": str(thread_id)})
+            reopened = await rpc(http, "dispatcher", "ReopenSession", {"sessionId": str(session_id)})
             assert reopened.status_code == 400, reopened.text
-            unarchived = await rpc(http, "dispatcher", "UnarchiveSession", {"sessionId": str(thread_id)})
+            unarchived = await rpc(http, "dispatcher", "UnarchiveSession", {"sessionId": str(session_id)})
             assert unarchived.status_code == 200, unarchived.text
             session = unarchived.json()["session"]
             assert not session["status"].get("archived", False)
@@ -282,11 +284,11 @@ async def test_session_metadata_watch_follows_replica_commits(
 
 async def test_session_metadata_watch_opens_newest_first(store: SessionHTTP) -> None:
     oldest, middle, newest = uuid4(), uuid4(), uuid4()
-    for thread_id, name in zip(
+    for session_id, name in zip(
         (oldest, middle, newest), ("Oldest metadata", "Middle metadata", "Newest metadata"), strict=True
     ):
-        await store.rename(thread_id, name)
-    assert [thread.session_id for thread in await store.metadata()] == [newest, middle, oldest]
+        await store.rename(session_id, name)
+    assert [row.session_id for row in await store.metadata()] == [newest, middle, oldest]
 
 
 async def test_session_metadata_watch_reports_listener_loss_and_reconnect(
@@ -302,7 +304,7 @@ async def test_session_metadata_watch_reports_listener_loss_and_reconnect(
         app_process(
             database_url,
             history_service,
-            sandboxes=EnvironmentsAccess(namespace.kubeconfig, namespace.name),
+            environments=EnvironmentsAccess(namespace.kubeconfig, namespace.name),
             gateway=gateway_access,
             config=app_config,
         ) as app,
@@ -326,11 +328,11 @@ async def test_session_metadata_watch_reports_listener_loss_and_reconnect(
         # A healthy metadata invalidation may already be buffered before the listener loss.
         # The watch reports current state on each wakeup, not only connection transitions.
         await _upserts_until_updates_connected(stream, connected=False)
-        thread_id = uuid4()
-        await SessionHTTP(http).rename(thread_id, "Metadata during listener gap")
+        session_id = uuid4()
+        await SessionHTTP(http).rename(session_id, "Metadata during listener gap")
         reconnect.set()
         # The lost notification is made up by the reread the listener's return wakes.
-        assert await _upserts_until_updates_connected(stream, connected=True) == [str(thread_id)]
+        assert await _upserts_until_updates_connected(stream, connected=True) == [str(session_id)]
 
 
 @pytest.fixture

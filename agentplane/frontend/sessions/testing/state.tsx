@@ -3,12 +3,12 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { act } from "react";
 
 import {
-  ThreadEntitySchema,
-  ThreadFeedStatus,
-  ThreadPayloadField,
-  ThreadPayloadReferenceSchema,
-  type ThreadEntity,
-  type ThreadPayloadReference,
+  SessionViewEntitySchema,
+  SessionViewFeedStatus,
+  SessionViewPayloadField,
+  SessionViewPayloadReferenceSchema,
+  type SessionViewEntity,
+  type SessionViewPayloadReference,
   FeedStatus,
   type SessionSummary,
   SessionSummarySchema,
@@ -41,7 +41,7 @@ import { confirmedCommandIds, type SessionHistoryState, type SessionHistorySync 
 
 type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeName" | "$unknown">>;
 
-export type ThreadViewInit = {
+export type SessionListItemInit = {
   metadata?: PartialMessage<SessionMetadata> & { archived?: boolean };
   historical?: boolean;
   summary?: PartialMessage<Omit<SessionSummary, "attached" | "environmentName" | "environmentUid">> & {
@@ -123,17 +123,17 @@ export function sessionListFixture({
   summary = {},
   historical,
   ...init
-}: ThreadViewInit = {}): SessionListItem {
+}: SessionListItemInit = {}): SessionListItem {
   const sessionId = metadata.sessionId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
-  const sandbox = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
+  const defaultEnvironment = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
   const { environment, ...summaryFields } = summary;
-  const sandboxInit = Object.hasOwn(summary, "environment") ? environment : sandbox;
+  const environmentInit = Object.hasOwn(summary, "environment") ? environment : defaultEnvironment;
   const spec = {
     placement: create(SessionPlacementSchema, {
       kind: {
         case: "environmentHosted" as const,
         value: {
-          environmentUid: sandboxInit?.uid ?? sandbox.uid,
+          environmentUid: environmentInit?.uid ?? defaultEnvironment.uid,
           harness: Harness.CLAUDE,
         },
       },
@@ -220,8 +220,8 @@ export function sessionListFixture({
     foldedThrough: 1n,
     feedStatus: FeedStatus.ACTIVE,
     ...summaryFields,
-    environmentName: sandboxInit?.name,
-    environmentUid: sandboxInit?.uid,
+    environmentName: environmentInit?.name,
+    environmentUid: environmentInit?.uid,
     attached,
   };
   return {
@@ -239,24 +239,24 @@ export function sessionListFixture({
   };
 }
 
-export const THREAD: SessionListItem = sessionListFixture({
+export const SESSION: SessionListItem = sessionListFixture({
   metadata: { name: "Test Session" },
   summary: { environment: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" } },
 });
 
 export function viewState({
   harness = "running",
-  status = ThreadFeedStatus.ACTIVE,
+  status = SessionViewFeedStatus.ACTIVE,
   model = "test-model",
   activeTurn = null,
 }: {
   harness?: string | null;
-  status?: ThreadFeedStatus;
+  status?: SessionViewFeedStatus;
   model?: string | null;
   activeTurn?: string | null;
-} = {}): ThreadEntity {
-  return create(ThreadEntitySchema, {
-    sessionId: THREAD.metadata.sessionId,
+} = {}): SessionViewEntity {
+  return create(SessionViewEntitySchema, {
+    sessionId: SESSION.metadata.sessionId,
     projectionEpoch: "test-epoch",
     entityId: "current",
     cursor: 1n,
@@ -287,8 +287,8 @@ export function sessionPageState({
   windowError = null,
   error = null,
 }: {
-  rows?: ThreadEntity[];
-  held?: ThreadEntity[];
+  rows?: SessionViewEntity[];
+  held?: SessionViewEntity[];
   caughtUp?: boolean;
   /** How long a window that has not caught up has been catching up, when its reads are not failing. */
   catchingUpFor?: number;
@@ -318,8 +318,8 @@ export function sessionPageState({
   };
 }
 
-export function reference(ownerId: string, field: ThreadPayloadField): ThreadPayloadReference {
-  return create(ThreadPayloadReferenceSchema, {
+export function reference(ownerId: string, field: SessionViewPayloadField): SessionViewPayloadReference {
+  return create(SessionViewPayloadReferenceSchema, {
     projectionEpoch: "test-epoch",
     ownerCursor: 1n,
     ownerId,
@@ -330,9 +330,9 @@ export function reference(ownerId: string, field: ThreadPayloadField): ThreadPay
   });
 }
 
-export function entity(value: MessageInitShape<typeof ThreadEntitySchema>["entity"]): ThreadEntity {
-  return create(ThreadEntitySchema, {
-    sessionId: "test-thread",
+export function entity(value: MessageInitShape<typeof SessionViewEntitySchema>["entity"]): SessionViewEntity {
+  return create(SessionViewEntitySchema, {
+    sessionId: "test-session",
     projectionEpoch: "test-epoch",
     entityId: "test-entity",
     entityIndex: 1n,
@@ -355,7 +355,7 @@ export function serving(
     useHistory: () => empty,
     useCommandRows: () => [],
     usePayload: ({ ownerId, field }) => {
-      const storedField = ThreadPayloadField[field].toLowerCase();
+      const storedField = SessionViewPayloadField[field].toLowerCase();
       const key = `${ownerId}:${storedField}`;
       const retry = stopped.get(key);
       if (retry) return { body: null, error: "test read failure", retry };

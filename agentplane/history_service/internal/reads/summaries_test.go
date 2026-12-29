@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// environmentName is a Sandbox name no other test's Sessions have.
+// environmentName is an Environment name no other test's Sessions have.
 func environmentName(prefix string) string { return prefix + uuid.NewString()[:8] }
 
 func idsOf(sessionIDs ...uuid.UUID) []string {
@@ -78,8 +78,8 @@ func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 	f := newFixture(t)
 	sessionID := f.session(t, f.history, environmentName("columns-"))
 	moment := func(seconds int) time.Time { return testOrigin.Add(time.Duration(seconds) * time.Second) }
-	if _, err := f.db.Exec(`UPDATE thread_history_summary SET first_event_at = $2, last_event_at = $3,
-		last_model_activity_at = $4, idle_since = $5, last_turn_status = $6 WHERE thread_id = $1`,
+	if _, err := f.db.Exec(`UPDATE session_history_summary SET first_event_at = $2, last_event_at = $3,
+		last_model_activity_at = $4, idle_since = $5, last_turn_status = $6 WHERE session_id = $1`,
 		sessionID, moment(1), moment(2), moment(3), moment(4), int32(eventpb.TurnStatus_TURN_STATUS_COMPLETED)); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestSummaryReadsHistoricalExecutorUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec("UPDATE thread_history_summary SET attached = $2 WHERE thread_id = $1", id, attached); err != nil {
+	if _, err := f.db.Exec("UPDATE session_history_summary SET attached = $2 WHERE session_id = $1", id, attached); err != nil {
 		t.Fatal(err)
 	}
 	summary := batch(t, f, id.String())[id.String()]
@@ -140,7 +140,7 @@ func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			sessionID := f.session(t, f.history, environmentName("feed-"))
-			if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = $2, "end" = $3::jsonb WHERE thread_id = $1`,
+			if _, err := f.db.Exec(`UPDATE session_history_summary SET attached = $2, "end" = $3::jsonb WHERE session_id = $1`,
 				sessionID, test.attached, test.end); err != nil {
 				t.Fatal(err)
 			}
@@ -251,10 +251,10 @@ func TestSessionsAreFoundByTheNameOfTheEnvironmentThatWroteThem(t *testing.T) {
 func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
 	f := newFixture(t)
 	first, second := uuid.New(), uuid.New()
-	for index, environmentUID := range []string{"sandbox-uid-first", "sandbox-uid-replacement"} {
+	for index, environmentUID := range []string{"environment-uid-first", "environment-uid-replacement"} {
 		sessionID := []uuid.UUID{first, second}[index]
 		writer := storage.ServiceAccountWriter{
-			Namespace: "test-sandbox-namespace", Name: "same-name", UID: "writer-account-" + environmentUID,
+			Namespace: "test-environment-namespace", Name: "same-name", UID: "writer-account-" + environmentUID,
 		}
 		if _, err := f.history.BindWriter(t.Context(), sessionID, writer, environmentUID); err != nil {
 			t.Fatal(err)

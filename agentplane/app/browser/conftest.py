@@ -8,23 +8,20 @@ from pathlib import Path
 
 import pytest
 
+from agentplane.app.testing.app_fixtures import app_database_template, db_url, engine, http
 from agentplane.app.testing.integration_fixtures import (
     app,
     app_config,
-    app_database_template,
     content,
     controller_enabled,
-    db_url,
-    engine,
+    environment_control,
     gateway_access,
     gateway_service,
     history,
-    http,
     kubernetes_auth,
     namespace,
     operator_auth,
     refused_address,
-    sandbox_control,
     session_dispatcher,
     store,
 )
@@ -35,14 +32,14 @@ from agentplane.app.testing.session_browser import (
     page,
     replay_after,
     session_browser,
-    thread_source,
+    session_source,
     viewport,
 )
 from agentplane.app.testing.session_browser_backends import (
+    environment,
     event_logs,
     history_writer_namespaces,
     review_view,
-    sandbox,
     service_history_db_url,
 )
 from agentplane.history_service.testing.browser_postgres import BrowserPostgres, browser_postgres_server

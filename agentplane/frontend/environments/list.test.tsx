@@ -9,20 +9,24 @@ import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testin
 import { createAppQueryClient } from "../transport/query";
 import * as sessionsLive from "../sessions/live";
 import { SessionSchema } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import * as sandboxClient from "./client";
+import * as environmentClient from "./client";
 import * as appConfigClient from "../app_config/client";
-import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../app/api/app_service_pb";
-import { NewSandboxDefaultsSchema, SandboxPresetSchema, type NewSandboxDefaults } from "../../app/public_config_pb";
+import { GetEnvironmentFormResponseSchema, ListEnvironmentPresetsResponseSchema } from "../../app/api/app_service_pb";
+import {
+  NewEnvironmentDefaultsSchema,
+  EnvironmentPresetSchema,
+  type NewEnvironmentDefaults,
+} from "../../app/public_config_pb";
 import { Harness } from "../../proto/session_pb";
 import { nextWarnings } from "./resources";
-import { SandboxList } from "./list";
+import { EnvironmentList } from "./list";
 import { VolumesPage } from "./volumes";
-import { SandboxesLiveProvider } from "./live";
+import { EnvironmentsLiveProvider } from "./live";
 import { deletable, SuspendResume } from "./lifecycle";
-import { sandboxSummary } from "./environment_status";
+import { environmentSummary } from "./environment_status";
 import { clone, create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
-import { readySandbox, testSandbox } from "./testing/environment";
+import { readyEnvironment, testEnvironment } from "./testing/environment";
 import {
   EnvironmentService,
   KubernetesVolumeBackingSchema,
@@ -43,31 +47,31 @@ import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute } from "../testing/rpc_watch";
 import { liveStream } from "../testing/stream_status";
 
-const liveSandboxData: { opening: { environments: EnvironmentDescriptor[] } | null } = {
+const liveEnvironmentData: { opening: { environments: EnvironmentDescriptor[] } | null } = {
   opening: { environments: [] },
 };
 
 afterEach(async () => {
   await cleanupMounted();
-  liveSandboxData.opening = { environments: [] };
+  liveEnvironmentData.opening = { environments: [] };
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 const CREATED = {
   namespace: "agentplane-test",
-  name: "test-created-sandbox",
+  name: "test-created-environment",
   uid: "00000000-0000-4000-8000-000000000001",
 };
-const CREATED_INVENTORY = testSandbox(CREATED.name, CREATED.uid);
+const CREATED_INVENTORY = testEnvironment(CREATED.name, CREATED.uid);
 CREATED_INVENTORY.observedState!.operatingMode = OperatingMode.RUNNING;
 CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 
 // What the app serves when its configuration leaves the new-Environment defaults unset.
-const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
+const UNSET_DEFAULTS: NewEnvironmentDefaults = create(NewEnvironmentDefaultsSchema);
 
 async function render(
-  newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS,
+  newEnvironmentDefaults: NewEnvironmentDefaults = UNSET_DEFAULTS,
   identityNames: string[] = [],
   initialVolumes: Volume[] = [],
   templates: Promise<string[]> = Promise.resolve(["test-template", "other-template"]),
@@ -99,8 +103,8 @@ async function render(
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
-    if (!liveSandboxData.opening) return;
-    for (const value of liveSandboxData.opening.environments) watch.send({ frame: { case: "upsert", value } });
+    if (!liveEnvironmentData.opening) return;
+    for (const value of liveEnvironmentData.opening.environments) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   vi.stubGlobal(
@@ -108,7 +112,7 @@ async function render(
     rpcFetch([bindings.route, sets.route, identities.route, inventory.route, assignments.route, volumes.route])
   );
   const onOpen = vi.fn();
-  const preset = create(SandboxPresetSchema, {
+  const preset = create(EnvironmentPresetSchema, {
     workspace:
       pooled === "both"
         ? { poolName: "durable", layout: VolumeLayout.RAW_DISK_IMAGE, capacityBytes: 20n << 30n }
@@ -121,27 +125,27 @@ async function render(
     template: "test-template",
     policySets: ["test-basic"],
     inboxTags: ["test-group"],
-    threadPreset: "test-thread-preset",
+    sessionPreset: "test-session-preset",
   });
-  vi.spyOn(appConfigClient, "listSandboxPresets").mockResolvedValue(
-    create(ListSandboxPresetsResponseSchema, {
+  vi.spyOn(appConfigClient, "listEnvironmentPresets").mockResolvedValue(
+    create(ListEnvironmentPresetsResponseSchema, {
       presets: [preset],
-      threadPresets: {
-        "test-thread-preset": { harness: Harness.CODEX, model: "test-codex-b", cwd: "/state/workspaces/test" },
+      sessionPresets: {
+        "test-session-preset": { harness: Harness.CODEX, model: "test-codex-b", cwd: "/state/workspaces/test" },
       },
     })
   );
-  vi.spyOn(sandboxClient, "listEnvironmentTemplates").mockReturnValue(templates);
-  vi.spyOn(appConfigClient, "getSandboxForm").mockResolvedValue({
-    ...create(GetSandboxFormResponseSchema, { policySets: ["test-basic", "test-packages"] }),
-    newSandboxDefaults,
+  vi.spyOn(environmentClient, "listEnvironmentTemplates").mockReturnValue(templates);
+  vi.spyOn(appConfigClient, "getEnvironmentForm").mockResolvedValue({
+    ...create(GetEnvironmentFormResponseSchema, { policySets: ["test-basic", "test-packages"] }),
+    newEnvironmentDefaults,
   });
   const container = await renderWithMantine(
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter>
-        <SandboxesLiveProvider>
-          <SandboxList onOpen={onOpen} />
-        </SandboxesLiveProvider>
+        <EnvironmentsLiveProvider>
+          <EnvironmentList onOpen={onOpen} />
+        </EnvironmentsLiveProvider>
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -195,10 +199,10 @@ it("pre-fills the preset's policy sets and inbox tags, hides picked sets, and se
   expect(options(container, "Policy sets").map((node) => node.textContent)).toEqual(["test-packages"]);
   await act(async () => input(container, "Policy sets").click());
   await choose(container, "Policy sets", "test-packages");
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   await type(input(container, "Name"), "picked");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -224,21 +228,21 @@ it("allows an operator to remove the preset's policy set and sends an explicit e
     if (!remove) throw new Error("Missing selected test-basic policy set control");
     remove.click();
   });
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   await type(input(container, "Name"), "without-sets");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
   expect(post).toHaveBeenCalledWith(expect.anything(), expect.any(String), []);
 });
 
-it("lets an operator replace the preset template before creating the sandbox", async () => {
+it("lets an operator replace the preset template before creating the environment", async () => {
   const { container } = await render();
   await choose(container, "Runtime template", "other-template");
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   await type(input(container, "Name"), "picked");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
 
   expect(post).toHaveBeenCalledWith(
@@ -250,10 +254,10 @@ it("lets an operator replace the preset template before creating the sandbox", a
 
 it("keeps the creation form and reports rejection without navigating", async () => {
   const { container, onOpen } = await render();
-  vi.spyOn(sandboxClient, "launchEnvironment").mockRejectedValue(new Error("Test creation refused"));
+  vi.spyOn(environmentClient, "launchEnvironment").mockRejectedValue(new Error("Test creation refused"));
   await type(input(container, "Name"), "test-not-created");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
   // react-query reports the failure from a timer, which can land after the click's act.
   await vi.waitFor(() => expect(container.textContent).toContain("Test creation refused"));
@@ -261,12 +265,14 @@ it("keeps the creation form and reports rejection without navigating", async () 
   expect(input(container, "Name").value).toBe("test-not-created");
 });
 
-it("holds New sandbox while it is created, so a second click creates nothing more", async () => {
+it("holds New environment while it is created, so a second click creates nothing more", async () => {
   const { container, onOpen } = await render();
-  const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockImplementation(() => new Promise<never>(() => {}));
+  const launch = vi
+    .spyOn(environmentClient, "launchEnvironment")
+    .mockImplementation(() => new Promise<never>(() => {}));
   await type(input(container, "Name"), "test-being-created");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
   await vi.waitFor(() => expect(button.dataset.loading).toBe("true"));
   await act(async () => button.click());
@@ -275,11 +281,11 @@ it("holds New sandbox while it is created, so a second click creates nothing mor
   expect(onOpen).not.toHaveBeenCalled();
 });
 
-it("lets a suspended sandbox be deleted", () => {
+it("lets a suspended environment be deleted", () => {
   const suspended = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
     observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
   });
-  expect(sandboxSummary(suspended)).toEqual({ label: "Suspended", kind: "suspended" });
+  expect(environmentSummary(suspended)).toEqual({ label: "Suspended", kind: "suspended" });
   expect(deletable(suspended)).toBe(true);
 });
 
@@ -289,7 +295,7 @@ it("keeps lifecycle actions unavailable until the controller reports a mode", as
   });
   const container = await renderWithMantine(
     <QueryClientProvider client={createAppQueryClient()}>
-      <SuspendResume sandbox={unknown} />
+      <SuspendResume environment={unknown} />
     </QueryClientProvider>
   );
 
@@ -302,9 +308,9 @@ it("keeps lifecycle actions unavailable until the controller reports a mode", as
 it("creates under the preset-derived placeholder when the name is left empty", async () => {
   const { container } = await render();
   expect(input(container, "Name").placeholder).toBe("test-preset-1");
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ name: "test-preset-1" }),
@@ -314,13 +320,13 @@ it("creates under the preset-derived placeholder when the name is left empty", a
 });
 
 it("skips retained identities and occupied Environment names when launching with preset grants", async () => {
-  liveSandboxData.opening = { environments: [testSandbox("test-preset-2", CREATED.uid)] };
+  liveEnvironmentData.opening = { environments: [testEnvironment("test-preset-2", CREATED.uid)] };
   const { container } = await render(UNSET_DEFAULTS, ["test-preset-1"]);
   expect(input(container, "Name").placeholder).toBe("test-preset-3");
   expect(input(container, "Identity name").value).toBe("test-preset-3");
   expect(input(container, "Policy sets")).toBeTruthy();
-  const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment")!;
   await act(async () => button.click());
   expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3" }), "test-preset-3", [
     "test-basic",
@@ -335,8 +341,8 @@ it("allows explicitly choosing a retained identity with its current grants", asy
   await type(input(container, "Identity name"), "test-preset-1");
   expect(container.textContent).toContain("Uses this existing identity and its current grants.");
   expect(container.textContent).toContain("existing-binding · existing-reader no expiry");
-  const create = vi.spyOn(sandboxClient, "createEnvironment").mockResolvedValue(CREATED as never);
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  const create = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED as never);
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment")!;
   await act(async () => button.click());
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -350,7 +356,7 @@ it("requires choosing an existing Identity again after its name is reused", asyn
   const { container, identities } = await render(UNSET_DEFAULTS, ["retained"]);
   const identityInput = input(container, "Identity name");
   await type(identityInput, "retained");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment")!;
   expect(button.disabled).toBe(false);
   await act(async () =>
     identities
@@ -360,7 +366,7 @@ it("requires choosing an existing Identity again after its name is reused", asyn
   expect(button.disabled).toBe(true);
   expect(container.textContent).toContain("Choose the current Identity again.");
 
-  const create = vi.spyOn(sandboxClient, "createEnvironment").mockResolvedValue(CREATED as never);
+  const create = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED as never);
   await choose(container, "Identity name", "retained");
   expect(button.disabled).toBe(false);
   await act(async () => button.click());
@@ -377,9 +383,9 @@ it("waits for the Runtime templates under a mark named for them, until they are 
 });
 
 it("waits for the Environment inventory before launching with a suggested name", async () => {
-  liveSandboxData.opening = null;
+  liveEnvironmentData.opening = null;
   const { container } = await render();
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment")!;
   expect(button.disabled).toBe(true);
 });
 
@@ -391,10 +397,10 @@ it("lets an operator opt a new Environment into wake on message", async () => {
   await act(async () => wakeCheckbox.click());
   expect(wakeCheckbox.checked).toBe(true);
 
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   await type(input(container, "Name"), "wake-enabled");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
 
   expect(post).toHaveBeenCalledWith(
@@ -406,17 +412,20 @@ it("lets an operator opt a new Environment into wake on message", async () => {
 
 it("starts a new Environment with the app's wake and idle suspension defaults whatever the preset", async () => {
   const { container } = await render(
-    create(NewSandboxDefaultsSchema, { wakeOnSend: true, idleSuspendAfter: create(DurationSchema, { seconds: 900n }) })
+    create(NewEnvironmentDefaultsSchema, {
+      wakeOnSend: true,
+      idleSuspendAfter: create(DurationSchema, { seconds: 900n }),
+    })
   );
   const wakeCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (!wakeCheckbox) throw new Error("Missing Wake on message checkbox");
   expect(wakeCheckbox.checked).toBe(true);
   expect(input(container, "Suspend when idle (min)").value).toBe("15");
 
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   await type(input(container, "Name"), "defaulted");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
 
   expect(post).toHaveBeenCalledWith(
@@ -427,17 +436,17 @@ it("starts a new Environment with the app's wake and idle suspension defaults wh
 });
 
 it("shows existing wake policy and updates the displayed Environment incarnation", async () => {
-  const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
-  sandbox.configuration!.wakeOnSend = true;
-  liveSandboxData.opening = { environments: [sandbox] };
+  const environment = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
+  environment.configuration!.wakeOnSend = true;
+  liveEnvironmentData.opening = { environments: [environment] };
   const { container } = await render();
   const checkbox = container.querySelector<HTMLInputElement>(
-    'input[aria-label="Wake on message for test-created-sandbox"]'
+    'input[aria-label="Wake on message for test-created-environment"]'
   );
   if (!checkbox) throw new Error("Missing existing Environment Wake on message checkbox");
   expect(checkbox.checked).toBe(true);
 
-  const patch = vi.spyOn(sandboxClient, "setEnvironmentWakeOnSend").mockResolvedValue(undefined);
+  const patch = vi.spyOn(environmentClient, "setEnvironmentWakeOnSend").mockResolvedValue(undefined);
   await act(async () => checkbox.click());
 
   expect(patch).toHaveBeenCalledWith(
@@ -448,15 +457,15 @@ it("shows existing wake policy and updates the displayed Environment incarnation
 });
 
 it("clears the pending wake policy when the request fails at the transport", async () => {
-  const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
-  sandbox.configuration!.wakeOnSend = false;
-  liveSandboxData.opening = { environments: [sandbox] };
+  const environment = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
+  environment.configuration!.wakeOnSend = false;
+  liveEnvironmentData.opening = { environments: [environment] };
   const { container } = await render();
   const checkbox = container.querySelector<HTMLInputElement>(
-    'input[aria-label="Wake on message for test-created-sandbox"]'
+    'input[aria-label="Wake on message for test-created-environment"]'
   );
   if (!checkbox) throw new Error("Missing existing Environment Wake on message checkbox");
-  vi.spyOn(sandboxClient, "setEnvironmentWakeOnSend").mockRejectedValue(new Error("Network disconnected"));
+  vi.spyOn(environmentClient, "setEnvironmentWakeOnSend").mockRejectedValue(new Error("Network disconnected"));
 
   await act(async () => checkbox.click());
 
@@ -469,17 +478,17 @@ it("flags an invalid typed name and refuses to create", async () => {
   const { container } = await render();
   await type(input(container, "Name"), "Bad_Name");
   expect(input(container, "Name").getAttribute("aria-invalid")).toBe("true");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
   expect(button?.hasAttribute("disabled")).toBe(true);
 });
 
 it("sends the idle suspension time typed in minutes as seconds", async () => {
   const { container } = await render();
   await type(input(container, "Suspend when idle (min)"), "90");
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   await type(input(container, "Name"), "napper");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
+  if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
 
   expect(post).toHaveBeenCalledWith(
@@ -491,7 +500,7 @@ it("sends the idle suspension time typed in minutes as seconds", async () => {
 
 function idleInput(container: HTMLElement): HTMLInputElement {
   const control = container.querySelector<HTMLInputElement>(
-    'input[aria-label="Idle suspend minutes for test-created-sandbox"]'
+    'input[aria-label="Idle suspend minutes for test-created-environment"]'
   );
   if (!control) throw new Error("Missing existing Environment idle suspend input");
   return control;
@@ -504,13 +513,13 @@ async function press(element: HTMLElement, key: string): Promise<void> {
 }
 
 it("shows an Environment's idle suspension time and saves an edit to the incarnation shown", async () => {
-  const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
-  sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.opening = { environments: [sandbox] };
+  const environment = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
+  environment.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
+  liveEnvironmentData.opening = { environments: [environment] };
   const { container } = await render();
   expect(idleInput(container).value).toBe("30");
 
-  const patch = vi.spyOn(sandboxClient, "setEnvironmentIdleSuspend").mockResolvedValue(undefined);
+  const patch = vi.spyOn(environmentClient, "setEnvironmentIdleSuspend").mockResolvedValue(undefined);
   await type(idleInput(container), "45");
   await press(idleInput(container), "Enter");
 
@@ -521,11 +530,11 @@ it("shows an Environment's idle suspension time and saves an edit to the incarna
 });
 
 it("turns idle suspension off when the time is cleared", async () => {
-  const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
-  sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.opening = { environments: [sandbox] };
+  const environment = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
+  environment.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
+  liveEnvironmentData.opening = { environments: [environment] };
   const { container } = await render();
-  const patch = vi.spyOn(sandboxClient, "setEnvironmentIdleSuspend").mockResolvedValue(undefined);
+  const patch = vi.spyOn(environmentClient, "setEnvironmentIdleSuspend").mockResolvedValue(undefined);
 
   await type(idleInput(container), "");
   await press(idleInput(container), "Enter");
@@ -537,11 +546,11 @@ it("turns idle suspension off when the time is cleared", async () => {
 });
 
 it("puts back the stored idle suspension time and reports a refused edit", async () => {
-  const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
-  sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.opening = { environments: [sandbox] };
+  const environment = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
+  environment.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
+  liveEnvironmentData.opening = { environments: [environment] };
   const { container } = await render();
-  vi.spyOn(sandboxClient, "setEnvironmentIdleSuspend").mockRejectedValue(new Error("Test edit refused"));
+  vi.spyOn(environmentClient, "setEnvironmentIdleSuspend").mockRejectedValue(new Error("Test edit refused"));
 
   await type(idleInput(container), "45");
   await press(idleInput(container), "Enter");
@@ -551,13 +560,16 @@ it("puts back the stored idle suspension time and reports a refused edit", async
 });
 
 it("holds and reports only the Environment being suspended while another one is suspended too", async () => {
-  liveSandboxData.opening = {
-    environments: [readySandbox("test-sandbox-a", "test-uid-a"), readySandbox("test-sandbox-b", "test-uid-b")],
+  liveEnvironmentData.opening = {
+    environments: [
+      readyEnvironment("test-environment-a", "test-uid-a"),
+      readyEnvironment("test-environment-b", "test-uid-b"),
+    ],
   };
   const { container } = await render();
   let refuse!: (reason: Error) => void;
   const suspend = vi
-    .spyOn(sandboxClient, "suspendEnvironment")
+    .spyOn(environmentClient, "suspendEnvironment")
     .mockImplementation((target) =>
       target.uid === "test-uid-a" ? new Promise<void>((_, reject) => (refuse = reject)) : Promise.resolve()
     );
@@ -574,19 +586,19 @@ it("holds and reports only the Environment being suspended while another one is 
     return button;
   };
 
-  await act(async () => suspendButton("test-sandbox-a").click());
-  await vi.waitFor(() => expect(suspendButton("test-sandbox-a").dataset.loading).toBe("true"));
-  expect(suspendButton("test-sandbox-b").disabled).toBe(false);
-  await act(async () => suspendButton("test-sandbox-b").click());
+  await act(async () => suspendButton("test-environment-a").click());
+  await vi.waitFor(() => expect(suspendButton("test-environment-a").dataset.loading).toBe("true"));
+  expect(suspendButton("test-environment-b").disabled).toBe(false);
+  await act(async () => suspendButton("test-environment-b").click());
   await act(async () => refuse(new Error("Test suspend refused")));
 
   await vi.waitFor(() =>
-    expect(row("test-sandbox-a").nextElementSibling?.textContent).toContain("Test suspend refused")
+    expect(row("test-environment-a").nextElementSibling?.textContent).toContain("Test suspend refused")
   );
   expect([...container.querySelectorAll('[role="alert"]')].map((node) => node.textContent)).toEqual([
     "Test suspend refused",
   ]);
-  expect(suspendButton("test-sandbox-a").dataset.loading).toBeUndefined();
+  expect(suspendButton("test-environment-a").dataset.loading).toBeUndefined();
   expect(suspend.mock.calls.map(([target]) => target.uid)).toEqual(["test-uid-a", "test-uid-b"]);
 });
 
@@ -611,19 +623,19 @@ it("requires a sample of the pressured resource before declaring recovery", () =
 });
 
 it("waits for the Environments, named for their watch", async () => {
-  liveSandboxData.opening = null;
+  liveEnvironmentData.opening = null;
   const { container } = await render();
   expect(container.querySelector('[aria-label="Waiting for Environments"]')).not.toBeNull();
   expect(container.querySelector('button[aria-label="Suspend"]')).toBeNull();
 });
 
 it("retains Environment rows under Last seen but fences their controls until the replacement inventory completes", async () => {
-  liveSandboxData.opening = null;
+  liveEnvironmentData.opening = null;
   const { container, inventory: watches } = await render();
   const inventory = () => watches.at(-1)!;
   const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
   const upsert = (name: string, uid: string) => ({
-    frame: { case: "upsert" as const, value: readySandbox(name, uid) },
+    frame: { case: "upsert" as const, value: readyEnvironment(name, uid) },
   });
   await act(async () => {
     inventory().send(upsert("original", "u1"));
@@ -682,25 +694,25 @@ function backing(claimUid: string, state: State = State.BOUND, storageClass = "t
 
 function environmentInventory() {
   return rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
-    watch.send({ frame: { case: "upsert", value: { uid: "known", name: "ready-sandbox" } } });
+    watch.send({ frame: { case: "upsert", value: { uid: "known", name: "ready-environment" } } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   }).route;
 }
 
-async function mountVolumes(listPools: typeof sandboxClient.listStoragePools) {
-  vi.spyOn(sandboxClient, "listStoragePools").mockImplementation(listPools);
+async function mountVolumes(listPools: typeof environmentClient.listStoragePools) {
+  vi.spyOn(environmentClient, "listStoragePools").mockImplementation(listPools);
   return renderWithMantine(
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter>
-        <SandboxesLiveProvider>
+        <EnvironmentsLiveProvider>
           <VolumesPage />
-        </SandboxesLiveProvider>
+        </EnvironmentsLiveProvider>
       </MemoryRouter>
     </QueryClientProvider>
   );
 }
 
-async function renderVolumes(volumes: Volume[], listPools: typeof sandboxClient.listStoragePools = async () => []) {
+async function renderVolumes(volumes: Volume[], listPools: typeof environmentClient.listStoragePools = async () => []) {
   const inventory = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     if (inventory.served.length > 1) return;
     for (const value of volumes) watch.send({ frame: { case: "upsert", value } });
@@ -775,9 +787,9 @@ it("invalidates an open confirmation when another client attaches a volume", asy
   await act(async () => watch.send({ frame: { case: "upsert", value: { ...volume, environmentUid: "other" } } }));
   expect(confirm.disabled).toBe(true);
   expect(container.textContent).toContain("other");
-  expect(container.querySelector('a[href="/sandboxes/ready-sandbox"]')).toBeNull();
+  expect(container.querySelector('a[href="/environments/ready-environment"]')).toBeNull();
   await act(async () => watch.send({ frame: { case: "upsert", value: { ...volume, environmentUid: "known" } } }));
-  expect(container.querySelector('a[href="/sandboxes/ready-sandbox"]')?.textContent).toBe("ready-sandbox");
+  expect(container.querySelector('a[href="/environments/ready-environment"]')?.textContent).toBe("ready-environment");
 });
 
 it("waits for the volumes, named for their watch", async () => {
@@ -832,7 +844,7 @@ it("keeps the last rows read-only, marked Last seen, until the full replacement 
 it("links a detached Session instead of offering its retained store for deletion", async () => {
   vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue({
     sessions: [create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "store" } })],
-    stream: liveStream("Threads"),
+    stream: liveStream("Sessions"),
   });
   const { container } = await renderVolumes([
     create(VolumeSchema, {
@@ -863,7 +875,7 @@ it("offers deletion only for unattached volumes with confirmed claim ownership",
     create(VolumeSchema, {
       uid: "attached",
       backing: backing("pinned"),
-      environmentUid: "sandbox",
+      environmentUid: "environment",
     }),
     create(VolumeSchema, { uid: "no-pin", backing: backing("") }),
   ]);
@@ -875,7 +887,7 @@ it("offers deletion only for unattached volumes with confirmed claim ownership",
 it("only submits confirmed unused volumes and continues after a per-volume refusal", async () => {
   vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue({
     sessions: [create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "keep" } })],
-    stream: liveStream("Threads"),
+    stream: liveStream("Sessions"),
   });
   const workspace = create(VolumeSchema, {
     uid: "workspace",
@@ -890,13 +902,13 @@ it("only submits confirmed unused volumes and continues after a per-volume refus
     });
   const protectedRows = [
     store("keep"),
-    { ...workspace, uid: "attached", environmentUid: "sandbox" },
+    { ...workspace, uid: "attached", environmentUid: "environment" },
     { ...store("uncertain"), backing: backing("uncertain", State.REPLACED) },
     { ...store("retry"), deleting: true, backing: backing("retry", State.TERMINATING) },
   ];
   const { container } = await renderVolumes([workspace, ...protectedRows, store("unused")]);
   const remove = vi
-    .spyOn(sandboxClient, "deleteVolume")
+    .spyOn(environmentClient, "deleteVolume")
     .mockRejectedValueOnce(new Error("Now attached"))
     .mockResolvedValue(undefined);
   const bulk = [...container.querySelectorAll("button")].find((b) => b.textContent === "Delete unused (2)")!;
@@ -918,7 +930,7 @@ it("observes claim changes after an unconfirmed delete and lets the operator fin
   });
   const { container, watch } = await renderVolumes([volume]);
   const remove = vi
-    .spyOn(sandboxClient, "deleteVolume")
+    .spyOn(environmentClient, "deleteVolume")
     .mockRejectedValueOnce(new Error("PVC still terminating"))
     .mockResolvedValue(undefined);
   const confirm = () =>
@@ -956,7 +968,7 @@ it("blocks an unavailable selection but lets the operator switch to defaults whi
   await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: disk } }));
   await act(async () => volumeButton(container, "Select external").click());
   await type(input(container, "Name"), "picked");
-  const launch = [...container.querySelectorAll("button")].find((b) => b.textContent === "New sandbox")!;
+  const launch = [...container.querySelectorAll("button")].find((b) => b.textContent === "New environment")!;
   expect(launch.disabled).toBe(false);
   await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: { ...disk, environmentUid: "another" } } }));
   expect(launch.disabled).toBe(true);
@@ -1000,7 +1012,7 @@ it("passes only available retained slots to the launch request", async () => {
       }),
     ]
   );
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   const click = async (label: string) => {
     const button = [...container.querySelectorAll("button")].find((node) => node.textContent === label);
     if (!button) throw new Error(label);
@@ -1013,11 +1025,11 @@ it("passes only available retained slots to the launch request", async () => {
   expect(container.querySelector('button[aria-label="Select busy"]')).toBeNull();
   await act(async () => volumeButton(container, "Select store").click());
   await type(input(container, "Name"), "picked");
-  await click("New sandbox");
+  await click("New environment");
   expect(post.mock.calls[0]?.[0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
 });
 
-function launchButton(container: HTMLElement, name = "New sandbox") {
+function launchButton(container: HTMLElement, name = "New environment") {
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === name);
   if (!button) throw new Error("Missing " + name);
   return button;
@@ -1028,7 +1040,7 @@ async function pooledForm(initial: Volume[] = []) {
     create(StoragePoolSchema, { name: "durable", uid: "pool-a" }),
     create(StoragePoolSchema, { name: "fast", uid: "pool-b" }),
   ];
-  vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue(pools);
+  vi.spyOn(environmentClient, "listStoragePools").mockResolvedValue(pools);
   const form = await render(undefined, [], initial, undefined, "both");
   await vi.waitFor(() => expect(launchButton(form.container).disabled).toBe(false));
   return { ...form, pools };
@@ -1041,7 +1053,7 @@ it("replays a lost volume reply then retries the same launch without allocating 
   const allocated = new Set<string>();
   let lost = true;
   const allocate = vi
-    .spyOn(sandboxClient, "createVolume")
+    .spyOn(environmentClient, "createVolume")
     .mockImplementation(async ({ uid, purpose, layout, capacityBytes, poolUid }) => {
       allocated.add(uid);
       if (purpose === VolumePurpose.HARNESS_STORE && lost) {
@@ -1058,7 +1070,7 @@ it("replays a lost volume reply then retries the same launch without allocating 
       });
     });
   const launch = vi
-    .spyOn(sandboxClient, "launchEnvironment")
+    .spyOn(environmentClient, "launchEnvironment")
     .mockRejectedValueOnce(new Error("Launch failed"))
     .mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
@@ -1105,9 +1117,9 @@ it("checks edited byte counts against the positive int64 range without rounding"
   }
   await type(bytes, "9223372036854775807");
   const allocate = vi
-    .spyOn(sandboxClient, "createVolume")
+    .spyOn(environmentClient, "createVolume")
     .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-  vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
+  vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
   expect(allocate.mock.calls[1]![0].capacityBytes).toBe(9223372036854775807n);
 });
@@ -1119,9 +1131,9 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
       create(VolumeSchema, { uid: "retained", purpose, backing: backing("claim") }),
     ]);
     const allocate = vi
-      .spyOn(sandboxClient, "createVolume")
+      .spyOn(environmentClient, "createVolume")
       .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-    const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
+    const launch = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
     const workspace = purpose === VolumePurpose.WORKSPACE;
     await act(async () =>
       volumeButton(container, workspace ? "Choose Workspace volume" : "Choose Harness store").click()
@@ -1139,15 +1151,15 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
 );
 
 it("keeps an omitted workspace empty when only the harness store has preset storage", async () => {
-  vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue([
+  vi.spyOn(environmentClient, "listStoragePools").mockResolvedValue([
     create(StoragePoolSchema, { name: "fast", uid: "pool" }),
   ]);
   const { container } = await render(undefined, [], [], undefined, "store");
   await vi.waitFor(() => expect(launchButton(container).disabled).toBe(false));
   const allocate = vi
-    .spyOn(sandboxClient, "createVolume")
+    .spyOn(environmentClient, "createVolume")
     .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
   expect(allocate).toHaveBeenCalledOnce();
   const store = allocate.mock.calls[0]![0];
@@ -1156,7 +1168,7 @@ it("keeps an omitted workspace empty when only the harness store has preset stor
 });
 
 it("requires both preset slots to reuse available volumes when no pools exist", async () => {
-  vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue([]);
+  vi.spyOn(environmentClient, "listStoragePools").mockResolvedValue([]);
   const { container } = await render(
     undefined,
     [],
@@ -1176,7 +1188,7 @@ it("requires both preset slots to reuse available volumes when no pools exist", 
   await act(async () => volumeButton(container, "Choose Harness store").click());
   await act(async () => volumeButton(container, "Select store").click());
   expect(container.textContent).not.toContain("Use template default");
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
   expect(post.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
 });

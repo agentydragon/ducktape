@@ -13,12 +13,15 @@ import (
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
 type PolicyService interface {
 	GetIdentity(context.Context, *policypb.GetIdentityRequest, ...grpc.CallOption) (*policypb.GetIdentityResponse, error)
 	GetPolicySet(context.Context, *policypb.GetPolicySetRequest, ...grpc.CallOption) (*policypb.GetPolicySetResponse, error)
+	ResolvePolicySetReferences(context.Context, *policypb.ResolvePolicySetReferencesRequest, ...grpc.CallOption) (*policypb.ResolvePolicySetReferencesResponse, error)
 	CreatePolicySet(context.Context, *policypb.CreatePolicySetRequest, ...grpc.CallOption) (*policypb.CreatePolicySetResponse, error)
 	UpdatePolicySet(context.Context, *policypb.UpdatePolicySetRequest, ...grpc.CallOption) (*policypb.UpdatePolicySetResponse, error)
 	DeletePolicySet(context.Context, *policypb.DeletePolicySetRequest, ...grpc.CallOption) (*policypb.DeletePolicySetResponse, error)
@@ -60,6 +63,37 @@ func policySetUID(service PolicyService) getReferenceUID {
 	}
 }
 
+func policySetUIDs(ctx context.Context, service PolicyService, names []string) (map[string]string, error) {
+	response, err := service.ResolvePolicySetReferences(ctx, &policypb.ResolvePolicySetReferencesRequest{Names: names})
+	if status.Code(err) == codes.Unimplemented {
+		// An older PolicyService may still be serving while the provider rolls out. Keep this
+		// compatibility path limited to that version-skew signal; other errors fail closed.
+		response = &policypb.ResolvePolicySetReferencesResponse{}
+		for _, name := range names {
+			legacy, legacyErr := service.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: name})
+			if legacyErr != nil {
+				return nil, legacyErr
+			}
+			response.PolicySetIdentities = append(response.PolicySetIdentities, legacy.GetPolicySet().GetIdentity())
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	identities := response.GetPolicySetIdentities()
+	if len(identities) != len(names) {
+		return nil, fmt.Errorf("PolicyService returned %d PolicySet references for %d names", len(identities), len(names))
+	}
+	resolved := make(map[string]string, len(names))
+	for i, name := range names {
+		uid, err := requireReferenceIdentity("PolicySet", name, identities[i])
+		if err != nil {
+			return nil, err
+		}
+		resolved[name] = uid
+	}
+	return resolved, nil
+}
+
 func egressCredentialUID(service PolicyService) getReferenceUID {
 	return func(ctx context.Context, name string) (string, error) {
 		response, err := service.GetEgressCredential(ctx, &policypb.GetEgressCredentialRequest{Name: name})
@@ -85,6 +119,11 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 	}
 	// Compare the UID-only selectors that PolicyService stores.
 	for _, grant := range spec.Grants {
+		if policy := grant.GetAutoApprove(); policy != nil {
+			if err := grants.CheckAction(policy); err != nil {
+				return nil, err
+			}
+		}
 		if target := grant.GetSession().GetTargetIdentity(); target != nil {
 			if err := checkIdentityPin(ctx, service, target.Name, target.Uid); err != nil {
 				return nil, err
@@ -278,8 +317,17 @@ func resolveBindingSets(ctx context.Context, service PolicyService, refs []*reso
 		}
 		prior[name] = uid
 	}
-	lookup := policySetUID(service)
-	for name, uid := range pins {
+	orderedNames := make([]string, 0, len(pins))
+	seen := make(map[string]bool, len(pins))
+	for _, ref := range refs {
+		if !seen[ref.Name] {
+			seen[ref.Name] = true
+			orderedNames = append(orderedNames, ref.Name)
+		}
+	}
+	lookupNames := make([]string, 0, len(orderedNames))
+	for _, name := range orderedNames {
+		uid := pins[name]
 		always, err := resolvesAlways(policies[name])
 		if err != nil {
 			return err
@@ -295,22 +343,32 @@ func resolveBindingSets(ctx context.Context, service PolicyService, refs []*reso
 			uid = old
 		}
 		if uid == "" || verified[name] != uid {
-			live, err := lookup(ctx, name)
-			if err != nil {
-				return err
-			}
+			lookupNames = append(lookupNames, name)
+		}
+		pins[name] = uid
+	}
+	if len(lookupNames) != 0 {
+		liveUIDs, err := policySetUIDs(ctx, service, lookupNames)
+		if err != nil {
+			return err
+		}
+		for _, name := range lookupNames {
+			uid, live := pins[name], liveUIDs[name]
+			always, _ := resolvesAlways(policies[name])
 			if uid == "" && !always && len(anonymous) > 0 && !anonymous[live] {
 				return fmt.Errorf("cannot associate %q with a stored UID; supply an explicit UID or use Always", name)
 			}
 			if uid != "" && live != uid {
 				return fmt.Errorf("policySets reference %q no longer matches its pin", name)
 			}
-			uid = live
+			pins[name] = live
 		}
+	}
+	for _, name := range orderedNames {
+		uid := pins[name]
 		if uid == "" || uid == unresolvedUID {
 			return fmt.Errorf("missing policySets UID for %q", name)
 		}
-		pins[name] = uid
 	}
 	for _, ref := range refs {
 		ref.Uid = pins[ref.Name]

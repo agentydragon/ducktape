@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
@@ -136,7 +137,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 					ExpectedIncarnationUid: "original",
 					Spec:                   &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
 				}
-				session, err := storetest.CreateSession(t, store, request, "fixture-account", api)
+				session, err := storetest.CreateSession(t, store, request, peertls.SessionsURI, api)
 				if err != nil {
 					t.Fatal(err)
 				}

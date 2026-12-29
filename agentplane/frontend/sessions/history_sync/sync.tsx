@@ -23,7 +23,7 @@ import { Listeners } from "../../transport/listeners";
 import { RETRY_BACKOFF } from "../../transport/stream_reader";
 import { followSessionSummaries } from "../../transport/history_service_client";
 import { historyReads } from "./reads";
-import type { ThreadEntity, ThreadPayloadReference } from "../../../history_service/api/history_service_pb";
+import type { SessionViewEntity, SessionViewPayloadReference } from "../../../history_service/api/history_service_pb";
 import { openSessionCache } from "./cache";
 import {
   confirmedCommandIds,
@@ -117,7 +117,7 @@ class HistoryReader extends Listeners {
       });
     } catch (error) {
       if (signal.aborted || this.#closed) return;
-      // The app can know the Thread before History records the Session.
+      // The app can know the Session before History records the Session.
       if (error instanceof ConnectError && error.code === Code.NotFound) return this.#awaitSession();
       this.#set({ ...this.#state, error: displayableError(error) });
       this.#delay = this.#delay?.next(undefined) ?? RETRY_BACKOFF.next();
@@ -173,15 +173,15 @@ function useSession(): SessionState {
 
 function useWindow(): HistoryWindow {
   const { window: shown } = useSession();
-  if (shown === null) throw new Error("thread rows are read inside a HistoryProvider, once its window is open");
+  if (shown === null) throw new Error("session rows are read inside a HistoryProvider, once its window is open");
   return shown;
 }
 
 // How many Sessions a reader can leave and come back to without their windows being read again.
-const RETAINED_THREADS = 8;
+const RETAINED_SESSIONS = 8;
 
 /** The Sessions a reader has left, least recently left first, each suspended. */
-class RetainedThreads {
+class RetainedSessions {
   readonly #left = new Map<string, HistoryReader>();
 
   constructor(private readonly reads: HistoryReads) {}
@@ -201,7 +201,7 @@ class RetainedThreads {
     this.#left.delete(sessionId);
     this.#left.set(sessionId, session);
     for (const [evicted, forgotten] of this.#left) {
-      if (this.#left.size <= RETAINED_THREADS) break;
+      if (this.#left.size <= RETAINED_SESSIONS) break;
       forgotten.close();
       this.#left.delete(evicted);
     }
@@ -211,7 +211,7 @@ class RetainedThreads {
 /** A Session sync over `reads`, with a cache of left Sessions' windows of its own, so instances (a
  * test's, say) share none. */
 export function createSessionHistorySync(reads: HistoryReads = historyReads): SessionHistorySync {
-  const retained = new RetainedThreads(reads);
+  const retained = new RetainedSessions(reads);
 
   function HistoryProvider({ sessionId, children }: { sessionId: string; children: ReactNode }): JSX.Element {
     const [session, setSession] = useState<HistoryReader | null>(null);
@@ -246,7 +246,7 @@ function useHistory(): SessionHistoryState {
                   newerSince: shown.newerSince,
                 }
               : undefined,
-            rows: state.rows as ThreadEntity[],
+            rows: state.rows as SessionViewEntity[],
             confirmedIds,
             caughtUp: state.caughtUp,
             olderAvailable: state.olderAvailable,
@@ -260,7 +260,7 @@ function useHistory(): SessionHistoryState {
   };
 }
 
-function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
+function useCommandRows(commandIds: readonly string[]): SessionViewEntity[] {
   const shown = useWindow();
   const { held } = useSyncExternalStore(shown.subscribe, shown.getState);
   const key = [...new Set(commandIds)].sort().join("\u0000");
@@ -271,7 +271,7 @@ function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
   return held.filter((row) => row.entity.case === "command" && selected.has(row.entityId));
 }
 
-function usePayload(reference: ThreadPayloadReference, extent: PayloadExtent): Payload {
+function usePayload(reference: SessionViewPayloadReference, extent: PayloadExtent): Payload {
   const shown = useWindow();
   useSyncExternalStore(shown.subscribe, shown.getState);
   useEffect(() => {

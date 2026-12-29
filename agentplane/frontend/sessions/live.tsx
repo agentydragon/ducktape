@@ -13,8 +13,8 @@ import {
 } from "react";
 import { useMatch, useSearchParams } from "react-router";
 
-import { followHistoricalThreads, followSessions } from "../transport/session_dispatcher_client";
-import type { HistoricalThread, Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { followHistoricalSessions, followSessions } from "../transport/session_dispatcher_client";
+import type { HistoricalSession, Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 import { type Live, type WatchHealth } from "../transport/live";
 import { type StreamConnection } from "../transport/stream_reader";
@@ -26,13 +26,13 @@ import type { SessionMetadata } from "../../app/api/app_service_pb";
 
 import { type SessionListItem, selectSessionListPage, type SessionListing } from "./inventory";
 import {
-  OPEN_THREAD_ACTIVITY_FIELDS,
-  THREAD_LIST_ACTIVITY_FIELDS,
-  THREAD_SUMMARY_FIELDS,
+  OPEN_SESSION_ACTIVITY_FIELDS,
+  SESSION_LIST_ACTIVITY_FIELDS,
+  SESSION_SUMMARY_FIELDS,
   type SessionListSummary,
 } from "./summary_fields";
 
-/** The Session window. Environments come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
+/** The Session window. Environments come from the EnvironmentService inventory watch (`EnvironmentsLiveProvider`), their one source. */
 export type SessionsSnapshot = {
   sessionItems: SessionListItem[];
   more: boolean;
@@ -40,7 +40,7 @@ export type SessionsSnapshot = {
   updates_connected: boolean;
   activity_current: boolean;
   watch: WatchHealth;
-  sandbox_uid?: string;
+  environmentUID?: string;
 };
 
 const DISABLED_CONNECTION: StreamConnection = { phase: "live", since: 0 };
@@ -110,7 +110,7 @@ function sessionWatchHealth(connected: boolean, since: number | null): WatchHeal
     failing: connected
       ? {}
       : {
-          thread_updates: {
+          session_updates: {
             error: "PostgreSQL notification listener is disconnected",
             since: new Date(since ?? Date.now()).toISOString(),
           },
@@ -135,7 +135,7 @@ export function useSessionsLive(
   const currentListing = useRef({ listing, openSessionId, detailedListing, historicalOverrides });
   currentListing.current = { listing, openSessionId, detailedListing, historicalOverrides };
   const refreshRef = useRef<() => void>(() => undefined);
-  const sandboxUID = listing?.sandboxUID;
+  const environmentUID = listing?.environmentUID;
   const enabled = listing !== null;
 
   useEffect(() => {
@@ -152,8 +152,8 @@ export function useSessionsLive(
       kind: "Session metadata",
       key: (row) => row.sessionId,
     });
-    const historicalSessions = new Map<string, HistoricalThread>();
-    let historicalStaging = new Map<string, HistoricalThread>();
+    const historicalSessions = new Map<string, HistoricalSession>();
+    let historicalStaging = new Map<string, HistoricalSession>();
     let historicalSnapshotPending = false;
     let historicalReady = false;
     const sessions = new Map<string, Session>();
@@ -216,7 +216,7 @@ export function useSessionsLive(
         historicalSessions,
         historicalOverrides
       );
-      return { data, sandboxUID: listing.sandboxUID, openSessionId, detailedListing };
+      return { data, environmentUID: listing.environmentUID, openSessionId, detailedListing };
     }
 
     function publish(): void {
@@ -230,7 +230,7 @@ export function useSessionsLive(
         snapshot: {
           ...selection.data,
           activity_current: inventoryConnection.phase === "live",
-          sandbox_uid: selection.sandboxUID,
+          environmentUID: selection.environmentUID,
           updates_connected: updatesConnected,
           watch,
         },
@@ -244,11 +244,12 @@ export function useSessionsLive(
       const { data, openSessionId: open, detailedListing: detailed } = selection;
       const ids = data.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId).sort();
       const groups: { ids: string[]; fields: readonly string[] }[] = [];
-      const common = [...THREAD_SUMMARY_FIELDS, ...(detailed ? THREAD_LIST_ACTIVITY_FIELDS : [])];
+      const common = [...SESSION_SUMMARY_FIELDS, ...(detailed ? SESSION_LIST_ACTIVITY_FIELDS : [])];
       const others = ids.filter((id) => id !== open);
       for (let start = 0; start < others.length; start += 200)
         groups.push({ ids: others.slice(start, start + 200), fields: common });
-      if (open && ids.includes(open)) groups.push({ ids: [open], fields: [...common, ...OPEN_THREAD_ACTIVITY_FIELDS] });
+      if (open && ids.includes(open))
+        groups.push({ ids: [open], fields: [...common, ...OPEN_SESSION_ACTIVITY_FIELDS] });
       const key = JSON.stringify(groups);
       if (key !== watchKey) {
         watchKey = key;
@@ -377,7 +378,7 @@ export function useSessionsLive(
         reportConnections();
       },
     });
-    const stopHistorical = followHistoricalThreads({
+    const stopHistorical = followHistoricalSessions({
       onOpen: (snapshot) => {
         if (snapshot) {
           historicalSnapshotPending = true;
@@ -386,7 +387,7 @@ export function useSessionsLive(
       },
       onFrame: (frame) => {
         switch (frame.frame.case) {
-          case "thread": {
+          case "session": {
             const record = frame.frame.value;
             const target = historicalSnapshotPending ? historicalStaging : historicalSessions;
             target.set(record.sessionId, record);
@@ -434,7 +435,7 @@ export function useSessionsLive(
       stopHistorical();
       stopSummaries.forEach((stop) => stop());
     };
-  }, [enabled, sandboxUID, setHistoricalOverrides]);
+  }, [enabled, environmentUID, setHistoricalOverrides]);
 
   useEffect(() => {
     // Listing changes reuse the watched inventory; its CaughtUp frame gates the initial join.

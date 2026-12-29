@@ -71,6 +71,20 @@ A data change whose run time grows with a table's row count is a
 change schema and small tables only. Changing every row of a table over about 1 GiB takes two
 releases: expand and enqueue, then `RequireFinished` and contract.
 
+### Rollout order
+
+Services deploy independently and in any order, and one can stay blocked while the others move on.
+
+- Work that needs a migrated schema, such as table grants, runs in the service that owns the
+  migration, not in a separate Job. CNPG creates database roles; the owning service grants access to
+  its tables. The existing `database-reader-grants-*` Jobs predate this rule; don't add more.
+- Nothing in a Flux Kustomization may wait for something that only a Kustomization depending on it
+  creates. `agentplane-staging-delivery` deploys `sessions` and waits for `agentplane-staging` to be
+  healthy, so a Job in `agentplane-staging` that waits for a new `sessions` table deadlocks both.
+- To rename or replace an RPC the frontend calls, use separate PRs, each merged once the previous one
+  is live: serve the old and new names from the backend; switch the frontend; remove the old name.
+  For a pure rename, consider keeping the RPC name or batching several renames into one such sequence.
+
 ### Persisted data
 
 Prefer typed columns for fields SQL uses. When storing a protobuf message, use binary protobuf
@@ -130,7 +144,8 @@ Agentplane has only a staging tier, so its deployed state is disposable (agentpl
 only; another component's is not unless its own `AGENTS.md` says so). A schema, CRD or wire change
 need not keep existing rows, custom resources or messages readable: change the shape and
 delete/recreate whatever no longer parses. No migration, tolerant reader or compatibility field to
-carry old data, and no staged rollout to avoid a disagreement window. **Exception:** to keep the rows
+carry old data, and no staged rollout to avoid a disagreement window. **Exception:** RPCs the frontend
+calls follow [rollout order](#rollout-order). **Exception:** to keep the rows
 of a table over about 1 GiB through a shape change, follow the background migration
 [release sequence](postgres/background/README.md#release-sequence); its first release reads both
 shapes. The schema change itself is still a new migration; the migrate step fails the rollout when

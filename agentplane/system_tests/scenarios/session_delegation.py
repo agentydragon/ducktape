@@ -35,7 +35,7 @@ async def an_identity_drives_a_session_it_was_granted(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Environments,
+    environments: Environments,
     harness: session_pb2.Harness,
     offered_model: str,
     scripted: ScriptedUpstream,
@@ -43,8 +43,8 @@ async def an_identity_drives_a_session_it_was_granted(
     sandbox_prefix: str,
 ) -> None:
     """Create, drive and read a worker's Session under a grant, then lose access when the grant is deleted."""
-    delegator_view = await sandbox(f"{sandbox_prefix}-delegator-{harness}")
-    worker_view = await sandbox(f"{sandbox_prefix}-worker-{harness}")
+    delegator_view = await environments(f"{sandbox_prefix}-delegator-{harness}")
+    worker_view = await environments(f"{sandbox_prefix}-worker-{harness}")
     worker = await environment_identity(cluster, worker_view)
     grant = f"{sandbox_prefix}-{uuid4().hex[:8]}"
     await policy_objects.create_set(
@@ -64,7 +64,7 @@ async def an_identity_drives_a_session_it_was_granted(
             },
         ],
     )
-    await policy_objects.create_binding(grant, sandbox=delegator_view, policy_sets=[grant])
+    await policy_objects.create_binding(grant, environment=delegator_view, policy_sets=[grant])
     await policy_objects.wait_ready(grant, "EnvironmentReady")
     delegator = await ScriptedAgent.create(
         client, dispatcher, delegator_view, harness=harness, model=offered_model, upstream=scripted
@@ -100,7 +100,7 @@ async def an_identity_drives_a_session_it_was_granted(
     )
     assert opened.state == action_service_pb2.ACTION_STATE_SUCCEEDED, opened
     await _verify_action_replay(delegator, str(opened.id))
-    await client.wait_for_thread_projection(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
+    await client.wait_for_session_view(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
     command_id = str(uuid4())
     sent = await delegator.submit(
         "sessions",
@@ -121,8 +121,8 @@ async def an_identity_drives_a_session_it_was_granted(
     assert own.state == action_service_pb2.ACTION_STATE_SUCCEEDED, own
     async for attempt in exception_attempts(timeout=TURN_SECONDS, interval=1):
         with attempt:
-            thread = await client.wait_for_thread_projection(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
-            assert thread.last_turn_status == "TURN_STATUS_COMPLETED", thread
+            session_view = await client.wait_for_session_view(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
+            assert session_view.last_turn_status == "TURN_STATUS_COMPLETED", session_view
 
     waited = await delegator.submit(
         "history", "wait_for_turn", {**session, "wait_seconds": 30}, title="Wait for a test Session's turn", wait=True
@@ -160,7 +160,7 @@ async def an_identity_drives_a_session_it_was_granted(
 async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
     """Subscribe after completion. Keep the turn open until the replay is acknowledged, so the notice
     wakes no new turn."""
-    session = str(agent.agent.thread_id)
+    session = str(agent.agent.session_id)
     body = json.dumps(
         {
             "sessionId": session,

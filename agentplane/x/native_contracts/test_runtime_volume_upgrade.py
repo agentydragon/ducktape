@@ -75,15 +75,15 @@ def _template(*, legacy: bool) -> pb.CreateEnvironmentTemplateRequest:
 
 
 @pytest.fixture
-async def sandbox(
+async def environment(
     api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> AsyncIterator[EnvironmentCluster]:
-    async with environment_cluster(api_server, policy_controllers, template=_template(legacy=True)) as box:
+    async with environment_cluster(api_server, policy_controllers, template=_template(legacy=True)) as cluster:
         await client.CoreV1Api(api_server.api).create_namespaced_persistent_volume_claim(
-            box.namespace,
+            cluster.namespace,
             client.V1PersistentVolumeClaim(
                 metadata=client.V1ObjectMeta(
-                    name=_RUNTIME, labels={SANDBOX_LABEL: box.name, SANDBOX_UID_LABEL: box.uid}
+                    name=_RUNTIME, labels={SANDBOX_LABEL: cluster.name, SANDBOX_UID_LABEL: cluster.uid}
                 ),
                 spec=client.V1PersistentVolumeClaimSpec(
                     access_modes=["ReadWriteOnce"],
@@ -91,18 +91,18 @@ async def sandbox(
                 ),
             ),
         )
-        yield box
+        yield cluster
 
 
-async def _claims(box: EnvironmentCluster) -> dict[str, str]:
-    claims = await client.CoreV1Api(box.server.api).list_namespaced_persistent_volume_claim(box.namespace)
+async def _claims(cluster: EnvironmentCluster) -> dict[str, str]:
+    claims = await client.CoreV1Api(cluster.server.api).list_namespaced_persistent_volume_claim(cluster.namespace)
     assert all(not pvc.metadata.deletion_timestamp for pvc in claims.items)
     return {pvc.metadata.name: pvc.metadata.uid for pvc in claims.items}
 
 
 @asynccontextmanager
 async def _runner(
-    box: EnvironmentCluster,
+    cluster: EnvironmentCluster,
     gateway: DispatcherProcess,
     config: RunnerTestConfig,
     ingress: config_pb2.Endpoint,
@@ -112,21 +112,21 @@ async def _runner(
 ) -> AsyncIterator[tuple[RunnerProcess, config_pb2.EnvironmentRuntimeControl]]:
     # envtest has no kubelet. Back each actual Pod mount with a directory
     # selected by the API server's PVC UID, never by a reusable claim name.
-    pod = await client.CoreV1Api(box.server.api).read_namespaced_pod(box.name, box.namespace)
-    assert pod.metadata.uid == box.pod_uid
-    claims = await _claims(box)
+    pod = await client.CoreV1Api(cluster.server.api).read_namespaced_pod(cluster.name, cluster.namespace)
+    assert pod.metadata.uid == cluster.pod_uid
+    claims = await _claims(cluster)
     volumes = {v.name: v.persistent_volume_claim.claim_name for v in pod.spec.volumes if v.persistent_volume_claim}
     mounts = {m.mount_path: volumes[m.name] for m in pod.spec.containers[0].volume_mounts if m.name in volumes}
-    expected = {"/state": f"{box.name}-state", "/workspace": f"{box.name}-workspace"}
+    expected = {"/state": f"{cluster.name}-state", "/workspace": f"{cluster.name}-workspace"}
     if legacy:
         expected["/runtime"] = _RUNTIME
     assert mounts == expected
     assert set(volumes.values()) == set(expected.values())
-    control = runtime_control(gateway, box, config.state_dir.parent)
+    control = runtime_control(gateway, cluster, config.state_dir.parent)
     async with model_config() as endpoint:
         # Each Pod gets its own control credential, including after resume.
         command = launches.command(
-            replace(config, launch=replace(config.launch, sandbox=box.identity)),
+            replace(config, launch=replace(config.launch, environment_identity=cluster.identity)),
             control=control,
             ingress=ingress,
             model_config_target=endpoint,
@@ -149,8 +149,8 @@ async def _runner(
         primary: BaseException | None = None
         try:
             credentials = gateway.environment_service.channel_credentials(SANDBOX_CONTROLLER_URI)
-            await bind_incarnation(control, box.uid, box.pod_uid, credentials)
-            await gateway.environment_service.wait_for_runner(gateway.environment_runtime_client(), box)
+            await bind_incarnation(control, cluster.uid, cluster.pod_uid, credentials)
+            await gateway.environment_service.wait_for_runner(gateway.environment_runtime_client(), cluster)
             yield process, control
         except BaseException as error:
             primary = error
@@ -168,7 +168,7 @@ async def _runner(
 
 
 async def test_resume_without_runtime_volume(
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
@@ -178,12 +178,12 @@ async def test_resume_without_runtime_volume(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     storage = tmp_path_factory.mktemp("claims")
-    claims = await _claims(sandbox)
-    assert set(claims) == {f"{sandbox.name}-state", f"{sandbox.name}-workspace", _RUNTIME}
-    service = sandbox.site.service
-    async with _runner(sandbox, gateway_service, config, ingress, storage, legacy=True) as (old, control):
-        spec = launches.spec(session_pb2.HARNESS_CLAUDE, Path("/workspace/project"), sandbox.identity)
-        session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    claims = await _claims(environment)
+    assert set(claims) == {f"{environment.name}-state", f"{environment.name}-workspace", _RUNTIME}
+    service = environment.site.service
+    async with _runner(environment, gateway_service, config, ingress, storage, legacy=True) as (old, control):
+        spec = launches.spec(session_pb2.HARNESS_CLAUDE, Path("/workspace/project"), environment.identity)
+        session_id = await create_and_wait(dispatcher, spec, environment.execution_identity)
         first = await dispatcher.submit_input(session_id, str(uuid4()), "Remember APRICOT")
         await admitted(dispatcher, first)
         await model.reply(await model.request(), Text("ACK"))
@@ -199,7 +199,7 @@ async def test_resume_without_runtime_volume(
         credentials = gateway_service.environment_service.channel_credentials(SANDBOX_CONTROLLER_URI)
         async with (
             asyncio.timeout(30),
-            observe_incarnation(control, sandbox.uid, sandbox.pod_uid, credentials) as watch,
+            observe_incarnation(control, environment.uid, environment.pod_uid, credentials) as watch,
         ):
             # Establish the watch before quiescence. Opening a new watch binds
             # the incarnation and can wait for an in-progress seal.
@@ -207,60 +207,70 @@ async def test_resume_without_runtime_volume(
             first_state = await anext(frames)
             assert first_state.environment_runtime_boot_id
             with history_service.process.paused():
-                await sandbox.site.suspend(sandbox.uid)
+                await environment.site.suspend(environment.uid)
                 async for state in frames:
-                    assert state.environment_uid == sandbox.uid
-                    assert state.incarnation_uid == sandbox.pod_uid
+                    assert state.environment_uid == environment.uid
+                    assert state.incarnation_uid == environment.pod_uid
                     assert state.environment_runtime_boot_id == first_state.environment_runtime_boot_id
                     assert state.facts.quiesce_stage != session_pb2.QUIESCE_STAGE_QUIESCED
                     if state.facts.quiesce_stage == session_pb2.QUIESCE_STAGE_FLUSHING:
                         break
                 else:
                     raise AssertionError("Runtime observation ended before the seal was pending")
-                pod = await client.CoreV1Api(sandbox.server.api).read_namespaced_pod(sandbox.name, sandbox.namespace)
-                assert pod.metadata.uid == sandbox.pod_uid
+                pod = await client.CoreV1Api(environment.server.api).read_namespaced_pod(
+                    environment.name, environment.namespace
+                )
+                assert pod.metadata.uid == environment.pod_uid
                 assert pod.metadata.deletion_timestamp is None
                 pending = await service.GetEnvironment(
-                    pb.GetEnvironmentRequest(environment_uid=sandbox.uid), timeout=10
+                    pb.GetEnvironmentRequest(environment_uid=environment.uid), timeout=10
                 )
                 observed = pending.environment.observed_state
-                assert observed.runtime_incarnation_uid == sandbox.pod_uid
+                assert observed.runtime_incarnation_uid == environment.pod_uid
                 assert observed.stop_stage == "Quiescing"
-                assert observed.quiesced_incarnation_uid != sandbox.pod_uid
-                async with sandbox.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
-                    registration = await policy.inspect_workload_registration(sandbox.registration_owner)
+                assert observed.quiesced_incarnation_uid != environment.pod_uid
+                async with environment.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
+                    registration = await policy.inspect_workload_registration(environment.registration_owner)
                     assert registration is not None
-                    assert registration.requested_pod_uid == sandbox.pod_uid
-                    assert registration.credential_id == sandbox.credential_id
+                    assert registration.requested_pod_uid == environment.pod_uid
+                    assert registration.credential_id == environment.credential_id
         async for attempt in assertion_attempts(timeout=30, interval=0.1, reraise=True):
             with attempt:
                 sealed = await history_service.reader.read_session_events(session_id, limit=1000)
                 assert sealed.feed_state.HasField("sealed")
-        assert sealed.feed_state.sealed.incarnation_uid == sandbox.pod_uid
+        assert sealed.feed_state.sealed.incarnation_uid == environment.pod_uid
         cursor = sealed.feed_state.sealed.cursor
         assert cursor == sealed.entries[-1].cursor > 0
         async for attempt in assertion_attempts(timeout=45, interval=0.2, reraise=True):
             with attempt:
-                view = await service.GetEnvironment(pb.GetEnvironmentRequest(environment_uid=sandbox.uid), timeout=10)
+                view = await service.GetEnvironment(
+                    pb.GetEnvironmentRequest(environment_uid=environment.uid), timeout=10
+                )
                 assert view.environment.observed_state.stop_stage == "Stopped"
-                assert view.environment.observed_state.quiesced_incarnation_uid == sandbox.pod_uid
-                assert not (await client.CoreV1Api(sandbox.server.api).list_namespaced_pod(sandbox.namespace)).items
+                assert view.environment.observed_state.quiesced_incarnation_uid == environment.pod_uid
+                assert not (
+                    await client.CoreV1Api(environment.server.api).list_namespaced_pod(environment.namespace)
+                ).items
 
-    assert await _claims(sandbox) == claims
+    assert await _claims(environment) == claims
     template = (
-        await service.GetEnvironmentTemplate(pb.GetEnvironmentTemplateRequest(name=sandbox.site.template), timeout=10)
+        await service.GetEnvironmentTemplate(
+            pb.GetEnvironmentTemplateRequest(name=environment.site.template), timeout=10
+        )
     ).template
     await service.UpdateEnvironmentTemplate(
         pb.UpdateEnvironmentTemplateRequest(name=template.name, uid=template.uid, spec=_template(legacy=False).spec),
         timeout=10,
     )
     resumed = await service.ResumeEnvironment(
-        pb.ResumeEnvironmentRequest(environment_uid=sandbox.uid, resume_token=view.environment.actions.resume_token),
+        pb.ResumeEnvironmentRequest(
+            environment_uid=environment.uid, resume_token=view.environment.actions.resume_token
+        ),
         timeout=10,
     )
     assert resumed.outcome == pb.RESUME_OUTCOME_REQUESTED
-    successor = await sandbox.replace_runner_pod()
-    assert successor.pod_uid != sandbox.pod_uid
+    successor = await environment.replace_runner_pod()
+    assert successor.pod_uid != environment.pod_uid
     assert await _claims(successor) == claims
     async with _runner(successor, gateway_service, config, ingress, storage, legacy=False) as (new, _):
         result = await asyncio.to_thread(

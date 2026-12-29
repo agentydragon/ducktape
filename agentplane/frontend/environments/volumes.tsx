@@ -9,7 +9,7 @@ import {
 } from "../../controlplane/environments/api/environment_service_pb";
 import { useOptionalSessionsLive, useSessionInventory } from "../sessions/live";
 import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
-import { sandboxInventoryFresh, useRequiredSandboxesLive, useVolumeInventory } from "./live";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive, useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
@@ -111,7 +111,7 @@ function Attachment({ volume: v, name }: { volume: Volume; name: string | undefi
     );
   if (!v.environmentUid) return <>{volumeAvailable(v) ? "Available" : "Unattached"}</>;
   return name ? (
-    <Anchor size="sm" component={Link} to={"/sandboxes/" + encodeURIComponent(name)}>
+    <Anchor size="sm" component={Link} to={"/environments/" + encodeURIComponent(name)}>
       {name}
     </Anchor>
   ) : (
@@ -207,13 +207,13 @@ function VolumeTable({
     }
 )): JSX.Element {
   const [query, setQuery] = useState("");
-  const environments = useRequiredSandboxesLive();
+  const environments = useRequiredEnvironmentsLive();
   const environmentNames = new Map(
-    (sandboxInventoryFresh(environments) ? (environments.snapshot ?? []) : []).map(({ uid, name }) => [uid, name])
+    (environmentInventoryFresh(environments) ? (environments.snapshot ?? []) : []).map(({ uid, name }) => [uid, name])
   );
   const liveSessions = useOptionalSessionsLive();
   const sessionNames = new Map(
-    (liveSessions?.snapshot?.sessionItems ?? []).map((thread) => [thread.metadata.sessionId, thread.metadata.name])
+    (liveSessions?.snapshot?.sessionItems ?? []).map((session) => [session.metadata.sessionId, session.metadata.name])
   );
   const visible = items.filter((v) =>
     [

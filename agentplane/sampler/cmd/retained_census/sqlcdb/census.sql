@@ -17,7 +17,7 @@ WHERE sqlc.narg(after_id)::text IS NULL OR id > sqlc.narg(after_id)::text::uuid
 ORDER BY id LIMIT 256;
 
 -- name: Summaries :many
-SELECT thread_id::text AS key, attached
-FROM public.thread_history_summary
-WHERE sqlc.narg(after_id)::text IS NULL OR thread_id > sqlc.narg(after_id)::text::uuid
-ORDER BY thread_id LIMIT 256;
+SELECT session_id::text AS key, attached
+FROM public.session_history_summary
+WHERE sqlc.narg(after_id)::text IS NULL OR session_id > sqlc.narg(after_id)::text::uuid
+ORDER BY session_id LIMIT 256;

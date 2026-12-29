@@ -208,3 +208,69 @@ WHERE command_id='retained' AND command='payload' RETURNING version`).Scan(&vers
 		t.Fatalf("retained command version %d after floor %d: %v", version, floor, err)
 	}
 }
+
+func TestHistoricalSessionRollout(t *testing.T) {
+	db := openMigrationDatabase(t)
+	ctx := t.Context()
+	if err := schema.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000-0000-4000-8000-000000000001"
+	var version int64
+	if err := db.QueryRowContext(ctx, `INSERT INTO historical_thread (session_id, archived) VALUES ($1,true) RETURNING version`, id).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	var current int64
+	if err := db.QueryRowContext(ctx, `UPDATE historical_session SET archived=false WHERE session_id=$1 RETURNING version`, id).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	var archived bool
+	var observed int64
+	if err := db.QueryRowContext(ctx, `SELECT archived, w.version FROM historical_thread, historical_thread_watch_version w WHERE session_id=$1`, id).Scan(&archived, &observed); err != nil {
+		t.Fatal(err)
+	}
+	if archived || current != version+1 || observed != current {
+		t.Fatalf("legacy reader saw archived=%v, watch=%d after versions %d and %d", archived, observed, version, current)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO dispatcher_session_id (session_id) VALUES ($1)`, id); err == nil {
+		t.Fatal("legacy import did not reserve its Session ID")
+	}
+}
+
+func TestDeletedEnvironmentRollout(t *testing.T) {
+	db := openMigrationDatabase(t)
+	ctx := t.Context()
+	// A database at version 67 already requires wake caller UIDs but still
+	// uses the old deletion table. The rename must run on upgrade from there.
+	provider, err := Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 67); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM pg_constraint
+		WHERE conrelid = 'public.wake_attempt'::regclass AND conname = 'wake_attempt_caller_uid_required'
+		AND to_regclass('public.deleted_environment') IS NULL`); n != 1 {
+		t.Fatal("version 67 must apply only the wake caller UID migration after version 66")
+	}
+	if err := schema.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	const legacy = "INSERT INTO deleted_sandbox (sandbox_uid) VALUES ($1) ON CONFLICT DO NOTHING"
+	const current = "INSERT INTO deleted_environment (environment_uid) VALUES ($1) ON CONFLICT DO NOTHING"
+	const first = "00000000-0000-4000-8000-000000000001"
+	const second = "00000000-0000-4000-8000-000000000002"
+	for _, write := range []struct {
+		query, uid string
+		want       int64
+	}{{legacy, first, 1}, {current, first, 0}, {current, second, 1}, {legacy, second, 0}} {
+		result, err := db.ExecContext(ctx, write.query, write.uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := result.RowsAffected(); err != nil || n != write.want {
+			t.Fatalf("%s for %s affected %d rows, want %d: %v", write.query, write.uid, n, write.want, err)
+		}
+	}
+}

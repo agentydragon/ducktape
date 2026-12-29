@@ -16,19 +16,27 @@ Pod has A's authority. An operator configures the role once.
 
 It replaces the `sandbox/*` Actions ([Action boxes](../action_service/sandbox/README.md)), which the
 `claude-ai` caller uses to run commands on the cluster. **Keep those working for `claude-ai` until it
-has moved.** Steps 1 and 2 of [Split up templates](#split-up-templates) come first.
+has moved.**
+
+[Splitting up templates](#split-up-templates) comes first and needs none of the steps below. After it,
+these arrive in order: launch with scratch storage and run commands with manual approval, then
+automatic approval within limits for the caller's own Environments. Every PR must do something usable
+once deployed (operator, 2026-12-28).
 
 ```text
-CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {kubernetes: {pod: {
-  resources: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi},
-  workspace: {scratch: {sizeLimit: 20Gi}}}}}} → {uid: E}
+CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {
+  workspace: {scratch: {sizeLimit: 20Gi}},
+  kubernetesPod: {resources: {
+    requests: {cpu: "1", memory: 4Gi, ephemeralStorage: 24Gi},
+    limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}}}}} → {uid: E}
 ```
 
-Field names are illustrative. Start with a Kubernetes Pod, its resources and its workspace.
-VMs, image choice, placement and retained Volumes come later as new fields.
+Field names are illustrative. This adds scratch storage to the Pod spec from the template work.
+Image choice and placement come later as new fields.
 
-1. **Choose workspace storage.** Undecided. Proposal: scratch first, then retained Volumes.
-   The spec's workspace is a choice between them. Omitting it is an error.
+1. **Choose workspace storage for agents.** Undecided. Proposal: scratch first, then retained Volumes,
+   which operators can already attach. The spec's workspace is a choice between them. Omitting it is
+   an error.
    - **Scratch:** a disk-backed `emptyDir`. It belongs to one Pod, so attaching it needs no Volume
      permission. Suspending loses the files: consider allowing only deletion, with idle suspend
      and wake refused. Require ephemeral storage requests and limits. Test node accounting for
@@ -44,16 +52,27 @@ VMs, image choice, placement and retained Volumes come later as new fields.
    spec against its grant. An Action argument schema cannot check that UID relationship. Cap
    Environments and their lifetime per Identity, because nobody reviews these launches. Scope
    readiness, execution and deletion to the authorized target.
-4. **Run a bounded command and prove it in staging.** Proposed: add a unary RPC to Environments or
-   Runtime Gateway that runs one command within time and output limits, and generate its Action like
-   the others. The Action Service then needs no stream handling of its own. After authenticated
-   readiness, the RPC holds [OpenSession](../env/api/executor.proto) for one command and pins the
-   incarnation. Recheck the
+4. **Add process Actions and prove them in staging.** Wrap the [executor's process RPCs](../env/api/executor.proto),
+   or something close to them (operator, 2026-12-28), rather than one run-a-command call. Proposed: a
+   small unary service on Environments, which already forwards Executor calls and checks the
    [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-   at dispatch. Report an uncertain start without retrying it.
+   on each one. Generate its Actions from annotations.
+   - **Operations:** start, read, write, signal and terminate a process. File RPCs can come later.
+   - **Session:** Actions cannot hold the `OpenSession` stream. Add a unary way to create an execution
+     session. The native backend keeps a [detached session](../env/runtime/execution/SPEC.md#sessions-and-effects)
+     for one hour and looks up process calls by session ID, attached or not. Each use must extend that
+     hour. Test calls after the stream closes and from another Environments replica.
+   - **One call for short commands:** let start wait briefly and return output and the exit code. A
+     longer command returns its process ID for later reads. Bound the wait and the output.
+   - **Messages:** callers give the Environment, session, command and directory, and get text back.
+     Say when output is not valid UTF-8. Return the incarnation at session creation and require it
+     afterwards. Leave out attribution and native frames.
+   - **Approval:** start and write need the same grant, because input to a shell can run anything.
+     Reading one's own process can be automatic from the start. Never retry an uncertain start or write.
    - From MCP, print distinct markers to stdout and stderr and exit 7. Check both and the exit
-     code. Delete the Environment and verify that capacity returns, including after a timeout.
-     Inspect Action receipts for automatic approval throughout.
+     code. Read a long command's output in parts, send it input, then interrupt it. Delete the
+     Environment and verify that capacity returns, including after a timeout. Inspect Action receipts
+     for automatic approval throughout.
    - Give B the same role. B must fail to launch as A, or to execute on or delete A's Pod. If
      Volumes are included, B must fail to attach A's. Reject an over-budget request before
      reserving resources.
@@ -106,8 +125,8 @@ B cannot discover, attach or delete W. This needs new service grants.
    never replay a command with an unknown outcome. Use an explicit delete
    grant on this Environment UID for the test.
 5. **Repeat through Actions.** Keep [Action boxes](../action_service/sandbox/README.md)
-   separate until stream lifetime and command limits are settled. Add thin
-   Actions for the required Executor methods only. Recheck the current grant
+   separate until the [process Actions](#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
+   replace them. Recheck the current grant
    and binding at dispatch, including expiration or rebind while queued.
 
 ## Example exchanges
@@ -122,15 +141,15 @@ ephemeral storage budget.
 ```text
 CreateVolume {uid: W, poolUid: P, purpose: VOLUME_PURPOSE_WORKSPACE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "21474836480"} → {volume: {uid: W}}
-pod = {resources: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi},
-  workspace: {volumeUid: W}, tmp: {sizeLimit: 20Gi}}
+pod = {resources: {limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}, requests: …},
+  tmp: {sizeLimit: 20Gi}}
 CreateEnvironment {name: build-1, actingIdentityUid: A,
-  spec: {kubernetes: {pod: pod}}} → {uid: E}
+  spec: {workspace: {volumeUid: W}, kubernetesPod: pod}} → {uid: E}
 # Wait for readiness, build in W and close the execution stream.
 DeleteEnvironment {environmentUid: E} → {}
 # Wait for W to detach. W stays charged to P until retirement.
 CreateEnvironment {name: build-2, actingIdentityUid: A,
-  spec: {kubernetes: {pod: pod}}} → {uid: F}
+  spec: {workspace: {volumeUid: W}, kubernetesPod: pod}} → {uid: F}
 ```
 
 **Current: operator app launches a native Session.** The staging presets
@@ -177,14 +196,17 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
 
 - Callers pass a full spec. The service validates it and checks it against what the caller may do.
   A template is a convenience for filling in a spec, never a requirement.
-- The spec is Agentplane's own typed message with a `oneof` per backend. The Kubernetes variant
-  exposes Kubernetes-shaped details. Another backend, such as Docker, would be another variant.
+- The spec is Agentplane's own typed message with a flat `oneof`: `kubernetes_pod`, later
+  `kubernetes_vm`. The Kubernetes variants expose Kubernetes-shaped details. Another backend, such as
+  Docker, would be another variant.
 - Agentplane manages the images it ships, such as the Environment Runtime and executor, and keeps
   them current. They are not caller fields. Flux image automation could write their versions to a
   ConfigMap. Today it pins them [inside each template](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml).
 - A running Environment picks up new images on suspend and resume, as today.
+- The workspace and HarnessStore sit beside the backend `oneof`, not inside it: they name Agentplane
+  Volumes. The service checks that the chosen backend can attach each Volume's pool and layout.
 
-**Proposed.** Put Pod and VM inside the Kubernetes variant. Give each field a caller can set an
+**Proposed.** Give each field a caller can set an
 explicit message field instead of embedding a [Pod or VM spec](../controlplane/environments/templatespec/types.go).
 
 App presets and guide recipes supply editable starting values. Show resolved settings,
@@ -234,20 +256,29 @@ controller [rereads it at each start](../controlplane/environments/SPEC.md). Spl
 Either way, `CreateEnvironment`, the controller, Session Dispatcher and policy see only the full spec,
 never a configuration's name.
 
-1. **Move Agentplane's setup out of templates** into deployment config read at each start. Check that
-   the rendered Pods and VMs do not change and that a new image still arrives on suspend and resume.
-   Put the runner disk, egress sidecar, Pod tools and VM guest images in one ConfigMap. Flux keeps
-   committing tags to [`image-pins`](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml),
-   and Kustomize fills them in there. The controller reads it through the Kubernetes API at each start.
-   Do not mount it: Reloader would restart `sessions` on every new image and reset idle timers.
-   A running Environment keeps its images until it stops. Later, the app could show that a restart
-   would apply newer ones.
-   Pod templates also mount the BuildBuddy API key where commands run. Make that an explicit choice
-   that needs a grant, off by default for agent launches.
-2. **Accept a typed spec** as an alternative to a template name and store it on the Environment.
-3. **Switch the app.** Presets hold specs and the form sends one. This needs retained Volumes and VMs
-   in the spec. Replace the [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto)'s
-   lookup by template name.
+This can finish on its own, before any [execution work](#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
+(operator, 2026-12-28). It covers only what the app launches today: Pods and VMs with a HarnessStore
+and retained workspace. Scratch storage and Pods without a HarnessStore come later.
+
+1. **Accept a typed Pod spec** as an alternative to a template name and store it on the Environment.
+   Include Kubernetes-style resource requests and limits, and today's Volume UIDs. The controller builds the Pod from the spec and one
+   ConfigMap holding Agentplane's setup. Generate the ConfigMap and the templates from the same code.
+   Leave templates and Environments launched from them unchanged.
+   - **Images:** the ConfigMap has one key per image. Flux keeps committing tags to
+     [`image-pins`](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml), and Kustomize
+     fills them in there. The controller reads it through the Kubernetes API at each start. Do not mount
+     it: Reloader would restart `sessions` on every new image and reset idle timers.
+   - **Updates:** a running Environment keeps its images until it stops. Check that a new image arrives
+     on suspend and resume. Later, the app could show that a restart would apply newer ones.
+   - **BuildBuddy API key:** templates and the setup no longer mount it (operator, 2026-12-28).
+     [Agents get it another way](task_dag.md#buildbuddy_key_from_secret--give-agents-the-buildbuddy-key-through-kubernetes).
+   - **Check:** launch through the manually approved `environments/create` Action. The Pod must match a
+     template launch except for the choices made.
+2. **Switch the app's Pod launches.** Presets hold specs and the form sends one. A preset has one
+   name, such as `public-coder`, and no separate title (operator, 2026-12-28). Existing Environments
+   store that name, so keep the current ones. Replace the
+   [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto)'s lookup by template name.
+3. **Add VMs** to the spec, with the VM's setup in a ConfigMap too, and switch their launches.
 4. **Convert remaining Environments.** Copy their template's choices into their records.
 5. **Delete templates:** the request field, RPCs, table, writer role, Crossplane kind and provider
    controller. Count Environments that still use one first.
@@ -290,7 +321,6 @@ a cross-check; cloned snapshots can share it.
   a caller needs the same address across complete replacement.
 - **Sharing.** How can operators grant another Identity access to a Volume?
   What happens to attachments on rebind?
-- **Execution.** Who holds the [OpenSession stream](../env/runtime/execution/SPEC.md#sessions-and-effects)
-  across unary Actions and closes it when the caller disappears? Where should
-  the timeout and output bounds of [sandbox/exec](../action_service/sandbox/README.md#tool-surface)
-  live?
+- **Execution.** When a caller disappears, should its processes keep running until the execution
+  session expires? What limits replace the timeout and output bounds of
+  [sandbox/exec](../action_service/sandbox/README.md#tool-surface)?

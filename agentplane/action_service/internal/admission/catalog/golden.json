@@ -1611,7 +1611,7 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
    "input": {
     "test-group": {
      "actions": {
@@ -1628,7 +1628,28 @@
     }
    },
    "name": "uppercase action key",
-   "views": null
+   "views": null,
+   "held": {
+    "test-group": {
+     "actions": {
+      "Test": {
+       "annotations": null,
+       "description": "test action",
+       "input_schema": {},
+       "title": null
+      }
+     },
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "config": {},
+      "description": "test MCP executor",
+      "kind": "mcp"
+     },
+     "title": "test group"
+    }
+   }
   },
   {
    "accepted_by_go": false,
@@ -3158,7 +3179,7 @@
     "test-group": {
      "description": "test group description",
      "direct_tools": [
-      "Create"
+      "test.tool"
      ],
      "executor": {
       "description": "test MCP executor",
@@ -3167,7 +3188,7 @@
      "title": "test group"
     }
    },
-   "name": "direct tool that is not a key",
+   "name": "direct tool with invalid punctuation",
    "views": null
   },
   {

@@ -98,6 +98,6 @@ export async function revokeIdentityPolicyBinding(identityUid: string, bindingUi
 }
 
 /** Revokes a binding owned by an exact Environment incarnation. */
-export async function revokeSandboxPolicyBinding(environmentUid: string, bindingUid: string): Promise<void> {
+export async function revokeEnvironmentPolicyBinding(environmentUid: string, bindingUid: string): Promise<void> {
   await policy.revokeSandboxPolicyBinding({ environmentUid, bindingUid });
 }

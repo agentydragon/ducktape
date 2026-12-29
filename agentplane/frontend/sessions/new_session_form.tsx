@@ -16,9 +16,9 @@ import { type JSX, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, u
 
 import { create } from "@bufbuild/protobuf";
 
-import { listModels, listSandboxPresets } from "../app_config/client";
+import { listModels, listEnvironmentPresets } from "../app_config/client";
 import type { ListModelsResponse } from "../../app/api/app_service_pb";
-import type { ThreadPreset } from "../../app/public_config_pb";
+import type { SessionPreset } from "../../app/public_config_pb";
 import { effortSelectionForModel, harnessOptions, modelPicker } from "./model_catalog";
 import { displayableError } from "../transport/client";
 import type { StreamStatus } from "../transport/stream_status";
@@ -28,8 +28,8 @@ import type { EnvironmentRef } from "../environments/client";
 import { EnvironmentIdentity } from "./environment_identity";
 
 /**
- * What a new Thread is created with. It starts from the Environment's preset and the operator edits it
- * for this one Thread, so its state outlives the panel it is shown in being closed.
+ * What a new Session is created with. It starts from the Environment's preset and the operator edits it
+ * for this one Session, so its state outlives the panel it is shown in being closed.
  */
 export function NewSessionForm({
   target,
@@ -94,7 +94,7 @@ export function NewSessionForm({
     })();
   }, []);
 
-  const applyPresetDefaults = useEffectEvent((preset: string | null, defaults: Partial<ThreadPreset>) => {
+  const applyPresetDefaults = useEffectEvent((preset: string | null, defaults: Partial<SessionPreset>) => {
     appliedPreset.current = preset;
     setInheritsDefaults(preset !== null);
     setHarness(launch === "thread" ? Harness.CENTRAL_SAMPLER : (defaults.harness ?? Harness.CLAUDE));
@@ -117,14 +117,14 @@ export function NewSessionForm({
     let cancelled = false;
     void (async () => {
       try {
-        const data = await listSandboxPresets();
+        const data = await listEnvironmentPresets();
         if (cancelled) return;
         const preset = data.presets.find((candidate) => candidate.name === presetName);
         if (!preset) {
           reportError(`Environment preset ${presetName} is missing from the app configuration.`);
           return;
         }
-        applyPresetDefaults(presetName, data.threadPresets[preset.threadPreset]);
+        applyPresetDefaults(presetName, data.sessionPresets[preset.sessionPreset]);
       } catch (failure) {
         if (!cancelled) reportError(displayableError(failure));
       }

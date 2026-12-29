@@ -321,8 +321,8 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       const targetValues = [
         ...(targets?.allSandboxes ? ["all current and future Environments"] : []),
         ...(targets?.sandboxes.map(
-          (sandbox) =>
-            `Environment ${sandbox.name}${sandbox.uid ? ` (UID ${sandbox.uid})` : " (name can include a recreated Environment)"}`
+          (environment) =>
+            `Environment ${environment.name}${environment.uid ? ` (UID ${environment.uid})` : " (name can include a recreated Environment)"}`
         ) ?? []),
         ...(targets?.inboxTags.map((tag) => `inbox tag ${tag}`) ?? []),
       ];
@@ -608,11 +608,11 @@ function renderRuleDetails({
                 {targets.allSandboxes && (
                   <Text size="sm">every Environment in the PolicySet namespace, including future Environments</Text>
                 )}
-                {targets.sandboxes.map((sandbox) => (
-                  <Text key={`${sandbox.name}:${sandbox.uid}`} size="sm" style={{ overflowWrap: "anywhere" }}>
-                    Environment {sandbox.name}
-                    {sandbox.uid
-                      ? `, pinned to UID ${sandbox.uid}`
+                {targets.sandboxes.map((environment) => (
+                  <Text key={`${environment.name}:${environment.uid}`} size="sm" style={{ overflowWrap: "anywhere" }}>
+                    Environment {environment.name}
+                    {environment.uid
+                      ? `, pinned to UID ${environment.uid}`
                       : ", including a recreated Environment with the same name"}
                   </Text>
                 ))}

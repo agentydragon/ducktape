@@ -1,4 +1,4 @@
-"""A real Sandbox record for tests that own their Kubernetes control plane."""
+"""A real Environment record for tests that own their Kubernetes control plane."""
 
 from collections.abc import AsyncIterator
 
@@ -13,7 +13,7 @@ from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
 
 @pytest.fixture
-async def sandbox(
+async def environment(
     api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> AsyncIterator[EnvironmentCluster]:
     async with environment_cluster(api_server, policy_controllers) as started:

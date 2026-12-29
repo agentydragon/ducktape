@@ -1,4 +1,4 @@
-// Package sessionfold folds a Session's Event log into the rows its Thread readers
+// Package sessionfold folds a Session's Event log into the rows its Session view readers
 // synchronize: items, confirmed inputs, lifecycle segments and command summaries, plus the payload
 // bodies they reference.
 //
@@ -55,7 +55,7 @@ type PayloadRef struct {
 	ProjectionEpoch string
 	OwnerCursor     uint64
 	OwnerID         string
-	Field           historypb.ThreadPayloadField
+	Field           historypb.SessionViewPayloadField
 	RevisionCursor  uint64
 	Generation      uint64
 }
@@ -95,16 +95,16 @@ type Item struct {
 }
 
 // Payload returns the reference an item holds in field, or nil.
-func (i Item) Payload(field historypb.ThreadPayloadField) (*PayloadRef, error) {
+func (i Item) Payload(field historypb.SessionViewPayloadField) (*PayloadRef, error) {
 	switch field {
-	case historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT:
+	case historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT:
 		return i.Text, nil
-	case historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_ARGUMENTS:
+	case historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS:
 		return i.Arguments, nil
-	case historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_OUTPUT:
+	case historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT:
 		return i.Output, nil
 	}
-	return nil, fmt.Errorf("field %s does not belong to a thread item", field)
+	return nil, fmt.Errorf("field %s does not belong to a Session view item", field)
 }
 
 type ConfirmedInput struct {
@@ -129,7 +129,7 @@ type CommandSummary struct {
 	CommandID       string
 	AdmissionCursor uint64
 	Operation       commandpb.Operation
-	Outcome         historypb.ThreadCommandOutcome
+	Outcome         historypb.SessionViewCommandOutcome
 	OutcomeCursor   *uint64
 	OutcomeReason   *string
 	Input           *PayloadRef
@@ -202,7 +202,7 @@ type EventBatch struct {
 // ItemField is an item field an authoritative value completes.
 type ItemField struct {
 	ItemID string
-	Field  historypb.ThreadPayloadField
+	Field  historypb.SessionViewPayloadField
 }
 
 // TouchedKeys holds the rows a worker preloads before folding a batch, each sorted.

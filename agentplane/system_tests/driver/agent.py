@@ -23,7 +23,7 @@ from tenacity import AsyncRetrying, retry_if_exception, retry_if_result, stop_af
 
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.history_reads import SessionEventReader
-from agentplane.app.testing.models import ThreadView
+from agentplane.app.testing.models import SessionView
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
@@ -37,7 +37,7 @@ from agentplane.testing.scripted_model import ModelRequest, ScriptedModel
 
 # Under the workspace root Runtime enforces; the executor does not mount the state claim.
 WORKING_DIRECTORY = "/state/workspaces/work"
-# How long a Running sandbox may still be short of a connected runner. Generous because the gap is
+# How long a Running environment may still be short of a connected runner. Generous because the gap is
 # a container start, not a fixed cost, and a scenario that waits a few seconds here is cheaper than
 # one that fails a whole run.
 RUNNER_ANSWERS_SECONDS = 120.0
@@ -60,15 +60,15 @@ def environment_runtime_startup_retries() -> AsyncRetrying:
 class Agent:
     """One Thread. `run` returns only a successfully completed turn."""
 
-    def __init__(self, client: Client, dispatcher: SessionDispatcherClient, *, thread_id: UUID, cursor: int) -> None:
+    def __init__(self, client: Client, dispatcher: SessionDispatcherClient, *, session_id: UUID, cursor: int) -> None:
         self._client = client
         self._dispatcher = dispatcher
-        self._thread_id = thread_id
+        self._session_id = session_id
         self._cursor = cursor
 
     @property
-    def thread_id(self) -> UUID:
-        return self._thread_id
+    def session_id(self) -> UUID:
+        return self._session_id
 
     @classmethod
     async def create(
@@ -76,7 +76,7 @@ class Agent:
         client: Client,
         dispatcher: SessionDispatcherClient,
         *,
-        sandbox: environment_service_pb2.EnvironmentDescriptor,
+        environment: environment_service_pb2.EnvironmentDescriptor,
         harness: session_pb2.Harness,
         model: str,
         instructions: str = "",
@@ -91,15 +91,15 @@ class Agent:
         is the proto's own default and creates the session the runner would create without the field.
         """
         # Keep the same placement and identity on every retry, even if the descriptor changes.
-        name, sandbox_uid, identity_uid = sandbox.name, sandbox.uid, sandbox.identity_uid
-        if not sandbox_uid:
+        name, environment_uid, identity_uid = environment.name, environment.uid, environment.identity_uid
+        if not environment_uid:
             raise ValueError("Sandbox UID must be nonempty")
         with tracer.start_as_current_span(
             "system_test.session.create",
             attributes={"sandbox.name": name, "harness": session_pb2.Harness.Name(harness)},
         ):
             spec = environment_session_spec(
-                name, sandbox_uid, harness=harness, model=model, cwd=cwd, instructions=instructions
+                name, environment_uid, harness=harness, model=model, cwd=cwd, instructions=instructions
             )
             # Retry the same desired Session even if an earlier create reached the runner.
             session_id = uuid4()
@@ -108,12 +108,12 @@ class Agent:
                     await client.create_session_and_wait(
                         session_id,
                         dispatcher=dispatcher,
-                        sandbox_uid=sandbox_uid,
+                        environment_uid=environment_uid,
                         identity_uid=identity_uid,
                         overrides=MessageToDict(spec),
                     )
-                    thread = await client.wait_for_thread_projection(session_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-                    return cls(client, dispatcher, thread_id=thread.id, cursor=0)
+                    session_view = await client.wait_for_session_view(session_id, timeout_s=RUNNER_ANSWERS_SECONDS)
+                    return cls(client, dispatcher, session_id=session_view.id, cursor=0)
             raise AssertionError("unreachable: reraise=True either returns an agent or raises")
 
     async def run(self, prompt: str) -> Turn:
@@ -131,7 +131,7 @@ class Agent:
 
     async def submit_input(self, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
         """Send one command by Session ID; Dispatcher resolves the placement."""
-        return await self._dispatcher.submit_input(str(self._thread_id), command_id, text)
+        return await self._dispatcher.submit_input(str(self._session_id), command_id, text)
 
     async def next_turn(self, *, awaiting_command_id: str | None = None) -> Turn:
         """Collect the next turn after the last one collected, whatever started it: an inbox notice
@@ -141,11 +141,11 @@ class Agent:
         return await self._collect(after=self._cursor, awaiting_command_id=awaiting_command_id)
 
     async def _collect(self, *, after: int, awaiting_command_id: str | None) -> Turn:
-        with tracer.start_as_current_span("system_test.turn.wait", attributes={"thread.id": str(self._thread_id)}):
+        with tracer.start_as_current_span("system_test.turn.wait", attributes={"session.id": str(self._session_id)}):
             collector = TurnCollector(
                 after_cursor=after, awaiting_command_id=awaiting_command_id, accepted=time.monotonic()
             )
-            reader = SessionEventReader(self._client, self._thread_id, after_cursor=after)
+            reader = SessionEventReader(self._client, self._session_id, after_cursor=after)
             try:
                 async with asyncio.timeout(TURN_SECONDS):
                     while True:
@@ -179,7 +179,7 @@ async def scripted_turn_with_admission_and_history(
         shell_call_id=shell_call_id,
         response=response,
     )
-    entries = await history_through_turn(client, agent.thread_id, completed_turns=history_turns)
+    entries = await history_through_turn(client, agent.session_id, completed_turns=history_turns)
     assert any(
         entry.event.HasField("command_admitted") and entry.event.command_admitted.command.command_id == command_id
         for entry in entries
@@ -192,19 +192,19 @@ async def scripted_turn_with_admission_and_history(
         retry=retry_if_result(
             lambda row: row.committed_cursor < entries[-1].cursor or row.folded_through < entries[-1].cursor
         ),
-    )(client.session_summary, agent.thread_id)
+    )(client.session_summary, agent.session_id)
     assert summary.committed_cursor >= entries[-1].cursor
     assert summary.folded_through >= entries[-1].cursor
-    view: ThreadView = await client.thread(agent.thread_id)
+    view: SessionView = await client.session_view(agent.session_id)
     assert view.last_turn_status == "TURN_STATUS_COMPLETED"
     return turn, entries, request
 
 
 async def history_through_turn(
-    client: Client, thread_id: UUID, *, completed_turns: int
+    client: Client, session_id: UUID, *, completed_turns: int
 ) -> list[event_log_pb2.EventEntry]:
     """Read the corrected history prefix ending at the requested turn's terminal event."""
-    reader = SessionEventReader(client, thread_id)
+    reader = SessionEventReader(client, session_id)
     observed_turns = 0
     async with asyncio.timeout(TURN_SECONDS):
         while True:

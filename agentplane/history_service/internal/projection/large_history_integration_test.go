@@ -19,7 +19,7 @@ import (
 
 // The fold's rows that grow with a Session's history. An update to an old item must reach them through their
 // indexes only.
-var historyTables = []string{"thread_entity", "thread_payload_manifest", "thread_payload_chunk", "thread_evidence"}
+var historyTables = []string{"session_view_entity", "session_view_payload_manifest", "session_view_payload_chunk", "session_view_evidence"}
 
 const foldPageEntries = 1_000
 
@@ -58,7 +58,7 @@ func historyEntry(cursor uint64, materialized int) *eventlogpb.EventEntry {
 }
 
 // foldInPages folds the entries from `first` through `last` in pages, as a fold running behind the journal does.
-func foldInPages(t *testing.T, db *sql.DB, threadID uuid.UUID, first, last uint64, at func(cursor uint64) *eventlogpb.EventEntry) {
+func foldInPages(t *testing.T, db *sql.DB, sessionID uuid.UUID, first, last uint64, at func(cursor uint64) *eventlogpb.EventEntry) {
 	t.Helper()
 	for start := first; start <= last; start += foldPageEntries {
 		page := &historypb.ReadSessionEventsResponse{}
@@ -66,7 +66,7 @@ func foldInPages(t *testing.T, db *sql.DB, threadID uuid.UUID, first, last uint6
 			page.Entries = append(page.Entries, at(cursor))
 		}
 		page.LastCursor = page.Entries[len(page.Entries)-1].Cursor
-		mustRecord(t, db, threadID, page)
+		mustRecord(t, db, sessionID, page)
 	}
 }
 
@@ -128,15 +128,15 @@ func TestAnUpdateToAnOldItemReadsTheSameRowsHoweverLongTheHistory(t *testing.T) 
 	for _, size := range sizes {
 		t.Run(fmt.Sprintf("%d entries", size), func(t *testing.T) {
 			materialized := size / 2
-			threadID := uuid.New()
-			mustRecord(t, db, threadID, pageOf(commandAdmitted(1, "admission"), itemDelta(2, "old-item", "before history")))
-			foldInPages(t, db, threadID, 3, uint64(size)+2, func(cursor uint64) *eventlogpb.EventEntry {
+			sessionID := uuid.New()
+			mustRecord(t, db, sessionID, pageOf(commandAdmitted(1, "admission"), itemDelta(2, "old-item", "before history")))
+			foldInPages(t, db, sessionID, 3, uint64(size)+2, func(cursor uint64) *eventlogpb.EventEntry {
 				return historyEntry(cursor, materialized)
 			})
 			if _, err := db.Exec("ANALYZE " + strings.Join(historyTables, ", ")); err != nil {
 				t.Fatal(err)
 			}
-			if got := postgres.Count(t, db, "SELECT count(*) FROM thread_entity WHERE thread_id = $1 AND entity_kind = 'item'", threadID); got != materialized+1 {
+			if got := postgres.Count(t, db, "SELECT count(*) FROM session_view_entity WHERE session_id = $1 AND entity_kind = 'item'", sessionID); got != materialized+1 {
 				t.Fatalf("%d items folded, want %d", got, materialized+1)
 			}
 
@@ -150,8 +150,8 @@ func TestAnUpdateToAnOldItemReadsTheSameRowsHoweverLongTheHistory(t *testing.T) 
 					}
 					tuples[size][table] = read.tuples
 				}
-				if tuples[size]["thread_entity"] == 0 {
-					t.Errorf("%s read no thread_entity rows: the counters did not report it", what)
+				if tuples[size]["session_view_entity"] == 0 {
+					t.Errorf("%s read no session_view_entity rows: the counters did not report it", what)
 				}
 			}
 
@@ -162,33 +162,33 @@ func TestAnUpdateToAnOldItemReadsTheSameRowsHoweverLongTheHistory(t *testing.T) 
 					t.Fatal(err)
 				}
 				defer tx.Rollback()
-				if err := RecordSessionFold(context.Background(), tx, threadID, testSource, pageOf(update), testEpoch); err != nil {
+				if err := RecordSessionFold(context.Background(), tx, sessionID, testSource, pageOf(update), testEpoch); err != nil {
 					t.Fatal(err)
 				}
 				if err := tx.Commit(); err != nil {
 					t.Fatal(err)
 				}
 			}), foldTuples)
-			item := entities(t, db, threadID)["item/old-item"]
+			item := entities(t, db, sessionID)["item/old-item"]
 			if item.revision != update.Cursor {
 				t.Fatalf("old-item is at revision %d, want the update's %d", item.revision, update.Cursor)
 			}
-			if body := bodyOf(t, db, threadID, *item.textRef); body != "before history after history" {
+			if body := bodyOf(t, db, sessionID, *item.textRef); body != "before history after history" {
 				t.Fatalf("old-item body = %q", body)
 			}
 
 			// The fold tables above were written directly; the read serves only a Session that History holds.
-			if _, err := db.Exec("INSERT INTO session_history (id, last_cursor) VALUES ($1, $2)", threadID, update.Cursor); err != nil {
+			if _, err := db.Exec("INSERT INTO session_history (id, last_cursor) VALUES ($1, $2)", sessionID, update.Cursor); err != nil {
 				t.Fatal(err)
 			}
-			request := &historypb.ReadThreadEntitiesRequest{
-				SessionId: threadID.String(),
-				Window: &historypb.ReadThreadEntitiesRequest_Keys{Keys: &historypb.EntityKeys{
-					Keys: []*historypb.EntityKey{{EntityKind: historypb.ThreadEntityKind_THREAD_ENTITY_KIND_COMMAND, EntityId: "admission"}},
+			request := &historypb.ReadSessionViewEntitiesRequest{
+				SessionId: sessionID.String(),
+				Window: &historypb.ReadSessionViewEntitiesRequest_Keys{Keys: &historypb.EntityKeys{
+					Keys: []*historypb.EntityKey{{EntityKind: historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_COMMAND, EntityId: "admission"}},
 				}},
 			}
 			check("the command lookup", readsDuring(t, db, func(worker *sql.DB) {
-				response, err := (&reads.Reader{DB: worker}).ReadThreadEntities(context.Background(), request)
+				response, err := (&reads.Reader{DB: worker}).ReadSessionViewEntities(context.Background(), request)
 				if err != nil {
 					t.Fatal(err)
 				}

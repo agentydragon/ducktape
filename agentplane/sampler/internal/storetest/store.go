@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -30,17 +31,17 @@ func AttemptPolicy() *sessionstore.ProviderAttemptPolicy {
 	return &sessionstore.ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
 }
 
-func CreateSession(t *testing.T, store *sessionstore.Store, request *sessionconfig.Configuration, ownerUID string, api protocol.APIStyle) (*sessionstore.Session, error) {
+func CreateSession(t *testing.T, store *sessionstore.Store, request *sessionconfig.Configuration, serviceSPIFFEID string, api protocol.APIStyle) (*sessionstore.Session, error) {
 	t.Helper()
 	testsupport.FillSessionConfigurationDefaults(request)
 	platformInstructions := testsupport.PlatformInstructions
-	return store.CreateSession(t.Context(), request, ownerUID, api, &platformInstructions)
+	return store.CreateSession(t.Context(), request, serviceSPIFFEID, api, &platformInstructions)
 }
 
 func OpenSession(t *testing.T, store *sessionstore.Store) *sessionstore.Session {
 	t.Helper()
 	request := testsupport.SessionConfig("")
-	session, err := CreateSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
+	session, err := CreateSession(t, store, request, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func AssertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, ow
 
 func AdmitInput(t *testing.T, store *sessionstore.Store, sessionID, commandID, text string) {
 	t.Helper()
-	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}}, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1,4 +1,4 @@
-/* The topbar heading: the thread's name and its Sandbox and harness beside it. The row wraps and clips
+/* The topbar heading: the session's name and its Environment and harness beside it. The row wraps and clips
    everything past its first line, so the label goes exactly when it does not fit beside the whole
    name, and the name then takes the row. The More menu always lists both. */
 .agentplane-session-heading {

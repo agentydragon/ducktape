@@ -2,7 +2,7 @@ import { Code, ConnectError, type CallOptions, type Client } from "@connectrpc/c
 
 import {
   SessionDispatcherService,
-  type WatchHistoricalThreadsResponse,
+  type WatchHistoricalSessionsResponse,
   type WatchSessionsResponse,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { binaryClient, followConnect } from "./connect";
@@ -15,7 +15,7 @@ export const sessionDispatcherClient: Client<typeof SessionDispatcherService> = 
 
 type InventoryHandlers<T> = FrameHandlers<T> & { onOpen: (snapshot: boolean) => void };
 
-function followInventory<T extends WatchSessionsResponse | WatchHistoricalThreadsResponse>(
+function followInventory<T extends WatchSessionsResponse | WatchHistoricalSessionsResponse>(
   watch: (request: { resumeToken: string }, options: CallOptions) => AsyncIterable<T>,
   handlers: InventoryHandlers<T>,
   replaceOnRenewal: boolean
@@ -45,6 +45,6 @@ export function followSessions(handlers: InventoryHandlers<WatchSessionsResponse
   return followInventory(sessionDispatcherClient.watchSessions, handlers, false);
 }
 
-export function followHistoricalThreads(handlers: InventoryHandlers<WatchHistoricalThreadsResponse>): () => void {
-  return followInventory(sessionDispatcherClient.watchHistoricalThreads, handlers, true);
+export function followHistoricalSessions(handlers: InventoryHandlers<WatchHistoricalSessionsResponse>): () => void {
+  return followInventory(sessionDispatcherClient.watchHistoricalSessions, handlers, true);
 }

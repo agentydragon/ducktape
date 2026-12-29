@@ -63,7 +63,7 @@ function StorageSettings(): JSX.Element {
             <div>
               <Text fw={600}>{bytes(snapshot.cache.bytes)} of saved history</Text>
               <Text size="sm">
-                {snapshot.cache.threads.toLocaleString()} {snapshot.cache.threads === 1 ? "thread" : "threads"}
+                {snapshot.cache.sessions.toLocaleString()} {snapshot.cache.sessions === 1 ? "session" : "sessions"}
               </Text>
               <Text c="dimmed" size="sm">
                 Cleared on sign-out.

@@ -12,7 +12,7 @@ from agentplane.frontend.testing.app import (
     IDLE_SESSION,
     RUNNING_SESSION,
     SUSPENDED_SESSION,
-    UNNAMED_THREAD,
+    UNNAMED_SESSION,
     AgentplaneFixture,
     Flag,
     Scene,
@@ -37,13 +37,15 @@ from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, Vie
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
-@pytest.mark.parametrize("viewport", [Viewport(width=828, height=866, device_scale_factor=1.25)], ids=["thread-switch"])
-async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.SHORT_THREAD_SWITCH_HISTORY)
+@pytest.mark.parametrize(
+    "viewport", [Viewport(width=828, height=866, device_scale_factor=1.25)], ids=["session-switch"]
+)
+async def test_switching_to_short_session_keeps_history_compact(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.build(Scene.SHORT_SESSION_SWITCH_HISTORY)
     page = view.page
 
-    # Measure the exact same seven rows on a different Thread before seeding the target Thread.
-    await app.mount_session(UNNAMED_THREAD)
+    # Measure the exact same seven rows on a different Session before seeding the target Session.
+    await app.mount_session(UNNAMED_SESSION)
     warmup_history = page.get_by_role("region", name="Session history", exact=True)
     await expect(warmup_history.locator("[data-history-row-key]")).to_have_count(7)
     await expect(warmup_history).to_have_attribute("data-layout-settled", "true")
@@ -67,18 +69,18 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
         await app.remember_history_row_height(IDLE_SESSION, narrow_width, key, height)
 
     await app.mount_session(RUNNING_SESSION)
-    thread_name = page.get_by_role("textbox", name="Session name", exact=True)
-    await expect(thread_name).to_have_value("Running session")
+    session_name = page.get_by_role("textbox", name="Session name", exact=True)
+    await expect(session_name).to_have_value("Running session")
     history = page.get_by_role("region", name="Session history", exact=True)
     await expect(history).to_have_attribute("data-layout-settled", "true")
     probe = await page.evaluate_handle("() => window.startSwitchProbe()")
 
-    target_thread = page.locator(".agentplane-sidebar-list-row[role='button']").filter(
+    target_session = page.locator(".agentplane-sidebar-list-row[role='button']").filter(
         has_text="Short session arriving"
     )
-    await expect(target_thread).to_be_visible()
-    await target_thread.click()
-    await expect(thread_name).to_have_value("Short session arriving")
+    await expect(target_session).to_be_visible()
+    await target_session.click()
+    await expect(session_name).to_have_value("Short session arriving")
     await expect(history.locator("[data-history-row-key]")).to_have_count(7)
     await expect(history).to_have_attribute("data-layout-settled", "true")
     await wait_for_stable(page)
@@ -87,12 +89,12 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
         "rows => rows.map(row => row.dataset.historyRowKey)"
     )
     assert set(row_keys) == set(heights), row_keys
-    await view.check(context="short thread after switch")
+    await view.check(context="short session after switch")
     await view.capture()
 
     samples = await probe.evaluate("stop => stop()")
     final = samples[-1]
-    assert any(sample["rowCount"] == 0 for sample in samples), "the switched-to Thread never mounted empty"
+    assert any(sample["rowCount"] == 0 for sample in samples), "the switched-to Session never mounted empty"
     assert final["contentHeight"] < final["clientHeight"], final
     assert final["contentHeight"] < 450, final
     transient_geometry = [
@@ -114,15 +116,15 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
 async def test_single_tool_expansion_reserves_height(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_session(RUNNING_SESSION)
     page = view.page
-    row = page.locator('[data-thread-anchor="7"]')
-    following = page.locator('[data-thread-anchor="10"]')
+    row = page.locator('[data-session-anchor="7"]')
+    following = page.locator('[data-session-anchor="10"]')
     await expect(row.locator(".ui-disclosure-summary")).to_have_count(1)
     control = row.locator(
         ".transcript-step-details > .ui-disclosure-item > .ui-disclosure-heading > .ui-disclosure-summary"
     ).first
     await expect(control).to_contain_text("git branch -d stale")
     await control.scroll_into_view_if_needed()
-    # The running Thread overview already shows this collapsed tool on both viewports.
+    # The running Session overview already shows this collapsed tool on both viewports.
     await view.check(context="collapsed tool before expansion")
     before = await row.bounding_box()
     assert before is not None
@@ -372,8 +374,10 @@ async def test_realistic_rollout_call(completed_rollout: VisualPage, expanded_ou
         await expect(output).to_have_attribute("data-expanded", "true")
         history = page.get_by_role("region", name="Session history")
         run_steps = page.locator(".transcript-steps").first
-        run_anchor = await run_steps.evaluate("element => element.closest('[data-thread-anchor]').dataset.threadAnchor")
-        run_card = history.locator(f'[data-thread-anchor="{run_anchor}"] > .ui-collapsible-card')
+        run_anchor = await run_steps.evaluate(
+            "element => element.closest('[data-session-anchor]').dataset.sessionAnchor"
+        )
+        run_card = history.locator(f'[data-session-anchor="{run_anchor}"] > .ui-collapsible-card')
         run_heading = run_card.locator(":scope > .ui-disclosure > .ui-disclosure-item > .ui-disclosure-heading")
         call_heading = call.locator(":scope > .ui-disclosure-item > .ui-disclosure-heading")
         output_heading = call.locator(".agentplane-output-disclosure > .ui-disclosure-item > .ui-disclosure-heading")
@@ -637,8 +641,8 @@ async def test_command_progress_semantics(view: VisualPage, app: AgentplaneFixtu
     for row in (model_row, effected):
         assert await row.evaluate("node => !!node.closest('[aria-label=\"Session history\"]')")
     assert await model_row.evaluate(
-        "node => node.closest('[data-thread-anchor]').dataset.threadAnchor"
-    ) < await effected.evaluate("node => node.closest('[data-thread-anchor]').dataset.threadAnchor")
+        "node => node.closest('[data-session-anchor]').dataset.sessionAnchor"
+    ) < await effected.evaluate("node => node.closest('[data-session-anchor]').dataset.sessionAnchor")
     await model_row.scroll_into_view_if_needed()
     await view.capture(name="controls", target=history)
     input_indicator = input_row.locator(".agentplane-command-progress-hit")
@@ -699,7 +703,7 @@ async def test_command_progress_semantics(view: VisualPage, app: AgentplaneFixtu
 
 
 @DESKTOP_AND_MOBILE
-async def test_dispatcher_queued_while_sandbox_wakes(
+async def test_dispatcher_queued_while_environment_wakes(
     view: VisualPage, app: AgentplaneFixture, viewport: Viewport
 ) -> None:
     await app.build(Scene.PENDING_COMMANDS)
@@ -728,11 +732,11 @@ async def test_dispatcher_queued_while_sandbox_wakes(
 
 
 @MOBILE_ONLY
-async def test_thread_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.SESSION_WINDOW_WAITING)
     await app.mount_session(RUNNING_SESSION)
     waiting = view.page.get_by_role("status", name="Waiting for Session", exact=True)
-    # The wait starts on the frozen clock when the thread mounts; aging the outage after that ages the wait.
+    # The wait starts on the frozen clock when the session mounts; aging the outage after that ages the wait.
     await expect(waiting).to_be_attached()
     await app.age_outage(6000)
     await expect(view.page.get_by_text(re.compile(r"^Waiting for Session · \d+ s$"))).to_be_visible()
@@ -1116,7 +1120,7 @@ async def test_debug_history_latest_session_pending_raw(view: VisualPage, app: A
     await app.mount_session(RUNNING_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    await expect(page.locator('[data-thread-anchor="16"]')).to_be_visible()
+    await expect(page.locator('[data-session-anchor="16"]')).to_be_visible()
     pending = page.locator('.transcript-user-bubble[data-message-phase="local"]')
     await expect(pending).to_contain_text("Continue when ready.")
     await _open_debug_history(page)
@@ -1143,7 +1147,7 @@ async def test_lifecycle_group_expands_in_order(view: VisualPage, app: Agentplan
     group = page.locator(".ui-disclosure-summary").filter(has_text="Turn started, Harness started, Turn completed")
     await group.click()
     await expect(group).to_have_attribute("aria-expanded", "true")
-    labels = page.locator('[data-thread-anchor="10"] .transcript-inspection-owner').get_by_text(
+    labels = page.locator('[data-session-anchor="10"] .transcript-inspection-owner').get_by_text(
         re.compile(r"^(Turn started|Harness started|Turn completed)$")
     )
     await expect(labels).to_have_text(["Turn started", "Harness started", "Turn completed"])
@@ -1151,27 +1155,27 @@ async def test_lifecycle_group_expands_in_order(view: VisualPage, app: Agentplan
     await view.capture()
 
 
-async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_setup_progress(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.SESSION_SETUP_RUNNING)
-    await app.name_session(IDLE_SESSION, "Setting up thread")
+    await app.name_session(IDLE_SESSION, "Setting up session")
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup running")
+    setup = page.locator(".ui-disclosure-summary").filter(has_text="Session setup running")
     await expect(setup.get_by_text("Cloning into project...")).to_be_visible()
     await expect(setup.get_by_text("Updating files: 100%")).to_be_visible()
     await expect(setup.get_by_text("Updating files: 10%")).to_have_count(0)
     await expect(page.get_by_role("textbox", name="Message")).to_be_enabled()
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await view.capture(name="thread_setup_live_progress")
+    await view.capture(name="session_setup_live_progress")
 
 
-async def test_thread_setup_output(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_setup_output(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.SESSION_SETUP)
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup complete")
+    setup = page.locator(".ui-disclosure-summary").filter(has_text="Session setup complete")
     await setup.click()
     await expect(setup).to_have_attribute("aria-expanded", "true")
     await expect(page.get_by_text("Setup stdout")).to_be_visible()
@@ -1391,7 +1395,7 @@ async def _open_isolated_tool_call(page: Page) -> None:
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 @pytest.mark.parametrize("author", ["user", "assistant"], ids=["user-message", "assistant-text"])
-async def test_thread_evidence_panel(
+async def test_session_evidence_panel(
     view: VisualPage, app: AgentplaneFixture, viewport: Viewport, author: Literal["user", "assistant"]
 ) -> None:
     text = "List the repository files." if author == "user" else "Next I will read the focused implementation."
@@ -1501,7 +1505,10 @@ async def test_bash_evidence_button_reveals_on_tap(
 @pytest.mark.parametrize(
     ("author", "owner_selector"),
     [("user", ".transcript-user-bubble"), ("assistant", ".transcript-inspection-owner")],
-    ids=['[data-thread-anchor="4"] .transcript-user-bubble', '[data-thread-anchor="34"] .transcript-inspection-owner'],
+    ids=[
+        '[data-session-anchor="4"] .transcript-user-bubble',
+        '[data-session-anchor="34"] .transcript-inspection-owner',
+    ],
 )
 async def test_evidence_button_reveals_on_hover(
     view: VisualPage,

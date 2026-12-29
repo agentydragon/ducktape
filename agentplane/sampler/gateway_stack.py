@@ -108,13 +108,13 @@ async def assert_history_ready(history: GoHistoryService, session_id: str, throu
     summary = await history.folded(UUID(session_id), through)
     assert summary.committed_cursor >= through, summary
     assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-    entities = await history.reader.read_thread_entities(
-        history_service_pb2.ReadThreadEntitiesRequest(
+    entities = await history.reader.read_session_view_entities(
+        history_service_pb2.ReadSessionViewEntitiesRequest(
             session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
         )
     )
     (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
-    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
+    assert view.operational.status == history_service_pb2.SESSION_VIEW_FEED_STATUS_ACTIVE, view
     assert not view.controls.HasField("active_turn_id"), view
 
 
@@ -166,7 +166,7 @@ def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDele
 
 @pytest.fixture
 async def gateway_stack(
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     database_url: str,
     postgres_admin_url: str,
     api_server: KubernetesApiServer,
@@ -178,14 +178,14 @@ async def gateway_stack(
     executor_reconnect_timeout_s: int | None,
 ) -> AsyncIterator[GatewayStack]:
     sampler = ServiceAccountRef(namespace="test-central", name="sampler")
-    policy_controller = await policy_controllers.serving(sandbox.namespace)
+    policy_controller = await policy_controllers.serving(environment.namespace)
     ensure_electric_role(postgres_admin_url)
     with create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database:
         migrate_history_database(history_database)
         async with (
             postgres_async_engine(database_url) as engine,
             Endpoint() as endpoint,
-            serve_gateway(sandbox, tmp_path) as runner_gateway,
+            serve_gateway(environment, tmp_path) as runner_gateway,
             run_environment_service(
                 api_server.kubeconfig,
                 policy_controller,
@@ -199,7 +199,7 @@ async def gateway_stack(
                 policy_controller=policy_controller,
                 policy_controllers=policy_controllers,
                 directory=tmp_path,
-                writer_namespaces=[sampler.namespace, sandbox.namespace],
+                writer_namespaces=[sampler.namespace, environment.namespace],
                 sampler_service_actor=CENTRAL_SAMPLER_URI,
                 svid_ca=environments.ca,
                 actions_delegation=actions_delegation(
@@ -208,7 +208,7 @@ async def gateway_stack(
                     "ListSessionTurns",
                     "ReadSessionEvents",
                     "FollowSession",
-                    "ReadThreadEntities",
+                    "ReadSessionViewEntities",
                     "WatchSessionSummaries",
                 )
                 if delegated
@@ -221,7 +221,7 @@ async def gateway_stack(
             config = launches.config(
                 session_pb2.HARNESS_CODEX,
                 endpoint.origin,
-                sandbox=sandbox.identity,
+                environment_identity=environment.identity,
                 state_dir=tmp_path / "runner-state",
                 home=tmp_path / "runner-home",
                 executor_url=executor_companion.url,
@@ -231,7 +231,7 @@ async def gateway_stack(
                 listen_address="127.0.0.1:9090",
                 security=peertls_config_pb2.Security(
                     mtls=environments.issue_workload_tls(
-                        sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
+                        environment.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
                     )
                 ),
             )
@@ -245,7 +245,7 @@ async def gateway_stack(
                     control_endpoint=control,
                     observe_control=False,
                     controller_credentials=environments.channel_credentials(SANDBOX_CONTROLLER_URI),
-                    incarnation_uid=sandbox.pod_uid,
+                    incarnation_uid=environment.pod_uid,
                 ) as running_runner,
             ):
                 remote = EnvironmentControlClient(
@@ -254,7 +254,7 @@ async def gateway_stack(
                     request_timeout_s=10,
                     channel_credentials=environments.channel_credentials(SESSIONS_URI),
                 )
-                await environments.wait_for_runner(remote, sandbox)
+                await environments.wait_for_runner(remote, environment)
                 sampler_settings = settings(
                     endpoint.origin,
                     None,

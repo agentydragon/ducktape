@@ -1,5 +1,5 @@
-/** The landing page: every Environment with its Threads, the same listing the sidebar navigates, wide
- * enough to say each Thread's harness, model and last activity. */
+/** The landing page: every Environment with its Sessions, the same listing the sidebar navigates, wide
+ * enough to say each Session's harness, model and last activity. */
 import { Button, Title } from "@mantine/core";
 import { IconPlus } from "../ui/icons";
 import type { JSX } from "react";
@@ -19,8 +19,8 @@ export function Home(): JSX.Element {
         </Title>
       </TopbarTitle>
       <TopbarActions>
-        <Button component={Link} to="/sandboxes" size="xs" variant="light" leftSection={<IconPlus />}>
-          New sandbox
+        <Button component={Link} to="/environments" size="xs" variant="light" leftSection={<IconPlus />}>
+          New environment
         </Button>
       </TopbarActions>
       {/* The page is the route's whole content, so nothing stands in the way of a navigation. */}

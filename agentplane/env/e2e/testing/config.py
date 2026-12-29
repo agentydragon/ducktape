@@ -15,7 +15,7 @@ from agentplane.env import config_pb2
 class EnvironmentLaunch:
     """Launch values used by runner integration tests."""
 
-    sandbox: EnvironmentIdentity
+    environment_identity: EnvironmentIdentity
     platform_instructions: str
 
 

@@ -72,8 +72,8 @@ def workspace(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def history_writer_namespaces(sandbox: EnvironmentCluster) -> Sequence[str]:
-    return (sandbox.namespace, WRITER.namespace)
+def history_writer_namespaces(environment: EnvironmentCluster) -> Sequence[str]:
+    return (environment.namespace, WRITER.namespace)
 
 
 @pytest.fixture
@@ -90,7 +90,7 @@ async def history_service(
         service_history_db_url,
         api=api_server,
         policy_controller=await policy_controllers.serving(
-            runner_gateway.sandbox.namespace,
+            runner_gateway.environment.namespace,
             workload_readers=frozenset({HISTORY_SERVICE_URI}),
             workload_reader_namespaces={HISTORY_SERVICE_URI: set(history_writer_namespaces)},
         ),
@@ -103,16 +103,20 @@ async def history_service(
 
 
 @pytest.fixture
-def spec(harness: session_pb2.Harness, workspace: Path, sandbox: EnvironmentCluster) -> session_pb2.SessionSpec:
-    return launches.spec(harness, workspace, sandbox.identity)
+def spec(harness: session_pb2.Harness, workspace: Path, environment: EnvironmentCluster) -> session_pb2.SessionSpec:
+    return launches.spec(harness, workspace, environment.identity)
 
 
 @pytest.fixture
 def config(
-    harness: session_pb2.Harness, endpoint: ModelEndpoint, sandbox: EnvironmentCluster, tmp_path: Path
+    harness: session_pb2.Harness, endpoint: ModelEndpoint, environment: EnvironmentCluster, tmp_path: Path
 ) -> RunnerTestConfig:
     return launches.config(
-        harness, endpoint.origin, sandbox=sandbox.identity, state_dir=tmp_path / "state", home=tmp_path / "home"
+        harness,
+        endpoint.origin,
+        environment_identity=environment.identity,
+        state_dir=tmp_path / "state",
+        home=tmp_path / "home",
     )
 
 
@@ -121,7 +125,7 @@ async def runner(
     request: pytest.FixtureRequest, config: RunnerTestConfig, runner_gateway: Gateway, history_service: GoHistoryService
 ) -> AsyncIterator[RunningRunner]:
     """The production Go runner, pushing its journal to the Go History Service ingress."""
-    launched = replace(config, launch=replace(config.launch, sandbox=runner_gateway.sandbox.identity))
+    launched = replace(config, launch=replace(config.launch, environment_identity=runner_gateway.environment.identity))
     async with running(launched, runner_gateway, history_service) as started:
         yield started
         if (evidence := FailureEvidence.for_failed_call(request)) is not None:
@@ -129,8 +133,8 @@ async def runner(
 
 
 @pytest.fixture
-async def runner_gateway(sandbox: EnvironmentCluster, tmp_path: Path) -> AsyncIterator[Gateway]:
-    async with serve_gateway(sandbox, tmp_path) as gateway:
+async def runner_gateway(environment: EnvironmentCluster, tmp_path: Path) -> AsyncIterator[Gateway]:
+    async with serve_gateway(environment, tmp_path) as gateway:
         yield gateway
 
 

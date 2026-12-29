@@ -50,7 +50,7 @@ from cluster.cdk8s.agentplane.model_selections import HarnessRoutes
 from model_catalog.catalog import Provider, Route
 from util.urls import HttpEndpointUrl
 
-_THREAD_PRESET_PUBLIC_CODER_CODEX = "public-coder-codex"
+_SESSION_PRESET_PUBLIC_CODER_CODEX = "public-coder-codex"
 
 # Agentplane stores one effort list per model across both harnesses, so a route both serve keeps
 # only the efforts common to both.
@@ -148,7 +148,7 @@ def write_service_timeouts(settings: config_pb2.Settings) -> None:
     settings.shutdown_drain_timeout.FromSeconds(5)
 
 
-def thread_preset(
+def session_preset(
     *,
     title: str,
     harness: session_pb2.Harness,
@@ -157,8 +157,8 @@ def thread_preset(
     reasoning_effort: str | None = None,
     instructions: str = "",
     setup_script: str = "",
-) -> public_config_pb2.ThreadPreset:
-    return public_config_pb2.ThreadPreset(
+) -> public_config_pb2.SessionPreset:
+    return public_config_pb2.SessionPreset(
         title=title,
         harness=harness,
         model=model,
@@ -169,16 +169,16 @@ def thread_preset(
     )
 
 
-def sandbox_preset(
-    *, name: str, title: str, template: str, thread_preset: str, policy_sets: list[str] | None = None
-) -> public_config_pb2.SandboxPreset:
-    return public_config_pb2.SandboxPreset(
-        name=name, title=title, template=template, policy_sets=policy_sets, thread_preset=thread_preset
+def environment_preset(
+    *, name: str, title: str, template: str, session_preset: str, policy_sets: list[str] | None = None
+) -> public_config_pb2.EnvironmentPreset:
+    return public_config_pb2.EnvironmentPreset(
+        name=name, title=title, template=template, policy_sets=policy_sets, session_preset=session_preset
     )
 
 
-def sandbox_preset_named(settings: config_pb2.Settings, name: str) -> public_config_pb2.SandboxPreset:
-    return one(preset for preset in settings.sandbox_preset_list if preset.name == name)
+def environment_preset_named(settings: config_pb2.Settings, name: str) -> public_config_pb2.EnvironmentPreset:
+    return one(preset for preset in settings.environment_preset_list if preset.name == name)
 
 
 def oidc(*, issuer: str, public_base_url: str, static_ed25519_keys: list[str] | None = None) -> config_pb2.Oidc:
@@ -200,8 +200,8 @@ def langfuse_search(
         base_url=str(base_url),
         project_id=project_id,
         session_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
-        sandbox_identity_metadata_key=identity_key,
-        sandbox_identity_uid_metadata_key=identity_uid_key,
+        environment_identity_metadata_key=identity_key,
+        environment_identity_uid_metadata_key=identity_uid_key,
     )
 
 
@@ -210,7 +210,7 @@ def settings(
     namespace: str,
     sandbox_template: str,
     runtime_catalog: catalog_pb2.Catalog,
-    thread_preset_codex_model: Route,
+    session_preset_codex_model: Route,
     connection_service_url: HttpEndpointUrl,
     action_federation: config_pb2.ActionFederation,
     public_coder_policy_sets: list[str],
@@ -221,23 +221,23 @@ def settings(
 ) -> config_pb2.Settings:
     configured = config_pb2.Settings(
         database_pool=database_pool_pb2.DatabasePool(max_open=16, max_idle=8),
-        thread_page_size=200,
+        session_page_size=200,
         notice_page_size=100,
         models=runtime_catalog.models,
         # App-owned launch-form presets. The browser expands one into editable concrete
         # template, policy, and SessionSpec fields; neither a Sandbox CR nor a
         # runner receives a preset name.
-        thread_presets={
-            _THREAD_PRESET_PUBLIC_CODER_CODEX: thread_preset(
+        session_presets={
+            _SESSION_PRESET_PUBLIC_CODER_CODEX: session_preset(
                 title="Public coder / Codex",
                 harness=session_pb2.HARNESS_CODEX,
-                model=thread_preset_codex_model.id,
+                model=session_preset_codex_model.id,
                 reasoning_effort="medium",
                 instructions=_PUBLIC_CODER_INSTRUCTIONS,
             )
         },
-        sandbox_preset_list=[
-            sandbox_preset(
+        environment_preset_list=[
+            environment_preset(
                 name="public-coder",
                 title="Public coder",
                 template=sandbox_template,
@@ -250,10 +250,10 @@ def settings(
                     PUBLIC_CODER_VISUALS_POLICY,
                     *public_coder_policy_sets,
                 ],
-                thread_preset=_THREAD_PRESET_PUBLIC_CODER_CODEX,
+                session_preset=_SESSION_PRESET_PUBLIC_CODER_CODEX,
             )
         ],
-        new_sandbox_defaults=public_config_pb2.NewSandboxDefaults(wake_on_send=False),
+        new_environment_defaults=public_config_pb2.NewEnvironmentDefaults(wake_on_send=False),
         # Asked for each sandbox's recent decisions; the page shows the rules alone when it does not answer.
         egress_admin_url=str(AnyHttpUrl(egress.admin(namespace).url)),
         connection_service_url=str(connection_service_url),

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -124,7 +125,7 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	setup := ""
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, SetupScript: &setup}
-	session, err := storetest.CreateSession(t, store, request, "fixture-account", protocol.APIStyleAnthropicMessages)
+	session, err := storetest.CreateSession(t, store, request, peertls.SessionsURI, protocol.APIStyleAnthropicMessages)
 	if err != nil {
 		t.Fatal(err)
 	}

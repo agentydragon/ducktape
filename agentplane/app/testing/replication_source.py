@@ -20,7 +20,7 @@ from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
 
 # gazelle:include_dep @pypi//protobuf
 
-SANDBOX = "test-replication-sandbox"
+ENVIRONMENT = "test-replication-environment"
 SESSION = "test-replication-session"
 
 
@@ -32,16 +32,16 @@ class Opened:
 class ReplicationSource:
     """One scripted Runner Session whose operations append admissions to retained history."""
 
-    def __init__(self, *, sandbox_uid: str = "test-sandbox-uid") -> None:
+    def __init__(self, *, environment_uid: str = "test-environment-uid") -> None:
         self.boot_id = str(uuid4())
-        self.session_id = uuid5(NAMESPACE_URL, SANDBOX + "/" + SESSION)
+        self.session_id = uuid5(NAMESPACE_URL, ENVIRONMENT + "/" + SESSION)
         self.entries: list[event_log_pb2.EventEntry] = []
         self.attached = session_pb2.Attached(
             session_id=SESSION,
             spec=session_pb2.SessionSpec(
                 placement=session_pb2.SessionPlacement(
                     environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                        environment_uid=sandbox_uid, harness=session_pb2.HARNESS_CODEX
+                        environment_uid=environment_uid, harness=session_pb2.HARNESS_CODEX
                     )
                 ),
                 model="test-model-before",
@@ -73,7 +73,7 @@ class ReplicationSource:
     def confirm_input(
         self, command: command_pb2.Command, message_id: str, *, turn_id: str = "test-browser-turn"
     ) -> None:
-        """Confirm the text of a submitted input; `turn_id` defaults to the turn `thread_source` starts."""
+        """Confirm the text of a submitted input; `turn_id` defaults to the turn `session_source` starts."""
         self.append(
             event_pb2.Event(
                 harness_user_message_confirmed=event_pb2.HarnessUserMessageConfirmed(

@@ -65,7 +65,7 @@ export function parseShellCall(toolName: string, argumentsJson: string): ShellCa
         notes: [
           ...(timeout === undefined ? [] : [`Timeout ${timeout} ms`]),
           ...(run_in_background ? ["Runs in the background"] : []),
-          ...(dangerouslyDisableSandbox ? ["Environment disabled for this call"] : []),
+          ...(dangerouslyDisableSandbox ? ["Sandbox disabled for this call"] : []),
         ],
       };
     }

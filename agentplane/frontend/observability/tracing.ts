@@ -12,7 +12,7 @@ const MAX_PENDING_AGE_MS = 15 * 60 * 1000;
 
 type PendingSessionSpan = {
   sessionId: string;
-  sandboxName: string;
+  environmentName: string;
   startedAt: number;
   parent: SpanContext;
 };
@@ -35,7 +35,7 @@ function readPending(sessionId: string): PendingSessionSpan | null {
     const parent = pending.parent;
     if (
       pending.sessionId !== sessionId ||
-      typeof pending.sandboxName !== "string" ||
+      typeof pending.environmentName !== "string" ||
       typeof pending.startedAt !== "number" ||
       Date.now() - pending.startedAt > MAX_PENDING_AGE_MS ||
       typeof parent !== "object" ||
@@ -64,7 +64,7 @@ function resumeSpan(sessionId: string): Span | null {
     { startTime: new Date(pending.startedAt) },
     parentContext
   );
-  span.setAttribute("sandbox.name", pending.sandboxName);
+  span.setAttribute("sandbox.name", pending.environmentName);
   span.setAttribute("session.id", pending.sessionId);
   activeSpans.set(sessionId, span);
   return span;
@@ -92,15 +92,15 @@ function armExpiration(sessionId: string, startedAt: number): void {
 }
 
 /** Start at the Create click; this record contains trace identity and time only, never form data. */
-export function beginSessionCreate(sessionId: string, sandboxName: string): void {
+export function beginSessionCreate(sessionId: string, environmentName: string): void {
   const span = tracer.startSpan("agentplane.session.create.user");
-  span.setAttribute("sandbox.name", sandboxName);
+  span.setAttribute("sandbox.name", environmentName);
   span.setAttribute("session.id", sessionId);
   const startedAt = Date.now();
   const parent = span.spanContext();
   activeSpans.set(sessionId, span);
   try {
-    sessionStorage.setItem(operationKey(sessionId), JSON.stringify({ sessionId, sandboxName, startedAt, parent }));
+    sessionStorage.setItem(operationKey(sessionId), JSON.stringify({ sessionId, environmentName, startedAt, parent }));
   } catch {
     // Keep the current-page operation traced even when the browser denies sessionStorage.
   }
@@ -141,12 +141,12 @@ export function finishSessionCreate(
 
 function normalizedPath(pathname: string): string {
   if (pathname === "/upstream/app/agentplane.app.AppService/CreateSession") return pathname;
-  if (/^\/sandboxes\/[^/]+/.test(pathname)) return "/sandboxes/{name}/<route>";
+  if (/^\/environments\/[^/]+/.test(pathname)) return "/environments/{name}/<route>";
   if (/^\/threads\/[^/]+(?:\/|$)/.test(pathname)) return "/threads/{thread_id}/<route>";
   if (/^\/sessions\/[^/]+(?:\/|$)/.test(pathname)) return "/sessions/{session_id}/<route>";
   if (/^\/actions\/[^/]+(?:\/|$)/.test(pathname)) return "/actions/{request_id}/<route>";
   if (pathname.startsWith("/upstream/")) return "/upstream/{service}/{route}";
-  if (pathname === "/" || pathname === "/models" || pathname === "/presets" || pathname === "/sandboxes") {
+  if (pathname === "/" || pathname === "/models" || pathname === "/presets" || pathname === "/environments") {
     return pathname;
   }
   const root = pathname.split("/").filter(Boolean)[0];

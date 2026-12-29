@@ -106,10 +106,10 @@ class HistoryServiceClient:
         )
         return response.summary
 
-    async def read_thread_entities(
-        self, request: history_service_pb2.ReadThreadEntitiesRequest
-    ) -> history_service_pb2.ReadThreadEntitiesResponse:
-        return await self.unary(self.stub.ReadThreadEntities, request)
+    async def read_session_view_entities(
+        self, request: history_service_pb2.ReadSessionViewEntitiesRequest
+    ) -> history_service_pb2.ReadSessionViewEntitiesResponse:
+        return await self.unary(self.stub.ReadSessionViewEntities, request)
 
     async def watch_session_summary(
         self, session_id: str, *, fields: Collection[str]

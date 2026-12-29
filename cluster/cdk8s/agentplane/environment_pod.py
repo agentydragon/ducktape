@@ -16,7 +16,6 @@ so image-pins/ covers them too.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
@@ -101,37 +100,6 @@ def _empty_dir(size_limit: str) -> k8s.EmptyDirVolumeSource:
     return k8s.EmptyDirVolumeSource(size_limit=k8s.Quantity.from_string(size_limit))
 
 
-@dataclass(frozen=True)
-class KeyFile:
-    """One Secret a runner's workload containers read as a file: the Secret to project, where to mount
-    it, the key's file there, and the environment variable naming that file for the runner and for the
-    harness children it spawns. A deployment's caller supplies these (staging's BuildBuddy key is one);
-    the template never names a credential itself, and never projects one into the egress sidecar, which
-    holds a Session's own bearers."""
-
-    secret_name: str
-    mount_path: str
-    file_name: str
-    env_var: str
-
-    @property
-    def path(self) -> str:
-        return f"{self.mount_path}/{self.file_name}"
-
-    def volume(self) -> k8s.Volume:
-        return k8s.Volume(
-            name=self.secret_name,
-            # 0440: readable through the workload's fsGroup, never world-readable.
-            secret=k8s.SecretVolumeSource(secret_name=self.secret_name, default_mode=288),
-        )
-
-    def mount(self) -> k8s.VolumeMount:
-        return k8s.VolumeMount(name=self.secret_name, mount_path=self.mount_path, read_only=True)
-
-    def env(self) -> k8s.EnvVar:
-        return k8s.EnvVar(name=self.env_var, value=self.path)
-
-
 def pods(namespace: str) -> Pods:
     """Every runner Pod in one environment's namespace, whichever template it was stamped from."""
     return Pods(namespace=namespace, labels=tuple(_LABELS.items()))
@@ -139,8 +107,7 @@ def pods(namespace: str) -> Pods:
 
 class RunnerPodTemplate(Construct):
     """One Pod execution environment: the runner Pod and storage wiring, as template `name`, on
-    image `image`. `key_files` are the caller's Secrets to project into its workload containers; the
-    egress sidecar holds a Session's bearers and gets none of them. Isolated Codex execution adds a
+    image `image`. Isolated Codex execution adds a
     companion container with its own PID namespace. A deployment adds one of these per execution
     environment it offers, and names it in the launch presets its app config publishes."""
 
@@ -152,7 +119,6 @@ class RunnerPodTemplate(Construct):
         *,
         name: str,
         image: str,
-        key_files: Sequence[KeyFile] = (),
         storage_class: str = piraeus_storage.HDD_LOCAL,
         environment_runtime_resources: k8s.ResourceRequirements | None = None,
         executor_resources: k8s.ResourceRequirements | None = None,
@@ -167,7 +133,6 @@ class RunnerPodTemplate(Construct):
         self.env = env
         self.name = name
         self.image = image
-        self.key_files = tuple(key_files)
         self.config_map_name = f"{name}-config"
         self.storage_class = storage_class
         self.environment_runtime_resources = environment_runtime_resources
@@ -225,20 +190,14 @@ class RunnerPodTemplate(Construct):
             ],
             working_dir=_WORKSPACE_DIR,
             security_context=sandbox_pod.workload_security_context(),
-            env=sandbox_pod.workload_environment(
-                self.env, [*sandbox_pod.proxy_environment(), *(key.env() for key in self.key_files)]
-            ),
+            env=sandbox_pod.workload_environment(self.env, sandbox_pod.proxy_environment()),
             resources=self.executor_resources
             or container_resources(
                 cpu="250m", memory="1Gi", cpu_limit="2", memory_limit="8Gi", ephemeral_storage="2Gi"
             ),
             liveness_probe=liveness_probe,
             readiness_probe=readiness_probe,
-            volume_mounts=[
-                *self._execution_mounts(),
-                *self._isolated_executor_mounts(),
-                *(key.mount() for key in self.key_files),
-            ],
+            volume_mounts=[*self._execution_mounts(), *self._isolated_executor_mounts()],
         )
 
     def _environment_runtime_container(self) -> k8s.Container:
@@ -251,7 +210,6 @@ class RunnerPodTemplate(Construct):
                     *self.env.sandbox_workload_env,
                     *(var.name for var in sandbox_pod.proxy_environment()),
                     *self.agent_cli_env,
-                    *(key.env_var for key in self.key_files),
                 ]
             )
         )
@@ -336,7 +294,6 @@ class RunnerPodTemplate(Construct):
                             endpoint=platform_routes.listener_url(),
                         ).items()
                     ),
-                    *(key.env() for key in self.key_files),
                     # On the container and not just on the harness children the runner spawns.
                     *sandbox_pod.proxy_environment(),
                     *(k8s.EnvVar(name=name, value=value) for name, value in self.agent_cli_env.items()),
@@ -356,7 +313,6 @@ class RunnerPodTemplate(Construct):
                     name=_CONFIG_VOLUME, mount_path=CONFIG_FILE, sub_path="environment-runtime.json", read_only=True
                 ),
                 *(self._isolated_executor_mounts() if self.env.isolated_codex_executor else []),
-                *(key.mount() for key in self.key_files),
             ],
         )
 
@@ -430,7 +386,6 @@ class RunnerPodTemplate(Construct):
                         if self.env.isolated_codex_executor
                         else []
                     ),
-                    *(key.volume() for key in self.key_files),
                 ],
                 sidecar_resources=self.sidecar_resources,
                 image_pull_secret_names=self.image_pull_secret_names,

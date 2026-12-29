@@ -6,6 +6,6 @@ export const LANGFUSE_SEARCH_SETTINGS: LangfuseSearch = create(LangfuseSearchSch
   baseUrl: "https://langfuse.test.invalid",
   projectId: "test-project",
   sessionMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
-  sandboxIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
-  sandboxIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
+  environmentIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+  environmentIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
 });

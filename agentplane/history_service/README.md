@@ -6,7 +6,7 @@ independently of the original Environment remaining. Exact service SVID readers 
 service-wide read path. A workload SVID without an Identity has no read scope, even when a retained
 writer-account tuple matches its ServiceAccount. A Session UUID by itself grants nothing.
 Consumers use `client.py`; `testing/go_service.py` runs the built Go service over a test database.
-Tests can inspect the fold's storage through `fold/models.py` and use the generated Thread entity
+Tests can inspect the fold's storage through `fold/models.py` and use the generated Session view entity
 messages for semantic reads.
 
 The required `rpc.auth` enables SPIFFE client trust; `policy_service` and
@@ -37,7 +37,7 @@ reports them and the Goose schema version to the App.
 
 Goose 51 retires the block metadata, response summary and placement backfills.
 For databases that predate them, follow the [upgrade instructions](../postgres/background/README.md#squashes).
-Each snapshot keeps its own Environment UID, even if the Thread summary predates
+Each snapshot keeps its own Environment UID, even if the Session summary predates
 a handoff. Use the [placement census](../plans/migration_census.md#retained-executor-addresses-and-session-placements)
 to check both copies after a rollback. Never infer a UID from a name.
 
@@ -54,7 +54,7 @@ During shutdown the fold stops and hands back its leases while existing ingress 
 already acknowledged remain committed in raw history, and a restarted fold projects any remaining
 history from its checkpoint.
 
-The app's Thread reads and command retries, Action Service Session reads, and Notification
+The app's Session view reads and command retries, Action Service Session reads, and Notification
 Service deliveries wait for History. A movable Session can outlive its Environment. Its HarnessStore must retain the unexported tail. The egress proxy, Policy Controller and LLM ingress do not call it.
 
 ## Runner ingress
@@ -282,7 +282,7 @@ admissions back from the tail; a command not yet admitted has none, since its re
 sending it. `CommandIds.after_cursor` continues likewise. `kinds` filters inside the window.
 
 Normal read scope is applied in SQL before pagination, projection, or evidence lookup. It covers
-summary reads and batches, Environment discovery, raw event and observation pages, Thread entities,
+summary reads and batches, Environment discovery, raw event and observation pages, Session view entities,
 entity evidence, native frame lookup, follows and their removed ranges, and opened-Session watch
 events. Normal watch positions are ordinals over the caller's retained Sessions, so a cursor does
 not reveal gaps from another principal; configured backend service readers retain the existing
@@ -455,7 +455,7 @@ when no entries remain. Forward reads include removals through `last_cursor`, an
 its checkpoint over such a suffix. A short backward observation page includes gaps back to cursor 1.
 A runner replaying a journal that still holds a removed entry is accepted without storing it again.
 
-## Thread fold
+## Session view fold
 
 A retained authenticated runner attachment can establish a view at cursor zero before any native
 Event. The empty view has no Event source or applied controls; the first real Event binds its
@@ -466,7 +466,7 @@ Event prefix.
 
 Every replica folds each retained Session into a [Session view](../docs/session_layering.md#authorities-and-representations).
 `internal/sessionfold/` computes the view and `internal/projection/` runs the fold. The legacy
-`thread_*` tables hold these projections keyed by Session ID. The fold starts in epoch
+`session_view_*` tables hold these projections keyed by Session ID. The fold starts in epoch
 `history-v1`, from cursor 0. A `session_history` trigger queues a Session in `session_fold_pending`
 when it is created or its committed prefix or feed state changes, so writers of any release mark it;
 each cycle claims the queued Sessions no other replica leases (`FOR UPDATE SKIP LOCKED`, then the
@@ -477,8 +477,8 @@ Session is behind, and committed history changes wake a caught-up fold. `fold_in
 replica holds a Session lease. Each cycle logs
 how many Sessions it claimed and how many Sessions and events it left behind. A page that carries an item's completion
 carries its settlement, so the fold skips the settled cursors and drops evidence it recorded for
-them before they settled. Session summaries and `ReadThreadEntities` come from this fold; the browser
-folds the thread view itself from Events.
+them before they settled. Session summaries and `ReadSessionViewEntities` come from this fold; the browser
+folds the Session view itself from Events.
 
 A permanent projection failure, including saved lifecycle JSON that cannot be decoded strictly,
 leaves the checkpoint and retained history unchanged. Under its lease, the fold records the generic
@@ -513,8 +513,8 @@ plus `session_id`, so a change to any other field, such as the cursors that adva
 event, sends nothing. An upsert carries every requested field. An empty set, unknown paths, and paths
 through a repeated field are `INVALID_ARGUMENT`.
 
-`ReadThreadEntities` serves a window of a Session's fold rows, by entity index or by key, as typed
-`ThreadEntity` values. Common identity and cursor metadata sits on the entity; its oneof identifies
+`ReadSessionViewEntities` serves a window of a Session's fold rows, by entity index or by key, as typed
+`SessionViewEntity` values. Common identity and cursor metadata sits on the entity; its oneof identifies
 view state, item, confirmed input, lifecycle Event, or command. Payload references keep their
 64-bit positions as `uint64`. A caller holding rows of a replaced epoch gets `FAILED_PRECONDITION`.
 The entity table has indexed identity, ordering and pending columns; `state` is binary protobuf of
@@ -549,7 +549,7 @@ the announcement. `session_history` retains the service SPIFFE ID as writer prov
 effective Identity separately. It does not create or rewrite legacy ServiceAccount writer rows.
 Central outboxes retain evidence in sampler PostgreSQL while History is unavailable. Raw boundary
 and execution-progress observations remain retained evidence; source-linked normalized Events drive
-the ordinary Thread fold. History does not own the provider continuation. See the
+the ordinary Session view fold. History does not own the provider continuation. See the
 [sampler contract](../sampler/SPEC.md).
 
 ### Versioned event blocks

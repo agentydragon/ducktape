@@ -94,19 +94,28 @@ func parseKind(spec *resourcepb.ActionPolicy, compiled *approval.Compiled) (list
 	}
 }
 
-func (p Policy) lists(action store.ActionIdentity) bool {
-	return p.Actions[action.Group].Has(action.Name)
+func (p Policy) lists(action store.ActionIdentity, aliases ...string) bool {
+	listed := p.Actions[action.Group]
+	if listed.Has(action.Name) {
+		return true
+	}
+	for _, alias := range aliases {
+		if listed.Has(alias) {
+			return true
+		}
+	}
+	return false
 }
 
 // evaluate tests the Action and profile before evaluating the kind-specific constraints.
-func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, profile *executionprofile.Profile, arguments map[string]any, visibility Visibility) Outcome {
+func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, profile *executionprofile.Profile, arguments map[string]any, visibility Visibility, aliases ...string) Outcome {
 	if _, ok := p.Kind.(CallerIdentity); ok {
 		if profile == nil || profile.Mode != executionprofile.CallerIdentity {
 			return NotMatched{Reason: "requires caller identity execution"}
 		}
 		return Matched{Explanation: "runs under the caller's own authority"}
 	}
-	if !p.lists(action) {
+	if !p.lists(action, aliases...) {
 		return NotMatched{Reason: fmt.Sprintf("%s/%s is not listed", action.Group, action.Name)}
 	}
 	if p.ExecutionProfileID == nil {

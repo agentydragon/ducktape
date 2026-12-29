@@ -31,10 +31,10 @@ import { displayableError } from "../transport/client";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel, modelPicker } from "./model_catalog";
 import { listModels } from "../app_config/client";
-import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
+import { langfuseEnvironmentTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useSessionHistorySync, type HistoryWindow } from "./history/sync_context";
-import { ThreadCommandOutcome, ThreadFeedStatus } from "../../history_service/api/history_service_pb";
+import { SessionViewCommandOutcome, SessionViewFeedStatus } from "../../history_service/api/history_service_pb";
 import { historyRows } from "./history/rows";
 import { useRequiredSessionsLive } from "./live";
 import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
@@ -219,7 +219,7 @@ function AutosuspendHint({
   );
 }
 
-interface ThreadConversationProps {
+interface SessionConversationProps {
   showInput: boolean;
   drafts: SessionComposerProps["drafts"];
   sessionId: string;
@@ -231,8 +231,8 @@ interface ThreadConversationProps {
   onOpenDeliveryHistory: () => void;
   traceSearch: TraceSearch | null;
   langfuseSearch: LangfuseSearch | null;
-  sandbox?: EnvironmentDescriptor;
-  sandboxLabel: string;
+  environment?: EnvironmentDescriptor;
+  environmentLabel: string;
   inventoryFresh: boolean;
   delivery: SessionDeliveryState;
 }
@@ -250,12 +250,12 @@ function ConversationBody({
   onOpenDeliveryHistory,
   traceSearch,
   langfuseSearch,
-  sandbox,
-  sandboxLabel,
+  environment,
+  environmentLabel,
   inventoryFresh,
   delivery,
   stream,
-}: ThreadConversationProps & {
+}: SessionConversationProps & {
   history: HistoryWindow;
   /** The Session stream as the topbar reports it; null once the window has stopped following. */
   stream: StreamStatus | null;
@@ -289,37 +289,39 @@ function ConversationBody({
   );
   const observed = observedSession(snapshotItem, activityFresh);
   const setup = observed?.host.value?.setup;
-  const threadCanAcceptInput =
+  const sessionCanAcceptInput =
     syncWritable &&
     !sessionItem.historical &&
     !sessionItem.metadata.archived &&
     setup !== SetupState.FAILED &&
     setup !== SetupState.INTERRUPTED &&
-    operational?.status !== ThreadFeedStatus.FAILED &&
+    operational?.status !== SessionViewFeedStatus.FAILED &&
     !(observed?.host.case === "centralSamplerV1" && observed.host.value.blocked);
   const running =
     available &&
-    threadCanAcceptInput &&
+    sessionCanAcceptInput &&
     observed !== undefined &&
     (observed.host.case === "centralSamplerV1" ||
       observed.host.value?.harness?.state === HarnessAttachment_State.ATTACHED);
   // Dispatcher admission does not require a running native harness or a current observation.
-  const canSend = threadCanAcceptInput && (available || canQueueCommands);
+  const canSend = sessionCanAcceptInput && (available || canQueueCommands);
   const activeTurn = observed?.activeTurnId || null;
   const status = sessionStatusFromSnapshot(snapshotItem, activityFresh);
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
   const { llmTraceScope } = harnessBehavior(harness);
-  const sandboxTraceIdentity =
-    sandbox?.identityName && sandbox.identityUid ? { name: sandbox.identityName, uid: sandbox.identityUid } : null;
+  const environmentTraceIdentity =
+    environment?.identityName && environment.identityUid
+      ? { name: environment.identityName, uid: environment.identityUid }
+      : null;
   const langfuseTraceUrl = !langfuseSearch
     ? null
     : llmTraceScope === "session"
       ? langfuseSessionTraceUrl(langfuseSearch, sessionItem.metadata.sessionId)
-      : sandboxTraceIdentity
-        ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
+      : environmentTraceIdentity
+        ? langfuseEnvironmentTraceUrl(langfuseSearch, environmentTraceIdentity)
         : null;
-  const sandboxAutosuspend = autosuspendHint(sandbox, inventoryFresh, now);
+  const environmentAutosuspend = autosuspendHint(environment, inventoryFresh, now);
   const [picker, setPicker] = useState(() => modelPicker(null, Harness.UNSPECIFIED));
   const [modelError, setModelError] = useState<string | null>(null);
   const selectedModel = controls?.appliedModel ?? spec?.model;
@@ -327,7 +329,7 @@ function ConversationBody({
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const appliedModel = controls?.appliedModel ?? null;
   const appliedEffort = controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null;
-  const modelUnavailable = history.error || operational?.status === ThreadFeedStatus.FAILED;
+  const modelUnavailable = history.error || operational?.status === SessionViewFeedStatus.FAILED;
   const modelPlaceholder = modelUnavailable ? "Model unavailable" : "Model";
   const modelLabel = appliedModel ? (picker.labels.get(appliedModel) ?? appliedModel) : modelPlaceholder;
   const modelSettings = (inDialog: boolean): JSX.Element => (
@@ -369,7 +371,7 @@ function ConversationBody({
   );
 
   useEffect(() => {
-    // Unknown until the Thread's summary folds a runner attachment; no model fits it yet.
+    // Unknown until the Session's summary folds a runner attachment; no model fits it yet.
     if (harness === undefined || harness === Harness.UNSPECIFIED) {
       setPicker(modelPicker(null, Harness.UNSPECIFIED));
       return;
@@ -472,7 +474,7 @@ function ConversationBody({
         const entity = projectedCommands.get(item.commandId)?.entity;
         return (
           entity?.case === "command" &&
-          entity.value.outcome === ThreadCommandOutcome.PENDING &&
+          entity.value.outcome === SessionViewCommandOutcome.PENDING &&
           isDeliveryIssue(item.state)
         );
       })
@@ -544,7 +546,7 @@ function ConversationBody({
       <Stack className="agentplane-session-tail-activity" gap={0}>
         <AutosuspendHint
           sessionId={sessionId}
-          hint={sandboxAutosuspend}
+          hint={environmentAutosuspend}
           className="agentplane-session-tail-autosuspend"
         />
         <ModelActivityHint
@@ -583,7 +585,7 @@ function ConversationBody({
       <Stack
         style={{ flex: 1, minHeight: 0 }}
         data-projection-cursor={view?.revisionCursor.toString()}
-        data-thread-catchup={history.caughtUp || history.error ? undefined : "true"}
+        data-session-catchup={history.caughtUp || history.error ? undefined : "true"}
       >
         {previous && (
           <Group justify="center" gap="xs">
@@ -643,7 +645,7 @@ function ConversationBody({
             <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
               <AutosuspendHint
                 sessionId={sessionId}
-                hint={sandboxAutosuspend}
+                hint={environmentAutosuspend}
                 className="agentplane-composer-autosuspend"
               />
               <ModelActivityHint
@@ -691,7 +693,7 @@ function ConversationBody({
                   Notifications
                 </Button>
                 <NotificationStatus
-                  sandbox={sandboxLabel}
+                  environment={environmentLabel}
                   sessionIds={[sessionItem.metadata.sessionId]}
                   deletedEnvironmentSessionIds={
                     sessionItem.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
@@ -716,7 +718,7 @@ function ConversationBody({
                 ) : (
                   <>
                     {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
-                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Environment: {sandboxLabel}</Menu.Label>
+                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Environment: {environmentLabel}</Menu.Label>
                     <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
                   </>
                 )}
@@ -782,7 +784,7 @@ function ConversationBody({
   );
 }
 
-export function ThreadConversation(props: ThreadConversationProps): JSX.Element {
+export function SessionConversation(props: SessionConversationProps): JSX.Element {
   const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useSessionHistorySync().useHistory();
   // A stopped window is not following the Session at all, and its alert says so.

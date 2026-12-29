@@ -39,10 +39,10 @@ from agentplane.env.e2e.testing.process import RunningRunner, kill_harness
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api import history_service_pb2
-from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity, ThreadPayloadChunk
+from agentplane.history_service.fold.models import SessionViewCheckpoint, SessionViewEntity, SessionViewPayloadChunk
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.history_service.testing.protojson import thread_entity_from_record
+from agentplane.history_service.testing.protojson import session_view_entity_from_record
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
 from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
@@ -58,7 +58,10 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.tes
 
 @pytest.fixture
 async def failed_bridge_state(
-    request: pytest.FixtureRequest, runner: RunningRunner, event_logs: SessionHistory, sandbox_runner: EnvironmentRunner
+    request: pytest.FixtureRequest,
+    runner: RunningRunner,
+    event_logs: SessionHistory,
+    environment_runner: EnvironmentRunner,
 ) -> AsyncIterator[None]:
     """Preserve each service's cursor and admission state when an app-level bridge case fails.
 
@@ -68,16 +71,16 @@ async def failed_bridge_state(
     if (evidence := FailureEvidence.for_failed_call(request)) is None:
         return
     state: dict[str, Any] = {}
-    for session in await sandbox_runner.list_sessions():
+    for session in await environment_runner.list_sessions():
         session_id = session.session_id
         observed: dict[str, Any] = {"runner_cursor": runner.journal_cursor(session_id)}
         state[session_id] = observed
         try:
             async with asyncio.timeout(5):
-                thread_id = UUID(session_id)
-                observed["history_cursor"] = await event_logs.last_cursor(thread_id)
-                observed["history_watermark"] = await event_logs.read_watermark(thread_id)
-                scope = await event_logs.session_summary(thread_id)
+                session_uuid = UUID(session_id)
+                observed["history_cursor"] = await event_logs.last_cursor(session_uuid)
+                observed["history_watermark"] = await event_logs.read_watermark(session_uuid)
+                scope = await event_logs.session_summary(session_uuid)
                 observed["history_scope"] = (
                     None
                     if scope is None or not scope.HasField("projection_epoch")
@@ -92,47 +95,50 @@ async def failed_bridge_state(
     evidence.write_json("bridge-state.json", state)
 
 
-async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: EnvironmentCluster) -> UUID:
+async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, environment: EnvironmentCluster) -> UUID:
     """Create a Session through the app, then wait for App metadata and History projection."""
     session = await Client(http).create_session(
-        uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
+        uuid4(),
+        environment_uid=environment.uid,
+        identity_uid=environment.execution_identity_uid,
+        overrides=MessageToDict(spec),
     )
-    thread_id = UUID(session.session_id)
+    session_id = UUID(session.session_id)
     async for attempt in assertion_attempts(timeout=30, interval=0.1):
         with attempt:
-            metadata = await rpc(http, "app", "GetSessionMetadata", {"sessionId": str(thread_id)})
-            summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(thread_id)})
+            metadata = await rpc(http, "app", "GetSessionMetadata", {"sessionId": str(session_id)})
+            summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(session_id)})
             assert metadata.status_code == 200, metadata.text
             assert summary.status_code == 200, summary.text
-    return thread_id
+    return session_id
 
 
-async def _runner_session(runner: EnvironmentRunner, thread_id: str | UUID) -> harness_host_pb2.Session:
+async def _runner_session(runner: EnvironmentRunner, session_id: str | UUID) -> harness_host_pb2.Session:
     sessions = await runner.list_sessions()
-    return next(session for session in sessions if session.session_id == str(thread_id))
+    return next(session for session in sessions if session.session_id == str(session_id))
 
 
-async def _kill_harness(runner: RunningRunner, sandbox_runner: EnvironmentRunner, thread_id: str | UUID) -> None:
-    await kill_harness(runner, await sandbox_runner.status(), str(thread_id))
+async def _kill_harness(runner: RunningRunner, environment_runner: EnvironmentRunner, session_id: str | UUID) -> None:
+    await kill_harness(runner, await environment_runner.status(), str(session_id))
 
 
 @pytest.fixture
-def sandbox_runner(
-    sandbox: EnvironmentCluster, sandbox_control: EnvironmentControlClient, runner: RunningRunner
+def environment_runner(
+    environment: EnvironmentCluster, environment_control: EnvironmentControlClient, runner: RunningRunner
 ) -> EnvironmentRunner:
     """The production Runtime proxy for this test's Environment."""
-    return sandbox_control.runner(sandbox.destination)
+    return environment_control.runner(environment.destination)
 
 
 async def _stored_events(
     http: httpx.AsyncClient,
-    thread_id: str,
+    session_id: str,
     *,
     until: str,
     matches: Callable[[list[event_log_pb2.EventEntry]], bool] | None = None,
 ) -> list[event_log_pb2.EventEntry]:
     """Read the corrected durable prefix through the first matching typed History observation."""
-    reader = SessionEventReader(Client(http), UUID(thread_id))
+    reader = SessionEventReader(Client(http), UUID(session_id))
     async with asyncio.timeout(30):
         while True:
             entries = list(reader.entries)
@@ -175,31 +181,37 @@ def _turn_completed_for_command(
 
 
 async def _folded_items(
-    history: History, thread_id: str
-) -> tuple[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]]:
-    """The current item rows and payload chunks from the History Service's thread fold."""
+    history: History, session_id: str
+) -> tuple[dict[str, history_service_pb2.SessionViewEntity], list[SessionViewPayloadChunk]]:
+    """The current item rows and payload chunks from the History Service's Session view."""
     async with history.sessions() as session:
-        checkpoint = await session.get(ThreadCheckpoint, UUID(thread_id))
+        checkpoint = await session.get(SessionViewCheckpoint, UUID(session_id))
         if checkpoint is None:
             return {}, []
         rows = await session.scalars(
-            select(ThreadEntity).where(
-                ThreadEntity.thread_id == UUID(thread_id),
-                ThreadEntity.projection_epoch == checkpoint.projection_epoch,
-                ThreadEntity.entity_kind == "item",
+            select(SessionViewEntity).where(
+                SessionViewEntity.session_id == UUID(session_id),
+                SessionViewEntity.projection_epoch == checkpoint.projection_epoch,
+                SessionViewEntity.entity_kind == "item",
             )
         )
         chunks = await session.scalars(
-            select(ThreadPayloadChunk).where(
-                ThreadPayloadChunk.thread_id == UUID(thread_id),
-                ThreadPayloadChunk.projection_epoch == checkpoint.projection_epoch,
+            select(SessionViewPayloadChunk).where(
+                SessionViewPayloadChunk.session_id == UUID(session_id),
+                SessionViewPayloadChunk.projection_epoch == checkpoint.projection_epoch,
             )
         )
-        return {row.entity_id: thread_entity_from_record(row) for row in rows}, list(chunks)
+        return {row.entity_id: session_view_entity_from_record(row) for row in rows}, list(chunks)
 
 
-def _folded_body(chunks: list[ThreadPayloadChunk], reference: history_service_pb2.ThreadPayloadReference) -> str:
-    field = history_service_pb2.ThreadPayloadField.Name(reference.field).removeprefix("THREAD_PAYLOAD_FIELD_").lower()
+def _folded_body(
+    chunks: list[SessionViewPayloadChunk], reference: history_service_pb2.SessionViewPayloadReference
+) -> str:
+    field = (
+        history_service_pb2.SessionViewPayloadField.Name(reference.field)
+        .removeprefix("SESSION_VIEW_PAYLOAD_FIELD_")
+        .lower()
+    )
     indexed = {
         chunk.chunk_index: chunk.text
         for chunk in chunks
@@ -214,12 +226,12 @@ def _folded_body(chunks: list[ThreadPayloadChunk], reference: history_service_pb
 
 async def _wait_for_folded_items(
     history: History,
-    thread_id: str,
-    matches: Callable[[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]], bool],
-) -> tuple[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]]:
+    session_id: str,
+    matches: Callable[[dict[str, history_service_pb2.SessionViewEntity], list[SessionViewPayloadChunk]], bool],
+) -> tuple[dict[str, history_service_pb2.SessionViewEntity], list[SessionViewPayloadChunk]]:
     async for attempt in assertion_attempts(timeout=10, interval=0.2):
         with attempt:
-            items, chunks = await _folded_items(history, thread_id)
+            items, chunks = await _folded_items(history, session_id)
             details = {
                 item_id: {
                     "state": MessageToDict(item.item),
@@ -240,38 +252,38 @@ async def _next_model_request(model: ScriptedModel) -> Any:
 
 
 async def _submit_input(
-    http: httpx.AsyncClient, thread_id: str | UUID, *, command_id: str, text: str
+    http: httpx.AsyncClient, session_id: str | UUID, *, command_id: str, text: str
 ) -> httpx.Response:
     response = await rpc(
-        http, "dispatcher", "SubmitInput", {"sessionId": str(thread_id), "commandId": command_id, "text": text}
+        http, "dispatcher", "SubmitInput", {"sessionId": str(session_id), "commandId": command_id, "text": text}
     )
     assert response.status_code == 200, response.text
     return response
 
 
-async def _open_thread_with_seed(
+async def _open_session_with_seed(
     http: httpx.AsyncClient,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     *,
     seed_prompt: str,
     seed_answer: str,
 ) -> str:
-    thread_id = str(await _create(http, spec, sandbox))
-    await _submit_input(http, thread_id, command_id="seed-input", text=seed_prompt)
+    session_id = str(await _create(http, spec, environment))
+    await _submit_input(http, session_id, command_id="seed-input", text=seed_prompt)
     request = await _next_model_request(model)
     assert request.user_texts[-1] == seed_prompt
     await model.reply(request, Text(seed_answer))
     await _stored_events(
         http,
-        thread_id,
+        session_id,
         until="turn_completed",
         matches=lambda entries: _turn_completed_for_command(
             entries, "seed-input", status=event_pb2.TURN_STATUS_COMPLETED
         ),
     )
-    return thread_id
+    return session_id
 
 
 # Interrupt keeps the runner alive, shutdown restarts it, and kill loses the harness
@@ -282,8 +294,8 @@ recovery_modes = pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", 
 @recovery_modes
 async def test_stream_recovery_reports_the_content_the_model_receives(
     http: httpx.AsyncClient,
-    sandbox: EnvironmentCluster,
-    sandbox_runner: EnvironmentRunner,
+    environment: EnvironmentCluster,
+    environment_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -293,26 +305,26 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
 ) -> None:
     seed_prompt, seed_answer = "Remember the seed prompt", "SEED_ANSWER_FOR_STREAM_RECOVERY"
     partial = "PARTIAL_STREAM_MUST_STAY_UNFINISHED"
-    thread_id = await _open_thread_with_seed(
-        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+    session_id = await _open_session_with_seed(
+        http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, command_id="streaming-input", text="Start a long answer")
+    await _submit_input(http, session_id, command_id="streaming-input", text="Start a long answer")
     request = await _next_model_request(model)
     await model.hold_after_first_delta(request, Text(partial))
     items, chunks = await _wait_for_folded_items(
         history,
-        thread_id,
+        session_id,
         lambda rows, payloads: any(_folded_body(payloads, row.item.text_ref) == partial for row in rows.values()),
     )
     item_id = next(row.entity_id for row in items.values() if _folded_body(chunks, row.item.text_ref) == partial)
     assert items[item_id].item.WhichOneof("completion") is None
-    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
-    await _submit_input(http, thread_id, command_id="stream-recovery-input", text="Continue after recovery")
+    turn_id, before = await _interrupt_and_recover(http, runner, environment_runner, session_id, stop_mode)
+    await _submit_input(http, session_id, command_id="stream-recovery-input", text="Continue after recovery")
     request = await _next_model_request(model)
-    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, session_id, turn_id, before)
     items, chunks = await _wait_for_folded_items(
         history,
-        thread_id,
+        session_id,
         lambda rows, payloads: (
             rows[item_id].revision_cursor >= recovery_cursor
             and rows[item_id].item.recovery
@@ -327,7 +339,7 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
     await model.reply(request, Text("STREAM_RECOVERY_DONE"))
     await _stored_events(
         http,
-        thread_id,
+        session_id,
         until="turn_completed",
         matches=lambda entries: (
             any(
@@ -342,21 +354,21 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
 
 
 async def _interrupt_and_recover(
-    http: httpx.AsyncClient, runner: RunningRunner, sandbox_runner: EnvironmentRunner, thread_id: str, mode: str
+    http: httpx.AsyncClient, runner: RunningRunner, environment_runner: EnvironmentRunner, session_id: str, mode: str
 ) -> tuple[str, int]:
-    session = await _runner_session(sandbox_runner, thread_id)
+    session = await _runner_session(environment_runner, session_id)
     turn_id = session.active_turn_id
     assert turn_id
-    existing = await runner.history_entries(thread_id)
+    existing = await runner.history_entries(session_id)
     before = existing[-1].cursor if existing else 0
     if mode == "kill":
-        await _kill_harness(runner, sandbox_runner, thread_id)
+        await _kill_harness(runner, environment_runner, session_id)
     elif mode == "interrupt":
         response = await rpc(
             http,
             "dispatcher",
             "InterruptTurn",
-            {"sessionId": str(thread_id), "commandId": "interrupt-for-recovery", "turnId": turn_id},
+            {"sessionId": str(session_id), "commandId": "interrupt-for-recovery", "turnId": turn_id},
         )
         assert response.status_code == 200, response.text
         assert response.json()["dispatch"]["state"] == "DELIVERY_STATE_QUEUED_IN_DISPATCHER"
@@ -366,14 +378,14 @@ async def _interrupt_and_recover(
                 assert receipt.status_code == 200, receipt.text
                 dispatch = receipt.json()["dispatch"]
                 assert dispatch["commandId"] == "interrupt-for-recovery"
-                assert dispatch["sessionId"] == thread_id
+                assert dispatch["sessionId"] == session_id
                 assert dispatch["state"] == "DELIVERY_STATE_RUNNER_ADMITTED", dispatch
     else:
         await runner.restart()
     expected = event_pb2.TURN_STATUS_PROCESS_LOST if mode == "kill" else event_pb2.TURN_STATUS_INTERRUPTED
     await _stored_events(
         http,
-        thread_id,
+        session_id,
         until="turn_completed",
         matches=lambda entries: any(
             entry.event.WhichOneof("observation") == "turn_completed"
@@ -383,19 +395,19 @@ async def _interrupt_and_recover(
         ),
     )
     if mode != "interrupt":
-        await _stored_events(http, thread_id, until="harness_exited")
+        await _stored_events(http, session_id, until="harness_exited")
 
     return turn_id, before
 
 
 async def _wait_for_conversation_reconciliation(
-    http: httpx.AsyncClient, runner: RunningRunner, thread_id: str, turn_id: str, before: int
+    http: httpx.AsyncClient, runner: RunningRunner, session_id: str, turn_id: str, before: int
 ) -> int:
     async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             reports = [
                 entry
-                for entry in await runner.history_entries(thread_id, after=before)
+                for entry in await runner.history_entries(session_id, after=before)
                 if entry.event.HasField("conversation_reconciled")
                 and entry.event.conversation_reconciled.turn_id == turn_id
             ]
@@ -403,7 +415,7 @@ async def _wait_for_conversation_reconciliation(
     expected_report = reports[-1].cursor
     entries = await _stored_events(
         http,
-        thread_id,
+        session_id,
         until="conversation_reconciled",
         matches=lambda entries: any(
             entry.origin.sequence == expected_report
@@ -424,8 +436,8 @@ async def _wait_for_conversation_reconciliation(
 @recovery_modes
 async def test_tool_recovery_reports_context_without_repeating_side_effects(
     http: httpx.AsyncClient,
-    sandbox: EnvironmentCluster,
-    sandbox_runner: EnvironmentRunner,
+    environment: EnvironmentCluster,
+    environment_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -454,10 +466,10 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
             event_pb2.RECOVERY_DISPOSITION_REVISED,
         }
     )
-    thread_id = await _open_thread_with_seed(
-        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+    session_id = await _open_session_with_seed(
+        http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, command_id="tool-input", text="Run the blocking side effect once")
+    await _submit_input(http, session_id, command_id="tool-input", text="Run the blocking side effect once")
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("inflight-tool", command))
     async for attempt in assertion_attempts(timeout=30, interval=0.1):
@@ -466,7 +478,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     assert marker.read_text().splitlines() == [token]
     items, chunks = await _wait_for_folded_items(
         history,
-        thread_id,
+        session_id,
         lambda rows, payloads: any(
             row.item.WhichOneof("completion") is None and token in _folded_body(payloads, row.item.arguments_ref)
             for row in rows.values()
@@ -481,13 +493,13 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     assert _folded_body(chunks, incomplete_tools[0].item.output_ref) == ""
 
     item_id = incomplete_tools[0].entity_id
-    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
-    await _submit_input(http, thread_id, command_id="tool-recovery-input", text=recovery_prompt)
+    turn_id, before = await _interrupt_and_recover(http, runner, environment_runner, session_id, stop_mode)
+    await _submit_input(http, session_id, command_id="tool-recovery-input", text=recovery_prompt)
     request = await _next_model_request(model)
-    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, session_id, turn_id, before)
     items, chunks = await _wait_for_folded_items(
         history,
-        thread_id,
+        session_id,
         lambda rows, payloads: (
             rows[item_id].revision_cursor >= recovery_cursor and rows[item_id].item.recovery in expected
         ),
@@ -508,7 +520,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     await model.reply(request, Text("TOOL_RECOVERY_DONE"))
     await _stored_events(
         http,
-        thread_id,
+        session_id,
         until="turn_completed",
         matches=lambda entries: _turn_completed_for_command(
             entries, "tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
@@ -520,8 +532,8 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
 @recovery_modes
 async def test_resume_after_tool_completion_preserves_the_result_and_does_not_repeat_it(
     http: httpx.AsyncClient,
-    sandbox: EnvironmentCluster,
-    sandbox_runner: EnvironmentRunner,
+    environment: EnvironmentCluster,
+    environment_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -539,10 +551,10 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
         f"printf '%s\\n' {shlex.quote(token)} >> {shlex.quote(str(marker))}; printf '%s' {shlex.quote(tool_output)}"
     )
     partial = "PARTIAL_AFTER_COMPLETED_TOOL"
-    thread_id = await _open_thread_with_seed(
-        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+    session_id = await _open_session_with_seed(
+        http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, command_id="completed-tool-input", text="Run one completed tool")
+    await _submit_input(http, session_id, command_id="completed-tool-input", text="Run one completed tool")
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("completed-tool", command))
     continuation = await _next_model_request(model)
@@ -551,7 +563,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     await model.hold_after_first_delta(continuation, Text(partial))
     await _stored_events(
         http,
-        thread_id,
+        session_id,
         until="text_delta",
         matches=lambda entries: any(
             entry.event.WhichOneof("observation") == "text_delta" and entry.event.text_delta.text == partial
@@ -560,7 +572,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     )
     await _wait_for_folded_items(
         history,
-        thread_id,
+        session_id,
         lambda rows, payloads: (
             any(
                 row.item.WhichOneof("completion") == "tool"
@@ -575,8 +587,8 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
         ),
     )
 
-    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
-    items, chunks = await _folded_items(history, thread_id)
+    turn_id, before = await _interrupt_and_recover(http, runner, environment_runner, session_id, stop_mode)
+    items, chunks = await _folded_items(history, session_id)
     completed_tools = [
         row
         for row in items.values()
@@ -584,15 +596,15 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     ]
     assert len(completed_tools) == 1
     assert completed_tools[0].item.tool.succeeded
-    await _submit_input(http, thread_id, command_id="completed-tool-recovery-input", text=recovery_prompt)
+    await _submit_input(http, session_id, command_id="completed-tool-recovery-input", text=recovery_prompt)
     request = await _next_model_request(model)
-    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, session_id, turn_id, before)
     async with request._exchange as exchange:
         assert seed_prompt in request.user_texts
         assert seed_answer in request.assistant_texts
         items, chunks = await _wait_for_folded_items(
             history,
-            thread_id,
+            session_id,
             lambda rows, payloads: (
                 rows[completed_tools[0].entity_id].revision_cursor >= recovery_cursor
                 and rows[completed_tools[0].entity_id].item.recovery
@@ -610,7 +622,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
         await exchange.send(*model.stream(request, [Text("COMPLETED_TOOL_RECOVERY_DONE")]))
     await _stored_events(
         http,
-        thread_id,
+        session_id,
         until="turn_completed",
         matches=lambda entries: _turn_completed_for_command(
             entries, "completed-tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
@@ -623,7 +635,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
     app: AppProcess,
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_access: GatewayAccess,
     http: httpx.AsyncClient,
     runner: RunningRunner,
@@ -631,25 +643,25 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    sandboxes = EnvironmentsAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace)
+    environments = EnvironmentsAccess(kubeconfig=environment.server.kubeconfig, namespace=environment.namespace)
     async with (
-        app_process(db_url, history_service, sandboxes=sandboxes, gateway=gateway_access) as survivor,
+        app_process(db_url, history_service, environments=environments, gateway=gateway_access) as survivor,
         httpx.AsyncClient(
             base_url=survivor.url, cookies=survivor.cookies, headers={"Origin": survivor.url}, timeout=60
         ) as survivor_http,
     ):
-        thread = await _create(http, spec, sandbox)
-        await accepted_session(session_dispatcher, thread)
+        session_id = await _create(http, spec, environment)
+        await accepted_session(session_dispatcher, session_id)
         async for attempt in assertion_attempts(timeout=10, interval=0.05):
             with attempt:
-                response = await rpc(survivor_http, "app", "GetSessionMetadata", {"sessionId": str(thread)})
+                response = await rpc(survivor_http, "app", "GetSessionMetadata", {"sessionId": str(session_id)})
                 assert response.status_code == 200, response.text
 
-        await _submit_input(survivor_http, thread, command_id="input-1", text="FIRST_REPLICA_TURN")
+        await _submit_input(survivor_http, session_id, command_id="input-1", text="FIRST_REPLICA_TURN")
         await model.reply(await model.request(), Text("FIRST_REPLICA_TURN"))
         first = await _stored_events(
             survivor_http,
-            str(thread),
+            str(session_id),
             until="turn_completed",
             matches=lambda entries: _turn_completed_for_command(
                 entries, "input-1", status=event_pb2.TURN_STATUS_COMPLETED
@@ -657,12 +669,12 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
         )
 
         await app.process.kill()
-        await _submit_input(survivor_http, thread, command_id="input-2", text="AFTER_OWNER_EXIT")
+        await _submit_input(survivor_http, session_id, command_id="input-2", text="AFTER_OWNER_EXIT")
         request = await model.request()
         await model.reply(request, Text("AFTER_OWNER_EXIT"))
         seen = await _stored_events(
             survivor_http,
-            str(thread),
+            str(session_id),
             until="turn_completed",
             matches=lambda entries: _turn_completed_for_command(
                 entries, "input-2", status=event_pb2.TURN_STATUS_COMPLETED
@@ -680,13 +692,13 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
             and entry.event.item_completed.WhichOneof("outcome") == "text"
         ] == ["FIRST_REPLICA_TURN", "AFTER_OWNER_EXIT"]
         await runner.restart()
-        await _stored_events(survivor_http, str(thread), until="harness_exited")
+        await _stored_events(survivor_http, str(session_id), until="harness_exited")
 
 
 async def test_open_and_inputs_reach_the_runner_while_history_lags(
     runner: RunningRunner,
-    sandbox: EnvironmentCluster,
-    sandbox_runner: EnvironmentRunner,
+    environment: EnvironmentCluster,
+    environment_runner: EnvironmentRunner,
     event_logs: SessionHistory,
     http: httpx.AsyncClient,
     model: ScriptedModel,
@@ -696,35 +708,35 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
 ) -> None:
     """The Dispatcher creates the Session and delivers its inputs, before and after a harness kill, while
     History's ingress is held back."""
-    thread_id = await _create(http, spec, sandbox)
-    await accepted_session(session_dispatcher, thread_id)
-    await history.service.settled(thread_id, lambda _summary: True)
-    opened_cursor = runner.journal_cursor(str(thread_id))
+    session_id = await _create(http, spec, environment)
+    await accepted_session(session_dispatcher, session_id)
+    await history.service.settled(session_id, lambda _summary: True)
+    opened_cursor = runner.journal_cursor(str(session_id))
     assert opened_cursor == 0
-    async with history.fence_ingress(thread_id):
-        seed_response = await _submit_input(http, thread_id, command_id="seed-before-archive", text="SEED")
+    async with history.fence_ingress(session_id):
+        seed_response = await _submit_input(http, session_id, command_id="seed-before-archive", text="SEED")
         seed = await admitted(
             session_dispatcher, ParseDict(seed_response.json()["dispatch"], session_dispatcher_pb2.Dispatch())
         )
-        assert await event_logs.read_watermark(thread_id) == 0
+        assert await event_logs.read_watermark(session_id) == 0
         await model.reply(await _next_model_request(model), Text("SEED_REPLY"))
         async for attempt in assertion_attempts(timeout=20, interval=0.1):
             with attempt:
-                (session,) = await sandbox_runner.list_sessions()
-                assert runner.journal_cursor(str(thread_id)) > seed.admission.cursor
+                (session,) = await environment_runner.list_sessions()
+                assert runner.journal_cursor(str(session_id)) > seed.admission.cursor
                 assert not session.active_turn_id
 
         if spec.placement.environment_hosted.harness == session_pb2.HARNESS_CLAUDE:
             await wait_for_claude_transcript(
-                spec, str(thread_id), runner.journal_entries(str(thread_id)), runner.state_dir, "SEED_REPLY"
+                spec, str(session_id), runner.journal_entries(str(session_id)), runner.state_dir, "SEED_REPLY"
             )
-        await _kill_harness(runner, sandbox_runner, thread_id)
+        await _kill_harness(runner, environment_runner, session_id)
         # The native process exited while History stayed behind; later input prepares it again.
         async for attempt in assertion_attempts(timeout=10, interval=0.1):
             with attempt:
-                (summary,) = await sandbox_runner.list_sessions()
+                (summary,) = await environment_runner.list_sessions()
                 assert summary.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
-        receipt_response = await _submit_input(http, thread_id, command_id="after-archive-lag", text="CONTINUE")
+        receipt_response = await _submit_input(http, session_id, command_id="after-archive-lag", text="CONTINUE")
         receipt = await admitted(
             session_dispatcher, ParseDict(receipt_response.json()["dispatch"], session_dispatcher_pb2.Dispatch())
         )
@@ -733,22 +745,22 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
         control_cursor = 0
         async for attempt in assertion_attempts(timeout=20, interval=0.1):
             with attempt:
-                (session,) = await sandbox_runner.list_sessions()
-                assert runner.journal_cursor(str(thread_id)) > receipt.admission.cursor
+                (session,) = await environment_runner.list_sessions()
+                assert runner.journal_cursor(str(session_id)) > receipt.admission.cursor
                 assert not session.active_turn_id
-                control_cursor = runner.journal_cursor(str(thread_id))
+                control_cursor = runner.journal_cursor(str(session_id))
         # Runner progress is visible in the local journal while the ingress transaction
         # waits on the History row; the app archive remains behind until the lock is released.
         # This cursor is a controlled prefix, not a quiescence barrier: Claude can emit its native
         # command_lifecycle completed frame after the result has already completed the turn.
-        assert await event_logs.last_cursor(thread_id) == 0
+        assert await event_logs.last_cursor(session_id) == 0
 
     async for attempt in assertion_attempts(timeout=20, interval=0.1):
         with attempt:
-            assert runner.journal_cursor(str(thread_id)) >= control_cursor
-            assert await event_logs.read_watermark(thread_id) >= control_cursor
-            assert await event_logs.last_cursor(thread_id) >= control_cursor
-            archived = await event_logs.events(thread_id, limit=1000)
+            assert runner.journal_cursor(str(session_id)) >= control_cursor
+            assert await event_logs.read_watermark(session_id) >= control_cursor
+            assert await event_logs.last_cursor(session_id) >= control_cursor
+            archived = await event_logs.events(session_id, limit=1000)
             assert seed.admission in archived
             assert receipt.admission in archived
 
@@ -799,16 +811,16 @@ def _input(label: str, text: str) -> command_pb2.Command:
 
 
 async def _submit_history_input(
-    dispatcher: SessionDispatcherClient, thread_id: UUID, sandbox: EnvironmentCluster, command: command_pb2.Command
+    dispatcher: SessionDispatcherClient, session_id: UUID, environment: EnvironmentCluster, command: command_pb2.Command
 ) -> None:
-    answer = await dispatcher.submit_input(str(thread_id), command.command_id, command.submit_input.text)
+    answer = await dispatcher.submit_input(str(session_id), command.command_id, command.submit_input.text)
     assert (answer.command_id, answer.operation) == (command.command_id, command_pb2.OPERATION_SUBMIT_INPUT)
 
 
-async def _turn_status(client: Client, thread_id: UUID, status: str) -> None:
+async def _turn_status(client: Client, session_id: UUID, status: str) -> None:
     async for attempt in assertion_attempts(timeout=45, interval=0.2, reraise=True):
         with attempt:
-            assert (await client.thread(thread_id)).last_turn_status == status
+            assert (await client.session_view(session_id)).last_turn_status == status
 
 
 def _ordered(entries: list[event_log_pb2.EventEntry]) -> None:
@@ -846,22 +858,22 @@ def _texts(entries: list[event_log_pb2.EventEntry]) -> list[str]:
 async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
     """Independent readers resume at observed cursors; command IDs remain idempotent."""
     client = Client(http)
-    thread_id = await _create(http, spec, sandbox)
-    first_reader = SessionEventReader(client, thread_id)
-    second_reader = SessionEventReader(client, thread_id)
+    session_id = await _create(http, spec, environment)
+    first_reader = SessionEventReader(client, session_id)
+    second_reader = SessionEventReader(client, session_id)
 
     command = _input("test-history-first", "Reply with exactly: HISTORY_FIRST")
-    await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+    await _submit_history_input(session_dispatcher, session_id, environment, command)
     with pytest.raises(ServiceError) as reused:
-        await session_dispatcher.submit_input(str(thread_id), command.command_id, "Something else")
+        await session_dispatcher.submit_input(str(session_id), command.command_id, "Something else")
     assert reused.value.code == grpc.StatusCode.ALREADY_EXISTS
-    await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+    await _submit_history_input(session_dispatcher, session_id, environment, command)
     request = await model.request()
     assert request.user_texts[-1] == command.submit_input.text
     await model.reply(request, Text("HISTORY_FIRST"))
@@ -893,7 +905,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
     _same_log(first, replayed)
 
     next_command = _input("test-history-second", "Reply with exactly: HISTORY_SECOND")
-    await _submit_history_input(session_dispatcher, thread_id, sandbox, next_command)
+    await _submit_history_input(session_dispatcher, session_id, environment, next_command)
     request = await model.request()
     assert request.user_texts[-1] == next_command.submit_input.text
     await model.reply(request, Text("HISTORY_SECOND"))
@@ -920,7 +932,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
 
     # The page which contained the first completion may also have covered later entries. A fresh
     # reader resumes from that exact terminal entry, not from the page's broader coverage cursor.
-    resumed_reader = SessionEventReader(client, thread_id, after_cursor=terminal.cursor)
+    resumed_reader = SessionEventReader(client, session_id, after_cursor=terminal.cursor)
     resumed = await _history_until(
         resumed_reader,
         lambda _entry, prefix: _turn_completed_for_command(
@@ -930,7 +942,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
     _same_log(on_first, resumed)
 
     archived = await _history_until(
-        SessionEventReader(client, thread_id),
+        SessionEventReader(client, session_id),
         lambda _entry, prefix: _turn_completed_for_command(
             prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
         ),
@@ -939,7 +951,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
         (one, other) for one, other in itertools.pairwise(archived) if not (_settleable(one) or _settleable(other))
     )
     cut, following = stable_pair
-    reconnect = SessionEventReader(client, thread_id, after_cursor=cut.cursor)
+    reconnect = SessionEventReader(client, session_id, after_cursor=cut.cursor)
     following_rows = await _history_until(reconnect, lambda entry, _prefix: entry.cursor == following.cursor)
     assert following_rows == [following]
 
@@ -948,24 +960,24 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
 async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_input_its_own_turn(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
     """No history reader is open while either turn runs; the runner archives both outcomes."""
     client = Client(http)
-    thread_id = await _create(http, spec, sandbox)
+    session_id = await _create(http, spec, environment)
 
     failing = _input("test-failing-input", "Reply with exactly: MODEL_HTTP_ERROR")
-    await _submit_history_input(session_dispatcher, thread_id, sandbox, failing)
+    await _submit_history_input(session_dispatcher, session_id, environment, failing)
     for _ in range(3):
         request = await model.request()
         assert request.user_texts[-1] == failing.submit_input.text
         await model.http_error(request)
-    await _turn_status(client, thread_id, "TURN_STATUS_FAILED")
+    await _turn_status(client, session_id, "TURN_STATUS_FAILED")
 
     failed = await _history_until(
-        SessionEventReader(client, thread_id),
+        SessionEventReader(client, session_id),
         lambda _entry, prefix: _turn_completed_for_command(
             prefix, failing.command_id, status=event_pb2.TURN_STATUS_FAILED
         ),
@@ -981,7 +993,7 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
     assert any(entry.event.WhichOneof("observation") == "native" for entry in failed)
 
     reloaded = await _history_until(
-        SessionEventReader(client, thread_id),
+        SessionEventReader(client, session_id),
         lambda _entry, prefix: _turn_completed_for_command(
             prefix, failing.command_id, status=event_pb2.TURN_STATUS_FAILED
         ),
@@ -989,14 +1001,14 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
     _same_log(failed, reloaded)
 
     follow_up = _input("test-follow-up-input", "Reply with exactly: AFTER_HTTP_ERROR_OK")
-    await _submit_history_input(session_dispatcher, thread_id, sandbox, follow_up)
+    await _submit_history_input(session_dispatcher, session_id, environment, follow_up)
     request = await model.request()
     assert request.user_texts[-1] == follow_up.submit_input.text
     await model.reply(request, Text("AFTER_HTTP_ERROR_OK"))
-    await _turn_status(client, thread_id, "TURN_STATUS_COMPLETED")
+    await _turn_status(client, session_id, "TURN_STATUS_COMPLETED")
 
     resumed = await _history_until(
-        SessionEventReader(client, thread_id, after_cursor=failed_terminal.cursor),
+        SessionEventReader(client, session_id, after_cursor=failed_terminal.cursor),
         lambda _entry, prefix: _turn_completed_for_command(
             prefix, follow_up.command_id, status=event_pb2.TURN_STATUS_COMPLETED
         ),
@@ -1015,7 +1027,7 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
 async def test_standing_instructions_reach_only_the_session_that_set_them(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
@@ -1023,20 +1035,20 @@ async def test_standing_instructions_reach_only_the_session_that_set_them(
     instructed_spec = session_pb2.SessionSpec()
     instructed_spec.CopyFrom(spec)
     instructed_spec.instructions = instruction
-    instructed = await _create(http, instructed_spec, sandbox)
-    control = await _create(http, spec, sandbox)
+    instructed = await _create(http, instructed_spec, environment)
+    control = await _create(http, spec, environment)
     client = Client(http)
 
-    async def check(thread_id: UUID, *, has_instruction: bool) -> None:
+    async def check(session_id: UUID, *, has_instruction: bool) -> None:
         command = _input(str(uuid4()), "In one sentence, explain what a checksum is.")
-        await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+        await _submit_history_input(session_dispatcher, session_id, environment, command)
         request = await model.request()
         assert command.submit_input.text in request.user_texts
         assert (instruction in request.system_text) == has_instruction
         answer = "A checksum detects corrupted data." + (" CHECKSUM_MARKER" if has_instruction else "")
         await model.reply(request, Text(answer))
         rows = await _history_until(
-            SessionEventReader(client, thread_id),
+            SessionEventReader(client, session_id),
             lambda _entry, prefix: _turn_completed_for_command(
                 prefix, command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
             ),
