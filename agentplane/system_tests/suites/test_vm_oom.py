@@ -18,8 +18,13 @@ from agentplane.system_tests.scenarios import vm_environment_oom
 
 # gazelle:include_dep //agentplane/system_tests/vm:pytest_plugin
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
+# gazelle:include_dep //agentplane/system_tests/deployment:scripted_pytest_plugin
 # gazelle:include_dep @pypi//protobuf
-pytest_plugins = ("agentplane.system_tests.vm.pytest_plugin", "agentplane.system_tests.app_fixtures")
+pytest_plugins = (
+    "agentplane.system_tests.vm.pytest_plugin",
+    "agentplane.system_tests.app_fixtures",
+    "agentplane.system_tests.deployment.scripted_pytest_plugin",
+)
 
 
 @pytest.mark.vm_sandboxes
