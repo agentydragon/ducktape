@@ -31,12 +31,12 @@ func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, *envconfig.Lau
 func seedNamespaceLaunch(t *testing.T, c client.Client) {
 	t.Helper()
 	cm, file := getLaunch(t, c)
-	if cm == nil || file.GetSandbox() == nil {
+	if cm == nil || file.GetEnvironment() == nil {
 		t.Fatal("no launch to replace")
 	}
-	file.Sandbox.ControlUri = nil
+	file.Environment.ControlUri = nil
 	// Retired Environment field 1 was a length-delimited string.
-	file.Sandbox.ProtoReflect().SetUnknown(append([]byte{0x0a, byte(len(namespace))}, namespace...))
+	file.Environment.ProtoReflect().SetUnknown(append([]byte{0x0a, byte(len(namespace))}, namespace...))
 	data, err := proto.Marshal(file)
 	if err != nil {
 		t.Fatal(err)
@@ -122,8 +122,8 @@ func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 
 func checkLaunchPin(t *testing.T, launch *envconfig.Launch, id string) {
 	t.Helper()
-	want := &envconfig.Sandbox{Name: proto.String(environmentName), Uid: proto.String(environmentUID), ControlUri: proto.String("spiffe://agentplane/" + namespace + "/" + environmentName + "/" + id)}
-	if id == "" || !proto.Equal(launch.GetSandbox(), want) {
+	want := &envconfig.EnvironmentIdentity{Name: proto.String(environmentName), Uid: proto.String(environmentUID), ControlUri: proto.String("spiffe://agentplane/" + namespace + "/" + environmentName + "/" + id)}
+	if id == "" || !proto.Equal(launch.GetEnvironment(), want) {
 		t.Fatalf("launch = %v, want %v", launch, want)
 	}
 }

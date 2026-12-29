@@ -129,7 +129,7 @@ func TestSharedStoreQuiescesWithOneUnexportedJournal(t *testing.T) {
 	workspace := t.TempDir()
 	config := lifecycleConfig(t, workspace, "/bin/false")
 	const host = "12c15980-b11d-4628-86a2-899d5660b621"
-	config.Launch.Sandbox.Uid = proto.String(host)
+	config.Launch.Environment.Uid = proto.String(host)
 	config.Launch.ScopeRuntimeState = proto.Bool(true)
 	config.HarnessStoreUID = "0df7b14a-825d-4460-a9c9-4220045a7e24"
 	r := newSessionTestRuntime(t, config)
@@ -215,7 +215,7 @@ func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	ctx := sessionCallContext(r, t.Context())
 	request := openLifecycleSession("identity", filepath.Join(workspace, "project"))
-	request.ExecutionIdentity = &identitypb.Identity{Name: "sandbox-identity", Uid: "identity-uid"}
+	request.ExecutionIdentity = &identitypb.Identity{Name: "environment-identity", Uid: "identity-uid"}
 	opened, err := (&harnessHost{runtime: r}).CreateSession(ctx, request)
 	if err != nil || !proto.Equal(opened.GetAttached().GetExecutionIdentity(), request.ExecutionIdentity) {
 		t.Fatalf("opened Session executes as %v (%v), want %v", opened.GetAttached().GetExecutionIdentity(), err, request.ExecutionIdentity)
@@ -238,7 +238,7 @@ func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 		t.Fatalf("new Session without an Identity = %v, want InvalidArgument", err)
 	}
 	incomplete := openLifecycleSession("incomplete-identity", filepath.Join(workspace, "project"))
-	incomplete.ExecutionIdentity = &identitypb.Identity{Name: "sandbox-identity"}
+	incomplete.ExecutionIdentity = &identitypb.Identity{Name: "environment-identity"}
 	if _, err := (&harnessHost{runtime: r}).CreateSession(ctx, incomplete); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("Identity without a UID = %v, want InvalidArgument", err)
 	}
@@ -383,7 +383,7 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	setupScript := fmt.Sprintf("touch %s", shellQuote(marker))
 	spec := &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			EnvironmentUid: config.Launch.GetSandbox().GetUid(), Harness: sessionpb.Harness_HARNESS_CLAUDE,
+			EnvironmentUid: config.Launch.GetEnvironment().GetUid(), Harness: sessionpb.Harness_HARNESS_CLAUDE,
 		}}}, Cwd: filepath.Join(workspace, "project"), Model: "test-model",
 		Instructions: sessioninstructions.Compose(config.PlatformInstructions, sessionID, ""),
 	}

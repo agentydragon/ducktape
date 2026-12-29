@@ -593,9 +593,9 @@ async def _check_managed_launch(
     launch = config_pb2.Launch.FromString(base64.b64decode(encoded))
     registration = await live_registration(cluster, target.name)
     assert registration.accepted_incarnation == ("pod", pod["metadata"]["uid"])
-    assert launch.sandbox.control_uri == registration.uri
-    assert launch.sandbox.name == target.name
-    assert launch.sandbox.uid == target.uid
+    assert launch.environment.control_uri == registration.uri
+    assert launch.environment.name == target.name
+    assert launch.environment.uid == target.uid
     assert launch.harness_store_uid == store.uid
 
 

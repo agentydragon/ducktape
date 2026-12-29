@@ -87,7 +87,7 @@ func internalMode(args []string) (bool, int) {
 func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) error {
 	flags := flag.NewFlagSet("agentplane-environment-runtime", flag.ContinueOnError)
 	configPath := flags.String("config", "", "Versioned environment configuration JSON")
-	launchPath := flags.String("launch-file", "", "Sandbox identity and storage scope (binary Launch protobuf)")
+	launchPath := flags.String("launch-file", "", "Environment identity and storage scope (binary Launch protobuf)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -103,7 +103,7 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 	}
 	logLevel.SetLevel(settings.LogLevel)
 	shutdownTracing, err := observability.Init(
-		ctx, "environment-runtime", attribute.String("sandbox.uid", settings.Launch.GetSandbox().GetUid()),
+		ctx, "environment-runtime", attribute.String("sandbox.uid", settings.Launch.GetEnvironment().GetUid()),
 	)
 	if err != nil {
 		return fmt.Errorf("initialize tracing: %w", err)
