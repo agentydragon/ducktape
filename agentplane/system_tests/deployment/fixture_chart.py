@@ -404,6 +404,21 @@ def mcp_edge_props(*, operator_oidc: operator_config_pb2.OperatorOidc, oauth_sec
     return McpEdgeProps(operator_oidc=operator_oidc, oauth_secret_name=oauth_secret_name, hostname=None)
 
 
+# The Runtime's Session and command deadlines.
+_RUNTIME_DEADLINES = env_config.RuntimeDeadlines(
+    session_startup=duration_pb2.Duration(seconds=90),
+    command_startup=duration_pb2.Duration(seconds=30),
+    command_message=duration_pb2.Duration(seconds=5),
+    command_fence=duration_pb2.Duration(seconds=90),
+)
+_EXECUTOR_TRANSPORT = env_config.ExecutorTransport(
+    native_send_timeout=duration_pb2.Duration(seconds=10),
+    codex_send_timeout=duration_pb2.Duration(seconds=10),
+    codex_dial_timeout=duration_pb2.Duration(seconds=20),
+    codex_notification_queue_capacity=4,
+)
+
+
 def environment(
     *,
     runtime: EnvironmentRuntime,
@@ -439,8 +454,11 @@ def environment(
         actions=actions,
         mcp_edge=mcp_edge,
         vm_environments=runtime is EnvironmentRuntime.KUBEVIRT,
+        runtime_deadlines=_RUNTIME_DEADLINES,
+        pod_executor_transport=_EXECUTOR_TRANSPORT,
         vm_resources=vm_configuration.RESOURCES if runtime is not EnvironmentRuntime.POD else None,
         vm_executor=env_config.Executor(
+            transport=_EXECUTOR_TRANSPORT,
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",
             owner=env_config.ExecutorOwner(systemd=env_config.ExecutorOwner.Systemd()),

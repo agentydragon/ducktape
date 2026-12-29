@@ -763,6 +763,21 @@ def _chat_model(route: Route) -> sampler_config.Model:
     )
 
 
+# The Runtime's Session and command deadlines.
+_RUNTIME_DEADLINES = env_config.RuntimeDeadlines(
+    session_startup=duration_pb2.Duration(seconds=90),
+    command_startup=duration_pb2.Duration(seconds=30),
+    command_message=duration_pb2.Duration(seconds=5),
+    command_fence=duration_pb2.Duration(seconds=90),
+)
+_EXECUTOR_TRANSPORT = env_config.ExecutorTransport(
+    native_send_timeout=duration_pb2.Duration(seconds=10),
+    codex_send_timeout=duration_pb2.Duration(seconds=10),
+    codex_dial_timeout=duration_pb2.Duration(seconds=20),
+    codex_notification_queue_capacity=4,
+)
+
+
 def environment() -> Environment:
     """Build staging with Identity grants for the app presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
@@ -1057,8 +1072,11 @@ def environment() -> Environment:
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
         ),
         vm_environments=True,
+        runtime_deadlines=_RUNTIME_DEADLINES,
+        pod_executor_transport=_EXECUTOR_TRANSPORT,
         vm_resources=STAGING_VM_RESOURCES,
         vm_executor=env_config.Executor(
+            transport=_EXECUTOR_TRANSPORT,
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",
             owner=env_config.ExecutorOwner(systemd=env_config.ExecutorOwner.Systemd()),

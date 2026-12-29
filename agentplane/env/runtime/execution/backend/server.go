@@ -122,11 +122,6 @@ type Transport struct {
 	CodexNotificationQueueCapacity                        int
 }
 
-// DefaultTransport preserves settings written before Executor.transport.
-func DefaultTransport() Transport {
-	return Transport{NativeSendTimeout: 10 * time.Second, CodexSendTimeout: 10 * time.Second, CodexDialTimeout: 20 * time.Second, CodexNotificationQueueCapacity: 4}
-}
-
 // Config describes the executor's process owner separately from command placement.
 type Config struct {
 	Transport                        Transport

@@ -134,9 +134,6 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     executor_mounts = {mount["mountPath"]: mount["name"] for mount in executor["volumeMounts"]}
     # Runtime and harness state (journals, CODEX_HOME, Claude config) stays out of reach of commands.
     assert runner_mounts["/state"] == "state"
-    assert "transport" not in config["environment"]["executor"]
-    assert "deadlines" not in config
-    assert config["runtime_dir"] == "/runtime"  # Older runners still validate the path on restart.
     assert "/runtime" not in runner_mounts
     assert {"state", "runtime"}.isdisjoint(executor_mounts.values())
     for path in (

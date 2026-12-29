@@ -278,13 +278,12 @@ class Environment:
     # Whether this environment has VM Environments: their setup (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_environments: bool
+    runtime_deadlines: env_config.RuntimeDeadlines
+    # The Pod executor's transport; VMs supply theirs on vm_executor.transport.
+    pod_executor_transport: env_config.ExecutorTransport
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
     history_event_block_profile: history_config.EventBlockProfile | None = None
-    # Leave absent until all Pod and guest images (including rollback) support deadlines.
-    runtime_deadlines: env_config.RuntimeDeadlines | None = None
-    # VMs supply the equivalent policy on vm_executor.transport.
-    pod_executor_transport: env_config.ExecutorTransport | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Environment resource readings.

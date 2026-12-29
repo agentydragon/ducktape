@@ -6,7 +6,7 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from google.protobuf import json_format, struct_pb2
+from google.protobuf import duration_pb2, json_format, struct_pb2
 from python.runfiles import Runfiles
 
 from agentplane.controlplane.environments.testing.environmentcluster.identity import EnvironmentIdentity
@@ -33,6 +33,20 @@ CODEX_RETRY_CONFIG = {
 }
 
 PLATFORM_INSTRUCTIONS = "Test platform guidance."
+
+# The Runtime requires these; tests use staging's values.
+RUNTIME_DEADLINES = config_pb2.RuntimeDeadlines(
+    session_startup=duration_pb2.Duration(seconds=90),
+    command_startup=duration_pb2.Duration(seconds=30),
+    command_message=duration_pb2.Duration(seconds=5),
+    command_fence=duration_pb2.Duration(seconds=90),
+)
+EXECUTOR_TRANSPORT = config_pb2.ExecutorTransport(
+    native_send_timeout=duration_pb2.Duration(seconds=10),
+    codex_send_timeout=duration_pb2.Duration(seconds=10),
+    codex_dial_timeout=duration_pb2.Duration(seconds=20),
+    codex_notification_queue_capacity=4,
+)
 
 
 def write_launch(path: Path, environment_identity: EnvironmentIdentity) -> None:
@@ -150,6 +164,7 @@ def runner_command(
     codex = codex_launch(endpoint) if harness == session_pb2.HARNESS_CODEX else None
     config = config_pb2.Configuration(
         version=3,
+        deadlines=RUNTIME_DEADLINES,
         environment=config_pb2.Environment(supervision="pid1"),
         state_dir=str(state_dir),
         control=control,
@@ -197,6 +212,7 @@ def command(
     write_launch(launch_file, config.launch.environment_identity)
     file = config_pb2.Configuration(
         version=3,
+        deadlines=RUNTIME_DEADLINES,
         state_dir=str(config.state_dir),
         control=control,
         ingress=ingress,
@@ -221,6 +237,7 @@ def command(
         environment=config_pb2.Environment(
             supervision="pid1",
             executor=config_pb2.Executor(
+                transport=EXECUTOR_TRANSPORT,
                 shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash")
                 if config.executor_implementation == "native"
                 else None,
