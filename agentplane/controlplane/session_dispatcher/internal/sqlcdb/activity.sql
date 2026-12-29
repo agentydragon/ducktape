@@ -1,7 +1,7 @@
 -- name: InsertSamplerActivityWatch :exec
 INSERT INTO sandbox_activity_watch (central_sampler) VALUES (true) ON CONFLICT DO NOTHING;
 
--- name: InsertSandboxActivityWatch :exec
+-- name: InsertEnvironmentActivityWatch :exec
 INSERT INTO sandbox_activity_watch (sandbox_uid) VALUES (sqlc.arg(sandbox_uid)::uuid) ON CONFLICT DO NOTHING;
 
 -- name: ActivityStreamEpoch :one
@@ -17,7 +17,7 @@ FROM session
 WHERE sqlc.arg(full_scope)::boolean OR session_id = ANY(sqlc.arg(session_ids)::varchar[])
 ORDER BY session_id;
 
--- name: SandboxActivityCandidates :many
+-- name: EnvironmentActivityCandidates :many
 SELECT session_id, spec, native_continuation, activity, activity_epoch
 FROM session
 WHERE sandbox_uid = sqlc.arg(sandbox_uid)::uuid
@@ -35,7 +35,7 @@ WHERE session_id = sqlc.arg(session_id);
 -- name: SessionPlacementsAfter :many
 SELECT sandbox_name, sandbox_uid::text AS sandbox_uid, spec, version FROM session WHERE version > $1 ORDER BY version;
 
--- name: SandboxSessionSpecs :many
+-- name: EnvironmentSessionSpecs :many
 SELECT spec FROM session WHERE sandbox_uid = $1;
 
 -- name: EnvironmentRecordsPresent :one

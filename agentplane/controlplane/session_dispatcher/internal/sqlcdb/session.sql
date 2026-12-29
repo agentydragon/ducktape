@@ -79,7 +79,7 @@ FROM session
 WHERE session.environment_deleted_at IS NULL AND (session.state_value = ANY(sqlc.arg(session_states)::integer[]) OR EXISTS (
     SELECT 1 FROM dispatch d WHERE d.session_id = session.session_id AND d.state_value = ANY(sqlc.arg(dispatch_states)::integer[])));
 
--- name: SandboxAcceptedSessionsForUpdate :many
+-- name: EnvironmentAcceptedSessionsForUpdate :many
 SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
@@ -105,7 +105,7 @@ VALUES (sqlc.arg(session_id), sqlc.arg(sandbox_name), sqlc.arg(sandbox_uid), sql
 -- name: InsertSessionMailbox :exec
 INSERT INTO session_mailbox (session_id) VALUES ($1);
 
--- name: SandboxSessions :many
+-- name: EnvironmentSessions :many
 SELECT session_id FROM session WHERE sandbox_uid = $1 AND environment_deleted_at IS NULL;
 
 -- Closed detached Sessions cannot reopen; their claims expire at the next sync. Live
@@ -114,7 +114,7 @@ SELECT session_id FROM session WHERE sandbox_uid = $1 AND environment_deleted_at
 SELECT session_id, execution_identity_name::text AS execution_identity_name, execution_identity_uid::text AS execution_identity_uid FROM session
 WHERE environment_deleted_at IS NULL OR (retain_detached_input AND closed_at IS NULL);
 
--- name: ListSandboxSessionClaims :many
+-- name: ListEnvironmentSessionClaims :many
 SELECT session_id, execution_identity_name::text AS execution_identity_name, execution_identity_uid::text AS execution_identity_uid FROM session
 WHERE sandbox_uid = $1 AND NOT (environment_deleted_at IS NULL OR (retain_detached_input AND closed_at IS NULL));
 

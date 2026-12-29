@@ -85,7 +85,7 @@ READER_TABLES = ReaderTables(
             "session_view_payload_manifest",
         ),
         Database.SESSION_DISPATCHER: (
-            "deleted_sandbox",
+            "deleted_environment",
             "dispatch",
             "dispatch_watch_retention",
             "dispatcher_session_id",
