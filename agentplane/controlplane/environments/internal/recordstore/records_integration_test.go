@@ -7,6 +7,29 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 )
 
+func TestEnvironmentWriterExcludesBothLockGenerations(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	for _, name := range []string{"worker", ""} {
+		tx, err := store.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := TryEnvironmentLock(ctx, tx, "ns", name); err != nil || !ok {
+			t.Fatalf("writer lock %q: %v, %v", name, ok, err)
+		}
+		for _, key := range []string{"agentplane/sandbox/ns/" + name, "agentplane/environment/ns/" + name} {
+			var acquired bool
+			if err := store.db.QueryRowContext(ctx, "SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1, 0))", key).Scan(&acquired); err != nil || acquired {
+				t.Fatalf("competing writer acquired %q: %v, %v", key, acquired, err)
+			}
+		}
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestControllerCountsSeparateLocalAndFleetState(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
@@ -82,28 +105,5 @@ func TestEnvironmentRecordMixedWriters(t *testing.T) {
 	}
 	if err := store.db.QueryRowContext(ctx, `SELECT resource_version FROM sandbox_record WHERE uid=$1`, firstUID).Scan(&seen); err != nil || seen != next {
 		t.Fatalf("old reader saw %d, want %d: %v", seen, next, err)
-	}
-}
-
-func TestEnvironmentWriterExcludesBothLockGenerations(t *testing.T) {
-	store := openMigrated(t)
-	ctx := t.Context()
-	for _, name := range []string{"worker", ""} {
-		tx, err := store.db.BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ok, err := TryEnvironmentLock(ctx, tx, "ns", name); err != nil || !ok {
-			t.Fatalf("writer lock %q: %v, %v", name, ok, err)
-		}
-		for _, key := range []string{"agentplane/sandbox/ns/" + name, "agentplane/environment/ns/" + name} {
-			var acquired bool
-			if err := store.db.QueryRowContext(ctx, "SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1, 0))", key).Scan(&acquired); err != nil || acquired {
-				t.Fatalf("competing writer acquired %q: %v, %v", key, acquired, err)
-			}
-		}
-		if err := tx.Rollback(); err != nil {
-			t.Fatal(err)
-		}
 	}
 }
