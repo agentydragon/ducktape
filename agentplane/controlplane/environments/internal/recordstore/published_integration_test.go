@@ -46,7 +46,7 @@ func TestPublishedSchema(t *testing.T) {
 	if err := dst.QueryRowContext(ctx, "SELECT to_regclass('environment_records.environment_record') IS NOT NULL AND to_regclass('public.environment_record') IS NULL").Scan(&isolated); err != nil || !isolated {
 		t.Fatalf("Environment schema isolation: %t, error=%v", isolated, err)
 	}
-	if _, err := next.db.ExecContext(ctx, "NOTIFY sandbox_record_changes"); err != nil {
+	if _, err := next.db.ExecContext(ctx, "NOTIFY environment_record_changes"); err != nil {
 		t.Fatal(err)
 	}
 	channeltest.ReceiveWithin(t, 5*time.Second, wake, "new listener notification")
