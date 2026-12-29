@@ -1,4 +1,4 @@
-"""An Identity for a scenario that creates its Sandbox itself, granted as a launch grants it.
+"""An Identity for a scenario that creates its Environment itself, granted as a launch grants it.
 
 Scenarios create, read and delete Identities through PolicyService.
 """
@@ -26,7 +26,7 @@ from agentplane.system_tests.driver.policy_service import policy_client, policy_
 # gazelle:include_dep @pypi//protobuf
 
 IDENTITY_UID_LABEL = f"{GROUP}/identity-uid"
-# Sandbox claim synchronization runs every 60 s, including after the Kubernetes object is gone.
+# Environment claim synchronization runs every 60 s, including after the Kubernetes object is gone.
 CLAIM_RELEASE_SECONDS = 75
 
 
@@ -55,16 +55,16 @@ async def get_identity(cluster: Cluster, name: str) -> identity_pb2.Identity:
 
 
 async def environment_identity(
-    cluster: Cluster, sandbox: environment_service_pb2.EnvironmentDescriptor
+    cluster: Cluster, environment: environment_service_pb2.EnvironmentDescriptor
 ) -> identity_pb2.Identity:
-    """The live incarnation of the Identity a launched Sandbox's spec.identity names."""
-    if not sandbox.identity_name:
-        raise ValueError(f"Sandbox {sandbox.name} names no Identity")
-    return await get_identity(cluster, sandbox.identity_name)
+    """The live incarnation of the Identity a launched Environment's spec.identity names."""
+    if not environment.identity_name:
+        raise ValueError(f"Environment {environment.name} names no Identity")
+    return await get_identity(cluster, environment.identity_name)
 
 
 class ScenarioIdentityReferencedError(RuntimeError):
-    """A fixture Identity still has a Sandbox, grant, or workload credential reference."""
+    """A fixture Identity still has an Environment, grant, or workload credential reference."""
 
 
 async def create_scenario_identity(cluster: Cluster, name: str, policy_sets: list[str]) -> ScenarioIdentity:
@@ -97,7 +97,7 @@ def _identity_has_pending_cleanup(error: BaseException) -> bool:
 
 
 async def _close_detached_sessions(cluster: Cluster, identity: ScenarioIdentity, session_ids: list[str]) -> None:
-    """A retained Session holds its own claim after the fixture Sandbox is gone."""
+    """A retained Session holds its own claim after the fixture Environment is gone."""
     async with native_client(cluster) as dispatcher:
         for session_id in session_ids:
             session = await dispatcher.get_session(session_id)
@@ -117,13 +117,13 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
             return
 
         async with (
-            native_environment_client(cluster) as environment,
-            aclosing(environment.environment_snapshots()) as snapshots,
+            native_environment_client(cluster) as environments,
+            aclosing(environments.environment_snapshots()) as snapshots,
         ):
             inventory = await anext(snapshots)
-        for sandbox in inventory:
-            if sandbox.identity_name == identity["name"]:
-                raise ScenarioIdentityReferencedError(f"Sandbox/{sandbox.name} references Identity")
+        for environment in inventory:
+            if environment.identity_name == identity["name"]:
+                raise ScenarioIdentityReferencedError(f"Environment/{environment.name} references Identity")
 
         # Delete test-created bindings that still reference the Identity before deleting it.
         bindings = await client.bindings_for_identity(identity["uid"])
@@ -133,7 +133,7 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
                 for binding in foreign:
                     await manager.delete_policy_binding(record_uid=binding.identity.uid)
 
-        # Claims and runner WorkloadCredentials can outlive the Sandbox briefly. Let PolicyService
+        # Claims and runner WorkloadCredentials can outlive the Environment briefly. Let PolicyService
         # keep refusing the UID-fenced delete until those references have cleared.
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(CLAIM_RELEASE_SECONDS),
@@ -153,7 +153,7 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
 
 @asynccontextmanager
 async def scenario_identity(cluster: Cluster, name: str, policy_sets: list[str]) -> AsyncIterator[ScenarioIdentity]:
-    """Yield the exact Identity for Sandbox and Session creation with its launch policy grant.
+    """Yield the exact Identity for Environment and Session creation with its launch policy grant.
 
     Delete the Identity after the scenario so garbage collection removes its binding.
     """

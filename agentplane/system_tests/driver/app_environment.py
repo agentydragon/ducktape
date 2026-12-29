@@ -124,7 +124,8 @@ async def environment_scope(
             if template is None:
                 template = "" if spec is not None else POD_TEMPLATE
             with phase_tracer.start_as_current_span(
-                "system_test.sandbox.create", attributes={"sandbox.name": name, "sandbox.template": template}
+                "system_test.environment.create",
+                attributes={"environment.name": name, "environment.template": template},
             ):
                 request = environment_service_pb2.CreateEnvironmentRequest(name=name, template=template, spec=spec)
                 if preset is not None:
@@ -198,7 +199,7 @@ def record_launch_transitions(span: trace.Span, view: environment_service_pb2.En
     )
     for fact in view.observed_state.conditions:
         if fact.status == "True" and fact.HasField("last_transition_time"):
-            span.add_event(f"sandbox.{fact.type}", timestamp=fact.last_transition_time.ToNanoseconds())
+            span.add_event(f"environment.{fact.type}", timestamp=fact.last_transition_time.ToNanoseconds())
     for condition in _dicts((pod_status or {}).get("conditions")):
         at = condition.get("lastTransitionTime")
         if condition.get("status") == "True" and isinstance(at, str):
@@ -235,7 +236,7 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
         raise ValueError("an Environment name and UID are required")
     name, expected_uid = target.name, target.uid
     with tracer.start_as_current_span(
-        "system_test.sandbox.ready", attributes={"sandbox.name": name, "sandbox.uid": expected_uid}
+        "system_test.environment.ready", attributes={"environment.name": name, "environment.uid": expected_uid}
     ) as ready_span:
         deadline = asyncio.timeout(ENVIRONMENT_READY_SECONDS)
         last_status: dict[str, object] | None = None
@@ -276,7 +277,7 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
 
 async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: str) -> None:
     with tracer.start_as_current_span(
-        "system_test.sandbox.cleanup", attributes={"sandbox.name": name, "sandbox.uid": uid}
+        "system_test.environment.cleanup", attributes={"environment.name": name, "environment.uid": uid}
     ) as cleanup:
         target = identity_pb2.EnvironmentTarget(name=name, uid=uid)
         # Suspend sets running=false on the exact UID, even if a prior call lost its reply.
@@ -350,8 +351,8 @@ async def _write_environment_diagnostics(
     """Capture failed lifecycle evidence before suspension removes the workload."""
 
     diagnostic: dict[str, Any] = {
-        "sandbox_name": name,
-        "sandbox_uid": uid,
+        "environment_name": name,
+        "environment_uid": uid,
         "last_live_snapshot": None if last_snapshot is None else [MessageToDict(row) for row in last_snapshot],
     }
 
@@ -373,7 +374,7 @@ async def _write_environment_diagnostics(
         )
     ]
     if observed is not None:
-        state_operations.append(app_state("app_sandbox", lambda: client.get_environment(observed)))
+        state_operations.append(app_state("app_environment", lambda: client.get_environment(observed)))
     await asyncio.gather(*state_operations)
 
     async def kubectl(*args: str) -> dict[str, Any]:
@@ -397,8 +398,8 @@ async def _write_environment_diagnostics(
         kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
     )
     diagnostic["environment_service"] = resource
-    diagnostic["sandbox_pods"] = pods
-    diagnostic["sandbox_controller_logs"] = controller_logs
+    diagnostic["environment_pods"] = pods
+    diagnostic["environment_controller_logs"] = controller_logs
     diagnostic["runner_gateway_logs"] = gateway_logs
     if pods.get("returncode") == 0:
         owned = [
@@ -433,6 +434,6 @@ async def _write_environment_diagnostics(
             }
 
         diagnostic["environment_runtime_logs"] = await asyncio.gather(*(runtime_logs(pod) for pod in owned))
-    path = undeclared_outputs_dir() / f"sandbox-{stage}-{name}.json"
+    path = undeclared_outputs_dir() / f"environment-{stage}-{name}.json"
     path.write_text(json.dumps(diagnostic, indent=2) + "\n")
     return str(path)

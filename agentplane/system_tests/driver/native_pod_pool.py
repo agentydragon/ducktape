@@ -19,7 +19,7 @@ type Borrow = Callable[[], AbstractAsyncContextManager[environment_service_pb2.E
 
 def _complete_target(view: environment_service_pb2.EnvironmentDescriptor) -> identity_pb2.EnvironmentTarget:
     if not view.name or not view.uid:
-        raise RuntimeError("native Sandbox has no Environment name and UID")
+        raise RuntimeError("native Environment has no Environment name and UID")
     return identity_pb2.EnvironmentTarget(name=view.name, uid=view.uid)
 
 
@@ -29,21 +29,21 @@ def _require_healthy_pod(
     expected_pod_uid: str | None = None,
 ) -> str:
     if view.name != target.name or view.uid != target.uid:
-        raise RuntimeError("native Sandbox target changed")
+        raise RuntimeError("native Environment target changed")
     if (
         not view.HasField("observed_state")
         or view.observed_state.operating_mode != environment_service_pb2.OPERATING_MODE_RUNNING
         or not view.observed_state.HasField("readiness")
         or view.observed_state.readiness.state != environment_service_pb2.READINESS_STATE_READY
     ):
-        raise RuntimeError("native Sandbox is not ready")
+        raise RuntimeError("native Environment is not ready")
     if not view.HasField("kubernetes_diagnostics") or not view.kubernetes_diagnostics.HasField("pod"):
-        raise RuntimeError("native Sandbox has no observed Pod")
+        raise RuntimeError("native Environment has no observed Pod")
     pod = view.kubernetes_diagnostics.pod
     if not pod.uid or pod.deleting:
-        raise RuntimeError("native Sandbox Pod is not live")
+        raise RuntimeError("native Environment Pod is not live")
     if expected_pod_uid is not None and pod.uid != expected_pod_uid:
-        raise RuntimeError("native Sandbox Pod was replaced")
+        raise RuntimeError("native Environment Pod was replaced")
     return pod.uid
 
 

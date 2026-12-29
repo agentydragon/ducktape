@@ -53,8 +53,7 @@ while ! test -e child-ready; do sleep 0.01; done
 
 async def session_setup_is_supervised(
     platform: NativePlatformClients,
-    sandbox_name: str,
-    sandbox_uid: str,
+    environment_uid: str,
     identity: identity_pb2.Identity,
     harness: session_pb2.Harness,
     model: str,
@@ -62,7 +61,7 @@ async def session_setup_is_supervised(
     session_id = uuid4()
     # A fresh nested path exercises Runner's workspace helper rather than a pre-created cwd.
     cwd = f"/state/workspaces/{session_id}/nested"
-    spec = environment_session_spec(sandbox_name, sandbox_uid, harness=harness, model=model, cwd=cwd)
+    spec = environment_session_spec(environment_uid, harness=harness, model=model, cwd=cwd)
     session = await Session.create(
         platform.dispatcher, platform.history, spec=spec, identity=identity, session_id=session_id, setup_script=_SETUP
     )

@@ -1,4 +1,4 @@
-"""Sandbox template identifiers and descriptor types shared by system test drivers."""
+"""Environment template identifiers and descriptor types shared by system test drivers."""
 
 from collections.abc import Callable, Coroutine
 from typing import Any

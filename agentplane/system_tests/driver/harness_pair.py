@@ -18,7 +18,7 @@ async def run_harness_pair(client: Client, run: Callable[[session_pb2.Harness, s
     """Run Claude, then Codex; a failure stops the pair.
 
     The harnesses share the case's model server and stack. Running both at once would double the
-    case's peak Sandbox count; a caller that creates Sandboxes uses `run_harness_pair_in_own_sandboxes`.
+    case's peak Environment count; a caller that creates Environments uses `run_harness_pair_in_own_environments`.
     """
     harnesses = [session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX]
     models = await models_offered_for(client, harnesses)
@@ -36,14 +36,14 @@ async def run_harness_pair(client: Client, run: Callable[[session_pb2.Harness, s
 async def run_harness_pair_in_own_environments(
     cluster: Cluster, client: Client, run: Callable[[session_pb2.Harness, str, Environments], Awaitable[None]]
 ) -> None:
-    """`run_harness_pair`, deleting each harness's Sandboxes before the next harness starts."""
+    """`run_harness_pair`, deleting each harness's Environments before the next harness starts."""
 
-    # TODO: Move cases needing no bespoke Sandbox onto the worker's reused_environment(). Blockers: inbox/ack
+    # TODO: Move cases needing no bespoke Environment onto the worker's reused_environment(). Blockers: inbox/ack
     #   cursors carry over, mutating cases (a policy granted while running) don't fit, and the second
     #   harness could pass on state the first left behind.
     async def scoped(harness: session_pb2.Harness, model: str) -> None:
         async with resource_scope() as resources:
-            sandboxes = await resources.enter_async_context(environment_scope(cluster, client, tracer))
-            await run(harness, model, sandboxes)
+            environments = await resources.enter_async_context(environment_scope(cluster, client, tracer))
+            await run(harness, model, environments)
 
     await run_harness_pair(client, scoped)

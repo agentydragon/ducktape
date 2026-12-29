@@ -132,7 +132,7 @@ async def create_exact_codex_session(
     """Create a Session pinned to the expected Sandbox incarnation."""
     spec = session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
-            central_sampler_v1=session_pb2.CentralSamplerV1Placement(executor_environment_uid=deployed.sandbox_uid)
+            central_sampler_v1=session_pb2.CentralSamplerV1Placement(executor_environment_uid=deployed.environment_uid)
         ),
         cwd=cwd,
         model=model_id,

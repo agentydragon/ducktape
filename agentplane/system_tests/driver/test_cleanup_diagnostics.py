@@ -48,7 +48,7 @@ def test_cleanup_failure_keeps_scenario_failure_and_remains_fatal_on_success() -
             await trigger_cleanup_with_scenario_failure()
 
         assert raised.value is scenario_error
-        assert raised.value.__notes__ == ["Sandbox cleanup also failed (RuntimeError)."]
+        assert raised.value.__notes__ == ["Environment cleanup also failed (RuntimeError)."]
 
         with pytest.raises(RuntimeError, match="cleanup failed"):
             await cleanup_without_masking(None, cleanup)
@@ -95,7 +95,7 @@ async def test_late_repeated_cancellation_preserves_body_error_and_cleanup_cause
             await owner
         assert caught_body.value is original
         if cleanup_fails:
-            assert original.__notes__ == ["Sandbox cleanup also failed (RuntimeError)."]
+            assert original.__notes__ == ["Environment cleanup also failed (RuntimeError)."]
     else:
         with pytest.raises(asyncio.CancelledError) as caught_cancel:
             await owner

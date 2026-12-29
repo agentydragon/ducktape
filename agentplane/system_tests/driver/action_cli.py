@@ -1,4 +1,4 @@
-"""Arguments shared by system scenarios that exercise the Sandbox Action CLI."""
+"""Arguments shared by system scenarios that exercise the Environment Action CLI."""
 
 from __future__ import annotations
 

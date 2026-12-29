@@ -186,8 +186,8 @@ class _ResumeRun:
     async def suspend_and_resume(self) -> None:
         """Suspend until the old Pod is gone, resume, and check what the new runner holds."""
         with tracer.start_as_current_span(
-            "system_test.sandbox.suspend_resume",
-            attributes={"sandbox.name": self.view.name, "sandbox.uid": str(self.view.uid)},
+            "system_test.environment.suspend_resume",
+            attributes={"environment.name": self.view.name, "environment.uid": str(self.view.uid)},
         ):
             assert len({agent.session_id for agent in self.agents.values()}) == len(self.agents)
             await self.client.suspend_environment(self.view)

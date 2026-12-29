@@ -21,8 +21,8 @@ from agentplane.system_tests.driver.native_platform import NativeEnvironmentClie
 # gazelle:include_dep @pypi//protobuf
 
 
-def _view(name: str, sandbox_uid: str, pod_uid: str) -> environment_service_pb2.EnvironmentDescriptor:
-    view = environment_service_pb2.EnvironmentDescriptor(name=name, uid=sandbox_uid)
+def _view(name: str, environment_uid: str, pod_uid: str) -> environment_service_pb2.EnvironmentDescriptor:
+    view = environment_service_pb2.EnvironmentDescriptor(name=name, uid=environment_uid)
     view.observed_state.operating_mode = environment_service_pb2.OPERATING_MODE_RUNNING
     view.observed_state.readiness.state = environment_service_pb2.READINESS_STATE_READY
     view.kubernetes_diagnostics.pod.uid = pod_uid
@@ -52,7 +52,7 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> _Pool:
 
         async def create(name: str, *, template: str) -> environment_service_pb2.EnvironmentDescriptor:
             del template
-            view = _view(name, f"sandbox-{len(pool.created)}", f"pod-{len(pool.created)}")
+            view = _view(name, f"environment-{len(pool.created)}", f"pod-{len(pool.created)}")
             pool.created.append(view)
             owned.append(view.uid)
             return view

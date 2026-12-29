@@ -1,4 +1,4 @@
-"""Client and Sandbox ownership for one concurrent scenario on a shared deployment."""
+"""Client and Environment ownership for one concurrent scenario on a shared deployment."""
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
@@ -32,7 +32,7 @@ async def open_resources(
             async def diagnostics() -> None:
                 for uid in client.opened_environment_uids:
                     with phase_tracer.start_as_current_span(
-                        "system_test.diagnostics", attributes={"sandbox.uid": str(uid)}
+                        "system_test.diagnostics", attributes={"environment.uid": str(uid)}
                     ):
                         await native_artifacts.capture(client, environment_uid=uid)
 

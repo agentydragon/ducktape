@@ -59,7 +59,7 @@ class Session:
         session_id: UUID,
         setup_script: str | None = None,
     ) -> Session:
-        """Create the Session; `identity` is the exact Identity incarnation its Sandbox runs as."""
+        """Create the Session; `identity` is the exact Identity incarnation its Environment runs as."""
         if spec.placement.WhichOneof("kind") != "environment_hosted":
             raise ValueError("platform Session requires environment-hosted placement")
         environment_uid = spec.placement.environment_hosted.environment_uid
@@ -68,7 +68,7 @@ class Session:
             "system_test.session.create",
             attributes={
                 "session.id": str(session_id),
-                "sandbox.uid": environment_uid,
+                "environment.uid": environment_uid,
                 "harness": session_pb2.Harness.Name(spec.placement.environment_hosted.harness),
             },
         ):
@@ -178,8 +178,7 @@ async def run_session_setup_script(
     dispatcher: SessionDispatcherClient,
     history: HistoryServiceClient,
     *,
-    sandbox_name: str,
-    sandbox_uid: str,
+    environment_uid: str,
     identity: identity_pb2.Identity,
     session_id: UUID,
     harness: session_pb2.Harness,
@@ -187,13 +186,13 @@ async def run_session_setup_script(
     cwd: str,
     setup_script: str,
 ) -> tuple[str, str]:
-    """Create a Session on an existing Sandbox and return its successful setup script output."""
+    """Create a Session on an existing Environment and return its successful setup script output."""
     session = await Session.create(
         dispatcher,
         history,
         session_id=session_id,
         setup_script=setup_script,
         identity=identity,
-        spec=environment_session_spec(sandbox_name, sandbox_uid, harness=harness, model=model, cwd=cwd),
+        spec=environment_session_spec(environment_uid, harness=harness, model=model, cwd=cwd),
     )
     return await session.setup_output()

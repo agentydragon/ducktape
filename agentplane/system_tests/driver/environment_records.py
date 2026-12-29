@@ -4,7 +4,7 @@ import re
 
 from agentplane.system_tests.driver.fixture_database import psql_command
 
-# Sandbox names are Kubernetes object names; checked before they enter a query.
+# Environment names are Kubernetes object names; checked before they enter a query.
 _NAME = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
 
 
