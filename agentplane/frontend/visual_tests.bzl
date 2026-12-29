@@ -37,7 +37,7 @@ def agentplane_ts_visual_test(suite, title, srcs, deps, expose = None):
         tsconfig = "//agentplane/frontend:tsconfig",
         deps = deps,
     )
-    entry = suite + "_entry.js"
+    entry = suite + ".fixture.js" if ".fixture." in srcs[0] else suite + "_entry.js"
     bundle_deps = [":" + suite + "_entry"]
     if expose:
         write_file(

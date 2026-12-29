@@ -1,25 +1,12 @@
 import { expect } from "playwright/test";
 import { vi } from "vitest";
-import {
-  appMount,
-  inViewport,
-  scrollIntoView,
-  visual,
-  desktop,
-  mobile,
-} from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./mcp_servers_controls";
+import { inViewport, scrollIntoView, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
+import type {} from "./mcp_servers.fixture";
 
-declare global {
-  interface Window {
-    mcp: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.mcp.mountApp(route));
 visual("test_mcp_servers_linked_and_expired", "both", async (page, capture) => {
-  await mount(page, "/mcp-servers");
+  await page.evaluate(() => window.mcp.open());
   await expect(page.locator("[data-mcp-server]").first()).toBeAttached();
   await inViewport(page.locator('[data-mcp-server="linkage:example_docs"]').getByText("linked", { exact: true }));
   await inViewport(page.locator('[data-mcp-server="linkage:example_cluster"]').getByText("expired", { exact: true }));
@@ -27,9 +14,7 @@ visual("test_mcp_servers_linked_and_expired", "both", async (page, capture) => {
 });
 
 visual("test_mcp_servers_last_seen", mobile, async (page, capture) => {
-  await page.evaluate(() => window.mcp.setFlag("watchStale"));
-  await page.evaluate(() => window.mcp.ageOutage(90000));
-  await mount(page, "/mcp-servers");
+  await page.evaluate(() => window.mcp.open("stale"));
   await expect(page.getByText("Last seen", { exact: false }).first()).toBeVisible();
   const docs = page.locator('[data-mcp-server="linkage:example_docs"]');
   await expect(docs.getByText("linked", { exact: true })).toBeVisible();
@@ -38,7 +23,7 @@ visual("test_mcp_servers_last_seen", mobile, async (page, capture) => {
 });
 
 visual("test_mcp_servers_schema_warning", "both", async (page, capture) => {
-  await mount(page, "/mcp-servers");
+  await page.evaluate(() => window.mcp.open());
   const row = page.locator('[data-mcp-server="group:example_notes"]');
   await expect(row.getByText("Some tool arguments are not validated")).toBeVisible();
   await row.scrollIntoViewIfNeeded();
@@ -46,8 +31,7 @@ visual("test_mcp_servers_schema_warning", "both", async (page, capture) => {
 });
 
 visual("test_mcp_servers_unknown_linkage_status", desktop, async (page, capture) => {
-  await page.evaluate(() => window.mcp.setFlag("unknownMcpStatus"));
-  await mount(page, "/mcp-servers");
+  await page.evaluate(() => window.mcp.open("unknown"));
   const row = page.locator('[data-mcp-server="linkage:example_future"]');
   await expect(row.getByText("OAuth link", { exact: true })).toBeVisible();
   await expect(row.getByText("Connection", { exact: true })).toBeVisible();
@@ -64,12 +48,12 @@ visual("test_mcp_servers_unknown_linkage_status", desktop, async (page, capture)
 });
 
 visual("test_mcp_servers_linkage_and_health_update_while_open", desktop, async (page, capture) => {
-  await mount(page, "/mcp-servers");
+  await page.evaluate(() => window.mcp.open());
   const docs = page.locator('[data-mcp-server="linkage:example_docs"]');
   await expect(docs.getByText("linked", { exact: true })).toBeVisible();
-  await page.evaluate(() => window.mcp.publishFlag("mcpLinkageChanged"));
+  await page.evaluate(() => window.mcp.expireLink());
   await expect(docs.getByText("expired", { exact: true })).toBeVisible();
-  await page.evaluate(() => window.mcp.publishFlag("mcpHealthChanged"));
+  await page.evaluate(() => window.mcp.changeHealth());
   await expect(docs.getByText("connect_failed", { exact: true })).toBeVisible();
   await capture({ checkpoint: "mcp_linkage_and_health_live" });
 });
@@ -94,7 +78,7 @@ for (const [id, screen, rows] of [
   ],
 ] as const) {
   visual("test_mcp_servers_lower_statuses_mcp_servers" + id, screen, async (page, capture) => {
-    await mount(page, "/mcp-servers");
+    await page.evaluate(() => window.mcp.open());
     await expect(page.locator("[data-mcp-server]").first()).toBeAttached();
     for (const [index, [key, state]] of rows.entries()) {
       const label = page.locator(`[data-mcp-server="${key}"]`).getByText(state, { exact: true });

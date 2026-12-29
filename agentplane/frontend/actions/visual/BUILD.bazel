@@ -129,8 +129,7 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["mcp_servers_controls.ts"],
-    expose = "mcp",
+    srcs = ["mcp_servers.fixture.ts"],
     suite = "mcp_servers",
     title = "mcp servers",
     deps = ["//agentplane/frontend/testing:visual_app"],

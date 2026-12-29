@@ -127,8 +127,7 @@ ts_library(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["command_delivery_controls.ts"],
-    expose = "deliveryControls",
+    srcs = ["command_delivery.fixture.ts"],
     suite = "command_delivery",
     title = "history",
     deps = [
