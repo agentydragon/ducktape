@@ -205,7 +205,9 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
 @pytest.mark.parametrize(
     "change",
     [
+        lambda settings: settings.ClearField("runtime_watch_heartbeat_timeout"),
         lambda settings: settings.runtime_watch_heartbeat_timeout.Clear(),
+        lambda settings: settings.ClearField("quiesce_timeout"),
         lambda settings: settings.quiesce_timeout.FromSeconds(-1),
         _no_environment_service,
         lambda settings: settings.ClearField("lifecycle_gateway_target"),
