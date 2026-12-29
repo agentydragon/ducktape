@@ -151,12 +151,19 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   const suggestedIdentity = identityNames.includes(environmentName)
     ? placeholderEnvironmentName(environmentName, takenNames)
     : environmentName;
-  const identityInput = identityOverride?.name ?? suggestedIdentity;
+  // A preset that names an Identity launches into whichever Identity has that name, until the operator picks another.
+  const presetIdentity =
+    (identityOverride === null && presets.find((candidate) => candidate.name === selectedPreset)?.identity) ||
+    undefined;
+  const identityInput = identityOverride?.name ?? presetIdentity ?? suggestedIdentity;
   const identityName = identityInput || suggestedIdentity;
   const currentIdentity = identities?.find((item) => item.identity?.name === identityName)?.identity;
-  const selectedIdentityUid = identityOverride?.uid;
+  const selectedIdentityUid =
+    identityOverride?.uid ?? (presetIdentity === undefined ? undefined : currentIdentity?.uid);
   const existing = !!currentIdentity || !!selectedIdentityUid;
   const identityChanged = existing && (!selectedIdentityUid || currentIdentity?.uid !== selectedIdentityUid);
+  // Never create a same-name Identity in place of the one the preset names.
+  const presetIdentityMissing = presetIdentity !== undefined && identities !== null && !currentIdentity;
   const nameError = environmentNameError(environmentName);
 
   const previewUid = identityChanged ? undefined : selectedIdentityUid;
@@ -172,6 +179,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   const pickPreset = useCallback(
     (preset: EnvironmentPreset | null) => {
       setSelectedPreset(preset?.name ?? null);
+      if (preset?.identity) setIdentityOverride(null);
       resetStorage(preset?.workspace, preset?.harnessStore);
       setForm((current) => ({
         ...current,
@@ -239,7 +247,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   const backend = specBackend(form.backend);
 
   function create(): void {
-    if (identityChanged || !storage.valid || !backend) return;
+    if (identityChanged || presetIdentityMissing || !storage.valid || !backend) return;
     const { allocations, workspaceVolumeUid, harnessStoreUid } = storage.prepare();
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: environmentName,
@@ -327,7 +335,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
           <Select
             clearable
             label="Launch preset"
-            description="Fills the Pod or VM, storage and policy sets. Session defaults stay in app configuration."
+            description="Fills the Pod or VM, storage, and the Identity or its policy sets. Session defaults stay in app configuration."
             data={presets.map((preset) => preset.name)}
             value={selectedPreset}
             onChange={(name) => {
@@ -373,7 +381,13 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
                 placeholder={suggestedIdentity}
                 onChange={pickIdentity}
                 onOptionSubmit={pickIdentity}
-                error={identityChanged ? "Choose the current Identity again." : undefined}
+                error={
+                  identityChanged
+                    ? "Choose the current Identity again."
+                    : presetIdentityMissing
+                      ? `The preset's Identity ${presetIdentity} does not exist.`
+                      : undefined
+                }
                 rightSection={
                   identities === null ? (
                     <Placeholder
@@ -437,6 +451,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
                   // A new environment names an Identity, so the list it was checked against must be current.
                   !identitiesCurrent ||
                   identityChanged ||
+                  presetIdentityMissing ||
                   !storage.valid ||
                   (!form.name && live.snapshot === null))
               }
