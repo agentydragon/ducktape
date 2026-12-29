@@ -144,16 +144,6 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 				config := proto.CloneOf(historical)
 				config.ExpectedIncarnationUid = "incarnation"
 				seedHistoricalExecutor(t, store, config)
-				pin := proto.CloneOf(want)
-				pin.Executor = config.Executor.Target
-				wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(pin)
-				if err != nil {
-					t.Fatal(err)
-				}
-				postgres.Exec(t, store.DB(), "UPDATE sampler_journal_protection SET binding=$2 WHERE session_id=$1", session.ID, wire)
-				if _, err := readJournalProtectionState(ctx, store.DB(), session.ID, "history"); err == nil {
-					t.Fatal("accepted a legacy protection binding before migration")
-				}
 				migrateExecutor(t, store, session, config)
 			}
 
@@ -194,13 +184,30 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	}
 }
 
-func seedHistoricalExecutor(t *testing.T, store *Store, config *sessionconfig.Configuration) {
+// Restore both halves of the old binding. Return the snapshot an older
+// worker could have taken after pinning History and before sending a proof.
+func seedHistoricalExecutor(t *testing.T, store *Store, config *sessionconfig.Configuration) journalProtectionState {
 	t.Helper()
+	ctx := t.Context()
+	state, err := readJournalProtectionState(ctx, store.DB(), config.SessionId, "history")
+	if err != nil || !state.storeID.Valid {
+		t.Fatalf("expected an existing History pin: %v", err)
+	}
+	state.binding.Executor = config.Executor.Target
+	state.pinnedBinding, err = proto.MarshalOptions{Deterministic: true}.Marshal(state.binding)
+	if err != nil {
+		t.Fatal(err)
+	}
 	wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	postgres.Exec(t, store.DB(), "UPDATE sampler_session SET configuration=$2 WHERE id=$1", config.SessionId, wire)
+	postgres.Exec(t, store.DB(), "UPDATE sampler_journal_protection SET binding=$2 WHERE session_id=$1", config.SessionId, state.pinnedBinding)
+	if _, err := readJournalProtectionState(ctx, store.DB(), config.SessionId, "history"); err == nil {
+		t.Fatal("accepted a legacy protection binding before migration")
+	}
+	return state
 }
 
 func migrateExecutor(t *testing.T, store *Store, session *Session, config *sessionconfig.Configuration) {
@@ -235,14 +242,14 @@ func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.binding.Executor = original.Executor.Target
-	seedHistoricalExecutor(t, store, original)
+	storeID := uuid.New()
+	if err := store.pinJournalProtection(ctx, state, "history", storeID, protectionOptions.LockBudget); err != nil {
+		t.Fatal(err)
+	}
+	state = seedHistoricalExecutor(t, store, original)
 	history := &reclaimHistory{
-		storeID: uuid.New(), lastCursor: snapshot.Cursor,
-		wantBinding: &ingresspb.SamplerJournalBinding{
-			SessionId: session.ID, SourceId: session.SourceID,
-			ExecutionIdentity: original.ExecutionIdentity, Executor: original.Executor.Target,
-		},
+		storeID: storeID, lastCursor: snapshot.Cursor,
+		wantBinding: proto.CloneOf(state.binding),
 		beforeReply: func() { migrateExecutor(t, store, session, original) },
 	}
 	result, err := store.protectJournalPage(ctx, history, state, "history", protectionOptions)
