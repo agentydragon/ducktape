@@ -25,7 +25,7 @@ presentations("environments", [
   }),
   rpcExample(methods.getEnvironment, {
     scopedRead: true,
-    compact: ["Environment environm"],
+    compact: ["environm"],
     arguments: { environmentUid: "environment-1" },
     result: { environment: readyPod },
     resultText: "Pod",

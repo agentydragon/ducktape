@@ -170,7 +170,7 @@ it("links to both kinds of open Session even without a verified Identity", async
   const { button, unmount } = await mountConfirmation(undefined);
   expect(button("Delete").disabled).toBe(true);
   for (const id of ["hosted", "central"]) {
-    expect(document.querySelector(`[role="dialog"] a[href="/sessions/${id}"]`)?.textContent).toBe(`Session ${id}`);
+    expect(document.querySelector(`[role="dialog"] a[href="/sessions/${id}"]`)?.textContent).toBe(id);
   }
   await unmount();
 });

@@ -5,7 +5,7 @@ import { presentations, rpcExample } from "./presentation_cases";
 const EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001";
 const methods = HistoryService.method;
 // The gallery mounts no directory, so a Session is named by its short ID.
-const SESSION_LABEL = "Session 81000000";
+const SESSION_LABEL = "81000000";
 
 presentations("history", [
   rpcExample(methods.readSessionEvents, {

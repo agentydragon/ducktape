@@ -691,7 +691,7 @@ it("explains every runner blocker and links sessions outside the loaded Session 
   const inventories = inventoryWatches.length;
   const mailboxes = mailboxWatches.length;
   const hint = container.querySelector(".agentplane-composer-autosuspend");
-  expect(hint?.textContent).toBe("Environment in active use by Session 00000000 · Details");
+  expect(hint?.textContent).toBe("Environment in active use by 00000000 · Details");
   expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/sessions/${unlistedSession}`);
   await act(async () => hint?.querySelector("button")?.click());
   const details = document.querySelector('[role="dialog"]');
@@ -701,7 +701,7 @@ it("explains every runner blocker and links sessions outside the loaded Session 
   expect(details?.querySelector(`a[href="/sessions/${SESSION.metadata.sessionId}"]`)?.textContent).toBe(
     SESSION.metadata.name
   );
-  expect(details?.querySelector(`a[href="/sessions/${unlistedSession}"]`)?.textContent).toBe("Session 00000000");
+  expect(details?.querySelector(`a[href="/sessions/${unlistedSession}"]`)?.textContent).toBe("00000000");
   expect(inventoryWatches).toHaveLength(inventories);
   expect(mailboxWatches).toHaveLength(mailboxes);
 });
