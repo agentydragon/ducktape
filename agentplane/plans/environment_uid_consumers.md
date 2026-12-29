@@ -49,6 +49,6 @@ changes generated accessors.
   `service_wake_reservation`, `session_record` and `dispatch_record`. Older replicas write through
   views under the previous table names.
   Environment migration 43 uses `environment_uid` on [environment_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
-  [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql) still uses `sandbox_uid`.
+  Migration 44 exposes `environment_uid` through the writable [environment_volume_attachment](../controlplane/environments/internal/sqlcdb/volumes.sql) view.
   Use new migrations that allow mixed replicas. Preserve wake uniqueness and
   teardown checks throughout the transition.

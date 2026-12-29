@@ -113,6 +113,18 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	if err := s.Create(ctx, box); err != nil {
 		t.Fatal(err)
 	}
+	// An older controller sees the same reservation, including its release on teardown.
+	checkPriorOwner := func(want string) {
+		t.Helper()
+		var owner string
+		if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(sandbox_uid::text, '') FROM environment_volume WHERE uid=$1", volume).Scan(&owner); err != nil {
+			t.Fatal(err)
+		}
+		if owner != want {
+			t.Fatalf("prior controller sees owner %q, want %q", owner, want)
+		}
+	}
+	checkPriorOwner(string(box.UID))
 	if !get(t, s, box).Spec.ScopeRuntimeState {
 		t.Fatal("new attachment would reload the prior Environment's runtime records")
 	}
@@ -133,6 +145,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	if err := s.Remove(ctx, box); err != nil {
 		t.Fatal(err)
 	}
+	checkPriorOwner("")
 	if err := s.BeginVolumeDeletion(ctx, volume); err != nil {
 		t.Fatal(err)
 	}
