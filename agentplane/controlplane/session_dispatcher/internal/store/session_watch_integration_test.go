@@ -46,7 +46,7 @@ func TestSessionWatchVersionsFollowSerializedCommitOrder(t *testing.T) {
 	}
 	firstPID := postgres.BackendPID(t, ctx, first)
 	secondPID := postgres.BackendPID(t, ctx, second)
-	if _, err := first.ExecContext(ctx, "UPDATE session SET reason='writer-a' WHERE session_id=$1", ids[0]); err != nil {
+	if _, err := first.ExecContext(ctx, "UPDATE session_record SET reason='writer-a' WHERE session_id=$1", ids[0]); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := store.SessionsAfter(ctx, cursor, ServiceCaller{}); err != nil || len(rows) != 0 {
@@ -56,7 +56,7 @@ func TestSessionWatchVersionsFollowSerializedCommitOrder(t *testing.T) {
 	t.Cleanup(cancelSecond)
 	secondDone := make(chan error, 1)
 	go func() {
-		_, err := second.ExecContext(secondCtx, "UPDATE session SET reason='writer-b' WHERE session_id=$1", ids[1])
+		_, err := second.ExecContext(secondCtx, "UPDATE session_record SET reason='writer-b' WHERE session_id=$1", ids[1])
 		secondDone <- err
 	}()
 	postgres.WaitForBlocker(t, secondCtx, store.DB, secondPID, firstPID)

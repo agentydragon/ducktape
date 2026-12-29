@@ -160,7 +160,7 @@ func TestSessionSubscriptionDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB.ExecContext(ctx, "UPDATE session SET activity=$2,updated_at=clock_timestamp() WHERE session_id=$1", target, data); err != nil {
+	if _, err := db.DB.ExecContext(ctx, "UPDATE session_record SET activity=$2,updated_at=clock_timestamp() WHERE session_id=$1", target, data); err != nil {
 		t.Fatal(err)
 	}
 	if err := peers.service.reconcileSessionSubscriptions(ctx); err != nil {

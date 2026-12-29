@@ -91,7 +91,7 @@ func TestSessionActivityReadAndWatch(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := store.DB.ExecContext(ctx, "UPDATE session SET activity=$2,activity_epoch=$3 WHERE session_id=$1", id, test.bytes, owner.Epoch); err != nil {
+			if _, err := store.DB.ExecContext(ctx, "UPDATE session_record SET activity=$2,activity_epoch=$3 WHERE session_id=$1", id, test.bytes, owner.Epoch); err != nil {
 				t.Fatal(err)
 			}
 			assertRead(t, test.want)

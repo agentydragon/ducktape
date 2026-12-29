@@ -340,7 +340,7 @@ func TestCentralSessionAndInputBypassSuspendedExecutorWake(t *testing.T) {
 // returning whom the dispatch then wakes as.
 func attributeDispatchToService(t *testing.T, queueStore *store.Store, commandID, spiffeID string) *environmentpb.WakeEnvironmentRequest {
 	t.Helper()
-	if _, err := queueStore.DB.ExecContext(t.Context(), `UPDATE dispatch SET
+	if _, err := queueStore.DB.ExecContext(t.Context(), `UPDATE dispatch_record SET
 		actor_identity_name=NULL,actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL,
 		service_spiffe_id=$2 WHERE command_id=$1`, commandID, spiffeID); err != nil {
 		t.Fatal(err)
@@ -535,7 +535,7 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	if err != nil {
 		t.Fatal("enqueue attributed row:", err)
 	}
-	_, err = queueStore.DB.ExecContext(ctx, `UPDATE dispatch SET
+	_, err = queueStore.DB.ExecContext(ctx, `UPDATE dispatch_record SET
 		service_spiffe_id=NULL,
 		actor_identity_name=NULL,actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL
 		WHERE command_id=$1`, row.CommandID)

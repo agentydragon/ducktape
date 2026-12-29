@@ -22,7 +22,7 @@ func TestDispatchVersionsCaptureOldWriterUpdates(t *testing.T) {
 	if initial <= 0 {
 		t.Fatalf("inserted dispatch version = %d, want positive", initial)
 	}
-	if _, err := queue.DB.ExecContext(ctx, "UPDATE dispatch SET reason='test-old-shaped-update' WHERE command_id=$1", commandID); err != nil {
+	if _, err := queue.DB.ExecContext(ctx, "UPDATE dispatch_record SET reason='test-old-shaped-update' WHERE command_id=$1", commandID); err != nil {
 		t.Fatal("old-shaped update:", err)
 	}
 	updated := dispatchVersion(t, queue.DB, commandID)
@@ -49,7 +49,7 @@ func TestDispatchVersionCheckpointWaitsForEarlierSequenceWriter(t *testing.T) {
 	}
 	defer txSecond.Rollback()
 	var secondVersion int64
-	if err := txSecond.QueryRowContext(ctx, "INSERT INTO dispatch (command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,created_at,updated_at) VALUES ('test-version-order-second','test-version-order-session','test-version-order-environment','00000000-0000-4000-8000-000000000094',$1,decode('0801','hex'),$2,now(),now()) RETURNING version", commandpb.Operation_OPERATION_SUBMIT_INPUT, QueueState).Scan(&secondVersion); err != nil {
+	if err := txSecond.QueryRowContext(ctx, "INSERT INTO dispatch_record (command_id,session_id,environment_name,environment_uid,operation_value,command,state_value,created_at,updated_at) VALUES ('test-version-order-second','test-version-order-session','test-version-order-environment','00000000-0000-4000-8000-000000000094',$1,decode('0801','hex'),$2,now(),now()) RETURNING version", commandpb.Operation_OPERATION_SUBMIT_INPUT, QueueState).Scan(&secondVersion); err != nil {
 		txSecond.Rollback()
 		t.Fatal("insert later sequence writer:", err)
 	}
@@ -61,7 +61,7 @@ func TestDispatchVersionCheckpointWaitsForEarlierSequenceWriter(t *testing.T) {
 	}
 
 	var naiveCheckpoint int64
-	if err := queue.DB.QueryRowContext(ctx, "SELECT max(version) FROM dispatch").Scan(&naiveCheckpoint); err != nil {
+	if err := queue.DB.QueryRowContext(ctx, "SELECT max(version) FROM dispatch_record").Scan(&naiveCheckpoint); err != nil {
 		t.Fatal("read naive checkpoint:", err)
 	}
 	if naiveCheckpoint != secondVersion {
@@ -79,7 +79,7 @@ func TestDispatchVersionCheckpointWaitsForEarlierSequenceWriter(t *testing.T) {
 	checkpointPID := postgres.BackendPID(t, ctx, checkpointTx)
 	locked := make(chan error, 1)
 	go func() {
-		_, err := checkpointTx.ExecContext(ctx, "LOCK TABLE dispatch IN SHARE MODE")
+		_, err := checkpointTx.ExecContext(ctx, "LOCK TABLE dispatch_record IN SHARE MODE")
 		locked <- err
 	}()
 	postgres.WaitForBlocker(t, ctx, queue.DB, checkpointPID, firstPID)
@@ -90,7 +90,7 @@ func TestDispatchVersionCheckpointWaitsForEarlierSequenceWriter(t *testing.T) {
 		t.Fatal("acquire stable checkpoint table lock:", err)
 	}
 	var stableCheckpoint int64
-	if err := checkpointTx.QueryRowContext(ctx, "SELECT GREATEST(COALESCE((SELECT max(version) FROM dispatch),0),COALESCE((SELECT pruned_through FROM dispatch_watch_retention WHERE singleton),0))").Scan(&stableCheckpoint); err != nil {
+	if err := checkpointTx.QueryRowContext(ctx, "SELECT GREATEST(COALESCE((SELECT max(version) FROM dispatch_record),0),COALESCE((SELECT pruned_through FROM dispatch_watch_retention WHERE singleton),0))").Scan(&stableCheckpoint); err != nil {
 		t.Fatal("read stable checkpoint:", err)
 	}
 	if stableCheckpoint != secondVersion || rowsAtOrBelowVersion(t, ctx, checkpointTx, stableCheckpoint) != 2 {
@@ -104,7 +104,7 @@ func dispatchVersion(t *testing.T, db interface {
 ) int64 {
 	t.Helper()
 	var version int64
-	if err := db.QueryRowContext(t.Context(), "SELECT version FROM dispatch WHERE command_id=$1", commandID).Scan(&version); err != nil {
+	if err := db.QueryRowContext(t.Context(), "SELECT version FROM dispatch_record WHERE command_id=$1", commandID).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	return version
@@ -113,7 +113,7 @@ func dispatchVersion(t *testing.T, db interface {
 func insertVersionTestDispatch(t *testing.T, ctx context.Context, tx *sql.Tx, commandID string) int64 {
 	t.Helper()
 	var version int64
-	err := tx.QueryRowContext(ctx, "INSERT INTO dispatch (command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,created_at,updated_at) VALUES ($3,'test-version-order-session','test-version-order-environment','00000000-0000-4000-8000-000000000094',$1,decode('0801','hex'),$2,now(),now()) RETURNING version", commandpb.Operation_OPERATION_SUBMIT_INPUT, QueueState, commandID).Scan(&version)
+	err := tx.QueryRowContext(ctx, "INSERT INTO dispatch_record (command_id,session_id,environment_name,environment_uid,operation_value,command,state_value,created_at,updated_at) VALUES ($3,'test-version-order-session','test-version-order-environment','00000000-0000-4000-8000-000000000094',$1,decode('0801','hex'),$2,now(),now()) RETURNING version", commandpb.Operation_OPERATION_SUBMIT_INPUT, QueueState, commandID).Scan(&version)
 	if err != nil {
 		t.Fatal("insert ordered test dispatch:", err)
 	}
@@ -126,7 +126,7 @@ func rowsAtOrBelowVersion(t *testing.T, ctx context.Context, db interface {
 ) int {
 	t.Helper()
 	var count int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM dispatch WHERE version <= $1", version).Scan(&count); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM dispatch_record WHERE version <= $1", version).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	return count

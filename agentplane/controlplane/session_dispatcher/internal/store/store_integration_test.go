@@ -37,10 +37,10 @@ func TestSessionAndDispatchRowMappings(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Distinct values expose swapped scan destinations even when their SQL types agree.
-	if _, err := store.DB.ExecContext(ctx, `UPDATE session SET reason='session reason', traceparent='session trace' WHERE session_id=$1`, "session-id"); err != nil {
+	if _, err := store.DB.ExecContext(ctx, `UPDATE session_record SET reason='session reason', traceparent='session trace' WHERE session_id=$1`, "session-id"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, `UPDATE dispatch SET reason='dispatch reason', traceparent='dispatch trace' WHERE command_id=$1`, cmd.GetCommandId()); err != nil {
+	if _, err := store.DB.ExecContext(ctx, `UPDATE dispatch_record SET reason='dispatch reason', traceparent='dispatch trace' WHERE command_id=$1`, cmd.GetCommandId()); err != nil {
 		t.Fatal(err)
 	}
 	session, err := store.GetSession(ctx, "session-id")
@@ -299,7 +299,7 @@ func TestDeletedEnvironmentWakesReplicasAndRetainsSessionCommands(t *testing.T) 
 	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "environment-deleted", uid, input("test-deleted-cancelled", "test-cancelled-input")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch SET state_value=$2,reason='test-prior-cancellation' WHERE command_id=$1", "test-deleted-cancelled", CancelledState); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch_record SET state_value=$2,reason='test-prior-cancellation' WHERE command_id=$1", "test-deleted-cancelled", CancelledState); err != nil {
 		t.Fatal(err)
 	}
 	interrupt := &commandpb.Command{
@@ -539,7 +539,7 @@ func TestDeliveryAttemptAndDeletionFenceOrderings(t *testing.T) {
 				want = UnknownState
 			}
 			var state dispatcherpb.DeliveryState
-			if err := store.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch WHERE command_id=$1", head.CommandID).Scan(&state); err != nil {
+			if err := store.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch_record WHERE command_id=$1", head.CommandID).Scan(&state); err != nil {
 				t.Fatal(err)
 			}
 			if state != want {
@@ -570,7 +570,7 @@ func TestDetachedInputUsesExactSessionOwner(t *testing.T) {
 	if _, err := send(owner); !errors.Is(err, ErrEnvironmentDeleted) {
 		t.Fatalf("legacy deletion accepted input: %v", err)
 	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET retain_detached_input=true, state_value=$2 WHERE session_id=$1", id, SessionAcceptedState); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session_record SET retain_detached_input=true, state_value=$2 WHERE session_id=$1", id, SessionAcceptedState); err != nil {
 		t.Fatal(err)
 	}
 	foreign := IdentityCaller{Identity: &identitypb.Identity{Name: owner.Identity.Name, Uid: uuid.NewString()}, Proof: IdentitySVID{}}
@@ -734,7 +734,7 @@ func TestRejectsRetiredPlacementReceipts(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", data, id); err != nil {
+				if _, err := queue.DB.ExecContext(ctx, "UPDATE session_record SET spec=$1 WHERE session_id=$2", data, id); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := queue.GetSession(ctx, id); err == nil {
@@ -771,7 +771,7 @@ func testDetachedHandoff(t *testing.T, sealed bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2, harness_store_uid=$3 WHERE session_id=$1", id, pin, storeUID); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session_record SET native_continuation=$2, harness_store_uid=$3 WHERE session_id=$1", id, pin, storeUID); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.EndEnvironment(ctx, environmentUID); err != nil {

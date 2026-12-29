@@ -110,13 +110,13 @@ func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
 	if _, err := enqueueWithSession(t, queueStore, t.Context(), sessionID, "workset-rpc-environment", environmentUID, input("head", "large payload omitted")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := queueStore.DB.ExecContext(t.Context(), `INSERT INTO dispatch
-		(command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,reason,created_at,updated_at)
-		SELECT 'workset-' || rows.i,session_id,sandbox_name,sandbox_uid,operation_value,command,
+	if _, err := queueStore.DB.ExecContext(t.Context(), `INSERT INTO dispatch_record
+		(command_id,session_id,environment_name,environment_uid,operation_value,command,state_value,reason,created_at,updated_at)
+		SELECT 'workset-' || rows.i,session_id,environment_name,environment_uid,operation_value,command,
 			CASE WHEN rows.i <= 1024 THEN $1::integer
 				WHEN rows.i <= 1045 THEN $2::integer ELSE $3::integer END,
 			repeat('r',300),now(),now()
-		FROM dispatch CROSS JOIN generate_series(1,1066) AS rows(i) WHERE command_id='head'`, store.QueueState, store.FailedState, store.CancelledState); err != nil {
+		FROM dispatch_record CROSS JOIN generate_series(1,1066) AS rows(i) WHERE command_id='head'`, store.QueueState, store.FailedState, store.CancelledState); err != nil {
 		t.Fatal(err)
 	}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)

@@ -36,7 +36,7 @@ func TestCleanupLocksMissingSessionLease(t *testing.T) {
 	}
 	defer gate.Rollback()
 	var gatePID int
-	if err := gate.QueryRowContext(ctx, `SELECT pg_backend_pid() FROM dispatch WHERE command_id=$1 FOR UPDATE`, row.CommandID).Scan(&gatePID); err != nil {
+	if err := gate.QueryRowContext(ctx, `SELECT pg_backend_pid() FROM dispatch_record WHERE command_id=$1 FOR UPDATE`, row.CommandID).Scan(&gatePID); err != nil {
 		t.Fatal(err)
 	}
 	deleted := make(chan error, 1)
@@ -63,7 +63,7 @@ func TestCleanupLocksMissingSessionLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state dispatcherpb.DeliveryState
-	if err := store.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch WHERE command_id=$1", row.CommandID).Scan(&state); err != nil {
+	if err := store.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch_record WHERE command_id=$1", row.CommandID).Scan(&state); err != nil {
 		t.Fatal(err)
 	}
 	if state != QueueState {
@@ -201,7 +201,7 @@ func TestDetachedInputIsInvisibleToDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Model a retained queue independently of deletion settlement.
-	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET environment_deleted_at=now() WHERE session_id=$1", row.SessionID); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session_record SET environment_deleted_at=now() WHERE session_id=$1", row.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if work, err := store.SessionsWithPendingWork(ctx); err != nil || len(work) != 0 {
@@ -224,10 +224,10 @@ func TestPendingScanRecoversStrandedWorkWithoutLeaseRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Model a crashed pre-expansion worker: its in-flight work has no Session lease row.
-	if _, err := store.DB.ExecContext(ctx, `UPDATE session SET state_value=CASE WHEN session_id=$1 THEN $2::integer ELSE $3::integer END`, openingID, SessionInProgressState, SessionAcceptedState); err != nil {
+	if _, err := store.DB.ExecContext(ctx, `UPDATE session_record SET state_value=CASE WHEN session_id=$1 THEN $2::integer ELSE $3::integer END`, openingID, SessionInProgressState, SessionAcceptedState); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, `UPDATE dispatch SET state_value=$1,delivery_attempted=true WHERE command_id=$2`, DeliveringState, row.CommandID); err != nil {
+	if _, err := store.DB.ExecContext(ctx, `UPDATE dispatch_record SET state_value=$1,delivery_attempted=true WHERE command_id=$2`, DeliveringState, row.CommandID); err != nil {
 		t.Fatal(err)
 	}
 	var leaseRows int

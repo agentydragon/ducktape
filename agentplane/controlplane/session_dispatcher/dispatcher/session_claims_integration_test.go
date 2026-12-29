@@ -241,7 +241,7 @@ func TestDetachedInputRetainsClaimThroughSyncUntilClose(t *testing.T) {
 	if err := f.create(t, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.DB.ExecContext(ctx, "UPDATE session SET environment_deleted_at=now(), retain_detached_input=true WHERE session_id=$1", id); err != nil {
+	if _, err := f.store.DB.ExecContext(ctx, "UPDATE session_record SET environment_deleted_at=now(), retain_detached_input=true WHERE session_id=$1", id); err != nil {
 		t.Fatal(err)
 	}
 	worker := &DeliveryWorker{Store: f.store, Claims: f.claims}

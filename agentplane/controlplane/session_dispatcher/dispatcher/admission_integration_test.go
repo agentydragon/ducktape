@@ -189,7 +189,7 @@ func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *tes
 			}
 			defer gate.Rollback()
 			var gatePID int
-			if err := gate.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM dispatch WHERE command_id=$1 FOR UPDATE", commandID).Scan(&gatePID); err != nil {
+			if err := gate.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM dispatch_record WHERE command_id=$1 FOR UPDATE", commandID).Scan(&gatePID); err != nil {
 				t.Fatal(err)
 			}
 			delivered := make(chan bool, 1)

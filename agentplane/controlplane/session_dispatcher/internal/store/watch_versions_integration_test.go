@@ -33,10 +33,10 @@ func TestVersionWatchCheckpointWaitsForLowerAllocatedVersion(t *testing.T) {
 	}
 	defer low.Rollback()
 	lowPID := postgres.BackendPID(t, ctx, low)
-	if _, err := low.ExecContext(ctx, "UPDATE dispatch SET reason='test-low-version' WHERE command_id='test-order-a'"); err != nil {
+	if _, err := low.ExecContext(ctx, "UPDATE dispatch_record SET reason='test-low-version' WHERE command_id='test-order-a'"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch SET reason='test-high-version' WHERE command_id='test-order-b'"); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch_record SET reason='test-high-version' WHERE command_id='test-order-b'"); err != nil {
 		t.Fatal(err)
 	}
 	result := make(chan DispatchChanges, 1)
@@ -89,7 +89,7 @@ func TestVersionWatchSnapshotQueryDoesNotBlockDispatchWriter(t *testing.T) {
 	}
 	defer barrier.Rollback()
 	barrierPID := postgres.BackendPID(t, ctx, barrier)
-	if _, err := barrier.ExecContext(ctx, "LOCK TABLE session IN ACCESS EXCLUSIVE MODE"); err != nil {
+	if _, err := barrier.ExecContext(ctx, "LOCK TABLE session_record IN ACCESS EXCLUSIVE MODE"); err != nil {
 		t.Fatal(err)
 	}
 	type result struct {
@@ -122,7 +122,7 @@ func TestVersionWatchSnapshotQueryDoesNotBlockDispatchWriter(t *testing.T) {
 	// Complete this write BEFORE releasing the query barrier. No sleeps or large
 	// fixture make the overlap probabilistic; retaining SHARE across the query fails.
 	var writtenVersion int64
-	if err := store.DB.QueryRowContext(ctx, `UPDATE dispatch SET reason='test-concurrent-write'
+	if err := store.DB.QueryRowContext(ctx, `UPDATE dispatch_record SET reason='test-concurrent-write'
 		WHERE command_id='test-nonblocking-command' RETURNING version`).Scan(&writtenVersion); err != nil {
 		t.Fatalf("dispatch writer blocked behind snapshot query: %v", err)
 	}

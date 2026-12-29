@@ -127,7 +127,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, `UPDATE session SET activity=$2 WHERE session_id=$1`, id, data); err != nil {
+	if _, err := store.DB.ExecContext(ctx, `UPDATE session_record SET activity=$2 WHERE session_id=$1`, id, data); err != nil {
 		t.Fatal(err)
 	}
 	if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
