@@ -67,7 +67,7 @@ async def _delete_pod(cluster: Cluster, name: str, uid: str) -> None:
     await cluster.kubectl("wait", f"pod/{name}", "--for=delete", "--timeout=120s")
 
 
-async def _cleanup_sandbox(
+async def _cleanup_environment(
     crictl_command: tuple[str, ...],
     cluster: Cluster,
     environment: EnvironmentServiceClient,
@@ -304,16 +304,16 @@ async def _assert_running_identity_change_rejected(
                     assert error.code() == grpc.StatusCode.FAILED_PRECONDITION, error
                     return
 
-                # A PolicyService outage can preempt the running-Sandbox admission check.
-                # Require the same running Sandbox and Identity before retrying the negative probe.
+                # A PolicyService outage can preempt the running-Environment admission check.
+                # Require the same running Environment and Identity before retrying the negative probe.
                 last_unavailable = error
-                sandbox = await environment.get_environment(target)
-                assert sandbox.configuration.running
-                assert sandbox.identity_name == original_identity
+                current = await environment.get_environment(target)
+                assert current.configuration.running
+                assert current.identity_name == original_identity
                 await asyncio.sleep(0.25)
     except TimeoutError:
         raise TimeoutError(
-            "SetEnvironmentIdentity did not reach the running-Sandbox admission check"
+            "SetEnvironmentIdentity did not reach the running-Environment admission check"
         ) from last_unavailable
 
 
@@ -326,11 +326,11 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
     image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
     policies = list(LAUNCH_DEFAULT_POLICY_SETS)
     suffix = uuid4().hex[:8]
-    sandbox, session, command = (f"systest-dispatch-{suffix}", str(uuid4()), str(uuid4()))
+    environment_name, session, command = (f"systest-dispatch-{suffix}", str(uuid4()), str(uuid4()))
     evidence: dict[str, object] = {
         "namespace": cluster.namespace,
         "image": image,
-        "sandbox": sandbox,
+        "environment": environment_name,
         "session": session,
         "command": command,
         "passed": False,
@@ -344,21 +344,24 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
         )
         environment = await stack.enter_async_context(native_environment_client(cluster))
         identities = await stack.enter_async_context(AsyncExitStack())
-        identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
+        identity = await identities.enter_async_context(scenario_identity(cluster, environment_name, policies))
         target_handle = await environment.create_environment(
             environments_pb.CreateEnvironmentRequest(
-                name=sandbox, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
+                name=environment_name, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
             )
         )
         uid = target_handle.uid
-        evidence["sandbox_uid"] = uid
+        evidence["environment_uid"] = uid
 
         async def cleanup(error: BaseException | None = None) -> None:
             if isinstance(error, Exception):
                 await capture_without_masking(
-                    error, lambda: capture_cleanup_diagnostics(crictl_command, cluster, sandbox, [session], [command])
+                    error,
+                    lambda: capture_cleanup_diagnostics(
+                        crictl_command, cluster, environment_name, [session], [command]
+                    ),
                 )
-            await _cleanup_sandbox(
+            await _cleanup_environment(
                 crictl_command, cluster, environment, target_handle, session_ids=[session], command_ids=[command]
             )
 
@@ -425,9 +428,9 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
         assert waiting.status.delivery_blocker.kind == lifecycle_pb.DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP
         assert waiting.status.wake_assessment.state == lifecycle_pb.WAKE_STATE_DENIED
         assert waiting.status.wake_assessment.reason == lifecycle_pb.WAKE_REASON_OPERATOR_REQUESTED_STOP
-        waiting_sandbox = await environment.get_environment(target_handle)
-        assert not waiting_sandbox.configuration.running
-        assert waiting_sandbox.actions.wake_generation == 0
+        waiting_environment = await environment.get_environment(target_handle)
+        assert not waiting_environment.configuration.running
+        assert waiting_environment.actions.wake_generation == 0
         evidence["waiting_reason"] = waiting.status.reason
         caller_view = json.loads(await cluster.kubectl("get", "pod", caller, "-o", "json"))
         evidence["caller_phase"] = caller_view.get("status", {}).get("phase")
@@ -442,7 +445,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
             _replace_original_with_peer(cluster, deployment["metadata"]["uid"], evidence, crictl_command=crictl_command)
         )
         await settlement_gate.aclose()
-        # End the dead replica's delivery lease, activity lease and Sandbox claim instead of sitting them
+        # End the dead replica's delivery lease, activity lease and Environment claim instead of sitting them
         # out. Each peer worker retries a held one only when it was due to expire, so wake them too: the
         # delivery worker and Environment Controller listen for notifications (the claim is released as a
         # clean drain does), and a Session write makes the activity observer rescan. `postgres/lease`
@@ -520,9 +523,9 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
         # The real Runtime journal retains one reservation and one admission for the replayed ID.
         archive_dir = undeclared_outputs_dir() / "dispatcher-crash-journal"
         archive_dir.mkdir()
-        sources = await container_mount_sources(crictl_command, cluster, sandbox, archive_dir)
+        sources = await container_mount_sources(crictl_command, cluster, environment_name, archive_dir)
         archive = await archive_runner_data(
-            crictl_command, cluster, sandbox, [session], archive_dir, mount_sources=sources
+            crictl_command, cluster, environment_name, [session], archive_dir, mount_sources=sources
         )
         with closing(sqlite3.connect(f"file:{archive['backups'][session]['path']}?mode=ro", uri=True)) as journal:
             admissions = read_entries(journal)
@@ -535,7 +538,9 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
         assert command_admissions[0] == admitted.admission
         evidence["next_command"] = next_command
         evidence["replayed_admission_cursor"] = admitted.admission.cursor
-        next_identity = await identities.enter_async_context(scenario_identity(cluster, f"{sandbox}-next", policies))
+        next_identity = await identities.enter_async_context(
+            scenario_identity(cluster, f"{environment_name}-next", policies)
+        )
         change = environments_pb.SetEnvironmentIdentityRequest(
             environment_uid=target_handle.uid, acting_identity_uid=next_identity["uid"]
         )
@@ -604,14 +609,14 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
     path.write_text(json.dumps(evidence, indent=2) + "\n")
 
 
-async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_github_observer_sends(
+async def deployed_dispatcher_wakes_only_opted_in_environment_for_app_and_github_observer_sends(
     crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
     async with native_environment_client(cluster) as environment:
-        await _wakes_only_opted_in_sandbox(crictl_command, cluster, environment)
+        await _wakes_only_opted_in_environment(crictl_command, cluster, environment)
 
 
-async def _wakes_only_opted_in_sandbox(
+async def _wakes_only_opted_in_environment(
     crictl_command: tuple[str, ...], cluster: Cluster, environment: EnvironmentServiceClient
 ) -> None:
     deployments: dict[str, object] = {}
@@ -639,11 +644,11 @@ async def _wakes_only_opted_in_sandbox(
 
     policies = list(LAUNCH_DEFAULT_POLICY_SETS)
     suffix = uuid4().hex[:8]
-    sandbox, session, command = (f"systest-wake-{suffix}", str(uuid4()), str(uuid4()))
+    environment_name, session, command = (f"systest-wake-{suffix}", str(uuid4()), str(uuid4()))
     evidence: dict[str, object] = {
         "namespace": cluster.namespace,
         "images": deployments,
-        "sandbox": sandbox,
+        "environment": environment_name,
         "session": session,
         "command": command,
         "dispatcher_callers": sorted(expected_dispatcher_callers),
@@ -652,12 +657,12 @@ async def _wakes_only_opted_in_sandbox(
     }
     path = undeclared_outputs_dir() / "dispatcher-wake.json"
     path.write_text(json.dumps(evidence, indent=2) + "\n")
-    # Closed in cleanup, after the Sandbox that acts as it.
+    # Closed in cleanup, after the Environment that acts as it.
     identities = AsyncExitStack()
-    identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
+    identity = await identities.enter_async_context(scenario_identity(cluster, environment_name, policies))
     target_handle = await environment.create_environment(
         environments_pb.CreateEnvironmentRequest(
-            name=sandbox,
+            name=environment_name,
             spec=await environment.create_spec(POD),
             acting_identity_uid=identity["uid"],
             wake_on_send=True,
@@ -665,7 +670,7 @@ async def _wakes_only_opted_in_sandbox(
         )
     )
     uid = target_handle.uid
-    evidence["sandbox_uid"] = uid
+    evidence["environment_uid"] = uid
     cleaned = False
 
     async def cleanup(error: BaseException | None = None) -> None:
@@ -673,9 +678,12 @@ async def _wakes_only_opted_in_sandbox(
         if not cleaned:
             if isinstance(error, Exception):
                 await capture_without_masking(
-                    error, lambda: capture_cleanup_diagnostics(crictl_command, cluster, sandbox, [session], [command])
+                    error,
+                    lambda: capture_cleanup_diagnostics(
+                        crictl_command, cluster, environment_name, [session], [command]
+                    ),
                 )
-            await _cleanup_sandbox(
+            await _cleanup_environment(
                 crictl_command, cluster, environment, target_handle, session_ids=[session], command_ids=[command]
             )
             await identities.aclose()
@@ -758,7 +766,7 @@ async def _wakes_only_opted_in_sandbox(
                             harness=session_pb2.HARNESS_CODEX,
                             model="chatgpt-sub/oai-responses/gpt-6-luna",
                             cwd="/state/workspaces/work",
-                            instructions=f"EARLY_DIAGNOSTIC_PAYLOAD_{sandbox}",
+                            instructions=f"EARLY_DIAGNOSTIC_PAYLOAD_{environment_name}",
                         ),
                     ),
                     timeout=15,
@@ -767,7 +775,7 @@ async def _wakes_only_opted_in_sandbox(
                     pb.SubmitInputRequest(
                         session_id=session,
                         command_id=command,
-                        text=f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox} Reply with exactly OK and do not use tools.",
+                        text=f"LATE_DIAGNOSTIC_PAYLOAD_{environment_name} Reply with exactly OK and do not use tools.",
                     ),
                     timeout=15,
                 )
@@ -798,7 +806,7 @@ async def _wakes_only_opted_in_sandbox(
                 )
                 assert admitted.command_id == command
                 assert admitted.admission.event.command_admitted.command.submit_input.text == (
-                    f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox} Reply with exactly OK and do not use tools."
+                    f"LATE_DIAGNOSTIC_PAYLOAD_{environment_name} Reply with exactly OK and do not use tools."
                 )
                 async for attempt in assertion_attempts(timeout=BOUND_SECONDS, interval=1, reraise=True):
                     with attempt:
@@ -817,15 +825,15 @@ async def _wakes_only_opted_in_sandbox(
 
                 await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
                 capture_id = uuid4().hex
-                archive_dir = undeclared_outputs_dir() / f"dispatcher-data-proof-{sandbox}-{capture_id}"
+                archive_dir = undeclared_outputs_dir() / f"dispatcher-data-proof-{environment_name}-{capture_id}"
                 archive_dir.mkdir(parents=True)
-                mount_sources = await container_mount_sources(crictl_command, cluster, sandbox, archive_dir)
+                mount_sources = await container_mount_sources(crictl_command, cluster, environment_name, archive_dir)
                 state_session = mount_sources["/state"] / "sessions" / session
-                early_payload = f"EARLY_ARCHIVE_PAYLOAD_{sandbox}".encode()
-                late_payload = f"LATE_ARCHIVE_PAYLOAD_{sandbox}".encode()
-                late_session_payload = f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox}".encode()
+                early_payload = f"EARLY_ARCHIVE_PAYLOAD_{environment_name}".encode()
+                late_payload = f"LATE_ARCHIVE_PAYLOAD_{environment_name}".encode()
+                late_session_payload = f"LATE_DIAGNOSTIC_PAYLOAD_{environment_name}".encode()
                 (state_session / "diagnostic-early.bin").write_bytes(early_payload)
-                (mount_sources["/home/runner"] / f"diagnostic-late-{sandbox}.bin").write_bytes(late_payload)
+                (mount_sources["/home/runner"] / f"diagnostic-late-{environment_name}.bin").write_bytes(late_payload)
 
                 wal_path = mount_sources["/tmp"] / f"dispatcher-wal-{capture_id}.sqlite"
                 wal_db = sqlite3.connect(wal_path)
@@ -845,7 +853,7 @@ async def _wakes_only_opted_in_sandbox(
                     archive_manifest = await archive_runner_data(
                         crictl_command,
                         cluster,
-                        sandbox,
+                        environment_name,
                         [session],
                         archive_dir,
                         mount_sources=mount_sources,
@@ -881,7 +889,7 @@ async def _wakes_only_opted_in_sandbox(
                     found_markers: set[str] = set()
                     expected = {
                         f"/sessions/{session}/diagnostic-early.bin": early_payload,
-                        f"/diagnostic-late-{sandbox}.bin": late_payload,
+                        f"/diagnostic-late-{environment_name}.bin": late_payload,
                     }
                     with tarfile.open(archive_manifest["archive_path"], "r|") as runner_archive:
                         for member in runner_archive:
@@ -926,32 +934,32 @@ async def _wakes_only_opted_in_sandbox(
 # gazelle:include_dep @pypi//protobuf
 
 
-async def _sandbox_owner(cluster: Cluster, name: str) -> str:
+async def _environment_owner(cluster: Cluster, name: str) -> str:
     query = f"SELECT controller_owner FROM environment_records.sandbox_record WHERE name='{name}' AND controller_until>clock_timestamp()"
     return (await cluster.kubectl(*psql_command(DATABASE, query))).strip()
 
 
 async def controller_succession(cluster: Cluster) -> None:
-    """Replace the owning Sessions replica while a managed Sandbox is running."""
-    sandbox = f"succession-{uuid4().hex[:8]}"
+    """Replace the owning Sessions replica while a managed Environment is running."""
+    environment_name = f"succession-{uuid4().hex[:8]}"
 
     async def holder(previous: str = "") -> str:
         async for attempt in assertion_attempts(timeout=90, interval=1, reraise=True):
             with attempt:
-                owner = await _sandbox_owner(cluster, sandbox)
+                owner = await _environment_owner(cluster, environment_name)
                 assert owner.startswith(WORKLOAD + "-")
                 assert owner != previous
                 return owner
-        raise AssertionError("Sandbox ownership handoff timed out")
+        raise AssertionError("Environment ownership handoff timed out")
 
     async with AsyncExitStack() as cleanup:
         identity = await cleanup.enter_async_context(
-            scenario_identity(cluster, sandbox, list(LAUNCH_DEFAULT_POLICY_SETS))
+            scenario_identity(cluster, environment_name, list(LAUNCH_DEFAULT_POLICY_SETS))
         )
         async with native_environment_client(cluster) as environment:
             target = await environment.create_environment(
                 environments_pb.CreateEnvironmentRequest(
-                    name=sandbox, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
+                    name=environment_name, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
                 )
             )
             initial = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
