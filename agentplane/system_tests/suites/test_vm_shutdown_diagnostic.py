@@ -8,7 +8,7 @@ from opentelemetry import trace
 from agentplane.app.testing.client import Client
 from agentplane.system_tests.driver.app_environment import environment_scope
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.vm import host_qemu
+from agentplane.system_tests.vm import app_readiness, host_qemu
 from agentplane.system_tests.vm.configuration import VM
 from agentplane.system_tests.vm.shutdown_diagnostic import write_progress
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -26,7 +26,7 @@ async def test_one_guest_receives_acpi_and_powers_down(
 ) -> None:
     output_dir = undeclared_outputs_dir()
     write_progress(output_dir, "started")
-    async with environment_scope(cluster, client, phase_tracer) as create:
+    async with environment_scope(cluster, client, phase_tracer, vm=app_readiness) as create:
         environment = await create("vm-shutdown-diagnostic", backend=VM)
         write_progress(output_dir, "guest_ready", environment_uid=environment.uid)
         if host_qemu.virtiofsd_timeline_enabled():
