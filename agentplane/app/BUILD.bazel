@@ -305,24 +305,29 @@ py_test(
     ],
 )
 
+_BRIDGE_TEST_ARGS = [
+    "-p",
+    "agentplane.app.testing.pytest_logfile",
+    "--log-level=DEBUG",
+    "--log-file-level=DEBUG",
+    "--log-file-format=%(asctime)s.%(msecs)03d|%(levelname)-8s|%(name)s:%(filename)s:%(lineno)d|%(message)s",
+    "--log-file-date-format=%Y-%m-%dT%H:%M:%S",
+]
+
+# Each target runs one value from the harness fixture's two-value matrix and carries only that
+# harness's pinned CLI. Two shards per harness preserve the original four-shard test budget.
 runtime_integration_test(
-    name = "test_bridge",
+    name = "test_bridge_claude",
     size = "large",
-    srcs = ["test_bridge.py"],
-    args = [
-        "-p",
-        "agentplane.app.testing.pytest_logfile",
-        "--log-level=DEBUG",
-        "--log-file-level=DEBUG",
-        "--log-file-format=%(asctime)s.%(msecs)03d|%(levelname)-8s|%(name)s:%(filename)s:%(lineno)d|%(message)s",
-        "--log-file-date-format=%Y-%m-%dT%H:%M:%S",
-    ],
-    data = ["//agentplane/env/native:pinned_clis"],  # keep
-    env = {"OTEL_SDK_DISABLED": "true"},
+    srcs = ["test_bridge_claude.py"],
+    args = _BRIDGE_TEST_ARGS,
+    data = ["//agentplane/env/native/claude:pinned_cli"],  # keep: launches.config resolves the CLI from runfiles
+    env = {
+        "AGENTPLANE_E2E_TEST_HARNESS": "claude",
+        "OTEL_SDK_DISABLED": "true",
+    },
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
-    # The recovery cases run serially within a shard. Measured 2026-11-03: four shards cut the
-    # slowest action about a third against two, for about a quarter more test CPU.
-    shard_count = 4,
+    shard_count = 2,
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
@@ -361,6 +366,67 @@ runtime_integration_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_bridge_codex",
+    size = "large",
+    srcs = ["test_bridge_claude.py"],
+    args = _BRIDGE_TEST_ARGS,
+    data = ["//agentplane/env/native/codex:pinned_cli"],  # keep: launches.config resolves the CLI from runfiles
+    env = {
+        "AGENTPLANE_E2E_TEST_HARNESS": "codex",
+        "OTEL_SDK_DISABLED": "true",
+    },
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
+    main = "test_bridge_claude.py",
+    shard_count = 2,
+    deps = [
+        "//:conftest",
+        "//agentplane/app/testing:client",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:go_app",
+        "//agentplane/app/testing:history",
+        "//agentplane/app/testing:history_reads",
+        "//agentplane/app/testing:integration_fixtures",
+        "//agentplane/app/testing:pytest_logfile",
+        "//agentplane/app/testing:replication_process",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher:client",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/env/e2e/testing:claude_transcript",
+        "//agentplane/env/e2e/testing:failure_journal",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/grpc:calls",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
+        "//agentplane/history_service/fold:models",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/history_service/testing:history",
+        "//agentplane/history_service/testing:protojson",
+        "//agentplane/proto:command_pb2",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:retry",
+        "//agentplane/testing:runtime_fixtures",
+        "//agentplane/testing:scripted_model",
+        "@pypi//grpcio",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+test_suite(
+    name = "test_bridge",
+    tests = [
+        ":test_bridge_claude",
+        ":test_bridge_codex",
     ],
 )
 
