@@ -21,7 +21,7 @@ import {
   listSessionsRead,
   listSubscriptionsRead,
   readMailboxRead,
-} from "../../schemas/session_reads";
+} from "../../reads/sessions";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../../../references/links";
 import { TextBlock } from "../../../ui/text_block";
 

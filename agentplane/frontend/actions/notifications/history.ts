@@ -5,7 +5,7 @@ import {
   listSessionTurnsRead,
   readSessionEventsRead,
   waitForTurnArguments,
-} from "../schemas/session_reads";
+} from "../reads/history";
 import { actionGroup } from "../rpc";
 import { describedNotification, readDecision, rpcNotification, sessionReference } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";

@@ -1,7 +1,7 @@
 import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
 import { volumeNoun } from "../../environments/volume_purpose";
 import { formatBytes } from "../../ui/format_bytes";
-import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../schemas/environment_reads";
+import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../reads/environments";
 import { actionGroup } from "../rpc";
 import { environmentReference, readDecision, rpcNotification } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision, RecordNames } from "./types";

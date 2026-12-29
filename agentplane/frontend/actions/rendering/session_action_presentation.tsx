@@ -1,4 +1,5 @@
 import type { DescMethod, DescService } from "@bufbuild/protobuf";
+import { Text } from "@mantine/core";
 import type { ReactNode } from "react";
 
 import { supportsSessionReadProfile } from "../presentation";
@@ -38,9 +39,16 @@ export interface RpcPresentation {
   presentation: ActionPresentation;
 }
 
-/** A native read decided on its closed compact card when the card shows every argument the request sets. */
-export function rpcRead<M extends UnaryMethod>(read: NativeRead<M>, view: RpcView<M>): RpcPresentation {
-  const args = defineMessagePreview<M["input"]>(read.method.input, view.args);
+/** A native read decided on its closed compact card when the card shows every argument the request sets. Without
+ * `args`, the card shows the read's scope, the same text its notification decides on. */
+export function rpcRead<M extends UnaryMethod>(
+  read: NativeRead<M>,
+  view: Omit<RpcView<M>, "args"> & Partial<Pick<RpcView<M>, "args">>
+): RpcPresentation {
+  const args = defineMessagePreview<M["input"]>(
+    read.method.input,
+    view.args ?? (({ args }) => <Text size="sm">{read.scope(args)}</Text>)
+  );
   return {
     method: read.method,
     presentation: {

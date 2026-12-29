@@ -15,7 +15,7 @@ import {
   listSessionTurnsRead,
   readSessionEventsRead,
   waitForTurnArguments,
-} from "../../schemas/session_reads";
+} from "../../reads/history";
 
 const id = z.string().min(1);
 
