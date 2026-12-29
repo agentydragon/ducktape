@@ -230,7 +230,7 @@ it("renders every supported rule family with its configured scope and restrictio
       expect(container.textContent).toContain(label);
     }
     expect(container.querySelectorAll('[data-policy-rule="autoApprove"]')).toHaveLength(6);
-    expect(container.querySelectorAll("button")).toHaveLength(13);
+    expect(container.querySelectorAll("button")).toHaveLength(14);
   } finally {
     await unmount(container, root);
   }
