@@ -1,4 +1,4 @@
-// Package resourcemetrics reads current Sandbox measurements from a Prometheus-compatible query API.
+// Package resourcemetrics reads current Environment measurements from a Prometheus-compatible query API.
 package resourcemetrics
 
 import (

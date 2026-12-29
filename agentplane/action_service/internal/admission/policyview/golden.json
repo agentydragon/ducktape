@@ -100,7 +100,7 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-a"]
                     }
@@ -274,7 +274,7 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-read", "test-a"]
                     }
@@ -297,7 +297,7 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-a"]
                     }
@@ -510,7 +510,7 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-read", "test-a"]
                     }
@@ -640,7 +640,7 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-read", "test-a"]
                     }
@@ -726,7 +726,7 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-read", "test-a"]
                     }
@@ -1051,7 +1051,7 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-read", "test-a"]
                     }
@@ -1079,7 +1079,7 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-another-group": {
                       "names": ["test-c"]
                     },
@@ -1092,7 +1092,7 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-echo"]
                     }
@@ -1115,7 +1115,7 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-github": {
                       "names": ["search_code", "get_file_contents"]
                     }
@@ -1128,7 +1128,7 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-github": {
                       "names": ["get_file_contents"]
                     }
@@ -1138,13 +1138,13 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-home-assistant": {
                       "names": ["ha_call_service"]
                     }
                   },
                   "homeAssistantEntityControl": {
-                    "entitiesV2": {
+                    "entities": {
                       "fan.test_fan": {
                         "services": ["turn_off"]
                       },
@@ -1565,7 +1565,7 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-another-group": {
                       "names": ["test-c"]
                     },
@@ -1578,7 +1578,7 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-group": {
                       "names": ["test-echo"]
                     }
@@ -1601,7 +1601,7 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-github": {
                       "names": ["search_code", "get_file_contents"]
                     }
@@ -1614,7 +1614,7 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-github": {
                       "names": ["get_file_contents"]
                     }
@@ -1624,13 +1624,13 @@
               },
               {
                 "autoApprove": {
-                  "actionsV2": {
+                  "actions": {
                     "test-home-assistant": {
                       "names": ["ha_call_service"]
                     }
                   },
                   "homeAssistantEntityControl": {
-                    "entitiesV2": {
+                    "entities": {
                       "fan.test_fan": {
                         "services": ["turn_off"]
                       },

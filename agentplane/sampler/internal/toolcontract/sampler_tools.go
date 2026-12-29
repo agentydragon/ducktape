@@ -40,7 +40,7 @@ func execOutputSchema() *protocol.JSONSchema {
 // configuration: one remote environment (no environment_id), login shells allowed (default
 // allow_login_shell, so `login` is offered) and unified_exec_tty on.
 // Deviation: upstream always offers the approval parameters `sandbox_permissions`, `justification`
-// and `prefix_rule`; they are omitted because Agentplane's Sandbox, egress and Action Service own
+// and `prefix_rule`; they are omitted because Agentplane's Environment, egress and Action Service own
 // those boundaries (SPEC.md).
 // Codex rust-v0.162.1 core/src/tools/handlers/shell_spec.rs create_exec_command_tool_with_environment_id.
 func ExecCommandDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
@@ -52,7 +52,7 @@ func ExecCommandDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 			Type: "object", Required: []string{"cmd"}, AdditionalProperties: &closed,
 			Properties: map[string]protocol.JSONSchema{
 				"cmd":                      schemaString("Shell command to execute."),
-				"expected_incarnation_uid": schemaString("Optional execution Sandbox incarnation UID from authorized environment inspection. Rejects this command if the target has changed incarnation."),
+				"expected_incarnation_uid": schemaString("Optional execution Environment incarnation UID from authorized environment inspection. Rejects this command if the target has changed incarnation."),
 				"workdir":                  schemaString("Working directory for the command. Defaults to the turn cwd."),
 				"tty":                      schemaBoolean("True allocates a PTY for the command; false or omitted uses plain pipes."),
 				"yield_time_ms":            schemaNumber(fmt.Sprintf("Wait before yielding output. Defaults to %d ms; effective range is 250-%d ms.", min(10_000, b.ForegroundYieldMS), b.ForegroundYieldMS)),

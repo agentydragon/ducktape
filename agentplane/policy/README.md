@@ -19,10 +19,11 @@ The other directories are PolicyService's API and the client libraries other ser
   - `inboxaccess/`, `sessionaccess/`: Session inbox and Session permission checks.
 - `workloadclient/policyservice/`: resolution of workload certificates through PolicyService.
 
-## ActionPolicy typed-list rollout
+## ActionPolicy lists
 
-PolicyService accepts typed lists only. See the
-[rollout contract](typed_action_policy_migration.md) before changing a writer, CRD, JSON fixture, or stored record.
+Each `actions` entry contains `names`, and each Home Assistant `entities` entry contains `services`.
+These are ordered lists of strings. Caller-identity grants omit both maps. The typed maps keep protobuf
+field 14 on ActionPolicy and field 2 on EntityControl. The retired array tags remain reserved.
 
 ## PolicyBinding storage follow-up
 

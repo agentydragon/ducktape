@@ -81,22 +81,18 @@ func TestRejectRetiredOrUnknownListConstraints(t *testing.T) {
 
 func TestTypedPolicyJSON(t *testing.T) {
 	const canonical = `{"actions":{"ha":{"names":["ha_call_service"]}},"homeAssistantEntityControl":{"entities":{"light.office":{"services":["turn_on","turn_off"]}}}}`
-	const staged = `{"actionsV2":{"ha":{"names":["ha_call_service"]}},"homeAssistantEntityControl":{"entitiesV2":{"light.office":{"services":["turn_on","turn_off"]}}}}`
-	var a, b pb.ActionPolicy
-	if err := protojson.Unmarshal([]byte(canonical), &a); err != nil {
+	var policy pb.ActionPolicy
+	if err := protojson.Unmarshal([]byte(canonical), &policy); err != nil {
 		t.Fatal(err)
 	}
-	if err := protojson.Unmarshal([]byte(staged), &b); err != nil {
+	if err := CheckAction(&policy); err != nil {
 		t.Fatal(err)
-	}
-	if !proto.Equal(&a, &b) || CheckAction(&a) != nil {
-		t.Fatal("typed names resolve to different scopes")
 	}
 	for _, raw := range []string{
 		`{"actions":{"ha":["ha_call_service"]}}`,
 		`{"homeAssistantEntityControl":{"entities":{"light.office":["turn_on"]}}}`,
-		`{"actions":{"g":{"names":["read"]}},"actionsV2":{"g":{"names":["write"]}}}`,
-		`{"homeAssistantEntityControl":{"entities":{},"entitiesV2":{}}}`,
+		`{"actionsV2":{"g":{"names":["write"]}}}`,
+		`{"homeAssistantEntityControl":{"entitiesV2":{}}}`,
 	} {
 		if err := protojson.Unmarshal([]byte(raw), &pb.ActionPolicy{}); err == nil {
 			t.Errorf("accepted %s", raw)

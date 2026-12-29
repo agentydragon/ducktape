@@ -666,7 +666,7 @@ func (s *Store) RetireLostExecutorSession(ctx context.Context, owner Owner, sess
 }
 
 // RebindExecutorIncarnation accepts an authenticated execution-owner observation for the same
-// Sandbox UID. The new fence, handle retirement and model notice commit atomically before any
+// Environment UID. The new fence, handle retirement and model notice commit atomically before any
 // command can use the replacement incarnation.
 func (s *Store) RebindExecutorIncarnation(ctx context.Context, owner Owner, environmentUID, previousUID, replacementUID, notDispatchedProcessID string) error {
 	return s.rebindExecutorIncarnation(ctx, owner, environmentUID, previousUID, replacementUID, notDispatchedProcessID, "", nil)
@@ -711,12 +711,12 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, envi
 		}
 		session.Configuration = wire
 		if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_EXECUTOR, eventpb.ExecutionProgress_PHASE_INCARNATION_CHANGED, map[string]any{
-			"sandbox_uid": environmentUID, "previous_incarnation_uid": previousUID, "replacement_incarnation_uid": replacementUID,
+			"environment_uid": environmentUID, "previous_incarnation_uid": previousUID, "replacement_incarnation_uid": replacementUID,
 			"remote_outcome": NestedUnknown, "automatic_replay": false,
 		}); err != nil {
 			return err
 		}
-		notice := fmt.Sprintf("The execution Sandbox changed incarnation from %s to %s while retaining Sandbox UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Check required workspace files and run git status in repositories. Recreate missing temporary files and processes as needed.", previousUID, replacementUID, environmentUID)
+		notice := fmt.Sprintf("The execution Environment changed incarnation from %s to %s while retaining Environment UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Check required workspace files and run git status in repositories. Recreate missing temporary files and processes as needed.", previousUID, replacementUID, environmentUID)
 		if err := s.retireExecutorSession(ctx, tx, conversation, session, notDispatchedProcessID, notice); err != nil {
 			return err
 		}

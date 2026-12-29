@@ -56,17 +56,10 @@ async def container_mount_sources(
     return sources
 
 
-async def archive_runner_data(
-    crictl_command: tuple[str, ...],
-    cluster: Cluster,
-    name: str,
-    session_ids: list[str],
-    artifact_dir: Path,
-    *,
-    mount_sources: dict[str, Path] | None = None,
-    extra_backups: tuple[tuple[str, Path], ...] = (),
+async def _archive_runner_data(
+    crictl_command: tuple[str, ...], cluster: Cluster, name: str, session_ids: list[str], artifact_dir: Path
 ) -> dict[str, Any]:
-    sources = mount_sources or await container_mount_sources(crictl_command, cluster, name, artifact_dir)
+    sources = await container_mount_sources(crictl_command, cluster, name, artifact_dir)
     archive = artifact_dir / "runner-data.tar"
     partial_archive = artifact_dir / "runner-data.tar.partial"
     journal_dir = artifact_dir / "consistent-journals"
@@ -79,10 +72,6 @@ async def archive_runner_data(
         }
         for session_id in session_ids
     ]
-    backups.extend(
-        {"name": name, "source": str(source), "destination": str(journal_dir / f"{name}.sqlite")}
-        for name, source in extra_backups
-    )
     plan_path = artifact_dir / "archive-plan.json"
     manifest_path = artifact_dir / "archive-manifest.json"
     plan_path.write_text(
@@ -245,7 +234,7 @@ async def capture_cleanup_diagnostics(
         await asyncio.gather(*(capture_image_command(key, command) for key, command in image_commands.items()))
         persist()
         try:
-            diagnostics["runner_data"] = await archive_runner_data(
+            diagnostics["runner_data"] = await _archive_runner_data(
                 crictl_command, cluster, name, session_ids, artifact_dir
             )
         except Exception as error:

@@ -89,6 +89,18 @@ def test_archive_skips_only_successfully_backed_sqlite_sidecars(
     assert "state/durable.txt" in names
 
 
+def test_archive_omits_only_codex_staging_files(tmp_path: Path) -> None:
+    plan = _plan(tmp_path, [])
+    mount = tmp_path / "mount"
+    (mount / "codex").mkdir()
+    keep = {".tmp65K8aS", "codex/.tmp-notes", "codex/models_cache.json"}
+    for name in keep | {"codex/.tmp65K8aS"}:
+        (mount / name).touch()
+    assert runner_data_archive.capture(plan) == 0
+    with tarfile.open(tmp_path / "data.tar") as archive:
+        assert {entry.name for entry in archive if entry.isfile()} == {f"state/{name}" for name in keep}
+
+
 @pytest.mark.parametrize("filename", ["durable.txt", "notes.sqlite", "unbacked.sqlite-journal"])
 def test_archive_still_fails_for_unbacked_disappearing_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str

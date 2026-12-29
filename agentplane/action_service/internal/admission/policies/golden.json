@@ -50,7 +50,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "get_file_contents",
@@ -136,7 +136,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-home-assistant": {
              "names": [
               "ha_call_service"
@@ -144,7 +144,7 @@
             }
            },
            "homeAssistantEntityControl": {
-            "entitiesV2": {
+            "entities": {
              "light.kitchen": {
               "services": [
                "turn_on",
@@ -193,7 +193,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-group": {
              "names": [
               "test-action"
@@ -271,7 +271,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "get_file_contents",
@@ -302,7 +302,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "get_file_contents",
@@ -327,7 +327,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "get_file_contents",
@@ -421,7 +421,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "get_file_contents",
@@ -438,7 +438,7 @@
          },
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "get_file_contents",
@@ -515,7 +515,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "other-action"
@@ -588,7 +588,7 @@
         "grants": [
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "other-action"
@@ -607,7 +607,7 @@
          },
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "get_file_contents",
@@ -624,7 +624,7 @@
          },
          {
           "autoApprove": {
-           "actionsV2": {
+           "actions": {
             "test-github": {
              "names": [
               "get_file_contents"
@@ -707,7 +707,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -715,7 +715,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -751,7 +751,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -759,7 +759,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -795,7 +795,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -803,7 +803,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -842,7 +842,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -850,7 +850,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -886,7 +886,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -894,7 +894,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -930,7 +930,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -938,7 +938,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -974,7 +974,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -982,7 +982,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -1026,7 +1026,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -1034,7 +1034,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -1076,7 +1076,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -1084,7 +1084,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -1119,7 +1119,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -1127,7 +1127,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -1162,7 +1162,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -1170,7 +1170,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -1207,7 +1207,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -1215,7 +1215,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -1259,7 +1259,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -1267,7 +1267,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -1305,7 +1305,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -1313,7 +1313,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -1345,7 +1345,7 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "other-group": {
        "names": [
         "test-action"
@@ -1376,7 +1376,7 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "other-action"
@@ -1407,7 +1407,7 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -1444,7 +1444,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1480,7 +1480,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1516,7 +1516,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1551,7 +1551,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1594,7 +1594,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1637,7 +1637,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1674,7 +1674,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1710,7 +1710,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1746,7 +1746,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1785,7 +1785,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1823,7 +1823,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1868,7 +1868,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1913,7 +1913,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -1958,7 +1958,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2003,7 +2003,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2048,7 +2048,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2093,7 +2093,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2133,7 +2133,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2171,7 +2171,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2216,7 +2216,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2254,7 +2254,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2292,7 +2292,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2337,7 +2337,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2375,7 +2375,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2413,7 +2413,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2451,7 +2451,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2496,7 +2496,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2534,7 +2534,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2572,7 +2572,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2612,7 +2612,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2652,7 +2652,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2692,7 +2692,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2739,7 +2739,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2779,7 +2779,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2819,7 +2819,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2859,7 +2859,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2906,7 +2906,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2952,7 +2952,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -2998,7 +2998,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -3043,7 +3043,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3085,7 +3085,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3127,7 +3127,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3170,7 +3170,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3212,7 +3212,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3251,7 +3251,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3295,7 +3295,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3334,7 +3334,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3371,7 +3371,7 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3404,7 +3404,7 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3441,7 +3441,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3474,7 +3474,7 @@
    "arguments_json": "{\"a\": 100000000000000000001}",
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3513,7 +3513,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3555,7 +3555,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3594,7 +3594,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3633,7 +3633,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3674,7 +3674,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3716,7 +3716,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3759,7 +3759,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3811,7 +3811,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3853,7 +3853,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3898,7 +3898,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3933,7 +3933,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -3973,7 +3973,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4014,7 +4014,7 @@
    },
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4051,7 +4051,7 @@
   "GitHub public repository": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -4068,7 +4068,7 @@
   "GitHub repository": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-github": {
        "names": [
         "get_file_contents",
@@ -4088,7 +4088,7 @@
   "Home Assistant": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -4096,7 +4096,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -4112,7 +4112,7 @@
   "Home Assistant, a list of entity ids": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -4120,7 +4120,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen,light.hall": {
         "services": [
          "turn_on"
@@ -4135,7 +4135,7 @@
   "Home Assistant, a service with a dash": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -4143,7 +4143,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn-on"
@@ -4158,7 +4158,7 @@
   "Home Assistant, an entity id ending in a newline": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -4166,7 +4166,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen\n": {
         "services": [
          "turn_on"
@@ -4181,7 +4181,7 @@
   "Home Assistant, an entity id without a domain": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -4189,7 +4189,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "kitchen": {
         "services": [
          "turn_on"
@@ -4204,7 +4204,7 @@
   "Home Assistant, an uppercase entity id": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service"
@@ -4212,7 +4212,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "Light.Kitchen": {
         "services": [
          "turn_on"
@@ -4227,7 +4227,7 @@
   "Home Assistant, another Action": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-home-assistant": {
        "names": [
         "ha_call_service",
@@ -4236,7 +4236,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -4252,7 +4252,7 @@
   "Home Assistant, two groups": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-ha-a": {
        "names": [
         "ha_call_service"
@@ -4265,7 +4265,7 @@
       }
      },
      "homeAssistantEntityControl": {
-      "entitiesV2": {
+      "entities": {
        "light.kitchen": {
         "services": [
          "turn_on",
@@ -4281,7 +4281,7 @@
   "argument schema, a $ref to the 2020-12 metaschema": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4298,7 +4298,7 @@
   "argument schema, a Go-style named group pattern": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4319,7 +4319,7 @@
   "argument schema, a file $ref": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4336,7 +4336,7 @@
   "argument schema, a local $ref to nowhere": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4353,7 +4353,7 @@
   "argument schema, a lookahead pattern": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4374,7 +4374,7 @@
   "argument schema, a numeric $schema": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4391,7 +4391,7 @@
   "argument schema, a pattern that does not compile": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4412,7 +4412,7 @@
   "argument schema, a remote $ref": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4429,7 +4429,7 @@
   "argument schema, a string minimum": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4446,7 +4446,7 @@
   "argument schema, an $id that is not a URI": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4463,7 +4463,7 @@
   "argument schema, an unknown $schema": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4483,7 +4483,7 @@
   "argument schema, an unknown type": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4500,7 +4500,7 @@
   "argument schema, draft-03": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4522,7 +4522,7 @@
   "argument schema, draft-04": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4542,7 +4542,7 @@
   "argument schema, draft-07": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4562,7 +4562,7 @@
   "argument schema, empty": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4577,7 +4577,7 @@
   "argument schema, typical": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action"
@@ -4608,7 +4608,7 @@
   "exact actions": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action",
@@ -4624,7 +4624,7 @@
   "exact actions, a group key starting with a digit": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "1group": {
        "names": [
         "test-action"
@@ -4639,7 +4639,7 @@
   "exact actions, a group key with an uppercase letter": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "Test-Group": {
        "names": [
         "test-action"
@@ -4654,7 +4654,7 @@
   "exact actions, a name ending in a newline": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test-action\n"
@@ -4669,7 +4669,7 @@
   "exact actions, a name of 200 characters": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -4684,7 +4684,7 @@
   "exact actions, a name of 201 characters": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -4699,7 +4699,7 @@
   "exact actions, a name with a space": {
    "grant": {
     "autoApprove": {
-     "actionsV2": {
+     "actions": {
       "test-group": {
        "names": [
         "test action"

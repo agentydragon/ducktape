@@ -627,7 +627,7 @@ def add_backend_services(
     include_observer: bool,
 ) -> Construct:
     # Control-plane `memory_request`s below are the measured peak working set (`memory/peaks.json`
-    # in a suite's undeclared outputs) plus about half again, so the node keeps room for Sandboxes.
+    # in a suite's undeclared outputs) plus about half again, so the node keeps room for Environments.
     llm_ingress.LlmIngress(
         chart,
         "llm-ingress",
@@ -828,7 +828,7 @@ _CODEX_CONFIG = {
 
 def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.PodSetup:
     sandbox_pod.add_tool_config(chart, env)
-    sandbox_sidecar_resources = k8s.ResourceRequirements(
+    environment_sidecar_resources = k8s.ResourceRequirements(
         requests={
             "cpu": k8s.Quantity.from_string(Cpu.millis(10).amount),
             "memory": k8s.Quantity.from_string(Size.mebibytes(32).as_string()),
@@ -839,7 +839,7 @@ def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.PodSetup:
         "pod-setup",
         env,
         image=ENVIRONMENT_TOOLS_IMAGE,
-        # Sized so the pod suites' concurrent Sandboxes fit the nested node; the limits make an
+        # Sized so the pod suites' concurrent Environments fit the nested node; the limits make an
         # outgrown request an OOM kill rather than a silent squeeze. Measured working sets:
         # `memory/peaks.json` in the suite's undeclared outputs.
         environment_runtime_resources=k8s.ResourceRequirements(
@@ -849,7 +849,7 @@ def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.PodSetup:
             },
             limits={"memory": k8s.Quantity.from_string(Size.gibibytes(1).as_string())},
         ),
-        sidecar_resources=sandbox_sidecar_resources,
+        sidecar_resources=environment_sidecar_resources,
         image_pull_secret_names=(),
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
         codex_config_values=_CODEX_CONFIG,
