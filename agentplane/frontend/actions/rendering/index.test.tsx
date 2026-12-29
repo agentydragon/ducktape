@@ -12,7 +12,7 @@ import { CallToolResultView, type CallToolResult } from "../call_tool_result";
 import { installActionRpc, button, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
 import { mount } from "../testing/registry_harness";
 import { ACTION_NOTIFICATION_FORMATTERS } from "../notifications";
-import { executionResult, type PresentedAction } from "../presentation";
+import { actionPresentation, executionResult, type PresentedAction } from "../presentation";
 import { ACTION_RENDERERS, appActionRendering } from "./index";
 
 function identity(group: string, name: string): PresentedAction {
@@ -66,6 +66,20 @@ describe("Action presentation slots", () => {
         group
       ).toEqual([]);
     }
+  });
+
+  it("gives every reviewed presentation contract a push notification format", () => {
+    // Requests carry the contract, not the mount's group and tool name, so look it up as a renamed mount.
+    const action = create(ActionIdentitySchema, { group: "renamed-mount", name: "renamed-tool" });
+    const contracts = [...ACTION_RENDERERS.values()].flatMap((renderers) =>
+      [...renderers.values()].flatMap((presentation) => presentation.presentationContract ?? [])
+    );
+    expect(
+      contracts.filter(
+        (presentationContract) =>
+          actionPresentation(ACTION_NOTIFICATION_FORMATTERS, { ...action, presentationContract }) === undefined
+      )
+    ).toEqual([]);
   });
 
   it("shows the Environment page token without exposing its opaque cursor", async () => {
