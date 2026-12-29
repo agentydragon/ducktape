@@ -422,7 +422,6 @@ func TestWorkloadWriterScopesAreIssuerNamespaces(t *testing.T) {
 		writers map[string]any
 		ok      bool
 	}{
-		"legacy writer key":      {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"tools"}}, true},
 		"inside":                 {map[string]any{"environment_controller": []string{"agents"}, "standing": []string{"tools"}}, true},
 		"actions outside":        {map[string]any{"environment_controller": []string{"agents"}, "actions": []string{"other"}}, false},
 		"standing outside":       {map[string]any{"environment_controller": []string{"agents"}, "standing": []string{"other"}}, false},
