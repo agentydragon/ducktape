@@ -160,7 +160,6 @@ var (
 	}
 	writerServiceMethods = []string{
 		policypb.PolicyService_RevokeEnvironmentPolicyBinding_FullMethodName,
-		policypb.PolicyService_RevokeSandboxPolicyBinding_FullMethodName,
 		policypb.PolicyService_DeleteIdentity_FullMethodName,
 		policypb.PolicyService_CreateIdentity_FullMethodName,
 		policypb.PolicyService_GrantIdentityPolicyBinding_FullMethodName,
