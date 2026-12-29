@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"google.golang.org/protobuf/proto"
@@ -28,9 +27,8 @@ func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 type fixture struct {
 	t     *testing.T
 	index *Index
-	// policy holds the PolicySets and PolicyBindings, callers the accounts they name, and elsewhere is a namespace
-	// the Informer does not read.
-	policy, callers, elsewhere string
+	// policy holds the PolicySets and PolicyBindings, and elsewhere is a namespace the Informer does not read.
+	policy, elsewhere string
 	// identities is PolicyService over the policy namespace; the Informer's Identity view and f.identity use it.
 	identities, otherPolicies *policyservicetesting.Fixture
 }
@@ -40,7 +38,7 @@ func newFixture(t *testing.T) *fixture {
 	prefix := fmt.Sprintf("test-%d", fixtures.Add(1))
 	f := &fixture{
 		t:      t,
-		policy: prefix + "-policy", callers: prefix + "-callers", elsewhere: prefix + "-elsewhere",
+		policy: prefix + "-policy", elsewhere: prefix + "-elsewhere",
 	}
 	f.identities = policyservicetesting.New(t, f.policy, peertls.SessionsURI)
 	f.otherPolicies = policyservicetesting.New(t, f.elsewhere, peertls.SessionsURI)
@@ -88,10 +86,13 @@ func (f *fixture) policySet(name string, rules ...*resourcepb.Grant) *policypb.P
 	}
 }
 
-func (f *fixture) policyBinding(namespace, name string, subject reader.ServiceAccount, sets ...string) *policypb.PolicyBinding {
+func (f *fixture) policyBinding(namespace, name string, subject auth.Identity, sets ...string) *policypb.PolicyBinding {
 	return &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: name},
-		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyspec.RequestedSets(sets...)},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
+			PolicySetRefs: policyspec.RequestedSets(sets...),
+		},
 	}
 }
 

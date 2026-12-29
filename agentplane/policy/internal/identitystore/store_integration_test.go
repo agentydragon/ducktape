@@ -168,7 +168,7 @@ func TestBindingWritesProjectExpiry(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
 	binding := &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Namespace: "tools", Name: "account"},
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
 		PolicySetRefs: []*resourcepb.SetReference{{Uid: secondUID}},
 		ExpiresAt:     timestamppb.New(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)),
 	}}

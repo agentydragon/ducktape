@@ -2,9 +2,8 @@
 // type's rules and the bindings that grant them, kept current by PolicyService watches. A service
 // that owns a binding condition can report it with WatchRulesAndReport.
 //
-// A lookup names its Subject: a ServiceAccount, or an Identity by name and UID. A binding of a
-// ServiceAccount subject answers only a ServiceAccount lookup, and a binding of an Identity subject
-// only an Identity lookup while the live Identity of that name has the lookup's UID.
+// A lookup names an Identity incarnation by UID. A binding of an Identity subject answers it only
+// while that incarnation is live; an allIdentities binding answers every live Identity.
 package reader
 
 import (

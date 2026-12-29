@@ -63,7 +63,7 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 		})
 }
 
-// selectBindings requires an explicit subject: a service caller has no account identity.
+// selectBindings requires an explicit selector: a service caller has no Identity of its own.
 func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identitystore.PolicyRecord, *resourcepb.Subject) bool, error) {
 	switch selector := request.GetSelector().(type) {
 	case *policypb.WatchPolicyBindingsRequest_IdentityUid:
@@ -86,14 +86,8 @@ func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identity
 		return func(_ identitystore.PolicyRecord, bound *resourcepb.Subject) bool {
 			return bound.GetIdentity() != nil || bound.GetAllIdentities()
 		}, nil
-	case *policypb.WatchPolicyBindingsRequest_Subject, nil:
-		subject := request.GetSubject()
-		if subject.GetNamespace() == "" || subject.GetName() == "" {
-			return nil, status.Error(codes.InvalidArgument, "subject namespace and name are required")
-		}
-		return func(_ identitystore.PolicyRecord, bound *resourcepb.Subject) bool {
-			return bound.GetSelector() == nil && bound.GetNamespace() == subject.GetNamespace() && bound.GetName() == subject.GetName()
-		}, nil
+	case nil:
+		return nil, status.Error(codes.InvalidArgument, "a binding selector is required")
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown binding selector")
 	}

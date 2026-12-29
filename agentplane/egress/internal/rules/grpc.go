@@ -27,29 +27,20 @@ type Service struct {
 
 func NewService(index *policy.Index) *Service { return &Service{index: index} }
 
-// GetRules must be admitted by auth.AnySubject: an Identity caller is read from its admission.
+// GetRules must be admitted by auth.AnySubject: the Identity caller is read from its admission. Bindings name only
+// Identities, so any other caller is refused.
 func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest) (*egressrulespb.GetRulesResponse, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var subject reader.Subject
-	response := &egressrulespb.GetRulesResponse{}
-	if admitted, ok := admission.(auth.IdentityAdmission); ok {
-		identity := admitted.Caller.Identity
-		subject = reader.Identity{UID: identity.UID}
-		response.Caller = &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
-	} else {
-		principal, err := auth.Caller(ctx)
-		if err != nil {
-			return nil, err
-		}
-		subject = reader.ServiceAccount{Namespace: principal.Account.Namespace, Name: principal.Account.Name}
-		response.Caller = &egressrulespb.GetRulesResponse_Subject{
-			Subject: &identitypb.ServiceAccount{Namespace: principal.Account.Namespace, Name: principal.Account.Name},
-		}
+	admitted, ok := admission.(auth.IdentityAdmission)
+	if !ok {
+		return nil, status.Error(codes.PermissionDenied, "only an Identity caller has egress rules")
 	}
-	if response.Policies, err = policiesOf(s.index.ListEffectivePolicies(subject)); err != nil {
+	identity := admitted.Caller.Identity
+	response := &egressrulespb.GetRulesResponse{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
+	if response.Policies, err = policiesOf(s.index.ListEffectivePolicies(reader.Identity{UID: identity.UID})); err != nil {
 		slog.Error("egress rules not presentable", "error", err)
 		return nil, status.Error(codes.Internal, "egress rules not presentable")
 	}

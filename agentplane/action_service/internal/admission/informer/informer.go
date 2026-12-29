@@ -57,10 +57,10 @@ func (i *Index) AdmitsIdentity(identity auth.Identity) (admitted, available bool
 	return true, true
 }
 
-// Resolve is the subject's PolicyBindings in name order, each with how the sets it names stand, and whether the Index
+// Resolve is the Identity's PolicyBindings in name order, each with how the sets it names stand, and whether the Index
 // was available to read them: nothing when it was not. The Policy Controller deletes a binding at expiry. Admission
 // and the policy views read this one resolution, so what a view reports and what admission decides cannot drift.
-func (i *Index) Resolve(subject reader.Subject) ([]reader.BindingResolution[policies.Policy], bool) {
+func (i *Index) Resolve(subject reader.Identity) ([]reader.BindingResolution[policies.Policy], bool) {
 	if !i.Health.Available() {
 		return nil, false
 	}
@@ -70,7 +70,7 @@ func (i *Index) Resolve(subject reader.Subject) ([]reader.BindingResolution[poli
 // ResolveBindings is the caller's PolicyBindings as admission decides from them, in name order, each with the sets it
 // names that exist and parse; a missing or refused set contributes nothing. Nothing while the Index is unavailable, so
 // every request then waits for an operator.
-func (i *Index) ResolveBindings(caller reader.Subject) []policies.Binding {
+func (i *Index) ResolveBindings(caller reader.Identity) []policies.Binding {
 	resolved, _ := i.Resolve(caller)
 	var bindings []policies.Binding
 	for _, bound := range resolved {

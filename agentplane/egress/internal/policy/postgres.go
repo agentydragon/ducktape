@@ -33,7 +33,7 @@ func (PostgresAdmission) GoString() string { return "PostgresAdmission{redacted}
 
 // EvaluatePostgres requires a unique credential for the requested endpoint, role and database.
 // A placeholder selects a credential only after this lookup: SCRAM does not reveal the password.
-func (i *Index) EvaluatePostgres(caller reader.Subject, request PostgresRequest, known bool) (PostgresAdmission, decision.Reason) {
+func (i *Index) EvaluatePostgres(caller reader.Identity, request PostgresRequest, known bool) (PostgresAdmission, decision.Reason) {
 	var grants []reader.Grant[resources.Rule]
 	if known {
 		grants = i.Rules.KnownGrants(caller)

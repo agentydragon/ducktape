@@ -73,14 +73,14 @@ func policyUpstream(t *testing.T, service policypb.PolicyServiceServer) streamht
 	}).PolicyHTTP
 }
 
-func TestPolicyConnectFacadeUsesAppSVIDAndSubject(t *testing.T) {
+func TestPolicyConnectFacadeUsesAppSVID(t *testing.T) {
 	service := &policyFacadeService{}
 	server := connectTestServer(t, policyUpstream(t, service), "")
 	client := connect.NewClient[policypb.WatchPolicyBindingsRequest, policypb.WatchPolicyBindingsResponse](
 		server.Client(), server.URL+policypb.PolicyService_WatchPolicyBindings_FullMethodName,
 	)
 	var message policypb.WatchPolicyBindingsRequest
-	if err := protojson.Unmarshal([]byte(`{"subject":{"namespace":"agents","name":"alice"}}`), &message); err != nil {
+	if err := protojson.Unmarshal([]byte(`{"everyIdentity":true}`), &message); err != nil {
 		t.Fatal(err)
 	}
 	request := connect.NewRequest(&message)
@@ -91,9 +91,6 @@ func TestPolicyConnectFacadeUsesAppSVIDAndSubject(t *testing.T) {
 	defer stream.Close()
 	if !stream.Receive() || stream.Msg().GetCaughtUp() == nil {
 		t.Fatalf("policy watch response = %v, err = %v", stream.Msg(), stream.Err())
-	}
-	if service.request.GetSubject().GetNamespace() != "agents" || service.request.GetSubject().GetName() != "alice" {
-		t.Fatalf("request = %v", service.request)
 	}
 	if service.admission != (auth.ServiceAdmission{Caller: auth.ServicePrincipal{SPIFFEID: peertls.AppURI}}) {
 		t.Fatalf("admission = %#v", service.admission)

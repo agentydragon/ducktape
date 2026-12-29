@@ -1,57 +1,19 @@
 package policyservice
 
 import (
-	"errors"
 	"testing"
-
-	"github.com/google/uuid"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"google.golang.org/protobuf/proto"
 )
 
-// SeedDatabasePolicyBinding creates Identity bindings through the policy manager.
-// ServiceAccount fixtures represent persisted records from before Identity-only admission.
+// SeedDatabasePolicyBinding creates a binding through the policy manager.
 func (f *Fixture) SeedDatabasePolicyBinding(t *testing.T, name string, spec *resourcepb.PolicyBindingSpec) {
 	t.Helper()
-	if subject := spec.GetSubject(); subject.GetIdentity() == nil && subject.GetNamespace() != "" && subject.GetName() != "" {
-		f.seedLegacyBinding(t, name, spec)
-		return
-	}
 	if _, err := f.policyManager(t).CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{Name: name, Spec: spec}); err != nil {
 		t.Fatalf("create PolicyBinding %q: %v", name, err)
-	}
-}
-
-// Reader tests still need pre-upgrade records until ServiceAccount readers retire, so these are written to the
-// store directly.
-func (f *Fixture) seedLegacyBinding(t *testing.T, name string, wire *resourcepb.PolicyBindingSpec) {
-	t.Helper()
-	binding := &recordspb.PolicyBinding{Generation: 1, Spec: proto.CloneOf(wire)}
-	err := f.records.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
-		for _, ref := range binding.GetSpec().GetPolicySetRefs() {
-			if ref.GetUid() != "" {
-				ref.Name = ""
-				continue
-			}
-			set, err := tx.Policy(identitystore.Set, ref.GetName())
-			if err != nil && !errors.Is(err, identitystore.ErrPolicyNotFound) {
-				return err
-			}
-			if errors.Is(err, identitystore.ErrPolicyNotFound) {
-				// Model a target deleted after admission.
-				set.UID = uuid.New()
-			}
-			ref.Name, ref.Uid = "", set.UID.String()
-		}
-		return tx.Insert(&identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uuid.New(), Proto: binding})
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 

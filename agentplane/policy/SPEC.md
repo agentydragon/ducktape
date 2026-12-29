@@ -78,14 +78,14 @@ also fixes the historical create digest independently of the pinned record.
 ## Grants
 
 A `PolicyBinding` grants until deletion or expiry. It pins each PolicySet by UID.
-The usual subject pins one Identity by UID. Only policy managers can use
+The subject pins one Identity by UID, or is `allIdentities: true`. Only policy managers can use
 `subject: {allIdentities: true}` on CreatePolicyBinding or UpdatePolicyBinding.
 This grants the referenced sets to every live Identity in the policy namespace,
-including future ones. It never matches ServiceAccounts or direct service peers.
-An all-Identities binding cannot have an owner or other subject fields.
-The `identity` and `allIdentities` fields are mutually exclusive. A legacy
-ServiceAccount uses only `namespace` and `name`. Explicit `allIdentities: false`
-is invalid, even with a ServiceAccount name and namespace.
+including future ones. It never matches a ServiceAccount or a direct service peer.
+An all-Identities binding cannot have an owner.
+The `identity` and `allIdentities` fields are mutually exclusive, and explicit
+`allIdentities: false` is invalid. The retired ServiceAccount `namespace` and `name`
+fields are reserved; a write that carries them is refused.
 Operator grants still require one Identity.
 
 The `auto_approve` evaluator `caller_identity` selects by resolved execution mode alone.
@@ -306,8 +306,8 @@ change. An independent grant can still authorize the same request.
 ## Policy resource watches
 
 `PolicyService` serves the policy namespace on every controller replica.
-[`WatchPolicyBindings`](api/policy_service.proto) selects one legacy ServiceAccount,
-one exact Identity UID, all Identity subjects or all bindings.
+[`WatchPolicyBindings`](api/policy_service.proto) selects one exact Identity UID,
+all Identity subjects or all bindings.
 Readers must supply a selector. They can also watch PolicySets and Identities,
 use `GetIdentity` for a record missing from their watch or call
 `ListPolicySetNames` for a sorted snapshot.
@@ -316,8 +316,8 @@ An Identity selector compares the binding's stored `identity_uid` foreign key. I
 falls back to the subject name. The old name selector's field number and JSON name are reserved;
 the UID selector uses a new field number so mixed-version clients and servers fail closed during rollout.
 The typed `spec.subject.identity.uid` is the only RPC representation of a binding's subject UID.
-Every stored binding decode checks it against `identity_uid`; ServiceAccount and `allIdentities`
-subjects require a null column. The redundant `subject_identity_uid` response field is retired with
+Every stored binding decode checks it against `identity_uid`; an `allIdentities`
+subject requires a null column. The redundant `subject_identity_uid` response field is retired with
 its number and name reserved. New clients use the typed subject when reading older servers; an older
 client may lack a binding reference in its display when connected to a new server, while
 `DeleteIdentity` independently checks references and refuses the deletion on the server.

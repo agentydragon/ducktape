@@ -11,14 +11,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb.GetActionPolicyRequest) (*action_servicepb.GetActionPolicyResponse, error) {
-	policy, err := s.actionPolicy(ctx, request.GetSubject(), request.IdentityUid, request.ProtoReflect().GetUnknown(), true)
+	policy, err := s.actionPolicy(ctx, request.IdentityUid, request.ProtoReflect().GetUnknown(), true)
 	if err != nil {
 		return nil, err
 	}
@@ -27,12 +25,12 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 
 // actionPolicy resolves GetActionPolicy's and WatchActionPolicy's shared selector. unknown is the request's unknown
 // fields.
-func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceAccount, identityUID *string, unknown []byte, refresh bool) (*action_servicepb.CallerActionPolicy, error) {
-	var subject reader.Subject
+func (s *Service) actionPolicy(ctx context.Context, identityUID *string, unknown []byte, refresh bool) (*action_servicepb.CallerActionPolicy, error) {
+	var subject reader.Identity
 	viewer := policyview.Workload
 	switch principal := grpcgate.Admitted(ctx).Principal.(type) {
-	case store.Owner:
-		subject = policySubject(principal)
+	case store.IdentityPrincipal:
+		subject = reader.Identity{UID: principal.Identity.UID}
 	case store.OperatorPrincipal:
 		viewer = policyview.Operator
 	}
@@ -41,20 +39,13 @@ func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceA
 		return nil, invalidRequest("unknown policy selector")
 	}
 	switch {
-	case account != nil && identityUID != nil:
-		return nil, invalidRequest("set only one policy selector")
-	case account != nil:
-		if len(validation.IsDNS1123Label(account.GetNamespace())) != 0 || len(validation.IsDNS1123Subdomain(account.GetName())) != 0 {
-			return nil, invalidRequest("subject must set a valid ServiceAccount namespace and name")
-		}
-		subject = reader.ServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}
 	case identityUID != nil:
 		if !canonicaluuid.Valid(*identityUID) {
 			return nil, invalidRequest("identity_uid must be a canonical UUID")
 		}
 		subject, _ = s.policy.Rules.IdentityByUID(*identityUID)
-	case subject == nil:
-		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
+	case subject.UID == "":
+		return nil, invalidRequest("name an Identity: only an Identity caller has a policy of its own")
 	}
 	// The policy read may land on a different replica than ListActionGroups.
 	// Warm missing rosters on opening, never in response to a watch wakeup.
@@ -83,7 +74,7 @@ func (s *Service) WatchActionPolicy(request *action_servicepb.WatchActionPolicyR
 		catalogChanged := s.catalog.Changed()
 		rulesChanged := s.policy.Rules.Changed()
 		healthChanged := s.policy.Health.Changed()
-		current, err := s.actionPolicy(ctx, request.GetSubject(), request.IdentityUid, request.ProtoReflect().GetUnknown(), previous == nil)
+		current, err := s.actionPolicy(ctx, request.IdentityUid, request.ProtoReflect().GetUnknown(), previous == nil)
 		if err != nil {
 			return err
 		}

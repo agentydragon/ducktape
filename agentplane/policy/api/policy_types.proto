@@ -108,9 +108,8 @@ message IdentityRef {
 }
 
 message Subject {
-  // Legacy ServiceAccount subjects use both fields and no selector.
-  string namespace = 1 [json_name = "namespace"];
-  string name = 2 [json_name = "name"];
+  reserved 1, 2;
+  reserved "namespace", "name";
   oneof selector {
     IdentityRef identity = 3 [json_name = "identity"];
     // Privileged PolicyBinding authors only. Only true is valid.

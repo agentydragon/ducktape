@@ -17,7 +17,7 @@ import (
 
 // rulesWith is ProtoJSON for one rule that carries a credential with these targets.
 func rulesWith(targets string) string {
-	return fmt.Sprintf(`{"subject":{"namespace":"test-ns","name":"test-environment"},"policies":[{"name":"test-policy","rules":[
+	return fmt.Sprintf(`{"identity":{"name":"test-agent","uid":"test-uid"},"policies":[{"name":"test-policy","rules":[
 		{"hosts":["api.example.test"],"methods":{"values":["GET"]},"credential":{"name":"test-credential","description":"d","placeholder":"agentplane-credential-test-credential","targets":%s}},
 		{"hosts":["open.example.test"],"credential":null}]}]}`, targets)
 }
@@ -67,7 +67,7 @@ func TestRulesTextShowsHowToPresentTheCredential(t *testing.T) {
 				t.Fatal(err)
 			}
 			stdout, err := rulesText(rules)
-			want := "subject test-ns/test-environment\n" + rule + tc.want + "  d\n" + openRule
+			want := "identity  test-agent  test-uid\n" + rule + tc.want + "  d\n" + openRule
 			if err != nil || strings.TrimSpace(stdout) != want {
 				t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
 			}
@@ -75,19 +75,9 @@ func TestRulesTextShowsHowToPresentTheCredential(t *testing.T) {
 	}
 }
 
-func TestRulesTextNamesAnIdentityCaller(t *testing.T) {
-	stdout, err := rulesText(&egressrulespb.GetRulesResponse{
-		Caller:   &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "test-agent", Uid: "test-uid"}},
-		Policies: []*egressrulespb.Policy{{Name: "test-policy", Rules: []*egressrulespb.Rule{{Hosts: []string{"open.example.test"}}}}},
-	})
-	if want := "identity  test-agent  test-uid\ntest-policy  open.example.test  *  *"; err != nil || strings.TrimSpace(stdout) != want {
-		t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
-	}
-}
-
 func TestRulesTextShowsPostgresConnectionDetailsAndPasswordPlaceholder(t *testing.T) {
 	rules := &egressrulespb.GetRulesResponse{
-		Caller: &egressrulespb.GetRulesResponse_Subject{Subject: &identitypb.ServiceAccount{Namespace: "test-ns", Name: "db-reader"}},
+		Identity: &identitypb.Identity{Name: "test-agent", Uid: "test-uid"},
 		Policies: []*egressrulespb.Policy{{Name: "database", Rules: []*egressrulespb.Rule{{
 			Postgres: &egressrulespb.PostgresRule{
 				Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
@@ -100,7 +90,7 @@ func TestRulesTextShowsPostgresConnectionDetailsAndPasswordPlaceholder(t *testin
 		}}}},
 	}
 	stdout, err := rulesText(rules)
-	want := "subject test-ns/db-reader\ndatabase  postgres postgres.example.test:6432  databases \"application\",\"analytics\"  username \"app-reader\"  cluster-internal  credential db-reader: send PostgreSQL password agentplane-credential-db-reader  read-only database login"
+	want := "identity  test-agent  test-uid\ndatabase  postgres postgres.example.test:6432  databases \"application\",\"analytics\"  username \"app-reader\"  cluster-internal  credential db-reader: send PostgreSQL password agentplane-credential-db-reader  read-only database login"
 	if err != nil || strings.TrimSpace(stdout) != want {
 		t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
 	}
@@ -136,7 +126,7 @@ func TestEgressRulesUsesGRPCAndDisplaysTheResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, output, stderr := invoke(egressEnv(endpoint), "egress", "rules", "--json")
-	if code != 0 || decodeObject(t, output)["subject"] == nil || strings.Join(fake.authorization(), ",") != "Bearer "+testCredential {
+	if code != 0 || decodeObject(t, output)["identity"] == nil || strings.Join(fake.authorization(), ",") != "Bearer "+testCredential {
 		t.Fatalf("exit %d, output %q, stderr %q, authorization %v", code, output, stderr, fake.authorization())
 	}
 	code, output, _ = invoke(egressEnv(endpoint), "egress", "rules")

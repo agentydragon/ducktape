@@ -14,6 +14,19 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// subject is the Identity the unit tests' bindings name. An Index grants it only once PutIdentity has observed it.
+var (
+	subject        = Identity{UID: "test-subject-uid"}
+	bindingSubject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}}
+)
+
+// newSubjectIndex is an Index that has observed subject.
+func newSubjectIndex() *Index[[]string] {
+	index := NewIndex(testRuleType, parseHosts)
+	index.PutIdentity(subject.UID)
+	return index
+}
+
 func TestResolveSeparatesMissingRefusedAndGranting(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-web", 2))
@@ -40,7 +53,7 @@ func TestResolveSeparatesMissingRefusedAndGranting(t *testing.T) {
 }
 
 func TestUnknownConstraintWithdrawsPreviousBinding(t *testing.T) {
-	index := NewIndex(testRuleType, parseHosts)
+	index := newSubjectIndex()
 	index.PutPolicySet(testSet("test-own", 1))
 	binding := &policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: testRefs("test-own")}}
 	index.PutBinding(binding)
@@ -55,7 +68,7 @@ func TestUnknownConstraintWithdrawsPreviousBinding(t *testing.T) {
 }
 
 func TestGrantsAreTheCallersBindingsWithRulesOfTheType(t *testing.T) {
-	index := NewIndex(testRuleType, parseHosts)
+	index := newSubjectIndex()
 	index.PutPolicySet(testSet("test-own", 1))
 	// Another reader's rule sits beside this reader's, and keeps its position in the numbering.
 	index.PutPolicySet(&policypb.PolicySet{
@@ -68,15 +81,13 @@ func TestGrantsAreTheCallersBindingsWithRulesOfTheType(t *testing.T) {
 		Identity: &policypb.PolicyResourceIdentity{Uid: "uid-test-other-reader", Name: "test-other-reader"},
 		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}}},
 	})
-	other := &resourcepb.Subject{Namespace: subject.Namespace, Name: "test-other-workload"}
-	// An Identity subject never answers a ServiceAccount lookup.
-	identity := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "test-uid"}}}
+	index.PutIdentity("test-other-uid")
+	other := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "test-other-uid"}}}
 	for name, binding := range map[string]*resourcepb.PolicyBindingSpec{
 		"test-b":           {Subject: bindingSubject, PolicySetRefs: testRefs("test-mixed", "test-missing", "test-own")},
 		"test-a":           {Subject: bindingSubject, PolicySetRefs: testRefs("test-own")},
 		"test-other-sets":  {Subject: bindingSubject, PolicySetRefs: testRefs("test-other-reader")},
 		"test-other-agent": {Subject: other, PolicySetRefs: testRefs("test-own")},
-		"test-identity":    {Subject: identity, PolicySetRefs: testRefs("test-own")},
 	} {
 		index.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: binding})
 	}
@@ -95,7 +106,7 @@ func TestGrantsAreTheCallersBindingsWithRulesOfTheType(t *testing.T) {
 }
 
 func TestBindingsAreEveryBindingNamingTheSubjectWithEachSetsStanding(t *testing.T) {
-	index := NewIndex(testRuleType, parseHosts)
+	index := newSubjectIndex()
 	index.PutPolicySet(testSet("test-own", 1))
 	index.PutPolicySet(&policypb.PolicySet{
 		Identity:   &policypb.PolicyResourceIdentity{Uid: "uid-test-other-reader", Name: "test-other-reader"},
@@ -106,14 +117,12 @@ func TestBindingsAreEveryBindingNamingTheSubjectWithEachSetsStanding(t *testing.
 		Identity: &policypb.PolicyResourceIdentity{Uid: "uid-test-broken", Name: "test-broken"},
 		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{}}}}},
 	})
-	other := &resourcepb.Subject{Namespace: subject.Namespace, Name: "test-other-workload"}
-	// An Identity subject never answers a ServiceAccount lookup.
-	identity := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "test-uid"}}}
+	index.PutIdentity("test-other-uid")
+	other := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "test-other-uid"}}}
 	for name, binding := range map[string]*resourcepb.PolicyBindingSpec{
 		"test-b":           {Subject: bindingSubject, PolicySetRefs: testRefs("test-broken", "test-own", "test-missing")},
 		"test-a":           {Subject: bindingSubject, PolicySetRefs: testRefs("test-other-reader")},
 		"test-other-agent": {Subject: other, PolicySetRefs: testRefs("test-own")},
-		"test-identity":    {Subject: identity, PolicySetRefs: testRefs("test-own")},
 	} {
 		index.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: binding})
 	}
@@ -122,8 +131,8 @@ func TestBindingsAreEveryBindingNamingTheSubjectWithEachSetsStanding(t *testing.
 	if len(got) != 2 || got[0].Binding.GetIdentity().GetName() != "test-a" || got[1].Binding.GetIdentity().GetName() != "test-b" {
 		t.Fatalf("Bindings = %+v", got)
 	}
-	if got := index.Bindings(ServiceAccount{}); len(got) != 0 {
-		t.Errorf("Bindings of the zero ServiceAccount = %+v, want none", got)
+	if got := index.Bindings(Identity{}); len(got) != 0 {
+		t.Errorf("Bindings of the zero Identity = %+v, want none", got)
 	}
 	// A set of another reader's rules still stands, with what it grants this one: nothing.
 	if sets := got[0].Sets; len(sets) != 1 || sets[0].Name != "test-other-reader" || sets[0].Generation != 3 || len(sets[0].Rules) != 0 {
@@ -143,7 +152,7 @@ func TestBindingsAreEveryBindingNamingTheSubjectWithEachSetsStanding(t *testing.
 // A binding past its expiresAt stops granting under a live index, though nothing deletes it: the
 // controller may be down.
 func TestExpiredBindingStopsGrantingWithoutADelete(t *testing.T) {
-	index := NewIndex(testRuleType, parseHosts)
+	index := newSubjectIndex()
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	index.now = func() time.Time { return now }
 	index.PutPolicySet(testSet("test-own", 1))
@@ -166,7 +175,7 @@ func TestExpiredBindingStopsGrantingWithoutADelete(t *testing.T) {
 
 // Watchers of the index learn of an expiry at its deadline, with no event from the API server.
 func TestExpiryNotifiesWatchers(t *testing.T) {
-	index := NewIndex(testRuleType, parseHosts)
+	index := newSubjectIndex()
 	index.PutPolicySet(testSet("test-own", 1))
 	expiresAt := timestamppb.New(time.Now().Add(100 * time.Millisecond))
 	index.PutBinding(&policypb.PolicyBinding{
@@ -180,8 +189,7 @@ func TestExpiryNotifiesWatchers(t *testing.T) {
 	}
 }
 
-// An identity binding expires the way a ServiceAccount one does: at its deadline, watchers learn of
-// it, and it stops granting with no delete.
+// An identity binding expires at its deadline: watchers learn of it, and it stops granting with no delete.
 func TestAnExpiredIdentityBindingStopsGrantingWithoutADelete(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
@@ -307,7 +315,7 @@ func TestAllIdentitiesBinding(t *testing.T) {
 		},
 	}
 	index.PutBinding(binding)
-	check := func(caller Subject, want int) {
+	check := func(caller Identity, want int) {
 		t.Helper()
 		if len(index.Grants(caller)) != want || len(index.Bindings(caller)) != want {
 			t.Fatalf("caller %v: grants %v, bindings %v, want %d", caller, index.Grants(caller), index.Bindings(caller), want)
@@ -317,23 +325,17 @@ func TestAllIdentitiesBinding(t *testing.T) {
 	check(original, 0)
 	index.PutIdentity(original.UID)
 	check(original, 1)
-	check(ServiceAccount{}, 0)
-	check(ServiceAccount{Namespace: "ns", Name: "agent"}, 0)
+	check(Identity{}, 0)
 	next := Identity{UID: "replacement"}
 	index.DeleteIdentity(original.UID)
 	index.PutIdentity(next.UID)
 	check(original, 0)
 	check(next, 1)
 	shared := binding.Spec.Subject
-	binding.Spec.Subject = &resourcepb.Subject{Namespace: "ns", Name: "agent", Selector: &resourcepb.Subject_AllIdentities{AllIdentities: false}}
+	binding.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: false}}
 	index.PutBinding(binding)
 	check(next, 0)
-	check(ServiceAccount{Namespace: "ns", Name: "agent"}, 0)
 	binding.Spec.Subject = shared
-	binding.Spec.Subject.Name = "mixed"
-	index.PutBinding(binding)
-	check(next, 0)
-	binding.Spec.Subject.Name = ""
 	binding.Labels = map[string]string{resolution.IdentityUIDLabel: next.UID}
 	index.PutBinding(binding)
 	check(next, 0)

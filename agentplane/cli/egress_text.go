@@ -15,16 +15,10 @@ func rulesText(rules *egressrulespb.GetRulesResponse) (string, error) {
 		}
 		return strings.Join(values.GetValues(), ",")
 	}
-	var caller string
-	switch {
-	case rules.GetSubject() != nil:
-		caller = fmt.Sprintf("subject %s/%s", rules.GetSubject().GetNamespace(), rules.GetSubject().GetName())
-	case rules.GetIdentity() != nil:
-		caller = invocation.Fields("identity", rules.GetIdentity().GetName(), rules.GetIdentity().GetUid())
-	default:
+	if rules.GetIdentity() == nil {
 		return "", invocation.InvalidResponse("rules name no caller")
 	}
-	lines := []string{caller}
+	lines := []string{invocation.Fields("identity", rules.GetIdentity().GetName(), rules.GetIdentity().GetUid())}
 	for _, policy := range rules.GetPolicies() {
 		for _, rule := range policy.GetRules() {
 			var line string

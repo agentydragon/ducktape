@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -45,8 +46,10 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 		Grants: []*resourcepb.Grant{egressRule(credential.Identity.Uid), egressRule(other.Identity.Uid)},
 	})
 	set := f.policy.DatabasePolicySet(t, "test-egress")
+	agent := f.policy.CreateIdentityAndWait(t, "test-workload")
+	subject := reader.Identity{UID: agent.UID}
 	f.policy.SeedDatabasePolicyBinding(t, "test-grant", &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name},
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: agent.UID}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Uid: string(set.GetIdentity().GetUid())}},
 	})
 	f.start()
@@ -62,20 +65,20 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	}
 
 	f.eventually("the index to sync", f.index.Health.Available)
-	f.eventuallyDecides("test-cred", allowed("first-value"))
-	f.eventuallyDecides("test-cred-elsewhere", policy.Denied{Reason: decision.CredentialUnavailable})
+	f.eventuallyDecides(subject, "test-cred", allowed("first-value"))
+	f.eventuallyDecides(subject, "test-cred-elsewhere", policy.Denied{Reason: decision.CredentialUnavailable})
 
 	secret.Data["token"] = []byte("second-value")
 	f.Update(secret)
-	f.eventuallyDecides("test-cred", allowed("second-value"))
+	f.eventuallyDecides(subject, "test-cred", allowed("second-value"))
 
 	if _, err := manager.DeleteEgressCredential(t.Context(), &policypb.DeleteEgressCredentialRequest{Name: "test-cred", RecordUid: credential.GetIdentity().GetUid()}); err != nil {
 		t.Fatal(err)
 	}
-	f.eventuallyDecides("test-cred", policy.Denied{Reason: decision.CredentialUnavailable})
+	f.eventuallyDecides(subject, "test-cred", policy.Denied{Reason: decision.CredentialUnavailable})
 
 	f.policy.DeleteDatabasePolicyBinding(t, "test-grant")
-	f.eventuallyDecides("test-cred", policy.Denied{Reason: decision.NoBinding})
+	f.eventuallyDecides(subject, "test-cred", policy.Denied{Reason: decision.NoBinding})
 }
 
 // Credentials and Secrets are watched beside the rules, through clients that record their health: a
@@ -108,12 +111,15 @@ func TestAFailingKindKeepsTheIndexUnavailable(t *testing.T) {
 // A malformed definition from a buggy publisher invalidates the last good copy.
 func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index := policy.NewIndex()
+	subject := reader.Identity{UID: "test-workload-uid"}
+	index.Rules.PutIdentity(subject.UID)
 	set := policytest.Set("", "test-egress", &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{host}, CredentialRef: &resourcepb.CredentialRef{Uid: "test-uid"}}}})
 	index.Rules.PutPolicySet(set)
 	index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: []*resourcepb.SetReference{{Uid: string(set.GetIdentity().GetUid())}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: string(set.GetIdentity().GetUid())}},
 		},
 	})
 	index.PutSecret(resources.NewSecret("test-secret", map[string]string{"token": "test-value"}))
@@ -124,7 +130,7 @@ func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 		Spec:     credentialSpec("test-secret"),
 	}
 	informer.putCredential(credential)
-	if got, want := decide(index, "test-cred"), (policy.Allowed{
+	if got, want := decide(index, subject, "test-cred"), (policy.Allowed{
 		Binding: "test-grant", Policy: "test-egress", Credential: "test-cred",
 		CredentialUID: credential.GetIdentity().GetUid(), Rewrites: substituted("test-value"),
 	}); !reflect.DeepEqual(got, want) {
@@ -133,7 +139,7 @@ func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 
 	credential.Spec.Targets = nil
 	informer.putCredential(credential)
-	if got, want := decide(index, "test-cred"), (policy.Denied{Reason: decision.CredentialUnavailable}); !reflect.DeepEqual(got, want) {
+	if got, want := decide(index, subject, "test-cred"), (policy.Denied{Reason: decision.CredentialUnavailable}); !reflect.DeepEqual(got, want) {
 		t.Errorf("decision = %#v, want %#v", got, want)
 	}
 }

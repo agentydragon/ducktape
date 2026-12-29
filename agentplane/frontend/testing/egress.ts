@@ -8,9 +8,7 @@ import { create } from "@bufbuild/protobuf";
 import { ago } from "./clock";
 
 /** What the Action Service auto-decides for ready-environment, from the sets those bindings name. */
-export function actionPolicy(
-  subject: { namespace: string; name: string } | { name: string; uid: string }
-): WatchActionPolicyResponse {
+export function actionPolicy(identity: { name: string; uid: string }): WatchActionPolicyResponse {
   const policy = (binding: string, policySet: string, index: number, actionNames: string[]) => ({
     binding,
     policySet,
@@ -19,7 +17,7 @@ export function actionPolicy(
   });
   return create(WatchActionPolicyResponseSchema, {
     actionPolicy: {
-      ...("uid" in subject ? { identity: subject } : { subject }),
+      identity,
       synced: true,
       autoApproveIf: [
         {

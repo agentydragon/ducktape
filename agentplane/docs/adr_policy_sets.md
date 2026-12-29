@@ -11,7 +11,7 @@
   rewriting bindings. Other grants remain effective.
 - **Reference by UID.** [New writes require an Identity](../policy/internal/rpc/policy_crud.go).
   PolicyService pins the subject and sets. A same-name replacement needs a new
-  pin. Older storage and wire types can still represent ServiceAccount subjects.
+  pin.
 - **Separate writers from readers.** Flux declares standing grants. The
   [app](../frontend/identities/client.ts) requests Identity grants. Each service evaluates its own rules.
   Treat writer access as grant authority.

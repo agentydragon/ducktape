@@ -325,7 +325,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := response.GetIdentity(); got.GetName() != workloads.agent.Name || got.GetUid() != workloads.agent.UID || response.GetSubject() != nil {
+			if got := response.GetIdentity(); got.GetName() != workloads.agent.Name || got.GetUid() != workloads.agent.UID {
 				t.Fatalf("rules caller: %v, want Identity %v", response, workloads.agent)
 			}
 			policies := response.GetPolicies()

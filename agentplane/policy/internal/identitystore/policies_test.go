@@ -18,25 +18,24 @@ const (
 	setUID      = "22222222-2222-4222-8222-222222222222"
 )
 
-func serviceAccountBinding() *recordspb.PolicyBinding {
+func bindingOf(subject *resourcepb.Subject) *recordspb.PolicyBinding {
 	return &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Namespace: "tools", Name: "account"},
+		Subject:       subject,
 		PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}},
 	}}
 }
 
 func identityBinding() PolicyRecord {
-	binding := serviceAccountBinding()
-	binding.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identityUID}}}
 	return PolicyRecord{
-		Kind: Binding, Name: "binding", Proto: binding,
+		Kind: Binding, Name: "binding",
+		Proto:       bindingOf(&resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identityUID}}}),
 		IdentityUID: uuid.NullUUID{UUID: uuid.MustParse(identityUID), Valid: true},
 	}
 }
 
 func TestBindingWritesNeedUIDPins(t *testing.T) {
 	for _, accepted := range []PolicyRecord{
-		{Kind: Binding, Name: "binding", Proto: serviceAccountBinding()},
+		{Kind: Binding, Name: "binding", Proto: bindingOf(&resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}})},
 		identityBinding(),
 	} {
 		if _, err := accepted.checkBinding(); err != nil {
@@ -44,10 +43,12 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		}
 	}
 	for name, edit := range map[string]func(*PolicyRecord, *resourcepb.PolicyBindingSpec){
-		"SA with explicit false": func(record *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+		"all with explicit false": func(record *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
 			record.IdentityUID = uuid.NullUUID{}
-			spec.Subject = serviceAccountBinding().Spec.Subject
-			spec.Subject.Selector = &resourcepb.Subject_AllIdentities{AllIdentities: false}
+			spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: false}}
+		},
+		"no subject": func(record *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			record.IdentityUID, spec.Subject = uuid.NullUUID{}, nil
 		},
 		"all with owner pin": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
 			spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
@@ -62,14 +63,7 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		},
 		"named identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.GetIdentity().Name = "agent" },
 		"other identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.GetIdentity().Uid = setUID },
-		"identity and SA":  func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Name = "account" },
 		"unowned identity": func(record *PolicyRecord, _ *resourcepb.PolicyBindingSpec) { record.IdentityUID = uuid.NullUUID{} },
-		"SA and owner": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
-			spec.Subject = &resourcepb.Subject{Namespace: "tools", Name: "account"}
-		},
-		"no SA namespace": func(record *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
-			record.IdentityUID, spec.Subject = uuid.NullUUID{}, &resourcepb.Subject{Name: "account"}
-		},
 		"retired condition": func(record *PolicyRecord, _ *resourcepb.PolicyBindingSpec) {
 			record.Proto.(*recordspb.PolicyBinding).Status = &resourcepb.Status{Conditions: []*resourcepb.Condition{{Type: "EgressReady"}}}
 		},
@@ -95,7 +89,6 @@ func TestPolicyBindingReadChecksIdentityUIDProjection(t *testing.T) {
 		return &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: raw}}}
 	}
 	allIdentities := &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
-	serviceAccount := &resourcepb.Subject{Namespace: "tools", Name: "account"}
 	for name, tc := range map[string]struct {
 		record  PolicyRecord
 		wantErr bool
@@ -105,8 +98,7 @@ func TestPolicyBindingReadChecksIdentityUIDProjection(t *testing.T) {
 		"identity column is missing": {makeRecord(identitySubject(identityUID), uuid.NullUUID{}), true},
 		"allIdentities has no UID":   {makeRecord(allIdentities, uuid.NullUUID{}), false},
 		"allIdentities has a UID":    {makeRecord(allIdentities, uuid.NullUUID{UUID: uid, Valid: true}), true},
-		"ServiceAccount has no UID":  {makeRecord(serviceAccount, uuid.NullUUID{}), false},
-		"ServiceAccount has a UID":   {makeRecord(serviceAccount, uuid.NullUUID{UUID: otherUID, Valid: true}), true},
+		"no subject has a UID":       {makeRecord(nil, uuid.NullUUID{UUID: otherUID, Valid: true}), true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wire, err := proto.Marshal(tc.record.Proto)

@@ -226,12 +226,11 @@ caller-authored event actors record their verified UID when known.
 
 ## Action policies
 
-A `PolicySet` holds typed Action auto-approval rules. A `PolicyBinding` joins an Identity,
-all live Identities or a namespaced ServiceAccount subject to sets, optionally until `expiresAt`.
+A `PolicySet` holds typed Action auto-approval rules. A `PolicyBinding` joins an Identity or
+all live Identities to sets, optionally until `expiresAt`.
 PolicyService stores both in PostgreSQL and streams them to the Action Service for its configured
 policy namespace. Crossplane declarations can manage records through PolicyService.
-Every caller is an Identity: workload and MCP Connection bindings name Identities, and a
-ServiceAccount subject admits no caller. The rule parser reads `PolicySet.spec`. A set with a rule that does
+Every caller is an Identity: workload and MCP Connection bindings name Identities. The rule parser reads `PolicySet.spec`. A set with a rule that does
 not parse contributes nothing; a set a binding names that is missing or refused does not stop its other sets
 from granting. The operator's Action policy view reports the missing and refused sets beside the
 resolved sets and effective rules. These diagnostics come from the same current resolution as

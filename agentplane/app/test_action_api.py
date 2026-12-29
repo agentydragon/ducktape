@@ -204,22 +204,13 @@ async def test_refused_refresh_requires_a_new_operator_login(
         assert (await browser.get("/auth/me")).status_code == 401
 
 
-@pytest.mark.parametrize("select_identity", [False, True], ids=["service-account", "identity"])
-async def test_action_policy_watch_uses_generated_facade(
-    federation_review: FederationReview, select_identity: bool
-) -> None:
+async def test_action_policy_watch_uses_generated_facade(federation_review: FederationReview) -> None:
     review = federation_review
-    expected_request = action_service_pb2.WatchActionPolicyRequest()
+    expected_request = action_service_pb2.WatchActionPolicyRequest(identity_uid=ACTION_POLICY_IDENTITY_UID)
     expected_policy = review.service.policy.action_policy
     expected_policy.synced = True
-    if select_identity:
-        expected_request.identity_uid = ACTION_POLICY_IDENTITY_UID
-        expected_policy.identity.name = ACTION_POLICY_SUBJECT_NAME
-        expected_policy.identity.uid = ACTION_POLICY_IDENTITY_UID
-    else:
-        expected_request.subject.namespace = ACTION_POLICY_SUBJECT_NAMESPACE
-        expected_request.subject.name = ACTION_POLICY_SUBJECT_NAME
-        expected_policy.subject.CopyFrom(expected_request.subject)
+    expected_policy.identity.name = ACTION_POLICY_SUBJECT_NAME
+    expected_policy.identity.uid = ACTION_POLICY_IDENTITY_UID
     async with (
         review.browser() as browser,
         rpc_stream(browser, "actions", "WatchActionPolicy", expected_request) as response,

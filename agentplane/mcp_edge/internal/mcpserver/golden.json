@@ -107,9 +107,9 @@
      "request": {},
      "response": {
       "actionPolicy": {
-       "subject": {
-        "namespace": "test-namespace",
-        "name": "test-caller"
+       "identity": {
+        "name": "test-caller",
+        "uid": "00000000-0000-4000-8000-00000000ca11"
        },
        "synced": true,
        "autoApprovalCandidates": [
@@ -166,9 +166,9 @@
      "request": {},
      "response": {
       "actionPolicy": {
-       "subject": {
-        "namespace": "test-namespace",
-        "name": "test-caller"
+       "identity": {
+        "name": "test-caller",
+        "uid": "00000000-0000-4000-8000-00000000ca11"
        },
        "synced": true,
        "autoApprovalCandidates": [
@@ -7176,9 +7176,9 @@
      "request": {},
      "response": {
       "actionPolicy": {
-       "subject": {
-        "namespace": "test-namespace",
-        "name": "test-caller"
+       "identity": {
+        "name": "test-caller",
+        "uid": "00000000-0000-4000-8000-00000000ca11"
        },
        "bindings": [
         {
@@ -7334,14 +7334,14 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"synced\":true,\"subject\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"bindings\":[{\"name\":\"test-binding\",\"expires_at\":\"2026-01-02T03:05:00.999999Z\",\"policy_sets\":[\"test-set\",\"test-other-set\"]},{\"name\":\"test-forever\",\"expires_at\":null,\"policy_sets\":[]}]}"
+      "text": "{\"synced\":true,\"subject\":{\"name\":\"test-caller\",\"uid\":\"00000000-0000-4000-8000-00000000ca11\"},\"bindings\":[{\"name\":\"test-binding\",\"expires_at\":\"2026-01-02T03:05:00.999999Z\",\"policy_sets\":[\"test-set\",\"test-other-set\"]},{\"name\":\"test-forever\",\"expires_at\":null,\"policy_sets\":[]}]}"
      }
     ],
     "structuredContent": {
      "synced": true,
      "subject": {
-      "namespace": "test-namespace",
-      "name": "test-caller"
+      "name": "test-caller",
+      "uid": "00000000-0000-4000-8000-00000000ca11"
      },
      "bindings": [
       {
@@ -7381,9 +7381,9 @@
      "request": {},
      "response": {
       "actionPolicy": {
-       "subject": {
-        "namespace": "test-namespace",
-        "name": "test-caller"
+       "identity": {
+        "name": "test-caller",
+        "uid": "00000000-0000-4000-8000-00000000ca11"
        },
        "bindings": [
         {
@@ -7540,7 +7540,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"synced\":true,\"auto_approve_if\":[{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":0,\"policy\":{\"type\":\"exact_actions\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]},\"execution_profile_id\":\"service\"}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":1,\"policy\":{\"type\":\"argument_schema\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"argument_schema\":{\"type\":\"object\",\"properties\":{\"count\":{\"maximum\":2.5}}}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"policy\":{\"type\":\"github_repository\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]},\"owner\":\"test-owner\",\"repository\":\"test-repo\"}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":3,\"policy\":{\"type\":\"github_public_repository\",\"actions\":{\"test-mcp\":[\"beta\"]}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":4,\"policy\":{\"type\":\"home_assistant_entity_control\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"entities\":{\"light.test\":[\"turn_off\",\"turn_on\"]}}}],\"subject\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"bindings\":[{\"name\":\"test-binding\",\"expires_at\":\"2026-01-02T03:05:00.999999Z\",\"policy_sets\":[\"test-set\",\"test-other-set\"]},{\"name\":\"test-forever\",\"expires_at\":null,\"policy_sets\":[]}]}"
+      "text": "{\"synced\":true,\"auto_approve_if\":[{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":0,\"policy\":{\"type\":\"exact_actions\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]},\"execution_profile_id\":\"service\"}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":1,\"policy\":{\"type\":\"argument_schema\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"argument_schema\":{\"type\":\"object\",\"properties\":{\"count\":{\"maximum\":2.5}}}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"policy\":{\"type\":\"github_repository\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]},\"owner\":\"test-owner\",\"repository\":\"test-repo\"}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":3,\"policy\":{\"type\":\"github_public_repository\",\"actions\":{\"test-mcp\":[\"beta\"]}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":4,\"policy\":{\"type\":\"home_assistant_entity_control\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"entities\":{\"light.test\":[\"turn_off\",\"turn_on\"]}}}],\"subject\":{\"name\":\"test-caller\",\"uid\":\"00000000-0000-4000-8000-00000000ca11\"},\"bindings\":[{\"name\":\"test-binding\",\"expires_at\":\"2026-01-02T03:05:00.999999Z\",\"policy_sets\":[\"test-set\",\"test-other-set\"]},{\"name\":\"test-forever\",\"expires_at\":null,\"policy_sets\":[]}]}"
      }
     ],
     "structuredContent": {
@@ -7643,8 +7643,8 @@
       }
      ],
      "subject": {
-      "namespace": "test-namespace",
-      "name": "test-caller"
+      "name": "test-caller",
+      "uid": "00000000-0000-4000-8000-00000000ca11"
      },
      "bindings": [
       {
@@ -7682,9 +7682,9 @@
      "request": {},
      "response": {
       "actionPolicy": {
-       "subject": {
-        "namespace": "test-namespace",
-        "name": "test-caller"
+       "identity": {
+        "name": "test-caller",
+        "uid": "00000000-0000-4000-8000-00000000ca11"
        },
        "bindings": [
         {

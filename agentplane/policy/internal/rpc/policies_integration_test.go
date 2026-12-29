@@ -259,10 +259,9 @@ func TestEnvironmentTargetJSON(t *testing.T) {
 
 func TestSubjectEncoding(t *testing.T) {
 	for json, wire := range map[string]string{
-		`{"namespace":"n","name":"a"}`: "\x0a\x01n\x12\x01a",
-		`{"identity":{"uid":"u"}}`:     "\x1a\x03\x12\x01u",
-		`{"allIdentities":true}`:       "\x20\x01",
-		`{"allIdentities":false}`:      "\x20\x00",
+		`{"identity":{"uid":"u"}}`: "\x1a\x03\x12\x01u",
+		`{"allIdentities":true}`:   "\x20\x01",
+		`{"allIdentities":false}`:  "\x20\x00",
 	} {
 		var fromWire, fromJSON resourcepb.Subject
 		if err := proto.Unmarshal([]byte(wire), &fromWire); err != nil {
@@ -308,8 +307,6 @@ func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 	for _, subject := range []*resourcepb.Subject{
 		{},
 		{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: false}},
-		{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}, Name: "legacy"},
-		{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}, Namespace: "legacy"},
 	} {
 		update.Spec.Subject = subject
 		_, err = f.provider.UpdatePolicyBinding(ctx, update)
@@ -323,27 +320,33 @@ func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 	}
 }
 
-func TestPolicyBindingRejectsServiceAccountWrites(t *testing.T) {
+// retiredServiceAccountSubject is the ServiceAccount subject an older client still encodes in the retired fields 1 and 2.
+func retiredServiceAccountSubject() *resourcepb.Subject {
+	subject := &resourcepb.Subject{}
+	subject.ProtoReflect().SetUnknown([]byte("\x0a\x0btest-agents\x12\x0atest-agent"))
+	return subject
+}
+
+func TestPolicyBindingRefusesARetiredServiceAccountSubject(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	if _, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"}); err != nil {
 		t.Fatal(err)
 	}
 	request := &policypb.CreatePolicyBindingRequest{Name: "standing", Spec: &resourcepb.PolicyBindingSpec{
-		Subject: &resourcepb.Subject{Namespace: "agents", Name: "agent"}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+		Subject: retiredServiceAccountSubject(), PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
 	}}
 	_, err := f.provider.CreatePolicyBinding(ctx, request)
 	wantCode(t, "ServiceAccount subject", err, codes.InvalidArgument)
 	if _, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: "base", Spec: egressPolicySpec("example.org")}); err != nil {
 		t.Fatal(err)
 	}
-	legacy := request.Spec.Subject
 	request.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}}
 	created, err := f.provider.CreatePolicyBinding(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.Spec.Subject = legacy
+	request.Spec.Subject = retiredServiceAccountSubject()
 	_, err = f.provider.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{
 		Name: request.Name, RecordUid: created.GetBinding().GetIdentity().GetUid(), Spec: request.Spec,
 	})

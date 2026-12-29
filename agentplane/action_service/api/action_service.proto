@@ -166,10 +166,10 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
-  // What a subject's bindings auto-decide, resolved as admission would resolve them now. An admitted workload may
-  // omit the selector to read its own policy. Admitted workloads and operators may name any ServiceAccount or
-  // Identity incarnation. An operator must name a subject, else `INVALID_ARGUMENT`. A service reader receives
-  // `PERMISSION_DENIED`. A subject with no matching bindings, including an unknown or retired Identity incarnation,
+  // What an Identity's bindings auto-decide, resolved as admission would resolve them now. An admitted Identity may
+  // omit the selector to read its own policy. Admitted Identities and operators may name any Identity incarnation.
+  // An operator must name one, else `INVALID_ARGUMENT`. A service reader receives
+  // `PERMISSION_DENIED`. An Identity with no matching bindings, including an unknown or retired incarnation,
   // reads as having none. While `synced` is false every request takes the human path.
   rpc GetActionPolicy(GetActionPolicyRequest) returns (GetActionPolicyResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -403,11 +403,9 @@ message ExecutionProfile {
 }
 
 message GetActionPolicyRequest {
-  reserved 2, 3;
-  reserved "identity", "identity_selector";
-  // Set at most one. Omit both to read the authenticated workload's policy.
-  agentplane.proto.ServiceAccount subject = 1;
-  // Canonical nonzero Identity UUID.
+  reserved 1, 2, 3;
+  reserved "subject", "identity", "identity_selector";
+  // Canonical nonzero Identity UUID. Omit to read the authenticated Identity's policy.
   optional string identity_uid = 4;
 }
 
@@ -417,11 +415,9 @@ message GetActionPolicyResponse {
 
 // The same selector as GetActionPolicyRequest.
 message WatchActionPolicyRequest {
-  reserved 2, 3;
-  reserved "identity", "identity_selector";
-  // Set at most one. Omit both to read the authenticated workload's policy.
-  agentplane.proto.ServiceAccount subject = 1;
-  // Canonical nonzero Identity UUID.
+  reserved 1, 2, 3;
+  reserved "subject", "identity", "identity_selector";
+  // Canonical nonzero Identity UUID. Omit to read the authenticated Identity's policy.
   optional string identity_uid = 4;
 }
 
@@ -887,12 +883,12 @@ message ToolAnnotations {
   optional bool open_world_hint = 4;
 }
 
-// An account's effective Action policy: what its bindings auto-decide, as admission would resolve them now. An
+// An Identity's effective Action policy: what its bindings auto-decide, as admission would resolve them now. An
 // operator's view adds each binding's diagnostics, which a workload's leaves out.
 message CallerActionPolicy {
-  // The ServiceAccount whose bindings these are; absent in an Identity caller's view of its own.
-  agentplane.proto.ServiceAccount subject = 1;
-  // The Identity incarnation whose bindings these are, in an Identity caller's view of its own.
+  reserved 1;
+  reserved "subject";
+  // The Identity incarnation whose bindings these are.
   agentplane.proto.Identity identity = 6;
   // The subject's unexpired, valid bindings in name order. Empty means every request waits for an operator.
   repeated CallerBinding bindings = 2;

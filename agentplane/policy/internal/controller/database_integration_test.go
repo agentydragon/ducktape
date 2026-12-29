@@ -37,7 +37,7 @@ func TestStaleBindingCannotExpire(t *testing.T) {
 	defer store.Close()
 	now := time.Now()
 	binding := &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
-		ExpiresAt: timestamppb.New(now.Add(-time.Minute)), Subject: &resourcepb.Subject{Namespace: "tools", Name: "bound"},
+		ExpiresAt: timestamppb.New(now.Add(-time.Minute)), Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
 		PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
 	}}
 	insertPolicy(t, store, identitystore.Binding, "renewed", binding)
@@ -73,15 +73,24 @@ func (e testEnvironments) GetEnvironment(
 
 func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 	store := openControllerStore(t)
-	const namespace = "policy-test"
+	bound, err := store.Create(t.Context(), "test-bound", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	live, gone, unanswered := types.UID(uuid.NewString()), types.UID(uuid.NewString()), types.UID(uuid.NewString())
 	for name, uid := range map[string]types.UID{"live": live, "gone": gone, "unanswered": unanswered} {
 		owner := &policypb.PolicyEnvironmentOwner{Uid: string(uid)}
 		insertPolicy(t, store, identitystore.Set, name, &recordspb.PolicySet{Generation: 1, EnvironmentOwner: owner, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}}}})
-		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
-			Generation: 1, EnvironmentOwner: owner,
-			Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}}},
-		})
+		binding := identitystore.PolicyRecord{
+			Kind: identitystore.Binding, Name: name, UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: bound.UID, Valid: true},
+			Proto: &recordspb.PolicyBinding{Generation: 1, EnvironmentOwner: owner, Spec: &resourcepb.PolicyBindingSpec{
+				Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: bound.UID.String()}}},
+				PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
+			}},
+		}
+		if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&binding) }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r := &OwnerCleanup{Policies: store, Environments: testEnvironments{
 		gone:       status.Error(codes.NotFound, "environment not found"),

@@ -25,12 +25,13 @@ var goldenJSON []byte
 
 // vector is a policy index, as PolicyService serves its records, and what each reader is shown of the subject's policy.
 type vector struct {
-	PolicySets     []json.RawMessage     `json:"policy_sets"`
-	PolicyBindings []json.RawMessage     `json:"policy_bindings"`
-	Subject        reader.ServiceAccount `json:"subject"`
-	Synced         bool                  `json:"synced"`
-	Workload       json.RawMessage       `json:"workload"`
-	Operator       json.RawMessage       `json:"operator"`
+	PolicySets     []json.RawMessage `json:"policy_sets"`
+	PolicyBindings []json.RawMessage `json:"policy_bindings"`
+	// Subject's key is "uid", which encoding/json matches to UID.
+	Subject  reader.Identity `json:"subject"`
+	Synced   bool            `json:"synced"`
+	Workload json.RawMessage `json:"workload"`
+	Operator json.RawMessage `json:"operator"`
 }
 
 func TestReadersReceiveTheirPolicyViews(t *testing.T) {
@@ -43,6 +44,7 @@ func TestReadersReceiveTheirPolicyViews(t *testing.T) {
 	for name, v := range golden.Views {
 		t.Run(name, func(t *testing.T) {
 			index := informer.NewIndex(time.Second)
+			index.Rules.PutIdentity(v.Subject.UID)
 			for _, written := range v.PolicySets {
 				set := &policypb.PolicySet{}
 				if err := protojson.Unmarshal(written, set); err != nil {

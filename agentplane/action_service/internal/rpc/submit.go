@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -159,21 +158,14 @@ func (s *Service) runnable(ctx context.Context, action store.ActionIdentity) (ca
 }
 
 // decide asks the decision provider about the request, against the caller's bindings as the policy index holds them
-// now. Nothing is decided while the index is unavailable.
+// now. Nothing is decided while the index is unavailable. Bindings name only Identities, so a ServiceAccount caller has
+// none.
 func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, profile *executionprofile.Profile, arguments map[string]any, aliases ...string) policies.Decision {
 	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
-	return s.submissions.Provider.Decide(ctx, s.policy.ResolveBindings(policySubject(caller)), action, profile, arguments, aliases...)
-}
-
-// policySubject is whom the owner's PolicyBindings name: its ServiceAccount, or its Identity incarnation.
-func policySubject(owner store.Owner) reader.Subject {
-	switch owner := owner.(type) {
-	case store.CallerPrincipal:
-		return reader.ServiceAccount{Namespace: owner.Account.Namespace, Name: owner.Account.Name}
-	case store.IdentityPrincipal:
-		return reader.Identity{UID: owner.Identity.UID}
-	default:
-		panic(fmt.Sprintf("unknown owner %T", owner))
+	var bindings []policies.Binding
+	if identity, ok := caller.(store.IdentityPrincipal); ok {
+		bindings = s.policy.ResolveBindings(reader.Identity{UID: identity.Identity.UID})
 	}
+	return s.submissions.Provider.Decide(ctx, bindings, action, profile, arguments, aliases...)
 }
