@@ -47,11 +47,6 @@ func specFields(s *environmentapi.Environment) sqlcdb.ProjectSpecParams {
 func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	uid := string(s.UID)
 	spec, status := s.Spec, s.Status
-	for _, tag := range spec.InboxTags {
-		if err := q.ProjectInboxTag(ctx, uid, []byte(tag)); err != nil {
-			return err
-		}
-	}
 	l := sqlcdb.ProjectLifecycleParams{
 		EnvironmentUID: uid, IdleSuspendAt: instant(status.IdleSuspendAt), QuiescedIncarnationUID: status.QuiescedIncarnation,
 		StopAcknowledged: status.SuspendedBy != nil && *status.SuspendedBy == observedstate.SuspendedByRequested,

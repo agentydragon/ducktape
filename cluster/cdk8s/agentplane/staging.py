@@ -1275,13 +1275,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     )
     _add_launch_accounts(chart, env)
     _add_standing_identity_access(chart, env)
-    for group in staging_config.INBOX_GROUPS:
-        PolicySet(
-            chart,
-            f"policy-set-{staging_config.send_to(group)}",
-            metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
-            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.send_message(inbox_tags=[group])])),
-        )
     # The issuer serves Environments' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
     workload_writers = policy_controller_config.WorkloadWriterNamespaces(

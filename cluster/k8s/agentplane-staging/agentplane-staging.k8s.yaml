@@ -6158,9 +6158,6 @@ data:
           - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
-          - send-to-public-coder
-        inbox_tags:
-          - public-coder
         session_preset: public-coder-codex
         workspace:
           pool_name: hdd-local
@@ -6209,9 +6206,6 @@ data:
           - coinbase
           - ovh-billing
           - k8s-account-haku
-          - send-to-haku
-        inbox_tags:
-          - haku
         session_preset: haku-codex
         workspace:
           pool_name: hdd-local
@@ -6251,9 +6245,6 @@ data:
           - ovh-billing
           - k8s-account-finance-agent
           - ducktape-pr-failed-jobs
-          - send-to-finance-agent
-        inbox_tags:
-          - finance-agent
         session_preset: finance-agent-codex
         workspace:
           pool_name: hdd-local
@@ -6290,9 +6281,6 @@ data:
           - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
-          - send-to-public-coder
-        inbox_tags:
-          - public-coder
         session_preset: public-coder-ducktape-codex
         workspace:
           pool_name: hdd-local
@@ -6329,9 +6317,6 @@ data:
           - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
-          - send-to-public-coder
-        inbox_tags:
-          - public-coder
         session_preset: public-coder-ducktape-codex
         workspace:
           pool_name: ssd-local
@@ -6368,9 +6353,6 @@ data:
           - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
-          - send-to-public-coder
-        inbox_tags:
-          - public-coder
         session_preset: public-coder-threads
         workspace:
           pool_name: hdd-local
@@ -8319,9 +8301,9 @@ data:
     Identity without attributing an Environment. Keep `entry.message.message_id` for
     `sessions__GetMailboxMessage` with `message_id`. Acknowledgement does not prove completion.
 
-    You may send to any Session that runs as your own Identity, and otherwise only to the Environments a
-    `session_inbox_access` rule bound to your Identity allows `send_message` to. Without one
-    the send fails `PERMISSION_DENIED`; ask whoever grants your access.
+    You may send to any Session that runs as your own Identity, and otherwise only to Sessions of the
+    Identities a Session grant bound to your Identity allows `send_inbox_message` to. Without one the send fails
+    `PERMISSION_DENIED`; ask whoever grants your access.
 
     ```bash
     agentplane notifications send THEIR_SESSION_ID --body 'The change is ready for review.'
@@ -15634,42 +15616,6 @@ spec:
     credentials:
       k8s-account-claude-ai:
         resolve: Always
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: send-to-public-coder
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - sendMessage:
-          inboxTags:
-            - public-coder
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: send-to-haku
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - sendMessage:
-          inboxTags:
-            - haku
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: send-to-finance-agent
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - sendMessage:
-          inboxTags:
-            - finance-agent
 ---
 apiVersion: v1
 kind: ConfigMap

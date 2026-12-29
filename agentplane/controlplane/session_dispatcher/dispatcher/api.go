@@ -26,7 +26,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -106,8 +105,6 @@ type Service struct {
 	// Process-local views used only for attribution of new service messages.
 	LookupSenderIdentity    func(string) (auth.Identity, bool, error)
 	LookupSenderEnvironment func(string) (string, bool, error)
-	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
-	SendRules *reader.Index[inboxaccess.Rule]
 	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
 	MailboxNoticeDebounce store.NoticeDebounce
 	// Claims claims the Identity of every open Session at PolicyService; nil when `identity_claims` is disabled,

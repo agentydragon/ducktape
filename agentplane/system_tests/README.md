@@ -107,7 +107,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
   Messages between Environment identities are host tests:
   [TestIdentityWorkloadMessagesASessionOnlyWithItsGrant](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
-  sends by inbox tag with workload SVIDs, and
+  sends under a Session `send_inbox_message` grant with workload SVIDs, and
   [TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
   queues its notice as one Session input.
 - [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,

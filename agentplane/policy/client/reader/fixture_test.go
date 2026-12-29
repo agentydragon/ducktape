@@ -24,7 +24,7 @@ import (
 func testRuleType(g *resourcepb.Grant) bool { return g.GetHttp() != nil }
 
 // testCondition is the condition the reader under test keeps on each binding.
-var testCondition = Condition{Type: "SessionMailboxAccessReady", Rules: "test rules", Reason: "TestEnforced"}
+var testCondition = Condition{Type: "EnvironmentReady", Rules: "test rules", Reason: "TestEnforced"}
 
 func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 

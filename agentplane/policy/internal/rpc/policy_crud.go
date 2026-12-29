@@ -595,12 +595,6 @@ func validateRules(rules []*resourcepb.Grant) error {
 				return status.Errorf(codes.InvalidArgument, "grants[%d].session: %v", i, err)
 			}
 			valid = true
-		case *resourcepb.Grant_SendMessage:
-			targets := p.SendMessage
-			valid = targets != nil && (targets.AllEnvironments || len(targets.Environments) != 0 || len(targets.InboxTags) != 0)
-			for _, target := range targets.GetEnvironments() {
-				valid = valid && resolution.EnvironmentTargetPinned(target)
-			}
 		case *resourcepb.Grant_ReadStoragePoolInventory:
 			valid = p.ReadStoragePoolInventory != nil
 		case *resourcepb.Grant_LlmRoute:

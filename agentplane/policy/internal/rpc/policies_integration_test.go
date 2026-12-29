@@ -257,9 +257,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 // Grant JSON uses the same selector keys as the Crossplane PolicySet schema.
 func TestEnvironmentTargetJSON(t *testing.T) {
 	for key, message := range map[string]proto.Message{
-		"environment":     &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: "target"}},
-		"environments":    &resourcepb.EnvironmentTargets{Environments: []*resourcepb.EnvironmentTarget{{Uid: "target"}}},
-		"allEnvironments": &resourcepb.EnvironmentTargets{AllEnvironments: true},
+		"environment": &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: "target"}},
 	} {
 		data, err := protojson.Marshal(message)
 		if err != nil {
@@ -645,7 +643,9 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		return got.GetPolicySet()
 	}
 	good := createSet("good", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-		{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.EnvironmentTargets{AllEnvironments: true}}},
+		{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{
+			Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CREATE}, TargetIdentity: &resourcepb.SessionIdentity{Self: true},
+		}}},
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"allowed.example.org"}}}},
 	}})
 	db, err := f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "db-reader", Spec: testBearerCredentialSpec()})

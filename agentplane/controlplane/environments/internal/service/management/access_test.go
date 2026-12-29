@@ -4,9 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
-	"slices"
 	"testing"
 	"time"
 
@@ -153,7 +151,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
 		Preset: &preset, WakeOnSend: true,
-		IdleSuspendAfter: durationpb.New(time.Minute), InboxTags: []string{"team-b", "team-a", "team-b"},
+		IdleSuspendAfter: durationpb.New(time.Minute),
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), request)
@@ -166,7 +164,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	}
 	if !stored.Spec.Running || !stored.Spec.WakeOnSend ||
 		stored.Spec.Identity == nil || stored.Spec.Identity.Name != "agent" ||
-		fmt.Sprint(stored.Spec.InboxTags) != "[team-a team-b]" || stored.Spec.IdleSuspendAfter.Duration != time.Minute {
+		stored.Spec.IdleSuspendAfter.Duration != time.Minute {
 		t.Fatalf("stored create spec = %#v", stored.Spec)
 	}
 	if stored.Preset == nil || *stored.Preset != preset || len(stored.Labels) != 0 || stored.Annotations[environmentapi.CreateIntentAnnotation] != "" {
@@ -556,7 +554,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "unicode-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), InboxTags: []string{"<b>&amp;</b> snowman ☃ 😀"},
+		Name: "retried-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), request)
@@ -564,7 +562,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatal(err)
 	}
 	if retry, err := access.Create(context.Background(), proto.CloneOf(request)); err != nil || retry.GetUid() != created.GetUid() {
-		t.Fatalf("identical retry with Unicode and HTML = %#v, %v", retry, err)
+		t.Fatalf("identical retry = %#v, %v", retry, err)
 	}
 	successor := proto.CloneOf(request)
 	successor.ActingIdentityUid = "same-name-successor-uid"
@@ -600,7 +598,6 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "uncertain", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
-		InboxTags: []string{"test\x00tag"},
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(t.Context(), request)
@@ -608,8 +605,7 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := rows.read(t, request.Name)
-	if created.GetUid() != string(stored.UID) ||
-		!slices.Equal(stored.Spec.InboxTags, request.InboxTags) {
+	if created.GetUid() != string(stored.UID) {
 		t.Fatalf("Create after a lost response = %#v, stored spec = %#v", created, stored.Spec)
 	}
 }

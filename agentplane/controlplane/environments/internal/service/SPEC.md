@@ -12,8 +12,7 @@ Kubernetes access; no method attaches a Session or grants authorization.
 
 Every list, get, and watch descriptor groups its facts by purpose. `configuration` contains the
 [spec](#environment-specs) and Session setup values, including workspace guidance, instructions, runtime
-choices, preset, wake/idle-suspend policy, desired running state, and the inbox tags
-mailbox sender grants match. `observed_state` contains canonical
+choices, preset, wake/idle-suspend policy and desired running state. `observed_state` contains canonical
 controller-reported readiness, conditions, operating mode, phase, incarnation and quiescence,
 runner kind, workspace claim and layout, suspension facts, and deletion request time. A suspension
 at wake generation zero has explicit presence. Credential material and internal routing state stay

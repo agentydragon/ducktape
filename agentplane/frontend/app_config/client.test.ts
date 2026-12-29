@@ -60,7 +60,6 @@ it("reads AppService replies with unknown binary fields", async () => {
             {
               name: "work",
               policySets: ["baseline"],
-              inboxTags: [],
               sessionPreset: "default",
             },
           ],

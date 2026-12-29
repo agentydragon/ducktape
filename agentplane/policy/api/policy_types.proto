@@ -19,12 +19,6 @@ message IdentitySpec {
   string description = 1;
 }
 
-message EnvironmentTargets {
-  repeated EnvironmentTarget environments = 1;
-  bool all_environments = 2;
-  repeated string inbox_tags = 3;
-}
-
 message EnvironmentTarget {
   string name = 1;
   string uid = 2;
@@ -198,16 +192,17 @@ message SessionIdentity {
   string name = 1;
   string uid = 2;
   // Self names the binding's subject, resolved for each lookup. It takes only create,
-  // since an Identity already reads and controls its own Sessions.
+  // since an Identity already reads, controls and messages its own Sessions.
   bool self = 3;
 }
 
 // Each entry occupies exactly one position for grant provenance and diagnostics.
 message Grant {
+  reserved 3;
+  reserved "send_message";
   oneof permission {
     HttpAccess http = 1;
     ActionPolicy auto_approve = 2;
-    EnvironmentTargets send_message = 3;
     SessionAccess session = 4;
     EnvironmentAccess environment = 5;
     ReadStoragePoolInventory read_storage_pool_inventory = 6;
@@ -256,6 +251,8 @@ message SessionAccess {
     OPERATION_READ = 1;
     OPERATION_CONTROL = 2;
     OPERATION_CREATE = 3;
+    // Append messages to the target Identity's Session inboxes.
+    OPERATION_SEND_INBOX_MESSAGE = 4;
   }
   repeated Operation operations = 1;
   SessionIdentity target_identity = 2;

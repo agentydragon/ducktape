@@ -51,14 +51,13 @@ Readers skip that reference; a replacement needs a new pin.
 | Reference                                              | Effect of reusing a name                                                                                                                                     |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | PolicySet, Identity subject or session target          | No access transfers. A stored name invalidates the pin.                                                                                                      |
-| Environment in an inbox or access rule                 | Only the Environment UID participates in matching. A name alone grants no access.                                                                            |
+| Environment in an access rule                          | Only the Environment UID participates in matching. A name alone grants no access.                                                                            |
 | Environment bound Identity                             | An explicit UID follows that Identity across Environments. A legacy name must also match. `self` compares the current binding to the caller on each request. |
-| Inbox tag or `allEnvironments`                         | Membership is dynamic. A new Environment matching the selector is in scope.                                                                                  |
 | EgressCredential                                       | Grants require a UID. Crossplane resolves names. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.  |
 | Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                    |
 
 For the matching rules see [Environment access](../controlplane/environments/client/access/policy.go),
-[inbox access](client/inboxaccess/policy.go), [session access](client/sessionaccess/policy.go),
+[session access](client/sessionaccess/policy.go),
 [LLM route access](client/routeaccess/policy.go) and [credential resolution](../egress/internal/policy/index.go).
 
 ## Typed permissions

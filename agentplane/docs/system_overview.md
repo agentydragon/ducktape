@@ -733,12 +733,12 @@ flowchart LR
     observer -->|GitHub App REST| github
     observer -->|watch assignments and publish GitHub events| dispatcher
     actions[Actions] -->|watch assignments and publish request events| dispatcher
-    dispatcher -->|watch send grants| policy[PolicyService]
+    dispatcher -->|watch Session grants| policy[PolicyService]
     threads[Threads · optional] -->|Watch assignments and publish authored changes| dispatcher
 ```
 
 Dispatcher owns [subscriptions](../subscriptions/docs/api.md), mailbox delivery and
-cross-Environment message authorization. [GitHub Observer](../github_observer/README.md)
+cross-Identity message authorization. [GitHub Observer](../github_observer/README.md)
 reconciles GitHub watches and reports their status to Dispatcher.
 
 ## Actions and egress

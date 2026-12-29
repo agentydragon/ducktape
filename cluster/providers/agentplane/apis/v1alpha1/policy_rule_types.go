@@ -92,25 +92,6 @@ type GitHubPRCreate struct {
 	HeadRefs []string `json:"headRefs"`
 }
 
-// EnvironmentTargets selects Environments in the PolicySet's namespace by UID, by inbox tag, or all of them. The fields
-// combine additively.
-// +kubebuilder:validation:XValidation:rule="has(self.environments) || has(self.inboxTags) || (has(self.allEnvironments) && self.allEnvironments)",message="Name an Environment or an inbox tag, or set allEnvironments."
-type EnvironmentTargets struct {
-	// Environments may include multiple UID-only targets without names.
-	// +listType=atomic
-	// +kubebuilder:validation:MinItems=1
-	Environments []EnvironmentTarget `json:"environments,omitempty"`
-	// AllEnvironments covers every Environment in the namespace, including ones created later.
-	AllEnvironments bool `json:"allEnvironments,omitempty"`
-	// InboxTags covers every Environment in the namespace whose `spec.inboxTags` holds one of these when the rule is
-	// checked.
-	// +listType=set
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:MinLength=1
-	// +kubebuilder:validation:items:MaxLength=63
-	InboxTags []string `json:"inboxTags,omitempty"`
-}
-
 // EnvironmentTarget requires a UID. Only the UID participates in matching.
 // +kubebuilder:validation:XValidation:rule="has(self.uid)",message="Specify an Environment UID."
 type EnvironmentTarget struct {

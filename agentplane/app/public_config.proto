@@ -45,15 +45,10 @@ message VolumeDefaults {
 message EnvironmentPreset {
   // What the launch form shows and an Environment records; Settings requires it non-empty and unique.
   string name = 1;
-  reserved 2, 3;
-  reserved title, template;
+  reserved 2, 3, 5;
+  reserved title, template, inbox_tags;
   // PolicySet names every launch is prefilled with.
   repeated string policy_sets = 4;
-  // Inbox tags every launch is prefilled with.
-  repeated string inbox_tags = 5 [(buf.validate.field).repeated.items.string = {
-    min_len: 1
-    max_len: 63
-  }];
   string session_preset = 6 [(buf.validate.field).required = true];
   reserved 7;
   reserved bootstrap;

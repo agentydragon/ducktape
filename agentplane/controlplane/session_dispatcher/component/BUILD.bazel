@@ -33,7 +33,6 @@ go_library(
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/client/identityclaims",
-        "//agentplane/policy/client/inboxaccess",
         "//agentplane/policy/client/reader",
         "//agentplane/policy/client/sessionaccess",
         "//agentplane/policy/workloadclient/policyservice",

@@ -221,7 +221,6 @@ func checkGrants(t *testing.T, a admission) {
 	action := func(kind string, scope object) object {
 		return object{"autoApprove": object{"actions": typed, kind: scope}}
 	}
-	inbox := func(targets object) object { return object{"sendMessage": targets} }
 	environment := func(operations []any, targets ...any) object {
 		return object{"environment": object{"operations": operations, "environments": targets}}
 	}
@@ -229,7 +228,6 @@ func checkGrants(t *testing.T, a admission) {
 	pinned := object{"name": "dev-1", "uid": uid}
 
 	hosts := []any{"api.example.com"}
-	all := object{"allEnvironments": true}
 	worker := object{"name": "worker"}
 	self := object{"boundIdentity": object{"self": true}}
 	unpinned := object{"environment": worker}
@@ -258,9 +256,6 @@ func checkGrants(t *testing.T, a admission) {
 	check("legacy-entity-array", false, action("homeAssistantEntityControl", object{"entities": object{"light.office": []any{"turn_on"}}}))
 	check("missing-repository", false, action("githubRepository", object{"owner": "owner"}))
 	check("missing-entities", false, action("homeAssistantEntityControl", object{}))
-	check("inbox-pinned", true, inbox(object{"environments": []any{pinned}}))
-	check("inbox-all", true, inbox(all))
-	check("inbox-tags", true, inbox(object{"inboxTags": []any{"test-group"}, "environments": []any{pinned}}))
 	check("environment-and-identity", true, environment(resume, object{"environment": object{"name": "worker", "uid": uid}, "boundIdentity": pinned}))
 	check("unpinned-identity", false, environment(resume, object{"boundIdentity": worker}))
 	check("pinned-identity", true, environment(resume, object{"boundIdentity": pinned}))
@@ -273,12 +268,7 @@ func checkGrants(t *testing.T, a admission) {
 	check("invalid-host", false, object{"http": object{"hosts": []any{"*example.com"}}})
 	check("wildcard-credential", false, object{"http": object{"hosts": []any{"*"}, "credentialRef": credential}})
 	check("wildcard-internal", false, object{"http": object{"hosts": []any{"*"}, "clusterInternal": true}})
-	check("empty-inbox", false, inbox(object{}))
-	check("all-false", false, inbox(object{"allEnvironments": false}))
-	check("empty-tags", false, inbox(object{"inboxTags": []any{}}))
-	check("empty-tag", false, inbox(object{"inboxTags": []any{""}}))
-	check("unpinned-inbox", false, inbox(object{"environments": []any{object{"name": "coordinator"}}}))
-	check("malformed-uid", false, inbox(object{"environments": []any{object{"name": "dev-1", "uid": "dev-1"}}}))
+	check("malformed-uid", false, environment(resume, object{"environment": object{"name": "dev-1", "uid": "dev-1"}}))
 	check("missing-environments", false, object{"environment": object{"operations": resume}})
 	check("missing-operations", false, object{"environment": object{"environments": []any{unpinned}}})
 	check("unpinned-environment", false, environment(resume, unpinned))
@@ -296,6 +286,9 @@ func checkGrants(t *testing.T, a admission) {
 	}
 	create := []any{"OPERATION_CREATE"}
 	check("session-self-create", true, sessionTarget(create, object{"self": true}))
+	check("session-send", true, sessionTarget([]any{"OPERATION_SEND_INBOX_MESSAGE"}, object{"uid": uid}))
+	check("session-every-operation", true, sessionTarget([]any{"OPERATION_READ", "OPERATION_CONTROL", "OPERATION_CREATE", "OPERATION_SEND_INBOX_MESSAGE"}, object{"uid": uid}))
+	check("session-self-send", false, sessionTarget([]any{"OPERATION_SEND_INBOX_MESSAGE"}, object{"self": true}))
 	check("session-self-read", false, sessionTarget([]any{"OPERATION_CREATE", "OPERATION_READ"}, object{"self": true}))
 	check("session-self-uid", false, sessionTarget(create, object{"self": true, "uid": uid}))
 	check("session-self-name", false, sessionTarget(create, object{"self": true, "name": "worker"}))

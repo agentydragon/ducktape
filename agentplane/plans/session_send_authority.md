@@ -54,58 +54,29 @@ command to a replacement.
   and the [deletion scenario](../system_tests/scenarios/session_deletion.py)
   for Gateway and Runtime UID fencing.
 
-## Inbox sends after the required Environment is gone
+## Launcher grant lifetime
 
-**Target selected. Implementation proposed.** Address a message to one
-Session UUID. The Dispatcher loads that Session's recorded execution Identity and
-authorizes the authenticated sender against its exact UID. A grant covers every current
-and future Session of that Identity. It does not broadcast the message. An Environment
-move, deletion or shared host cannot change which Sessions match.
+For new launches, propose separate bindings for Identity access and placement. Keep
+`session_read`, `session_control`, the Identity part of `session_create` and explicitly
+requested `send_inbox_message` grants until revoked, expired or either Identity is deleted. Keep
+Environment read and `bind_session` tied to the exact Environment. Make the split idempotent
+across launch retries and expose the scope in the approval. Verify that losing an Environment
+removes its placement grants while access to retained Sessions continues, and that recreating
+either Identity by name restores no grant.
 
-[Session access](../policy/client/sessionaccess/README.md) already uses this target for read
-and control. Create checks the proposed execution Identity before a Session exists;
-placement still requires separate authority. Keep the operations independent: control
-includes read, create grants neither, and none implies cross-Identity mailbox delivery.
-An Action approval alone does not give the effective caller backend grants.
+## Multi-recipient sends (open option)
 
-### Proposed inbox rule
+Consider one send RPC that takes
+one opaque payload and one or more Session recipients. Authenticate the sender once and check
+permission for each recipient Identity. Producers own content schemas and subscription matching.
+Keep recipient lists and subscription IDs out of the shared payload so recipients cannot see
+each other's delivery metadata.
 
-Use [`send_message` on `session_access`](permissions.md#session-permissions) with
-only the recipient execution Identity UID. A sender needs no read or control grant
-to send mail. Retain the Environment-targeted `send_message` grant for [legacy selectors](permissions.md#migration-and-review)
-until migration is complete.
-
-Preserve [same-Identity sends](../controlplane/session_dispatcher/dispatcher/mailbox.go). For a
-cross-Identity send, evaluate current bindings against the recorded recipient before
-looking up placement. Only legacy rules need a live matching Environment and its current
-tags. A stale policy view, missing recipient Identity or same-name replacement cannot
-authorize a new send. Authenticate the effective caller on delegated requests and
-record the actor. Removing the sender workload requirement is a separate change.
-
-For example, a parent granted only send to worker A can message either of A's two
-Sessions, even if one has no Environment and the other shares a host with worker B.
-The parent cannot message B, read A's inbox or History, acknowledge messages, submit
-commands or request wake on the strength of that grant. Delivery still follows inbox
-lifetime and automatic wake policy. A subscription alone grants no send authority.
-
-### Launcher lifetime and migration
-
-1. Deploy schema validation, policy readers and Dispatcher enforcement before writing
-   Identity targets. During a mixed rollout, test both rule forms, rejection of mixed
-   selectors and denial when policy watches are unavailable.
-2. For new launches, propose separate bindings for Identity access and placement.
-   Keep `session_read`, `session_control`, the Identity part of `session_create` and
-   explicitly requested Identity sends until revoked, expired or either Identity is
-   deleted. Keep Environment read and `bind_session` tied to the exact Environment.
-   Make the split idempotent across launch retries and expose the scope in the approval.
-3. Require explicit opt-in to the new lifetime and recipient scope. Preserve existing
-   launch receipts, Environment grants and tag rules. Never reinterpret a saved
-   `send_message` approval as access to every Session of the worker. Inventory
-   remaining users before retiring legacy rules. Stop new writers and withdraw or
-   expire new grants before rolling readers back; never substitute a broader rule.
-
-Test concurrent revocation and deletion at admission. A revoked binding cannot authorize
-a new message. Preserve accepted messages, attribution and idempotency across retries;
-never replay a possibly delivered notice or redirect it to a replacement UID. Verify
-that losing an Environment removes its placement grants while access to retained
-Sessions continues, and that recreating either Identity by name restores no grant.
+Direct messages have one recipient. For multi-recipient sends, build on the [shared mailbox
+content](../controlplane/session_dispatcher/README.md#mailbox-storage): store one immutable message
+per logical send and give each receiving mailbox its own entry pointing to it. Each mailbox keeps
+its own cursor, acknowledgement, wakeup and retention rules. Retain the payload while any delivery
+needs it. A retry of the same send must not duplicate successful deliveries. Two intentional sends
+with identical bytes still get distinct message IDs. Decide whether to return per-recipient results
+or require atomic delivery, how long retries are safe after pruning, and whether producers need to
+add recipients in later batches.

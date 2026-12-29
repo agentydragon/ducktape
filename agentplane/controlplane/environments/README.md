@@ -117,9 +117,6 @@ send-triggered wake work stays queued without a wake deadline until a mode is re
 readers project it as `EnvironmentDescriptor.observed_state.autosuspend_blockers`, preserving reasons and
 nullable Session IDs.
 
-`spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
-one covers every Environment holding it ([messages](../../subscriptions/docs/agents/messages.md)).
-
 For integration tests, [`EnvironmentCluster`](testing/environmentcluster/kubernetes.py) seeds a running Environment in the
 Environments database and its Pod on an envtest API server.
 [Namespace helpers](testing/environmentcluster/environment_namespace.py) provide shared Kubernetes fixture operations.

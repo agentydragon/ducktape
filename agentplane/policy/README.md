@@ -16,7 +16,7 @@ The other directories are PolicyService's API and the client libraries other ser
   - `identitycache/`: a watched view of Identities for name lookups.
   - `identityclaims/`: claims that keep an Identity from being deleted while something uses it.
   - `reader/`, `resolution/`: binding lookups by Subject and resolution of the PolicySets a binding names.
-  - `inboxaccess/`, `sessionaccess/`: Session inbox and Session permission checks.
+  - `sessionaccess/`: Session permission checks, including inbox sends.
 - `workloadclient/policyservice/`: resolution of workload certificates through PolicyService.
 
 ## ActionPolicy lists

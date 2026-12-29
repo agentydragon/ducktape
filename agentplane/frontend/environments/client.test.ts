@@ -97,7 +97,6 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     name: "launched",
     spec: { harnessStoreUid: "test-store" },
     preset: "test-preset",
-    inboxTags: ["test-group"],
   });
   const calls: { method: string; request: unknown }[] = [];
   vi.stubGlobal(
@@ -137,7 +136,6 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
       name: "launched",
       spec: { harnessStoreUid: "test-store" },
       preset: "test-preset",
-      inboxTags: ["test-group"],
       actingIdentityUid: "identity-uid",
     },
   ]);

@@ -22,7 +22,7 @@ func (a *commands) sendCommand() *cobra.Command {
 		Short: "Message another Session",
 		Long: `SessionDispatcherService.AppendMailboxMessage: puts the text in the inbox of that Session, which notices it like
 any entry. Your own Identity's Sessions take messages without a grant; for any other Session a
-session_inbox_access rule bound to your Identity must allow send_message to its Environment, else exit 1
+Session grant bound to your Identity must allow send_inbox_message to the Session's Identity, else exit 1
 (PERMISSION_DENIED). The text is sent as given, from --body or --body-file (- reads stdin). --from-session is
 the label of the Session you write from, so the recipient can answer you; it defaults to AGENTPLANE_SESSION_ID,
 and nothing verifies it.

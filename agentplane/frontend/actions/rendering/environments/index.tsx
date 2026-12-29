@@ -74,7 +74,6 @@ function VolumeEntry({ value }: { value: Volume }): ReactNode {
 }
 
 const conjunction = new Intl.ListFormat("en", { type: "conjunction" });
-const disjunction = new Intl.ListFormat("en", { type: "disjunction" });
 
 function resourceText({ cpu, memory, ephemeralStorage }: KubernetesResources): string {
   return conjunction.format(
@@ -120,9 +119,6 @@ function NewEnvironment({ args }: { args: CreateEnvironmentRequest }): ReactNode
         {!idle && args.wakeOnSend && "It never suspends when idle. A new message resumes it after a suspension."}
         {!idle && !args.wakeOnSend && "It never suspends when idle."}
       </Text>
-      {args.inboxTags.length > 0 && (
-        <Text size="sm">Its Sessions take messages sent to inbox tag {disjunction.format(args.inboxTags)}.</Text>
-      )}
     </Stack>
   );
 }

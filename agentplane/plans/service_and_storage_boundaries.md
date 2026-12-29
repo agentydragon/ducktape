@@ -350,8 +350,7 @@ refuses a message without an Environment, and the
   original provenance. Changing the body or label conflicts. An Identity caller retrieves
   a receipt by message ID and sender Identity UID, independent of the sending Environment.
 - **Recipient.** The Session's execution Identity can send to itself without a grant.
-  Other senders need a `send_message` grant. Dispatcher checks the live
-  Environment against the Session's Environment UID and evaluates the target and inbox tags.
+  Other senders need a Session grant with `send_inbox_message` on the recipient's Identity.
   Removing the sender owner check would expand admission even for self-mail. Decide who may
   send to an unattached Session before changing these rules.
 - **Optional provenance rollout.** After the sender policy decision, relax the storage check
@@ -861,8 +860,8 @@ retain historical attribution by UID.
 
 **Operator direction, December 5.** Use UIDs for stored references and service
 requests. Keep lookup names unique among live records of a kind in scope. Connection
-labels and Thread titles stay free text. Service SPIFFE IDs, inbox tags, Action
-groups and launch presets are configuration names.
+labels and Thread titles stay free text. Service SPIFFE IDs, Action groups and
+launch presets are configuration names.
 
 Migrate each remaining reference independently. The [rollout gates](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
 require compatible clients and rollback images before retiring fields or switching

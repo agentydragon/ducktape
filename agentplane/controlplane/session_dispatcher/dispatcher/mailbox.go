@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -266,34 +266,15 @@ func (s *Service) appendIdentityMessage(ctx context.Context, senderIdentity *ide
 	}, s.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 }
 
-// authorizeSend checks the sender's grant against the Session's Environment as it is now.
+// authorizeSend checks the sender's send grant on the Session's execution Identity.
 func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity, session *store.Session) error {
-	if s.SendRules == nil || s.PolicyReady == nil {
+	if s.SessionRules == nil || s.PolicyReady == nil {
 		return status.Error(codes.Unavailable, "message grants are unavailable")
 	}
 	if err := s.PolicyReady(); err != nil {
 		return rpcerror.Fail(ctx, codes.Unavailable, "message grants are unavailable", err)
 	}
-	environmentReader, ok := s.Environments.(EnvironmentReader)
-	if !ok {
-		return status.Error(codes.Unavailable, "environment reader unavailable")
-	}
-	snapshot, err := s.environment(ctx, session.EnvironmentUID)
-	if err != nil {
-		return err
-	}
-	environment, found, err := environmentReader.GetEnvironment(ctx, snapshot)
-	if err != nil {
-		return rpcerror.Fail(ctx, codes.Unavailable, "environment unavailable", err)
-	}
-	if !found || snapshot.Name != session.EnvironmentName || environment.GetName() != snapshot.Name || environment.GetUid() != session.EnvironmentUID {
-		return store.ErrNotFound
-	}
-	grantee := identityKey(sender)
-	recipient := inboxaccess.Recipient{
-		Name: environment.GetName(), UID: environment.GetUid(), InboxTags: environment.GetConfiguration().GetInboxTags(),
-	}
-	if !inboxaccess.Permits(s.SendRules, grantee, recipient) {
+	if !sessionaccess.Resolve(s.SessionRules, identityKey(sender)).Allows(identityKey(session.ExecutionIdentity), sessionaccess.SendInboxMessage) {
 		return status.Error(codes.PermissionDenied, "caller may not message this Session")
 	}
 	return nil

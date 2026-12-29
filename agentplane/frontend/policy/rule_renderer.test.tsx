@@ -131,10 +131,10 @@ it("renders every supported rule family with its configured scope and restrictio
     }),
     create(GrantSchema, {
       permission: {
-        case: "sendMessage",
+        case: "session",
         value: {
-          environments: [{ name: "test-environment", uid: "00000000-0000-4000-8000-000000000001" }],
-          inboxTags: ["test-group"],
+          operations: [SessionAccess_Operation.SEND_INBOX_MESSAGE],
+          targetIdentity: { name: "test-message-recipient", uid: "00000000-0000-4000-8000-000000000002" },
         },
       },
     }),
@@ -214,7 +214,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "unauthenticated GitHub lookup",
       "light.test_room: turn_on, turn_off",
       "test_home: call_service",
-      "inbox tag test-group",
+      "test-message-recipient",
       "bound Identity of the binding subject",
       "bound Identity worker (UID 10000000-0000-4000-8000-000000000001)",
       "test-session-owner",

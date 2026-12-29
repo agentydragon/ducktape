@@ -3,18 +3,17 @@ package v1alpha1
 import "k8s.io/apimachinery/pkg/runtime"
 
 // Grant mirrors the permission oneof. Each item keeps its original position.
-// +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.autoApprove), has(self.sendMessage), has(self.readStoragePoolInventory), has(self.llmRoute)].filter(p, p).size() == 1",message="Select exactly one variant."
+// +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.autoApprove), has(self.readStoragePoolInventory), has(self.llmRoute)].filter(p, p).size() == 1",message="Select exactly one variant."
 type Grant struct {
-	HTTP                     *HTTPAccess         `json:"http,omitempty"`
-	Git                      *GitAccess          `json:"git,omitempty"`
-	GitHub                   *GitHubAccess       `json:"github,omitempty"`
-	Postgres                 *PostgresAccess     `json:"postgres,omitempty"`
-	Session                  *SessionAccess      `json:"session,omitempty"`
-	Environment              *EnvironmentAccess  `json:"environment,omitempty"`
-	AutoApprove              *ActionApproval     `json:"autoApprove,omitempty"`
-	SendMessage              *EnvironmentTargets `json:"sendMessage,omitempty"`
-	ReadStoragePoolInventory *Marker             `json:"readStoragePoolInventory,omitempty"`
-	LLMRoute                 *LLMRouteAccess     `json:"llmRoute,omitempty"`
+	HTTP                     *HTTPAccess        `json:"http,omitempty"`
+	Git                      *GitAccess         `json:"git,omitempty"`
+	GitHub                   *GitHubAccess      `json:"github,omitempty"`
+	Postgres                 *PostgresAccess    `json:"postgres,omitempty"`
+	Session                  *SessionAccess     `json:"session,omitempty"`
+	Environment              *EnvironmentAccess `json:"environment,omitempty"`
+	AutoApprove              *ActionApproval    `json:"autoApprove,omitempty"`
+	ReadStoragePoolInventory *Marker            `json:"readStoragePoolInventory,omitempty"`
+	LLMRoute                 *LLMRouteAccess    `json:"llmRoute,omitempty"`
 }
 
 // LLMRouteAccess lets its holder call these LLM routes through LLM ingress.
@@ -70,12 +69,12 @@ type PostgresAccess struct {
 	Endpoint      PostgresRule  `json:"endpoint"`
 }
 
-// +kubebuilder:validation:XValidation:rule="!has(self.targetIdentity.self) || !self.targetIdentity.self || self.operations == ['OPERATION_CREATE']",message="A self target takes only OPERATION_CREATE: an Identity already reads and controls its own Sessions."
+// +kubebuilder:validation:XValidation:rule="!has(self.targetIdentity.self) || !self.targetIdentity.self || self.operations == ['OPERATION_CREATE']",message="A self target takes only OPERATION_CREATE: an Identity already reads, controls and messages its own Sessions."
 type SessionAccess struct {
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=3
-	// +kubebuilder:validation:items:Enum=OPERATION_READ;OPERATION_CONTROL;OPERATION_CREATE
+	// +kubebuilder:validation:MaxItems=4
+	// +kubebuilder:validation:items:Enum=OPERATION_READ;OPERATION_CONTROL;OPERATION_CREATE;OPERATION_SEND_INBOX_MESSAGE
 	Operations     []string        `json:"operations"`
 	TargetIdentity SessionIdentity `json:"targetIdentity"`
 }
