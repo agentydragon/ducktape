@@ -14,9 +14,9 @@ Pod suites select the environment-tools image that matches their coverage: most 
 pinned harnesses, while Codex-only scenarios use the smaller image with the same shell utilities and Codex.
 
 containerd keeps unpacked image layers (its overlayfs snapshotter's root) on a tmpfs, except on a stack
-with VM Sandboxes ([measurements](../k3s/debug/stack_timings.md#image-layers-in-memory-2026-10-21)).
+with VM Environments ([measurements](../k3s/debug/stack_timings.md#image-layers-in-memory-2026-10-21)).
 The stack pins its imported OCI images in containerd's CRI metadata. Kubelet image GC can otherwise
-delete an image before a later Sandbox uses it; these fixture-local tags cannot be pulled from a registry.
+delete an image before a later Environment uses it; these fixture-local tags cannot be pulled from a registry.
 Before opening an import transaction, the stack checks the exact OCI manifest target, native
 platform content and overlayfs unpacked state, plus the CRI pin on the expected config ID.
 Only a matching usable single-manifest image skips import; indexes keep the ordinary import path.
@@ -114,7 +114,7 @@ a summary derived from these spans. See [trace artifacts](../README.md) for stag
 Retained baselines also publish bounded tails of the k3s, containerd and containerd teardown logs
 as `*-retained.log`, plus `baseline-transitions.jsonl` with reset/stop ownership and file-state evidence,
 including when baseline attachment fails. Dispatcher failure diagnostics include
-CRI image status and containerd image references before the failed Sandbox is deleted.
+CRI image status and containerd image references before the failed Environment is deleted.
 `storage/{before-import,final}/` captures filesystem bytes/inodes, CRI and containerd images,
 kubelet stats/config/metrics, and Node/Pod events. `image-prune.log` records reclaimed image IDs;
 `system_test.images.prune` spans account for cleanup time.
@@ -243,12 +243,12 @@ combined `environment_tools_harnesses_image` for suites that cover both harnesse
 `environment_tools_codex_image` for Codex-only suites. Both keep the same shell tools and runner CLI; the
 Codex-only image omits the Claude distribution. The platform-only suite uses a no-harness image.
 VM-only targets omit the Pod runner image:
-their Sandboxes use the runner disk and test guest images. Image volumes need containerd 2.1 or later and the
+their Environments use the runner disk and test guest images. Image volumes need containerd 2.1 or later and the
 `ImageVolume` feature gate, which `stack.py` turns on in the API server and kubelet.
 
 ## Egress authentication matrix
 
-SPIFFE over TLS is the only Sandbox egress authentication after the service cutover. The auth
+SPIFFE over TLS is the only Environment egress authentication after the service cutover. The auth
 selector is removed; environment kind does not select an auth mode. This is the exercised matrix:
 
 | Fixture          | Environment   | Egress authentication |
@@ -273,7 +273,7 @@ build time, imports still took 10–13 s before pytest in the October 21 measure
 run-to-run variance ([per-worker timings](../k3s/debug/stack_timings.md#phase-timings-and-image-bytes-2026-10-21)),
 so a time budget has to hold on slow workers.
 
-## Sandbox lifecycle coverage
+## Environment lifecycle coverage
 
 The model-free storage scenario in `test_pod_storage` waits for `Ready=True`, then writes
 state and workspace markers in Session setup. After suspension removes the Pod, a new Session
@@ -283,7 +283,7 @@ The controller gates Ready on workload readiness and the Runtime connection.
 [Controller tests](../../controlplane/environments/internal/controller/controller_test.go) cover setup
 and seal ordering in `TestSuspensionWaitsForARunningSetup` and `TestSuspensionWaitsForRuntimeToQuiesce`.
 
-## VM Sandboxes
+## VM Environments
 
 The required `test_vm` creates Claude and Codex sessions through the native Environments,
 Dispatcher and History services. It shares `vm_native_manifests.json` with the manual TCG
@@ -292,7 +292,7 @@ Both fixtures install production's KubeVirt release and Kyverno's admission cont
 [`environments.py`](../vm/environments.py). The required suite
 uses nested KVM on the hosted workers. The manual `test_vm_tcg` comparison and managed diagnostics
 use QEMU software emulation. Kyverno adds the egress relay to each launcher Pod as in
-production. The fixture applies once KubeVirt's VirtualMachine API is served: the Sandbox Controller
+production. The fixture applies once KubeVirt's VirtualMachine API is served: the Environment Controller
 looks for it only at start. The stack writes KubeVirt's and Kyverno's view of the VMs, each guest's
 serial console and any image a Pod pulled from a registry to `test.outputs/vm-sandboxes.txt`.
 The manual `test_vm_profile` variant adds a perf-capable guest root for native app-server
@@ -313,7 +313,7 @@ independent. Both harnesses, Git and `findmnt` are pinned in the root disk. Runn
 private manager connection; a real system bus also exercises denial of unprivileged management
 requests.
 
-The Claude sandbox scenario uses `environment-vm-supervision`, which differs from `environment-vm` only by
+The Claude Environment scenario uses `environment-vm-supervision`, which differs from `environment-vm` only by
 an explicit boot argument. That boot runs
 `/run/agentplane/environment/bin/environment-runtime-systemd-fixture` from the test runner disk before
 starting production Runner.
@@ -360,7 +360,7 @@ imported before their releases are applied, so no Pod pulls them; the releases r
 fixture images import. Fixture images (services, shared runner and optional MCP fixtures)
 and VM guest images are collected separately. Both guest boot and root images import after the fixture
 manifests are applied, while their Deployments start. The stack finishes those imports before yielding
-to a test that can create a VM Sandbox. Deployments must use fixture images, never guest images.
+to a test that can create a VM Environment. Deployments must use fixture images, never guest images.
 
 ## Gotchas
 
@@ -424,6 +424,6 @@ values. The manual `test_vm_profile` and `test_vm_manual` targets do not select 
 
 For VM tests, shared client fixture cleanup exports retained Session events, including native frames
 in both directions, stderr and lifecycle failures, for
-every Sandbox where that client opened a Session. Exports go to
-`test.outputs/vm-artifacts/native/<sandbox-uid>/<thread-id>.jsonl`, with archive cursors and origins;
+every Environment where that client opened a Session. Exports go to
+`test.outputs/vm-artifacts/native/<environment-uid>/<session-id>.jsonl`, with archive cursors and origins;
 the adjacent JSON records the export watermark. Failed and partially observed turns are included.

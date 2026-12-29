@@ -2,13 +2,13 @@
 
 Dispatch unfinished work here. See [maintenance rules](../docs/task_dag_maintenance.md) and
 the [freezer](task_freezer.md) for conditional work. The operator asked to keep the nonblocking
-intra-Sandbox hardening reminder here.
+intra-Environment hardening reminder here.
 
 - **Sessions** · [Admission and notifications](#2-service-owned-command-admission-and-later-notification-presentation) ·
   [Delegation](#3-multiagent-decisions-before-implementations) · [Delivery and identity](#13-delivery-boundaries-apis-and-harness-identity) ·
   [History](#11-history-reads-and-follows)
 - **Execution** · [VMs](#4-vm-environment-phases) ·
-  [Sandbox lifecycle](#7-our-own-sandbox-resource-sessions-that-outlive-their-pod) ·
+  [Environment lifecycle](#7-our-own-environment-resource-sessions-that-outlive-their-pod) ·
   [Runner ingress](#10-runner-ingress-and-control-split)
 - **Access** · [Caller and deployed checks](#6-existing-access-and-lifecycle-follow-ups) ·
   [Identity and accounts](#14-identity-and-kubernetes-accounts-cutover)
@@ -35,11 +35,11 @@ Also wanted in the short to medium term, unranked:
 
 Unranked. Aim for reliable long-running agents with independently addressable child Sessions.
 
-- [Recover wedged Sessions and Sandboxes](#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement).
+- [Recover wedged Sessions and Environments](#environment_quiescence_design--redesign-environment-stopping-and-session-settlement).
   Review allowed states and recovery during the Environment split. See
   [staging failures](../debug/2026_12_12_staging_wedges.md#one-off-cleanup).
   [Archive semantics](#session_archive_contract--what-archiving-a-session-means) can wait.
-- [Central Sessions with zero to many Environments](#sandbox-free-central-sessions).
+- [Central Sessions with zero to many Environments](#environment-free-central-sessions).
   Review creation, attachments and lifetimes against current Identity, setup and delivery.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
   Start from [PolicyService registration](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
@@ -80,7 +80,7 @@ Investigate on recurrence. Later passes and Runtime COSI changes establish no ca
 - For native cleanup and the separate [Runtime.Close deadline](../env/runtime/debug/2026-11-01_runtime_close_wait_timeout.md),
   capture shutdown stages and joins. The [path reconstruction workaround](https://github.com/agentydragon/ducktape/pull/13442)
   remains unselected.
-- For Dispatcher waiting on Sandbox stop, inspect the [captured diagnostics](../debug/dispatcher_cleanup_timeout.md)
+- For Dispatcher waiting on Environment stop, inspect the [captured diagnostics](../debug/dispatcher_cleanup_timeout.md)
   before changing lifecycle behavior.
 
 ### Release decisions
@@ -89,7 +89,7 @@ Hold `CommandSettled` ([native harness interfaces](native_harness_interfaces.md)
 and automatic access to a worker beyond explicit grants.
 The stable provider prefix design [awaits operator review](#awaiting-operator-review).
 
-### Sandbox-free central Sessions
+### Environment-free central Sessions
 
 **Optional refactor** (operator, 2026-11-14 and 2026-11-17). First let a central Session continue
 with zero attachments. Multiple runtime attachments also require shared-Environment Identity enforcement.
@@ -100,7 +100,7 @@ The principal is an Identity. Resolve naming, incarnation and sharing rules.
 
 `central_sampler_v1` still needs the exact executor at Dispatcher admission, sampler binding and
 History ingress. [Code-mode Actions](../sampler/SPEC.md#action-tools) already use the Session
-Identity independently. History can retain rows without a Sandbox UID.
+Identity independently. History can retain rows without an Environment UID.
 
 ```mermaid
 flowchart LR
@@ -119,7 +119,7 @@ flowchart LR
     SESSION_IDENTITY_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     SESSION_ENVIRONMENT_SETUP_DESIGN -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[Blocked: inboxes without an Environment]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION[Blocked: app views without a Sandbox]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION[Blocked: app views without an Environment]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_ENV_ATTACHMENTS[Blocked: attach and detach Environments]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION[Blocked: reviewed lifetimes]
 ```
@@ -130,13 +130,13 @@ Session execution and inbox ownership use recorded Identity, MCP Connections del
 live Identity, and components authenticate with role service SVIDs
 ([rollout record](../docs/sandbox_identity_cutover_2026_11_12/README.md)). The remaining lanes:
 
-| Remaining lane                    | Current outcome                                              | Remaining boundary                                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session inbox cross-Identity send | Inbox owner and History workload reads use recorded Identity | Current send rule remains Sandbox/tag-targeted; target/group model and launcher-grant lifetime are unresolved under `SESSION_ACCESS_GROUPING_DESIGN`. |
-| Sub-Session entry                 | Identity placement needs `create` and `bind_session`         | `SESSION_SUBAGENT_DELEGATION` covers parent authority. Admission leaves the workload cutover closed.                                                  |
+| Remaining lane                    | Current outcome                                              | Remaining boundary                                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session inbox cross-Identity send | Inbox owner and History workload reads use recorded Identity | Current send rule remains Environment/tag-targeted; target/group model and launcher-grant lifetime are unresolved under `SESSION_ACCESS_GROUPING_DESIGN`. |
+| Sub-Session entry                 | Identity placement needs `create` and `bind_session`         | `SESSION_SUBAGENT_DELEGATION` covers parent authority. Admission leaves the workload cutover closed.                                                      |
 
 The environment-free central Session has its own track:
-[Sandbox-free central Sessions](#sandbox-free-central-sessions).
+[Environment-free central Sessions](#environment-free-central-sessions).
 
 ```mermaid
 flowchart LR
@@ -196,7 +196,7 @@ Details: [command admission](../controlplane/session_dispatcher/dispatcher/READM
 check the effective Identity on Action sends. Preserve separate actor attribution. Test allowed and
 denied wake before retiring the [broker mapping](../controlplane/environments/lifecycle/SPEC.md#authority)
 and Actions entry in `wake_service_callers`.
-[Per-source switches](task_freezer.md#sandbox_event_wake_policy--event-specific-automatic-wake) stay deferred.
+[Per-source switches](task_freezer.md#environment_event_wake_policy--event-specific-automatic-wake) stay deferred.
 
 ### `SCHEDULED_AGENT_WAKE_DESIGN` — choose the durable scheduled-wake contract
 
@@ -245,7 +245,7 @@ access and avoid lost or duplicate notices if a write fails or is retried.
 `DeliverProviderObservation`. The CLI uses `AppendMailboxMessage`.
 
 If reviving [the unified append](https://github.com/agentydragon/ducktape/pull/23826), roll out
-Dispatcher first, then clients. Check rollback images and CLIs in running Sandboxes before removing
+Dispatcher first, then clients. Check rollback images and CLIs in running Environments before removing
 either RPC. Preserve sender authority, provenance and cursor continuity. Test concurrent appends,
 event deduplication and subscription matching separately from sender key conflicts, quotas and restart.
 
@@ -260,7 +260,7 @@ what a sender sees when a mailbox is full. Decide from observed mailbox growth.
 
 **Decision.** Should [close](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state)
 stop the host's Session? Today an interrupt can miss an unobserved or newly starting turn.
-Define wake behavior for an unready Sandbox. Reconsider sending the interrupt around the held
+Define wake behavior for an unready Environment. Reconsider sending the interrupt around the held
 queue (operator, 2026-11-30). Draining first delays close. Bypassing the queue breaks ordering.
 
 ### `SESSION_CLOSE_SUBSCRIPTIONS` — cancel subscriptions on close
@@ -399,7 +399,7 @@ flowchart TD
     MULTIAGENT_MODEL[Decision: identities, relationships and native-child boundary]
     THREAD_READ_POLICY_DESIGN[Held decision: ServiceAccount history reads]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping, section 13]
-    HISTORY_SANDBOX_RECORD[Conditional: Sandbox history record and tags]
+    HISTORY_ENVIRONMENT_RECORD[Conditional: Environment history record and tags]
     THREAD_READ_POLICY[Blocked: ServiceAccount archive reads]
     PLATFORM_GUIDANCE_OWNERSHIP_DESIGN[Later decision: platform-guidance ownership and composition]
     PLATFORM_GUIDANCE_SINGLE_OWNER[Later refactor: one platform-guidance owner]
@@ -412,17 +412,17 @@ flowchart TD
     THREAD_CREATE_AUTHORIZATION[Operator follow-up: usable caller-privilege delegation]
     PUBLIC_CODER_WORKER_CREATE[Complete self-service worker creation in public-coder]
     PUBLIC_CODER_WORKER_CREATE -->|public-coder case only| THREAD_CREATE_AUTHORIZATION
-    AGENT_LAUNCH_POLICY_DESIGN[Decision: constrained Sandbox launch and delegation]
-    AGENT_SANDBOX_LAUNCH[Blocked: enforce agent Sandbox-launch policy]
+    AGENT_LAUNCH_POLICY_DESIGN[Decision: constrained Environment launch and delegation]
+    AGENT_ENVIRONMENT_LAUNCH[Blocked: enforce agent Environment-launch policy]
     MULTIAGENT_MODEL --> AGENT_LAUNCH_POLICY_DESIGN
     THREAD_READ_POLICY_DESIGN --> THREAD_READ_POLICY
-    SESSION_ACCESS_GROUPING_DESIGN --> HISTORY_SANDBOX_RECORD
+    SESSION_ACCESS_GROUPING_DESIGN --> HISTORY_ENVIRONMENT_RECORD
     SESSION_ACCESS_GROUPING_DESIGN --> THREAD_READ_POLICY
     ENVIRONMENT_SHARED_IDENTITY --> ENVIRONMENT_MANAGEMENT
     SCHEDULED_AGENT_WAKE[Unscheduled: durable scheduled wake]
     DAILY_CI_AGENT[Unscheduled capstone: daily CI-maintenance agent]
     SCHEDULED_AGENT_WAKE --> DAILY_CI_AGENT
-    AGENT_LAUNCH_POLICY_DESIGN --> AGENT_SANDBOX_LAUNCH
+    AGENT_LAUNCH_POLICY_DESIGN --> AGENT_ENVIRONMENT_LAUNCH
     AGENT_IDENTITY_PROVISIONING[Later: let agents request new Identities and permissions]
     RUNNER_HARNESS_OBJECTS_DESIGN[Decision: process diagnostics and placement]
     HARNESS_IDENTITY_DESIGN[Decision: private store and native Session mapping]
@@ -431,10 +431,10 @@ flowchart TD
 
 ### `MULTIAGENT_MODEL` — shared identity and authority vocabulary
 
-**Decision.** Show concrete APIs for independent agents, Sandboxes and Sessions.
+**Decision.** Show concrete APIs for independent agents, Environments and Sessions.
 Review [topology, attribution and delegation](multiagent_communication.md#topology-neutral-authorization)
 with the operator. Distinguish creator, manager and parent. Compare linked native children sharing
-a Sandbox with separately provisioned children for addressing, observation and unavailable controls.
+an Environment with separately provisioned children for addressing, observation and unavailable controls.
 Native integration stays frozen and outside v1 messaging.
 
 This gates different-privilege delegation and `AGENT_LAUNCH_POLICY_DESIGN`.
@@ -447,20 +447,20 @@ remains open for communication. Transport, app auth replacement and content clas
 **Held since 2026-10-17 UTC. Wait for the operator to reopen it.**
 Revisit the [ServiceAccount proposal](scoped_session_reads.md) with `SESSION_ACCESS_GROUPING_DESIGN`.
 Decide caller replacement, listing-only access, grant scope and membership after deletion.
-Should `allSandboxes` reach histories with a namespace but no recorded Sandbox UID?
-Preserve [Identity reads](../policy/client/sessionaccess/README.md) independently of Sandbox and send access.
+Should `allSandboxes` reach histories with a namespace but no recorded Environment UID?
+Preserve [Identity reads](../policy/client/sessionaccess/README.md) independently of Environment and send access.
 
 ### `THREAD_READ_POLICY` — authorized retained-history access
 
 **Blocked on both reviews.** Enforce the selected rules in History for list, reads, linked evidence
-and feeds. Require `HISTORY_SANDBOX_RECORD` only if selected. Keep app folds separate.
+and feeds. Require `HISTORY_ENVIRONMENT_RECORD` only if selected. Keep app folds separate.
 Run the [service cases](scoped_session_reads.md#implementation-readiness-and-acceptance),
 including reconnect, revocation and stale-policy cutoff, plus a bounded deployed authorization check.
 
-### `HISTORY_SANDBOX_RECORD` — History's Sandbox record and history tags
+### `HISTORY_ENVIRONMENT_RECORD` — History's Environment record and history tags
 
-**Only if `SESSION_ACCESS_GROUPING_DESIGN` selects Sandbox scope.** Review the
-[per-UID record and watch](sandbox_tags.md#historys-record-of-a-sandbox). Grant read access
+**Only if `SESSION_ACCESS_GROUPING_DESIGN` selects Environment scope.** Review the
+[per-UID record and watch](environment_tags.md#historys-record-of-an-environment). Grant read access
 through EnvironmentService first. Preserve last-seen tags across deletion and test replacement
 and catch-up. Recording a UID alone leaves grouping open.
 
@@ -565,23 +565,23 @@ over shared domain code. Include backend reads and CLI without the app. Track an
 Action-only interfaces. Preserve exact caller UID, configuration and separate creation and Action keys.
 Recover unknown outcomes without replay. Never infer a legacy caller's incarnation.
 
-### `AGENT_LAUNCH_POLICY_DESIGN` — Sandbox launch and delegation policy
+### `AGENT_LAUNCH_POLICY_DESIGN` — Environment launch and delegation policy
 
 **Later decision for different privileges.** Review [assignment, reply and revocation](service_and_storage_boundaries.md#who-may-delegate-work-to-another-agent)
-and [effective launch limits](multiagent_communication.md#sandbox-session-discovery-and-provisioning).
-Choose policy owners and audit records before adding tables. Separate Sandbox isolation from
+and [effective launch limits](multiagent_communication.md#environment-session-discovery-and-provisioning).
+Choose policy owners and audit records before adding tables. Separate Environment isolation from
 co-resident Sessions. Opening a Session as part of launch adds `THREAD_CREATE_AUTHORIZATION`.
 
 Review the operator's October 2026 questions.
 
 - Should requested messaging become the default? Compare an explicit UID-pinned grant owned by
-  the new Sandbox with preset inbox tags. Preserve the current opt-in until review.
+  the new Environment with preset inbox tags. Preserve the current opt-in until review.
 - Which templates, PolicySets and tags may a launcher assign, to how many workers?
   Compare per-launch approval with explicit `bind`-like rights. Could an orchestrator without
   GitHub access assign `common-github-read`? Keep [spend limits](session_delegation_workflows.md#budget-and-broader-policy-boundaries)
   separate.
 
-### `AGENT_SANDBOX_LAUNCH` — constrained agent-requested launch
+### `AGENT_ENVIRONMENT_LAUNCH` — constrained agent-requested launch
 
 **Blocked on launch policy, except launching as the caller's own Identity, which the
 [next goal](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging) covers.** Enforce the reviewed
@@ -633,7 +633,7 @@ potentially serving multiple Sessions without an arbitrary same-type restriction
 hybrid of one process at a time switching among per-Session stores: it retains store routing while
 also forbidding mixed harnesses. A fixed store resolves Session-to-store ambiguity but raises shared
 store isolation and concurrency questions and sacrifices mixed Codex/Claude Sessions in one
-Sandbox/Runner. Once support for N>1 processes/stores exists, a same-type-only rule adds little
+Environment/Runner. Once support for N>1 processes/stores exists, a same-type-only rule adds little
 architectural simplification; resource limits and proven harness capabilities still constrain actual
 use. Restricting to one later is easier than adding multi-harness identities and routing later; treat
 that as a modest migration-flexibility advantage, not a decision.
@@ -644,7 +644,7 @@ Codex already runs one app-server and store per Runner, and Claude one process p
 ([harness process design](../docs/runner_delivery_and_harness_design.md#harness-process-store-and-session-identity));
 the recommendation covers what remains open around them.
 
-Central sampling through Sandbox executors is the opt-in
+Central sampling through Environment executors is the opt-in
 [central sampler](../sampler/README.md), which coexists with local modes. It does not gate
 the current placement decision or separate tool memory containment.
 
@@ -665,15 +665,15 @@ flowchart LR
     VM_RAM_SUSPEND[Unscheduled: suspend a VM to disk with its RAM]
     ENVIRONMENT_SUSPEND_MODES_DESIGN --> VM_RAM_SUSPEND
     VM_CONSOLE_DEFERRED_ATTACH[Unscheduled: attach the console when a starting VM becomes attachable]
-    VM_INTRA_SANDBOX_HARDENING[Deferred: optional intra-Sandbox process/state hardening]
+    VM_INTRA_ENVIRONMENT_HARDENING[Deferred: optional intra-Environment process/state hardening]
     RUNNER_LAYERING_VM[Paused: slim VM runtime, section 7]
     STATE_VOLUME_BLOCK -. related .-> VM_RAM_SUSPEND
     LOCAL_BAZEL[Unscheduled: bounded local Bazel client in VM]
 ```
 
-### `VM_INTRA_SANDBOX_HARDENING` — optional process and state hardening inside one Sandbox
+### `VM_INTRA_ENVIRONMENT_HARDENING` — optional process and state hardening inside one Environment
 
-**Deferred, nonblocking.** Sessions share the Sandbox's files, credentials and process
+**Deferred, nonblocking.** Sessions share the Environment's files, credentials and process
 trust. [Guest UIDs](../controlplane/environments/docs/vm_environments.md#guest-resource-controls) and harness cgroups for
 limits and teardown provide no per-Session isolation. Revisit Runner-private state,
 sibling stores and tool-child access separately on a product requirement, incident
@@ -687,7 +687,7 @@ status, capabilities and unsupported-mode behavior, selection and authorization,
 quiesce and journal boundaries, fencing, recovery and failure behavior. Specify what can be proved
 about processes, terminals, memory, workspace, control connections and credentials after each mode;
 never claim a resource survived or was lost without evidence. Coordinate with `VM_RAM_SUSPEND`,
-`AGENT_RESUME_NOTICE` and the [control ADR](../controlplane/docs/adr_sandbox_session_control.md#d3-quiescing-is-one-operation-names-say-which-stage-a-sandbox-is-in).
+`AGENT_RESUME_NOTICE` and the [control ADR](../controlplane/docs/adr_environment_session_control.md#d3-quiescing-is-one-operation-names-say-which-stage-an-environment-is-in).
 Existing cold-stop behavior and bounded notices about it can proceed independently. A
 memory-preserving mode must not reuse the current final seal contract without resolving how the
 running harness and journal resume safely.
@@ -712,7 +712,7 @@ from authorization failure, deleted VM, and another attached client; clean up on
 open competing connections. Keep the existing read-only/no-replay contract. Test the unavailable
 → attachable transition and cancellation; do not add a periodic polling loop or bigger timeout.
 
-Control design: [ADR](../controlplane/docs/adr_sandbox_session_control.md).
+Control design: [ADR](../controlplane/docs/adr_environment_session_control.md).
 
 ### `LOCAL_BAZEL` — bounded local client in a VM
 
@@ -743,7 +743,7 @@ flowchart LR
     ENVIRONMENT_LAYOUT_DESIGN --> WORKSPACE_MOUNT_UNNEST
     ENVIRONMENT_LAYOUT_DESIGN --> HOME_AND_SCRATCH_LAYOUT
     WORKSPACE_MOUNT_UNNEST -. sequencing hold: final workspace path .-> HOME_AND_SCRATCH_LAYOUT
-    RUNTIME_STATE_EXPOSURE_DESIGN -. related .-> VM_INTRA_SANDBOX_HARDENING
+    RUNTIME_STATE_EXPOSURE_DESIGN -. related .-> VM_INTRA_ENVIRONMENT_HARDENING
     STATE_VOLUME_BLOCK -. related attachment change .-> WORKSPACE_MOUNT_UNNEST
 ```
 
@@ -755,7 +755,7 @@ flowchart LR
   retained working directories under the old `/state/workspaces` prefix after a move.
   Accept that loss of access for disposable staging Sessions (recommended) or map the
   prefix for one release. Preserve the [legacy VM hold](vm_block_storage.md#retained-legacy-vm).
-- Choose a visible workspace `HOME` per Sandbox or per Session. Locate harness directories,
+- Choose a visible workspace `HOME` per Environment or per Session. Locate harness directories,
   caches and credentials explicitly when moving guest homes off the state claim.
 - Size the Pod `emptyDir` (1–5 GiB suggested) and VM tmpfs. Decide whether to set `TMPDIR` to larger workspace scratch and how to clean it.
 
@@ -787,13 +787,13 @@ and write `/state`, including journals, the COSI store, `CODEX_HOME` and every S
 Sessions and the shared Codex app-server see sibling state. Guest homes also sit on `/state`.
 
 Choose whether to route Claude tools through the executor, give harnesses private mount
-namespaces or retain Sandbox-wide trust. Decide which processes see which state on each
-backend, confirm or reopen `VM_INTRA_SANDBOX_HARDENING` and name any implementation work.
+namespaces or retain Environment-wide trust. Decide which processes see which state on each
+backend, confirm or reopen `VM_INTRA_ENVIRONMENT_HARDENING` and name any implementation work.
 
 ## 5. Independent UI and narrowly scoped service work
 
 These candidates need no multiagent or VM decision. Any implementation that turns out to require
-app/Sandbox Service database changes requires its own migration safety review.
+App and History database changes requires its own migration safety review.
 
 ```mermaid
 flowchart LR
@@ -816,7 +816,7 @@ flowchart LR
     ACTION_SURFACES_DESIGN -. related .-> DOCKABLE_PANES
     NOTIFICATION_PRESENTATION[Blocked: compact notification rendering, section 2]
     ACTION_SURFACES_DESIGN -. related .-> NOTIFICATION_PRESENTATION
-    BUILD_BOX_BAZEL[Unscheduled: build Sandboxes can run Bazel]
+    BUILD_BOX_BAZEL[Unscheduled: build Environments can run Bazel]
     BUILDBUDDY_KEY_FROM_SECRET[To do: give agents the BuildBuddy key through Kubernetes]
     PLATFORM_SERVICE_NAMES_DESIGN[Decision, unscheduled: reserved sidecar names for platform services]
     PLATFORM_SERVICE_ROUTING_DESIGN[Decision, unscheduled: direct platform access vs central egress]
@@ -1014,7 +1014,7 @@ currently records functional readiness but no durations.
 Record the exact guest image digest, node, storage class, and naturally observed image/cache state.
 Capture a warm follow-up on the same node/image if available; do not evict caches or discard state to
 manufacture a cold start. Correlate retained Kubernetes object timestamps/events and launcher, guest,
-Runner, and Session evidence across Sandbox request, PVC binding, VM/VMI scheduling and start, guest
+Runner, and Session evidence across Environment request, PVC binding, VM/VMI scheduling and start, guest
 boot, Runner readiness, and first safe useful Session action. If an essential phase is missing,
 add only its smallest timestamp at the owning boundary. Keep test-fixture spans separate.
 
@@ -1306,22 +1306,22 @@ thinking/compaction validity. No worker or priority is assigned.
 
 ### `CODE_MODE_HOST_DESIGN` — keep Codex's code-mode host or own one
 
-**Decision, unscheduled; operator, 2026-11-14 07:44 UTC, on [Sandbox-free central
-Sessions](#sandbox-free-central-sessions):** "which might or might not mean replacing codex's v8
+**Decision, unscheduled; operator, 2026-11-14 07:44 UTC, on [Environment-free central
+Sessions](#environment-free-central-sessions):** "which might or might not mean replacing codex's v8
 isolate; not sure". Each sampler replica runs every code-mode cell in a fresh V8 isolate inside one
 shared, pinned upstream Codex JavaScript host process
 ([SPEC](../sampler/SPEC.md#runtime-and-effects)). That host runs in the sampler Pod, not in a
-Sandbox. A Session with no Environment can use the existing host for
+Environment. A Session with no Environment can use the existing host for
 [code-mode Actions](../sampler/SPEC.md#action-tools). Agent-authored JavaScript from every Identity's Sessions already shares that one
-process per replica, so a Sandbox-free Session adds no new tenant to it.
+process per replica, so an Environment-free Session adds no new tenant to it.
 
-Reasons to own the host, from the [tool recovery proposal](sampling_outside_sandboxes.md#tool-access-and-recovery) and
+Reasons to own the host, from the [tool recovery proposal](sampling_outside_environments.md#tool-access-and-recovery) and
 [delegation](session_delegation_workflows.md) plans: typed `delegate/response` errors (the pinned
 host passes primitive strings), serializable environment handles, and explicit cancellation and
 waits. The pinned host already exposes the generated Action catalog. What the pinned host provides today and an
 owned one would have to keep: `notify`, `store`/`load`, yield and the host-loss recovery contract. The
 Go plan keeps the sampler's `codemode` package as one owner until this decides. **Exit:** keep or
-replace, decided against a concrete Sandbox-free workflow that needs the difference.
+replace, decided against a concrete Environment-free workflow that needs the difference.
 
 ### `CLAUDE_REMOTE_EXECUTION_SPIKE` — gated native Claude remote tools
 
@@ -1465,7 +1465,7 @@ No new artifact service or runtime-download implementation is selected by this n
 
 **Unscheduled spike; operator, 2026-10-15 PDT.** Evaluate running Agentplane control-plane
 services together in one Pod to reduce integration-test startup time. Keep real k3s, RBAC
-objects, service APIs, databases, controllers and separately managed Sandbox workloads;
+objects, service APIs, databases, controllers and separately managed Environment workloads;
 exercise the existing end-to-end lifecycle scenarios. Preserve each service's intended
 Kubernetes identity and permissions using separate credentials rather than the Pod's union
 of service permissions. Explicitly assess how to provide those credentials: a Pod has one
@@ -1489,13 +1489,13 @@ For the selected workflow, identify what must start, authenticate callers and en
 there is no API server. A lighter test fixture can proceed independently.
 [Deployment options](kubernetes_decoupling.md#options)
 
-### `BUILD_BOX_BAZEL` — build Sandboxes can run Bazel
+### `BUILD_BOX_BAZEL` — build Environments can run Bazel
 
-**Unscheduled; held by the [BuildBuddy auth policy](../egress/docs/buildbuddy_remote_auth.md): no local Bazel client in an agent container until agents have VM-backed environments, which is `LOCAL_BAZEL`'s outcome.** Not the same outcome as `LOCAL_BAZEL`: build Sandboxes are Pods today, so a candidate route is letting Action-service Sandboxes be VM-backed (operator, 2026-10-18), after which `LOCAL_BAZEL`'s client would serve them. A build Sandbox cannot run Bazel here: the repo's configuration uses `remote.buildbuddy.io`,
+**Unscheduled; held by the [BuildBuddy auth policy](../egress/docs/buildbuddy_remote_auth.md): no local Bazel client in an agent container until agents have VM-backed environments, which is `LOCAL_BAZEL`'s outcome.** Not the same outcome as `LOCAL_BAZEL`: build Environments are Pods today, so a candidate route is letting Action-service Environments be VM-backed (operator, 2026-10-18), after which `LOCAL_BAZEL`'s client would serve them. A build Environment cannot run Bazel here: the repo's configuration uses `remote.buildbuddy.io`,
 whose gRPC dial ignores the box's HTTP proxy and times out, and it needs credentials. `agentplane/` has no
 `go.mod`, so a plain `go build` is not available either. Options: a local-only Bazel configuration for boxes,
 or a BuildBuddy route through the box's egress (the Go egress for boxes exists). The key can stay in the
-egress proxy as a header substitution, as the staging `claude-ai` Sandboxes' `BUILDBUDDY_POLICY` already does for
+egress proxy as a header substitution, as the staging `claude-ai` Environments' `BUILDBUDDY_POLICY` already does for
 `bazel --config=rbe`; whether boxes get that binding is the operator's call.
 
 ### `BUILDBUDDY_KEY_FROM_SECRET` — give agents the BuildBuddy key through Kubernetes
@@ -1524,7 +1524,7 @@ the Secret.
 boxes for builds and make their lifecycle manageable when commands finish, hang, or the box is
 unschedulable or evicted. Staging had completed and evicted boxes left behind: five exceeded the
 20 GiB `home` emptyDir limit, and two others were pending on scheduler capacity. Command boxes
-are separate from Session Sandboxes and currently live until explicitly disposed; deleting the
+are separate from Session Environments and currently live until explicitly disposed; deleting the
 session does not collect them. The operator suspects agents use these boxes for Bazel; verify the
 actual workflow rather than assuming it.
 
@@ -1558,13 +1558,13 @@ flowchart LR
     AGENT_PERMISSION_REQUESTS[Candidate: request and manage permissions on an Identity]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render, section 5]
     ACTION_SURFACES_DESIGN -. where cards render .-> AGENT_PERMISSION_REQUESTS
-    SANDBOX_RBAC[Deferred: bounded deployed grant checks]
+    ENVIRONMENT_RBAC[Deferred: bounded deployed grant checks]
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
 ```
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
 
-**Decision.** Review the claude.ai account's Connection and arbitrary-shell Sandbox privileges,
+**Decision.** Review the claude.ai account's Connection and arbitrary-shell Environment privileges,
 Kubernetes scope and egress/Action grants. Record intended authority in generated configuration,
 not ad hoc grants. Test an allowed and denied operation; do not add privileges as part of this review.
 
@@ -1609,23 +1609,23 @@ Its expiry starts at submission. Take what is still useful and close it.
 time and on early revocation. Denial, a lost reply, an edited set and a replaced Identity grant
 nothing extra.
 
-### `MANAGED_SA_RBAC` — grants for accounts without a Sandbox
+### `MANAGED_SA_RBAC` — grants for accounts without an Environment
 
 **Blocked on `CLAUDE_AI_SA`.** Narrow the [GitOps account profile](../../cluster/cdk8s/agentplane/staging.py)
 to the reviewed scope. Check `coinbase`, `plaid-diagnostics` and `claude-ai-static` separately from
 the [direct grants](../../cluster/cdk8s/agent_access_profiles.py) on the older
 `agentplane-staging/claude-ai` ServiceAccount. Decide which direct grants can go. Keep static Group
 bindings in GitOps and [Identity grants](../../cluster/cdk8s/agentplane/actions_staging_policies.py)
-independent of Sandbox lifetime. Test allowed and denied access.
+independent of Environment lifetime. Test allowed and denied access.
 
-### `SANDBOX_RBAC` — bounded deployed grant checks
+### `ENVIRONMENT_RBAC` — bounded deployed grant checks
 
 **Deferred until the operator selects it.** Compare [agent RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts)
 and [account use](../policy/SPEC.md#kubernetes-access) with existing tests. Check only unverified
 deployment wiring with nonproduction callers. Never record credentials.
 
 - Verify intended and unrelated scope across two holders of a shared account and a third with a
-  separate grant. Revoke each independently. Check expiry, Sandbox deletion and credential use.
+  separate grant. Revoke each independently. Check expiry, Environment deletion and credential use.
 - Check namespace and Role changes, partial rollout and restart against effective access.
   A binding can expire while native RBAC persists. Reusing an account name can restore permissions.
 
@@ -1636,13 +1636,13 @@ cover invalid signatures. Close the remaining route-wiring uncertainty with an u
 request and a private-API request through the public hostname: both must be refused, without
 creating subscriptions or inbox entries. Record the result once; no exhaustive provider matrix.
 
-## 7. Our own Sandbox resource: Sessions that outlive their Pod
+## 7. Our own Environment resource: Sessions that outlive their Pod
 
 Keep state across Pod and VM incarnations (operator, 2026-10-12 PDT).
-[Fleet image upgrades](task_freezer.md#runner_image_rollout--upgrade-runner-images-on-existing-sandboxes)
+[Fleet image upgrades](task_freezer.md#runner_image_rollout--upgrade-runner-images-on-existing-environments)
 remain deferred. Separate [retained volumes](../controlplane/environments/docs/environment_storage.md)
 from [Session lifetime after Environment loss](session_lifecycle.md).
-A seal closes one incarnation. History survives Sandbox deletion.
+A seal closes one incarnation. History survives Environment deletion.
 
 ```mermaid
 flowchart TD
@@ -1650,18 +1650,18 @@ flowchart TD
     NODE_LOCAL_BLOCK_STORAGE[Unscheduled: node-local block volumes on every node]
     VOLUME_LAYOUT_CONVERSION[Unscheduled: explicit offline volume conversion, much later]
     ENVIRONMENT_SPEC_OVERRIDES[Low priority: edit per-Environment Pod settings in the app]
-    SANDBOX_SPEC_EDIT[Unscheduled: edit a suspended Sandbox's template or kind]
+    ENVIRONMENT_SPEC_EDIT[Unscheduled: edit a suspended Environment's template or kind]
     WORKSPACE_NODE_PORTABILITY[Unscheduled: move a workspace between nodes]
-    SANDBOX_AUTODISKFUL[Decision, unscheduled: auto-diskful storage for Sandboxes]
-    SANDBOX_ARCHIVE[Unscheduled: a suspended Sandbox archived to object storage]
-    AGENT_RESUME_NOTICE[Unscheduled: tell agents when their Sandbox was suspended and resumed]
+    ENVIRONMENT_AUTODISKFUL[Decision, unscheduled: auto-diskful storage for Environments]
+    ENVIRONMENT_ARCHIVE[Unscheduled: a suspended Environment archived to object storage]
+    AGENT_RESUME_NOTICE[Unscheduled: tell agents when their Environment was suspended and resumed]
     ENVIRONMENT_READINESS_WAIT[Unscheduled: bounded CLI and Action/MCP readiness waits]
     AGENT_EXECUTOR_LOSS_NOTICE[Unscheduled: tell agents when executor restarts or kills lose their processes]
-    CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Sandbox lifecycle]
-    SANDBOX_QUIESCENCE_DESIGN[Decision: Sandbox stop, Session settlement and unused-Sandbox deletion]
+    CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Environment lifecycle]
+    ENVIRONMENT_QUIESCENCE_DESIGN[Decision: Environment stop, Session settlement and unused-Environment deletion]
     SESSION_ARCHIVE_CONTRACT[Deferred decision: what archiving a Session means]
-    CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. related execution lifetime .-> SANDBOX_QUIESCENCE_DESIGN
-    VM_RAM_SUSPEND -. related suspend semantics .-> SANDBOX_QUIESCENCE_DESIGN
+    CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. related execution lifetime .-> ENVIRONMENT_QUIESCENCE_DESIGN
+    VM_RAM_SUSPEND -. related suspend semantics .-> ENVIRONMENT_QUIESCENCE_DESIGN
     RUNNER_BUSY_TRACKING -. related .-> CENTRAL_EXECUTOR_LIFECYCLE_DESIGN
     AGENT_RESUME_NOTICE -. related .-> CENTRAL_EXECUTOR_LIFECYCLE_DESIGN
     RUNNER_BUSY_TRACKING -. related .-> AGENT_RESUME_NOTICE
@@ -1670,8 +1670,8 @@ flowchart TD
     SESSION_ACTIVITY_STREAM[Unscheduled: schedule inbox notices by Session idleness]
     SAMPLER_NOTICE_DELIVERY_DESIGN[Unscheduled: use sampler progress to schedule inbox notices]
     RESUME_CREDENTIALS_VALID[Decision: optional grants versus resume prerequisites]
-    VOLUME_LAYOUT_CONVERSION -. future incompatible edits only .-> SANDBOX_SPEC_EDIT
-    WORKSPACE_NODE_PORTABILITY -. related .-> SANDBOX_ARCHIVE
+    VOLUME_LAYOUT_CONVERSION -. future incompatible edits only .-> ENVIRONMENT_SPEC_EDIT
+    WORKSPACE_NODE_PORTABILITY -. related .-> ENVIRONMENT_ARCHIVE
     VM_RAM_SUSPEND[Unscheduled: suspend a VM to disk with its RAM, section 4]
     DISPATCHER_SEND_AUTHORIZATION_GENERALIZE[Deferred: scoped sender grants beyond v0 service trust]
     STATE_VOLUME_BLOCK --> STATE_VOLUME_VIRTIOFS_RETIRE[Deferred: retire the superseded state attachment]
@@ -1690,7 +1690,7 @@ virtiofs. Independent of all-node provisioning and fresh VM trials.
 **Unscheduled, operator 2026-10-13 PDT.** Verify capacity enforcement, node affinity and both
 required volume modes on every node under [#4717](https://github.com/agentydragon/ducktape/issues/4717).
 [Strict-local classes](../../cluster/cdk8s/piraeus_storage.py) alone cannot establish coverage.
-This gates neither Sandbox ownership nor the workspace layout contract. Moving data is separate.
+This gates neither Environment ownership nor the workspace layout contract. Moving data is separate.
 
 ### `STATE_VOLUME_VIRTIOFS_RETIRE` — delete the superseded state attachment
 
@@ -1702,7 +1702,7 @@ docs. Preserve other virtiofs users, including the credential mounts. Any data d
 
 **Unscheduled, much later (operator 2026-10-13 PDT).** Keep rejecting
 [incompatible layouts](../controlplane/environments/docs/environment_storage.md#formatting-and-conversion).
-A future converter needs a stopped Sandbox, explicit destination, verified data and metadata,
+A future converter needs a stopped Environment, explicit destination, verified data and metadata,
 a crash-safe binding switch and separate authorization for source cleanup.
 Neither compatible edits nor fresh VM trials need it.
 
@@ -1713,7 +1713,7 @@ replacement is required. Start with setting and clearing node placement for one 
 Show when it takes effect, requested and actual nodes and scheduling conflicts including volume
 affinity. Keep other users of the template unchanged. [Moving data](#workspace_node_portability--move-a-workspace-between-nodes) is separate.
 
-### `SANDBOX_SPEC_EDIT` — edit a suspended Sandbox's template or kind
+### `ENVIRONMENT_SPEC_EDIT` — edit a suspended Environment's template or kind
 
 **Unscheduled, operator 2026-10-13 PDT.** Allow an explicit template or Pod/VM kind change in
 the app only while suspended. Before replacing the workload, reject incompatible retained
@@ -1726,32 +1726,32 @@ keep the preset label accurate. No dependency on `VOLUME_LAYOUT_CONVERSION`.
 copy for moving a node-local workspace while suspended. Verify data and layout on the new node.
 Independent of replicated storage.
 
-### `SANDBOX_AUTODISKFUL` — consider auto-diskful storage for Sandboxes
+### `ENVIRONMENT_AUTODISKFUL` — consider auto-diskful storage for Environments
 
 **Decision, unscheduled (operator 2026-10-26 PDT).** For Pod state and workspace,
 [compare strict-local placement and OVH auto-diskful replication](vm_block_storage.md#pod-placement).
 Bring the operator a costed recommendation. Schedule migration and activation separately if
 selected. No cutover authorized. Copy-based moves can proceed independently.
 
-### `SANDBOX_ARCHIVE` — a suspended Sandbox archived to object storage
+### `ENVIRONMENT_ARCHIVE` — a suspended Environment archived to object storage
 
-**Unscheduled idea, operator 2026-10-13 PDT.** Consider moving suspended Sandbox volumes to
+**Unscheduled idea, operator 2026-10-13 PDT.** Consider moving suspended Environment volumes to
 restic or S3 to free node space. Show archive status and location. Require rehydration before
 start and preserve layout and retained identity. Share copy work with `WORKSPACE_NODE_PORTABILITY`.
 
 ```mermaid
 flowchart TD
-    SANDBOX_GENERIC_SPLIT[Unscheduled: split the generic Sandbox from the runner's sealing]
+    ENVIRONMENT_GENERIC_SPLIT[Unscheduled: split the generic Environment from the runner's sealing]
     RUNNER_IMAGE_LAYERING_DESIGN[Decision: what carries the runner, harnesses and per-template tools]
-    SANDBOX_GENERIC_SPLIT -. related .-> RUNNER_IMAGE_LAYERING_DESIGN
+    ENVIRONMENT_GENERIC_SPLIT -. related .-> RUNNER_IMAGE_LAYERING_DESIGN
     RUNNER_IMAGE_LAYERING_DESIGN --> RUNNER_LAYERING_VM[Paused: a guest takes runner and tools from separate images]
 ```
 
-### `SANDBOX_GENERIC_SPLIT` — separate the generic Sandbox from the runner's sealing
+### `ENVIRONMENT_GENERIC_SPLIT` — separate the generic Environment from the runner's sealing
 
 **Unscheduled, operator 2026-10-13 PDT.** Choose a resource, controller or package boundary
 for reusable Pod/VM lifecycle and retained state. Keep sealing, connectivity and idle suspension
-in the runner-aware layer and Dispatcher outside both. [Control ADR](../controlplane/docs/adr_sandbox_session_control.md)
+in the runner-aware layer and Dispatcher outside both. [Control ADR](../controlplane/docs/adr_environment_session_control.md)
 
 ### `RUNNER_IMAGE_LAYERING_DESIGN` — what carries the runner, the harnesses and the tools
 
@@ -1772,7 +1772,7 @@ and resource budgets. Resource acceptance on the existing guest can proceed.
 **Operator, VM only.** Keep the [2026-10-17 Codex acceptance](../docs/runner_delivery_and_harness_design.md#rollout-and-rollback).
 In the staging app, let a VM idle for five minutes and send a composer message. Verify suspension,
 wake and delivery. Record the backend, context, workspace and process survival actually observed.
-[Automated coverage](../system_tests/deployment/README.md#sandbox-lifecycle-coverage) leaves this UI check open.
+[Automated coverage](../system_tests/deployment/README.md#environment-lifecycle-coverage) leaves this UI check open.
 
 ### `AGENT_RESUME_NOTICE` — tell agents when their Environment was suspended and resumed
 
@@ -1808,12 +1808,12 @@ terminals, VM console attachments and background work should [block suspension](
 and who reports them. Test detach, a process outliving a turn and Runtime restart.
 Coordinate lost-state notices with `AGENT_RESUME_NOTICE`.
 
-### `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` — central Session execution and Sandbox lifecycle
+### `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` — central Session execution and Environment lifecycle
 
 **Decision, unscheduled.** For [#18311](https://github.com/agentydragon/ducktape/issues/18311),
 compare automatic wake and activity holds, explicit model controls and a combination.
 Map wake, busy and authorization owners. Cover suspended requests, long jobs, disconnects,
-recovery and eventual idleness. Preserve wake policy, Sandbox UID and incarnation fences
+recovery and eventual idleness. Preserve wake policy, Environment UID and incarnation fences
 and unknown outcomes without replay.
 
 ### `SESSION_ARCHIVE_CONTRACT` — what archiving a Session means
@@ -1824,7 +1824,7 @@ and [Session lifetime](#session_and_inbox_lifetime--decide-session-and-inbox-lif
 Specify safe settlement, protection of shared claims and restart after Identity loss.
 Preserve existing archives, History, cancellation and explicit reopen.
 
-### `SANDBOX_QUIESCENCE_DESIGN` — redesign Sandbox stopping and Session settlement
+### `ENVIRONMENT_QUIESCENCE_DESIGN` — redesign Environment stopping and Session settlement
 
 **Decision, unscheduled.** Review [what must stop](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away)
 and [deletion cases](session_lifecycle.md#when-can-deletion-skip-the-runtime). Assign admission,
@@ -1832,7 +1832,7 @@ execution, sealing, History delivery and teardown across Controller, Dispatcher,
 Runtime, Execution and History. Coordinate with `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` and
 `ENVIRONMENT_SUSPEND_MODES_DESIGN`.
 
-Require a testable migration that preserves current guarantees. Cover provably unused Sandboxes,
+Require a testable migration that preserves current guarantees. Cover provably unused Environments,
 deletion without starting a never-scheduled Pod and supported recovery or deletion when a Runtime
 cannot return. Identify durable proofs and race handling across Pod and KubeVirt.
 Schedule implementation only after review.
@@ -1842,7 +1842,7 @@ Schedule implementation only after review.
 **Unscheduled.** Compare [current inbox timing](../controlplane/session_dispatcher/dispatcher/README.md#contract)
 with one minute of Session idleness capped at ten minutes from the first pending entry.
 Decide whether Dispatcher can use [host observations](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
-and how notices progress when activity is unknown. Keep Sandbox suspension on live Runtime facts.
+and how notices progress when activity is unknown. Keep Environment suspension on live Runtime facts.
 
 ### `SAMPLER_NOTICE_DELIVERY_DESIGN` — schedule inbox notices by agent progress in the sampler
 
@@ -1883,7 +1883,7 @@ deleting rows or columns, including Session identities and History.
 
 ```mermaid
 flowchart TD
-    SANDBOX_BOX_CONVERGENCE[Unify Action boxes and Environments] --> ACTION_BOX_IDLE_REAPER[Unscheduled: delete Action boxes nobody uses]
+    ENVIRONMENT_BOX_CONVERGENCE[Unify Action boxes and Environments] --> ACTION_BOX_IDLE_REAPER[Unscheduled: delete Action boxes nobody uses]
     HISTORY_SERVICE_RENAME[Unscheduled: rename History to the Journal service]
     APP_SERVER_NAME[Low priority: a better name for the App server]
 ```
@@ -1891,7 +1891,7 @@ flowchart TD
 ### `HISTORY_SERVICE_RENAME` — rename History to the Journal service
 
 **Unscheduled, name decided 2026-11-14 UTC.** Apply [Journal](../docs/adr_journal_and_thread.md)
-to protos, images, `agentplane/history_service`, docs and [tags](sandbox_tags.md#tags).
+to protos, images, `agentplane/history_service`, docs and [tags](environment_tags.md#tags).
 Coordinate the [database rename](#history_database_rename--name-the-database-for-its-owner).
 
 ### `APP_SERVER_NAME` — a better name for the App server
@@ -1905,7 +1905,7 @@ Deployment, image and SVID together. Considered and not taken: `bff`, `web_edge`
 
 ### `ACTION_BOX_IDLE_REAPER` — delete Action boxes nobody uses
 
-**Blocked on [shared lifecycle](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
+**Blocked on [shared lifecycle](task_freezer.md#environment_box_convergence--environments-and-action-boxes-as-one-object-type)
 owning workload deletion and credential revocation (operator 2026-12-12).** Until then agents
 dispose of their boxes and the operator clears leftovers (2026-12-26). Test a configured
 interval without `exec`, lost caller Identity and orphaned `WorkloadCredential` after out-of-band
@@ -2145,7 +2145,7 @@ flowchart LR
     SAMPLER_ADMIN_API_DESIGN[Decision: authority for residual recovery and compaction]
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: resolve notices without a live placement]
-    SANDBOX_DELETE_OPEN_SESSIONS[Decision, not released: Sandbox deletion with open Sessions]
+    ENVIRONMENT_DELETE_OPEN_SESSIONS[Decision, not released: Environment deletion with open Sessions]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
     SESSION_IDENTITY_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
@@ -2175,9 +2175,9 @@ flowchart LR
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_AND_INBOX_LIFETIME --> CENTRAL_SESSION_NOTIFICATIONS
     SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> MAILBOX_NOTICE_DELETED_ENVIRONMENT
-    SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> SANDBOX_DELETE_OPEN_SESSIONS
-    RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service] -. same block or cascade question .-> SANDBOX_DELETE_OPEN_SESSIONS
-    LINKED_DELETE_RULES[Decision: one deletion rule per kind of link] -. rule for live use .-> SANDBOX_DELETE_OPEN_SESSIONS
+    SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
+    RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service] -. same block or cascade question .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
+    LINKED_DELETE_RULES[Decision: one deletion rule per kind of link] -. rule for live use .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
     SESSION_IDENTITY_CONTRACT -. identity review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_ATTACHMENT_CONTRACT -. attachment review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_AND_INBOX_LIFETIME -. lifetime review .-> SESSION_ACCESS_GROUPING_DESIGN
@@ -2254,7 +2254,7 @@ nominal per-Session isolation. Keep Kubernetes accounts separate.
   closed after Identity loss, preserving privileged operator access.
 - Which [rebindings](identity_ownership.md#changing-identity-together) should
   be allowed? Compare no swaps, splitting shared Sessions and moving a whole
-  Environment with its Sessions. A [stopped Sandbox rebind](identity_ownership.md#hosted-sessions-today)
+  Environment with its Sessions. A [stopped Environment rebind](identity_ownership.md#hosted-sessions-today)
   leaves retained Sessions pinned. Fence mismatches, concurrent attachment,
   wake, accepted work and partial changes. Never switch a running Identity.
 - Review [admission examples](session_environment_model.md#sessions-identities-and-environments)
@@ -2305,7 +2305,7 @@ Session separation and permission requests can proceed independently.
 
 **Blocked on `SESSION_IDENTITY_CONTRACT`, `ENVIRONMENT_SHARED_IDENTITY` and
 `SESSION_IDENTITY_ENFORCEMENT`.** Create a new Environment with an authorized
-existing Identity through app, Dispatcher, Environments and Sandbox Controller.
+existing Identity through app, Dispatcher, Environments and Environment Controller.
 Use `ENVIRONMENT_IDENTITY_BINDING_DESIGN` for unbound creation. Already-bound
 reuse needs no new sharing support.
 
@@ -2319,10 +2319,10 @@ Identity for [Session access](../policy/client/sessionaccess/README.md) and
 [mailbox sends](session_send_authority.md#inbox-sends-after-the-required-environment-is-gone).
 Should direct grants retain a distinct inbox rule? Prefer a separate
 [`send_message` operation](permissions.md#session-permissions). Decide launcher lifetime
-independently. Keep Sandbox and tag rules until callers migrate.
+independently. Keep Environment and tag rules until callers migrate.
 
 Choose what to group, who owns membership and grants, and whether to reshape
-or retire `HISTORY_SANDBOX_RECORD`. Review [independent permissions](session_environment_model.md#session-access-grouping-and-tags),
+or retire `HISTORY_ENVIRONMENT_RECORD`. Review [independent permissions](session_environment_model.md#session-access-grouping-and-tags),
 including listing, attach/detach and revocation after Identity loss or
 replacement. Cover absent, shared, changed and deleted targets and retained
 History. Preserve accepted mail and prevent grant expansion. Align cross-principal
@@ -2551,10 +2551,10 @@ from [#22195](https://github.com/agentydragon/ducktape/pull/22195) until another
 rule prevents repeated enqueue against a dead UID across restart. Regression
 case from staging, 2026-12-05 — both replicas retried every five seconds.
 
-### `SANDBOX_DELETE_OPEN_SESSIONS` — what deleting a Sandbox does to its open Sessions
+### `ENVIRONMENT_DELETE_OPEN_SESSIONS` — what deleting an Environment does to its open Sessions
 
 **Operator, 2026-12-05. Hold for later, including asking for a decision.**
-The [app check](session_lifecycle.md#deleting-a-sandbox-with-open-sessions)
+The [app check](session_lifecycle.md#deleting-an-environment-with-open-sessions)
 leaves backend policy open. Compare with `RECORD_COLOCATION_DESIGN` and
 the live-use rule in `LINKED_DELETE_RULES`.
 
@@ -2565,7 +2565,7 @@ the live-use rule in `LINKED_DELETE_RULES`.
 - Stop them by default. Assess loss of recovery, queued input and collection
   under both cascades against `SESSION_AND_INBOX_LIFETIME`.
 
-### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Sandbox
+### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Environment
 
 **After `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`, then `SESSION_ENV_ATTACHMENTS`
 for multiple targets.** Adapt History summaries, Thread views, grouping,
@@ -2588,7 +2588,7 @@ flowchart LR
 ### `APP_API_GRPC_FACADE` — uniform app gRPC APIs with Connect facades
 
 **Selected, unscheduled (operator, 2026-10-31).** Inventory remaining app
-routes and review each wrapper. Keep the [Sandbox console WebSocket](../docs/grpc_services.md#browser-facades)
+routes and review each wrapper. Keep the [Environment console WebSocket](../docs/grpc_services.md#browser-facades)
 as a protocol exception. Preserve the same-origin proxy and keep backend
 checks at their owners. Direct access and operator attribution are separate
 decisions. No service rename or History submission preflight required.
@@ -2643,7 +2643,7 @@ old paths.
 This section tracks the remaining Identity-related design, implementation and deployment evidence;
 actor provenance and Kubernetes account grants remain separate from service authentication. The
 [Identities ADR](../docs/adr_identities.md) owns the decided model, and the accepted
-Sandbox deployment is recorded in the [live evidence](../docs/sandbox_identity_cutover_2026_11_12/README.md).
+Environment deployment is recorded in the [live evidence](../docs/sandbox_identity_cutover_2026_11_12/README.md).
 
 The target is one identity source with three credential forms (operator decision, 2026-11-10;
 [ADR](../docs/adr_identities.md#one-identity-three-credential-forms)):
@@ -2662,7 +2662,7 @@ flowchart LR
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
-    IDENTITY_SUBJECT_AUDIT[Decision: who may send mail without a Sandbox]
+    IDENTITY_SUBJECT_AUDIT[Decision: who may send mail without an Environment]
     POLICY_SUBJECTS_IDENTITY_ONLY[Planned: retire ServiceAccount subjects after grant migration]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
@@ -2685,7 +2685,7 @@ flowchart LR
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
 
     CROSS_IDENTITY_SESSION_BINDING[Deferred: binding a Session to another Identity's environment]
-    WAKE_ON_DELIVERY_DESIGN[Deferred decision: send to a suspended Session, Session and Sandbox states, wakeOnSend]
+    WAKE_ON_DELIVERY_DESIGN[Deferred decision: send to a suspended Session, Session and Environment states, wakeOnSend]
 ```
 
 ### `POLICY_WATCH_FRESHNESS` — decide how long services may use policy after losing their watch
@@ -2706,7 +2706,7 @@ covers which live references should block deletion.
 
 ### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
 
-The Sandbox Controller, Dispatcher and MCP edge register claims because their bindings live outside
+The Environment Controller, Dispatcher and MCP edge register claims because their bindings live outside
 the Identity database. `RECORD_COLOCATION_DESIGN` decides which references should block deletion and
 which owner can enforce that rule. Retire each owner's claim and repair loop once its chosen rule
 works under concurrent binding and deletion. After the last owner moves, remove the claims table,
@@ -2721,7 +2721,7 @@ display and Git. Choose pinning or following replacement per declaration.
 - Review [typed Environment selectors](permissions.md#environment-permissions) against
   today's implicit conjunction. Prefer explicit combined variants. Test grants and denials
   after rebind and same-name replacement.
-- Keep [mail sender admission](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-a-sandbox)
+- Keep [mail sender admission](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-an-environment)
   narrow pending the privilege decision. Resolve names at API and CLI edges, display UIDs
   and remove namespace dependencies from service targets.
 - Remove the name fields still carried beside UIDs: `IdentityRef`, `SandboxTarget`,
@@ -2733,7 +2733,7 @@ display and Git. Choose pinning or following replacement per declaration.
 - Retire the [nested placement and legacy executor readers](../proto/sessionplacement/target.go)
   after the [retained-row census](migration_census.md#retained-executor-addresses-and-session-placements).
 - Decide how missing UIDs affect [cleanup previews](identity_ownership.md#follow-ups).
-  Require the PolicyService dry run before optional Identity deletion in the Sandbox dialog.
+  Require the PolicyService dry run before optional Identity deletion in the Environment dialog.
 
 **Per-reference removal gate.** Ship compatible readers before writers. Backfill only with
 reliable evidence. Verify clients and supported rollback images before direct-only writes
@@ -2746,7 +2746,7 @@ a same-name replacement. Track each cleanup until no service treats the name as 
 **Decision requested 2026-12-05.** No recommendation yet. For referenced
 [PolicySets](../policy/internal/rpc/policy_crud.go) and
 [egress credentials](../policy/internal/rpc/egress_credentials.go), choose a rule under
-`LINKED_DELETE_RULES` alongside `RECORD_COLOCATION_DESIGN` and `SANDBOX_DELETE_OPEN_SESSIONS`.
+`LINKED_DELETE_RULES` alongside `RECORD_COLOCATION_DESIGN` and `ENVIRONMENT_DELETE_OPEN_SESSIONS`.
 Deletion of managed credentials already fails.
 
 - **Refuse.** Check referrers in the same transaction. Return `FAILED_PRECONDITION` naming them.
@@ -2771,7 +2771,7 @@ work and withdrawing access from erasing data.
   with `SESSION_AND_INBOX_LIFETIME`.
 
 **Exit.** Record the rules and [ownership migration](service_and_storage_boundaries.md#existing-ownership-mechanisms-to-review)
-in one ADR for `SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and
+in one ADR for `ENVIRONMENT_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and
 `RECORD_COLOCATION_DESIGN`. Identify divergent paths to retire.
 
 ### `ENVIRONMENT_DECLARATIONS` — declare Environments through Crossplane
@@ -2783,7 +2783,7 @@ kind until they are [split up](unified_environment_api.md#split-up-templates). A
 EnvironmentService API, beside API-created Environments. Preserve existing Environment UIDs:
 Dispatcher placement, queued work and History use them. Whether the declaration carries run state is
 [open](session_lifecycle.md#stop-and-start-versus-crossplane-reconciliation).
-If registration shares a database with Identity, a reference could replace the Sandbox claim
+If registration shares a database with Identity, a reference could replace the Environment claim
 (`IDENTITY_CLAIMS_RETIRE`).
 
 ### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
@@ -2828,34 +2828,34 @@ retain the lookup initially. Before switching, settle catch-up after restart, st
 and partition behavior under `POLICY_WATCH_FRESHNESS`. Evaluate SPIRE issuance and JWT-SVID
 support separately.
 
-### `IDENTITY_SUBJECT_AUDIT` — find operations that assume a Sandbox caller
+### `IDENTITY_SUBJECT_AUDIT` — find operations that assume an Environment caller
 
-**Operator decision: mail without a Sandbox.** The
-[caller audit](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-a-sandbox)
-found that even self-mail requires a Sandbox owner. Should authenticated Identities without
-a Sandbox get the same self-mail exemption, or require an explicit grant for every send?
+**Operator decision: mail without an Environment.** The
+[caller audit](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-an-environment)
+found that even self-mail requires an Environment owner. Should authenticated Identities without
+an Environment get the same self-mail exemption, or require an explicit grant for every send?
 Recommend keeping self-mail for the exact execution Identity and requiring an explicit
 sender-to-recipient Identity grant for other mail. Decide how to resolve the recipient for
-unattached Sessions. Keep existing Sandbox-targeted grants scoped to their targets.
+unattached Sessions. Keep existing Environment-targeted grants scoped to their targets.
 Resolve these questions with `SESSION_ACCESS_GROUPING_DESIGN` and `SESSION_IDENTITY_AUTHZ`
 before expanding admission.
 
-Once authorized, an Identity without a Sandbox should be able to send and recover its receipt.
-Key ownership, retry deduplication and quotas by Identity UID across Sandboxes. Preserve
-optional authenticated Sandbox provenance, including the original on retry. Cover a sender
-without a Sandbox, two Sandboxes sharing one Identity, same-name replacement, spoofed
+Once authorized, an Identity without an Environment should be able to send and recover its receipt.
+Key ownership, retry deduplication and quotas by Identity UID across Environments. Preserve
+optional authenticated Environment provenance, including the original on retry. Cover a sender
+without an Environment, two Environments sharing one Identity, same-name replacement, spoofed
 attribution and foreign-Identity denial. Keep recipient authorization separate.
 
-### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
+### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Environment-scoped grants and ServiceAccount subjects
 
 **Direction reaffirmed by the operator, 2026-12-12.** Retire ServiceAccount subjects in
 Agentplane PolicyBindings and policy queries once their remaining uses have migrated.
 Keep Kubernetes ServiceAccounts as targets of impersonation and native RBAC grants.
-A Sandbox can own a grant or scope a rule independently of which Identity receives it.
+An Environment can own a grant or scope a rule independently of which Identity receives it.
 
 1. Check deployment of [Identity-only writes](../policy/SPEC.md#grants)
    including launcher grants. Inventory legacy ServiceAccount subjects,
-   runtime grants, Sandbox-owned revocations and experimental readers.
+   runtime grants, Environment-owned revocations and experimental readers.
    Separate historical provenance from active access.
 2. Verify each needed [Kubernetes account grant](../policy/SPEC.md#kubernetes-access)
    through egress. Check access and revocation separately from native GitOps
@@ -2885,7 +2885,7 @@ before moving records. Choose service and process boundaries independently.
   to decide what must commit on [Session close](#session_close_subscriptions--cancel-subscriptions-on-close)
   and which [provider work](../github_observer/README.md) can follow by durable handoff.
   Preserve new subscriptions on quick reopen. Keep purge scope with `SESSION_AND_INBOX_LIFETIME`.
-- Trace deletion through Sandbox launcher grants and Session mail, History and receipts.
+- Trace deletion through Environment launcher grants and Session mail, History and receipts.
 
 **Exit.** Map each record to its owner and store. For every edge specify a transaction,
 fenced cascade, tombstone or outbox and the cleanup owner. Start with the [reference inventory](identity_ownership.md#follow-ups).
@@ -2895,7 +2895,7 @@ Feed `KUBERNETES_DECOUPLING_DESIGN`.
 
 **Paused.** Shipped slices are in the app's
 [Thread creation](../frontend/SPEC.md#thread-creation) and
-[Sandbox deletion and cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
+[Environment deletion and cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
 contracts. Remaining slices, each independent:
 
 - Track the [permission approval card](#agent_permission_requests--request-and-manage-permissions-on-an-identity)
@@ -2908,7 +2908,7 @@ contracts. Remaining slices, each independent:
 - List an Identity's bound Connections and Sessions on its
   [page](../frontend/identities/identity_page.tsx), beside its Environments (operator, 2026-11-09).
 - Choose a retained source and retention policy for the Identities an environment previously ran
-  as. Its current Sandbox-owned WorkloadCredential and revoked records give an incomplete history.
+  as. Its current Environment-owned WorkloadCredential and revoked records give an incomplete history.
 
 **Exit:** cover each slice's BFF routes and capture its screens in visual tests.
 [Operator UI design](identity_and_kubernetes_accounts.md#operator-ui)
@@ -2921,7 +2921,7 @@ same-Identity read, steer, interrupt and cancel rights. Preserve operator-provis
 steering.
 
 Use the [delegation contract](../docs/delegated_authorization.md) and verified sender
-attribution for same-Identity messaging and wake. Coordinate Sandbox-free creation with
+attribution for same-Identity messaging and wake. Coordinate Environment-free creation with
 `CENTRAL_SESSION_CREATION_CONTRACT`. Expose configured central models alongside native
 choices in Environment discovery.
 
@@ -2932,10 +2932,10 @@ choices in Environment discovery.
 Inbox ownership and History workload reads use the recorded Session Identity. The
 [Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go) allows same-Identity sends without
 a recipient grant. Cross-Identity sends require a `send_message` grant bound to the sender
-and targeting the recipient's Sandbox or tags. Track the
-[sender's Sandbox requirement](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller)
+and targeting the recipient's Environment or tags. Track the
+[sender's Environment requirement](#identity_subject_audit--find-operations-that-assume-an-environment-caller)
 separately. Implement the [Identity target](session_send_authority.md#proposed-inbox-rule)
-after reviewing the schema and rollout. Keep Sandbox and tag enforcement for legacy grants.
+after reviewing the schema and rollout. Keep Environment and tag enforcement for legacy grants.
 Proposed ServiceAccount collection reads remain held by `THREAD_READ_POLICY_DESIGN`.
 
 **Exit:** test same-Identity and delegated sends, cross-Identity denial on a shared host,
@@ -2965,28 +2965,28 @@ this deferred replacement-policy decision is not released by that proposal.
 
 **Deferred (operator, 2026-11-11); questions added by the operator 2026-11-16.** The
 [`environment` rule](../docs/adr_environment_rules.md#decisions) uses `resume` for explicit requests. It has no
-`wake` operation. Today a delivery wakes a suspended Sandbox through the implied same-Identity path
+`wake` operation. Today a delivery wakes a suspended Environment through the implied same-Identity path
 (`identityWakeAssessment`) or a configured broker role (Environments `wake_service_callers`;
 Action-attributed sends use the Actions service's broker grant until
 [`ACTION_WAKE_AS_IDENTITY`](#action_wake_as_identity--authorize-action-originated-automatic-wake-as-caller-identity)),
 gated by `spec.wakeOnSend` and wake budgets. Direction: the sender's right to deliver is already a
-grant, so whether delivery starts the Sandbox is the recipient's choice, a property of the Sandbox or
+grant, so whether delivery starts the Environment is the recipient's choice, a property of the Environment or
 of the Session living in a harness inside it, rather than a sender-side "X may wake S" rule. A
 per-sender wake rule is not planned (YAGNI, operator 2026-11-11); add it only if a use appears.
 
 Questions for the operator (2026-11-16):
 
 - **Send contract.** The operator's candidate: a send grant is held at Session level ("may send to
-  Session X") and implies reviving that Session's Sandbox as needed. Constraints from the current
-  code: lifecycle policy already tells an idle-suspended Sandbox from a requested stop
+  Session X") and implies reviving that Session's Environment as needed. Constraints from the current
+  code: lifecycle policy already tells an idle-suspended Environment from a requested stop
   (`WAKE_REASON_OPERATOR_REQUESTED_STOP`), and a requested stop wins over automatic wake today; one
-  Sandbox can host several Sessions, so waking it for one wakes them all; wake budgets are reserved
+  Environment can host several Sessions, so waking it for one wakes them all; wake budgets are reserved
   per waking caller (Identity or broker service). Session-scoped send grants are also open under
   [`SESSION_ACCESS_GROUPING_DESIGN`](#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
-- **State machine.** One model of Session and Sandbox states and the transitions between them (send,
+- **State machine.** One model of Session and Environment states and the transitions between them (send,
   idle suspension, requested stop, resume, deletion), including central Sessions with no environment,
-  which have no Sandbox to revive.
-- **`wakeOnSend`.** Whether to keep the per-Sandbox wake-on-message boolean at all.
+  which have no Environment to revive.
+- **`wakeOnSend`.** Whether to keep the per-Environment wake-on-message boolean at all.
 
 Decide which object carries the wake choice (if any remains), how budgets bound a permitted sender,
 and what replaces the broker role. **Exit:** a decided design and the PRs it implies.
@@ -3028,12 +3028,12 @@ Dispatchable now. "Unscheduled" is the operator's priority statement, not a gate
 #### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
 
 **Unscheduled; operator, 2026-10-11 PDT: a later TODO.** Rename what calls an Action Service box a
-sandbox, so it no longer reads as a Session Sandbox: the `sandbox__*` Actions,
+sandbox, so it no longer reads as a Session Environment: the `sandbox__*` Actions,
 `action_service/sandbox/`, the `agentplane-sandbox` templates and labels, and
 `cluster/cdk8s/agentplane/command_sandbox.py`. The `sandbox__*` tool names are what agents and
-external Connections call, so renaming them is a wire change. Boxes and Sandboxes are to converge
+external Connections call, so renaming them is a wire change. Boxes and Environments are to converge
 into one object type
-([`SANDBOX_BOX_CONVERGENCE`](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)),
+([`ENVIRONMENT_BOX_CONVERGENCE`](task_freezer.md#environment_box_convergence--environments-and-action-boxes-as-one-object-type)),
 which would settle the name instead; check that before dispatch.
 
 #### `CONTROL_PLANE_MIGRATIONS_MERGE` — one migration history for the control plane
@@ -3178,13 +3178,13 @@ flowchart LR
     ENVIRONMENT_KEEP_ALIVE_HOLDS[Proposed design: keep-alive holds]
 ```
 
-### `ENVIRONMENT_KEEP_ALIVE_HOLDS` — keep a Sandbox awake until a time
+### `ENVIRONMENT_KEEP_ALIVE_HOLDS` — keep an Environment awake until a time
 
 **Proposed design; operator, 2026-11-14 05:18 UTC:** "I'm sure you can find a good solution. I think
 something like "please keep this sandbox alive for me until time X"'would be probably reasonable."
-Today only the Runtime extends awake time. Proposal (Go plan, keep-alive): one hold per Sandbox and
+Today only the Runtime extends awake time. Proposal (Go plan, keep-alive): one hold per Environment and
 holder with an absolute expiry; while the latest unexpired hold is in the future the controller
-starts no idle suspend and reports holders on the Sandbox's status. Holds never wake, a requested
+starts no idle suspend and reports holders on the Environment's status. Holds never wake, a requested
 stop wins, expiry only suspends, the controller re-evaluates on hold changes and at the expiry
-without polling, and whoever may resume a Sandbox may hold it. **Exit:** a reviewed record shape and
+without polling, and whoever may resume an Environment may hold it. **Exit:** a reviewed record shape and
 authority, then the controller change.

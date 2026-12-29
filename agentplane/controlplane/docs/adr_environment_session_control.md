@@ -1,4 +1,4 @@
-# Sandbox and Session control: who owns what
+# Environment and Session control: who owns what
 
 Status: **decided; see [Decisions](#decisions) for when each was settled.**
 
@@ -9,17 +9,17 @@ Former logical `OpenSession`/opening APIs have no compatibility path. The distin
 name below preserve this ADR's historical decisions and examples.
 
 Current routing, observation and fencing are specified in [runner control](../../docs/runner_control.md). The
-per-Sandbox route design in D1 and the dated decisions below are historical. Sandbox records now live
+per-Environment route design in D1 and the dated decisions below are historical. Environment records now live
 in the Environments database, and Dispatcher reaches them through EnvironmentService.
 
-Scope: the responsibilities split across the services and resources that run a Sandbox (Pod
+Scope: the responsibilities split across the services and resources that run an Environment (Pod
 or VM) and deliver work to the Sessions in it. This covers runner routing, readiness and runner
 health, quiesce, suspension, the Session message queue, and where each fact lives. It does
 not redesign storage, the History Service, or policy.
 
 ## What has to happen
 
-1. **Run a Sandbox.** Reconcile the Sandbox record into a state volume and, while running, its
+1. **Run an Environment.** Reconcile the Environment record into a state volume and, while running, its
    configured workload. The kind comes from the template.
 2. **Reach its runner.** Callers use the stable `environments:8082` Service; any Environments
    proxy replica with a fresh observation of the current Runtime can answer.
@@ -27,27 +27,27 @@ not redesign storage, the History Service, or policy.
    suspended, tearing down, and why it is stuck when it is.
 4. **Quiesce** (today's "seal"; one operation, names in D3). Before a Pod or VM goes away (suspend or delete), stop admitting work,
    interrupt running turns, flush every Session's journal to the ingress, and only then stop it.
-5. **Deliver work to a Session whatever state its Sandbox is in.** A message to a suspended
-   Sandbox's Session resumes the Sandbox and arrives once the runner is up, even if the sender is
+5. **Deliver work to a Session whatever state its Environment is in.** A message to a suspended
+   Environment's Session resumes the Environment and arrives once the runner is up, even if the sender is
    gone.
-6. **Suspend idle Sandboxes.** Never delete on idleness.
+6. **Suspend idle Environments.** Never delete on idleness.
 7. **Create a Session** that does not exist yet, from a client-minted ID.
-8. **Keep per-Session control data out of Kubernetes**. Sandbox desired state and conditions live
+8. **Keep per-Session control data out of Kubernetes**. Environment desired state and conditions live
    in the Environments database; Session records live in their owning services and Runtime.
 
 ## Current state
 
 Current contracts are maintained in [runner control](../../docs/runner_control.md) for observation, fencing and
-proxy routes; the [Sandbox Controller](../environments/SPEC.md) for lifecycle ownership; the
+proxy routes; the [Environment Controller](../environments/SPEC.md) for lifecycle ownership; the
 [Session Dispatcher](../session_dispatcher/README.md) for delivery; and
 [service boundaries](../../docs/service_boundaries.md) for caller authorization. This ADR records the durable
 ownership decisions and rejected approaches behind them.
 
-## Session admission and Sandbox availability
+## Session admission and Environment availability
 
-Dispatcher owns durable Session admission independently of Sandbox availability. `CloseSession`
+Dispatcher owns durable Session admission independently of Environment availability. `CloseSession`
 freezes new commands and mailbox appends, holds queued work, and interrupts a visible active turn;
-`ReopenSession` reopens admission and resumes held work. Pausing a Sandbox does not close its
+`ReopenSession` reopens admission and resumes held work. Pausing an Environment does not close its
 Sessions. The implemented behavior and authorization are in the
 [Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
 
@@ -60,32 +60,32 @@ retention. Dispatcher also owns subscriptions; providers such as GitHub Observer
 ## Where the lines could fall
 
 The "session controller" bundles three jobs: workload and runner-aware lifecycle (wake, quiesce, suspend, delete),
-idle policy, and delivery (a durable queue of messages and Session creations). Lifecycle and idle policy use the Sandbox record,
+idle policy, and delivery (a durable queue of messages and Session creations). Lifecycle and idle policy use the Environment record,
 the runner's connection facts and leader election; delivery uses Dispatcher storage, the sender's identity,
-EnvironmentService and the Runtime proxy. Lifecycle and idle policy stay in the Sandbox Controller, where idle is declarative
+EnvironmentService and the Runtime proxy. Lifecycle and idle policy stay in the Environment Controller, where idle is declarative
 (`spec.idleSuspendAfter`) and decided by the leader-elected reconciler that already drives quiesce, and a new service
 holds only the queue. Rejected:
 
 - One new service for all three: it would write desired state and run timers beside a controller that keeps only Pods,
-  splitting lifecycle policy across two reconcilers of one Sandbox.
-- The queue in the Runtime proxy or in the History Service: the proxy would gain a database and the power to wake Sandboxes,
+  splitting lifecycle policy across two reconcilers of one Environment.
+- The queue in the Runtime proxy or in the History Service: the proxy would gain a database and the power to wake Environments,
   the History Service routing and waking; both break an agreed invariant.
 
 The controller may later split into a generic workload layer and a runner-aware layer; that moves files, not responsibilities.
 
-"Session Dispatcher" names the queue service; it is not a controller. Idle is a Sandbox-level fact (every Session in
-the Sandbox idle), which is why its policy sits on the Sandbox. The 2026-10-14 decision that there is no Sandbox Service is superseded: Environments serves
-`EnvironmentService`, through which the app creates and manages Sandboxes
+"Session Dispatcher" names the queue service; it is not a controller. Idle is an Environment-level fact (every Session in
+the Environment idle), which is why its policy sits on the Environment. The 2026-10-14 decision that there is no Environment Service is superseded: Environments serves
+`EnvironmentService`, through which the app creates and manages Environments
 ([environments README](../environments/README.md)); the controller writes `status` (D4).
 
 ## Decisions
 
-### D1. Who owns the per-Sandbox control Service
+### D1. Who owns the per-Environment control Service
 
 This decision is superseded by [state observation and fencing](../../docs/runner_control.md#state-observation-and-fencing)
 and [Runtime proxy routing](../environments/runtimeproxy/SPEC.md#runtime-observation-and-independent-replica-connections). Dispatcher delivery Leases remain independent.
 
-### D2. How readiness and runner health reach the Sandbox's conditions
+### D2. How readiness and runner health reach the Environment's conditions
 
 Facts have different truth sources, so each gets its own condition and `Ready` is their AND:
 
@@ -97,18 +97,18 @@ Facts have different truth sources, so each gets its own condition and `Ready` i
 | `Ready`                       | controller                                                    | all of the above for the current incarnation; `SuspendPending` while a suspend waits (D3)   |
 | `Quiesced`                    | controller, from the runner's directly observed quiesce stage | False with reason `Draining`, then `Flushing`; True once every final cursor is acknowledged |
 
-Session setup is independent of Sandbox readiness. Conditions are keyed to the incarnation UID, so a connection or boot
+Session setup is independent of Environment readiness. Conditions are keyed to the incarnation UID, so a connection or boot
 fact from incarnation N is never read as incarnation N+1's. And a condition is written by exactly
 one actor: the controller writes them all; every other layer publishes a fact the controller reads.
 
-**Direct observation.** The leader-elected Sandbox Controller opens a narrow, observe-only
+**Direct observation.** The leader-elected Environment Controller opens a narrow, observe-only
 `Runner.WatchState` stream to each accepted Runtime incarnation. Complete snapshots arrive on
-changes and periodically. Facts stay in memory, fenced by Sandbox UID, Pod UID, boot ID and local
+changes and periodically. Facts stay in memory, fenced by Environment UID, Pod UID, boot ID and local
 stream generation. Leadership takeover and reconnect start fresh observation and idle timers.
 Stale facts cannot establish connectivity, idleness or quiescence; persisted quiesce attempts survive leader changes. See [runner control](../../docs/runner_control.md) for the
 current Controller and Environments proxy observation contract.
 
-## D3. Quiescing is one operation; names say which stage a Sandbox is in
+## D3. Quiescing is one operation; names say which stage an Environment is in
 
 **Quiescing is one operation on the whole runner, not on its Sessions**. It
 puts the runner in a durable lameduck state, in which it accepts only the operations that drain it,
@@ -130,7 +130,7 @@ reboot in the same VMI) keeps the runner quiesced; a new incarnation on the same
 runner records the state under configured `state_dir`, which is the state volume and therefore outlives the incarnation, so the
 marker names the incarnation it was entered in:
 
-- **Incarnation identity.** The Gateway resolves the Sandbox's current Pod or virt-launcher
+- **Incarnation identity.** The Gateway resolves the Environment's current Pod or virt-launcher
   incarnation and authenticates the runner certificate before observing `Runner.WatchState`.
   Its request carries that incarnation's UID. `environment_runtime_boot_id` cannot serve: it changes on every
   runner process start, restarts included.
@@ -141,8 +141,8 @@ marker names the incarnation it was entered in:
 - **Journals.** Each Session's journal sealed at its final cursor in the earlier incarnation. The
   new incarnation continues it after that cursor with an entry recording that it resumed;
   [Reopening a sealed journal](#reopening-a-sealed-journal) decides how.
-- **Outside the runner.** The Sandbox Controller observes `WatchState` directly and accepts facts only
-  for the current Sandbox UID, incarnation Pod UID, boot ID and local stream generation. Stale
+- **Outside the runner.** The Environment Controller observes `WatchState` directly and accepts facts only
+  for the current Environment UID, incarnation Pod UID, boot ID and local stream generation. Stale
   `Quiesced` facts cannot seal a replacement incarnation. The controller's `quiescedIncarnation` is
   compared with the current `status.incarnation`; after a resume they differ, which makes the new
   incarnation unquiesced there as well.
@@ -151,22 +151,22 @@ marker names the incarnation it was entered in:
 journals are final, and the ingress has acknowledged them. A `Sealed` condition that is True while
 the runner is only refusing new work is wrong. The names:
 
-| Retired name               | Name                                                                    | Meaning                                                                   |
-| -------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| RPC `Runner.Seal`          | `Runner.Quiesce`                                                        | The one operation; idempotent, so a repeat is safe                        |
-| (no name)                  | reason `Draining`                                                       | Refusing new work; interrupting turns, stopping harnesses                 |
-| (no name)                  | reason `Flushing`                                                       | Harnesses stopped, journals final; waiting for the ingress to acknowledge |
-| `Sealed`, `SessionsSealed` | condition `Quiesced`, True only when every final cursor is acknowledged | Safe to remove the Pod or VM                                              |
-| `status.sealedIncarnation` | `status.quiescedIncarnation`                                            | UID of the last incarnation that reached `Quiesced`                       |
-| Sandbox phases `Sealing`   | `Quiescing`                                                             | Draining or Flushing                                                      |
-| `Ready` while refusing     | `Ready` False, reason `Draining`                                        | Callers and the Dispatcher read "not accepting work" from `Ready`         |
+| Retired name                 | Name                                                                    | Meaning                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| RPC `Runner.Seal`            | `Runner.Quiesce`                                                        | The one operation; idempotent, so a repeat is safe                        |
+| (no name)                    | reason `Draining`                                                       | Refusing new work; interrupting turns, stopping harnesses                 |
+| (no name)                    | reason `Flushing`                                                       | Harnesses stopped, journals final; waiting for the ingress to acknowledge |
+| `Sealed`, `SessionsSealed`   | condition `Quiesced`, True only when every final cursor is acknowledged | Safe to remove the Pod or VM                                              |
+| `status.sealedIncarnation`   | `status.quiescedIncarnation`                                            | UID of the last incarnation that reached `Quiesced`                       |
+| Environment phases `Sealing` | `Quiescing`                                                             | Draining or Flushing                                                      |
+| `Ready` while refusing       | `Ready` False, reason `Draining`                                        | Callers and the Dispatcher read "not accepting work" from `Ready`         |
 
 `Quiesced` is False with reason `Draining`, then `Flushing`, until it is True; `NeverRan` and
-`NotQuiesced` cover a Sandbox whose runner never connected and one stopped without quiescing. While incarnation N+1
+`NotQuiesced` cover an Environment whose runner never connected and one stopped without quiescing. While incarnation N+1
 runs, `Quiesced` is False with reason `NotQuiesced`: `quiescedIncarnation` still names N, which is not the current
 incarnation, so the condition reads nothing from it. The
 journal keeps the word "sealed": a journal is sealed at its final cursor, which is one step of
-`Flushing` and per Session, so it never names a Sandbox condition. Per-Session cursors never appear
+`Flushing` and per Session, so it never names an Environment condition. Per-Session cursors never appear
 in Kubernetes. The remaining sections use the new names.
 
 Quiesce refuses at entry and interrupts before it stops anything, inside the one operation.
@@ -194,7 +194,7 @@ non-transactional initialization. Unexpected process loss can still leave a scri
 that outcome is terminal and the script is never silently rerun. Running setup also
 counts as busy for idle suspension.
 
-How the wait works. `EnvironmentRuntimeFacts` carries a Sandbox-level fact for the setups running.
+How the wait works. `EnvironmentRuntimeFacts` carries an Environment-level fact for the setups running.
 While an operator suspend waits for it, the controller holds `Ready` False with reason
 `SuspendPending`. The Dispatcher already waits on `Ready`, so it stops delivering, new `OpenSession` included, and
 the wait is bounded by the setups already running; the runner needs no mode of its own. That bound holds only if the
@@ -204,7 +204,7 @@ suspend needs none of it: a running setup is busy, so the conditional `Quiesce` 
 
 ### Reopening a sealed journal
 
-**Decided (operator, 2026-10-14): choice 1.** A resumed Sandbox cannot run any Session today, and idle suspension, or any suspend not
+**Decided (operator, 2026-10-14): choice 1.** A resumed Environment cannot run any Session today, and idle suspension, or any suspend not
 followed by a delete, waits on this.
 
 **What "sealed" is after a quiesce.** One fact in several places, only the last keyed to an incarnation:
@@ -245,8 +245,8 @@ the invariant that makes `Quiesced` safe, and option 2 would need option 1's pat
 
 **Transitions the sequence must cover.**
 
-- _Resume during `Quiescing`._ A Sandbox that is quiescing does not accept a resume command (operator,
-  2026-10-13): the wake helper refuses `spec.running = true` with a retryable code until the Sandbox is
+- _Resume during `Quiescing`._ An Environment that is quiescing does not accept a resume command (operator,
+  2026-10-13): the wake helper refuses `spec.running = true` with a retryable code until the Environment is
   `Suspended`, and the Dispatcher retries then. While it is quiescing `Ready` is False with reason `Draining`.
   The Dispatcher keys each attempt to the incarnation UID and does not treat incarnation N's `Draining` refusal
   as a failure of N+1. The invariant lives in the controller, not the helper: once an incarnation is in lameduck
@@ -257,22 +257,22 @@ the invariant that makes `Quiesced` safe, and option 2 would need option 1's pat
 - _Delete before the runner was ever up._ Delete during `Creating`, `Starting`, `Booting` or `Resuming` skips
   quiesce only if the incarnation never ran (`NeverRan`). A runner that connected and then lost its connection
   (gateway outage) looks the same on the current Lease, so `NeverRan` reads the `pod-uid` annotation the gateway
-  writes on the Sandbox-owned Lease at each accepted connection: the Pod UID of the runner that last connected, or
+  writes on the Environment-owned Lease at each accepted connection: the Pod UID of the runner that last connected, or
   empty if none ever did. No separate "set once" fact is needed.
 - _Two incarnations on one volume._ `WatchState` adoption of a different UID drops the earlier lameduck marker, which is
   safe only if incarnation N is gone before N+1's runner writes. That holds by structure: the Pod is named after the
-  Sandbox, so N+1 cannot exist while N does, and a halted VM's VMI blocks the next start. It is an invariant; giving
+  Environment, so N+1 cannot exist while N does, and a halted VM's VMI blocks the next start. It is an invariant; giving
   incarnations unique names would need the wait added back.
 - _Gateway flap mid-quiesce._ A rollout flaps `EnvironmentRuntimeConnected` while a drain is under way. The controller
   re-issues `Quiesce` and never resets the drain; this is idempotent only because the runner's lameduck holds.
 - _Background work._ Background processes and terminals do not count as busy for idle (operator, 2026-10-14), so a suspend, delete
   or node loss kills them. Quiesce stops them with the harnesses, with no grace beyond the interrupt deadline.
-  The deadline is a Sandbox spec field the controller reads; its default is chosen by the node that builds it.
+  The deadline is an Environment spec field the controller reads; its default is chosen by the node that builds it.
 
 **Commands that meet lameduck.** Three states differ. A command admitted but not yet dispatched stays pending in
 the journal (#10341); the next incarnation does not dispatch it, since the conversation has moved on, and the
 Dispatcher fails it with the reason `ended_by_teardown`. A command dispatched and in flight ends its turn as
-`ended_by_teardown`. A refused send is retried after Sandbox resume. Dispatcher queues interrupts with the other
+`ended_by_teardown`. A refused send is retried after Environment resume. Dispatcher queues interrupts with the other
 commands. Runner admission and outcome remain durable.
 
 **Order per Session.** Inputs, model changes and interrupts deliver in FIFO order. `InterruptTurn`
@@ -283,7 +283,7 @@ Sequence for suspend and delete:
 
 ```mermaid
 sequenceDiagram
-    participant C as Sandbox Controller
+    participant C as Environment Controller
     participant R as Runner (through gateway proxy)
     participant I as Ingress (History Service)
     participant L as Connection Lease
@@ -310,7 +310,7 @@ controller, and the runner compares it at the precision the Lease carries: the g
 restarted runner cannot suspend early; after a controller restart it starts the timer on its first observation, and
 suspending up to one `idleSuspendAfter` later is acceptable. Operator suspend and delete are unconditional and carry
 no token. A message that arrives after the controller decided but before
-lameduck therefore makes the runner busy, and the suspend is refused instead of draining a Sandbox with new work.
+lameduck therefore makes the runner busy, and the suspend is refused instead of draining an Environment with new work.
 
 An unconditional quiesce needs a deadline after which a turn that ignores the interrupt is stopped anyway, and a
 defined history entry showing a turn ended by teardown.
@@ -325,19 +325,19 @@ originates where the fact is, and the History Service is never a dependency of t
 
 Two things keep this level-triggered rather than reliant on one event: the runner republishes its
 stage whenever it reconnects (a gateway rollout or a dropped stream loses nothing), and the
-controller re-issues the idempotent `Quiesce` when it finds a Sandbox that should be quiescing
+controller re-issues the idempotent `Quiesce` when it finds an Environment that should be quiescing
 whose Lease shows no stage. A controller restart between its `Quiesce` call and the stage reaching the Lease
 depends on the cause. For an operator suspend or delete the controller re-evaluates and re-issues `Quiesce`, which
 is safe because a repeat into a runner already in lameduck succeeds. For an idle suspend a restarted controller
 starts its idle timer fresh and has no token to send, so it issues nothing. The runner is already in lameduck and
 the stage reaches the Lease (written at once, retried from the gateway's copy), but nothing records that the
 controller meant to suspend: a wake may have raced it. The controller therefore seals that incarnation and, as the
-Sandbox is to run, replaces it. The same holds when a wake bumps `spec.wakeGeneration` during the idle `Quiesce`,
+Environment is to run, replaces it. The same holds when a wake bumps `spec.wakeGeneration` during the idle `Quiesce`,
 which fails the status write that records the suspension on its stale resource version. It costs one incarnation and
 loses no wake. The gap is the gateway's immediate Lease write. A runner that never progresses is caught by a deadline the controller
-requeues for, not by periodic checks, and ends as a stuck `Quiescing` Sandbox whose record an
+requeues for, not by periodic checks, and ends as a stuck `Quiescing` Environment whose record an
 operator removes by hand. Rejected: a server-streaming `Quiesce` held open by the controller (it
-is lost on every gateway rollout and ties up a connection per quiescing Sandbox for no fact the
+is lost on every gateway rollout and ties up a connection per quiescing Environment for no fact the
 Lease does not already carry), and the History Service notifying the controller (a new
 dependency the other path does not need).
 
@@ -362,8 +362,8 @@ within one runner build only (D4).
 ### D4. The queue service: required or optional, one door or two, separate or merged
 
 The queue service does one job: **delivery.** Accept a message durably, wake the
-Sandbox, deliver once the runner is Ready, survive the sender leaving. It needs a database, the
-Sandbox's identity, EnvironmentService and the Runtime proxy. Idle policy is the controller's (below).
+Environment, deliver once the runner is Ready, survive the sender leaving. It needs a database, the
+Environment's identity, EnvironmentService and the Runtime proxy. Idle policy is the controller's (below).
 
 **Required or optional.** Decided (operator, 2026-10-14): _required for senders, not for the platform._ Production
 senders use the Dispatcher's command RPCs, so ordinary message delivery has one set of semantics:
@@ -377,26 +377,26 @@ admission. The controller calls `Quiesce`; reads remain separately authorized.
 | `SubmitInput`, `ChangeModel`, `ChangeReasoningEffort` | Dispatcher ordinary command delivery   |
 | `InterruptTurn`                                       | Dispatcher exact-turn command delivery |
 | `OpenSession`                                         | Dispatcher durable Session reservation |
-| `Quiesce`                                             | Sandbox Controller only                |
+| `Quiesce`                                             | Environment Controller only            |
 | `ListSessions`, `GetStatus`                           | Authorized direct reads; no wake       |
 
 ### D5. Where each fact lives
 
 | Fact                                                                                                                                                      | Home                                           |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Desired running, template, incarnations, conditions, `quiescedIncarnation`, the controller's last `quiesceAttempt`, the rendered spec of each incarnation | Environments database Sandbox record           |
+| Desired running, template, incarnations, conditions, `quiescedIncarnation`, the controller's last `quiesceAttempt`, the rendered spec of each incarnation | Environments database Environment record       |
 | Runner connected, boot state, `idleSince`, quiesce stage                                                                                                  | Controller memory from direct `WatchState`     |
-| Session events, directory, writing Sandbox, summaries                                                                                                     | History Service database                       |
+| Session events, directory, writing Environment, summaries                                                                                                 | History Service database                       |
 | Queued messages, their delivery state, queued Session creations                                                                                           | Dispatcher database                            |
 | Session journal and cursors                                                                                                                               | Runner volume, mirrored by the ingress         |
 | Per-Session final cursors and flush state                                                                                                                 | the runner journal and the ingress, never a CR |
 
-Conditions and annotations carry Sandbox-level, transitional facts only. A per-Session list in
+Conditions and annotations carry Environment-level, transitional facts only. A per-Session list in
 Kubernetes is the line not to cross.
 
-## Sandbox lifecycle
+## Environment lifecycle
 
-Phase is derived, never stored, and the six wire phases of `SandboxPhase` stay: no wire change. The finer
+Phase is derived, never stored, and the six wire phases of `EnvironmentPhase` stay: no wire change. The finer
 distinctions are reasons on the `Running`, `Ready` and `Quiesced` conditions.
 
 ```mermaid
@@ -437,33 +437,33 @@ stateDiagram-v2
 `Quiesced`.
 
 `QUIESCING` covers a suspend drain as well as a deletion drain; the enum's comment claiming deletion only is wrong. A
-Sandbox in `QUIESCING` or `TEARING_DOWN` takes no new Sessions or commands and cannot be suspended or resumed. A
+Environment in `QUIESCING` or `TEARING_DOWN` takes no new Sessions or commands and cannot be suspended or resumed. A
 delete from a state with a runner that connected in this incarnation quiesces first; `NeverRan` skips it. Removing the
 record by hand is the only break-glass out of a stuck `QUIESCING` or `TEARING_DOWN`. The phase derives from the
 controller's published effective mode (below), not from `spec.running` alone, or an idle drain would read `RUNNING`
-and an idle-suspended Sandbox `CREATING`. The wake helper's refusal to resume applies to `QUIESCING`, not to any one edge.
+and an idle-suspended Environment `CREATING`. The wake helper's refusal to resume applies to `QUIESCING`, not to any one edge.
 
 **How idle suspension expresses itself.** Desired state stays in `spec.running`, and layers acting on CRs do not
 edit them, so the controller's idle timer does not write the spec. It writes a status fact,
 `status.suspendedBy: Idle`, recording the `spec.wakeGeneration` it suspended at; a writer (the Dispatcher or the app) wakes by
-bumping `spec.wakeGeneration`, and the controller runs the Sandbox when `spec.running` holds and the generation
+bumping `spec.wakeGeneration`, and the controller runs the Environment when `spec.running` holds and the generation
 differs from the recorded one. "Suspended" then has two distinguishable causes, which the controller publishes in
 `status.suspendedBy` together with the effective mode: `Requested` (`spec.running` false, whoever cleared it) and `Idle`.
-A requester that clears `spec.running` of an idle-suspended Sandbox takes the reason over. An operator hold
+A requester that clears `spec.running` of an idle-suspended Environment takes the reason over. An operator hold
 (`spec.wakeOnSend: false`) is distinguishable from an idle suspend.
 
-- Suspend and delete both run the D3 sequence; a suspended, already-quiesced Sandbox deletes without
+- Suspend and delete both run the D3 sequence; a suspended, already-quiesced Environment deletes without
   waking (`quiescedIncarnation`).
-- A wedged quiesce is cleared by removing the Sandbox's record, then its children, by hand, which discards unflushed journals and the state volume.
+- A wedged quiesce is cleared by removing the Environment's record, then its children, by hand, which discards unflushed journals and the state volume.
 - Spec update is suspend, then resume, which re-derives the spec from the current template. The
-  rendered spec of each incarnation is stored on the Sandbox for diffing.
+  rendered spec of each incarnation is stored on the Environment for diffing.
 
 **What `suspendedBy` costs (operator, 2026-10-14: the shape stays).** After it, `spec.running = true` no longer means
 "meant to run". Every decision about effective state reads the controller's reported mode: the controller's reconcile,
-converge and quiesce paths and `vm.go`; Python's `Sandbox.operating_mode`; the shared phase projection in
-`kubernetes_views.py`; deletion; readiness; and everything fed by `SandboxPhase`. `spec.running` remains desired state
-for suspend and resume requests; it is not an effective-state fallback. An unreconciled Sandbox has no reported mode,
-gets `SANDBOX_PHASE_UNSPECIFIED`, and cannot be treated as ready, suspended, or safe to delete. Four points follow.
+converge and quiesce paths and `vm.go`; Python's `Environment.operating_mode`; the shared phase projection in
+`kubernetes_views.py`; deletion; readiness; and everything fed by `EnvironmentPhase`. `spec.running` remains desired state
+for suspend and resume requests; it is not an effective-state fallback. An unreconciled Environment has no reported mode,
+gets `ENVIRONMENT_PHASE_UNSPECIFIED`, and cannot be treated as ready, suspended, or safe to delete. Four points follow.
 
 1. _One derivation site._ The controller publishes the effective mode in status once; Go, Python and the app read
    that, not a re-derived `spec.running && !(suspendedBy == Idle && generation == recorded)` in each.
@@ -471,7 +471,7 @@ gets `SANDBOX_PHASE_UNSPECIFIED`, and cannot be treated as ready, suspended, or 
    Dispatcher never has to know which kind of suspension it is waking.
 3. _Which generation is recorded._ The one the controller observed when it began quiescing, not when it finished, so
    a bump during the drain triggers N+1 after `Quiesced`. The helper refuses the bump while quiescing, like `running`.
-4. _Delete._ The app's delete of an idle-suspended Sandbox is allowed.
+4. _Delete._ The app's delete of an idle-suspended Environment is allowed.
 
 **Implementation, 2026-10-15.** Python and the API expose `status.operatingMode` as nullable until the controller's
 first report. The phase projection preserves this as `Unspecified`; Runner Gateway refuses to route it, readiness stays
@@ -489,7 +489,7 @@ sequenceDiagram
     S->>K: SubmitInput(command_id, session, input)
     K->>K: persist, ack sender (accepted)
     K->>E: WakeEnvironment (guarded by wake generation)
-    E->>E: update Sandbox record
+    E->>E: update Environment record
     E-->>C: record change notification
     C->>C: new incarnation, Ready for this incarnation
     K->>R: SubmitInput (same command_id)
@@ -501,12 +501,12 @@ sequenceDiagram
 ## Complexities not yet named
 
 - **Wake cost and abuse.** Resume starts a Pod or VM and every harness. Notifications and agent
-  messages can wake Sandboxes in bulk; rate limits, per-sender quotas and per-Session lazy
+  messages can wake Environments in bulk; rate limits, per-sender quotas and per-Session lazy
   harness preparation (only Sessions with pending work) are needed. A resume storm also hits scheduling
   and the state volume's node.
-- **Resume can be impossible.** With node-local volumes the Sandbox can only resume where its PVC
+- **Resume can be impossible.** With node-local volumes the Environment can only resume where its PVC
   lives; the node may be down or full. Queued commands have no TTL (decided in D4); they wait in
-  `QUEUED_IN_DISPATCHER` with the reason the Sandbox is not `Ready`, bounded in count by the per-Session cap. Poison
+  `QUEUED_IN_DISPATCHER` with the reason the Environment is not `Ready`, bounded in count by the per-Session cap. Poison
   commands, where a delivery keeps failing, get no special handling (decided, operator, 2026-10-14): the dispatch
   retries, shows its reason, and the sender cancels it. A refusal with a terminal code (`FAILED_PRECONDITION`) already
   fails the dispatch at once. To do: revisit once a poison command is seen in practice; an attempt cap on
@@ -515,50 +515,50 @@ sequenceDiagram
 - **VM RAM suspend.** If a VM keeps harness processes alive across suspend, quiescing means something different
   (flush the journal, keep the harness). Settle this before RAM suspend assumes the Pod sequence.
 - **Credentials across suspension.** Egress grants, PolicyBindings and workload credentials must still
-  be valid when a Sandbox resumes hours later; a resume that comes up with expired grants looks
-  like a broken Sandbox.
-- **Multiple Sessions per Sandbox.** Idle is the conjunction over all of them, and waking Sandbox
+  be valid when an Environment resumes hours later; a resume that comes up with expired grants looks
+  like a broken Environment.
+- **Multiple Sessions per Environment.** Idle is the conjunction over all of them, and waking Environment
   for one Session should not start the others' harnesses.
-- **Session ID collision.** The client-minted ID must be unique across Sandboxes; the Dispatcher's `OpenSession`
+- **Session ID collision.** The client-minted ID must be unique across Environments; the Dispatcher's `OpenSession`
   dispatch row covers the window before the History Service has seen the Session, and the History Service's
   first-writer binding covers the rest.
 
 ## Decisions
 
-| Decision                                                                                                         | Status                             | Date (UTC) | Where         |
-| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------- | ------------- |
-| The Dispatcher is the required door for senders; system callers keep `Quiesce`, interrupts, stops and reads      | Decided                            | 2026-10-14 | D4            |
-| The Dispatcher is its own service, not part of the gateway or the controller                                     | Decided                            | 2026-10-14 | D4            |
-| Idle policy lives in the Sandbox Controller, declarative, from runner-reported idleness                          | Decided                            | 2026-10-14 | D4            |
-| Runner facts reach the controller directly over observe-only `WatchState`                                        | Decided                            | 2026-10-13 | D2            |
-| Facts arrive in complete `WatchState` snapshots on change and periodically                                       | Decided                            | 2026-10-14 | D2            |
-| Quiescing is one operation on the whole runner and interrupts inside it; the renames of D3                       | Decided                            | 2026-10-13 | D3            |
-| Resume is refused while a Sandbox is quiescing                                                                   | Decided                            | 2026-10-13 | D3            |
-| Automatic suspend is a conditional `Quiesce` carrying `if_idle_since`; no ingress-health gate                    | Decided                            | 2026-10-14 | D3            |
-| Suspend waits for every Session's setup; delete does not                                                         | Decided                            | 2026-10-13 | D3            |
-| A waiting suspend holds `Ready` False with `SuspendPending`                                                      | Decided                            | 2026-10-14 | D3            |
-| Refusal codes: `ABORTED` for lameduck and a failed conditional `Quiesce`, `FAILED_PRECONDITION` terminal         | Decided                            | 2026-10-14 | D3            |
-| `InterruptTurn` uses the queue and retains its exact-turn guard                                                  | Decided                            | 2026-11-03 | D3            |
-| Delivery state names (`QUEUED_IN_DISPATCHER` and the rest)                                                       | Decided                            | 2026-10-14 | D4            |
-| `ChangeModel` and `ChangeReasoningEffort` start a stopped harness                                                | Decided                            | 2026-10-14 | D4            |
-| The Dispatcher watches the Sandbox CR                                                                            | Superseded by EnvironmentService   | 2026-10-14 | D4            |
-| `spec.wakeOnSend: false` holds a Sandbox suspended against wake-on-send and gates the feature                    | Decided                            | 2026-10-13 | D4            |
-| Per-Session idle for the UI is folded History data; Sandbox idle comes from the Controller's direct `WatchState` | Decided                            | 2026-10-13 | D2            |
-| Idle suspension is `status.suspendedBy: Idle` plus a `spec.wakeGeneration` bump to wake                          | Decided                            | 2026-10-14 | Lifecycle     |
-| Every suspension records why in `status.suspendedBy` (`Idle` or `Requested`), and the web app shows it           | Decided                            | 2026-10-17 | Lifecycle     |
-| The six wire phases stay; finer states are reasons on conditions                                                 | Decided                            | 2026-10-14 | Lifecycle     |
-| There is no Sandbox Service: the app creates, deletes, suspends and resumes Sandboxes through the Kubernetes API | Superseded by `EnvironmentService` | 2026-10-14 | Lifecycle     |
-| The VM serial console moves into the app                                                                         | Decided                            | 2026-10-14 | Current state |
-| The app stores nothing per Sandbox; session defaults resolve at launch from the preset label and config          | Decided                            | 2026-10-14 | D4            |
-| The Dispatcher wakes a suspended Sandbox by patching `spec.running` and `spec.wakeGeneration` itself             | Superseded by `WakeEnvironment`    | 2026-10-14 | D4            |
-| Requesters write `spec`; the controller writes `status`                                                          | Decided                            | 2026-10-14 | Lifecycle     |
-| Removing the record by hand is the only break-glass; there is no force-seal                                      | Decided                            | 2026-10-13 | Lifecycle     |
-| A seal belongs to the incarnation that sealed it; a new incarnation reopens the journal                          | Decided                            | 2026-10-14 | D3            |
-| Names: Session Dispatcher, historical logical `OpenSession`, `Quiesce`, `Quiesced`, `Draining`, `Flushing`       | Decided                            | 2026-10-13 | below         |
-| The queue holds about 1,000 queued commands per Session; past that, `RESOURCE_EXHAUSTED`                         | Decided                            | 2026-10-14 | D4            |
-| Dispatch rows are kept while their Sandbox exists                                                                | Decided                            | 2026-10-14 | D4            |
-| Queued commands have no TTL; a Sandbox gone from Kubernetes ends them as `FAILED`                                | Decided                            | 2026-10-14 | D4            |
-| No special handling of poison commands for now; revisit when one is seen                                         | Decided                            | 2026-10-14 | Complexities  |
+| Decision                                                                                                                | Status                             | Date (UTC) | Where         |
+| ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------- | ------------- |
+| The Dispatcher is the required door for senders; system callers keep `Quiesce`, interrupts, stops and reads             | Decided                            | 2026-10-14 | D4            |
+| The Dispatcher is its own service, not part of the gateway or the controller                                            | Decided                            | 2026-10-14 | D4            |
+| Idle policy lives in the Environment Controller, declarative, from runner-reported idleness                             | Decided                            | 2026-10-14 | D4            |
+| Runner facts reach the controller directly over observe-only `WatchState`                                               | Decided                            | 2026-10-13 | D2            |
+| Facts arrive in complete `WatchState` snapshots on change and periodically                                              | Decided                            | 2026-10-14 | D2            |
+| Quiescing is one operation on the whole runner and interrupts inside it; the renames of D3                              | Decided                            | 2026-10-13 | D3            |
+| Resume is refused while an Environment is quiescing                                                                     | Decided                            | 2026-10-13 | D3            |
+| Automatic suspend is a conditional `Quiesce` carrying `if_idle_since`; no ingress-health gate                           | Decided                            | 2026-10-14 | D3            |
+| Suspend waits for every Session's setup; delete does not                                                                | Decided                            | 2026-10-13 | D3            |
+| A waiting suspend holds `Ready` False with `SuspendPending`                                                             | Decided                            | 2026-10-14 | D3            |
+| Refusal codes: `ABORTED` for lameduck and a failed conditional `Quiesce`, `FAILED_PRECONDITION` terminal                | Decided                            | 2026-10-14 | D3            |
+| `InterruptTurn` uses the queue and retains its exact-turn guard                                                         | Decided                            | 2026-11-03 | D3            |
+| Delivery state names (`QUEUED_IN_DISPATCHER` and the rest)                                                              | Decided                            | 2026-10-14 | D4            |
+| `ChangeModel` and `ChangeReasoningEffort` start a stopped harness                                                       | Decided                            | 2026-10-14 | D4            |
+| The Dispatcher watches the Environment CR                                                                               | Superseded by EnvironmentService   | 2026-10-14 | D4            |
+| `spec.wakeOnSend: false` holds an Environment suspended against wake-on-send and gates the feature                      | Decided                            | 2026-10-13 | D4            |
+| Per-Session idle for the UI is folded History data; Environment idle comes from the Controller's direct `WatchState`    | Decided                            | 2026-10-13 | D2            |
+| Idle suspension is `status.suspendedBy: Idle` plus a `spec.wakeGeneration` bump to wake                                 | Decided                            | 2026-10-14 | Lifecycle     |
+| Every suspension records why in `status.suspendedBy` (`Idle` or `Requested`), and the web app shows it                  | Decided                            | 2026-10-17 | Lifecycle     |
+| The six wire phases stay; finer states are reasons on conditions                                                        | Decided                            | 2026-10-14 | Lifecycle     |
+| There is no Environment Service: the app creates, deletes, suspends and resumes Environments through the Kubernetes API | Superseded by `EnvironmentService` | 2026-10-14 | Lifecycle     |
+| The VM serial console moves into the app                                                                                | Decided                            | 2026-10-14 | Current state |
+| The app stores nothing per Environment; session defaults resolve at launch from the preset label and config             | Decided                            | 2026-10-14 | D4            |
+| The Dispatcher wakes a suspended Environment by patching `spec.running` and `spec.wakeGeneration` itself                | Superseded by `WakeEnvironment`    | 2026-10-14 | D4            |
+| Requesters write `spec`; the controller writes `status`                                                                 | Decided                            | 2026-10-14 | Lifecycle     |
+| Removing the record by hand is the only break-glass; there is no force-seal                                             | Decided                            | 2026-10-13 | Lifecycle     |
+| A seal belongs to the incarnation that sealed it; a new incarnation reopens the journal                                 | Decided                            | 2026-10-14 | D3            |
+| Names: Session Dispatcher, historical logical `OpenSession`, `Quiesce`, `Quiesced`, `Draining`, `Flushing`              | Decided                            | 2026-10-13 | below         |
+| The queue holds about 1,000 queued commands per Session; past that, `RESOURCE_EXHAUSTED`                                | Decided                            | 2026-10-14 | D4            |
+| Dispatch rows are kept while their Environment exists                                                                   | Decided                            | 2026-10-14 | D4            |
+| Queued commands have no TTL; an Environment gone from Kubernetes ends them as `FAILED`                                  | Decided                            | 2026-10-14 | D4            |
+| No special handling of poison commands for now; revisit when one is seen                                                | Decided                            | 2026-10-14 | Complexities  |
 
 **Names.** Names already taken, so not used for the queue service: `inbox` is the Notification Service's (`inbox_id`,
 `InboxView`), `outbox` is the Action Service's (`action_outbox`), "mailbox" is the task DAG's word for an agent's

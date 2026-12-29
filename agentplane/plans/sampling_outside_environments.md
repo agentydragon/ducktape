@@ -1,7 +1,7 @@
-# Sampling outside Sandboxes
+# Sampling outside Environments
 
 [Central sampler V1](../sampler/README.md) · [Codex placement decision](../docs/design.md#central-upstream-codex-app-server-rejected)
-· [native harness priorities](native_harness_interfaces.md#which-harnesses-run-in-a-sandbox).
+· [native harness priorities](native_harness_interfaces.md#which-harnesses-run-in-an-environment).
 
 ## Claude
 

@@ -16,7 +16,7 @@ replacement supplies no evidence of that intent.
 - Add explicit `suspend` and `delete` grants for Identity callers. Keep
   [manager admission](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
   On refusal return `NOT_FOUND` for unreadable targets and `PERMISSION_DENIED` otherwise.
-- Require explicit Sandbox targets for `delete` (operator, 2026-11-11).
+- Require explicit Environment targets for `delete` (operator, 2026-11-11).
   A bound-Identity selector alone would authorize loss of future workspaces.
   Pin each UID and review its storage retention policy before approval.
 
@@ -28,7 +28,7 @@ under Action Service's `sandbox` group.
 
 ## Session authority and placement
 
-For [Sandbox-free central Sessions](task_dag.md#sandbox-free-central-sessions),
+For [Environment-free central Sessions](task_dag.md#environment-free-central-sessions),
 keep explicit creation authority even for self (operator, 2026-11-11).
 Review using [`session_access.create`](../policy/client/sessionaccess/README.md)
 without a placement grant. Decide whether to limit initial creation to self.

@@ -88,7 +88,7 @@ cleanup aborts the batch before further allocations.
 For current test names and arguments, inspect the suite modules, such as
 [`test_pod.py`](suites/test_pod.py) and [`test_dispatcher.py`](suites/test_dispatcher.py). Scenario modules are libraries called by suite
 entrypoints; helper unit tests live beside their implementation. Use the [deployment
-README](deployment/README.md) for stack behavior and the [VM Sandboxes guide](deployment/README.md#vm-sandboxes)
+README](deployment/README.md) for stack behavior and the [VM Environments guide](deployment/README.md#vm-environments)
 for VM image layout and lifecycle.
 
 ## What needs a running cluster?

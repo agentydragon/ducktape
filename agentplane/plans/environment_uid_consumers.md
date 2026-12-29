@@ -39,8 +39,10 @@ changes generated accessors.
   a rollout. The [Langfuse settings](../frontend/observability/langfuse_search.ts)
   instead select the acting Identity UID.
 - **Database.** The [Dispatcher baseline](../controlplane/session_dispatcher/migrations/00056_baseline.sql)
-  stores `sandbox_uid` in `session`, `dispatch`, `deleted_sandbox`, `sandbox_activity_watch`,
-  `wake_attempt` and `service_wake_attempt`. The `mailbox_entry` view exposes
+  stores `sandbox_uid` in `session`, `dispatch`,
+  `wake_attempt` and `service_wake_attempt`. Migrations 68 and 69 moved deletion and
+  activity tracking to `deleted_environment.environment_uid` and
+  `session_activity_watch.environment_uid`. The `mailbox_entry` view exposes
   `mailbox_delivery.sender_sandbox_uid`; include its insert trigger. Environment
   records also use the column on [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql)
   and [sandbox_child_create](../controlplane/environments/internal/sqlcdb/children.sql).

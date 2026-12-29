@@ -77,7 +77,7 @@ until migration is complete.
 
 Preserve [same-Identity sends](../controlplane/session_dispatcher/dispatcher/mailbox.go). For a
 cross-Identity send, evaluate current bindings against the recorded recipient before
-looking up placement. Only legacy rules need a live matching Sandbox and its current
+looking up placement. Only legacy rules need a live matching Environment and its current
 tags. A stale policy view, missing recipient Identity or same-name replacement cannot
 authorize a new send. Authenticate the effective caller on delegated requests and
 record the actor. Removing the sender workload requirement is a separate change.
@@ -99,7 +99,7 @@ lifetime and automatic wake policy. A subscription alone grants no send authorit
    deleted. Keep Environment read and `bind_session` tied to the exact Environment.
    Make the split idempotent across launch retries and expose the scope in the approval.
 3. Require explicit opt-in to the new lifetime and recipient scope. Preserve existing
-   launch receipts, Sandbox grants and tag rules. Never reinterpret a saved
+   launch receipts, Environment grants and tag rules. Never reinterpret a saved
    `send_message` approval as access to every Session of the worker. Inventory
    remaining users before retiring legacy rules. Stop new writers and withdraw or
    expire new grants before rolling readers back; never substitute a broader rule.

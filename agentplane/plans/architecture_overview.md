@@ -20,7 +20,7 @@ Moving records into databases did not settle this.
   option" (2026-10-19), not a choice.
 - **History outlives its Environment.** This is [today's behavior](../controlplane/environments/SPEC.md#deletion).
   Collection membership and read grants for a deleted Environment then need a retained
-  record keyed by its UID ([history tags](sandbox_tags.md)). Neither exists.
+  record keyed by its UID ([history tags](environment_tags.md)). Neither exists.
 
 The [deletion rule per kind of link](service_and_storage_boundaries.md#how-should-deleting-a-record-treat-the-records-linked-to-it)
 and [Session purge](service_and_storage_boundaries.md#delete-one-session-by-id) apply under both.
@@ -46,9 +46,9 @@ A cascade could be a setting per Environment or installation. Membership and gra
 by Environment UID work under both settings. Each setting is another mode to test, so
 limit configurability to this one.
 
-## Keeping finished Sandboxes as records
+## Keeping finished Environments as records
 
-**Proposal.** Separate three operations. The [history tags design](sandbox_tags.md) covers
+**Proposal.** Separate three operations. The [history tags design](environment_tags.md) covers
 the retained record.
 
 |                                                               | Retire                             | Archive                                                                                                                               | Delete |

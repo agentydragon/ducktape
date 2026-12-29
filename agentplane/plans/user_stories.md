@@ -36,7 +36,7 @@ Standing under it:
   `403` with a machine-readable reason, and an agent can read which rules it is bound to, so it can
   tell what it lacks from what it was never given.
 - A standing grant already has an object to be: a `PolicyBinding` the app creates and revokes
-  for the operator while a Sandbox runs, each grant its own binding with its own expiry ([`../docs/egress_composition.md`](../egress/docs/egress_composition.md#a-grant-after-launch-is-a-new-binding)).
+  for the operator while an Environment runs, each grant its own binding with its own expiry ([`../docs/egress_composition.md`](../egress/docs/egress_composition.md#a-grant-after-launch-is-a-new-binding)).
 - Host commands: Haku's node daemons (`hostexec`) already run an approved command on a named
   machine.
 - Delivery to Rai: the Action Service sends one batched approval Web Push for the pending requests
@@ -68,7 +68,7 @@ guarantee that nothing sensitive crosses. This is outside v1.
 
 Standing under it:
 
-- One Sandbox per agent, each acting as an Identity of its own, which is what the central
+- One Environment per agent, each acting as an Identity of its own, which is what the central
   proxy keys credentials and rules on.
 - Threads outlive sandboxes (`T1`): every event on both sides of a delegation is stored under
   a thread, so the audit of what crossed the channel is the same store the UI reads.
@@ -80,7 +80,7 @@ Standing under it:
   ([`session_delegation`](../action_service/session_delegation/README.md)), so an orchestrator need
   not follow every native frame.
 - Messaging in any topology: a `send_message` grant allows one direction of sends to tagged
-  or named Sandboxes, independently of transcript reads
+  or named Environments, independently of transcript reads
   ([API](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 
 Missing:
@@ -109,7 +109,7 @@ Missing:
   [communication design space](multiagent_communication.md).
 - **Environment lifecycle events.** An agent can already [follow a Session's status](../controlplane/session_dispatcher/README.md#session-status-subscriptions),
   including its Environment's deletion. Still missing: the Environment inventory as a source for
-  the rest of what happens to a spawned agent's Sandbox.
+  the rest of what happens to a spawned agent's Environment.
 
 ## 3. An orchestrator with specialists
 
@@ -212,5 +212,5 @@ Missing:
 
 - Whether a future optional judge is a classifier, a judge agent, or both in series, and what "sensitive"
   means as data classes the judge is told about rather than left to infer.
-- How the ingress admits a workload: the Sandbox's own workload SVID, as the egress proxy does, or a
+- How the ingress admits a workload: the Environment's own workload SVID, as the egress proxy does, or a
   per-workload secret the deploy pipeline mints; the former needs no new secret.
