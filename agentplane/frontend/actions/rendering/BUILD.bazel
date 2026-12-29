@@ -670,6 +670,8 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/actions:environment_read_schemas",
+        "//agentplane/frontend/ui:format_bytes",
+        "//agentplane/proto:volume_pb",
     ],
 )
 

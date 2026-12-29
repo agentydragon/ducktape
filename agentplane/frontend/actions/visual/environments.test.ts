@@ -1,9 +1,11 @@
 import {
   EnvironmentService,
+  KubernetesVolumeState,
   OperatingMode,
   ReadinessState,
   ResumeOutcome,
 } from "../../../controlplane/environments/api/environment_service_pb";
+import { VolumeLayout, VolumePurpose } from "../../../proto/volume_pb";
 import { presentations, rpcExample } from "./presentation_cases";
 
 const methods = EnvironmentService.method;
@@ -29,6 +31,39 @@ presentations("environments", [
     arguments: { environmentUid: "environment-1" },
     result: { environment: readyPod },
     resultText: "Pod",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.listVolumes, {
+    scopedRead: true,
+    compact: ["Retained volumes"],
+    arguments: {},
+    result: {
+      volumes: [
+        {
+          uid: "attached-workspace",
+          purpose: VolumePurpose.WORKSPACE,
+          layout: VolumeLayout.DIRECTORY_TREE,
+          capacityBytes: 53687091200n,
+          environmentUid: "environment-1",
+          backing: {
+            case: "kubernetes",
+            value: { storageClass: "test-storage", claimUid: "claim-1", state: KubernetesVolumeState.BOUND },
+          },
+        },
+        {
+          uid: "missing-harness-store",
+          purpose: VolumePurpose.HARNESS_STORE,
+          layout: VolumeLayout.DIRECTORY_TREE,
+          capacityBytes: 1073741824n,
+          backing: {
+            case: "kubernetes",
+            value: { storageClass: "test-storage", claimUid: "claim-2", state: KubernetesVolumeState.MISSING },
+          },
+        },
+      ],
+      nextAfterUid: "missing-harness-store",
+    },
+    resultText: "Attached to environment UID environment-1",
     compactCardExpands: false,
   }),
   rpcExample(methods.resumeEnvironment, {

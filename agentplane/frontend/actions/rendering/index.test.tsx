@@ -1784,6 +1784,7 @@ describe("card decision buttons capability", () => {
   it.each([
     rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 10 }),
     rpcInvocation(EnvironmentService.method.getEnvironment, { environmentUid: "uid-1" }),
+    rpcInvocation(EnvironmentService.method.listVolumes, { afterUid: "volume-1" }),
     rpcInvocation(SessionDispatcherService.method.getSession, { sessionId: "session-1" }),
     rpcInvocation(SessionDispatcherService.method.listSessions, { limit: 0 }),
     rpcInvocation(HistoryService.method.readSessionEvents, {
