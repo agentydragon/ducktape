@@ -12,7 +12,6 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 )
 from cluster.cdk8s.agentplane.app_settings import environment_preset_named
 from cluster.cdk8s.agentplane.egress import (
-    BASIC_POLICY,
     BUILDBUDDY_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
     GITHUB_CLONE_POLICY,
@@ -101,7 +100,7 @@ def test_haku_preset_binds_what_its_account_binding_names(staging_manifests: lis
     }
     bound = {ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]} & action_sets
     assert DUCKTAPE_PR_FAILED_JOBS_SET not in bound
-    assert set(preset) & action_sets == bound | {BASIC_POLICY, DUCKTAPE_PR_FAILED_JOBS_SET}
+    assert set(preset) & action_sets == bound | {DUCKTAPE_PR_FAILED_JOBS_SET}
 
 
 def test_ducktape_presets_keep_fork_and_remote_build_contract() -> None:

@@ -429,7 +429,7 @@ def environment(
         central_sampler=central_sampler,
         llm_ingress=LlmIngressProps(litellm_key_secret_name=_LITELLM_KEY_SECRET, models=[], codex_routes=routes.codex),
         egress=EgressProps(
-            basic_action_rules=(egress.unprofiled_session_rule(),),
+            basic_grants=(egress.unprofiled_session_rule(),),
             ca_secret_name=_EGRESS_CA,
             credentials_namespace=CREDENTIALS_NAMESPACE,
             replicas=_ONE_REPLICA,

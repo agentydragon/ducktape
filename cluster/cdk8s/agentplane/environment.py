@@ -117,7 +117,7 @@ class CentralSamplerProps:
 
 @dataclass(frozen=True)
 class EgressProps:
-    basic_action_rules: Sequence[PolicySetSpecForProviderGrants]
+    basic_grants: Sequence[PolicySetSpecForProviderGrants]
     # The interception CA's Secret/Bundle/ConfigMap name; the Pod setup
     # mounts the ConfigMap by the same name.
     ca_secret_name: str

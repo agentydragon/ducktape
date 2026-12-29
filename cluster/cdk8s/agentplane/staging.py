@@ -969,13 +969,9 @@ def environment() -> Environment:
             ),
         ),
         egress=EgressProps(
-            basic_action_rules=(
-                # The group no longer exists, so this approves nothing. A PolicySet needs at least one grant and this
-                # is the only one `basic` has here.
-                # CLEANUP(added 2026-12-28): delete this rule together with staging's `basic` PolicySet once no
-                #   PolicyBinding in the policy database and no preset in staging_config.py names `basic`.
-                AutoApproveIf.exact_actions(actions={"orchestration_v1": ["list_launch_presets"]}),
-            ),
+            # `basic` holds what every agent may do, so the UI lists one set rather than one per grant. Every agent may
+            # start Sessions as itself without approval (operator, 2026-12-29).
+            basic_grants=(Rule.create_sessions_as_self(), Rule.bind_sessions_in_own_environments()),
             feature_gates=FeatureGates(git_smart_http=True),
             github_api=GitHubAPI(author_timeout=duration_pb2.Duration(seconds=5), stack_pr_lookup_parallelism=4),
             ca_secret_name=egress.STAGING_CA_BUNDLE_NAME,
@@ -1151,8 +1147,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     for name, grants in (
         ("storage-pool-read", [Rule.storage_pool_read()]),
         ("auto-approve-caller-identity", [AutoApproveIf.caller_identity()]),
-        # Operator decision 2026-12-29: every Identity may start Sessions as itself without approval.
-        ("create-sessions-as-self", [Rule.create_sessions_as_self(), Rule.bind_sessions_in_own_environments()]),
     ):
         policy_set = PolicySet(
             chart,
