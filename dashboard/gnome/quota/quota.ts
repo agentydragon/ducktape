@@ -45,11 +45,11 @@ const TINT_CLASSES = [
   "quota-stale",
   "quota-error",
 ];
-function escapeMarkup(value) {
+function escapeMarkup(value: unknown) {
   return GLib.markup_escape_text(String(value), -1);
 }
 
-function quotaRowText(row) {
+function quotaRowText(row: any) {
   return [
     `${row._summaryLabel.get_text()} ${row._usageLabel.get_text()}`,
     row._resetLabel.get_text(),
@@ -59,32 +59,32 @@ function quotaRowText(row) {
     .join("  ");
 }
 
-function errorMessage(error) {
-  return error?.message ?? String(error);
+function errorMessage(error: unknown) {
+  return (error as { message?: string } | null)?.message ?? String(error);
 }
 
-function formatDuration(seconds) {
+function formatDuration(seconds: number) {
   if (seconds == null || !Number.isFinite(seconds)) return "?";
   return sharedFormatDuration(seconds);
 }
 
-function withLiveReset(state, stale = false) {
+function withLiveReset(state: any, stale = false) {
   return state ? refreshWindowTiming(state, nowMs(), stale) : state;
 }
 
-function formatAge(seconds) {
+function formatAge(seconds: number) {
   if (seconds == null || !Number.isFinite(seconds)) return "?";
   return sharedFormatAge(seconds);
 }
 
 // The server selects the display snapshot; the desktop only formats its age.
-function effectiveState(state) {
+function effectiveState(state: any) {
   const staleSince = staleObservationAt(state.observedAtMs, state.staleSince, state.staleAtMs, nowMs());
   const staleAge = staleSince != null ? Math.max(0, (nowMs() - staleSince) / 1000) : null;
   return { ...state, staleAge };
 }
 
-function formatCompactDollars(usd) {
+function formatCompactDollars(usd: number) {
   if (usd >= 1000) {
     const k = usd / 1000;
     return `$${k >= 10 ? Math.round(k) : Math.round(k * 10) / 10}k`;
@@ -92,22 +92,22 @@ function formatCompactDollars(usd) {
   return formatSummaryUsd(usd);
 }
 
-function formatExtraSpend(extra, enabled = false) {
+function formatExtraSpend(extra: any, enabled = false) {
   if (!extra) return null;
   return sharedFormatExtraSpend(extra.used_usd, extra.monthly_limit_usd, enabled);
 }
 
-function formatBankedResets(count, expiries, expiryLookupFailed, now, details = false) {
+function formatBankedResets(count: number, expiries: any, expiryLookupFailed: boolean, now: Date, details = false) {
   if (count == null) return null;
   return formatResetCreditSummary(count, expiries ?? [], expiryLookupFailed, now, details);
 }
 
-function isApiProvider(providerId) {
+function isApiProvider(providerId: string) {
   providerId = providerId.split(":", 1)[0];
   return providerId === "openai_platform" || providerId === "anthropic_platform";
 }
 
-function grantDetails(grant) {
+function grantDetails(grant: any) {
   const facts: { field: string; value: unknown }[] = [];
   if (!grant.original_repeats_remaining) facts.push({ field: "Original", value: grant.original });
   if (grant.exact_remaining) facts.push({ field: "Remaining", value: grant.exact_remaining });
@@ -118,7 +118,7 @@ function grantDetails(grant) {
   return facts;
 }
 
-function readingGroups(state) {
+function readingGroups(state: any) {
   const groups = new Map<unknown, { name: unknown; balances: unknown[]; grants: unknown[] }>();
   for (const [kind, readings] of [
     ["balances", state.balances],
@@ -127,13 +127,13 @@ function readingGroups(state) {
     for (const reading of readings) {
       const name = reading.group || null;
       if (!groups.has(name)) groups.set(name, { name, balances: [], grants: [] });
-      groups.get(name)![kind].push(reading);
+      (groups.get(name) as Record<string, unknown[]>)[kind].push(reading);
     }
   }
   return groups.size ? [...groups.values()] : [{ name: null, balances: [], grants: [] }];
 }
 
-function balanceStaleSince(balance) {
+function balanceStaleSince(balance: any) {
   return staleObservationAt(
     balance.observed_at ? new Date(balance.observed_at).getTime() : null,
     balance.stale_since ? new Date(balance.stale_since).getTime() : null,
@@ -142,13 +142,13 @@ function balanceStaleSince(balance) {
   );
 }
 
-function headerBalance(group) {
+function headerBalance(group: any) {
   if (group.balances.length !== 1) return null;
   const balance = group.balances[0];
   return balanceStaleSince(balance) != null || balance.error ? null : balance;
 }
 
-function balanceDetails(balances) {
+function balanceDetails(balances: any) {
   const details: string[] = [];
   for (const balance of balances) {
     if (balance.pool_detail) details.push(`${balance.label}: ${balance.pool_detail}`);
@@ -162,13 +162,13 @@ function balanceDetails(balances) {
 // decided in dashboard/aiquota/peak_windows.py and delivered as state.burn; this only
 // formats it. Instants arrive absolute and are shown in the viewer's local
 // zone — the whole point, since vendors publish these in their own.
-function burnChangesAt(burn) {
+function burnChangesAt(burn: any) {
   const first = burn?.upcoming?.[0];
   if (!first) return null;
   return new Date(burn.in_peak ? first.end : first.start);
 }
 
-function formatBurnSummary(burn) {
+function formatBurnSummary(burn: any) {
   const changesAt = burnChangesAt(burn);
   if (!changesAt) return null;
   const until = formatDuration(Math.max(0, (changesAt.getTime() - nowMs()) / 1000));
@@ -179,17 +179,17 @@ function formatBurnSummary(burn) {
   return `${formatMultiplier(burn.multiplier)} burn · next ${formatMultiplier(burn.peak_multiplier)} in ${until}`;
 }
 
-function formatPeakSchedule(burn) {
+function formatPeakSchedule(burn: any) {
   if (!burn?.upcoming.length) return null;
   return `${formatMultiplier(burn.peak_multiplier)}: ${burn.upcoming.map(formatPeakInterval).join("  ")}`;
 }
 
-function clamp01(value) {
-  if (value == null || !Number.isFinite(value)) return null;
-  return Math.max(0, Math.min(1, value));
+function clamp01(value: unknown) {
+  if (value == null || !Number.isFinite(Number(value))) return null;
+  return Math.max(0, Math.min(1, Number(value)));
 }
 
-function hasReadings(state) {
+function hasReadings(state: any) {
   return (
     state.windows.length > 0 || state.balances.length > 0 || state.grants.length > 0 || state.monthlyExtraSpend != null
   );
@@ -244,7 +244,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
     declare protected _actions: any;
 
     _init(settings: any, extensionPath: any, openPreferences: any, busAddress: any, session: any): void {
-      const disconnected = (error) => this._setStreamState("offline", errorMessage(error));
+      const disconnected = (error: unknown) => this._setStreamState("offline", errorMessage(error));
       super._init("AI Quota Tracker", settings, openPreferences, session, {
         name: "works.allegedly.Dashboard",
         path: "/works/allegedly/Dashboard/Quota",
@@ -513,7 +513,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
     _makeHeader(): any {
       const item = this._makeSummaryRow();
       item.label.add_style_class_name("quota-popup-header");
-      const spacer = item.get_children().find((child) => child.has_style_class_name("popup-menu-item-expander"));
+      const spacer = item.get_children().find((child: any) => child.has_style_class_name("popup-menu-item-expander"));
       spacer.add_style_class_name("popup-separator-menu-item-separator");
       spacer.y_align = Clutter.ActorAlign.CENTER;
       return item;
@@ -525,13 +525,15 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       item.label_actor = null;
       item._box = new St.BoxLayout({ orientation, x_expand: true });
       // Let the content take all available width before the native trailing arrow.
-      const spacer = item.get_children().find((child) => child.has_style_class_name("popup-menu-item-expander"));
+      const spacer = item.get_children().find((child: any) => child.has_style_class_name("popup-menu-item-expander"));
       item.replace_child(spacer, item._box);
       return item;
     }
 
     _renderDetails(item: any, details: any): void {
-      const next = details.filter(Boolean).map((detail) => (typeof detail === "string" ? { value: detail } : detail));
+      const next = details
+        .filter(Boolean)
+        .map((detail: any) => (typeof detail === "string" ? { value: detail } : detail));
       const expandable = next.length > 0;
       // GNOME hides the arrow, drops keyboard focus and closes an open submenu
       // when its last detail disappears. The summary itself stays visible.
@@ -541,12 +543,12 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       if (
         item._detailRows.length === next.length &&
         item._detailRows.every(
-          (row, i) => row.label.get_text() === next[i].value && row._field?.get_text() === next[i].field
+          (row: any, i: number) => row.label.get_text() === next[i].value && row._field?.get_text() === next[i].field
         )
       )
         return;
       item.menu.removeAll();
-      item._detailRows = next.map(({ field, value }) => {
+      item._detailRows = next.map(({ field, value }: any) => {
         const row = new PopupMenu.PopupMenuItem(value, { reactive: false, can_focus: false });
         if (field) {
           row.add_style_class_name("quota-popup-grant-detail");
@@ -757,14 +759,14 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
     }
 
     _loadViewData(data: any): void {
-      const entries = (Array.isArray(data.providers) ? data.providers : []).filter((provider) =>
+      const entries = (Array.isArray(data.providers) ? data.providers : []).filter((provider: any) =>
         PROVIDER_DEFS.some((definition) => definition.id === provider?.provider)
       );
       this._setProviderVisibility(entries);
       const fetchedAt = data.fetched_at ? new Date(data.fetched_at).getTime() : null;
       this._viewConnectionError = data.connection_error ?? null;
       for (const p of this._providers) {
-        const pq = entries.find((x) => x.provider === p.providerId && (x.account_id ?? null) === p.accountId);
+        const pq = entries.find((x: any) => x.provider === p.providerId && (x.account_id ?? null) === p.accountId);
         if (!pq) {
           p.state = emptyProviderState();
           continue;
@@ -775,7 +777,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
           label: pq.label || p.label,
           balances: pq.balances ?? [],
           grants: pq.grants ?? [],
-          windows: (pq.display_windows ?? []).map((window) => this._mapWindow(window)),
+          windows: (pq.display_windows ?? []).map((window: any) => this._mapWindow(window)),
           displaySource: selected.source ?? null,
           observedAtMs: selected.observed_at ? new Date(selected.observed_at).getTime() : null,
           staleSince: pq.stale_since ? new Date(pq.stale_since).getTime() : null,
@@ -800,7 +802,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
           p.windowRows.length !== p.state.windows.length ||
           p.readingSections.length !== groups.length ||
           p.readingSections.some(
-            (section, index) =>
+            (section: any, index: number) =>
               section.name !== groups[index].name || section.grantRows.length !== groups[index].grants.length
           )
         );
@@ -812,8 +814,8 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       const currentIds = this._providers.map(({ id }) => id);
       const definitions = PROVIDER_DEFS.flatMap((def) =>
         entries
-          .filter((entry) => entry.provider === def.id)
-          .map((entry) => ({
+          .filter((entry: any) => entry.provider === def.id)
+          .map((entry: any) => ({
             ...def,
             providerId: def.id,
             accountId: entry.account_id ?? null,
@@ -879,8 +881,8 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
         paceLabel.set_text("?");
         return;
       }
-      const liveWindows = windows.map((window) => withLiveReset(window));
-      const exhaustedWindows = liveWindows.filter((window) => window.exhausted);
+      const liveWindows = windows.map((window: any) => withLiveReset(window));
+      const exhaustedWindows = liveWindows.filter((window: any) => window.exhausted);
       const stale = staleAge != null;
       const retainedDisplay = state.displaySource === "last_success";
       const {
@@ -909,10 +911,10 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       } else if (overPlan) {
         paceLabel.set_text(`${formatCompactDollars(state.extraSpend.used_usd)} ⚡${burning}`);
       } else if (exhaustedWindows.length > 0) {
-        const resetSeconds = exhaustedWindows.some((window) => window.resetAtMs == null)
+        const resetSeconds = exhaustedWindows.some((window: any) => window.resetAtMs == null)
           ? null
-          : Math.max(...exhaustedWindows.map((window) => window.resetSeconds));
-        paceLabel.set_text(`↻${formatDuration(resetSeconds)}${burning}`);
+          : Math.max(...exhaustedWindows.map((window: any) => window.resetSeconds));
+        paceLabel.set_text(`↻${formatDuration(resetSeconds ?? 0)}${burning}`);
       } else {
         // A cached view can have usage without a pace estimate.
         paceLabel.set_text(`${paceText || "–"}${burning}`);
@@ -937,16 +939,16 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
           single && inlineBalance ? groups[0] : null,
           windows.length ? null : zeroDetail
         );
-        p.readingSections.forEach((section, index) => {
+        p.readingSections.forEach((section: any, index: number) => {
           const group = groups[index];
           if (section.header) this._renderProviderHeader(section.header, group.name, inlineBalance ? group : null);
           this._renderBalanceRow(section.balanceRow, group, inlineBalance && (single || section.header !== null));
-          section.grantRows.forEach((row, i) => this._renderGrantRow(row, group.grants[i]));
+          section.grantRows.forEach((row: any, i: number) => this._renderGrantRow(row, group.grants[i]));
         });
         this._renderStatusRow(p.statusRow, p.state);
         this._renderBurnRow(p.burnRow, p.state);
         this._renderSpendRow(p.spendRow, p.state);
-        windows.forEach((window, index) => this._renderPopupRow(p.windowRows[index], window, staleAge));
+        windows.forEach((window: any, index: number) => this._renderPopupRow(p.windowRows[index], window, staleAge));
         p.meterRow.visible = windows.length > 0;
         p.meterRow.accessible_name = `Quota details: ${p.windowRows.map(quotaRowText).join("; ")}`;
         this._renderMeterDetails(p.meterRow, windows, staleAge, zeroDetail);
@@ -958,7 +960,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
         ["_resetLabel", 90],
       ]);
       const grants = this._providers.flatMap((p) =>
-        p.readingSections.flatMap(({ grantHeader, grantRows }) => (grantHeader ? [grantHeader, ...grantRows] : []))
+        p.readingSections.flatMap(({ grantHeader, grantRows }: any) => (grantHeader ? [grantHeader, ...grantRows] : []))
       );
       this._alignColumns(grants, [
         ["_grantLabel", 110],
@@ -971,7 +973,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       for (const [key, maxWidth] of columns) {
         const width = Math.min(
           maxWidth,
-          Math.ceil(Math.max(0, ...rows.map((row) => row[key].clutter_text.get_preferred_width(-1)[1])))
+          Math.ceil(Math.max(0, ...rows.map((row: any) => row[key].clutter_text.get_preferred_width(-1)[1])))
         );
         for (const row of rows) {
           if (row[key]._columnWidth !== width) {
@@ -990,7 +992,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
     }
 
     _renderBalanceRow(item: any, group: any, hasHeader: any): void {
-      const lines = group.balances.map((balance) => {
+      const lines = group.balances.map((balance: any) => {
         const staleSince = balanceStaleSince(balance);
         const stale = staleSince == null ? "" : ` · stale ${formatAge(Math.max(0, (nowMs() - staleSince) / 1000))} ago`;
         return `${balance.label ? `${balance.label}: ` : ""}${balance.value}${stale}`;
@@ -1017,7 +1019,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       const count = state.availableResetCredits;
       const summary = showResetCredits(
         count,
-        state.windows.map((window) => withLiveReset(window))
+        state.windows.map((window: any) => withLiveReset(window))
       )
         ? formatBankedResets(
             count,
@@ -1038,7 +1040,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       const { staleAge } = effectiveState(state);
       const parts: string[] = [];
       const { resetPending, status } = quotaActivity(
-        state.windows.map((window) => withLiveReset(window)),
+        state.windows.map((window: any) => withLiveReset(window)),
         staleAge != null,
         state.currentlyOverPlan,
         state.paidCreditsActive,
@@ -1061,7 +1063,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
     _renderSpendRow(item: any, state: any): void {
       const { windows, staleAge } = effectiveState(state);
       const { overPlan } = quotaActivity(
-        windows.map((window) => withLiveReset(window)),
+        windows.map((window: any) => withLiveReset(window)),
         staleAge != null,
         state.currentlyOverPlan,
         state.paidCreditsActive,
@@ -1088,7 +1090,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
     _renderMeterDetails(item: any, windows: any, staleAge: any, zeroDetail: any): void {
       const details: string[] = [];
       if (windows.length) {
-        for (const window of windows.map((window) => withLiveReset(window))) {
+        for (const window of windows.map((window: any) => withLiveReset(window))) {
           if (staleAge == null && window.pace) details.push(`${window.label} pace: ${window.pace}`);
         }
         details.push("Forecasts use average usage since the window started.");

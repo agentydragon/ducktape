@@ -21,7 +21,7 @@ function visibilityGroup(settings: Gio.Settings, prefix: string): Adw.Preference
   settings.bind(`${prefix}-show-indicator`, row, "active", Gio.SettingsBindFlags.DEFAULT);
   group.add(row);
   const [, choices] = settings.settings_schema.get_key("panel-position").get_range().recursiveUnpack();
-  const labels = { "": "Default (right)", left: "Left", center: "Center", right: "Right" };
+  const labels: Record<string, string> = { "": "Default (right)", left: "Left", center: "Center", right: "Right" };
   const positionRow = new Adw.ComboRow({
     title: "Panel position",
     subtitle: "Applies when the extension is restarted",

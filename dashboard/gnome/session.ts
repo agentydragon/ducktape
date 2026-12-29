@@ -26,7 +26,7 @@ export class DashboardSession {
         SESSION_PATH,
         SESSION_INTERFACE,
         this._cancellable,
-        (_source, result) => {
+        (_source: unknown, result: unknown) => {
           try {
             this._attach(Gio.DBusProxy.new_for_bus_finish(result));
           } catch (error) {
@@ -56,7 +56,7 @@ export class DashboardSession {
             SESSION_PATH,
             SESSION_INTERFACE,
             this._cancellable,
-            (_proxy, proxyResult) => {
+            (_proxy: unknown, proxyResult: unknown) => {
               try {
                 this._attach(Gio.DBusProxy.new_finish(proxyResult));
               } catch (error) {

@@ -88,7 +88,7 @@ export class FakeViewDaemon {
     const daemon = this;
     const service = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml(this.interfaceFile), {
       ...properties,
-      GetViewAsync(_parameters, invocation) {
+      GetViewAsync(_parameters: unknown, invocation: { return_value(v: unknown): void }) {
         daemon.getCalls += 1;
         daemon.pendingViews.push({ invocation, view: daemon.currentView });
       },

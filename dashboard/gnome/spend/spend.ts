@@ -26,7 +26,7 @@ function relativeNowMs() {
   return TEST_NOW_MS ?? Date.now();
 }
 
-function formatMoney(minorUnits, currency) {
+function formatMoney(minorUnits: unknown, currency: unknown) {
   if (minorUnits == null || !Number.isFinite(Number(minorUnits))) return "Unavailable";
   const code = typeof currency === "string" && currency.length === 3 ? currency.toUpperCase() : "USD";
   const value = Number(minorUnits);
@@ -52,7 +52,7 @@ function formatMoney(minorUnits, currency) {
   }
 }
 
-function formatCompactMoney(minorUnits, currency) {
+function formatCompactMoney(minorUnits: unknown, currency: unknown) {
   if (minorUnits == null || !Number.isFinite(Number(minorUnits))) return "—";
   try {
     const code = typeof currency === "string" && currency.length === 3 ? currency.toUpperCase() : "USD";
@@ -74,7 +74,7 @@ function formatCompactMoney(minorUnits, currency) {
   }
 }
 
-function formatExactMoney(minorUnits, currency) {
+function formatExactMoney(minorUnits: unknown, currency: unknown) {
   if (minorUnits == null || !Number.isFinite(Number(minorUnits))) return "Unavailable";
   try {
     const code = typeof currency === "string" && currency.length === 3 ? currency.toUpperCase() : "USD";
@@ -85,9 +85,9 @@ function formatExactMoney(minorUnits, currency) {
   }
 }
 
-function formatTimestamp(value, now = new Date()) {
+function formatTimestamp(value: unknown, now: Date = new Date()) {
   if (!value) return "Unknown";
-  const date = new Date(value);
+  const date = new Date(value as string);
   if (Number.isNaN(date.getTime())) return "Unknown";
   const label = date.toLocaleDateString("en-US", {
     month: "short",
@@ -98,12 +98,12 @@ function formatTimestamp(value, now = new Date()) {
   return Math.abs(date.getTime() - now.getTime()) <= 14 * 86400_000 ? `${label}, ${clock}` : label;
 }
 
-function cardTitle(card) {
+function cardTitle(card: any) {
   const base = card.label || card.account_name || "Card";
   return card.mask ? `${base} ···· ${card.mask}` : base;
 }
 
-function cardAlert(card) {
+function cardAlert(card: any) {
   switch (card.alert_state) {
     case "warning":
       return card.alert_threshold_percent == null
@@ -121,8 +121,8 @@ function cardAlert(card) {
   }
 }
 
-function totalLabel(view) {
-  const cards = Array.isArray(view?.cards) ? view.cards : [];
+function totalLabel(view: any) {
+  const cards: any[] = Array.isArray(view?.cards) ? view.cards : [];
   if (cards.length === 0) return "—";
   const available = cards.filter(
     (card) => card.spend_minor_units != null && Number.isFinite(Number(card.spend_minor_units))
@@ -140,11 +140,11 @@ function totalLabel(view) {
   return `${cards.length} cards`;
 }
 
-function recentPeriod(recent, window) {
-  return recent?.periods.find((report) => report.period.id === `rolling_${window}`);
+function recentPeriod(recent: any, window: string) {
+  return recent?.periods.find((report: any) => report.period.id === `rolling_${window}`);
 }
 
-function selectedPace(allowance, recent, window) {
+function selectedPace(allowance: any, recent: any, window: string) {
   const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
   const reference = allowance?.daily_reference_minor_units;
   if (amount == null || reference == null || !Number.isFinite(amount) || !Number.isFinite(reference) || reference <= 0)
@@ -152,14 +152,14 @@ function selectedPace(allowance, recent, window) {
   return { amount, reference, ratio: amount / reference };
 }
 
-function formatPaceSummary(allowance, recent, window) {
+function formatPaceSummary(allowance: any, recent: any, window: string) {
   const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
   const pace = selectedPace(allowance, recent, window);
   const percent = pace ? ` (${formatPace(pace.ratio, "percent")})` : "";
   return `${window} ${formatDaily(amount, recent.currency)}${percent}`;
 }
 
-function formatPace(ratio, format) {
+function formatPace(ratio: number, format: string) {
   const percent = Math.round(ratio * 100);
   if (format === "offset") {
     const delta = percent - 100;
@@ -168,7 +168,7 @@ function formatPace(ratio, format) {
   return `${percent}%`;
 }
 
-function panelSignal(allowance, recent, window) {
+function panelSignal(allowance: any, recent: any, window: string) {
   if (allowance.available_minor_units <= 0) return { level: "danger", label: "Allowance exhausted" };
   const pace = selectedPace(allowance, recent, window);
   if (!pace) return { level: "unknown", label: "Pace unavailable" };
@@ -177,24 +177,26 @@ function panelSignal(allowance, recent, window) {
   return { level: "good", label: "Pace ≤ leash" };
 }
 
-function coverageIssueText(issue) {
-  const detail = {
-    missing: "is missing from Plaid",
-    history_missing: "is missing some historical Plaid data",
-    detached: "is missing from the latest Plaid account list",
-    inactive: "has an inactive Plaid link",
-    unsupported: "has an unsupported account type",
-    stale: "has no recent Plaid sync",
-  }[issue.reason];
+function coverageIssueText(issue: any) {
+  const detail = (
+    {
+      missing: "is missing from Plaid",
+      history_missing: "is missing some historical Plaid data",
+      detached: "is missing from the latest Plaid account list",
+      inactive: "has an inactive Plaid link",
+      unsupported: "has an unsupported account type",
+      stale: "has no recent Plaid sync",
+    } as Record<string, string>
+  )[issue.reason];
   return `${issue.account_label} ${detail}.`;
 }
 
-function formatDaily(minorUnits, currency) {
+function formatDaily(minorUnits: unknown, currency: unknown) {
   return minorUnits == null ? "n/a" : `${formatMoney(minorUnits, currency)}/day`;
 }
 
-function formatSyncAge(timestamp) {
-  const elapsed = (relativeNowMs() - new Date(timestamp).getTime()) / 60000;
+function formatSyncAge(timestamp: unknown) {
+  const elapsed = (relativeNowMs() - new Date(timestamp as string).getTime()) / 60000;
   if (!Number.isFinite(elapsed)) return "?";
   if (elapsed < 60) return `${Math.max(0, Math.floor(elapsed))}m`;
   if (elapsed < 2880) return `${Math.floor(elapsed / 60)}h`;
@@ -269,7 +271,7 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
           return [level, actor];
         })
       );
-      this._sparkline.connect("repaint", (area) => this._drawSparkline(area));
+      this._sparkline.connect("repaint", (area: any) => this._drawSparkline(area));
       this._panelText = "Loading…";
       this.add_child(this._box);
       this._sparklineEnabled = this._settings.get_strv("spend-panel-visible").includes("sparkline");
@@ -355,7 +357,7 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
     _historyPoints(): any[] {
       const periodId = this._settings.get_string("spend-pace-window") === "30d" ? "rolling_30d" : "rolling_7d";
       const windows = Array.isArray(this._history?.windows) ? this._history.windows : [];
-      const window = windows.find((candidate) => candidate?.period_id === periodId);
+      const window = windows.find((candidate: any) => candidate?.period_id === periodId);
       return Array.isArray(window?.points)
         ? window.points.slice(-Number(this._settings.get_string("spend-sparkline-history-days")))
         : [];
@@ -397,8 +399,8 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
           if (min > 0) min = Math.max(0, min - padding);
           max += padding;
         }
-        const x = (index) => pad + (index * Math.max(0, width - 2 * pad)) / Math.max(1, values.length - 1);
-        const y = (value) => height - pad - ((value - min) / (max - min)) * Math.max(0, height - 2 * pad);
+        const x = (index: number) => pad + (index * Math.max(0, width - 2 * pad)) / Math.max(1, values.length - 1);
+        const y = (value: number) => height - pad - ((value - min) / (max - min)) * Math.max(0, height - 2 * pad);
         const caution = this._sparklineColors.caution.get_theme_node().get_foreground_color();
         cr.setSourceRGBA(caution.red / 255, caution.green / 255, caution.blue / 255, 0.3);
         points.forEach((point, index) => {
@@ -491,9 +493,9 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
           level: "unknown",
           label: this._sourceHealth === "unavailable" ? "Source unavailable" : "Data not current",
         };
-      else if (!configured && cards.some((card) => card.alert_state === "exceeded"))
+      else if (!configured && cards.some((card: any) => card.alert_state === "exceeded"))
         signal = { level: "danger", label: "Card limit exceeded" };
-      else if (!configured && cards.some((card) => card.alert_state === "warning"))
+      else if (!configured && cards.some((card: any) => card.alert_state === "warning"))
         signal = { level: "caution", label: "Card warning threshold reached" };
       const pace = active ? selectedPace(allowance, recent, window) : null;
       const visible = new Set(this._settings.get_strv("spend-panel-visible"));
@@ -554,7 +556,7 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
         };
         for (const id of panelOrder(this._settings)) {
           if (!visible.has(id)) continue;
-          this._box.add_child(actors[id]);
+          this._box.add_child((actors as Record<string, any>)[id]);
           if (id === "balance") labels.push(this._label.get_text());
           if (id === "pace-window") labels.push(this._paceWindowLabel.get_text());
           if (id === "pace") labels.push(this._paceLabel.get_text());
@@ -580,7 +582,8 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
       if (!fixture.view || !Array.isArray(fixture.view.cards)) {
         throw new Error("fixture must contain a view with a cards array");
       }
-      this._status = { ready: "live", error: "offline" }[fixture.status] ?? fixture.status ?? "live";
+      this._status =
+        ({ ready: "live", error: "offline" } as Record<string, string>)[fixture.status] ?? fixture.status ?? "live";
       this._viewLifecycle.reset(this._status);
       this._error = fixture.error || "";
       TEST_NOW_MS = TEST_START_NOW_MS;

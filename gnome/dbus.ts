@@ -140,7 +140,7 @@ export class ViewDaemon {
       Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
       null,
       this.cancellable,
-      (_source, result) => {
+      (_source: unknown, result: unknown) => {
         this._connecting = false;
         try {
           const connection = Gio.DBusConnection.new_for_address_finish(result);
@@ -170,7 +170,7 @@ export class ViewDaemon {
       this._path,
       this._interface.name,
       this.cancellable,
-      (_source, result) => {
+      (_source: unknown, result: unknown) => {
         this._connecting = false;
         try {
           const proxy = connection ? Gio.DBusProxy.new_finish(result) : Gio.DBusProxy.new_for_bus_finish(result);

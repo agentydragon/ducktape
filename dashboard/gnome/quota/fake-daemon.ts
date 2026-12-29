@@ -20,13 +20,13 @@ daemon.run(
   },
   {
     GetLoginCalls: () => loginCalls,
-    EmitStreamStatus(status, error) {
+    EmitStreamStatus(status: string, error: string) {
       daemon.emitProperties("works.allegedly.Dashboard.Quota1", {
         Status: new GLib.Variant("s", status),
         LastError: new GLib.Variant("s", error),
       });
     },
-    EmitSourceState(health, detail, observedAt, freshness) {
+    EmitSourceState(health: string, detail: string, observedAt: number, freshness: string) {
       daemon.emitProperties("works.allegedly.Dashboard.Quota1", {
         SourceHealth: new GLib.Variant("s", health),
         SourceDetail: new GLib.Variant("s", detail),
