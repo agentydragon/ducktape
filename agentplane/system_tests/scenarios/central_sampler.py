@@ -41,12 +41,12 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
     cwd = executor.cwd
     async with central_stack(cluster, template=executor.template) as deployed:
         target = identity_pb2.EnvironmentTarget(
-            namespace=cluster.namespace, name=deployed.sandbox, uid=deployed.sandbox_uid
+            namespace=cluster.namespace, name=deployed.environment_name, uid=deployed.environment_uid
         )
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
         created = await create_exact_codex_session(deployed, session_id, model_id=model_id, cwd=cwd, setup_script=":\n")
-        assert created.session.placement.central_sampler_v1.executor_environment_uid == deployed.sandbox_uid
+        assert created.session.placement.central_sampler_v1.executor_environment_uid == deployed.environment_uid
         submitted = await submit_exact_input(
             deployed,
             session_id,
@@ -122,7 +122,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
 
         await environments.resume_environment(target)
         resumed = await wait_until_running(environments, target)
-        assert resumed.uid == deployed.sandbox_uid
+        assert resumed.uid == deployed.environment_uid
         assert resumed.kubernetes_diagnostics.HasField("pod")
         assert resumed.kubernetes_diagnostics.pod.uid != previous_incarnation
         # Controller readiness precedes the Gateway's independent Runtime watch. The scenario
@@ -172,7 +172,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
         assert result["output"].splitlines() == ["before-resume", "after-resume"]
 
         summary = await wait_for_history_fold(deployed, session_id, terminal)
-        assert summary.environment_uid == deployed.sandbox_uid
+        assert summary.environment_uid == deployed.environment_uid
         retained = await deployed.history.read_session_events(session_id, limit=1000)
         (incarnation_change,) = [
             json.loads(boundary.payload)
@@ -180,7 +180,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
             if (boundary := entry.event.boundary_record).boundary == "executor"
             and boundary.direction == "incarnation_changed"
         ]
-        assert incarnation_change["sandbox_uid"] == deployed.sandbox_uid
+        assert incarnation_change["sandbox_uid"] == deployed.environment_uid
         assert incarnation_change["previous_incarnation_uid"] == previous_incarnation
         assert incarnation_change["replacement_incarnation_uid"] == resumed.kubernetes_diagnostics.pod.uid
         assert not host_status.central_sampler_v1.HasField("blocked"), host_status
@@ -188,8 +188,8 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
             json.dumps(
                 {
                     "session_id": session_id,
-                    "sandbox": deployed.sandbox,
-                    "sandbox_uid": deployed.sandbox_uid,
+                    "sandbox": deployed.environment_name,
+                    "sandbox_uid": deployed.environment_uid,
                     "previous_incarnation_uid": previous_incarnation,
                     "resumed_incarnation_uid": resumed.kubernetes_diagnostics.pod.uid,
                     "first_command_id": first_command_id,

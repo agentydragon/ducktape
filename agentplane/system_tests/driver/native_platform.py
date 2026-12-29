@@ -36,7 +36,7 @@ RUNNER_READY_SECONDS = 120.0
 
 @dataclass(frozen=True)
 class NativeEnvironmentClients:
-    """Environment and Runner-control clients for native Sandbox ownership."""
+    """Environment and Runner-control clients for native Environment ownership."""
 
     cluster: Cluster
     environment: EnvironmentServiceClient
@@ -44,7 +44,7 @@ class NativeEnvironmentClients:
     host_control: EnvironmentControlClient
 
     def runner(self, target: identity_pb2.EnvironmentTarget) -> EnvironmentRunner:
-        """Address this exact Sandbox through the Environments Service."""
+        """Address this exact Environment through the Environments Service."""
         if not target.name or not target.uid:
             raise ValueError("runner status requires an Environment name and UID")
         destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(uid=target.uid))
@@ -68,7 +68,7 @@ class NativeEnvironmentClients:
 
 @dataclass(frozen=True)
 class NativePlatformClients(NativeEnvironmentClients):
-    """Native Sandbox, Dispatcher, and History clients."""
+    """Native Environment, Dispatcher, and History clients."""
 
     dispatcher: SessionDispatcherClient
     history: HistoryServiceClient
@@ -135,7 +135,7 @@ async def native_environment_client(
 
 @asynccontextmanager
 async def template_writer_client(cluster: Cluster) -> AsyncIterator[EnvironmentServiceClient]:
-    """EnvironmentService as the fixture's template writer, which writes the templates Sandboxes name."""
+    """EnvironmentService as the fixture's template writer, which writes the templates Environments name."""
     credentials = await service_svid_credentials(cluster, CROSSPLANE_PROVIDER_TEST_SVID_SECRET)
     async with native_environment_client(cluster, credentials) as environment:
         yield environment
@@ -173,15 +173,15 @@ async def native_environment_clients(
 async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatformClients]:
     credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
     async with (
-        native_environment_clients(cluster, credentials) as sandbox,
+        native_environment_clients(cluster, credentials) as clients,
         native_dispatcher_client(cluster, credentials) as dispatcher,
         native_history_client(cluster, credentials) as history,
     ):
         yield NativePlatformClients(
             cluster=cluster,
-            environment=sandbox.environment,
-            control=sandbox.control,
-            host_control=sandbox.host_control,
+            environment=clients.environment,
+            control=clients.control,
+            host_control=clients.host_control,
             dispatcher=dispatcher,
             history=history,
         )
@@ -189,7 +189,7 @@ async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatf
 
 @asynccontextmanager
 async def environment_harness_host(cluster: Cluster) -> AsyncIterator[EnvironmentControlClient]:
-    """Open the session reader's authenticated HarnessHost route for exact Sandbox status."""
+    """Open the session reader's authenticated HarnessHost route for exact Environment status."""
     credentials = await service_svid_credentials(cluster, "sessions-client-workload-tls")
     async with forward(cluster, "service/runtime-gateway", remote_port=8082) as target:
         yield EnvironmentControlClient(

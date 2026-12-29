@@ -15,4 +15,4 @@ async def capture_without_masking(error: Exception, capture: Callable[[], Awaita
 
 async def cleanup_without_masking(error: BaseException | None, cleanup: Callable[[], Awaitable[None]]) -> None:
     """Keep a scenario failure primary while allowing cleanup-only failures to fail the test."""
-    (await finish_cleanup(cleanup())).propagate(error, note="Sandbox cleanup also failed")
+    (await finish_cleanup(cleanup())).propagate(error, note="Environment cleanup also failed")

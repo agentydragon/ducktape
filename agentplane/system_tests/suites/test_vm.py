@@ -55,7 +55,7 @@ CASES = (
 )
 
 
-async def _wait_for_vm_process_trace_contract(sandbox_uids: set[str], *, require_codex: bool) -> None:
+async def _wait_for_vm_process_trace_contract(environment_uids: set[str], *, require_codex: bool) -> None:
     output_dir = undeclared_outputs_dir()
     loop = asyncio.get_running_loop()
     deadline = loop.time() + 30
@@ -66,7 +66,9 @@ async def _wait_for_vm_process_trace_contract(sandbox_uids: set[str], *, require
         current_sizes = tuple(path.stat().st_size if path.exists() else 0 for path in artifacts)
         if current_sizes != last_sizes:
             try:
-                assert_vm_process_trace_contract(output_dir, sandbox_uids=sandbox_uids, require_codex=require_codex)
+                assert_vm_process_trace_contract(
+                    output_dir, environment_uids=environment_uids, require_codex=require_codex
+                )
             except AssertionError as caught:
                 error = caught
             else:

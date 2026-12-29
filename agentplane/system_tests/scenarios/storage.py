@@ -58,7 +58,7 @@ class VmStorage:
 
 def _stage(label: str, *, case: str, name: str) -> AbstractContextManager[Span]:
     return tracer.start_as_current_span(
-        f"system_test.storage.{label}", attributes={"storage.case": case, "sandbox.name": name}
+        f"system_test.storage.{label}", attributes={"storage.case": case, "environment.name": name}
     )
 
 
@@ -346,8 +346,7 @@ async def _probe(
     stdout, _ = await run_session_setup_script(
         platform.dispatcher,
         platform.history,
-        sandbox_name=name,
-        sandbox_uid=sandbox_uid,
+        environment_uid=sandbox_uid,
         identity=identity,
         session_id=session,
         harness=session_pb2.HARNESS_CODEX,

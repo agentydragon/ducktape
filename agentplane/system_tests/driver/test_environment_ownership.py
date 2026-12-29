@@ -1,4 +1,4 @@
-"""Exact-target Sandbox ownership behavior shared by the system-test API adapters."""
+"""Exact-target Environment ownership behavior shared by the system-test API adapters."""
 
 import asyncio
 
@@ -10,15 +10,15 @@ from agentplane.proto.identity_pb2 import EnvironmentTarget
 from agentplane.system_tests.driver.environment_ownership import release_owned_environments, remember_environment
 
 
-def test_remember_sandbox_keeps_the_acknowledged_incarnation() -> None:
-    created = EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
+def test_remember_environment_keeps_the_acknowledged_incarnation() -> None:
+    created = EnvironmentTarget(name="owned-environment", uid="owned-uid")
     owned: list[EnvironmentTarget] = []
 
     remember_environment(owned, created)
     created.uid = "replacement-uid"
 
     assert len(owned) == 1
-    assert owned[0] == EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
+    assert owned[0] == EnvironmentTarget(name="owned-environment", uid="owned-uid")
 
 
 async def test_release_waits_for_every_target_before_propagating_cancellation() -> None:
@@ -37,11 +37,11 @@ async def test_release_waits_for_every_target_before_propagating_cancellation() 
 
     closing = asyncio.create_task(release_owned_environments(owned, delete))
     await asyncio.wait_for(all_started.wait(), timeout=5)
-    closing.cancel("cancel during Sandbox release")
+    closing.cancel("cancel during Environment release")
     assert not closing.done()
     release.set()
 
-    with pytest.raises(asyncio.CancelledError, match="cancel during Sandbox release"):
+    with pytest.raises(asyncio.CancelledError, match="cancel during Environment release"):
         await closing
 
     assert started == {"uid-0", "uid-1"}

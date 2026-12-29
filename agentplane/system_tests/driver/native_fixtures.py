@@ -19,6 +19,6 @@ async def native_platform(cluster: Cluster) -> AsyncIterator[NativePlatformClien
 
 
 @pytest.fixture
-async def native_sandbox(cluster: Cluster, native_platform: NativePlatformClients) -> AsyncIterator[Environments]:
+async def native_environment(cluster: Cluster, native_platform: NativePlatformClients) -> AsyncIterator[Environments]:
     async with native_environment_scope(cluster, native_platform) as create:
         yield create
