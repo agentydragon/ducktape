@@ -110,7 +110,7 @@ class EnvironmentServiceProcess:
         )
 
     def issue_workload_tls(self, uri: str, directory: Path) -> config_pb2.TLS:
-        """Issue a Sandbox workload certificate trusted by this Environments peer."""
+        """Issue an Environment workload certificate trusted by this Environments peer."""
         directory.mkdir(parents=True, exist_ok=True)
         cert_file, key_file = issue_workload_leaf(self.ca, uri, directory)
         return config_pb2.TLS(cert_file=str(cert_file), key_file=str(key_file), ca_file=str(self.ca_file))
@@ -122,12 +122,12 @@ class EnvironmentServiceProcess:
         self.log_path = started.stderr
 
     async def wait_for_runner(
-        self, client: EnvironmentControlClient, sandbox: Runner, *, timeout_s: float = 15
+        self, client: EnvironmentControlClient, environment: Runner, *, timeout_s: float = 15
     ) -> None:
-        """Wait until `client` reaches the Sandbox Runtime through both proxies: HarnessHost through the Runtime
+        """Wait until `client` reaches the Environment Runtime through both proxies: HarnessHost through the Runtime
         Gateway and EnvironmentRuntime through this peer. Each opens its own Runtime watch, so one answering does
         not mean the other can."""
-        destination = sandbox.destination
+        destination = environment.destination
         runner = client.runner(destination)
         deadline = asyncio.get_running_loop().time() + timeout_s
         while True:
@@ -142,7 +142,7 @@ class EnvironmentServiceProcess:
                     raise
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
-                raise TimeoutError(f"Runtime proxy did not connect to Sandbox {destination.target.name}")
+                raise TimeoutError(f"Runtime proxy did not connect to Environment {destination.target.name}")
             await asyncio.sleep(min(0.05, remaining))
 
 
@@ -154,7 +154,7 @@ async def run_environment_service(
     caller_uri: str,
     endpoint: EnvironmentServiceEndpoint | None = None,
     environment_runtime_ca: CertificateAuthority | None = None,
-    sandbox_namespace: str | None = None,
+    environment_namespace: str | None = None,
     runtime_proxy: bool = True,
     reconcile: bool = False,
     assignment_timeout_s: int = 30,
@@ -165,12 +165,12 @@ async def run_environment_service(
 ) -> AsyncIterator[EnvironmentServiceProcess]:
     """Serve production methods and auth over a supplied Kubernetes API server.
 
-    Identities are read through `policy_controller`. It serves the Sandboxes of `sandbox_namespace`, by default the
-    controller's namespace. Sandboxes and templates are the records of the controller's Environments database, which
+    Identities are read through `policy_controller`. It serves the Environments of `environment_namespace`, by default the
+    controller's namespace. Environments and templates are the records of the controller's Environments database, which
     every EnvironmentService of the test shares and the process migrates. It listens on `endpoint`, or on one of its
     own with `environment_runtime_ca` or a fresh CA.
 
-    With `runtime_proxy`, the Runtime proxy uses its dedicated service SVID to connect to each Sandbox Runtime.
+    With `runtime_proxy`, the Runtime proxy uses its dedicated service SVID to connect to each Environment Runtime.
     Its method grants are configurable so tests can opt into Controller or Executor operations.
     """
     if endpoint is not None and environment_runtime_ca is not None:
@@ -228,7 +228,7 @@ async def run_environment_service(
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
             "ENVIRONMENTS_TEST_RECONCILE": "1" if reconcile else "",
-            "ENVIRONMENTS_TEST_NAMESPACE": sandbox_namespace or policy_controller.namespace,
+            "ENVIRONMENTS_TEST_NAMESPACE": environment_namespace or policy_controller.namespace,
             "ENVIRONMENTS_TEST_DATABASE_URL": go_postgres_url(database_url) + "&search_path=environment_records",
             "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
             "ENVIRONMENTS_TEST_POLICY_CA": str(policy_service.tls.ca_file),
@@ -324,7 +324,7 @@ async def controller_service(
             endpoint=endpoint,
             runtime_proxy=observe_runtime,
             reconcile=reconcile,
-            sandbox_namespace=namespace,
+            environment_namespace=namespace,
         ) as peer,
         grpc.aio.secure_channel(peer.target, peer.channel_credentials(ENVIRONMENT_CONTROLLER_URI)) as channel,
     ):

@@ -1064,6 +1064,9 @@ export function publishFlag(flag: Publication): void {
   for (const method of publications[flag]) publishStreams(method);
 }
 
+export function seedReadThread(): void {
+  seenChange = authoredMetadata("demo").lastChange;
+}
 export function otherThreadReply(body: string): void {
   otherReply = body;
   publishStreams(ThreadService.method.watchThreads);

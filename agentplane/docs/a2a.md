@@ -66,7 +66,7 @@ A2A also does not define:
 - bridge-log sequence/ack exchange;
 - native process generation inside a surviving Pod;
 - exact native-frame storage and replay;
-- Kubernetes Sandbox/PVC lifecycle;
+- Kubernetes Environment/PVC lifecycle;
 - harness Thread start/resume evidence; or
 - uncertain dispatch after a crash near side effects.
 

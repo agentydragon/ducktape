@@ -154,6 +154,7 @@ here or in the owning service's `testing/`.
   `frames.py` and `model_catalog.py`. Wrapped by `scripted_model.py` above.
 - `app/testing/`: [`client.py`](../app/testing/client.py) (Go app HTTP client, used by system tests),
   [`models.py`](../app/testing/models.py), [`history_reads.py`](../app/testing/history_reads.py),
+  [`environment_history_fixtures.py`](../app/testing/environment_history_fixtures.py) (History with one Environment writer),
   [`browser_frontend_fixtures.py`](../app/testing/browser_frontend_fixtures.py) (shard-local static frontend) and
   [`http2_proxy.py`](../app/testing/http2_proxy.py) (per-test TLS ingress).
 - [Action Service fixtures](../action_service/testing/README.md) cover execution results, recording peers and

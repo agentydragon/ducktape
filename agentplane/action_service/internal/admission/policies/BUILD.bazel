@@ -19,7 +19,7 @@ go_library(
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/approval",
         "//agentplane/action_service/client/executionprofile",
-        "//agentplane/action_service/internal/admission/catalog",
+        "//agentplane/action_service/internal/argumentschema",
         "//agentplane/action_service/internal/store",
         "//agentplane/github_observer/api:reads_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
@@ -67,6 +67,7 @@ go_test(
     deps = [
         ":golden_go_proto",
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/internal/argumentschema",
         "//agentplane/action_service/internal/store",
         "//agentplane/github_observer/api:reads_go_proto",
         "//agentplane/github_observer/publicrepo",

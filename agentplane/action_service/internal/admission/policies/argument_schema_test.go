@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -19,7 +19,7 @@ func TestPatternTimeoutDoesNotAutoApprove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema, err := catalog.CompileSchema(document, time.Second)
+	schema, err := argumentschema.Compile(document, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestPatternTimeoutStopsLaterAutoApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema, err := catalog.CompileSchema(document, time.Second)
+	schema, err := argumentschema.Compile(document, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

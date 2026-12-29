@@ -4,6 +4,7 @@ import {
   sessionHistorySync,
   sessionFixtures,
   mountApp as buildMountApp,
+  seedReadThread,
   otherThreadReply,
   holdPosts,
   ageOutage,
@@ -76,6 +77,7 @@ let currentPagedHistory: ReturnType<typeof buildPagedHistory> | null = null;
 
 export {
   postKeys,
+  seedReadThread,
   otherThreadReply,
   holdPosts,
   addProvisioningEnvironment,

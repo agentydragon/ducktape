@@ -1,4 +1,4 @@
-// Run EnvironmentService on its production handlers, optionally with the Sandbox reconciler on envtest.
+// Run EnvironmentService on its production handlers, optionally with the Environment reconciler on envtest.
 package environmentfixture
 
 import (
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
@@ -79,7 +79,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		return err
 	}
 	defer stopIdentities()
-	// Sandboxes and templates live in the record store, as in deployment.
+	// Environments and templates live in the record store, as in deployment.
 	records, err := recordstore.Open(ctx, os.Getenv("ENVIRONMENTS_TEST_DATABASE_URL"), 2)
 	if err != nil {
 		return err
@@ -88,7 +88,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 	if err := records.Listen(ctx); err != nil {
 		return err
 	}
-	// Sandbox registrations live in PolicyService, as in deployment.
+	// Environment registrations live in PolicyService, as in deployment.
 	registrations, err := requester.NewPolicyService(policyClient)
 	if err != nil {
 		return err
@@ -140,7 +140,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 	if !reconcile {
 		return server.Start(ctx)
 	}
-	byObject, err := sandboxcontroller.CacheByObject(false)
+	byObject, err := controller.CacheByObject(false)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		return err
 	}
 	owner := rand.Text()
-	states := sandboxcontroller.NewRuntimeStates(nil, time.Now)
+	states := controller.NewRuntimeStates(nil, time.Now)
 	var gateway *runtimecontrol.LifecycleGateway
 	if target := os.Getenv("ENVIRONMENTS_TEST_LIFECYCLE_GATEWAY"); target != "" {
 		tls := peertls.Config{
@@ -166,7 +166,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 			return err
 		}
 		defer gateway.Close()
-		states = sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{
+		states = controller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{
 			HeartbeatTimeout: 30 * time.Second,
 			Gateway:          gateway, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &tls},
 		}, time.Now)
@@ -174,10 +174,10 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 			return err
 		}
 	}
-	r := &sandboxcontroller.Reconciler{
-		Kube:      sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, records),
+	r := &controller.Reconciler{
+		Kube:      controller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, records),
 		Namespace: namespace, Rows: records, Templates: records, PodSetup: "test-pod-setup", Now: time.Now,
-		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
+		Ownership: controller.Ownership{Holder: owner, Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
 		Claims:    environmentclaims.Disabled(), Identities: identities, Credentials: registrations,
 		RepairInterval: 2 * time.Second, States: states, Quiescer: observedQuiescer{states: states},
 	}
@@ -247,17 +247,17 @@ func split(value string) []string {
 // Fixtures without a real Runtime cannot initiate quiescence. If the test
 // has already started draining or flushing, wait for that work to finish.
 type observedQuiescer struct {
-	states *sandboxcontroller.RuntimeStates
+	states *controller.RuntimeStates
 }
 
-func (q observedQuiescer) Quiesce(_ context.Context, sb *environmentapi.Environment, _ *time.Time) (sandboxcontroller.QuiesceResult, error) {
-	a := sb.Status.RuntimeAssignment
+func (q observedQuiescer) Quiesce(_ context.Context, environment *environmentapi.Environment, _ *time.Time) (controller.QuiesceResult, error) {
+	a := environment.Status.RuntimeAssignment
 	if a == nil {
-		return sandboxcontroller.QuiesceResult{}, nil
+		return controller.QuiesceResult{}, nil
 	}
-	snapshot := q.states.Snapshot(sb, a.IncarnationUID)
+	snapshot := q.states.Snapshot(environment, a.IncarnationUID)
 	stage := snapshot.Facts.Stage
-	return sandboxcontroller.QuiesceResult{
-		Quiescing: snapshot.Connected && (stage == sandboxcontroller.QuiesceDraining || stage == sandboxcontroller.QuiesceFlushing),
+	return controller.QuiesceResult{
+		Quiescing: snapshot.Connected && (stage == controller.QuiesceDraining || stage == controller.QuiesceFlushing),
 	}, nil
 }

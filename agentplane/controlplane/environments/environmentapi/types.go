@@ -28,23 +28,23 @@ type EnvironmentSpec struct {
 	TemplateUID string `json:"-"`
 	Running     bool   `json:"running"`
 	// WakeOnSend allows queued delivery to request an automatic resume when it needs a suspended
-	// Sandbox. Caller lifecycle authority is checked separately, and a requested stop stays sticky.
+	// Environment. Caller lifecycle authority is checked separately, and a requested stop stays sticky.
 	WakeOnSend bool `json:"wakeOnSend,omitempty"`
-	// ResumePolicy controls whether queued work of the Identity the Sandbox acts as may wake it.
+	// ResumePolicy controls whether queued work of the Identity the Environment acts as may wake it.
 	// Omitted policy and fields default to deny.
 	ResumePolicy *ResumePolicy `json:"resumePolicy,omitempty"`
-	// WakeGeneration is bumped by whoever wakes the Sandbox. An idle-suspended Sandbox runs again once it
+	// WakeGeneration is bumped by whoever wakes the Environment. An idle-suspended Environment runs again once it
 	// differs from the generation it was suspended at.
 	WakeGeneration int64 `json:"wakeGeneration,omitempty"`
-	// IdleSuspendAfter is how long the Sandbox's runner must stay idle before the controller suspends the
-	// Sandbox, at least a minute. Unset, the controller never suspends it for idleness.
+	// IdleSuspendAfter is how long the Environment's runner must stay idle before the controller suspends the
+	// Environment, at least a minute. Unset, the controller never suspends it for idleness.
 	IdleSuspendAfter *metav1.Duration `json:"idleSuspendAfter,omitempty"`
-	// Identity is who the Sandbox's workloads act as. It may be set, changed or cleared only while
+	// Identity is who the Environment's workloads act as. It may be set, changed or cleared only while
 	// nothing runs, so an incarnation never changes identity; the next start acts as the new one.
 	// "Nothing runs" is the controller's last status report: never reconciled, or stopStage Stopped.
 	Identity *IdentityRef `json:"identity,omitempty"`
-	// InboxTags are the groups the Sandbox's Session inboxes take messages as: a `session_inbox_access` rule
-	// targeting one of them covers the Sandbox while it holds the tag.
+	// InboxTags are the groups the Environment's Session inboxes take messages as: a `session_inbox_access` rule
+	// targeting one of them covers the Environment while it holds the tag.
 	InboxTags []string `json:"inboxTags,omitempty"`
 }
 
@@ -63,7 +63,7 @@ type KubernetesPod struct {
 	Resources corev1.ResourceRequirements `json:"resources"`
 }
 
-// IdentityRef identifies the Sandbox's exact acting Identity. The record store persists the UID
+// IdentityRef identifies the Environment's exact acting Identity. The record store persists the UID
 // in a typed column. An empty UID denotes a legacy binding that needs to be verified.
 type IdentityRef struct {
 	Name string `json:"name"`
@@ -77,14 +77,14 @@ func (r *IdentityRef) Matches(name, uid string) bool {
 	return r != nil && r.Name == name && r.UID != "" && r.UID == uid
 }
 
-// ResumePolicy contains independent resume permissions for the Sandbox's own principal.
+// ResumePolicy contains independent resume permissions for the Environment's own principal.
 type ResumePolicy struct {
-	// AllowOwnServiceAccount lets queued work of the Identity the Sandbox acts as wake it while it is
+	// AllowOwnServiceAccount lets queued work of the Identity the Environment acts as wake it while it is
 	// idle-suspended. It grants no explicit resume and does not authorize overriding a requested stop.
 	AllowOwnServiceAccount bool `json:"allowOwnServiceAccount,omitempty"`
 }
 
-// Incarnation is the Pod the Sandbox's runner currently runs in: its own Pod, or its VM's
+// Incarnation is the Pod the Environment's runner currently runs in: its own Pod, or its VM's
 // virt-launcher Pod.
 type Incarnation struct {
 	Name string `json:"name"`
@@ -106,18 +106,18 @@ const (
 	RunnerCredentialKindVM  RunnerCredentialKind = "VM"
 )
 
-// RunnerCredential is the incarnation the controller accepted for the Sandbox's WorkloadCredential,
+// RunnerCredential is the incarnation the controller accepted for the Environment's WorkloadCredential,
 // which holds the credential ID, URI and Secret.
 type RunnerCredential struct {
 	Kind RunnerCredentialKind `json:"kind"`
-	// PodUID is the Pod the controller started and accepted; a Pod of the Sandbox's name with another
+	// PodUID is the Pod the controller started and accepted; a Pod of the Environment's name with another
 	// UID is a stale replacement.
 	PodUID string `json:"podUid,omitempty"`
-	// LastVMIUID is the last VMI accepted for the Sandbox's VM.
+	// LastVMIUID is the last VMI accepted for the Environment's VM.
 	LastVMIUID string `json:"lastVmiUid,omitempty"`
 }
 
-// AutosuspendBlockerReason is a current runner fact that keeps the Sandbox from being idle.
+// AutosuspendBlockerReason is a current runner fact that keeps the Environment from being idle.
 type AutosuspendBlockerReason string
 
 const (
@@ -129,7 +129,7 @@ const (
 	AutosuspendBlockerExecutorRelay  AutosuspendBlockerReason = "ExecutorRelay"
 )
 
-// AutosuspendBlocker is one live reason the controller must wait before suspending a Sandbox.
+// AutosuspendBlocker is one live reason the controller must wait before suspending an Environment.
 type AutosuspendBlocker struct {
 	Reason    AutosuspendBlockerReason `json:"reason"`
 	SessionID *string                  `json:"sessionId,omitempty"`
@@ -183,7 +183,7 @@ type RuntimeAssignment struct {
 	AcceptedBootID  string                         `json:"acceptedBootId,omitempty"`
 }
 
-// Preserve the existing short enum names in Sandbox JSON during rolling upgrades.
+// Preserve the existing short enum names in Environment JSON during rolling upgrades.
 type storedAssignment RuntimeAssignment
 
 type assignmentJSON struct {
@@ -219,25 +219,25 @@ type EnvironmentStatus struct {
 	RuntimeAssignment *RuntimeAssignment  `json:"runtimeAssignment,omitempty"`
 	Volumes           *EnvironmentVolumes `json:"volumes,omitempty"`
 	Incarnation       *Incarnation        `json:"incarnation,omitempty"`
-	// IdleSuspendAt is the controller's next attempt to suspend an idle Sandbox, when one is scheduled.
+	// IdleSuspendAt is the controller's next attempt to suspend an idle Environment, when one is scheduled.
 	IdleSuspendAt *metav1.Time `json:"idleSuspendAt,omitempty"`
-	// IdleSuspendBlockers are the live runner facts keeping autosuspend from suspending this Sandbox.
+	// IdleSuspendBlockers are the live runner facts keeping autosuspend from suspending this Environment.
 	IdleSuspendBlockers []AutosuspendBlocker `json:"idleSuspendBlockers,omitempty"`
 	// The UID of the last incarnation whose runner sealed every Session, kept after it stops.
 	QuiescedIncarnation *string `json:"quiescedIncarnation,omitempty"`
 	// The latest Quiesce request, scoped to its runner incarnation, for the controller's retry deadline.
 	QuiesceAttempt *QuiesceAttempt `json:"quiesceAttempt,omitempty"`
 	// RunnerCredential is the incarnation the controller accepted. It lives under status so writers of
-	// the Sandbox's spec and metadata cannot rebind it.
+	// the Environment's spec and metadata cannot rebind it.
 	RunnerCredential *RunnerCredential `json:"runnerCredential,omitempty"`
-	// OperatingMode is whether the controller runs the Sandbox: the one derivation every reader of
+	// OperatingMode is whether the controller runs the Environment: the one derivation every reader of
 	// `spec.running` reads instead.
 	OperatingMode OperatingMode `json:"operatingMode,omitempty"`
-	// SuspendedBy is why the Sandbox is suspended. `Idle` keeps a Sandbox stopped that `spec.running` says to run,
+	// SuspendedBy is why the Environment is suspended. `Idle` keeps an Environment stopped that `spec.running` says to run,
 	// and SuspendedAtWakeGeneration is the `spec.wakeGeneration` it stopped it at.
 	SuspendedBy               *observedstate.SuspendedBy `json:"suspendedBy,omitempty"`
 	SuspendedAtWakeGeneration *int64                     `json:"suspendedAtWakeGeneration,omitempty"`
-	// StopStage is how far the controller has taken stopping the Sandbox's workload; absent while
+	// StopStage is how far the controller has taken stopping the Environment's workload; absent while
 	// the workload runs or starts. Readers dispatch on it; condition reasons are display only.
 	StopStage  observedstate.StopStage `json:"stopStage,omitempty"`
 	Conditions []metav1.Condition      `json:"conditions,omitempty"`
@@ -301,7 +301,7 @@ func (s *Environment) IdleAtCurrentGeneration() bool {
 		s.Status.SuspendedAtWakeGeneration != nil && *s.Status.SuspendedAtWakeGeneration == s.Spec.WakeGeneration
 }
 
-// StopRequested reports whether an operator or the Sandbox's owner asked it to stop: it is set not to run, or it was
+// StopRequested reports whether an operator or the Environment's owner asked it to stop: it is set not to run, or it was
 // suspended on request.
 func (s *Environment) StopRequested() bool {
 	return !s.Spec.Running || (s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByRequested)

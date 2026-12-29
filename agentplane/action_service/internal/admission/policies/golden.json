@@ -50,12 +50,14 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "get_file_contents",
-             "search_pull_requests",
-             "search_code"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "get_file_contents",
+              "search_pull_requests",
+              "search_code"
+             ]
+            }
            },
            "githubPublicRepository": {}
           }
@@ -134,17 +136,21 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-home-assistant": [
-             "ha_call_service"
-            ]
+           "actionsV2": {
+            "test-home-assistant": {
+             "names": [
+              "ha_call_service"
+             ]
+            }
            },
            "homeAssistantEntityControl": {
-            "entities": {
-             "light.kitchen": [
-              "turn_on",
-              "turn_off"
-             ]
+            "entitiesV2": {
+             "light.kitchen": {
+              "services": [
+               "turn_on",
+               "turn_off"
+              ]
+             }
             }
            }
           }
@@ -187,10 +193,12 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-group": [
-             "test-action"
-            ]
+           "actionsV2": {
+            "test-group": {
+             "names": [
+              "test-action"
+             ]
+            }
            },
            "exactActions": {}
           }
@@ -263,12 +271,14 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "get_file_contents",
-             "search_pull_requests",
-             "search_code"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "get_file_contents",
+              "search_pull_requests",
+              "search_code"
+             ]
+            }
            },
            "githubRepository": {
             "owner": "test-owner",
@@ -292,12 +302,14 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "get_file_contents",
-             "search_pull_requests",
-             "search_code"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "get_file_contents",
+              "search_pull_requests",
+              "search_code"
+             ]
+            }
            },
            "githubRepository": {
             "owner": "test-owner",
@@ -315,12 +327,14 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "get_file_contents",
-             "search_pull_requests",
-             "search_code"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "get_file_contents",
+              "search_pull_requests",
+              "search_code"
+             ]
+            }
            },
            "githubPublicRepository": {}
           }
@@ -407,12 +421,14 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "get_file_contents",
-             "search_pull_requests",
-             "search_code"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "get_file_contents",
+              "search_pull_requests",
+              "search_code"
+             ]
+            }
            },
            "githubRepository": {
             "owner": "test-owner",
@@ -422,12 +438,14 @@
          },
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "get_file_contents",
-             "search_pull_requests",
-             "search_code"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "get_file_contents",
+              "search_pull_requests",
+              "search_code"
+             ]
+            }
            },
            "githubPublicRepository": {}
           }
@@ -497,10 +515,12 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "other-action"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "other-action"
+             ]
+            }
            },
            "exactActions": {}
           }
@@ -568,10 +588,12 @@
         "grants": [
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "other-action"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "other-action"
+             ]
+            }
            },
            "exactActions": {}
           }
@@ -585,12 +607,14 @@
          },
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "get_file_contents",
-             "search_pull_requests",
-             "search_code"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "get_file_contents",
+              "search_pull_requests",
+              "search_code"
+             ]
+            }
            },
            "githubRepository": {
             "owner": "test-owner",
@@ -600,10 +624,12 @@
          },
          {
           "autoApprove": {
-           "actions": {
-            "test-github": [
-             "get_file_contents"
-            ]
+           "actionsV2": {
+            "test-github": {
+             "names": [
+              "get_file_contents"
+             ]
+            }
            },
            "exactActions": {}
           }
@@ -681,17 +707,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -721,17 +751,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -761,17 +795,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -804,17 +842,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -844,17 +886,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -884,17 +930,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -924,17 +974,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -972,17 +1026,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -1018,17 +1076,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -1057,17 +1119,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -1096,17 +1162,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -1137,17 +1207,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -1185,17 +1259,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -1227,17 +1305,21 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -1263,10 +1345,12 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actions": {
-      "other-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "other-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -1292,10 +1376,12 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "other-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "other-action"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -1321,10 +1407,12 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -1356,12 +1444,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -1390,12 +1480,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -1424,12 +1516,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -1457,12 +1551,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -1498,12 +1594,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -1539,12 +1637,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -1574,12 +1674,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -1608,12 +1710,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -1642,12 +1746,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -1679,12 +1785,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -1715,12 +1823,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -1758,12 +1868,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -1801,12 +1913,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -1844,12 +1958,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -1887,12 +2003,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -1930,12 +2048,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -1973,12 +2093,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2011,12 +2133,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2047,12 +2171,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "k-owner",
@@ -2090,12 +2216,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "i-owner",
@@ -2126,12 +2254,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "i-owner",
@@ -2162,12 +2292,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2205,12 +2337,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2241,12 +2375,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2277,12 +2413,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2313,12 +2451,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2356,12 +2496,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2392,12 +2534,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2428,12 +2572,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2466,12 +2612,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2504,12 +2652,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2542,12 +2692,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2587,12 +2739,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2625,12 +2779,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2663,12 +2819,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2701,12 +2859,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2746,12 +2906,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2790,12 +2952,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2834,12 +2998,14 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -2877,10 +3043,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -2917,10 +3085,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -2957,10 +3127,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$schema": "http://json-schema.org/draft-04/schema#",
@@ -2998,10 +3170,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3038,10 +3212,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3075,10 +3251,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$defs": {
@@ -3117,10 +3295,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3154,10 +3334,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3189,10 +3371,12 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$ref": "https://schema.test/remote.json"
@@ -3220,10 +3404,12 @@
    "arguments": {},
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "required": [
@@ -3255,10 +3441,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "additionalProperties": false
@@ -3286,10 +3474,12 @@
    "arguments_json": "{\"a\": 100000000000000000001}",
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3323,10 +3513,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3363,10 +3555,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "dependencies": {
@@ -3400,10 +3594,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "dependentRequired": {
@@ -3437,10 +3633,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$schema": "http://json-schema.org/draft-04/schema#",
@@ -3476,10 +3674,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3516,10 +3716,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -3557,10 +3759,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "else": {
@@ -3607,10 +3811,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3647,10 +3853,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3690,10 +3898,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$ref": "https://json-schema.org/draft/2020-12/schema"
@@ -3723,10 +3933,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3761,10 +3973,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3800,10 +4014,12 @@
    },
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -3835,12 +4051,14 @@
   "GitHub public repository": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubPublicRepository": {}
     }
@@ -3850,12 +4068,14 @@
   "GitHub repository": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
+     "actionsV2": {
+      "test-github": {
+       "names": [
+        "get_file_contents",
+        "search_pull_requests",
+        "search_code"
+       ]
+      }
      },
      "githubRepository": {
       "owner": "test-owner",
@@ -3868,17 +4088,21 @@
   "Home Assistant": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -3888,16 +4112,20 @@
   "Home Assistant, a list of entity ids": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen,light.hall": [
-        "turn_on"
-       ]
+      "entitiesV2": {
+       "light.kitchen,light.hall": {
+        "services": [
+         "turn_on"
+        ]
+       }
       }
      }
     }
@@ -3907,16 +4135,20 @@
   "Home Assistant, a service with a dash": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn-on"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn-on"
+        ]
+       }
       }
      }
     }
@@ -3926,16 +4158,20 @@
   "Home Assistant, an entity id ending in a newline": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen\n": [
-        "turn_on"
-       ]
+      "entitiesV2": {
+       "light.kitchen\n": {
+        "services": [
+         "turn_on"
+        ]
+       }
       }
      }
     }
@@ -3945,16 +4181,20 @@
   "Home Assistant, an entity id without a domain": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "kitchen": [
-        "turn_on"
-       ]
+      "entitiesV2": {
+       "kitchen": {
+        "services": [
+         "turn_on"
+        ]
+       }
       }
      }
     }
@@ -3964,16 +4204,20 @@
   "Home Assistant, an uppercase entity id": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "Light.Kitchen": [
-        "turn_on"
-       ]
+      "entitiesV2": {
+       "Light.Kitchen": {
+        "services": [
+         "turn_on"
+        ]
+       }
       }
      }
     }
@@ -3983,18 +4227,22 @@
   "Home Assistant, another Action": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-home-assistant": [
-       "ha_call_service",
-       "ha_restart"
-      ]
+     "actionsV2": {
+      "test-home-assistant": {
+       "names": [
+        "ha_call_service",
+        "ha_restart"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -4004,20 +4252,26 @@
   "Home Assistant, two groups": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-ha-a": [
-       "ha_call_service"
-      ],
-      "test-ha-b": [
-       "ha_call_service"
-      ]
+     "actionsV2": {
+      "test-ha-a": {
+       "names": [
+        "ha_call_service"
+       ]
+      },
+      "test-ha-b": {
+       "names": [
+        "ha_call_service"
+       ]
+      }
      },
      "homeAssistantEntityControl": {
-      "entities": {
-       "light.kitchen": [
-        "turn_on",
-        "turn_off"
-       ]
+      "entitiesV2": {
+       "light.kitchen": {
+        "services": [
+         "turn_on",
+         "turn_off"
+        ]
+       }
       }
      }
     }
@@ -4027,10 +4281,12 @@
   "argument schema, a $ref to the 2020-12 metaschema": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$ref": "https://json-schema.org/draft/2020-12/schema"
@@ -4042,10 +4298,12 @@
   "argument schema, a Go-style named group pattern": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -4061,10 +4319,12 @@
   "argument schema, a file $ref": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$ref": "file:///etc/hostname"
@@ -4076,10 +4336,12 @@
   "argument schema, a local $ref to nowhere": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$ref": "#/$defs/missing"
@@ -4091,10 +4353,12 @@
   "argument schema, a lookahead pattern": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -4110,10 +4374,12 @@
   "argument schema, a numeric $schema": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$schema": 5
@@ -4125,10 +4391,12 @@
   "argument schema, a pattern that does not compile": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "properties": {
@@ -4144,10 +4412,12 @@
   "argument schema, a remote $ref": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$ref": "https://schema.test/remote.json"
@@ -4159,10 +4429,12 @@
   "argument schema, a string minimum": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "minimum": "x"
@@ -4174,10 +4446,12 @@
   "argument schema, an $id that is not a URI": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$id": "not a uri ::"
@@ -4189,10 +4463,12 @@
   "argument schema, an unknown $schema": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$schema": "https://schema.test/unknown",
@@ -4207,10 +4483,12 @@
   "argument schema, an unknown type": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "type": "nope"
@@ -4222,10 +4500,12 @@
   "argument schema, draft-03": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$schema": "http://json-schema.org/draft-03/schema#",
@@ -4242,10 +4522,12 @@
   "argument schema, draft-04": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$schema": "http://json-schema.org/draft-04/schema#",
@@ -4260,10 +4542,12 @@
   "argument schema, draft-07": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -4278,10 +4562,12 @@
   "argument schema, empty": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {}
     }
@@ -4291,10 +4577,12 @@
   "argument schema, typical": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "argumentSchema": {
       "additionalProperties": false,
@@ -4320,11 +4608,13 @@
   "exact actions": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action",
-       "other_action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action",
+        "other_action"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -4334,10 +4624,12 @@
   "exact actions, a group key starting with a digit": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "1group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "1group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -4347,10 +4639,12 @@
   "exact actions, a group key with an uppercase letter": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "Test-Group": [
-       "test-action"
-      ]
+     "actionsV2": {
+      "Test-Group": {
+       "names": [
+        "test-action"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -4360,10 +4654,12 @@
   "exact actions, a name ending in a newline": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test-action\n"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test-action\n"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -4373,10 +4669,12 @@
   "exact actions, a name of 200 characters": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -4386,10 +4684,12 @@
   "exact actions, a name of 201 characters": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+       ]
+      }
      },
      "exactActions": {}
     }
@@ -4399,10 +4699,12 @@
   "exact actions, a name with a space": {
    "grant": {
     "autoApprove": {
-     "actions": {
-      "test-group": [
-       "test action"
-      ]
+     "actionsV2": {
+      "test-group": {
+       "names": [
+        "test action"
+       ]
+      }
      },
      "exactActions": {}
     }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 	// Both schema libraries use the package name jsonschema.
@@ -24,7 +25,7 @@ type InputOptions struct {
 	Title       *string
 	Annotations *ToolAnnotations
 	Configure   func(*jsonschema.Schema) error
-	// PatternBudget bounds the schema's regex matches, as CompileSchema takes it.
+	// PatternBudget bounds the schema's regex matches, as argumentschema.Compile takes it.
 	PatternBudget time.Duration
 }
 
@@ -90,7 +91,7 @@ func NewInput[T any](options InputOptions) (Input[T], error) {
 	if err != nil {
 		return empty, fmt.Errorf("Action %s input schema: %w", options.Name, err)
 	}
-	compiled, err := CompileSchema(parsed, options.PatternBudget)
+	compiled, err := argumentschema.Compile(parsed, options.PatternBudget)
 	if err != nil {
 		return empty, fmt.Errorf("Action %s input schema: %w", options.Name, err)
 	}
@@ -113,7 +114,7 @@ func (input Input[T]) Name() string { return input.name }
 func (input Input[T]) Definition() ActionDefinition { return input.definition }
 
 // Decode validates and decodes arguments into T. Malformed and mismatched arguments return ErrInvalidArguments;
-// pattern evaluation failures return ErrPatternEvaluation; ctx ending while waiting returns ctx's error.
+// pattern evaluation failures return argumentschema.ErrPatternEvaluation; ctx ending while waiting returns ctx's error.
 func (input Input[T]) Decode(ctx context.Context, arguments json.RawMessage) (T, error) {
 	var value T
 	if err := DecodeArguments(ctx, input.definition.Arguments, arguments, &value); err != nil {

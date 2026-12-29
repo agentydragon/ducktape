@@ -195,18 +195,18 @@ visual("test_authored_live_reorder", desktop, async (page, capture) => {
 visual("test_authored_sidebar", desktop, async (page, capture) => {
   await page.evaluate((value) => window.authoredThreadsVisual.set(value), "authoredThreads" as const);
   await page.evaluate((value) => window.authoredThreadsVisual.set(value), "centralSamplerEnabled" as const);
+  // Opening an unread Thread would clear its badge during the capture.
+  await page.evaluate(() => window.authoredThreadsVisual.seedReadThread());
   await mount(page, "/");
   const sidebar = page.getByRole("navigation");
+  const rows = sidebar.locator(".agentplane-sidebar-list-row");
+  const publicCoder = rows.filter({ hasText: "public-coder" });
   await sidebar.getByRole("link", { name: new RegExp("public-coder") }).click();
   await expect(page).toHaveURL(new RegExp("/threads/demo$"));
+  await expect(publicCoder).toContainClass("current");
   await expect(sidebar.locator("strong").filter({ hasText: "database restart" })).toBeVisible();
-  await expect(
-    sidebar
-      .locator(".agentplane-sidebar-list-row")
-      .filter({ hasText: "public-coder" })
-      .locator(".agentplane-session-status-indicator")
-  ).toBeVisible();
-  await capture({ target: sidebar, checkpoint: "thread-sidebar" });
+  await expect(publicCoder.locator(".agentplane-session-status-indicator")).toBeVisible();
+  await capture({ target: sidebar, checkpoint: "thread-sidebar", clearHover: true });
   await sidebar.getByRole("button", { name: "New thread", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "ready-environment", exact: true }).click();
   const checkbox = page.getByRole("checkbox", { name: "Also create a Thread" });
@@ -216,12 +216,15 @@ visual("test_authored_sidebar", desktop, async (page, capture) => {
   await sidebar.getByRole("button", { name: "New session", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "ready-environment", exact: true }).click();
   await expect(checkbox).not.toBeChecked();
-  const rows = sidebar.locator(".agentplane-sidebar-list-row");
-  await rows.filter({ hasText: "Idle session" }).click({ position: { x: 3, y: 8 } });
+  const idle = rows.filter({ hasText: "Idle session" });
+  await idle.click({ position: { x: 3, y: 8 } });
   await expect(page).toHaveURL(new RegExp(`/sessions/${IDLE_SESSION}$`));
+  // The URL can change before the sidebar selects Sessions.
+  await expect(idle).toContainClass("current");
   await sidebar.getByRole("tab", { name: "Threads" }).click();
-  await rows.filter({ hasText: "public-coder" }).click({ position: { x: 3, y: 8 } });
+  await publicCoder.click({ position: { x: 3, y: 8 } });
   await expect(page).toHaveURL(new RegExp("/threads/demo$"));
+  await expect(publicCoder).toContainClass("current");
 });
 
 visual("test_authored_launch", desktop, async (page, capture) => {

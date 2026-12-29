@@ -2,7 +2,7 @@
 
 [Staging evidence](evidence.json) — release and rollback revisions,
 serving digests, resource UIDs, grants, tool outputs, limits and cleanup.
-[Current recovery procedure](../workload_authentication.md#sandbox-rollout-and-recovery)
+[Current recovery procedure](../workload_authentication.md#environment-rollout-and-recovery)
 
 ## Release and reconciliation
 
