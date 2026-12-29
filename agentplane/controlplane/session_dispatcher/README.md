@@ -192,15 +192,12 @@ does not read History or deliver conversation content.
 
 ## Mailbox storage
 
-Migration 71 names the sender columns `sender_environment_name` and `sender_environment_uid`.
-The Dispatcher reads and writes through `mailbox_item`. Older replicas use a writable
-`mailbox_entry` view with the original column names and order. Both paths use the same
-content store and delivery rows.
+The Dispatcher reads and writes entries through the `mailbox_item` view. Its sender columns are
+`sender_environment_name` and `sender_environment_uid`.
 
 Migration 46 splits each entry into immutable bytes or text in `mailbox_content` and a
 `mailbox_delivery` with its Session, cursor, timestamp, subscription matches or sender metadata.
-The original `mailbox_entry` view supported reads, appends and the existing
-subscription merge, so version 45 replicas could serve during the roll and after a binary rollback.
+The view supports reads, appends and the subscription merge.
 The migration copies the table under an exclusive lock and swaps in the view in one transaction.
 Allow space for both copies and their indexes. Reads and appends wait during the copy.
 Acknowledgement advances a mailbox cursor. Session retention deletes the deliveries by cascade
