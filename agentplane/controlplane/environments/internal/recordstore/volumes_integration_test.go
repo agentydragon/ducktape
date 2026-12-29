@@ -258,14 +258,27 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 	if err := s.BeginVolumeDeletion(ctx, newVolume()); err != nil {
 		t.Fatalf("unrelated store: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session DROP CONSTRAINT session_continuation_is_indexed`); err != nil {
+	// Dispatcher keeps the old name readable while rolling out session_record.
+	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session RENAME TO session_record`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE VIEW public.session AS SELECT * FROM public.session_record`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, uid); !errors.Is(err, ErrRetainedStore) {
+		t.Fatalf("retained through compatibility view: %v", err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, newVolume()); err != nil {
+		t.Fatalf("unrelated store through compatibility view: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session_record DROP CONSTRAINT session_continuation_is_indexed`); err != nil {
 		t.Fatal(err)
 	}
 	unverified := newVolume()
 	if err := s.BeginVolumeDeletion(ctx, unverified); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
 		t.Fatalf("missing constraint: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session ADD CONSTRAINT session_continuation_is_indexed
+	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session_record ADD CONSTRAINT session_continuation_is_indexed
  CHECK ((native_continuation IS NULL) = (harness_store_uid IS NULL)) NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
