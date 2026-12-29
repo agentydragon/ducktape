@@ -10,7 +10,8 @@ import { ExecutionProfileMode } from "../../action_service/api/execution_profile
 import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
 import { ActionRenderingChunk, ActionRenderingContext } from "./rendering/dispatch";
-import { actionRequest, installActionRpc, mount, request, sendActionRequests, unmountLast } from "./testing/harness";
+import { actionRequest, installActionRpc, request, sendActionRequests, unmountLast } from "./testing/harness";
+import { mount } from "./testing/registry_harness";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { OperatorActionService } from "../../action_service/api/operator_action_service_pb";

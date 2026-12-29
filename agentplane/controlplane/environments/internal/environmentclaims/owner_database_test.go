@@ -40,7 +40,7 @@ func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
 	}
 	create := func(name string) auth.Identity {
 		t.Helper()
-		response, err := policy.CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{Name: name, Description: "sandbox claim " + name})
+		response, err := policy.CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{Name: name, Description: "environment claim " + name})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !deleteRefused(held) {
-		t.Fatal("an Identity claimed by a Sandbox was deleted")
+		t.Fatal("an Identity claimed by an Environment was deleted")
 	}
 	// A register whose object was never committed.
 	if err := owner.Register(t.Context(), stray, "ns/lost/uid-lost"); err != nil {
@@ -87,13 +87,13 @@ func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
 		t.Fatal("the sync did not drop the claim of an object that was never committed")
 	}
 	if !deleteRefused(held) {
-		t.Fatal("the sync dropped the claim of an existing Sandbox")
+		t.Fatal("the sync dropped the claim of an existing Environment")
 	}
 
 	if err := owner.Drop(t.Context(), kept.Environment); err != nil {
 		t.Fatal(err)
 	}
 	if deleteRefused(held) {
-		t.Fatal("the Identity stayed claimed after its Sandbox was dropped")
+		t.Fatal("the Identity stayed claimed after its Environment was dropped")
 	}
 }

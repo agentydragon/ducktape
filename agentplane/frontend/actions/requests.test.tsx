@@ -26,13 +26,12 @@ import {
   requestWatch,
   button,
   installActionRpc,
-  mount,
-  renderLive,
   request,
   sendActionRequests,
   sshExec,
   unmountLast,
 } from "./testing/harness";
+import { mount, renderLive } from "./testing/registry_harness";
 
 describe("ActionRequests", () => {
   it("shows a refused decision's structured error", async () => {

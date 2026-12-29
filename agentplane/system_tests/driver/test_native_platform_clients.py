@@ -1,4 +1,4 @@
-"""Runner proxy calls use the fixture SVID and retain exact Sandbox routing."""
+"""Runner proxy calls use the fixture SVID and retain exact Environment routing."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -37,7 +37,7 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
         environment_runtime_pb2_grpc, "EnvironmentRuntimeStub", lambda _channel: SimpleNamespace(GetStatus=get_status)
     )
 
-    destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(uid="sandbox-uid"))
+    destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(uid="environment-uid"))
     client = EnvironmentControlClient(control_target="sessions.test.svc:8080", request_timeout_s=10)
     await client.runner_unary(
         destination,
@@ -46,7 +46,7 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
         expected_incarnation_uid="incarnation-uid",
     )
 
-    assert observed == [((ENVIRONMENT_UID_HEADER, "sandbox-uid"), (INCARNATION_UID_HEADER, "incarnation-uid"))]
+    assert observed == [((ENVIRONMENT_UID_HEADER, "environment-uid"), (INCARNATION_UID_HEADER, "incarnation-uid"))]
 
     destination.target.namespace = "other"
     with pytest.raises(ValueError, match="exact Environment UID"):

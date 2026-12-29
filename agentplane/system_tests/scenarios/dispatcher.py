@@ -405,7 +405,6 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
             )
         assert unregistered.value.code() == grpc.StatusCode.NOT_FOUND
         spec = environment_session_spec(
-            sandbox,
             uid,
             harness=session_pb2.HARNESS_CODEX,
             model="chatgpt-sub/oai-responses/gpt-6-luna",
@@ -755,7 +754,6 @@ async def _wakes_only_opted_in_sandbox(
                         session_id=session,
                         identity=identity_ref(identity),
                         spec=environment_session_spec(
-                            sandbox,
                             uid,
                             harness=session_pb2.HARNESS_CODEX,
                             model="chatgpt-sub/oai-responses/gpt-6-luna",

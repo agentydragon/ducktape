@@ -76,17 +76,17 @@ func (f fixture) target(name string, uid types.UID) *environmentreader.Identity 
 
 func TestGetReadsTheEnvironmentAndItsIdentity(t *testing.T) {
 	f := newFixture(t)
-	resource := f.environment("sandbox-a")
-	view, err := f.reader().Get(context.Background(), "sandbox-a")
+	resource := f.environment("environment-a")
+	view, err := f.reader().Get(context.Background(), "environment-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(view.Identity, f.target("sandbox-a", resource.UID)) || view.Resource.Name != "sandbox-a" {
+	if !proto.Equal(view.Identity, f.target("environment-a", resource.UID)) || view.Resource.Name != "environment-a" {
 		t.Fatalf("view = %#v", view)
 	}
 }
 
-// uidlessReader reads Sandboxes without their UID, which no record holds.
+// uidlessReader reads Environments without their UID, which no record holds.
 type uidlessReader struct{ environmentreader.Records }
 
 func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName) (*environmentapi.Environment, error) {
@@ -113,19 +113,19 @@ func TestGetRefusesWhatHasNoEnvironmentOrNoUsableIdentity(t *testing.T) {
 
 func TestIncarnationHoldsARequestToTheEnvironmentItNames(t *testing.T) {
 	f := newFixture(t)
-	a, b := f.environment("sandbox-a"), f.environment("sandbox-b")
+	a, b := f.environment("environment-a"), f.environment("environment-b")
 	reader := f.reader()
 	cases := []struct {
 		name, environment string
 		uid               types.UID
 		want              codes.Code
 	}{
-		{"named incarnation", "sandbox-a", a.UID, codes.OK},
+		{"named incarnation", "environment-a", a.UID, codes.OK},
 		{"no name", "", a.UID, codes.InvalidArgument},
-		{"no UID", "sandbox-a", "", codes.InvalidArgument},
-		{"replaced incarnation", "sandbox-a", "uid-old", codes.NotFound},
-		{"another Sandbox's UID", "sandbox-a", b.UID, codes.NotFound},
-		{"no such Sandbox", "sandbox-c", "uid-c", codes.NotFound},
+		{"no UID", "environment-a", "", codes.InvalidArgument},
+		{"replaced incarnation", "environment-a", "uid-old", codes.NotFound},
+		{"another Environment's UID", "environment-a", b.UID, codes.NotFound},
+		{"no such Environment", "environment-c", "uid-c", codes.NotFound},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,8 +185,8 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveEnvironment(t *test
 		{"name only is not resolved", f.target("name-only-identity", nameOnly.UID), nil, false},
 		{"names none", f.target("names-no-identity", unnamed.UID), nil, true},
 		{"named Identity absent", f.target("names-missing-identity", dangling.UID), nil, false},
-		{"replaced Sandbox", f.target("names-identity", "uid-replaced"), nil, false},
-		{"absent Sandbox", f.target("absent", "uid-absent"), nil, false},
+		{"replaced Environment", f.target("names-identity", "uid-replaced"), nil, false},
+		{"absent Environment", f.target("absent", "uid-absent"), nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, found, err := reader.ExecutionIdentity(context.Background(), tc.environment)

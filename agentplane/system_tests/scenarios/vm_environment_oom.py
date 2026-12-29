@@ -199,7 +199,7 @@ async def codex_tool_oom(
     evidence: dict[str, Any] = {}
     try:
         with tracer.start_as_current_span(
-            "system_test.session.create", attributes={"harness": "HARNESS_CODEX", "sandbox.name": view.name}
+            "system_test.session.create", attributes={"harness": "HARNESS_CODEX", "environment.name": view.name}
         ):
             agent = await Agent.create(
                 client,

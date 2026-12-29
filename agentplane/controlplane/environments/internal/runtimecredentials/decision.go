@@ -13,7 +13,7 @@ import (
 	kubevirtv1 "kubevirt.io/api/core/v1"
 )
 
-// These VM annotations retain the accepted incarnation independently of Sandbox status.
+// These VM annotations retain the accepted incarnation independently of Environment status.
 const (
 	VMIUIDAnnotation     = "agentplane.allegedly.works/environment-runtime-credential-vmi-uid"
 	LastVMIUIDAnnotation = "agentplane.allegedly.works/environment-runtime-credential-last-vmi-uid"
@@ -27,7 +27,7 @@ type Workload struct {
 	Launcher *corev1.Pod
 }
 
-// Binding is the incarnation the Sandbox accepted, or none.
+// Binding is the incarnation the Environment accepted, or none.
 func Binding(environment *environmentapi.Environment) environmentapi.RunnerCredential {
 	if binding := environment.Status.RunnerCredential; binding != nil {
 		return *binding
@@ -35,7 +35,7 @@ func Binding(environment *environmentapi.Environment) environmentapi.RunnerCrede
 	return environmentapi.RunnerCredential{}
 }
 
-// Credential decisions may request WorkloadCredentials, but never mutate a child or Sandbox.
+// Credential decisions may request WorkloadCredentials, but never mutate a child or Environment.
 // The unexported method closes the set of outcomes consumed by the controller.
 type Outcome interface{ isOutcome() }
 
@@ -108,25 +108,25 @@ func (r Requests) ensurePod(ctx context.Context, environment *environmentapi.Env
 	}
 	bound := Binding(environment)
 	if bound.PodUID != "" && bound.PodUID != string(pod.UID) {
-		return ReplacePod{Message: fmt.Sprintf("Pod %s is not the incarnation this Sandbox accepted", pod.Name)}, nil
+		return ReplacePod{Message: fmt.Sprintf("Pod %s is not the incarnation this Environment accepted", pod.Name)}, nil
 	}
 	issued, changed, pending, err := r.RequestIncarnation(ctx, environment, registration.Pod{Name: pod.Name, UID: pod.UID})
 	if err != nil {
 		return nil, err
 	}
 	if changed {
-		return ReplacePod{Message: fmt.Sprintf("Pod %s has a credential its Sandbox no longer accepts", pod.Name)}, nil
+		return ReplacePod{Message: fmt.Sprintf("Pod %s has a credential its Environment no longer accepts", pod.Name)}, nil
 	}
 	if pending != nil {
 		return KeepPublished{Gate: pending}, nil
 	}
 	if issued.ID != id || !issued.Accepted {
-		return ReplacePod{Message: fmt.Sprintf("Pod %s was started with a credential its Sandbox no longer issues", pod.Name)}, nil
+		return ReplacePod{Message: fmt.Sprintf("Pod %s was started with a credential its Environment no longer issues", pod.Name)}, nil
 	}
 	return AcceptPod{Issued: issued}, nil
 }
 
-// The VM annotations fence the accepted VMI independently of Sandbox status publication.
+// The VM annotations fence the accepted VMI independently of Environment status publication.
 func (r Requests) ensureVM(ctx context.Context, environment *environmentapi.Environment, w Workload, needsRuntime bool) (Outcome, error) {
 	vm := w.VM
 	if !vm.DeletionTimestamp.IsZero() {
@@ -169,7 +169,7 @@ func (r Requests) ensureVM(ctx context.Context, environment *environmentapi.Envi
 		return nil, err
 	}
 	if changed {
-		return HaltMismatch{Message: fmt.Sprintf("VMI %s has a credential its Sandbox no longer accepts", vmi.Name)}, nil
+		return HaltMismatch{Message: fmt.Sprintf("VMI %s has a credential its Environment no longer accepts", vmi.Name)}, nil
 	}
 	if pending != nil {
 		if acceptedVMI == string(vmi.UID) {
@@ -178,7 +178,7 @@ func (r Requests) ensureVM(ctx context.Context, environment *environmentapi.Envi
 		return Pending{Gate: *pending}, nil
 	}
 	if issued.ID != id || !issued.Accepted {
-		return HaltMismatch{Message: fmt.Sprintf("VMI %s was started with a credential its Sandbox no longer issues", vmi.Name)}, nil
+		return HaltMismatch{Message: fmt.Sprintf("VMI %s was started with a credential its Environment no longer issues", vmi.Name)}, nil
 	}
 	return AcceptVMI{Issued: issued}, nil
 }

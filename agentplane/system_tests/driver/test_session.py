@@ -21,7 +21,7 @@ from agentplane.system_tests.driver.session import Session
 
 # gazelle:include_dep @pypi//protobuf
 
-_IDENTITY = identity_pb2.Identity(name="sandbox-identity", uid="sandbox-identity-uid")
+_IDENTITY = identity_pb2.Identity(name="environment-identity", uid="environment-identity-uid")
 
 
 def _clients() -> tuple[Any, Any]:
@@ -32,7 +32,7 @@ def _clients() -> tuple[Any, Any]:
     return dispatcher, history
 
 
-def _spec(uid: str = "sandbox-uid") -> session_pb2.SessionSpec:
+def _spec(uid: str = "environment-uid") -> session_pb2.SessionSpec:
     spec = session_pb2.SessionSpec()
     spec.placement.environment_hosted.environment_uid = uid
     spec.placement.environment_hosted.harness = session_pb2.HARNESS_CODEX
@@ -46,7 +46,9 @@ def _session(
     session_id: UUID | None = None,
     cursor: int = 0,
 ) -> Session:
-    return Session(dispatcher, history, session_id=session_id or uuid4(), environment_uid="sandbox-uid", cursor=cursor)
+    return Session(
+        dispatcher, history, session_id=session_id or uuid4(), environment_uid="environment-uid", cursor=cursor
+    )
 
 
 def _completed_turn_page(command_id: str, after_cursor: int) -> history_service_pb2.ReadSessionEventsResponse:

@@ -48,8 +48,8 @@ class CentralStack:
     dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherServiceAsyncStub
     sampler_host: harness_host_pb2_grpc.HarnessHostStub
     history: HistoryServiceClient
-    sandbox: str
-    sandbox_uid: str
+    environment_name: str
+    environment_uid: str
     environment: EnvironmentServiceClient
     identity: Identity
     incarnation_uid: str
@@ -93,9 +93,9 @@ async def _address(cluster: Cluster, core: k8s.CoreV1Api, service: str, port: in
 async def _owned_native_environment(
     cluster: Cluster, environment: EnvironmentServiceClient, name: str, template: str
 ) -> AsyncIterator[tuple[EnvironmentTarget, Identity]]:
-    """Own the acknowledged native Sandbox before readiness work and release its Identity last.
+    """Own the acknowledged native Environment before readiness work and release its Identity last.
 
-    Yields the Sandbox and the exact Identity incarnation it runs as."""
+    Yields the Environment and the exact Identity incarnation it runs as."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
         request = CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
@@ -125,8 +125,8 @@ async def _owned_native_environment(
             await cleanup_without_masking(exc, lambda: delete_scenario_identity(cluster, identity))
             return False
 
-        # Register only after create returned the exact Sandbox UID. An unknown create outcome
-        # leaves the Identity for recovery because that Sandbox may already reference it.
+        # Register only after create returned the exact Environment UID. An unknown create outcome
+        # leaves the Identity for recovery because that Environment may already reference it.
         cleanup.push_async_exit(delete_identity)
         cleanup.push_async_exit(release_owned)
         yield target, identity_ref(identity)
@@ -139,18 +139,18 @@ async def _diagnostics(cluster: Cluster) -> None:
         output = undeclared_outputs_dir()
         state = await cluster.kubectl("get", "services,endpointslices,pods", "-o", "json")
         (output / "central-services.json").write_text(state)
-        sandbox_pods = [
+        environment_pods = [
             pod
             for pod in json.loads(state)["items"]
             if pod.get("kind") == "Pod"
             and pod.get("metadata", {}).get("labels", {}).get("agentplane.allegedly.works/sandbox")
         ]
-        if sandbox_pods:
+        if environment_pods:
             async with cluster.api_client() as connection:
                 core = k8s.CoreV1Api(connection)
-                for pod in sandbox_pods:
+                for pod in environment_pods:
                     name = pod["metadata"]["name"]
-                    pod_output = output / "sandbox-pods" / name
+                    pod_output = output / "environment-pods" / name
                     pod_output.mkdir(parents=True, exist_ok=True)
                     (pod_output / "pod.json").write_text(json.dumps(pod, indent=2) + "\n")
                     restarted = {
@@ -219,18 +219,22 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
             stack.push_async_callback(_diagnostics, cluster)
             connection = await stack.enter_async_context(cluster.api_client())
             core = k8s.CoreV1Api(connection)
-            sandbox = "systest-central-" + uuid4().hex[:8]
+            environment_name = "systest-central-" + uuid4().hex[:8]
             environment = await cleanup.enter_async_context(native_environment_client(cluster))
-            sandbox_target, sandbox_identity = await cleanup.enter_async_context(
-                _owned_native_environment(cluster, environment, sandbox, template)
+            environment_target, environment_identity = await cleanup.enter_async_context(
+                _owned_native_environment(cluster, environment, environment_name, template)
             )
-            sandbox, uid = sandbox_target.name, sandbox_target.uid
+            environment_name, uid = environment_target.name, environment_target.uid
             with tracer.start_as_current_span(
-                "system_test.central_sampler.sandbox.ready",
-                attributes={"sandbox.name": sandbox, "sandbox.uid": uid, "sandbox.template": template},
+                "system_test.central_sampler.environment.ready",
+                attributes={
+                    "environment.name": environment_name,
+                    "environment.uid": uid,
+                    "environment.template": template,
+                },
             ):
                 ready = await environment.wait_for_environment(
-                    sandbox_target, is_ready, timeout_s=ENVIRONMENT_READY_SECONDS
+                    environment_target, is_ready, timeout_s=ENVIRONMENT_READY_SECONDS
                 )
             incarnation = ready.observed_state.runtime_incarnation_uid
             sampler_target = await _address(cluster, core, SERVICE, 8083)
@@ -245,7 +249,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 private_key=base64.b64decode(sampler_client.data["tls.key"]),
                 certificate_chain=base64.b64decode(sampler_client.data["tls.crt"]),
             )
-            # Sandbox Ready proves leader observation; independently prove the every-replica
+            # Environment Ready proves leader observation; independently prove the every-replica
             # Environments proxy has a callable snapshot before starting setup.
             # Dispatcher commands and History observations use App; raw reads use the fixture-only reader.
             caller_credentials = await service_svid_credentials(cluster, "app-workload-tls")
@@ -289,10 +293,10 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 dispatcher=session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(dispatcher_channel),
                 sampler_host=harness_host_pb2_grpc.HarnessHostStub(sampler_channel),
                 history=history,
-                sandbox=sandbox,
-                sandbox_uid=uid,
+                environment_name=environment_name,
+                environment_uid=uid,
                 environment=environment,
-                identity=sandbox_identity,
+                identity=environment_identity,
                 incarnation_uid=incarnation,
                 runner=EnvironmentRunner(gateway, destination, host_control=host),
             )

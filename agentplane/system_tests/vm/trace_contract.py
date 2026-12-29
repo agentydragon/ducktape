@@ -56,8 +56,8 @@ def _environment_identities(spans: list[dict[str, object]], span_name: str) -> d
     identities: dict[str, str] = {}
     for span in spans:
         attributes = _attributes(span)
-        name = attributes.get("sandbox.name")
-        uid = attributes.get("sandbox.uid")
+        name = attributes.get("environment.name")
+        uid = attributes.get("environment.uid")
         if span.get("name") == span_name and isinstance(name, str) and isinstance(uid, str) and uid:
             identities[name] = uid
     return identities
@@ -69,9 +69,9 @@ def _codex_session_uids(test_spans: list[dict[str, object]], scenario_ready: dic
         if span.get("name") != "system_test.session.create":
             continue
         attributes = _attributes(span)
-        uid = attributes.get("sandbox.uid")
+        uid = attributes.get("environment.uid")
         assert isinstance(uid, str)
-        assert uid in scenario_ready.values(), f"driver session.create Sandbox {uid} has no ready identity"
+        assert uid in scenario_ready.values(), f"driver session.create Environment {uid} has no ready identity"
         if attributes.get("harness") == "HARNESS_CODEX":
             uids.add(uid)
     return uids
@@ -82,17 +82,19 @@ def _assert_stages(
 ) -> None:
     for name, uid in identities.items():
         missing = sorted(required - stages_by_uid.get(uid, set()))
-        assert not missing, f"{role} Sandbox {name} ({uid}) is missing Environment Runtime stages: {missing}"
+        assert not missing, f"{role} Environment {name} ({uid}) is missing Environment Runtime stages: {missing}"
 
 
-def assert_vm_process_trace_contract(output_dir: Path, *, sandbox_uids: set[str], require_codex: bool) -> None:
+def assert_vm_process_trace_contract(output_dir: Path, *, environment_uids: set[str], require_codex: bool) -> None:
     test_spans = _read_jsonl(output_dir / "test-spans.jsonl")
     process_spans = _read_jsonl(output_dir / "process-spans.jsonl")
-    scenario_ready = _environment_identities(test_spans, "system_test.sandbox.ready")
-    assert sandbox_uids, "the VM case created no Sandboxes"
-    scenario_ready = {name: uid for name, uid in scenario_ready.items() if uid in sandbox_uids}
-    assert set(scenario_ready.values()) == sandbox_uids, "a VM case Sandbox has no ready span in test-spans.jsonl"
-    test_spans = [span for span in test_spans if _attributes(span).get("sandbox.uid") in sandbox_uids]
+    scenario_ready = _environment_identities(test_spans, "system_test.environment.ready")
+    assert environment_uids, "the VM case created no Environments"
+    scenario_ready = {name: uid for name, uid in scenario_ready.items() if uid in environment_uids}
+    assert set(scenario_ready.values()) == environment_uids, (
+        "a VM case Environment has no ready span in test-spans.jsonl"
+    )
+    test_spans = [span for span in test_spans if _attributes(span).get("environment.uid") in environment_uids]
 
     environment_runtime_spans = [
         span for span in process_spans if span.get("service") == "agentplane-environment-runtime"
@@ -100,7 +102,7 @@ def assert_vm_process_trace_contract(output_dir: Path, *, sandbox_uids: set[str]
     assert environment_runtime_spans, "no Environment Runtime spans reached process-spans.jsonl"
     unattributed = sorted({str(span.get("name")) for span in environment_runtime_spans if _resource_uid(span) is None})
     assert not unattributed, "Environment Runtime spans lack resource sandbox.uid: " + ", ".join(unattributed)
-    environment_runtime_spans = [span for span in environment_runtime_spans if _resource_uid(span) in sandbox_uids]
+    environment_runtime_spans = [span for span in environment_runtime_spans if _resource_uid(span) in environment_uids]
     stages_by_uid: dict[str, set[object]] = {}
     for span in environment_runtime_spans:
         if uid := _resource_uid(span):
@@ -119,7 +121,7 @@ def assert_vm_process_trace_contract(output_dir: Path, *, sandbox_uids: set[str]
     )
     codex_uids = _codex_session_uids(test_spans, scenario_ready)
     if require_codex:
-        assert codex_uids == sandbox_uids, "a Codex VM case Sandbox has no driver session.create span"
+        assert codex_uids == environment_uids, "a Codex VM case Environment has no driver session.create span"
     codex_identities = {name: uid for name, uid in scenario_ready.items() if uid in codex_uids}
     _assert_stages(
         stages_by_uid,
@@ -154,9 +156,9 @@ def assert_vm_process_trace_contract(output_dir: Path, *, sandbox_uids: set[str]
     for span in test_spans:
         if span.get("name") != "system_test.session.create":
             continue
-        create_uid = _attributes(span).get("sandbox.uid")
+        create_uid = _attributes(span).get("environment.uid")
         assert isinstance(create_uid, str)
-        assert create_uid, "session.create missing sandbox.uid"
+        assert create_uid, "session.create missing environment.uid"
         assert any(
             _resource_uid(operation) == create_uid and _trace_id(operation) == _trace_id(span)
             for operation in environment_runtime_creates

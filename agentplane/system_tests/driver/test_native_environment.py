@@ -36,9 +36,9 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
     async def delete_identity(_cluster: Cluster, identity: ScenarioIdentity) -> None:
         released.append(("identity", identity["uid"]))
 
-    async def delete_sandbox(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
+    async def delete_environment(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
         assert target.name == "owned-native"
-        released.append(("sandbox", target.uid))
+        released.append(("environment", target.uid))
 
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         yield [
@@ -59,7 +59,7 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
 
     monkeypatch.setattr(native_environment, "create_scenario_identity", create_identity)
     monkeypatch.setattr(native_environment, "delete_scenario_identity", delete_identity)
-    monkeypatch.setattr(native_environment, "delete_environment", delete_sandbox)
+    monkeypatch.setattr(native_environment, "delete_environment", delete_environment)
     platform.environment.create_environment.return_value = target
     platform.environment.environment_snapshots.side_effect = snapshots
     if not acknowledged:
@@ -71,10 +71,10 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
         ) as create:
             await create("owned-native")
     assert raised.value is original
-    assert released == ([("sandbox", "acknowledged-uid"), ("identity", "identity-uid")] if acknowledged else [])
+    assert released == ([("environment", "acknowledged-uid"), ("identity", "identity-uid")] if acknowledged else [])
 
 
-async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed(
+async def test_native_scope_retains_identity_when_environment_cleanup_is_unconfirmed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
@@ -88,7 +88,7 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
         return identity
 
     async def fail_delete(_environment: EnvironmentServiceClient, _target: EnvironmentTarget) -> None:
-        raise RuntimeError("Sandbox deletion was not confirmed")
+        raise RuntimeError("Environment deletion was not confirmed")
 
     original = RuntimeError("runner was not ready")
 
@@ -137,13 +137,13 @@ async def test_wrong_name_acknowledgement_is_owned_before_contract_failure(monke
     async def delete_identity(_cluster: Cluster, _identity: ScenarioIdentity) -> None:
         events.append("identity")
 
-    async def delete_sandbox(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
+    async def delete_environment(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
         assert (target.name, target.uid) == ("unexpected", "acknowledged-uid")
-        events.append("sandbox")
+        events.append("environment")
 
     monkeypatch.setattr(native_environment, "create_scenario_identity", create_identity)
     monkeypatch.setattr(native_environment, "delete_scenario_identity", delete_identity)
-    monkeypatch.setattr(native_environment, "delete_environment", delete_sandbox)
+    monkeypatch.setattr(native_environment, "delete_environment", delete_environment)
     platform.environment.create_environment.return_value = target
 
     with pytest.raises(RuntimeError, match="created unexpected name 'unexpected' for 'requested'"):
@@ -152,7 +152,7 @@ async def test_wrong_name_acknowledgement_is_owned_before_contract_failure(monke
         ) as create:
             await create("requested")
 
-    assert events == ["sandbox", "identity"]
+    assert events == ["environment", "identity"]
     platform.environment.environment_snapshots.assert_not_called()
 
 

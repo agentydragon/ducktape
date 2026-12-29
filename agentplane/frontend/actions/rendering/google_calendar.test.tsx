@@ -8,12 +8,20 @@ import {
 import { rpcRoute } from "../../testing/connect_fetch";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActionIdentitySchema } from "../../../action_service/api/action_service_pb";
-import { installActionRpc, mount, toolResult } from "../testing/harness";
+import { installActionRpc, mount as mountWithRendering, toolResult } from "../testing/harness";
+import { ActionRendering } from "./dispatch";
+import { googleCalendarPresentationGroup } from "./google_calendar";
 import { eventTime, formatEventRange, formatEventTime } from "./google_calendar_time";
-import { appActionRendering } from "./index";
+
+const googleCalendarRendering = new ActionRendering(new Map([googleCalendarPresentationGroup]));
+
+function mount(node: ReactNode): Promise<HTMLDivElement> {
+  return mountWithRendering(node, googleCalendarRendering);
+}
 
 const identity = (name: string) => ({
   ...create(ActionIdentitySchema, { group: "calendar-alias", name }),
@@ -55,7 +63,7 @@ describe("Calendar Action review", () => {
         ? { calendar: { calendarId: target.calendar_id, summary: "Facilities calendar" } }
         : undefined
     );
-    const collapsed = await mount(appActionRendering.renderPaneCollapsed(action, args, "request-1"));
+    const collapsed = await mount(googleCalendarRendering.renderPaneCollapsed(action, args, "request-1"));
     expect(collapsed.textContent).toContain(target.calendar_id);
     await vi.waitFor(() => expect(collapsed.textContent).toContain("Facilities calendar"));
     expect(collapsed.textContent).toContain(target.calendar_id);
@@ -63,10 +71,10 @@ describe("Calendar Action review", () => {
     expect(collapsed.textContent).not.toContain("Results per page");
     expect(collapsed.textContent).not.toContain("Nov 24");
     expect(collapsed.textContent).not.toContain("Dec 1");
-    expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
-    expect(appActionRendering.actionOffersCardDecisionButtons(action, {})).toBe(true);
+    expect(googleCalendarRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
+    expect(googleCalendarRendering.actionOffersCardDecisionButtons(action, {})).toBe(true);
 
-    const opened = await mount(appActionRendering.renderPaneOpened(action, args, "request-1"));
+    const opened = await mount(googleCalendarRendering.renderPaneOpened(action, args, "request-1"));
     expect(opened.textContent).toContain("Results per page · 120");
     expect(opened.textContent).toContain("Ending after · Tue, Nov 24, 2026");
     expect(opened.textContent).toContain("Starting before · Tue, Dec 1, 2026");
@@ -79,9 +87,9 @@ describe("Calendar Action review", () => {
       { ...args, expand_recurring: "yes" },
       { ...args, time_min: "not a date bound" },
     ]) {
-      expect(appActionRendering.actionOffersCardDecisionButtons(action, unreviewable)).toBe(false);
+      expect(googleCalendarRendering.actionOffersCardDecisionButtons(action, unreviewable)).toBe(false);
     }
-    const unknown = await mount(appActionRendering.renderPaneOpened(action, { ...args, include_deleted: true }));
+    const unknown = await mount(googleCalendarRendering.renderPaneOpened(action, { ...args, include_deleted: true }));
     expect(unknown.textContent).toContain("include_deleted");
   });
 
@@ -136,7 +144,7 @@ describe("Calendar Action review", () => {
         : undefined
     );
     const card = await mount(
-      appActionRendering.renderPaneCollapsed(
+      googleCalendarRendering.renderPaneCollapsed(
         identity("update_event"),
         {
           ...target,
@@ -152,7 +160,7 @@ describe("Calendar Action review", () => {
     expect(card.textContent).not.toContain("Test conference room");
     expect(card.textContent).not.toContain("attendee@example.test");
     const review = await mount(
-      appActionRendering.renderDetailsArguments(
+      googleCalendarRendering.renderDetailsArguments(
         identity("update_event"),
         {
           ...target,
@@ -178,27 +186,27 @@ describe("Calendar Action review", () => {
       attendees: ["guest@example.test"],
       location: "Conference room",
     };
-    const collapsed = await mount(appActionRendering.renderPaneCollapsed(create, args));
-    const review = await mount(appActionRendering.renderDetailsArguments(create, args));
+    const collapsed = await mount(googleCalendarRendering.renderPaneCollapsed(create, args));
+    const review = await mount(googleCalendarRendering.renderDetailsArguments(create, args));
     expect(collapsed.textContent).toContain("Planning");
     expect(collapsed.textContent).not.toContain("guest@example.test");
     expect(review.textContent).toContain("guest@example.test");
     expect(review.textContent).toContain("Conference room");
-    expect(appActionRendering.actionOffersCardDecisionButtons(create, args)).toBe(false);
+    expect(googleCalendarRendering.actionOffersCardDecisionButtons(create, args)).toBe(false);
 
     const list = identity("list_events");
     const page = { max_results: 5, page_token: "next" };
-    expect((await mount(appActionRendering.renderPaneCollapsed(list, page))).textContent).not.toContain(
+    expect((await mount(googleCalendarRendering.renderPaneCollapsed(list, page))).textContent).not.toContain(
       "Results per page"
     );
-    expect((await mount(appActionRendering.renderDetailsArguments(list, page))).textContent).toContain(
+    expect((await mount(googleCalendarRendering.renderDetailsArguments(list, page))).textContent).toContain(
       "Results per page · 5"
     );
   });
 
   it("shows only supplied changes and distinguishes clears", async () => {
     const review = await mount(
-      appActionRendering.renderDetailsArguments(identity("update_event"), {
+      googleCalendarRendering.renderDetailsArguments(identity("update_event"), {
         ...target,
         description: null,
         location: "",
@@ -230,7 +238,7 @@ describe("Calendar Action review", () => {
         : undefined
     );
     const action = identity("delete_event");
-    const review = await mount(appActionRendering.renderDetailsArguments(action, target, "request-1", true));
+    const review = await mount(googleCalendarRendering.renderDetailsArguments(action, target, "request-1", true));
     await vi.waitFor(() =>
       expect([...review.querySelectorAll("a")].map((anchor) => anchor.href)).toEqual([link, calendarLink])
     );
@@ -240,7 +248,7 @@ describe("Calendar Action review", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toBe("request-1");
 
-    const receipt = await mount(appActionRendering.renderDetailsArguments(action, target, "request-1"));
+    const receipt = await mount(googleCalendarRendering.renderDetailsArguments(action, target, "request-1"));
     expect(receipt.textContent).toContain(target.event_id);
     expect(receipt.textContent).toContain(target.calendar_id);
     expect(receipt.textContent).not.toContain("Facilities coordination");
@@ -257,12 +265,12 @@ describe("Calendar Action review", () => {
         ? { calendar: { calendarId: target.calendar_id, summary: "Facilities calendar" } }
         : undefined
     );
-    const review = await mount(appActionRendering.renderDetailsArguments(identity(name), args, "request-1", true));
+    const review = await mount(googleCalendarRendering.renderDetailsArguments(identity(name), args, "request-1", true));
     await vi.waitFor(() => expect(review.querySelector("a")?.href).toBe(calendarLink));
     expect(review.textContent).toContain("Calendar · Facilities calendar");
     expect(review.textContent).not.toContain(target.calendar_id);
 
-    const receipt = await mount(appActionRendering.renderDetailsArguments(identity(name), args, "request-1"));
+    const receipt = await mount(googleCalendarRendering.renderDetailsArguments(identity(name), args, "request-1"));
     expect(receipt.textContent).toContain(target.calendar_id);
     expect(receipt.querySelector("a")).toBeNull();
     expect(sent).toHaveLength(1);
@@ -274,13 +282,13 @@ describe("Calendar Action review", () => {
       calendar: { calendarId: "other@example.test", summary: "Unrelated calendar" },
     }));
     const primary = await mount(
-      appActionRendering.renderDetailsArguments(identity("list_events"), {}, "primary-request", true)
+      googleCalendarRendering.renderDetailsArguments(identity("list_events"), {}, "primary-request", true)
     );
     expect(primary.textContent).toContain("Primary calendar");
     expect(primary.querySelector("a")).toBeNull();
 
     const review = await mount(
-      appActionRendering.renderDetailsArguments(identity("get_event"), target, "request-1", true)
+      googleCalendarRendering.renderDetailsArguments(identity("get_event"), target, "request-1", true)
     );
     await vi.waitFor(() => expect(review.querySelector("a")?.href).toBe(link));
     expect(review.textContent).toContain(target.calendar_id);
@@ -294,7 +302,7 @@ describe("Calendar Action review", () => {
       throw new ConnectError("missing", Code.NotFound);
     });
     const view = await mount(
-      appActionRendering.renderDetailsArguments(identity("delete_event"), target, "missing", true)
+      googleCalendarRendering.renderDetailsArguments(identity("delete_event"), target, "missing", true)
     );
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(view.textContent).toContain(target.event_id);
@@ -305,7 +313,7 @@ describe("Calendar Action review", () => {
 
   it("keeps unrecognized mutation arguments available as recorded data", async () => {
     const view = await mount(
-      appActionRendering.renderDetailsArguments(identity("update_event"), { ...target, send_updates: "all" })
+      googleCalendarRendering.renderDetailsArguments(identity("update_event"), { ...target, send_updates: "all" })
     );
     expect(view.textContent).toContain("Details shown as recorded data");
     expect(view.textContent).toContain('"send_updates": "all"');
@@ -315,14 +323,14 @@ describe("Calendar Action review", () => {
 describe("Calendar Action results", () => {
   it("keeps the ordinary argument view available before an event result exists", () => {
     const action = identity("get_event");
-    expect(appActionRendering.renderActionCall(action, target, undefined, "pending")).toEqual({
+    expect(googleCalendarRendering.renderActionCall(action, target, undefined, "pending")).toEqual({
       content: null,
       includesResult: false,
     });
   });
 
   it("keeps the requested event ID when the result names a different event", async () => {
-    const call = appActionRendering.renderActionCall(
+    const call = googleCalendarRendering.renderActionCall(
       identity("get_event"),
       target,
       success({ event_id: "different-event", summary: "A different event" }),
@@ -338,13 +346,15 @@ describe("Calendar Action results", () => {
     const action = identity("list_event_instances");
     const args = { calendar_id: target.calendar_id, recurring_event_id: "series-1" };
     const page = { events: [], summary: "Recorded Facilities calendar" };
-    const call = appActionRendering.renderActionCall(action, args, success(page), "completed");
+    const call = googleCalendarRendering.renderActionCall(action, args, success(page), "completed");
     expect(call?.includesResult).toBe(true);
     const view = await mount(call?.content);
     expect(view.querySelector("a")?.href).toBe(calendarLink);
     expect(view.textContent).toContain("series-1");
     expect(view.textContent).not.toContain(target.calendar_id);
-    expect(appActionRendering.renderActionCall(action, args, success({ events: [] }), "completed")).toBeUndefined();
+    expect(
+      googleCalendarRendering.renderActionCall(action, args, success({ events: [] }), "completed")
+    ).toBeUndefined();
   });
 
   it("links a recorded calendar title using the exact non-primary ID in the saved list arguments", async () => {
@@ -354,7 +364,7 @@ describe("Calendar Action results", () => {
       throw new Error("Calendar receipt should not look up data");
     });
     const receipt = await mount(
-      appActionRendering.renderDetailsResult(action, result, {
+      googleCalendarRendering.renderDetailsResult(action, result, {
         requestId: "completed",
         arguments: { calendar_id: target.calendar_id },
       })
@@ -363,7 +373,7 @@ describe("Calendar Action results", () => {
     expect(receipt.querySelector("a")?.href).toBe(calendarLink);
 
     const primary = await mount(
-      appActionRendering.renderDetailsResult(action, result, {
+      googleCalendarRendering.renderDetailsResult(action, result, {
         requestId: "completed",
         arguments: { calendar_id: "primary" },
       })
@@ -373,7 +383,7 @@ describe("Calendar Action results", () => {
 
     const longId = "設備".repeat(180);
     const oversized = await mount(
-      appActionRendering.renderDetailsResult(action, result, {
+      googleCalendarRendering.renderDetailsResult(action, result, {
         requestId: "completed",
         arguments: { calendar_id: longId },
       })
@@ -385,7 +395,7 @@ describe("Calendar Action results", () => {
 
   it("renders linked all-day events and cancelled occurrences without leaking page tokens", async () => {
     const agenda = await mount(
-      appActionRendering.renderDetailsResult(
+      googleCalendarRendering.renderDetailsResult(
         identity("list_events"),
         success({
           summary: "Facilities calendar",
@@ -413,12 +423,12 @@ describe("Calendar Action results", () => {
 
   it("accepts an empty agenda and keeps unexpected or distinct outputs on the generic path", async () => {
     const action = identity("list_event_instances");
-    const blank = await mount(appActionRendering.renderDetailsResult(action, success({ events: [] })));
+    const blank = await mount(googleCalendarRendering.renderDetailsResult(action, success({ events: [] })));
     expect(blank.textContent).toContain("No events on this page");
-    expect(appActionRendering.renderDetailsResult(action, success({ items: [] }))).toBeUndefined();
+    expect(googleCalendarRendering.renderDetailsResult(action, success({ items: [] }))).toBeUndefined();
     const valid = success({ events: [] });
     expect(
-      appActionRendering.renderDetailsResult(action, {
+      googleCalendarRendering.renderDetailsResult(action, {
         ...valid,
         content: [...valid.content, { type: "text", text: "Provider note" }],
       })
@@ -427,7 +437,7 @@ describe("Calendar Action results", () => {
 
   it("renders a title as plain text if the provider link is outside Google Calendar", async () => {
     const result = await mount(
-      appActionRendering.renderDetailsResult(
+      googleCalendarRendering.renderDetailsResult(
         identity("get_event"),
         success({
           event_id: "evt1",
@@ -447,12 +457,12 @@ describe("Calendar Action results", () => {
       structuredContent: { result: null },
       _meta: { fastmcp: { wrap_result: true } },
     });
-    const result = await mount(appActionRendering.renderDetailsResult(action, wrapped));
+    const result = await mount(googleCalendarRendering.renderDetailsResult(action, wrapped));
     expect(result.textContent).toContain("Deletion confirmed.");
-    expect(appActionRendering.renderDetailsResult(action, { content: [], isError: true })).toBeUndefined();
-    expect(appActionRendering.renderDetailsResult(action, success({ unexpected: true }))).toBeUndefined();
+    expect(googleCalendarRendering.renderDetailsResult(action, { content: [], isError: true })).toBeUndefined();
+    expect(googleCalendarRendering.renderDetailsResult(action, success({ unexpected: true }))).toBeUndefined();
     expect(
-      appActionRendering.renderDetailsResult(action, {
+      googleCalendarRendering.renderDetailsResult(action, {
         content: [{ type: "text", text: "Provider message" }],
         isError: false,
       })

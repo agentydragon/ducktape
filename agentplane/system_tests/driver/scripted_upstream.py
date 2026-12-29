@@ -95,7 +95,7 @@ class ScriptedUpstream:
         # Prefixes, like the runner tests' catch-all endpoint: a harness's side calls reach the same queue.
         app.router.add_post("/v1/messages{tail:.*}", self._serve_messages)
         app.router.add_post("/v1/responses{tail:.*}", self._serve_responses)
-        # Codex's Responses WebSocket mode, which LLM ingress relays for a sandbox caller.
+        # Codex's Responses WebSocket mode, which LLM ingress relays for an Environment caller.
         app.router.add_get("/v1/responses", self._serve_responses_socket)
         runner = web.AppRunner(app, handler_cancellation=True)
         await runner.setup()

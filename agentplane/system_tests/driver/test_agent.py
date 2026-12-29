@@ -46,7 +46,7 @@ def _create_error(status: int) -> httpx.HTTPStatusError:
 
 async def test_agent_rejects_an_empty_environment_uid_before_creating_a_session() -> None:
     client = create_autospec(Client, instance=True)
-    with pytest.raises(ValueError, match="Sandbox UID must be nonempty"):
+    with pytest.raises(ValueError, match="Environment UID must be nonempty"):
         await _create_agent(client, environment_uid="")
     client.create_session_and_wait.assert_not_called()
 

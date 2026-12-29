@@ -1,4 +1,4 @@
-"""Ownership behavior for the native Kubernetes Sandbox adapter."""
+"""Ownership behavior for the native Kubernetes Environment adapter."""
 
 import asyncio
 from typing import cast
@@ -31,7 +31,7 @@ def _environment(created: EnvironmentTarget | BaseException) -> EnvironmentServi
     return cast(EnvironmentServiceClient, environment)
 
 
-OWNED = EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
+OWNED = EnvironmentTarget(name="owned-environment", uid="owned-uid")
 
 
 async def test_fresh_identity_can_reach_the_watch_after_initial_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -72,8 +72,8 @@ async def test_other_create_failures_are_not_replayed(monkeypatch: pytest.Monkey
     monkeypatch.setattr(central_sampler, "delete_scenario_identity", delete_identity)
 
     with pytest.raises(type(failure)) as caught:
-        async with central_sampler._owned_native_environment(cluster, environment, "owned-sandbox", "pod"):
-            pytest.fail("an unknown create must not enter the Sandbox scope")
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", "pod"):
+            pytest.fail("an unknown create must not enter the Environment scope")
 
     assert caught.value is failure
     create_identity.assert_awaited_once()
@@ -81,7 +81,7 @@ async def test_other_create_failures_are_not_replayed(monkeypatch: pytest.Monkey
     delete_identity.assert_not_awaited()
 
 
-async def test_acknowledged_native_sandbox_waits_for_release_after_cancellation(
+async def test_acknowledged_native_environment_waits_for_release_after_cancellation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cluster = _cluster()
@@ -97,10 +97,10 @@ async def test_acknowledged_native_sandbox_waits_for_release_after_cancellation(
 
     async def release(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
         released.append(target)
-        events.append("sandbox-release-started")
+        events.append("environment-release-started")
         release_started.set()
         await allow_release.wait()
-        events.append("sandbox-released")
+        events.append("environment-released")
 
     async def delete_identity_after_release(_cluster: Cluster, _identity: object) -> None:
         events.append("identity-deleted")
@@ -109,12 +109,12 @@ async def test_acknowledged_native_sandbox_waits_for_release_after_cancellation(
     monkeypatch.setattr(environment_cleanup, "delete_environment", release)
     entered = asyncio.Event()
 
-    async def use_sandbox() -> None:
-        async with central_sampler._owned_native_environment(cluster, environment, "owned-sandbox", "pod"):
+    async def use_environment() -> None:
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", "pod"):
             entered.set()
             await asyncio.Event().wait()
 
-    running = asyncio.create_task(use_sandbox())
+    running = asyncio.create_task(use_environment())
     await asyncio.wait_for(entered.wait(), timeout=5)
     running.cancel("scenario cancelled")
     await asyncio.wait_for(release_started.wait(), timeout=5)
@@ -126,7 +126,7 @@ async def test_acknowledged_native_sandbox_waits_for_release_after_cancellation(
         await running
 
     assert released == [OWNED]
-    assert events == ["sandbox-release-started", "sandbox-released", "identity-deleted"]
+    assert events == ["environment-release-started", "environment-released", "identity-deleted"]
     delete_identity.assert_awaited_once_with(cluster, identity)
 
 
@@ -144,7 +144,7 @@ async def test_native_cleanup_keeps_scenario_failure_and_records_cleanup_failure
 
     async def fail_release(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
         assert target == OWNED
-        events.append("sandbox-release")
+        events.append("environment-release")
         raise RuntimeError("native cleanup failed")
 
     monkeypatch.setattr(central_sampler, "create_scenario_identity", AsyncMock(return_value=identity))
@@ -152,12 +152,12 @@ async def test_native_cleanup_keeps_scenario_failure_and_records_cleanup_failure
     monkeypatch.setattr(environment_cleanup, "delete_environment", fail_release)
 
     with pytest.raises(AssertionError, match="scenario failed") as raised:
-        async with central_sampler._owned_native_environment(cluster, environment, "owned-sandbox", "pod"):
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", "pod"):
             raise scenario_error
 
     assert raised.value is scenario_error
-    assert raised.value.__notes__ == ["Sandbox cleanup also failed (RuntimeError)."]
-    assert events == ["sandbox-release", "identity-delete"]
+    assert raised.value.__notes__ == ["Environment cleanup also failed (RuntimeError)."]
+    assert events == ["environment-release", "identity-delete"]
 
 
 if __name__ == "__main__":

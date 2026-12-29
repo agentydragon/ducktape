@@ -1,4 +1,4 @@
-"""Sandbox runner data capture and cleanup diagnostics for deployed system tests."""
+"""Environment runner data capture and cleanup diagnostics for deployed system tests."""
 
 import asyncio
 import json
@@ -141,7 +141,7 @@ async def capture_cleanup_diagnostics(
         artifact_dir = undeclared_outputs_dir() / f"dispatcher-cleanup-{name}-{capture_id}"
         artifact_dir.mkdir(parents=True)
         diagnostics: dict[str, object] = {
-            "sandbox": name,
+            "environment": name,
             "capture_id": capture_id,
             "session_ids": session_ids,
             "command_ids": command_ids,
@@ -153,7 +153,7 @@ async def capture_cleanup_diagnostics(
 
         persist()
         commands = {
-            "sandbox_record": records_command(cluster.namespace, name),
+            "environment_record": records_command(cluster.namespace, name),
             "pod": ("get", "pod", name, "-o", "json"),
             "environment_runtime_log": (
                 "logs",
@@ -182,7 +182,7 @@ async def capture_cleanup_diagnostics(
                 "--since=10m",
                 "--timestamps",
             ),
-            "sandbox_controller_log": (
+            "environment_controller_log": (
                 "logs",
                 "deployment/sessions",
                 "--all-containers",
