@@ -1,11 +1,28 @@
--- name: ExportBacklog :one
-SELECT count(*) FILTER (WHERE pending.pending_entries > 0) AS pending_sessions,
-    COALESCE(sum(pending.pending_entries), 0)::bigint AS pending_entries
-FROM (
-    SELECT GREATEST(ss.cursor - COALESCE(cp.cursor, 0), 0)::bigint AS pending_entries
+-- Keep the aggregate queue depths beside each pending Session's checkpoint cursor. The event head may be
+-- stored as an ordinary row or inside a bounded packed block.
+-- name: ExportBacklog :many
+WITH pending AS (
+    SELECT ss.id, GREATEST(ss.cursor - COALESCE(cp.cursor, 0), 0)::bigint AS depth,
+        (COALESCE(cp.cursor, 0) + 1)::bigint AS next_seq
     FROM sampler_session ss
     LEFT JOIN sampler_export_checkpoint cp ON cp.session_id = ss.id AND cp.destination = sqlc.arg(destination)::text
-) pending;
+    WHERE ss.cursor > COALESCE(cp.cursor, 0)
+)
+SELECT p.depth, p.next_seq,
+    COALESCE(head.first_seq, 0)::bigint AS first_seq,
+    COALESCE(head.last_seq, 0)::bigint AS last_seq,
+    head.payload
+FROM pending p
+LEFT JOIN LATERAL (
+    SELECT e.sequence AS first_seq, e.sequence AS last_seq, e.entry AS payload
+    FROM sampler_event e WHERE e.session_id = p.id AND e.sequence = p.next_seq
+    UNION ALL
+    SELECT b.first_sequence, b.last_sequence, b.payload
+    FROM sampler_event_block b WHERE b.session_id = p.id
+        AND b.first_sequence BETWEEN p.next_seq - sqlc.arg(block_lookback)::bigint AND p.next_seq
+        AND b.last_sequence >= p.next_seq
+    LIMIT 1
+) head ON true;
 
 -- name: PendingExportSessions :many
 SELECT ss.id, GREATEST(ss.cursor - COALESCE(cp.cursor, 0), 0)::bigint AS entries,

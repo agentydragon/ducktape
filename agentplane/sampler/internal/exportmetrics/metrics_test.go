@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -28,6 +29,31 @@ func TestRegisterReportsAggregateBacklog(t *testing.T) {
 		if !ok || len(data.DataPoints) != 1 || data.DataPoints[0].Value != want || len(data.DataPoints[0].Attributes.ToSlice()) != 0 {
 			t.Fatalf("%s = %#v, want one aggregate gauge with value %d", name, got[name].Data, want)
 		}
+	}
+}
+
+func TestOldestPendingAge(t *testing.T) {
+	provider, reader := metrics.New(t)
+	backlog := Backlog{PendingEntries: 1, OldestPendingAt: time.Now().Add(-time.Minute)}
+	registration, err := Register(provider.Meter("test"), func(context.Context) (Backlog, error) {
+		return backlog, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registration.Unregister()
+	const name = "sampler_history_export_oldest_pending_age_seconds"
+	age := metrics.Collect(t, reader)[name].Data.(metricdata.Gauge[float64]).DataPoints[0]
+	if age.Value < 60 || age.Attributes.Len() != 0 {
+		t.Fatalf("oldest age = %+v", age)
+	}
+	backlog.OldestPendingAt = time.Time{}
+	if metrics.Collect(t, reader)[name].Data != nil {
+		t.Fatal("unknown age reported for nonempty queue")
+	}
+	backlog = Backlog{}
+	if age := metrics.Collect(t, reader)[name].Data.(metricdata.Gauge[float64]).DataPoints[0].Value; age != 0 {
+		t.Fatalf("empty backlog age = %f", age)
 	}
 }
 

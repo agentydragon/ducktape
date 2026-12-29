@@ -15,7 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-
+	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -39,6 +39,28 @@ const (
 type Backlog struct {
 	Sessions, Behind int
 	EventsBehind     uint64
+}
+
+// RegisterSamplerFoldBacklog includes parked work even when no folds commit.
+// All History replicas see the same database. A metadata-only change can
+// enqueue a Session without putting its Thread cursor behind.
+func RegisterSamplerFoldBacklog(meter metric.Meter, db *sql.DB, samplerActor string, timeout time.Duration) (metric.Registration, error) {
+	pending, err := meter.Int64ObservableGauge("agentplane_history_sampler_pending_fold_entries",
+		metric.WithDescription("Committed Sampler cursors beyond the Thread projection checkpoint"))
+	if err != nil {
+		return nil, err
+	}
+	return meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		entries, err := sqlcdb.New(db).SamplerFoldBacklog(ctx, samplerActor)
+		if err != nil {
+			slog.WarnContext(ctx, "cannot sample Sampler fold backlog", "error", err)
+			return nil
+		}
+		observer.ObserveInt64(pending, entries)
+		return nil
+	}, pending)
 }
 
 // bugError is a panic in the fold itself, which stops it rather than retrying.

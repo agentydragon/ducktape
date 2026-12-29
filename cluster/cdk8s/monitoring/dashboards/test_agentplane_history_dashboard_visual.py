@@ -27,6 +27,24 @@ def _samples() -> str:
             value = base * (i + 5 * wave + 5 if counter else 1 + wave / 3)
             lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
 
+    exporter = 'job="agentplane/central-sampler"'
+    for instance in ("a", "b"):
+        labels = f'{exporter},instance="{instance}"'
+        series("sampler_history_export_pending_entries", labels, 800)
+        series("sampler_history_export_oldest_pending_age_seconds", labels, 4)
+        series("agentplane_history_sampler_pending_fold_entries", f'{job},instance="{instance}"', 200)
+    for metric, labels, scale in (
+        ("agentplane_history_sampler_event_age_seconds_bucket", f'{job},stage="append"', 1),
+        ("sampler_history_export_ack_age_seconds_bucket", exporter, 1.3),
+        ("agentplane_history_sampler_event_age_seconds_bucket", f'{job},stage="thread"', 2),
+    ):
+        # Keep each interval's bucket increments cumulative, including during a burst.
+        for le, fraction in ((0.1, 0.4), (1, 0.99), (5, 1), ("+Inf", 1)):
+            total = 0.0
+            for i, timestamp in enumerate(range(_START - 300, _END + 1, 30)):
+                total += 100 if fraction == 1 else 100 * fraction / (scale + 0.2 * (1 + math.sin(i / 10)))
+                lines.append(f'{metric}{{{labels},le="{le}"}} {total} {timestamp}')
+
     for writer, trigger in (("sampler", "sampler_batch"), ("runner", "heartbeat")):
         labels = f'{job},writer="{writer}",trigger="{trigger}"'
         for suffix, size in (("entries", 32), ("wire_bytes", 65536)):
@@ -69,6 +87,10 @@ async def test_history_dashboard_visual(tmp_path: Path, test_outputs: BoundTestO
         await capture_dashboard(view)
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
         for title, legends in (
+            ("Oldest Sampler event awaiting a completed snapshot", ("Oldest pending",)),
+            ("Sampler cursors awaiting snapshot or projection", ("Snapshot pending", "Thread pending")),
+            ("Sampler event age at each stage · median", ("History commit", "Sampler ACK", "Thread commit")),
+            ("Sampler event age at each stage · p95", ("History commit", "Sampler ACK", "Thread commit")),
             ("Where new events went", ("ordinary_insert", "packed_fresh", "settled_fresh")),
             ("Packing decisions", ("partial_too_few_fresh", "partial_sealed", "full_sealed")),
             ("Ordinary row churn", ("New inserts", "Deleted by packing", "Settlement rewrites")),
