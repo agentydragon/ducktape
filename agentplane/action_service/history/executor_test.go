@@ -12,7 +12,6 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/history"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
@@ -192,7 +191,7 @@ func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &historypb.HistoryService_ServiceDesc)
 	request := requestFor("get_session_summary", map[string]any{"session_id": serviceexectest.SessionID})
 
-	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
 	outcome, err := executor.Attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionSucceeded ||
 		!proto.Equal(backend.GotSummary, &historypb.GetSessionSummaryRequest{SessionId: serviceexectest.SessionID}) {
@@ -307,7 +306,7 @@ func TestHistoryExecutionProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for action := range executor.Actions() {
-		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
+		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}
@@ -323,7 +322,7 @@ func TestHistoryWaitGroupOffersOnlyTheWaitUnderBothAuthorities(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(executor.Actions())); !slices.Equal(got, []string{"wait_for_turn"}) {
 		t.Fatalf("history_wait Actions = %v", got)
 	}
-	for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
+	for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE} {
 		if !executor.SupportsExecutionProfile("wait_for_turn", mode) {
 			t.Errorf("wait_for_turn does not support %s", mode)
 		}

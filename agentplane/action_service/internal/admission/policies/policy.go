@@ -14,8 +14,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/sets"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/approval"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
@@ -108,9 +108,9 @@ func (p Policy) lists(action store.ActionIdentity, aliases ...string) bool {
 }
 
 // evaluate tests the Action and profile before evaluating the kind-specific constraints.
-func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, profile *executionprofile.Profile, arguments map[string]any, visibility Visibility, aliases ...string) Outcome {
+func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, profile *action_servicepb.ExecutionProfile, arguments map[string]any, visibility Visibility, aliases ...string) Outcome {
 	if _, ok := p.Kind.(CallerIdentity); ok {
-		if profile == nil || profile.Mode != executionprofile.CallerIdentity {
+		if profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 			return NotMatched{Reason: "requires caller identity execution"}
 		}
 		return Matched{Explanation: "runs under the caller's own authority"}
@@ -122,7 +122,7 @@ func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, profi
 		if profile != nil {
 			return NotMatched{Reason: "policy matches unprofiled requests only"}
 		}
-	} else if profile == nil || *p.ExecutionProfileID != profile.ID {
+	} else if profile == nil || *p.ExecutionProfileID != profile.GetId() {
 		return NotMatched{Reason: fmt.Sprintf("policy requires execution profile %q", *p.ExecutionProfileID)}
 	}
 	kind, ok := p.Kind.(listedKind)

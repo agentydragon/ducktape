@@ -26,7 +26,7 @@ go_test(
     embed = [":informer"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/action_service/client/executionprofile",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/internal/admission/policies",
         "//agentplane/action_service/internal/store",
         "//agentplane/identity/auth",

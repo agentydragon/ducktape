@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
@@ -28,7 +28,7 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
 	list := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-1"})
-	list.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
+	list.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY}
 	listOutcome, err := executor.Attempt(t.Context(), list)
 	if err != nil || listOutcome.State != store.ExecutionSucceeded {
 		t.Fatalf("list outcome=%+v error=%v", listOutcome, err)
@@ -142,7 +142,7 @@ func TestServiceProfileResumesTheEnvironmentWithTheAdmittedToken(t *testing.T) {
 	request := requestFor("resume", map[string]any{
 		"environment_uid": "environment-uid-1", "resume_token": "persisted-token",
 	})
-	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
 	outcome, err := executor.Attempt(t.Context(), request)
 	want := &environmentpb.ResumeEnvironmentRequest{
 		EnvironmentUid: "environment-uid-1", ResumeToken: "persisted-token",
@@ -167,7 +167,7 @@ func TestServiceProfileCreatesAndDeletes(t *testing.T) {
 			"kubernetes_vm":     map[string]any{},
 		},
 	}
-	profile := &executionprofile.Profile{Mode: executionprofile.ActionService}
+	profile := &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
 	args["preset"] = "forged"
 	spoof := requestFor("create", args)
 	spoof.ExecutionProfile = profile
@@ -203,7 +203,7 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
 	request := requestFor("create_volume", volumeArguments())
-	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
 	pool := requestFor("get_storage_pool", map[string]any{"name": "builds"})
 	pool.ExecutionProfile = request.ExecutionProfile
 	if outcome, err := executor.Attempt(t.Context(), pool); err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
@@ -264,7 +264,7 @@ func TestEnvironmentExecutionProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for action := range executor.Actions() {
-		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
+		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/google/uuid"
 	"github.com/sethvargo/go-retry"
@@ -257,7 +258,7 @@ func (w *Worker) execute(executions, writes context.Context, lease *Lease) store
 	if executions.Err() != nil {
 		return stopped
 	}
-	if profile := request.ExecutionProfile; profile != nil && !profile.Mode.Known() {
+	if profile := request.ExecutionProfile; profile != nil && !executionprofile.Known(profile.GetMode()) {
 		return Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 	}
 	executor, ready := w.executors.Route(request.Action)

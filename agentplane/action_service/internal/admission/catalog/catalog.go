@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -188,7 +189,7 @@ type Catalog struct {
 	// mu guards which group each key holds, and changed.
 	mu       sync.RWMutex
 	groups   map[string]*Group
-	profiles map[string]executionprofile.Profile
+	profiles map[string]*action_servicepb.ExecutionProfile
 	// changed is closed by the next Update; nil in the zero Catalog, which never changes.
 	changed chan struct{}
 }
@@ -227,21 +228,21 @@ func (c *Catalog) Changed() <-chan struct{} {
 	return c.changed
 }
 
-// Profiles are the configured execution profiles in stable ID order.
-func (c *Catalog) Profiles() iter.Seq2[string, executionprofile.Profile] {
-	return func(yield func(string, executionprofile.Profile) bool) {
+// Profiles are copies of the configured execution profiles in stable ID order.
+func (c *Catalog) Profiles() iter.Seq2[string, *action_servicepb.ExecutionProfile] {
+	return func(yield func(string, *action_servicepb.ExecutionProfile) bool) {
 		for _, id := range slices.Sorted(maps.Keys(c.profiles)) {
-			if !yield(id, c.profiles[id]) {
+			if !yield(id, proto.CloneOf(c.profiles[id])) {
 				return
 			}
 		}
 	}
 }
 
-// Profile reads one configured profile by ID.
-func (c *Catalog) Profile(id string) (executionprofile.Profile, bool) {
+// Profile reads a copy of one configured profile by ID.
+func (c *Catalog) Profile(id string) (*action_servicepb.ExecutionProfile, bool) {
 	profile, found := c.profiles[id]
-	return profile, found
+	return proto.CloneOf(profile), found
 }
 
 // Update changes the group under key while the catalog serves, as the group's executor learns its backend's Actions
@@ -354,12 +355,12 @@ func New(
 	patternBudget time.Duration,
 ) (*Catalog, error) {
 	c := &Catalog{
-		groups: make(map[string]*Group, len(groups)), profiles: make(map[string]executionprofile.Profile, len(profiles)),
+		groups: make(map[string]*Group, len(groups)), profiles: make(map[string]*action_servicepb.ExecutionProfile, len(profiles)),
 		changed: make(chan struct{}),
 	}
 	for id, profile := range profiles {
-		c.profiles[id] = executionprofile.Profile{
-			ID: id, Mode: executionprofile.ModeFromProto(profile.GetExecutionMode()), Description: profile.GetDescription(),
+		c.profiles[id] = &action_servicepb.ExecutionProfile{
+			Id: id, Mode: profile.GetExecutionMode(), Description: profile.GetDescription(),
 		}
 	}
 	presentationBindings := make(map[string]string)
@@ -369,10 +370,10 @@ func New(
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
 		if group.CallerProfileID != "" || group.ServiceProfileID != "" {
-			if _, ok := group.Executor.(ServiceBinding); !ok || len(group.DirectTools) != 0 || c.profiles[group.CallerProfileID].Mode != executionprofile.CallerIdentity {
+			if _, ok := group.Executor.(ServiceBinding); !ok || len(group.DirectTools) != 0 || c.profiles[group.CallerProfileID].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 				return nil, fmt.Errorf("group %s: automatic direct tools require a reflected group, caller profile and no explicit direct_tools", key)
 			}
-			if id := group.ServiceProfileID; id != "" && c.profiles[id].Mode != executionprofile.ActionService {
+			if id := group.ServiceProfileID; id != "" && c.profiles[id].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
 				return nil, fmt.Errorf("group %s: invalid service profile", key)
 			}
 			for name, ids := range group.ActionProfileOverrides {

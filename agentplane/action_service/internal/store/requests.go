@@ -13,7 +13,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
@@ -154,11 +153,10 @@ func decodeRequest(row sqlcdb.ActionRequest) (requestRow, error) {
 		if err := proto.Unmarshal(row.ExecutionProfileProto, stored); err != nil {
 			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
 		}
-		profile := executionprofile.FromProto(stored)
-		if err := validateExecutionProfile(profile, false); err != nil {
+		if err := validateExecutionProfile(stored, false); err != nil {
 			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
 		}
-		r.ExecutionProfile = &profile
+		r.ExecutionProfile = stored
 	}
 	if err := r.Action.Validate(); err != nil {
 		return requestRow{}, fmt.Errorf("request %s typed Action identity: %w", r.ID, err)
@@ -447,7 +445,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 	}
 	var executionProfile []byte
 	if input.ExecutionProfile != nil {
-		executionProfile, err = proto.Marshal(input.ExecutionProfile.Proto())
+		executionProfile, err = proto.Marshal(input.ExecutionProfile)
 		if err != nil {
 			return ActionRequest{}, fmt.Errorf("encode execution profile: %w", err)
 		}

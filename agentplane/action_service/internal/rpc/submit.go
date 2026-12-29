@@ -126,7 +126,7 @@ func submission(request *action_servicepb.SubmitActionRequestRequest) (store.Act
 	return input, arguments.(map[string]any), nil
 }
 
-func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*executionprofile.Profile, error) {
+func (s *Service) executionProfile(definition catalog.ActionDefinition, requestedID *string) (*action_servicepb.ExecutionProfile, error) {
 	id, err := executionprofile.SelectID(definition.AllowedProfiles, requestedID)
 	if err != nil {
 		return nil, invalidRequest("%s", err)
@@ -138,7 +138,7 @@ func (s *Service) executionProfile(definition catalog.ActionDefinition, requeste
 	if !found {
 		return nil, status.Error(codes.Unavailable, "the selected execution profile is no longer configured")
 	}
-	return &profile, nil
+	return profile, nil
 }
 
 // runnable is the definition of an Action this service runs. One the catalog does not offer, or of a group no
@@ -160,7 +160,7 @@ func (s *Service) runnable(ctx context.Context, action store.ActionIdentity) (ca
 // decide asks the decision provider about the request, against the caller's bindings as the policy index holds them
 // now. Nothing is decided while the index is unavailable. Bindings name only Identities, so a ServiceAccount caller has
 // none.
-func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, profile *executionprofile.Profile, arguments map[string]any, aliases ...string) policies.Decision {
+func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, profile *action_servicepb.ExecutionProfile, arguments map[string]any, aliases ...string) policies.Decision {
 	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
 	var bindings []policies.Binding

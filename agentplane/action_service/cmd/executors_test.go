@@ -298,8 +298,8 @@ func TestReflectedActionRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	self, _ := groups.Profile("self")
-	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "read_thread"}, RPCMethod: before.RPCMethod, ExecutionProfile: &self}
-	if !supportsAuthority(groups, snapshot.actions["FetchThread"], &self) {
+	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "read_thread"}, RPCMethod: before.RPCMethod, ExecutionProfile: self}
+	if !supportsAuthority(groups, snapshot.actions["FetchThread"], self) {
 		t.Fatal("caller mode unexpectedly unavailable")
 	}
 	rejected := func() {

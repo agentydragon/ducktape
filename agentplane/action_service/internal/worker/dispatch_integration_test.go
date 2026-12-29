@@ -75,11 +75,11 @@ func TestStoredProfileFieldsRemainReadableWithoutDispatchingUnknownModes(t *test
 	e := &executor{step: succeed}
 	run(t, f.Store, e, testTiming(), f.dispatches(t))
 	accepted := f.Await(t, known, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
-	if got := accepted.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+	if got := accepted.ExecutionProfile; got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 		t.Fatalf("known mode with additive field = %v", got)
 	}
 	refused := f.Await(t, future, action_servicepb.ActionState_ACTION_STATE_FAILED)
-	if got := refused.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED || got.GetId() != "stored-profile" {
+	if got := refused.ExecutionProfile; got.GetMode() != 99 || got.GetId() != "stored-profile" {
 		t.Fatalf("future profile receipt = %v", got)
 	}
 	if got := dispatchtest.ErrorKind(t, refused); got != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED {
