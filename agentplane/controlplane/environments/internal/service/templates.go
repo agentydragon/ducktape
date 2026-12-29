@@ -125,7 +125,7 @@ func templateUID(raw string) (uuid.UUID, error) {
 	return uid, nil
 }
 
-// templateSpec decodes a requested spec strictly and checks it can start a Sandbox.
+// templateSpec decodes a requested spec strictly and checks it can start an Environment.
 func templateSpec(raw *structpb.Struct) (*templatespec.EnvironmentTemplateSpec, error) {
 	if raw == nil {
 		return nil, status.Error(codes.InvalidArgument, "spec is required")

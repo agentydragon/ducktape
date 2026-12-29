@@ -42,7 +42,7 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 	if identity.identity == nil && !broad {
 		return status.Error(codes.NotFound, "environment not found")
 	}
-	// changedRows names changed Sandboxes and rowsReconnected wakes after any change or listener reconnect; a
+	// changedRows names changed Environments and rowsReconnected wakes after any change or listener reconnect; a
 	// reconnect (a new generation) lost the names of changes made meanwhile.
 	changedRows := newNameQueue()
 	rowsReconnected, stop, err := s.records.SubscribeNames(func(name types.NamespacedName) {
@@ -55,7 +55,7 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 	}
 	defer stop()
 	generation := s.records.Generation()
-	// A VM Pod may not have the Sandbox's name. Index each current incarnation by Pod name.
+	// A VM Pod may not have the Environment's name. Index each current incarnation by Pod name.
 	pods, err := s.watchCollection(ctx, &corev1.PodList{})
 	if err != nil {
 		return err
@@ -287,7 +287,7 @@ func (s *Service) collectionSnapshot(ctx context.Context, caller environmentCall
 	return result, nil
 }
 
-// collectionItem rereads only the Sandbox affected by a source event. The returned Pod name is
+// collectionItem rereads only the Environment affected by a source event. The returned Pod name is
 // tracked even when the item is not currently visible, so a later incarnation event can reconcile it.
 func (s *Service) collectionItem(ctx context.Context, caller environmentCaller, broad bool, name string) (*environmentpb.EnvironmentDescriptor, string, error) {
 	v, err := s.environments.Get(ctx, name)
@@ -321,7 +321,7 @@ func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCa
 	}
 	item, err := s.describe(ctx, resource, caller)
 	if status.Code(err) == codes.NotFound {
-		// The Sandbox disappeared during projection. Its watch event will refresh this name.
+		// The Environment disappeared during projection. Its watch event will refresh this name.
 		return nil, nil
 	}
 	if err != nil {

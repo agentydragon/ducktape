@@ -1,4 +1,4 @@
-// Package recordstoretesting runs a listening Sandbox record store for tests, and changes its rows behind its back.
+// Package recordstoretesting runs a listening Environment record store for tests, and changes its rows behind its back.
 package recordstoretesting
 
 import (
@@ -65,9 +65,9 @@ func Replicas(t *testing.T, n int) ([]*recordstore.Store, *sql.DB) {
 	return stores, postgres.Open(t, url)
 }
 
-// Record writes sandbox as its row, with the Sandbox's own UID and resource version, and notifies its change as a
-// store write does. A Sandbox without a UID gets a new one, and one without a resource version the next, as a store
-// write gives it; Record sets both on sandbox. Tests use it to record a Sandbox whose UID they chose, and to change a
+// Record writes environment as its row, with the Environment's own UID and resource version, and notifies its change as a
+// store write does. An Environment without a UID gets a new one, and one without a resource version the next, as a store
+// write gives it; Record sets both on environment. Tests use it to record an Environment whose UID they chose, and to change a
 // row behind its writers' backs.
 func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 	t.Helper()
@@ -130,7 +130,7 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 	notifyAndCommit(t, tx, environment.Namespace+"/"+environment.Name)
 }
 
-// Forget deletes the named Sandbox's row and notifies its change as a store write does.
+// Forget deletes the named Environment's row and notifies its change as a store write does.
 func Forget(t *testing.T, db *sql.DB, name types.NamespacedName) {
 	t.Helper()
 	notified(t, db, name.Namespace+"/"+name.Name, `DELETE FROM sandbox_record WHERE namespace = $1 AND name = $2
@@ -145,7 +145,7 @@ func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 		LANGUAGE plpgsql AS $$
 		BEGIN
 			IF `+condition+` THEN
-				RAISE EXCEPTION 'the test refuses this Sandbox record write' USING ERRCODE = '`+refusal+`';
+				RAISE EXCEPTION 'the test refuses this Environment record write' USING ERRCODE = '`+refusal+`';
 			END IF;
 			RETURN NEW;
 		END $$;
@@ -195,7 +195,7 @@ func notifyAndCommit(t *testing.T, tx *sql.Tx, key string) {
 	}
 }
 
-// ChangeWithLostNotice writes sandbox over its row at the next resource version, which it sets on sandbox, without the
+// ChangeWithLostNotice writes environment over its row at the next resource version, which it sets on environment, without the
 // notice a store write sends, then ends the LISTEN connection of the store on db, which reconnects at once. The store
 // is left as after a change committed while its listener was down: only the connection change tells it to read again.
 func ChangeWithLostNotice(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {

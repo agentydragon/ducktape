@@ -78,7 +78,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatalf("service reader list = %v, %v", listed, err)
 	}
 	if _, err := reader.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: target.GetUid(), WakeOnSend: true}); status.Code(err) == 0 {
-		t.Fatal("service reader mutated Sandbox wake policy")
+		t.Fatal("service reader mutated Environment wake policy")
 	}
 	manager := dial(managerID)
 	if _, err := manager.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10}); status.Code(err) == 0 {

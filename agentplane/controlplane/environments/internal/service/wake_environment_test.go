@@ -50,7 +50,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 	}, peertls.SessionsURI, peertls.AppURI))
 }
 
-// wakeRequest asks to advance the test Sandbox past expected for requester.
+// wakeRequest asks to advance the test Environment past expected for requester.
 func wakeRequest(expected int64, requester *environmentpb.WakeEnvironmentRequest) *environmentpb.WakeEnvironmentRequest {
 	requester.EnvironmentUid = testEnvironmentUID
 	requester.ExpectedWakeGeneration = expected

@@ -76,8 +76,8 @@ func (s *Service) diagnosticEnvironment(ctx context.Context, target *environment
 		return environmentreader.View{}, status.Error(codes.NotFound, "environment not found")
 	}
 	if err != nil {
-		slog.ErrorContext(ctx, "Runtime diagnostics Sandbox read failed", "error", err)
-		return environmentreader.View{}, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
+		slog.ErrorContext(ctx, "Runtime diagnostics Environment read failed", "error", err)
+		return environmentreader.View{}, status.Error(codes.Unavailable, "Environment inventory is unavailable")
 	}
 	return view, nil
 }

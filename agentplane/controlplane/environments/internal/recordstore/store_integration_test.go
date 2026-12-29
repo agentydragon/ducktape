@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	testNamespace = "test-sandboxes"
+	testNamespace = "test-environments"
 	firstUID      = types.UID("00000000-0000-0000-0000-000000000001")
 	secondUID     = types.UID("00000000-0000-0000-0000-000000000002")
 	thirdUID      = types.UID("00000000-0000-0000-0000-000000000003")
@@ -34,19 +34,19 @@ func openMigrated(t *testing.T) *Store {
 func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
-	sb := testEnvironment("locked", firstUID, "pod", "1")
-	put(t, store, sb)
-	if ok, err := store.ClaimController(ctx, sb, "same", time.Minute); err != nil || !ok {
+	environment := testEnvironment("locked", firstUID, "pod", "1")
+	put(t, store, environment)
+	if ok, err := store.ClaimController(ctx, environment, "same", time.Minute); err != nil || !ok {
 		t.Fatalf("initial claim: %v %v", ok, err)
 	}
-	next := sb.DeepCopy()
+	next := environment.DeepCopy()
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
 	var pid int
-	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM sandbox_record WHERE uid=$1 FOR UPDATE", sb.UID).Scan(&pid); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM sandbox_record WHERE uid=$1 FOR UPDATE", environment.UID).Scan(&pid); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -73,7 +73,7 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE sandbox_record SET controller_until=clock_timestamp() WHERE uid=$1", sb.UID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE sandbox_record SET controller_until=clock_timestamp() WHERE uid=$1", environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -82,7 +82,7 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := store.CheckController(ctx, sb, "same"); err != nil || ok {
+	if ok, err := store.CheckController(ctx, environment, "same"); err != nil || ok {
 		t.Fatalf("stale observation after expiry: authorized=%v err=%v", ok, err)
 	}
 	if ok, err := store.CheckController(ctx, next, "same"); err != nil || !ok {
@@ -97,7 +97,7 @@ func testEnvironment(name string, uid types.UID, template, resourceVersion strin
 	}
 }
 
-// recorded is the Sandbox stored under uid, or nil without a row.
+// recorded is the Environment stored under uid, or nil without a row.
 func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Environment {
 	t.Helper()
 	var object []byte

@@ -195,7 +195,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 			stored, readErr := objects.rows.Get(t.Context(), types.NamespacedName{Namespace: discoveryNamespace, Name: tc.name})
 			if tc.code != codes.OK {
 				if !errors.Is(readErr, recordstore.ErrNotFound) {
-					t.Fatalf("denied create wrote a Sandbox: %v", readErr)
+					t.Fatalf("denied create wrote an Environment: %v", readErr)
 				}
 				return
 			}
