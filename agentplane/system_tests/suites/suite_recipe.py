@@ -21,6 +21,7 @@ def main() -> None:
         include_app: bool,
         include_mcp_edge: bool = False,
         include_central_sampler: bool = False,
+        include_observer: bool = False,
         guest_root_host_disk: bool = False,
         short_sandbox_claims: bool = False,
     ) -> None:
@@ -30,26 +31,41 @@ def main() -> None:
             include_app=include_app,
             include_mcp_edge=include_mcp_edge,
             include_central_sampler=include_central_sampler,
+            include_observer=include_observer,
             guest_root_host_disk=guest_root_host_disk,
             short_sandbox_claims=short_sandbox_claims,
         )
         write_fixture(args.output_dir / filename, fixture, models=MODEL_PLACEHOLDERS[backend])
 
-    render("pod_manifests.json", include_app=True)
-    render("probe_manifests.json", include_app=True, include_mcp_edge=True)
-    render("vm_manifests.json", runtime=EnvironmentRuntime.KUBEVIRT, include_app=True)
-    render("real_model_manifests.json", backend=Backend.PUBLIC_LITELLM, include_app=True, include_mcp_edge=True)
-    render("pod_native_manifests.json", include_app=False)
-    render("dispatcher_manifests.json", include_app=False, short_sandbox_claims=True)
-    render("vm_native_manifests.json", runtime=EnvironmentRuntime.KUBEVIRT, include_app=False)
+    render("pod_manifests.json", include_app=True, include_observer=False)
+    render("probe_manifests.json", include_app=True, include_mcp_edge=True, include_observer=True)
+    render("vm_manifests.json", runtime=EnvironmentRuntime.KUBEVIRT, include_app=True, include_observer=False)
+    render(
+        "real_model_manifests.json",
+        backend=Backend.PUBLIC_LITELLM,
+        include_app=True,
+        include_mcp_edge=True,
+        include_observer=True,
+    )
+    render("pod_native_manifests.json", include_app=False, include_observer=False)
+    render("dispatcher_manifests.json", include_app=False, include_observer=True, short_sandbox_claims=True)
+    render("dispatcher_crash_manifests.json", include_app=False, include_observer=False, short_sandbox_claims=True)
+    render("vm_native_manifests.json", runtime=EnvironmentRuntime.KUBEVIRT, include_app=False, include_observer=False)
     render(
         "vm_native_host_root_manifests.json",
         runtime=EnvironmentRuntime.KUBEVIRT,
         include_app=False,
+        include_observer=False,
         guest_root_host_disk=True,
     )
-    render("recovery_manifests.json", include_app=False, include_central_sampler=True)
-    render("history_manifests.json", include_app=True, include_mcp_edge=True, include_central_sampler=True)
+    render("recovery_manifests.json", include_app=False, include_central_sampler=True, include_observer=False)
+    render(
+        "history_manifests.json",
+        include_app=True,
+        include_mcp_edge=True,
+        include_central_sampler=True,
+        include_observer=True,
+    )
 
 
 if __name__ == "__main__":

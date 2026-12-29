@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	journalpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/journalauthorizationpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -73,7 +74,7 @@ func TestJournalExporterIdentityPin(t *testing.T) {
 	auth := JournalAuthorization{Store: queue}
 	idOnly := testExecutionIdentity()
 	idOnly.Name = ""
-	req := &dispatcherpb.CheckJournalExporterRequest{
+	req := &journalpb.CheckJournalExporterRequest{
 		SessionId: id, ExecutionIdentity: idOnly, EnvironmentUid: environmentUID,
 		HarnessStoreUid: pin.HarnessStoreUid, PlacementGeneration: 1,
 	}

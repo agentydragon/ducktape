@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	journalpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/journalauthorizationpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
@@ -17,11 +18,11 @@ import (
 // JournalAuthorization exposes only a comparison with committed placement.
 // A pending destination cannot export until CompleteHandoff publishes it.
 type JournalAuthorization struct {
-	dispatcherpb.UnimplementedJournalAuthorizationServiceServer
+	journalpb.UnimplementedJournalAuthorizationServiceServer
 	Store *store.Store
 }
 
-func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dispatcherpb.CheckJournalExporterRequest) (*dispatcherpb.CheckJournalExporterResponse, error) {
+func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *journalpb.CheckJournalExporterRequest) (*journalpb.CheckJournalExporterResponse, error) {
 	if !canonicaluuid.Valid(req.GetSessionId()) || req.GetEnvironmentUid() == "" || req.GetHarnessStoreUid() == "" || req.GetPlacementGeneration() < 1 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete native journal placement")
 	}
@@ -37,7 +38,7 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dis
 	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.EnvironmentUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !match || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
 		return nil, status.Error(codes.PermissionDenied, "native journal placement changed")
 	}
-	return &dispatcherpb.CheckJournalExporterResponse{}, nil
+	return &journalpb.CheckJournalExporterResponse{}, nil
 }
 
 type NativeHistory = ingress.NativeJournalPlacementServiceClient

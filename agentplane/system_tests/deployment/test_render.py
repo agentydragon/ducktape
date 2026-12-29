@@ -46,6 +46,7 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     workload_tls,
 )
+from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_file
 
 _TEST_LOCAL_MODEL = LocalModel(url="http://scripted-model.k3s-fixture.invalid:4000")
@@ -187,10 +188,14 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     assert ("ServiceAccount", "mcp-edge") in removed
     assert ("Service", "mcp-edge") in removed
     assert ("Secret", "postgres-mcp-edge") in removed
-    assert all(name.startswith("mcp-edge") or name == "postgres-mcp-edge" for _, name in removed)
+    assert all(
+        name.startswith(("mcp-edge", "postgres-mcp-edge")) or "github-observer" in name or "notifications" in name
+        for _, name in removed
+    )
     find_resource(pod.objects, "Deployment", "app")
     find_resource(pod.objects, "Deployment", "actions")
-    find_resource(pod.objects, "Deployment", "github-observer")
+    assert not any(doc["kind"] == "Deployment" and doc["metadata"]["name"] == "github-observer" for doc in pod.objects)
+    assert not mounted_settings.actions(pod.objects).get("github_observer")
     _, bootstrap = _postgres_bootstrap(pod.objects)
     assert "CREATE ROLE app " in bootstrap
     assert "CREATE ROLE mcp_edge " not in bootstrap
@@ -226,6 +231,35 @@ def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfil
     egress_settings = mounted_settings.egress(fixture.objects)
     passthrough = {target.rsplit(":", 1)[0].split(".", 1)[0] for target in egress_settings["tls_passthrough_targets"]}
     assert passthrough == {"egress-admin", "actions", "sessions", "llm-ingress", "docs"}
+
+
+@pytest.mark.parametrize(
+    ("location", "observer_enabled"),
+    [
+        ("K3S_DISPATCHER_FIXTURE_RLOCATION", True),
+        ("K3S_DISPATCHER_CRASH_FIXTURE_RLOCATION", False),
+        ("K3S_POD_FIXTURE_RLOCATION", False),
+        ("K3S_POD_NATIVE_FIXTURE_RLOCATION", False),
+        ("K3S_VM_FIXTURE_RLOCATION", False),
+        ("K3S_VM_NATIVE_FIXTURE_RLOCATION", False),
+        ("K3S_VM_NATIVE_HOST_ROOT_FIXTURE_RLOCATION", False),
+        ("K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION", False),
+    ],
+)
+def test_suite_observer_selection_keeps_history(runfiles: Runfiles, location: str, observer_enabled: bool) -> None:
+    fixture = _read_fixture(runfiles, location)
+    workloads = {doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == "Deployment"}
+    assert ("github-observer" in workloads) is observer_enabled
+    assert "history-service" in workloads
+
+    actions = mounted_settings.actions(fixture.objects)
+    assert bool(actions.get("github_observer")) is observer_enabled
+    policy = mounted_settings.policy_controller(fixture.objects)
+    assert (GITHUB_OBSERVER_URI in policy["workload_reader_scopes"]) is observer_enabled
+
+    _, bootstrap = _postgres_bootstrap(fixture.objects)
+    assert f"CREATE DATABASE {Database.HISTORY} " in bootstrap
+    assert (f"CREATE DATABASE {Database.GITHUB_OBSERVER} " in bootstrap) is observer_enabled
 
 
 @pytest.mark.parametrize("location", ["K3S_DEFAULT_FIXTURE_RLOCATION", "K3S_CENTRAL_FIXTURE_RLOCATION"])
@@ -879,7 +913,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     docs = fixture.objects
     deployments = {doc["metadata"]["name"] for doc in docs if doc["kind"] == "Deployment"}
     assert {"sessions", "history-service"} <= deployments
-    assert "github-observer" in deployments
+    assert "github-observer" not in deployments
     assert ("central-sampler" in deployments) is central_enabled
     assert not {"app", "dex", "mcp-edge"} & deployments
     assert not any(doc["metadata"]["name"] in {"postgres-app", "agentplane-oidc", "app-config"} for doc in docs)
@@ -901,10 +935,10 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     ]
     assert runtime_proxy_test_reader["uris"] == [fixture_chart.RUNTIME_PROXY_TEST_READER_URI]
     assert proxy_readers == set(runtime_proxy_test_reader["uris"])
-    observer_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
-    assert observer_certificate["uris"] == ["spiffe://agentplane/github-observer"]
-    assert set(observer_certificate["uris"]).isdisjoint(proxy_readers)
-    assert "github_observer" in mounted_settings.actions(docs)
+    assert not any(
+        doc["kind"] == "Certificate" and doc["metadata"]["name"] == "github-observer-workload" for doc in docs
+    )
+    assert "github_observer" not in mounted_settings.actions(docs)
     history = mounted_settings.history(docs)
     assert set(certificate["uris"]) <= set(history["reader_service_callers"])
     assert "resolve_workloads_via_policy_service" not in history
@@ -912,7 +946,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert history_pod["automountServiceAccountToken"] is False
     _, bootstrap = _postgres_bootstrap(docs)
     assert "CREATE ROLE app " not in bootstrap
-    assert "CREATE ROLE notifications " in bootstrap
+    assert "CREATE ROLE notifications " not in bootstrap
 
 
 if __name__ == "__main__":

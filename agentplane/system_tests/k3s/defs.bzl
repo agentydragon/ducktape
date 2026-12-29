@@ -121,11 +121,13 @@ BACKEND_SERVICE_IMAGES = {
     "//agentplane/egress:sidecar_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset",
     "//agentplane/history_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:unset",
     "//agentplane/llm_ingress:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress:unset",
-    GITHUB_OBSERVER_IMAGE: "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer:unset",
     "//agentplane/policy:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
     "//agentplane/controlplane/cmd:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset",
     "//agentplane/runtime_gateway:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway:unset",
     "@postgres_18_minimal_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-postgres:unset",
+}
+OBSERVER_IMAGE = {
+    GITHUB_OBSERVER_IMAGE: "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer:unset",
 }
 APP_IMAGES = {
     "//agentplane/app:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app:unset",
