@@ -47,7 +47,7 @@ var (
 		"x-agentplane-attempt-id": verifiedAttemptID,
 		"x-agentplane-attempt-no": verifiedAttemptNo,
 	}
-	identityHeaderPrefixes = []string{"x-agentplane-", "x-sandbox-", "x-pod-", "x-agent-", "x-thread-"}
+	identityHeaderPrefixes = []string{"x-agentplane-", "x-environment-", "x-sandbox-", "x-pod-", "x-agent-", "x-thread-"}
 	proxyMethods           = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, http.MethodHead}
 )
 
@@ -272,7 +272,7 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 	// Environment over one provider URL and token, so its sockets name no narrower caller.
 	// TODO: attribute native Codex per instance by giving each its own local proxy port (or per-thread
 	// provider URL) that the proxy maps to a Session. That is caller-asserted, as is anything the
-	// sandbox sends: a workload in the same Pod could use another instance's port.
+	// Environment sends: a workload in the same Pod could use another instance's port.
 	socket := h.sockets != nil && responsesWebSocket(incoming)
 	slots, transport := h.pool, h.roundTripper
 	if socket {

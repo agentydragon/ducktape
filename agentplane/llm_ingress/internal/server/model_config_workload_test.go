@@ -294,7 +294,7 @@ func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBefore
 				t.Fatal("invalid workload leaf admitted")
 			}
 			if test.wantUnauthenticated && status.Code(err) != codes.Unauthenticated {
-				t.Fatalf("unaccepted Sandbox credential status = %v, want unauthenticated", err)
+				t.Fatalf("unaccepted Environment credential status = %v, want unauthenticated", err)
 			}
 			if got := service.calls.Load(); got != 0 {
 				t.Fatalf("ModelConfig handler calls = %d, want zero for invalid workload leaf", got)

@@ -1,8 +1,8 @@
 # Agentplane LLM workload ingress
 
-This is the authenticated Sandbox-facing hop in front of the existing LiteLLM deployment. Its runtime is a Go binary; Python models remain for deployment
+This is the authenticated Environment-facing hop in front of the existing LiteLLM deployment. Its runtime is a Go binary; Python models remain for deployment
 authoring and the runner-facing model-config contract. Inference HTTP and native ModelConfig gRPC
-share one TLS HTTP/2 listener for Sandbox and backend callers. Sandbox requests arrive through an exact-origin
+share one TLS HTTP/2 listener for Environment and backend callers. Environment requests arrive through an exact-origin
 sidecar route over opaque proxy CONNECT; the listener resolves the verified Runtime SVID against the
 live accepted credential before deriving its Identity and optional Pod. Backend peers present service
 SVIDs from explicit method allowlists. Certificate and bearer combinations are rejected, and a failed
@@ -61,9 +61,9 @@ JSON headers and all caller baggage, then constructs the configured values from 
 authenticated principal. It preserves trace context headers so the request stays linked
 to its caller's trace.
 
-Incoming LiteLLM metadata/customer/agent headers and Agentplane/Sandbox/Pod/Agent/Thread identity
+Incoming LiteLLM metadata/customer/agent headers and Agentplane/Environment/Pod/Agent/Thread (including legacy Sandbox) identity
 headers are removed before this object is stamped. Request bodies remain provider-native and are
-never identity evidence; a caller's body `metadata`, Agent, Thread, Pod, or Sandbox fields cannot
+never identity evidence; a caller's body `metadata`, Agent, Session, Pod, or Environment fields cannot
 replace the server-stamped object.
 
 The LiteLLM virtual key is sent only on the internal LiteLLM hop. It is never logged, placed in
@@ -159,7 +159,7 @@ while waiting for a forwarding slot exits without writing a gateway error.
 With `websockets` set, an admitted caller may open OpenAI's Responses WebSocket mode
 (`GET /v1/responses` with `Upgrade: websocket`). The handshake is admitted and attributed like the
 caller's HTTP calls, so LiteLLM keeps that attribution for every turn on the socket: a delegating
-central sampler's Identity and Session, or a sandbox workload's Identity and Pod. Native Codex
+central sampler's Identity and Session, or an Environment workload's Identity and Pod. Native Codex
 serves every Session of an Environment from one process, so its sockets are attributed to the
 Environment, not the Session. A handshake naming a step or attempt is refused (400): one socket
 carries many provider calls. After the switch the ingress copies frames unchanged both ways and
