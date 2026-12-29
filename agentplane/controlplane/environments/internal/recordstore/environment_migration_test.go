@@ -91,9 +91,7 @@ func TestChildReservationAcrossControllerUpgrade(t *testing.T) {
 	const reserve = `INSERT INTO sandbox_child_create (sandbox_uid, attempt, kind, name)
 		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING sandbox_uid`
 	postgres.Exec(t, db, reserve, firstUID, old.Attempt, old.Kind, old.Name)
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 45)
 	if got, err := store.PendingChildCreate(ctx, firstUID); err != nil || got == nil || *got != old {
 		t.Fatalf("pending reservation after migration: %+v, %v; want %+v", got, err, old)
 	}
@@ -111,6 +109,13 @@ func TestChildReservationAcrossControllerUpgrade(t *testing.T) {
 	postgres.Exec(t, db, "DELETE FROM sandbox_child_create WHERE sandbox_uid=$1 AND attempt=$2", firstUID, next.Attempt)
 	if got, err := store.PendingChildCreate(ctx, firstUID); err != nil || got != nil {
 		t.Fatalf("pending reservation after old controller finished: %+v, %v", got, err)
+	}
+	postgres.Exec(t, db, reserve, firstUID, old.Attempt, old.Kind, old.Name)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.PendingChildCreate(ctx, firstUID); err != nil || got == nil || *got != old {
+		t.Fatalf("reservation after retiring the view: %+v, %v; want %+v", got, err, old)
 	}
 }
 
@@ -421,5 +426,30 @@ func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	}
 	if get(t, store, s).DeletionTimestamp == nil {
 		t.Fatal("lost deletion on locked update")
+	}
+}
+
+func TestEnvironmentRecordMixedWriters(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 45)
+	ctx := t.Context()
+	const oldInsert = `INSERT INTO sandbox_record (uid, namespace, name, resource_version)
+		VALUES ($1, 'ns', 'env', nextval('sandbox_record_version')) ON CONFLICT DO NOTHING RETURNING resource_version`
+	var old, next, seen int64
+	if err := db.QueryRowContext(ctx, oldInsert, firstUID).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `UPDATE environment_record SET resource_version=next_environment_version()
+		WHERE uid=$1 RETURNING resource_version`, firstUID).Scan(&next); err != nil || next <= old {
+		t.Fatalf("revision after legacy insert: %d -> %d, %v", old, next, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT resource_version FROM sandbox_record WHERE uid=$1`, firstUID).Scan(&seen); err != nil || seen != next {
+		t.Fatalf("old reader saw %d, want %d: %v", seen, next, err)
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT next_environment_version()").Scan(&seen); err != nil || seen <= next {
+		t.Fatalf("revision after sequence rename: %d -> %d, %v", next, seen, err)
 	}
 }
