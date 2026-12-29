@@ -70,13 +70,11 @@ message ActionPolicy {
   message EntityControl {
     reserved 1;
     reserved "entities_v2";
-    // Keep the old JSON spelling until every installed provider accepts both.
-    map<string, EntityServices> entities = 2 [json_name = "entitiesV2"];
+    map<string, EntityServices> entities = 2;
   }
 
   optional string execution_profile_id = 7 [json_name = "executionProfileId"];
-  // Only the JSON spelling changes during rollout. Both typed wire numbers stay fixed.
-  map<string, ActionNames> actions = 14 [json_name = "actionsV2"];
+  map<string, ActionNames> actions = 14;
 }
 
 message ActionNames {

@@ -118,20 +118,6 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	}
 }
 
-func TestPolicySetRejectsTwoActionMaps(t *testing.T) {
-	approval := &v1alpha1.ActionApproval{
-		ExactActions: &v1alpha1.Marker{},
-		Actions:      map[string]v1alpha1.ActionGroupNames{"sessions": {Names: v1alpha1.ActionNames{"open", "read"}}},
-		ActionsV2:    map[string]v1alpha1.ActionGroupNames{"sessions": {Names: v1alpha1.ActionNames{"read", "open"}}},
-	}
-	cr := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
-		ForProvider: v1alpha1.PolicySetParameters{Grants: []v1alpha1.Grant{{AutoApprove: approval}}},
-	}}
-	if _, err := sets(nil).Desired(t.Context(), cr, nil); err == nil {
-		t.Fatal("accepted two action maps")
-	}
-}
-
 func TestStoragePoolReadForAllIdentities(t *testing.T) {
 	set := &v1alpha1.PolicySet{}
 	set.Spec.ForProvider.Grants = []v1alpha1.Grant{{ReadStoragePoolInventory: &v1alpha1.Marker{}}}
