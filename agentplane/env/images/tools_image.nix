@@ -1,4 +1,4 @@
-# agentplane's sandbox image: the command-line tools of a box that runs commands (<tools.nix>, which
+# agentplane's shared tools image: the command-line tools of a box that runs commands (<tools.nix>, which
 # the VM guest shares) on the nix-ld substrate FHS binaries need (<../../../nix/lib/nix-ld-image.nix>).
 # Its user is uid 1000 `runner`, home /home/runner. The runner image (<./image.nix>) is this
 # definition plus both harnesses, and the build image (<build.nix>) this definition plus Bazel and
@@ -25,7 +25,7 @@
 let
   substrate = import ../../../nix/lib/nix-ld-image.nix { inherit pkgs; };
 
-  sandboxEnv = pkgs.buildEnv {
+  toolsEnv = pkgs.buildEnv {
     name = "${name}-env";
     paths = [
       substrate.nixLdLibraries
@@ -45,7 +45,7 @@ let
   };
   pathEntries = [
     "/bin"
-    "${sandboxEnv}/bin"
+    "${toolsEnv}/bin"
   ]
   ++ extraPathEntries;
 in
@@ -54,7 +54,7 @@ pkgs.dockerTools.buildLayeredImage {
   # Content-addressed; CI adds a sortable tag, and consumers pin the digest.
   tag = null;
 
-  contents = sandboxEnv;
+  contents = toolsEnv;
   maxLayers = 100;
 
   fakeRootCommands = ''

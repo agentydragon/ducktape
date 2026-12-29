@@ -1,5 +1,5 @@
 # The released static `agentplane` command (the `agentplane-cli` pin in nix/artifact-pins.json),
-# carried by the sandbox, build and runner images and the NixOS guest.
+# carried by the shared tools, build and runner images and the NixOS guest.
 {
   pkgs,
   binary,

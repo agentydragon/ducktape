@@ -67,7 +67,7 @@ agentplane.slice                         overall CPU, memory, swap and PID envel
     agentplane-native-<scope-hash>-<UUID>.service
 ```
 
-`<scope-hash>` is the first 16 hex digits of a SHA-256 over the state directory, Sandbox UID and scope ID.
+`<scope-hash>` is the first 16 hex digits of a SHA-256 over the state directory, Environment UID and scope ID.
 
 The preflight helper applies the enclosing envelope before Runtime starts. Launchers configure
 slice and per-service budgets through D-Bus. Native services run as the configured unprivileged
@@ -119,7 +119,7 @@ does not prove cleanup of the separately managed native units owned by that serv
 
 Runtime opens the COSI backing database and holds its exclusive lock before declaring native
 supervision scopes. Each component's scope controller
-discovers old units in its scope derived from the Sandbox UID, state directory and explicit scope ID,
+discovers old units in its scope derived from the Environment UID, state directory and explicit scope ID,
 verifies their expected slice, and fences them before admitting new native work. Other scopes are
 untouched.
 
@@ -202,7 +202,7 @@ lock alone does not prove that boundary. Linux's
 [`zap_pid_ns_processes`](https://github.com/torvalds/linux/blob/v6.12/kernel/pid_namespace.c) then
 kills and joins remaining tasks.
 
-Sandbox Controller waits for the prior Pod's deletion event before creating its successor
+Environment Controller waits for the prior Pod's deletion event before creating its successor
 (`converge` in `environments/internal/controller/controller.go`). Normal kubelet restarts and graceful Pod deletion
 supply the outer fence. An API deletion event after force deletion or node loss does not prove the
 old container stopped. Container teardown or an external node/storage fence must precede

@@ -1,7 +1,7 @@
-# The native harness image: the sandbox image's definition (<./tools_image.nix>) plus nixpkgs' Claude
+# The native harness image: the shared tools image's definition (<./tools_image.nix>) plus nixpkgs' Claude
 # Code and Codex, and with `extraPaths` the repository's own hook/build tools. Published as
 # environment-tools by .github/workflows/nix-images.yml and run by the runner
-# SandboxTemplate (cluster/cdk8s/agentplane/environment_pod.py), which names the harnesses by their
+# PodSetup (cluster/cdk8s/agentplane/environment_pod.py), which names the harnesses by their
 # /bin paths here.
 #
 # Runtime, Execution service and the `agentplane` command are not in this image: the

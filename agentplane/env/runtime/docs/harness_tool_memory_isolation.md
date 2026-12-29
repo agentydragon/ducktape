@@ -6,7 +6,7 @@ boundary are documented in [Codex executor isolation](../execution/docs/codex_ex
 
 The research below covers additional interception and enforcement options, principally for Claude.
 It was based on Claude Code 2.1.252 and Codex `rust-v0.144.1`; it is not a statement of the current
-Codex integration. The Sandbox remains the security boundary. Claude and Codex's local operating
+Codex integration. The Environment remains the security boundary. Claude and Codex's local operating
 mode still share a resource budget with their tool children.
 
 The [observed VM OOM incident](../../../controlplane/environments/docs/vm_environments.md#guest-resource-controls) demonstrates why a
@@ -90,7 +90,7 @@ for snapshots.
 | Userspace OOM guard (earlyoom-style) in the runner             | Yes                  | Polls the container's `memory.current` against `memory.max` and SIGKILLs the largest process tree that is neither the runner nor the harness (same uid, so permitted). The runner spawns the harness, so it knows both PIDs. A poll loop can be outrun by a fast allocator, so the threshold needs headroom; PSI triggers need a writable `memory.pressure` and are not available.                   |
 | Tool cgroup with `memory.max` (Claude's built-in, or the shim) | No                   | Kernel-enforced, per tree; the right mechanism. Needs a writable delegated cgroup v2 subtree: the entrypoint moves itself into a leaf, enables `+memory` in `cgroup.subtree_control`, then starts the harness in its own leaf so `claude-code-bash` (or the shim's cgroup) is a sibling. Kubernetes has no field for a writable cgroupfs short of `privileged`; sysbox or a VM runtime provides one. |
 | Tools in a separate container (Codex exec-server)              | Needs Pod change     | Kernel-enforced by that container's own limit, no privilege. A second container with the shared workspace volume runs `codex exec-server`; Codex points at it through `environments.toml`. Claude has no equivalent short of a `CLAUDE_CODE_SHELL_PREFIX` client that proxies each command, cwd and environment to that container.                                                                   |
-| VM or microVM Sandbox                                          | No                   | The current VM uses systemd service cgroups per native harness. The harness and its tool descendants share a group; per-tool limits remain optional research.                                                                                                                                                                                                                                        |
+| VM or microVM Environment                                      | No                   | The current VM uses systemd service cgroups per native harness. The harness and its tool descendants share a group; per-tool limits remain optional research.                                                                                                                                                                                                                                        |
 
 ## Further work
 

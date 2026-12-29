@@ -200,7 +200,7 @@ an uncertain native effect is not retried to reconcile configuration.
   Runtime reports completion only after the service is inactive/failed and its execution
   domain is empty. Native services do not inherit the state-owner descriptor: a replacement may
   acquire the lock after Runtime death and open its lifecycle store. Its COSI scope controller must
-  discover and fence prior units in the explicit Sandbox/state owner scope before the process
+  discover and fence prior units in the explicit Environment/state owner scope before the process
   controller admits native work. It verifies each unit's expected slice and leaves unrelated units alone. A lost or
   canceled launch reply is resolved by fencing that same launch identity, never by issuing a
   second launch. A status-read timeout on a connected manager retries without declaring native
@@ -307,7 +307,7 @@ spec; the Runtime does not expose instruction editing.
   configuration needed by a later compaction was restored.
 
 The Runtime integration test covers automatic compaction in the same process, after a Runtime
-restart, and after quiesce/resume under a new incarnation. The Sandbox suspend/resume system test
+restart, and after quiesce/resume under a new incarnation. The Environment suspend/resume system test
 also checks the continuation request after compaction following actual Pod replacement.
 
 ## What the harnesses do not promise
