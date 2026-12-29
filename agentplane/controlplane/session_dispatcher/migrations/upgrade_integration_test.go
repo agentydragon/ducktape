@@ -240,6 +240,20 @@ func TestHistoricalSessionRollout(t *testing.T) {
 func TestDeletedEnvironmentRollout(t *testing.T) {
 	db := openMigrationDatabase(t)
 	ctx := t.Context()
+	// A database at version 67 already requires wake caller UIDs but still
+	// uses the old deletion table. The rename must run on upgrade from there.
+	provider, err := Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 67); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM pg_constraint
+		WHERE conrelid = 'public.wake_attempt'::regclass AND conname = 'wake_attempt_caller_uid_required'
+		AND to_regclass('public.deleted_environment') IS NULL`); n != 1 {
+		t.Fatal("version 67 must apply only the wake caller UID migration after version 66")
+	}
 	if err := schema.Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
