@@ -26,9 +26,9 @@ func (m Mode) Known() bool {
 // Profile holds non-secret authority metadata. Settings supply the ID as the map key. Requests retain a
 // snapshot of the selected profile, including its ID, when they are admitted.
 type Profile struct {
-	ID          string `json:"id"`
-	Mode        Mode   `json:"mode"`
-	Description string `json:"description"`
+	ID          string
+	Mode        Mode
+	Description string
 }
 
 // ModeFromProto maps an API or settings mode to its Mode; an unspecified or unrecognized mode is Unknown.
@@ -40,6 +40,11 @@ func ModeFromProto(mode action_servicepb.ExecutionProfileMode) Mode {
 		return ActionService
 	}
 	return Unknown
+}
+
+// FromProto reads a profile; an unspecified or unrecognized mode is Unknown.
+func FromProto(profile *action_servicepb.ExecutionProfile) Profile {
+	return Profile{ID: profile.GetId(), Mode: ModeFromProto(profile.GetMode()), Description: profile.GetDescription()}
 }
 
 func (p *Profile) Proto() *action_servicepb.ExecutionProfile {

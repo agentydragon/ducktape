@@ -149,16 +149,14 @@ func decodeRequest(row sqlcdb.ActionRequest) (requestRow, error) {
 	if r.Attribution, err = decodeAttribution(row.DelegationActorProto, row.ProvenanceSessionID, row.ProvenanceConnectionID, row.ProvenanceConnectionGrantID); err != nil {
 		return requestRow{}, fmt.Errorf("request %s attribution: %w", r.ID, err)
 	}
-	if profileJSON := jsonValue(row.ExecutionProfile); profileJSON != nil {
-		var profile executionprofile.Profile
-		if err := json.Unmarshal(profileJSON, &profile); err != nil {
+	if row.ExecutionProfileProto != nil {
+		stored := &action_servicepb.ExecutionProfile{}
+		if err := proto.Unmarshal(row.ExecutionProfileProto, stored); err != nil {
 			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
 		}
+		profile := executionprofile.FromProto(stored)
 		if err := validateExecutionProfile(profile, false); err != nil {
 			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
-		}
-		if !profile.Mode.Known() {
-			profile.Mode = executionprofile.Unknown
 		}
 		r.ExecutionProfile = &profile
 	}
@@ -447,13 +445,12 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 	if err != nil {
 		return ActionRequest{}, err
 	}
-	var executionProfileJSON *string
+	var executionProfile []byte
 	if input.ExecutionProfile != nil {
-		document, err := json.Marshal(input.ExecutionProfile)
+		executionProfile, err = proto.Marshal(input.ExecutionProfile.Proto())
 		if err != nil {
 			return ActionRequest{}, fmt.Errorf("encode execution profile: %w", err)
 		}
-		executionProfileJSON = jsonParam(document)
 	}
 	var view ActionRequest
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
@@ -463,7 +460,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 			Title: input.Title, Description: input.Description, CallerNamespace: namespace, CallerName: name, CallerUID: uid,
 			CallerIdentityName: identityName, CallerIdentityUID: identityUID, CreatedAt: at,
 			DelegationActorProto: delegationActor, ProvenanceSessionID: sessionID, ProvenanceConnectionID: connectionID, ProvenanceConnectionGrantID: connectionGrantID,
-			RpcMethod: admission.RPCMethod, Profile: executionProfileJSON, PresentationContract: admission.PresentationContract, PresentationBindingID: admission.PresentationBindingID,
+			RpcMethod: admission.RPCMethod, Profile: executionProfile, PresentationContract: admission.PresentationContract, PresentationBindingID: admission.PresentationBindingID,
 		}
 		q := sqlcdb.New(tx)
 		var saved sqlcdb.ActionRequest
