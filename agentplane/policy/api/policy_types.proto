@@ -72,7 +72,7 @@ message ActionPolicy {
     // moved to entities_v2; a typed message must never reuse this wire number.
     map<string, google.protobuf.ListValue> entities = 1;
 
-    // Additive reader path. Writers keep using `entities` until every reader understands this field.
+    // Canonical representation for new writes.
     map<string, EntityServices> entities_v2 = 2 [json_name = "entitiesV2"];
   }
 
@@ -81,7 +81,7 @@ message ActionPolicy {
   map<string, google.protobuf.ListValue> actions = 2 [json_name = "actions"];
   optional string execution_profile_id = 7 [json_name = "executionProfileId"];
 
-  // Additive reader path. Writers keep using `actions` until every reader understands this field.
+  // Canonical representation for new writes.
   map<string, ActionNames> actions_v2 = 14 [json_name = "actionsV2"];
 }
 

@@ -60,15 +60,17 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 	}
 }
 
-func TestPolicySetWriteCompletesActionListsAfterHashing(t *testing.T) {
+func TestPolicySetWriteUsesTypedListsAfterHashing(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := t.Context()
 	legacy := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "inspect", "write")}}
 	dual := proto.CloneOf(legacy)
 	dual.Grants[0].GetAutoApprove().ActionsV2 = map[string]*resourcepb.ActionNames{"group": {Names: []string{"inspect", "write"}}}
+	typed := proto.CloneOf(dual)
+	typed.Grants[0].GetAutoApprove().Actions = nil
 	create := &policypb.CreatePolicySetRequest{Name: "approvals", IdempotencyKey: "key", Spec: legacy}
 	created, err := f.provider.CreatePolicySet(ctx, create)
-	if err != nil || !proto.Equal(created.GetPolicySet().GetSpec(), dual) {
+	if err != nil || !proto.Equal(created.GetPolicySet().GetSpec(), typed) {
 		t.Fatalf("legacy create = %v, %v", created, err)
 	}
 	retry, err := f.provider.CreatePolicySet(ctx, create)
@@ -78,8 +80,6 @@ func TestPolicySetWriteCompletesActionListsAfterHashing(t *testing.T) {
 	create.Spec = dual
 	_, err = f.provider.CreatePolicySet(ctx, create)
 	wantCode(t, "different request with the same create key", err, codes.AlreadyExists)
-	typed := proto.CloneOf(dual)
-	typed.Grants[0].GetAutoApprove().Actions = nil
 	update := &policypb.UpdatePolicySetRequest{RecordUid: created.PolicySet.Identity.Uid, Spec: typed}
 	got, err := f.provider.UpdatePolicySet(ctx, update)
 	if err != nil || !proto.Equal(got.GetPolicySet(), created.GetPolicySet()) {

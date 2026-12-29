@@ -16,9 +16,9 @@ Reject non-string entries and disagreements. Combining grants could authorize an
 service.
 
 The PolicySet CRD accepts both formats. The [cdk8s builders](../../cluster/cdk8s/providers/agentplane/policy_set.py)
-emit both forms of each explicit action list. A caller-identity grant has no list. The
-[Policy RPC writer](internal/rpc/policy_crud.go) completes missing maps on the validated copy it persists,
-after deriving the create receipt from the original request. Keep that order so retries retain their meaning.
+emit typed lists only. A caller-identity grant has no list. The [Policy RPC writer](internal/rpc/policy_crud.go)
+checks both representations and persists only typed lists. It derives the create receipt from the original
+request before normalization so retries retain their meaning.
 
 ## Before writing only the typed maps
 

@@ -160,9 +160,9 @@ func selectStringLists(legacy, typed map[string][]string, field string) (map[str
 	return typed, nil
 }
 
-// CompleteActionLists fills only missing maps on a private, validated grant
-// during the writer rollout. A disagreement must never broaden an approval.
-func CompleteActionLists(in *pb.ActionPolicy) error {
+// UseTypedLists normalizes a validated, private copy after the create receipt
+// has been derived from the original request. Check both maps before editing.
+func UseTypedLists(in *pb.ActionPolicy) error {
 	actions, err := EffectiveActionNames(in)
 	if err != nil {
 		return err
@@ -172,39 +172,21 @@ func CompleteActionLists(in *pb.ActionPolicy) error {
 	if err != nil {
 		return err
 	}
-	if len(actions) > 0 {
-		if len(in.ActionsV2) == 0 {
-			in.ActionsV2 = make(map[string]*pb.ActionNames, len(actions))
-			for key, names := range actions {
-				in.ActionsV2[key] = &pb.ActionNames{Names: names}
-			}
-		}
-		if len(in.Actions) == 0 {
-			in.Actions = legacyLists(actions)
+	if len(actions) > 0 && len(in.ActionsV2) == 0 {
+		in.ActionsV2 = make(map[string]*pb.ActionNames, len(actions))
+		for key, names := range actions {
+			in.ActionsV2[key] = &pb.ActionNames{Names: names}
 		}
 	}
-	if len(entities) > 0 {
-		if len(control.EntitiesV2) == 0 {
+	in.Actions = nil
+	if control != nil {
+		if len(entities) > 0 && len(control.EntitiesV2) == 0 {
 			control.EntitiesV2 = make(map[string]*pb.EntityServices, len(entities))
 			for key, services := range entities {
 				control.EntitiesV2[key] = &pb.EntityServices{Services: services}
 			}
 		}
-		if len(control.Entities) == 0 {
-			control.Entities = legacyLists(entities)
-		}
+		control.Entities = nil
 	}
 	return nil
-}
-
-func legacyLists(lists map[string][]string) map[string]*structpb.ListValue {
-	out := make(map[string]*structpb.ListValue, len(lists))
-	for key, names := range lists {
-		list := &structpb.ListValue{}
-		for _, name := range names {
-			list.Values = append(list.Values, structpb.NewStringValue(name))
-		}
-		out[key] = list
-	}
-	return out
 }
