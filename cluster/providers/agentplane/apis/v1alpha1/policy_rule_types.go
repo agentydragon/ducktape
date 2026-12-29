@@ -92,12 +92,12 @@ type GitHubPRCreate struct {
 // combine additively.
 // +kubebuilder:validation:XValidation:rule="has(self.sandboxes) || has(self.inboxTags) || (has(self.allSandboxes) && self.allSandboxes)",message="Name an Environment or an inbox tag, or set allSandboxes."
 type EnvironmentTargets struct {
-	// Sandboxes may include multiple UID-only targets without names.
+	// Environments may include multiple UID-only targets without names.
 	// +listType=atomic
 	// +kubebuilder:validation:MinItems=1
-	Sandboxes []EnvironmentTarget `json:"sandboxes,omitempty"`
-	// AllSandboxes covers every Environment in the namespace, including ones created later.
-	AllSandboxes bool `json:"allSandboxes,omitempty"`
+	Environments []EnvironmentTarget `json:"sandboxes,omitempty"`
+	// AllEnvironments covers every Environment in the namespace, including ones created later.
+	AllEnvironments bool `json:"allSandboxes,omitempty"`
 	// InboxTags covers every Environment in the namespace whose `spec.inboxTags` holds one of these when the rule is
 	// checked.
 	// +listType=set
@@ -121,8 +121,8 @@ type EnvironmentTarget struct {
 // one of their selectors matches.
 // +kubebuilder:validation:XValidation:rule="has(self.sandbox) || has(self.boundIdentity)",message="Name an Environment or a bound Identity."
 type EnvironmentSelector struct {
-	// Sandbox matches one Environment by UID.
-	Sandbox *EnvironmentTarget `json:"sandbox,omitempty"`
+	// Environment matches one Environment by UID.
+	Environment *EnvironmentTarget `json:"sandbox,omitempty"`
 	// BoundIdentity matches an Environment whose spec.identity names this Identity when the rule is checked.
 	BoundIdentity *BoundIdentitySelector `json:"boundIdentity,omitempty"`
 }
