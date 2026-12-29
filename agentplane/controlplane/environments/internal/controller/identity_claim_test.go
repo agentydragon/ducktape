@@ -206,7 +206,7 @@ func TestSyncClaimsOnlyTheEnvironmentsInTheControllersNamespace(t *testing.T) {
 	// The controller's Role is namespaced: an Environment elsewhere is not its own, even if it names the same Identity.
 	r, _, fake, _ := newClaimingReconciler(t, false)
 	recordLegacyEnvironment(t, r, &environmentapi.Environment{
-		Namespace: "test-other-sandboxes", Name: environmentName,
+		Namespace: "test-other-environments", Name: environmentName,
 		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}},
 	})
 	if err := r.Claims.Sync(context.Background(), r.listBindings); err != nil {

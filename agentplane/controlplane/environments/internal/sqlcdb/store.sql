@@ -24,7 +24,7 @@ WHERE s.namespace = sqlc.arg(namespace) AND s.name > sqlc.arg(after_name)
     AND (sqlc.narg(exact_name)::text IS NULL OR s.name = sqlc.narg(exact_name))
 ORDER BY s.name LIMIT NULLIF(sqlc.arg(page_size)::bigint, 0);
 
--- name: TrySandboxLock :one
+-- name: TryEnvironmentLock :one
 SELECT pg_try_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text, 0))::boolean;
 
 -- name: TryBindingLock :one

@@ -22,7 +22,7 @@ func TestRecordPagesAndExactReadsAreNamespaceScoped(t *testing.T) {
 		put(t, store, environment)
 	}
 	elsewhere := testEnvironment("test-box-elsewhere", "00000000-0000-0000-0000-000000000004", "8")
-	elsewhere.Namespace = "test-other-sandboxes"
+	elsewhere.Namespace = "test-other-environments"
 	put(t, store, elsewhere)
 	var names []string
 	var after string
