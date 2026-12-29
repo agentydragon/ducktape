@@ -126,12 +126,7 @@ export function ActionPolicyWatch({
       followConnect((options) => actions.watchActionPolicy({ identityUid: uid }, options), {
         onOpen: handlers.onOpen,
         onFrame: ({ actionPolicy: policy }) => {
-          if (
-            !policy ||
-            policy.subject ||
-            policy.identity?.uid !== uid ||
-            (policy.identity.name && policy.identity.name !== name)
-          )
+          if (!policy || policy.identity?.uid !== uid || (policy.identity.name && policy.identity.name !== name))
             throw new Error("Action Service returned a different subject");
           handlers.onValue(policy);
         },

@@ -155,11 +155,7 @@ it("requires the exact Identity on every frame and clears the previous incarnati
   expect(container.textContent).not.toContain("No auto-approval rules");
   const next = watch.calls[1]!;
   expect(next.request).toEqual({ identityUid: "second" });
-  const invalidFrames: JsonValue[] = [
-    { identity: original },
-    { identity: { ...replacement, name: "foreign" } },
-    { subject: { namespace: "test", name: "builder" }, identity: replacement },
-  ];
+  const invalidFrames: JsonValue[] = [{ identity: original }, { identity: { ...replacement, name: "foreign" } }];
   for (const invalid of invalidFrames) {
     expect(() => next.handlers.onFrame(policyFrame({ actionPolicy: invalid }))).toThrow("different subject");
   }

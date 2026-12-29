@@ -68,20 +68,6 @@ it("opens configured rules and withholds aggregate egress claims when active bin
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("resolves for egress");
 });
 
-it("excludes grants with a retired Environment owner", async () => {
-  const legacy = create(PolicyBindingSchema, {
-    identity: { name: "legacy", uid: "binding-uid" },
-    spec: { policySetRefs: [{ uid: policySet.identity!.uid }] },
-    ownerReferences: [{ kind: "Sandbox", uid: "environment-uid" }],
-  });
-  const { container } = await mountWithMantine(
-    <MemoryRouter>
-      <EffectivePolicySets identityName="tester" bindings={[legacy]} sets={[policySet]} />
-    </MemoryRouter>
-  );
-  expect(container.querySelector('[aria-label="Effective policy sets"]')).toBeNull();
-});
-
 it("does not display the PolicySet that replaced a pinned, deleted one", async () => {
   const replaced = binding("replaced-grant", create(EgressBindingDiagnosticsSchema, {}), "deleted-uid");
   const { container } = await mountWithMantine(

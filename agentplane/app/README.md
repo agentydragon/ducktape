@@ -761,8 +761,7 @@ up.
 The Environment page's Identity tab lists the bindings of the Identity it acts as. The Identity's
 Bindings tab manages grants, which apply to all clients and workloads using that Identity. Grant
 policy sets creates an Identity-owned binding with an optional expiry. Identity-owned grants can be
-revoked there, as can existing Environment-owned operator grants; the latter retain their Environment
-lifecycle. Flux-managed and controller-owned bindings are not revoked from the UI. Binding rows
+revoked there. Flux-managed bindings are not revoked from the UI. Binding rows
 show provenance, expiry, sets, and catalog diagnostics. A binding with issues can still grant
 access through its valid sets; verify actual access through the proxy in use.
 

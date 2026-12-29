@@ -9,11 +9,10 @@ import { identityBindings, remainingIdentityReferences } from "./references";
 
 const identity = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent", uid: "current" } });
 
-function binding(name: string, subject: string, ownerUid: string | null, legacyOwnerReference = false) {
+function binding(name: string, subject: string, ownerUid: string | null) {
   return create(PolicyBindingSchema, {
     identity: { namespace: "policies", name, uid: `uid-${name}` },
-    labels: ownerUid && !legacyOwnerReference ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
-    ownerReferences: ownerUid && legacyOwnerReference ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
+    labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
     spec: {
       subject: {
         selector: {
@@ -32,32 +31,10 @@ it("splits the bindings naming an identity into its own and those referencing it
     binding("standing-grant", "fake-agent", null),
     // Owned by an earlier incarnation of the same name, so it outlives this one's delete.
     binding("stale-owner", "fake-agent", "previous"),
-    // The retired ownerReference form no longer establishes ownership.
-    binding("legacy-owner-reference", "fake-agent", "current", true),
     binding("other-agent", "other-agent", null),
-    create(PolicyBindingSchema, {
-      identity: { namespace: "policies", name: "account", uid: "uid-account" },
-      spec: {
-        subject: { namespace: "policies", name: "fake-agent" },
-        policySetRefs: [{ uid: "base-uid" }],
-      },
-    }),
   ]);
   expect(split.own.map((item) => item.identity?.name)).toEqual(["launch"]);
-  expect(split.referencing.map((item) => item.identity?.name)).toEqual(["standing-grant", "legacy-owner-reference"]);
-});
-
-it("keeps retired Environment owners from qualifying for Identity cleanup", () => {
-  const legacy = create(PolicyBindingSchema, {
-    identity: { name: "legacy", uid: "binding-uid" },
-    labels: { [IDENTITY_UID_LABEL]: "current" },
-    ownerReferences: [{ kind: "Sandbox", uid: "environment-uid" }],
-    spec: {
-      subject: { selector: { case: "identity", value: { uid: "current" } } },
-      policySetRefs: [{ uid: "base-uid" }],
-    },
-  });
-  expect(identityBindings(identity, [legacy])).toEqual({ own: [], referencing: [legacy] });
+  expect(split.referencing.map((item) => item.identity?.name)).toEqual(["standing-grant"]);
 });
 
 it("does not match bindings without a resolved subject UID to an incomplete Identity", () => {
