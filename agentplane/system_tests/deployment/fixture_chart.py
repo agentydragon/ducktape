@@ -835,7 +835,7 @@ def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.PodSetup:
         }
     )
     return environment_pod.PodSetup(
-        Construct(chart, "environment-sandbox"),
+        Construct(chart, "environment-workload"),
         "pod-setup",
         env,
         image=ENVIRONMENT_TOOLS_IMAGE,

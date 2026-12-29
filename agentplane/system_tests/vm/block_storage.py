@@ -276,7 +276,7 @@ class BlockStorage:
     @contextmanager
     def provisioning(self, cluster: Cluster, *, node_name: str) -> Iterator[None]:
         # Session fixtures outlive pytest's per-test event loops. Own this worker's loop so
-        # provisioning continues during setup, between cases, and through Sandbox cleanup.
+        # provisioning continues during setup, between cases, and through Environment cleanup.
         stopped = threading.Event()
         ready: Future[None] = Future()
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="workspace-provisioner") as executor:

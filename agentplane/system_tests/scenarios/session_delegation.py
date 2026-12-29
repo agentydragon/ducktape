@@ -59,7 +59,7 @@ async def an_identity_drives_a_session_it_was_granted(
             {
                 "environment": {
                     "operations": ["OPERATION_BIND_SESSION", "OPERATION_READ"],
-                    "environments": [{"sandbox": {"uid": worker_view.uid}, "boundIdentity": {"uid": worker.uid}}],
+                    "environments": [{"environment": {"uid": worker_view.uid}, "boundIdentity": {"uid": worker.uid}}],
                 }
             },
         ],
