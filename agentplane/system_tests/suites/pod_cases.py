@@ -107,19 +107,18 @@ SCENARIOS = (
     # Exclusive: the roll replaces the Dispatcher Pod that every other case's Sessions use.
     pytest.param(
         a_live_session_continues_through_a_dispatcher_roll,
-        marks=[pytest.mark.scripted_model, pytest.mark.exclusive_case, pytest.mark.case_timeout(600)],
+        marks=[pytest.mark.scripted_model, pytest.mark.exclusive_case],
     ),
     # Exclusive: every Pod that starts meanwhile gets this case's Codex configuration.
     pytest.param(
         codex_continues_both_turns_on_one_attributed_socket,
-        marks=[pytest.mark.scripted_model, pytest.mark.exclusive_case, pytest.mark.case_timeout(600)],
+        marks=[pytest.mark.scripted_model, pytest.mark.exclusive_case],
     ),
     pytest.param(
         the_model_call_goes_through_the_proxy_and_a_live_policy_grant_takes_effect, marks=pytest.mark.scripted_model
     ),
     pytest.param(
-        operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control,
-        marks=[pytest.mark.scripted_model, pytest.mark.case_timeout(600)],
+        operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control, marks=pytest.mark.scripted_model
     ),
     pytest.param(a_preset_launches_an_initialized_editable_codex_session, marks=pytest.mark.scripted_model),
     pytest.param(an_identity_drives_a_session_it_was_granted, marks=pytest.mark.scripted_model),
