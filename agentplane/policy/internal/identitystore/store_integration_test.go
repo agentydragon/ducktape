@@ -170,3 +170,27 @@ func TestBindingWritesProjectExpiry(t *testing.T) {
 	}
 	check(false)
 }
+
+func TestRetireClaimTranslationPreservesOwner(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 47); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertIdentity(t, db, firstUID, "agent", nil); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, "INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at) VALUES ($1, stored_claim_kind('sandbox'), 'key', now())", firstUID)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM identity_claim WHERE identity_uid=$1 AND owner_kind='environment' AND claim_key='key'", firstUID) != 1 {
+		t.Fatal("lost Environment claim")
+	}
+	if postgres.Count(t, db, "SELECT count(*) WHERE to_regprocedure('public.stored_claim_kind(text)') IS NOT NULL") != 0 {
+		t.Fatal("retained claim translation")
+	}
+}
