@@ -1,4 +1,4 @@
-# The command-line tools of an agentplane box, as one list for every kind of Sandbox: the Pod images
+# The command-line tools of an agentplane box, as one list for every Environment backend: the Pod images
 # (<tools_image.nix>, and the runner and build images on it) and the VM guest (<./vm.nix>). A tool
 # added here reaches all of them. What a kind adds of its own stays with it: the Pod images their FHS
 # bash, CA bundle and `agentplane` command, the guest its disk tools and harnesses.

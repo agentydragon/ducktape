@@ -1,7 +1,7 @@
 # Runtime retained state and test evidence
 
 Runtime owns Session journals, recovery checkpoints, native continuation evidence, and History
-ingress delivery. The Sandbox state volume is durable user data and remains at its existing paths.
+ingress delivery. The Environment state volume is durable user data and remains at its existing paths.
 
 ## Native continuation evidence
 
