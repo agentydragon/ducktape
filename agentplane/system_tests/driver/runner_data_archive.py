@@ -1,10 +1,8 @@
 """Archive a runner's writable mounts and make consistent SQLite backups for private test artifacts."""
 
 import json
-import os
 import re
 import sqlite3
-import stat
 import sys
 import tarfile
 from contextlib import closing
@@ -38,68 +36,41 @@ def _backup(source: Path, destination: Path, *, journal: bool) -> dict[str, Any]
     return result
 
 
-def _add_tree(
-    output: tarfile.TarFile, source: Path, arcname: str, excluded: set[Path], backup_dir: Path, *, staging: bool = False
-) -> None:
+def _add_tree(output: tarfile.TarFile, source: Path, arcname: str, excluded: set[Path], backup_dir: Path) -> None:
     if source in excluded:
         return
-    try:
-        regular = stat.S_ISREG(source.stat(follow_symlinks=False).st_mode)
-        contents = source.open("rb") if regular else None
-    except FileNotFoundError:
-        if staging:
-            return
-        raise
-
-    if contents is not None:
-        with contents:
-            # gettarinfo records the inode for later hard links. Register only a file
-            # we actually opened and use that same descriptor for metadata and data.
-            member = output.gettarinfo(arcname=arcname, fileobj=contents)
-            if member.islnk():
-                output.addfile(member)
-                return
-            if contents.read(16) != b"SQLite format 3\0":
-                contents.seek(0)
-                output.addfile(member, contents)
-                return
-            identity = os.fstat(contents.fileno())
-        # Harness databases are not all session journals. Snapshot their committed
-        # contents before excluding sidecars that can vanish during a live walk.
-        with TemporaryDirectory(dir=backup_dir) as directory:
-            snapshot = Path(directory) / "snapshot.sqlite"
-            _backup(source, snapshot, journal=False)
-            current = source.stat(follow_symlinks=False)
-            if (identity.st_dev, identity.st_ino) != (current.st_dev, current.st_ino):
-                raise RuntimeError(f"SQLite database changed identity during backup: {source}")
-            member.size = snapshot.stat().st_size
-            with snapshot.open("rb") as backup:
-                output.addfile(member, backup)
-        excluded.update(Path(f"{source}{suffix}") for suffix in ("-journal", "-wal", "-shm"))
-        return
-
     member = output.gettarinfo(source, arcname=arcname)
     if member is None:
         # Match tarfile.add: sockets and other unsupported types have no tar member.
         return
-    output.addfile(member)
-    if not member.isdir():
-        return
-    children = sorted(source.iterdir())
-    if arcname == "state/codex":
-        # Codex can rename or discard a staging file between listing its home and opening it.
-        # Read those first, then look for newly published names before visiting durable files.
-        staging_name = re.compile(r"\.tmp[a-zA-Z0-9]{6}")
-        staged = [child for child in children if staging_name.fullmatch(child.name)]
-        for child in staged:
-            _add_tree(output, child, f"{arcname}/{child.name}", excluded, backup_dir, staging=True)
-        if staged:
-            # Only look for durable names on the rescan. A new staging file could race again.
-            # Keep the original durable names too. Losing one must still fail capture.
-            published = (child for child in source.iterdir() if not staging_name.fullmatch(child.name))
-            children = sorted(set(children).difference(staged).union(published))
-    for child in children:
-        _add_tree(output, child, f"{arcname}/{child.name}", excluded, backup_dir)
+    if member.isfile():
+        identity = source.stat(follow_symlinks=False)
+        with source.open("rb") as contents:
+            sqlite = contents.read(16) == b"SQLite format 3\0"
+        if sqlite:
+            # Harness databases are not all session journals. Snapshot their committed
+            # contents before excluding sidecars that can vanish during a live walk.
+            with TemporaryDirectory(dir=backup_dir) as directory:
+                snapshot = Path(directory) / "snapshot.sqlite"
+                _backup(source, snapshot, journal=False)
+                current = source.stat(follow_symlinks=False)
+                if (identity.st_dev, identity.st_ino) != (current.st_dev, current.st_ino):
+                    raise RuntimeError(f"SQLite database changed identity during backup: {source}")
+                member.size = snapshot.stat().st_size
+                with snapshot.open("rb") as contents:
+                    output.addfile(member, contents)
+            excluded.update(Path(f"{source}{suffix}") for suffix in ("-journal", "-wal", "-shm"))
+        else:
+            with source.open("rb") as contents:
+                output.addfile(member, contents)
+    else:
+        output.addfile(member)
+    if member.isdir():
+        for child in sorted(source.iterdir()):
+            # Codex can rename or discard its staging files while we collect diagnostics.
+            if arcname == "state/codex" and re.fullmatch(r"\.tmp[0-9a-zA-Z]{6}", child.name):
+                continue
+            _add_tree(output, child, f"{arcname}/{child.name}", excluded, backup_dir)
 
 
 def capture(plan_path: Path) -> int:
