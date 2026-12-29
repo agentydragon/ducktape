@@ -3141,12 +3141,17 @@ metadata:
 spec:
   forProvider:
     grants:
-      - autoApprove:
-          actions:
-            orchestration_v1:
-              names:
-                - list_launch_presets
-          exactActions: {}
+      - session:
+          operations:
+            - OPERATION_CREATE
+          targetIdentity:
+            self: true
+      - environment:
+          environments:
+            - boundIdentity:
+                self: true
+          operations:
+            - OPERATION_BIND_SESSION
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12611,42 +12616,6 @@ spec:
   referencePolicies:
     policySets:
       auto-approve-caller-identity:
-        resolve: Always
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: create-sessions-as-self
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - session:
-          operations:
-            - OPERATION_CREATE
-          targetIdentity:
-            self: true
-      - environment:
-          environments:
-            - boundIdentity:
-                self: true
-          operations:
-            - OPERATION_BIND_SESSION
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicyBinding
-metadata:
-  name: create-sessions-as-self
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    policySetRefs:
-      - name: create-sessions-as-self
-    subject:
-      allIdentities: true
-  referencePolicies:
-    policySets:
-      create-sessions-as-self:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1

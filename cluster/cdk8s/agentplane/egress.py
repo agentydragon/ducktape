@@ -317,7 +317,7 @@ def _egress_policies(
     namespace: str,
     litellm_host: str,
     litellm_cluster_internal: bool,
-    basic_action_rules: Sequence[PolicySetSpecForProviderGrants],
+    basic_grants: Sequence[PolicySetSpecForProviderGrants],
 ) -> None:
     PolicySet(
         scope,
@@ -352,7 +352,7 @@ def _egress_policies(
         scope,
         "egresspolicy-basic",
         metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=list(basic_action_rules))),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=list(basic_grants))),
     )
     PolicySet(
         scope,
@@ -656,7 +656,7 @@ class Egress(Construct):
             namespace=env.namespace,
             litellm_host=litellm_host or litellm.SERVICE.fqdn,
             litellm_cluster_internal=litellm_cluster_internal,
-            basic_action_rules=env.egress.basic_action_rules,
+            basic_grants=env.egress.basic_grants,
         )
 
     def add_platform_resources(self) -> None:

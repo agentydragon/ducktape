@@ -91,15 +91,6 @@ def test_only_reviewed_sets_apply_to_all_identities(staging_manifests: list[dict
     expected = {
         "storage-pool-read": [{"readStoragePoolInventory": {}}],
         "auto-approve-caller-identity": [{"autoApprove": {"callerIdentity": {}}}],
-        "create-sessions-as-self": [
-            {"session": {"operations": ["OPERATION_CREATE"], "targetIdentity": {"self": True}}},
-            {
-                "environment": {
-                    "operations": ["OPERATION_BIND_SESSION"],
-                    "environments": [{"boundIdentity": {"self": True}}],
-                }
-            },
-        ],
     }
     shared = []
     identities = _names(staging_manifests, "Identity")
