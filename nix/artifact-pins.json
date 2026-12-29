@@ -5,8 +5,8 @@
       "sha256": "MrTIjyX4gO1gtHZlUso3c1zjsNVsbX0hPI6go9KJ/2I="
     },
     "bb": {
-      "url": "https://github.com/buildbuddy-io/bazel/releases/download/5.0.512/bazel-5.0.512-linux-x86_64",
-      "sha256": "1uQ+M8opxjwNFr1Cv+1txA3IP1SqFJtBvIeTvbUZKjw="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbb-unreleased%2Fsha256-3f0df5753ebf/bb-5.0.518-6f32c59-linux-amd64",
+      "sha256": "Pw31dT6/A02J6CTbRYNrh0qdQa6Z0KaKy5WZVojbj0o="
     },
     "bbapi": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbapi%2Fsha256-d9277d19a65a/bbapi",
