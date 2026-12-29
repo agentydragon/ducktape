@@ -303,7 +303,7 @@ type actionSummary struct {
 // The Action Service still validates legacy names on queued requests and retries.
 func toolInputSchema(group string, action *pb.Action) *structpb.Struct {
 	schema := action.GetInputSchema()
-	if group != "sessions" || action.GetName() != "create" {
+	if group != "sessions" || (action.GetName() != "CreateSession" && action.GetName() != "create") {
 		return schema
 	}
 	schema = proto.CloneOf(schema)

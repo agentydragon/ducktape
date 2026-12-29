@@ -34,7 +34,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	policy.GrantIdentityPolicy(t, caller, "inventory")
 
 	environments, addEnvironment := inventory.Start(t, integrationDatabase.Clone(t), externalPolicyNamespace, policy.View(), ca)
-	actions := startActionsBinary(t, ca, policy, "environments", "list",
+	actions := startActionsBinary(t, ca, policy, "environments", "ListEnvironments",
 		func(settings map[string]any, leaf peertls.Config) {
 			settings["action_groups"] = map[string]any{"environments": map[string]any{
 				"title": "Environments", "description": "Read environment inventory",

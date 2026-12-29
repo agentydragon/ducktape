@@ -36,19 +36,19 @@ const definitions: [string, JsonValue[]][] = [
         autoApprove: {
           exactActions: {},
           actions: {
-            environments: { names: ["get", "list", "resume"] },
+            environments: { names: ["GetEnvironment", "ListEnvironments", "ResumeEnvironment"] },
             sessions: {
               names: [
-                "cancel_dispatch",
-                "create",
-                "get_dispatch",
-                "get_session",
-                "interrupt_turn",
-                "list_sessions",
-                "submit_input",
+                "CancelDispatch",
+                "CreateSession",
+                "GetDispatch",
+                "GetSession",
+                "InterruptTurn",
+                "ListSessions",
+                "SubmitInput",
               ],
             },
-            history: { names: ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"] },
+            history: { names: ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents", "wait_for_turn"] },
           },
         },
       },

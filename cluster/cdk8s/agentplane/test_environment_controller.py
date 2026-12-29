@@ -239,13 +239,13 @@ def test_actions_environment_peer_shares_dispatcher_listener(
 @pytest.mark.parametrize(
     ("action", "profiles", "delegated"),
     [
-        ("create", {"action_service"}, set()),
-        ("delete", {"action_service"}, set()),
-        ("get_volume", {"action_service"}, set()),
-        ("create_volume", {"caller_identity"}, set()),
-        ("get_storage_pool", {"action_service"}, set()),
-        ("get_storage_pool", {"caller_identity", "action_service"}, {"GetStoragePool"}),
-        ("list_storage_pools", {"caller_identity"}, {"ListStoragePools"}),
+        ("CreateEnvironment", {"action_service"}, set()),
+        ("DeleteEnvironment", {"action_service"}, set()),
+        ("GetVolume", {"action_service"}, set()),
+        ("CreateVolume", {"caller_identity"}, set()),
+        ("GetStoragePool", {"action_service"}, set()),
+        ("GetStoragePool", {"caller_identity", "action_service"}, {"GetStoragePool"}),
+        ("ListStoragePools", {"caller_identity"}, {"ListStoragePools"}),
     ],
 )
 def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: set[str], delegated: set[str]) -> None:
@@ -279,7 +279,7 @@ def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: s
     } == delegated
 
 
-@pytest.mark.parametrize(("action", "needs_reader"), [("create", True), ("change_model", False)])
+@pytest.mark.parametrize(("action", "needs_reader"), [("CreateSession", True), ("ChangeModel", False)])
 def test_session_profile_environment_authority(action: str, needs_reader: bool) -> None:
     env = staging.ENV
     configured = replace(

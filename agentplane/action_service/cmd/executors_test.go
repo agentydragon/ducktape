@@ -211,15 +211,15 @@ func TestReflectedActionRefresh(t *testing.T) {
 		}
 		return action
 	}
-	before := resolve("read_thread")
-	if len(before.Aliases) != 1 || before.Aliases[0] != "ReadThread" {
-		t.Fatalf("reflected RPC alias = %v, want ReadThread", before.Aliases)
+	before := resolve("ReadThread")
+	if len(before.Aliases) != 1 || before.Aliases[0] != "read_thread" {
+		t.Fatalf("legacy action alias = %v, want read_thread", before.Aliases)
 	}
-	if alias := resolve("ReadThread"); alias.RPCMethod != before.RPCMethod || alias.CanonicalName != "read_thread" {
-		t.Fatalf("RPC alias resolved to a different Action: %+v", alias)
+	if alias := resolve("read_thread"); alias.RPCMethod != before.RPCMethod || alias.CanonicalName != "ReadThread" {
+		t.Fatalf("legacy alias resolved to a different Action: %+v", alias)
 	}
 	changed := groups.Changed()
-	if before.Arguments == nil || before.Arguments != resolve("read_thread").Arguments {
+	if before.Arguments == nil || before.Arguments != resolve("ReadThread").Arguments {
 		t.Fatal("unchanged schema rebuilt")
 	}
 	select {
@@ -228,23 +228,23 @@ func TestReflectedActionRefresh(t *testing.T) {
 	default:
 	}
 	offline = true
-	if _, _, err := groups.Resolve(t.Context(), "threads", "read_thread"); !errors.Is(err, catalog.ErrUnavailable) {
+	if _, _, err := groups.Resolve(t.Context(), "threads", "ReadThread"); !errors.Is(err, catalog.ErrUnavailable) {
 		t.Fatalf("offline: %v", err)
 	}
 	if observed, _ := groups.Group("threads"); observed.ObservedActions != nil {
 		t.Fatal("failed reflection left stale watch snapshot")
 	}
 	offline = false
-	resolve("read_thread")
+	resolve("ReadThread")
 	changed = groups.Changed()
 	method := files.File[0].Service[desc.Index()].Method[desc.Methods().ByName("ReadThread").Index()]
 	method.Name = proto.String("FetchThread")
-	changedAction := resolve("fetch_thread")
+	changedAction := resolve("FetchThread")
 	if changedAction.Arguments == before.Arguments {
 		t.Fatal("stale validator")
 	}
-	if len(changedAction.Aliases) != 1 || changedAction.Aliases[0] != "FetchThread" || resolve("FetchThread").RPCMethod != changedAction.RPCMethod {
-		t.Fatalf("renamed method alias did not resolve to one Action: %+v", changedAction)
+	if len(changedAction.Aliases) != 1 || changedAction.Aliases[0] != "fetch_thread" || resolve("fetch_thread").RPCMethod != changedAction.RPCMethod {
+		t.Fatalf("renamed method legacy alias did not resolve to one Action: %+v", changedAction)
 	}
 	select {
 	case <-changed:
@@ -252,15 +252,15 @@ func TestReflectedActionRefresh(t *testing.T) {
 		t.Fatal("descriptor rename did not wake watches")
 	}
 	observed, _ := groups.Group("threads")
-	if _, ok := observed.ObservedActions["fetch_thread"]; !ok {
+	if _, ok := observed.ObservedActions["FetchThread"]; !ok {
 		t.Fatal("watch snapshot missing renamed action")
 	}
-	if _, _, err := groups.Resolve(t.Context(), "threads", "read_thread"); !errors.Is(err, catalog.ErrUnknownAction) {
+	if _, _, err := groups.Resolve(t.Context(), "threads", "ReadThread"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Fatalf("removed method: %v", err)
 	}
 	// A newly annotated method needs neither a direct_tools entry nor an Action override.
 	current := observed.Current(t.Context())
-	if pin := current.DirectTools["fetch_thread"]; pin == nil || *pin != "self" {
+	if pin := current.DirectTools["FetchThread"]; pin == nil || *pin != "self" {
 		t.Fatalf("missing caller pin: %v", current.DirectTools)
 	}
 	// Restore only the public Action name. An old approval must not invoke FetchThread.
@@ -272,7 +272,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	}
 	self, _ := groups.Profile("self")
 	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "read_thread"}, RPCMethod: before.RPCMethod, ExecutionProfile: &self}
-	if !supportsAuthority(groups, snapshot.actions["read_thread"], &self) {
+	if !supportsAuthority(groups, snapshot.actions["FetchThread"], &self) {
 		t.Fatal("caller mode unexpectedly unavailable")
 	}
 	rejected := func() {
@@ -286,15 +286,20 @@ func TestReflectedActionRefresh(t *testing.T) {
 	// Neither side of a local/unary substitution may inherit an approval.
 	req.RPCMethod = ""
 	rejected()
-	req.RPCMethod = snapshot.actions["read_thread"].RPCMethod
+	req.RPCMethod = snapshot.actions["FetchThread"].RPCMethod
 	req.Action.Name = "FetchThread"
-	acceptedAlias, err := snapshot.attempt(t.Context(), groups, req)
-	if err != nil || acceptedAlias.Error == nil || acceptedAlias.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE {
-		t.Fatalf("current alias with its stored RPC pin was rejected: %+v %v", acceptedAlias, err)
+	acceptedCanonical, err := snapshot.attempt(t.Context(), groups, req)
+	if err != nil || acceptedCanonical.Error == nil || acceptedCanonical.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE {
+		t.Fatalf("current RPC name with its stored RPC pin was rejected: %+v %v", acceptedCanonical, err)
 	}
 	req.Action.Name = "read_thread"
+	acceptedLegacy, err := snapshot.attempt(t.Context(), groups, req)
+	if err != nil || acceptedLegacy.Error == nil || acceptedLegacy.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE {
+		t.Fatalf("legacy alias with its stored RPC pin was rejected: %+v %v", acceptedLegacy, err)
+	}
+	req.Action.Name = "FetchThread"
 	remote := snapshot
-	snapshot = &serviceSnapshot{actions: map[string]catalog.ActionDefinition{"read_thread": {AllowedProfiles: []string{"self"}}}}
+	snapshot = &serviceSnapshot{actions: map[string]catalog.ActionDefinition{"FetchThread": {AllowedProfiles: []string{"self"}}}}
 	rejected()
 	snapshot = remote
 	req.ExecutionProfile = nil
@@ -305,7 +310,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	}
 }
 
-func TestSubscriptionRPCNamesRemainCompatibilityAliases(t *testing.T) {
+func TestSubscriptionRPCNamesAreCanonicalWithLegacyAliases(t *testing.T) {
 	settings, err := settingstest.ActionGroups(`{
 		"sessions": {
 			"title": "Sessions", "description": "Manage inbox subscriptions",
@@ -322,19 +327,35 @@ func TestSubscriptionRPCNamesRemainCompatibilityAliases(t *testing.T) {
 	}
 	actions := executor.Actions()
 	for _, tc := range []struct{ legacy, rpc string }{
+		{"create_subscription", "CreateSubscription"},
 		{"list_subscriptions", "ListSubscriptions"},
 		{"get_subscription", "GetSubscription"},
+		{"renew_subscription", "RenewSubscription"},
+		{"cancel_subscription", "CancelSubscription"},
 	} {
-		definition, offered := actions[tc.legacy]
-		if !offered || len(definition.Aliases) != 1 || definition.Aliases[0] != tc.rpc {
-			t.Errorf("%s = %+v, want one %s RPC alias", tc.legacy, definition, tc.rpc)
+		definition, offered := actions[tc.rpc]
+		if !offered || len(definition.Aliases) != 1 || definition.Aliases[0] != tc.legacy {
+			t.Errorf("%s = %+v, want one %s legacy alias", tc.rpc, definition, tc.legacy)
 		}
-		if _, duplicate := actions[tc.rpc]; duplicate {
-			t.Errorf("%s appeared as a duplicate discovery Action", tc.rpc)
+		if _, duplicate := actions[tc.legacy]; duplicate {
+			t.Errorf("%s appeared as a duplicate discovery Action", tc.legacy)
 		}
-		canonical, alias, found := catalog.FindAction(actions, tc.rpc)
-		if !found || canonical != tc.legacy || alias.RPCMethod != definition.RPCMethod {
-			t.Errorf("%s resolved to %q / %+v, want %s with the same method pin", tc.rpc, canonical, alias, tc.legacy)
+		canonical, alias, found := catalog.FindAction(actions, tc.legacy)
+		if !found || canonical != tc.rpc || alias.RPCMethod != definition.RPCMethod {
+			t.Errorf("%s resolved to %q / %+v, want %s with the same method pin", tc.legacy, canonical, alias, tc.rpc)
+		}
+	}
+	for _, tc := range []struct{ legacy, rpc string }{
+		{"append_mailbox_message", "AppendMailboxMessage"},
+		{"get_mailbox_message", "GetMailboxMessage"},
+	} {
+		definition, offered := actions[tc.rpc]
+		if !offered || len(definition.Aliases) != 1 || definition.Aliases[0] != tc.legacy {
+			t.Errorf("%s = %+v, want one %s legacy alias", tc.rpc, definition, tc.legacy)
+		}
+		canonical, alias, found := catalog.FindAction(actions, tc.legacy)
+		if !found || canonical != tc.rpc || alias.RPCMethod != definition.RPCMethod {
+			t.Errorf("%s resolved to %q / %+v, want %s with the same method pin", tc.legacy, canonical, alias, tc.rpc)
 		}
 	}
 }

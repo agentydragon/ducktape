@@ -12,13 +12,13 @@ keep working quietly.
 
 Read the Thread at the start of work, after a context reset and when notified of changes.
 The Thread ID differs from the Session and inbox IDs. For example, with the supplied ID in
-`threadId`, use `text(await tools.threads__read_thread({arguments: {thread_id: threadId}}))`.
+`threadId`, use `text(await tools.threads__ReadThread({arguments: {thread_id: threadId}}))`.
 Use the same ID and `arguments` wrapper for the other Threads tools.
 
 1. **Read before acting.** Messages arrive newest first. Page back with `before_position` for
    earlier decisions, requests and your replies. Distinguish suggestions from decisions. Avoid
    answering twice. Save `thread.last_change` for subsequent reads.
-2. **Post in the Thread.** Use `threads__post_message` for greetings, questions and final answers.
+2. **Post in the Thread.** Use `threads__PostThreadMessage` for greetings, questions and final answers.
    For longer work, acknowledge the task when it helps set expectations. Ask if the target is unclear;
    a missing checkout alone is no reason to switch repositories.
 3. **Track changes.** Use `after_change` to catch edits during work, paging from the last change
@@ -28,7 +28,7 @@ Use the same ID and `arguments` wrapper for the other Threads tools.
    what changed, even if you also correct an earlier answer. Give the corrected result directly
    if ready.
 5. **Update progress in place** only while your own status is last. Keep the returned
-   `message_id` and `revision`. Call `threads__edit_message` with that ID, the latest revision
+   `message_id` and `revision`. Call `threads__EditThreadMessage` with that ID, the latest revision
    as `expected_revision` and the replacement `body`. Save the new revision. Replace stale
    details with the current status instead of appending a running log. Earlier revisions stay readable.
 

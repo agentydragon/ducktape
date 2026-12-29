@@ -3,7 +3,7 @@
 ## Manage a watch without a shell
 
 Use the `caller_identity` profile for these Code Mode calls. To follow another Session,
-call `sessions__create_subscription` with these arguments:
+call `sessions__CreateSubscription` with these arguments:
 
 ```json
 {
@@ -17,19 +17,19 @@ Choose exactly one source: `session`, `threads`, `actions` or `github`. Retry an
 create with identical arguments. Save the returned `subscription.subscription_id`.
 Creation alone does not confirm that the provider accepted the watch.
 
-In Code Mode, call `sessions__get_subscription` with the receiving `session_id` and a
+In Code Mode, call `sessions__GetSubscription` with the receiving `session_id` and a
 `subscription_id` from an inbox event's `subscription_ids`. Check the returned subscription's
 `source`, `expires_at` and `cancelled`. An absent `accepted` means the decision is pending;
 when present, `decision_cursor` points to the provider's explanation in the inbox.
 
-To find a watch, call `sessions__list_subscriptions` with the receiving `session_id`.
+To find a watch, call `sessions__ListSubscriptions` with the receiving `session_id`.
 Pass the last `version` as a decimal string in `after_version` until the page is empty.
 Versions are separate from inbox cursors. Neither read returns live provider diagnostics.
 
-To renew, call `sessions__renew_subscription` with the two IDs nested under `subscription`
+To renew, call `sessions__RenewSubscription` with the two IDs nested under `subscription`
 and the current `version` as a top-level decimal string. Creation and renewal accept
 `lifetime_days` (1 to 30, default 7). On `ABORTED`, read the watch again.
-When done, call `sessions__cancel_subscription` with top-level `session_id` and
+When done, call `sessions__CancelSubscription` with top-level `session_id` and
 `subscription_id`. To watch again after cancellation, use a new key.
 
 ## Follow another Session

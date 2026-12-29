@@ -482,15 +482,15 @@ action_groups:
 		group, action  string
 		peers, missing string
 	}{
-		{"environments", "list", environment, "environment_service"},
-		{"environments", "get_storage_pool", environment, "environment_service"},
-		{"sessions", "create", dispatcher, "session_service_dispatcher"},
-		{"sessions", "cancel_dispatch", dispatcher, "session_service_dispatcher"},
-		{"sessions", "get_dispatch", dispatcher, "session_service_dispatcher"},
+		{"environments", "ListEnvironments", environment, "environment_service"},
+		{"environments", "GetStoragePool", environment, "environment_service"},
+		{"sessions", "CreateSession", dispatcher, "session_service_dispatcher"},
+		{"sessions", "CancelDispatch", dispatcher, "session_service_dispatcher"},
+		{"sessions", "GetDispatch", dispatcher, "session_service_dispatcher"},
 		{"history", "wait_for_turn", history, "session_service_history"},
-		{"history", "get_session_summary", history, "session_service_history"},
-		{"history", "read_session_events", history, "session_service_history"},
-		{"history", "list_session_turns", history, "session_service_history"},
+		{"history", "GetSessionSummary", history, "session_service_history"},
+		{"history", "ReadSessionEvents", history, "session_service_history"},
+		{"history", "ListSessionTurns", history, "session_service_history"},
 	} {
 		t.Run(test.group+"/"+test.action, func(t *testing.T) {
 			settings := settingsFor(test.group, test.action)
@@ -507,7 +507,7 @@ action_groups:
 			}
 		})
 	}
-	listTurns := settingsFor("history", "list_session_turns")
+	listTurns := settingsFor("history", "ListSessionTurns")
 	if _, err := loadTestConfig(t, listTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
 		t.Fatalf("load with unused Dispatcher peer = %v", err)
 	}

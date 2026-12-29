@@ -93,10 +93,10 @@ def environment_service_authority(
     # Storage and direct creation/cleanup use the endpoint without reading Environment inventory.
     needs_reader = actions.service_enabled(
         env, actions.ENVIRONMENTS_GROUP, exclude=(*VOLUME_ACTIONS, *POOL_READ_ACTIONS, *DIRECT_ENVIRONMENT_ACTIONS)
-    ) or actions.service_enabled(env, actions.SESSIONS_GROUP, "create")
+    ) or actions.service_enabled(env, actions.SESSIONS_GROUP, "CreateSession")
     delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
     if env.actions.environments is not None:
-        for action, method in (("get_storage_pool", "GetStoragePool"), ("list_storage_pools", "ListStoragePools")):
+        for action, method in (("GetStoragePool", "GetStoragePool"), ("ListStoragePools", "ListStoragePools")):
             if any(
                 env.actions.execution_profiles[profile].execution_mode
                 == execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY
@@ -115,7 +115,7 @@ def environment_service_authority(
         service_operators=operator_service_callers
         | (
             frozenset({ACTIONS_URI})
-            if actions.service_enabled(env, actions.ENVIRONMENTS_GROUP, "resume")
+            if actions.service_enabled(env, actions.ENVIRONMENTS_GROUP, "ResumeEnvironment")
             else frozenset()
         ),
         wake_service_callers=wake_service_callers,

@@ -43,7 +43,7 @@ Always pass --identity-uid UID, even for your own Identity.
 The Dispatcher checks both UIDs under the current caller's authority.
 --additional-instructions appends standing context to spec.instructions, separated by a blank line.
 Send model input separately with submit-input. A setup script may execute during materialization.
-After an unknown outcome, use the sessions/get_session Action with the same SESSION_ID. Use the
+After an unknown outcome, use the sessions/GetSession Action with the same SESSION_ID. Use the
 exact Environment and Identity UIDs from the original request if a retry is needed.
 The command prints the Session resource and materialization status reported by Dispatcher.`,
 		Args: cobra.ExactArgs(1),
