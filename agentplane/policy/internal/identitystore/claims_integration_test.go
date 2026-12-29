@@ -135,7 +135,7 @@ func TestSyncReplacesOlderClaimsOfOneKindAndReportsDeadIncarnations(t *testing.T
 	register(t, store, "sandbox", live, "registered-after-fence")
 	dead := SyncClaim{Name: "live", UID: uuid.New(), Key: "dead-uid"}
 	sent := []SyncClaim{{Name: "live", UID: live.UID, Key: "kept"}, {Name: "live", UID: live.UID, Key: "new"}, dead}
-	gone, err := store.SyncClaims(t.Context(), "sandbox", fence, sent)
+	gone, err := store.SyncClaims(t.Context(), "environment", fence, sent)
 	if err != nil || len(gone) != 1 || gone[0] != dead {
 		t.Fatalf("sync = %v, %v; want the dead incarnation reported", gone, err)
 	}
@@ -146,5 +146,29 @@ func TestSyncReplacesOlderClaimsOfOneKindAndReportsDeadIncarnations(t *testing.T
 	}
 	if _, err := store.Delete(t.Context(), "other", other.UID, false); err != nil {
 		t.Fatalf("the stray claim on another Identity survived the sync: %v", err)
+	}
+}
+
+func TestEnvironmentClaimAcrossOwnerRename(t *testing.T) {
+	store := openMigrated(t)
+	record := create(t, store, "claimed")
+	for _, kinds := range [][2]string{{"sandbox", "environment"}, {"environment", "sandbox"}} {
+		writer, reader := kinds[0], kinds[1]
+		register(t, store, writer, record, "key")
+		uid, err := store.GetClaimedIdentityUID(t.Context(), reader, record.Name, "key")
+		if err != nil || uid != record.UID.String() {
+			t.Fatalf("%s lookup after %s registration: %q, %v", reader, writer, uid, err)
+		}
+		register(t, store, reader, record, "key")
+		_, err = store.Delete(t.Context(), record.Name, record.UID, true)
+		if got := claimed(t, err); len(got) != 1 {
+			t.Fatalf("duplicate claim across owner rename: %v", got)
+		}
+		if err := store.ReleaseClaim(t.Context(), reader, record.UID, "key"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Delete(t.Context(), record.Name, record.UID, true); err != nil {
+			t.Fatalf("%s release left a claim: %v", reader, err)
+		}
 	}
 }
