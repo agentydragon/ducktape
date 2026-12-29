@@ -161,7 +161,7 @@ func classify(source, expected string, data []byte) string {
 	if p == nil {
 		return executor + "no_placement"
 	}
-	// Only this offline inventory decodes the retired nested target.
+	// Classify retired targets without making live Session readers accept them.
 	central := p.GetCentralSamplerV1()
 	kind, uid, wire := "central/", central.GetExecutorEnvironmentUid(), central.ProtoReflect().GetUnknown()
 	if host := p.GetEnvironmentHosted(); host != nil {

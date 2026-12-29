@@ -89,7 +89,7 @@ expected inventory below. Missing buckets count as zero only for a complete scan
 | `central_sampler`    | Every `sampler_session.configuration`, including stopped conversations and missing conversation rows                 | `namespace_owner` requires the matching legacy pair. `named_executor` and `uid_executor` omit both. The placement must be central and match the executor UID.                     |
 | `sandbox_service`    | Every `session_history.feed_state` and every `session_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
 
-Only the census decodes nested placement targets. Block the corresponding rollout
+For PostgreSQL records, only the census decodes nested placement targets. Block the corresponding rollout
 while any `namespace_owner` or `nested` bucket remains,
 including on closed or stopped records. Investigate decode errors, invalid or mixed
 targets, mismatches, missing conversations and UID gaps before drawing conclusions.
@@ -121,6 +121,20 @@ Runtime storage, launch files, checkpoints and restartable images separately. Do
 rewrite receipts, executor bytes or journal pins to clear a count. Before selecting Sessions,
 follow the [executor migration checks](../sampler/README.md#running). The sampler census
 does not inspect `sampler_journal_protection.binding` or verify external routing labels.
+
+### Restartable Runtime volumes
+
+Older Runtimes stored the hosted placement in a COSI SessionRecord in `session-resources.db`.
+The [restore path](../env/runtime/internal/retained/resources.go) upgrades a complete nested
+Environment name and canonical UID to that same direct UID. It never looks up a name. Mixed,
+duplicate or incomplete targets and unrecognized nested fields block restore. Other placement fields,
+Identity and HarnessStore pins, receipts and seals survive. The load validates every record before
+writing changes. A restart can safely resume a partially written upgrade.
+
+Launch files carry Sandbox and scope pins. SQLite journal entries carry events and placement generation.
+Neither contains the Session placement to migrate. Before rollout, verify a seeded old database reopens
+twice and that an invalid record prevents upgrades from being written. For rollback use the preceding
+reader that accepts direct UIDs. Do not reconstruct names or rewrite the journal.
 
 ### Action receipts
 
