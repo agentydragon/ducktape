@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -103,7 +104,7 @@ func TestMethodsResolveEnvironmentSVIDAndRevalidateStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connState, err := peertls.ConfigureHTTPServerTLSExpiry(serverTLS)
+	connState, err := httptls.ConfigureServerExpiry(serverTLS)
 	if err != nil {
 		t.Fatal(err)
 	}

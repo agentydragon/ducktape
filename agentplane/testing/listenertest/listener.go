@@ -42,3 +42,24 @@ func InheritedTCP(t testing.TB) (*net.TCPListener, string) {
 	}
 	return listener, fmt.Sprintf("fd:%d", fd)
 }
+
+// LoopbackPair returns both ends of a TCP connection over the loopback interface, closed when the test ends.
+func LoopbackPair(t *testing.T) (client, server net.Conn) {
+	t.Helper()
+	listener := Loopback(t)
+	defer listener.Close()
+	client, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err = listener.Accept()
+	if err != nil {
+		_ = client.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = client.Close()
+		_ = server.Close()
+	})
+	return client, server
+}

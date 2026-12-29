@@ -1,4 +1,5 @@
-package peertls
+// Package httptls bounds HTTP connections by the lifetime of the selected TLS certificates.
+package httptls
 
 import (
 	"context"
@@ -10,10 +11,10 @@ import (
 	"time"
 )
 
-// ClientTLSConnection handshakes with the supplied verified TLS configuration
+// ClientConn handshakes with the supplied verified TLS configuration
 // and closes the connection when either selected leaf expires. Proxy clients use
 // it so a persistent HTTP connection reconnects with rotated file credentials.
-func ClientTLSConnection(ctx context.Context, raw net.Conn, security *tls.Config) (net.Conn, error) {
+func ClientConn(ctx context.Context, raw net.Conn, security *tls.Config) (net.Conn, error) {
 	config := security.Clone()
 	var selected *tls.Certificate
 	if len(config.Certificates) > 0 {
@@ -47,7 +48,7 @@ func ClientTLSConnection(ctx context.Context, raw net.Conn, security *tls.Config
 			return nil, err
 		}
 	}
-	stopExpiry := CloseTLSConnAtCertificateExpiry(connection, localNotAfter)
+	stopExpiry := closeAtExpiry(connection, localNotAfter)
 	context.AfterFunc(lifetime, stopExpiry)
 	return connection, nil
 }
@@ -87,11 +88,11 @@ func certificateNotAfter(certificate *tls.Certificate) (time.Time, error) {
 	return leaf.NotAfter, nil
 }
 
-// CloseTLSConnAtCertificateExpiry closes conn at the earlier of its local leaf
+// closeAtExpiry closes conn at the earlier of its local leaf
 // expiry and authenticated peer leaf expiry. The returned function cancels the
 // timer. The TLS connection itself is not wrapped, which keeps net/http's
 // concrete *tls.Conn checks working for custom DialTLSContext implementations.
-func CloseTLSConnAtCertificateExpiry(conn *tls.Conn, localNotAfter time.Time) func() {
+func closeAtExpiry(conn *tls.Conn, localNotAfter time.Time) func() {
 	state := conn.ConnectionState()
 	var peerNotAfter time.Time
 	if len(state.PeerCertificates) > 0 {

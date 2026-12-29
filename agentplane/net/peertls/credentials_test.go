@@ -11,13 +11,11 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
@@ -30,8 +28,8 @@ import (
 )
 
 func TestGatewayClientAuthenticatesEnvironmentRuntimeServer(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	runnerURI := workloadURI(t, "pod-uid")
+	ca := peertlstesting.NewCA(t)
+	runnerURI := peertlstesting.WorkloadURI(t, "pod-uid")
 	runner := ca.IssueWithUsage(t, runnerURI, x509.ExtKeyUsageServerAuth)
 	gateway := ca.IssueWithUsage(t, peertls.RuntimeProxyURI, x509.ExtKeyUsageClientAuth)
 
@@ -62,11 +60,8 @@ func TestGatewayClientAuthenticatesEnvironmentRuntimeServer(t *testing.T) {
 }
 
 func TestWorkloadTLSConfigAcceptsGuideServer(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	uri, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ca := peertlstesting.NewCA(t)
+	uri := peertlstesting.WorkloadURI(t, "credential-id")
 	client := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth)
 	if _, err := client.ClientTLSConfig(peertls.DocsURI); err != nil {
 		t.Fatalf("guide TLS config: %v", err)
@@ -74,11 +69,8 @@ func TestWorkloadTLSConfigAcceptsGuideServer(t *testing.T) {
 }
 
 func TestWorkloadTLSConfigPinsEgressAndRequiresRuntimeClientAuth(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	runtimeURI, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ca := peertlstesting.NewCA(t)
+	runtimeURI := peertlstesting.WorkloadURI(t, "credential-id")
 	serverConfig := ca.IssueWithUsage(t, peertls.EgressProxyURI, x509.ExtKeyUsageServerAuth)
 	clientConfig := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
 	serverTLS, err := serverConfig.WorkloadServerTLSConfig(peertls.EgressProxyURI)
@@ -124,8 +116,8 @@ func TestWorkloadTLSConfigPinsEgressAndRequiresRuntimeClientAuth(t *testing.T) {
 }
 
 func TestOptionalCertificateTLSStillVerifiesEveryPresentedLeaf(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	uri := workloadURI(t, "credential-id")
+	ca := peertlstesting.NewCA(t)
+	uri := peertlstesting.WorkloadURI(t, "credential-id")
 	server := ca.IssueWithUsage(t, peertls.EgressProxyURI, x509.ExtKeyUsageServerAuth)
 	client := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth)
 	clientTLS, err := client.ClientTLSConfig(peertls.EgressProxyURI)
@@ -146,7 +138,7 @@ func TestOptionalCertificateTLSStillVerifiesEveryPresentedLeaf(t *testing.T) {
 			}
 		})
 	}
-	otherCA := environmentruntimetransporttesting.NewCA(t)
+	otherCA := peertlstesting.NewCA(t)
 	for name, bad := range map[string]peertls.Config{
 		"forged":         otherCA.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth),
 		"wrong EKU":      ca.IssueWithUsage(t, uri, x509.ExtKeyUsageServerAuth),
@@ -175,9 +167,9 @@ func TestOptionalCertificateTLSStillVerifiesEveryPresentedLeaf(t *testing.T) {
 }
 
 func TestClientTLSConfigReloadsSameIdentityAndRejectsChangedIdentity(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	runtimeURI := workloadURI(t, "credential-id")
-	otherRuntimeURI := workloadURI(t, "rotated-credential-id")
+	ca := peertlstesting.NewCA(t)
+	runtimeURI := peertlstesting.WorkloadURI(t, "credential-id")
+	otherRuntimeURI := peertlstesting.WorkloadURI(t, "rotated-credential-id")
 	proxy := ca.IssueWithUsage(t, peertls.EgressProxyURI, x509.ExtKeyUsageServerAuth)
 	client := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
 	proxyTLS, err := proxy.WorkloadServerTLSConfig(peertls.EgressProxyURI)
@@ -202,7 +194,7 @@ func TestClientTLSConfigReloadsSameIdentityAndRejectsChangedIdentity(t *testing.
 	}
 
 	rotatedClient := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
-	rotateLeaf(t, client, rotatedClient)
+	peertlstesting.RotateLeaf(t, client, rotatedClient)
 	afterClientState, afterServerState, err := tlsHandshake(t, clientTLS, proxyTLS)
 	if err != nil {
 		t.Fatalf("same-identity rotated handshake: %v", err)
@@ -225,36 +217,15 @@ func TestClientTLSConfigReloadsSameIdentityAndRejectsChangedIdentity(t *testing.
 	}
 
 	changedIdentity := ca.IssueWithUsage(t, otherRuntimeURI, x509.ExtKeyUsageClientAuth)
-	rotateLeaf(t, client, changedIdentity)
+	peertlstesting.RotateLeaf(t, client, changedIdentity)
 	if _, _, err := tlsHandshake(t, clientTLS, proxyTLS); err == nil {
 		t.Fatal("rotated handshake accepted a changed local SPIFFE identity")
 	}
 }
 
-// loopbackPair returns both ends of a TCP connection over the loopback interface, closed when the test ends.
-func loopbackPair(t *testing.T) (client, server net.Conn) {
-	t.Helper()
-	listener := listenertest.Loopback(t)
-	defer listener.Close()
-	client, err := net.Dial("tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err = listener.Accept()
-	if err != nil {
-		_ = client.Close()
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = client.Close()
-		_ = server.Close()
-	})
-	return client, server
-}
-
 func tlsHandshake(t *testing.T, clientConfig, serverConfig *tls.Config) (tls.ConnectionState, tls.ConnectionState, error) {
 	t.Helper()
-	clientRaw, serverRaw := loopbackPair(t)
+	clientRaw, serverRaw := listenertest.LoopbackPair(t)
 	deadline := time.Now().Add(5 * time.Second)
 	_ = clientRaw.SetDeadline(deadline)
 	_ = serverRaw.SetDeadline(deadline)
@@ -281,9 +252,9 @@ func tlsHandshake(t *testing.T, clientConfig, serverConfig *tls.Config) (tls.Con
 // Each client differs from the Gateway that TestGatewayClientAuthenticatesEnvironmentRuntimeServer accepts in one
 // respect: the runner it pins, its own identity, or its root.
 func TestCredentialsRejectWrongPeersAndMissingEKU(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	otherCA := environmentruntimetransporttesting.NewCA(t)
-	runnerURI := workloadURI(t, "pod-uid")
+	ca := peertlstesting.NewCA(t)
+	otherCA := peertlstesting.NewCA(t)
+	runnerURI := peertlstesting.WorkloadURI(t, "pod-uid")
 	runner := ca.IssueWithUsage(t, runnerURI, x509.ExtKeyUsageServerAuth)
 	serverCredentials, err := runner.ServerCredentials(peertls.RuntimeProxyURI)
 	if err != nil {
@@ -293,7 +264,7 @@ func TestCredentialsRejectWrongPeersAndMissingEKU(t *testing.T) {
 		client peertls.Config
 		pinned string
 	}{
-		"client pins another runner":           {ca.IssueWithUsage(t, peertls.RuntimeProxyURI, x509.ExtKeyUsageClientAuth), workloadURI(t, "other-pod-uid")},
+		"client pins another runner":           {ca.IssueWithUsage(t, peertls.RuntimeProxyURI, x509.ExtKeyUsageClientAuth), peertlstesting.WorkloadURI(t, "other-pod-uid")},
 		"another runner as the client":         {ca.IssueWithUsage(t, runnerURI, x509.ExtKeyUsageClientAuth), runnerURI},
 		"Runtime proxy from an untrusted root": {otherCA.IssueWithUsage(t, peertls.RuntimeProxyURI, x509.ExtKeyUsageClientAuth), runnerURI},
 	} {
@@ -316,9 +287,9 @@ func TestCredentialsRejectWrongPeersAndMissingEKU(t *testing.T) {
 // CA alone for the Gateway's client certificate: a leaf the root signs directly naming the Gateway
 // is refused, through both the file-backed and the opened sources.
 func TestServerVerifiesClientsAgainstClientCAFileAlone(t *testing.T) {
-	root := environmentruntimetransporttesting.NewCA(t)
+	root := peertlstesting.NewCA(t)
 	workload := root.Intermediate(t)
-	runnerURI := workloadURI(t, "credential-id")
+	runnerURI := peertlstesting.WorkloadURI(t, "credential-id")
 	runner := workload.IssueWithUsage(t, runnerURI, x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth)
 	runner.CAFile = root.RootFile
 	gateway := workload.IssueWithUsage(t, peertls.RuntimeProxyURI, x509.ExtKeyUsageClientAuth)
@@ -387,7 +358,7 @@ func TestServerVerifiesClientsAgainstClientCAFileAlone(t *testing.T) {
 // The workload CA is an intermediate, and a `ca_file` holding it alone is a complete trust anchor:
 // a client accepts the server SVIDs it issues and refuses its parent root's leaf naming the same URI.
 func TestClientsVerifyServerSVIDsAgainstTheWorkloadCAAlone(t *testing.T) {
-	root := environmentruntimetransporttesting.NewCA(t)
+	root := peertlstesting.NewCA(t)
 	workload := root.Intermediate(t)
 	serving := func(config peertls.Config) *tls.Config {
 		pair, err := tls.LoadX509KeyPair(config.CertFile, config.KeyFile)
@@ -409,7 +380,7 @@ func TestClientsVerifyServerSVIDsAgainstTheWorkloadCAAlone(t *testing.T) {
 	}
 
 	// The Gateway dialing a runner: the same file also verifies the Gateway's own chain.
-	runnerURI := workloadURI(t, "credential-id")
+	runnerURI := peertlstesting.WorkloadURI(t, "credential-id")
 	gateway, err := workload.IssueWithUsage(t, peertls.RuntimeProxyURI, x509.ExtKeyUsageClientAuth).ClientCredentials(runnerURI)
 	if err != nil {
 		t.Fatal(err)
@@ -432,8 +403,8 @@ func TestClientsVerifyServerSVIDsAgainstTheWorkloadCAAlone(t *testing.T) {
 
 func TestCredentialsRejectExpiredLeafAndRootCertificates(t *testing.T) {
 	now := time.Now().UTC()
-	validCA := environmentruntimetransporttesting.NewCA(t)
-	runnerURI := workloadURI(t, "credential-id")
+	validCA := peertlstesting.NewCA(t)
+	runnerURI := peertlstesting.WorkloadURI(t, "credential-id")
 	expiredLeaf := validCA.IssueWithValidity(
 		t,
 		runnerURI,
@@ -446,7 +417,7 @@ func TestCredentialsRejectExpiredLeafAndRootCertificates(t *testing.T) {
 		t.Fatal("server credentials accepted an expired leaf certificate")
 	}
 
-	expiredCA := environmentruntimetransporttesting.NewCAWithValidity(t, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	expiredCA := peertlstesting.NewCAWithValidity(t, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	runner := expiredCA.Issue(t, runnerURI)
 	if _, err := runner.ServerCredentials(peertls.RuntimeProxyURI); err == nil {
 		t.Fatal("server credentials accepted an expired CA certificate")
@@ -454,8 +425,8 @@ func TestCredentialsRejectExpiredLeafAndRootCertificates(t *testing.T) {
 }
 
 func TestServerCredentialsDisableTLS13SessionResumption(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	runtimeURI := workloadURI(t, "credential-id")
+	ca := peertlstesting.NewCA(t)
+	runtimeURI := peertlstesting.WorkloadURI(t, "credential-id")
 	local := ca.IssueWithUsage(t, peertls.EgressProxyURI, x509.ExtKeyUsageServerAuth)
 	runtime := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
 	serverTLS, err := local.WorkloadServerTLSConfig(peertls.EgressProxyURI)
@@ -499,9 +470,9 @@ func TestServerCredentialsDisableTLS13SessionResumption(t *testing.T) {
 }
 
 func TestCredentialsReloadRotatedCertificateAndRoots(t *testing.T) {
-	oldCA := environmentruntimetransporttesting.NewCA(t)
-	newCA := environmentruntimetransporttesting.NewCA(t)
-	runnerURI := workloadURI(t, "pod-uid")
+	oldCA := peertlstesting.NewCA(t)
+	newCA := peertlstesting.NewCA(t)
+	runnerURI := peertlstesting.WorkloadURI(t, "pod-uid")
 	runner := oldCA.Issue(t, runnerURI)
 	gateway := oldCA.Issue(t, peertls.RuntimeProxyURI)
 	clientCredentials, err := gateway.ClientCredentials(runnerURI)
@@ -527,8 +498,8 @@ func TestCredentialsReloadRotatedCertificateAndRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replaceFile(t, oldCA.RootFile, append(oldRoots, newRoots...))
-	rotateLeaf(t, runner, rotatedRunner)
+	peertlstesting.ReplaceFile(t, oldCA.RootFile, append(oldRoots, newRoots...))
+	peertlstesting.RotateLeaf(t, runner, rotatedRunner)
 
 	afterInfo, _, err := handshake(t, clientCredentials, serverCredentials)
 	if err != nil {
@@ -544,8 +515,8 @@ func TestCredentialsReloadRotatedCertificateAndRoots(t *testing.T) {
 }
 
 func TestGRPCClientConnReconnectsAfterFileSVIDExpiryAndRotation(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	runnerURI := workloadURI(t, "credential-id")
+	ca := peertlstesting.NewCA(t)
+	runnerURI := peertlstesting.WorkloadURI(t, "credential-id")
 	now := time.Now().UTC()
 	short := ca.IssueWithValidity(t, runnerURI, now.Add(-time.Minute), now.Add(4*time.Second), x509.ExtKeyUsageClientAuth)
 	rotated := ca.IssueWithUsage(t, runnerURI, x509.ExtKeyUsageClientAuth)
@@ -558,23 +529,23 @@ func TestGRPCClientConnReconnectsAfterFileSVIDExpiryAndRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shortLeaf, err := x509.ParseCertificate(environmentruntimetransporttesting.ReadCertificateDER(t, short.CertFile))
+	shortLeaf, err := x509.ParseCertificate(peertlstesting.ReadCertificateDER(t, short.CertFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertGRPCClientReconnectsAfterExpiry(t, clientCredentials, serverCredentials, shortLeaf.NotAfter, func() {
-		rotateLeaf(t, short, rotated)
+		peertlstesting.RotateLeaf(t, short, rotated)
 	})
 }
 
 func TestGRPCClientConnReconnectsAfterWorkloadAPISVIDExpiryAndRotation(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	runnerURI := workloadURI(t, "workload-credential")
+	ca := peertlstesting.NewCA(t)
+	runnerURI := peertlstesting.WorkloadURI(t, "workload-credential")
 	now := time.Now().UTC()
 	short := ca.IssueWithValidity(t, runnerURI, now.Add(-time.Minute), now.Add(4*time.Second), x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)
 	rotated := ca.IssueWithUsage(t, runnerURI, x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)
 	gateway := ca.IssueWithUsage(t, peertls.RuntimeProxyURI, x509.ExtKeyUsageServerAuth)
-	workloadServer := environmentruntimetransporttesting.NewWorkloadAPI(t, short, runnerURI)
+	workloadServer := peertlstesting.NewWorkloadAPI(t, short, runnerURI)
 	opened, err := (peertls.Security{
 		Mode: peertls.MutualTLS,
 		TLS:  &peertls.Config{WorkloadAPISocket: workloadServer.Endpoint},
@@ -591,11 +562,11 @@ func TestGRPCClientConnReconnectsAfterWorkloadAPISVIDExpiryAndRotation(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	shortLeaf, err := x509.ParseCertificate(environmentruntimetransporttesting.ReadCertificateDER(t, short.CertFile))
+	shortLeaf, err := x509.ParseCertificate(peertlstesting.ReadCertificateDER(t, short.CertFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rotatedDER := environmentruntimetransporttesting.ReadCertificateDER(t, rotated.CertFile)
+	rotatedDER := peertlstesting.ReadCertificateDER(t, rotated.CertFile)
 	assertGRPCClientReconnectsAfterExpiry(t, clientCredentials, serverCredentials, shortLeaf.NotAfter, func() {
 		workloadServer.Updates <- workloadServer.SVID(t, rotated, runnerURI)
 		eventually.Within(t, 5*time.Second, func() (bool, string) {
@@ -715,7 +686,7 @@ func TestPeerIdentityRequiresTLSPeerCertificate(t *testing.T) {
 }
 
 func TestPeerIdentityRejectsExpiredLeafOnExistingConnection(t *testing.T) {
-	runnerURI := workloadURI(t, "credential-id")
+	runnerURI := peertlstesting.WorkloadURI(t, "credential-id")
 	identity, err := url.Parse(runnerURI)
 	if err != nil {
 		t.Fatal(err)
@@ -744,7 +715,7 @@ func handshakeWithApplicationData(t *testing.T, client, server credentials.Trans
 
 func handshakeWithApplicationDataMode(t *testing.T, client, server credentials.TransportCredentials, exchange bool) (clientInfo, serverInfo credentials.AuthInfo, err error) {
 	t.Helper()
-	clientRaw, serverRaw := loopbackPair(t)
+	clientRaw, serverRaw := listenertest.LoopbackPair(t)
 	type result struct {
 		conn net.Conn
 		info credentials.AuthInfo
@@ -791,43 +762,6 @@ func peerLeaf(t *testing.T, info credentials.AuthInfo) *x509.Certificate {
 	return tlsInfo.State.PeerCertificates[0]
 }
 
-func replaceFile(t *testing.T, path string, contents []byte) {
-	t.Helper()
-	temporary := filepath.Join(filepath.Dir(path), "rotated-"+filepath.Base(path))
-	if err := os.WriteFile(temporary, contents, 0o600); err != nil {
-		t.Fatalf("write replacement file: %v", err)
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		t.Fatalf("replace file: %v", err)
-	}
-}
-
-// rotateLeaf replaces each file by rename, as a projected volume changes
-// inodes. The trust bundle can rotate independently.
-func rotateLeaf(t *testing.T, current, replacement peertls.Config) {
-	t.Helper()
-	copyFile(t, replacement.CertFile, current.CertFile)
-	copyFile(t, replacement.KeyFile, current.KeyFile)
-}
-
-func copyFile(t *testing.T, source, destination string) {
-	t.Helper()
-	contents, err := os.ReadFile(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	replaceFile(t, destination, contents)
-}
-
-func workloadURI(t *testing.T, credentialID string) string {
-	t.Helper()
-	uri, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: credentialID}.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return uri
-}
-
 // Each endpoint must enforce both expiries even when the other endpoint uses
 // ordinary gRPC TLS credentials, as during a rolling update.
 func TestCertificateExpiryClosesEachEndpointIndependently(t *testing.T) {
@@ -836,8 +770,8 @@ func TestCertificateExpiryClosesEachEndpointIndependently(t *testing.T) {
 			name := fmt.Sprintf("server_enforces=%t/server_expires=%t", serverEnforces, serverExpires)
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				ca := environmentruntimetransporttesting.NewCA(t)
-				clientURI := workloadURI(t, "credential-id")
+				ca := peertlstesting.NewCA(t)
+				clientURI := peertlstesting.WorkloadURI(t, "credential-id")
 				now := time.Now()
 				clientEnd, serverEnd := now.Add(time.Hour), now.Add(time.Hour)
 				if serverExpires {
@@ -859,7 +793,7 @@ func TestCertificateExpiryClosesEachEndpointIndependently(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				clientRaw, serverRaw := loopbackPair(t)
+				clientRaw, serverRaw := listenertest.LoopbackPair(t)
 				type result struct {
 					conn net.Conn
 					err  error
@@ -930,7 +864,7 @@ func standardTestCredentials(t *testing.T, config peertls.Config, server bool) c
 }
 
 func TestOpenedServerCredentialsAdmitOnlyExplicitClientIdentities(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
+	ca := peertlstesting.NewCA(t)
 	runnerURI := "spiffe://agentplane/test/sandbox/credential-id"
 	runner := ca.Issue(t, runnerURI)
 	opened, err := (peertls.Security{Mode: peertls.MutualTLS, TLS: &runner}).Open(t.Context())
