@@ -1,4 +1,4 @@
-"""The egress relay of a VM Sandbox. KubeVirt builds a VM's virt-launcher Pod from the VirtualMachine,
+"""The egress relay of a VM Environment. KubeVirt builds a VM's virt-launcher Pod from the VirtualMachine,
 not from a runner template's Pod, so a Kyverno `MutatingPolicy` adds the relay when the Pod is created: the
 same egress sidecar, routes and workload trust files as a runner Pod's (environment_pod.py), copied at
 admission from a core PodTemplate holding the runner's sidecar, so its image is pinned the way the runner's is.
@@ -10,11 +10,11 @@ VirtualMachine's template carries the runner Pods' labels, which KubeVirt copies
 the runner fence and the platform-route rules apply to it unchanged.
 
 The launcher runs as the namespace's default account with no token: the relay authenticates with the
-Sandbox's workload credential, as the Identity the Sandbox acts as, and the egress proxy grants it what that
+Environment's workload credential, as the Identity the Environment acts as, and the egress proxy grants it what that
 Identity's bindings grant. The policy admits a launcher only when KubeVirt's controller creates it for a
-live VMI of a live VirtualMachine labelled as a Sandbox's, whose controller has recorded that VMI and
+live VMI of a live VirtualMachine labelled as an Environment's, whose controller has recorded that VMI and
 its credential as accepted on the VirtualMachine; that check is a CEL `ValidatingPolicy` reading those
-objects with `resource.Get`. It reads no Sandbox: a Sandbox's record lives in the Environments database,
+objects with `resource.Get`. It reads no Environment: an Environment's record lives in the Environments database,
 which the policy cannot reach. The relay mounts the credential Secret the VMI already mounts for its guest.
 
 The relay is a native sidecar so the guest can flush telemetry until compute exits. It starts
@@ -27,7 +27,7 @@ device qualify; disk-only volumes do not. ContainerPath daemons remain ordinary 
 KubeVirt reconciles them there.
 
 Failure scope: each policy registers its own webhook, narrowed by match conditions to this namespace's
-launcher creates (and, for validation, updates of Pods carrying the token volume). With Kyverno down, only VM Sandboxes
+launcher creates (and, for validation, updates of Pods carrying the token volume). With Kyverno down, only VM Environments
 fail to start; nothing else in the namespace or the cluster waits on it.
 """
 
@@ -102,7 +102,7 @@ def _get(api_version: str, resource: str, name: str) -> str:
 
 def _launcher_variables(*, relay_name: str) -> dict[str, str]:
     """What the launcher's policies read: the live chain Launcher Pod -> VMI -> VirtualMachine, the
-    VirtualMachine's Sandbox labels, and the VMI's credential Secret. A missing owner, label, object or volume
+    VirtualMachine's Environment labels, and the VMI's credential Secret. A missing owner, label, object or volume
     is a CEL error, which the policy's failure policy turns into a denial."""
     in_pod = "object.spec"
     devices = "variables.vmi.spec.domain.devices"
@@ -160,7 +160,7 @@ def _launcher_validations(*, relay_name: str) -> list[ValidatingPolicySpecValida
             "&& !variables.vmiVolumes.exists(v, has(v.serviceAccount)))",
         ),
         (
-            # The Sandbox's controller writes the VMI UID annotation only after PolicyService accepted that VMI's
+            # The Environment's controller writes the VMI UID annotation only after PolicyService accepted that VMI's
             # binding to the annotated credential (agentplane/controlplane/environments/internal/controller/vm.go).
             "The launcher's VirtualMachine must be labelled as a Sandbox's that accepted its VMI's credential.",
             f"{on_create}(variables.sandboxName != '' && variables.sandboxUID != '' "

@@ -1261,7 +1261,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
             spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.send_message(inbox_tags=[group])])),
         )
-    # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
+    # The issuer serves Environments' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
     workload_writers = policy_controller_config.WorkloadWriterNamespaces(
         environment_controller=[env.namespace],
@@ -1413,7 +1413,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
 
 
 def _add_launch_accounts(chart: Chart, env: Environment) -> None:
-    """The accounts a launched Sandbox's Identity acts as at the API server: the shared diagnostics
+    """The accounts a launched Environment's Identity acts as at the API server: the shared diagnostics
     account every launch holds, and one per preset that grants Kubernetes roles (operator,
     2026-11-09), so each agent has one kubectl identity."""
     KubernetesAccount(

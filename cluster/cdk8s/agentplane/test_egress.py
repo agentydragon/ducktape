@@ -1,4 +1,4 @@
-"""What the namespace grants a sandbox: SVID-protected service routes and Kubernetes access."""
+"""What the namespace grants an Environment: SVID-protected service routes and Kubernetes access."""
 
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def test_postgres_server_cas_are_in_the_proxy_upstream_bundle(staging_manifests:
     assert [src["secret"] for src in bundle["spec"]["sources"] if "secret" in src] == [
         {"name": "agentplane-plaid-postgres-ca", "key": "ca.crt"}
     ]
-    # Keep database trust out of the interception bundle distributed to Sandboxes.
+    # Keep database trust out of the interception bundle distributed to Environments.
     runner = find_resource(staging_manifests, "Bundle", staging.ENV.egress.ca_secret_name)
     assert not any(
         src.get("secret", {}).get("name") == "agentplane-plaid-postgres-ca" for src in runner["spec"]["sources"]
@@ -126,7 +126,7 @@ def test_staging_requires_the_tls_hop(staging_manifests: list[dict[str, Any]]) -
     assert api.authority in settings["tls_passthrough_targets"]
 
 
-def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
+def test_tls_hop_and_rules_add_only_bound_environment_readers_and_tls_ports(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
     deployment = find_resource(staging_manifests, "Deployment", "egress")
@@ -283,7 +283,7 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
 
 
 def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dict[str, Any]]) -> None:
-    """Keep managed CLI origins credential-free while the sidecar presents its Sandbox SVID."""
+    """Keep managed CLI origins credential-free while the sidecar presents its Environment SVID."""
     namespace = staging.ENV.namespace
     sessions = session_dispatcher.sessions_service(namespace)
     sessions_authority = sessions.authority
@@ -367,7 +367,7 @@ def test_github_policy_admits_the_write_verbs_a_pr_lifecycle_needs(staging_manif
     """The bot can finish a pull request, not only open one.
 
     GitHub answers a PR description with PATCH and `update-branch`/`merge` with PUT; a review comment
-    or a merged head branch sits behind DELETE. POST alone leaves a sandbox able to file a change and
+    or a merged head branch sits behind DELETE. POST alone leaves an Environment able to file a change and
     unable to correct it. Pinned in both directions so that trimming a verb stays a decision rather
     than a side effect of tidying, and so the rule stays unpathed rather than narrowing quietly.
     """
@@ -382,7 +382,7 @@ def test_github_policy_admits_the_write_verbs_a_pr_lifecycle_needs(staging_manif
 def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_grants(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    """New Sandbox Identities use account egress, while their existing account grants retain preset RBAC."""
+    """New Environment Identities use account egress, while their existing account grants retain preset RBAC."""
     assert staging.ENV.app is not None
     presets = {preset.name: preset for preset in staging.ENV.app.config.environment_preset_list}
     policies = {

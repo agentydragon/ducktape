@@ -73,7 +73,7 @@ func openRecords(t *testing.T, databaseURL string) *identitystore.Store {
 }
 
 // ServeClaimOwner serves PolicyService. Identity records and claims live in PostgreSQL.
-// ownerURI reads and writes Identities, and owns the claims of ownerKind (`sandbox`, `session` or `connection`).
+// ownerURI reads and writes Identities, and owns the claims of ownerKind (`environment`, `session` or `connection`).
 func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identitycache.Peer {
 	t.Helper()
 	kind := policyrpc.ClaimOwnerKind(ownerKind)

@@ -19,8 +19,8 @@ markers. See the
 [lifecycle contract](../../../agentplane/docs/runner_delivery_and_harness_design.md#rollout-and-rollback).
 
 The `agentplane-staging` and `agentplane-staging-delivery` Flux Kustomizations consume
-this Component from the repo source. A template update affects future Sandbox
-incarnations; it does not upgrade a running Sandbox. Keep existing Sandbox UIDs and
+this Component from the repo source. A template update affects future Environment
+incarnations; it does not upgrade a running Environment. Keep existing Environment UIDs and
 storage when suspending/resuming to adopt a new runner image.
 
 ## Native executor rollout
@@ -28,32 +28,32 @@ storage when suspending/resuming to adopt a new runner image.
 The Pod and VM templates explicitly select the native execution backend. This records the
 staging choice; it is not a rollout gate: the Runtime already defaults to native when the
 implementation field is absent. The shared image automation can advance the runner disk before
-this documentation change merges. A template or image update applies to new Sandbox incarnations,
+this documentation change merges. A template or image update applies to new Environment incarnations,
 not an already-running one.
 
-Before replacing a Sandbox, inventory active sessions, execution handles, and authored data.
-A backend restart loses execution handles and does not replay uncertain work. Sandbox deletion
+Before replacing an Environment, inventory active Sessions, execution handles, and authored data.
+A backend restart loses execution handles and does not replay uncertain work. Environment deletion
 can also remove its owned PVCs; follow [staging data preservation](../../../agentplane/docs/staging_data_preservation.md)
-and preserve the workspace and state before any deletion. The operator can delete Sandboxes for
+and preserve the workspace and state before any deletion. The operator can delete Environments for
 this switchover, but that does not make authored contents disposable.
 
 Verify the runner-disk image tag and the staging root and delivery Flux revisions contain the
-intended implementation, then start a fresh disposable Pod Sandbox. Confirm that the Runtime and
+intended implementation, then start a fresh disposable Pod Environment. Confirm that the Runtime and
 executor companion are ready and that an execution session can start a process, read output,
 write stdin, and read a file. Exercise the Codex WebSocket surface as well as the typed execution
-API. Repeat with a VM Sandbox if the VM template is in use. Check for backend restarts and failed
-or uncertain executions before replacing additional Sandboxes. Record the applied image, source
-revision, Sandbox identity and observed results.
+API. Repeat with a VM Environment if the VM template is in use. Check for backend restarts and failed
+or uncertain executions before replacing additional Environments. Record the applied image, source
+revision, Environment identity and observed results.
 
 To select the Codex-backed implementation instead, change the template's `implementation` to
-`codex`, regenerate the staging manifest, and roll out a new Sandbox incarnation. Check the same
+`codex`, regenerate the staging manifest, and roll out a new Environment incarnation. Check the same
 execution flows after rollback. In-flight handles from the old backend cannot be resumed.
 
 ## Runtime configuration v3 and systemd placement
 
 Roll out the v3 Runtime ConfigMaps, runner disk and KubeVirt root together.
 Match the published source revisions to the live image references. The new loader
-rejects v2, and the old loader rejects v3. New or restarting Sandboxes can fail
+rejects v2, and the old loader rejects v3. New or restarting Environments can fail
 while the image pins and ConfigMaps reconcile. The VM root supplies
 `agentplane-commands.slice` and reads the explicit supervision setting.
 
@@ -61,22 +61,22 @@ Use a fresh disposable Pod to check direct execution. In a fresh disposable VM,
 check ordinary command output and verify that the executor and commands occupy
 separate slices. An OOM within the command budget should produce a failed command
 and allow a subsequent command in the same execution session to succeed. Check
-suspend and resume as well. Preserve existing Sandboxes, PVCs and authored data
+suspend and resume as well. Preserve existing Environments, PVCs and authored data
 during the cutover.
 
 To revert only placement, select `direct`, remove the guest's `executor_workload`
 budget, and restore the previous combined executor budget. To revert the wire
 version, restore the v2 ConfigMaps and matching runner disk and KubeVirt root
-pins together. Verify fresh Sandboxes after Flux applies either rollback.
+pins together. Verify fresh Environments after Flux applies either rollback.
 
 ## Sessions and Environments rollout checks
 
-Check the staging root and delivery Kustomization revisions and ready `sessions` EndpointSlices. Both APIs share `sessions:8080`. Verify [per-Sandbox ownership](../../../agentplane/controlplane/environments/README.md#reconciliation-and-handoff) and [active Session continuity](../../../agentplane/controlplane/README.md#rollout-with-active-sessions).
+Check the staging root and delivery Kustomization revisions and ready `sessions` EndpointSlices. Both APIs share `sessions:8080`. Verify [per-Environment ownership](../../../agentplane/controlplane/environments/README.md#reconciliation-and-handoff) and [active Session continuity](../../../agentplane/controlplane/README.md#rollout-with-active-sessions).
 
-For Sandbox resource metrics changes, reconcile the ConfigMap and network policy, then verify the `sessions` rollout. Settings load at startup. Check the `environments-metrics` Service targets, fresh Resources panel readings and Sessions logs for `Kubernetes host resource query failed`. To disable, remove the staging opt-in and verify the rollout again.
+For Environment resource metrics changes, reconcile the ConfigMap and network policy, then verify the `sessions` rollout. Settings load at startup. Check the `environments-metrics` Service targets, fresh Resources panel readings and Sessions logs for `Kubernetes host resource query failed`. To disable, remove the staging opt-in and verify the rollout again.
 
-From `environment-runtime` in a fresh disposable Pod Sandbox, run both read-only RPCs through
-the Sandbox relay.
+From `environment-runtime` in a fresh disposable Pod Environment, run both read-only RPCs through
+the Environment relay.
 
 ```bash
 agentplane rpc sessions ListSessions '{"limit":50}' --limit 1

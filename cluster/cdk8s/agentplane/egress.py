@@ -95,7 +95,7 @@ PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # The health service whose verdict is "the process answers", whatever the index says; keep equal to
 # `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
-# Where a sandbox's kubectl sends everything. Cluster-internal by definition, hence the rule below.
+# Where an Environment's kubectl sends everything. Cluster-internal by definition, hence the rule below.
 # Must equal localAPIServerHost in agentplane/policy/internal/controller/account_use.go; the managed account
 # admission policy refuses that controller's use sets naming any other host, which the controller's
 # TestManagedAccountUseIsAdmitted envtest checks.
@@ -114,7 +114,7 @@ _SVID_DIR = "/etc/agentplane-egress/svid"
 _SVID = workload_tls.MountedCertificate(
     cert_file=f"{_SVID_DIR}/tls.crt", key_file=f"{_SVID_DIR}/tls.key", ca_file=_SVID_CA_FILE
 )
-# The sandbox bundle's roots again, as the PKCS12 trust store a JVM reads.
+# The Environment bundle's roots again, as the PKCS12 trust store a JVM reads.
 JAVA_TRUST_STORE_KEY = "ca-certificates.p12"
 _UPSTREAM_CA_DIR = "/etc/agentplane-egress/upstream-ca"
 # The automounted API-server token the proxy's own client uses; kubelet rotates it in place.
@@ -133,7 +133,7 @@ GITHUB_ACTIONS_LOGS_POLICY = "github-actions-logs"
 BUILDBUDDY_POLICY = "buildbuddy"
 PUBLIC_CODER_VISUALS_POLICY = "public-coder-pr-visuals"
 PUBLIC_INTERNET_POLICY = "public-internet"
-# What the app grants every new sandbox before the caller's own picks. Platform operations and
+# What the app grants every new Environment before the caller's own picks. Platform operations and
 # inference experiments are granted independently: the latter is a fleet default, not part of the
 # basic Agentplane platform policy.
 DEFAULT_POLICIES = (BASIC_POLICY, INFERENCE_EXPERIMENTS_POLICY)
@@ -148,7 +148,7 @@ def _pods(namespace: str) -> Pods:
 
 
 def proxy(namespace: str) -> ServiceRef:
-    """The mTLS forward proxy every Sandbox sidecar sends its traffic through."""
+    """The mTLS forward proxy every Environment sidecar sends its traffic through."""
     return ServiceRef(name=NAME, port=Port(name="proxy", number=PROXY_PORT), pods=_pods(namespace))
 
 
@@ -362,8 +362,8 @@ def _egress_policies(
             for_provider=PolicySetSpecForProvider(
                 grants=[
                     # The package and toolchain mirrors a box needs to install anything: without them
-                    # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in a
-                    # sandbox whose whole purpose is running commands.
+                    # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in an
+                    # Environment whose whole purpose is running commands.
                     #
                     # No credentialRef: these are public, unauthenticated reads, so there is nothing to
                     # substitute and a compromised box gains no identity here. That is also why the
@@ -437,7 +437,7 @@ def _egress_policies(
                     # The bot across GitHub's REST API and git protocol, including the verbs that let it
                     # finish a change it already opened: PATCH on a pull request's body, PUT on
                     # `update-branch` and `merge`, DELETE on a review comment or a head branch. GET and POST
-                    # alone leave a sandbox that can file a PR and cannot correct one; the first time it
+                    # alone leave an Environment that can file a PR and cannot correct one; the first time it
                     # mattered it worked around the refusal by commenting beside a stale description instead
                     # of editing it, which costs the reviewer more than the edit (#10625).
                     #
@@ -467,7 +467,7 @@ def _egress_policies(
                     # A workflow run's job logs (`GET .../actions/jobs/{id}/logs`) and artifacts
                     # (`GET .../actions/artifacts/{id}/zip`) answer from api.github.com with a 302 to
                     # a presigned Azure Blob Storage URL rather than the log bytes themselves; without
-                    # this, following that redirect fails and a sandbox reviewing its own PR's CI
+                    # this, following that redirect fails and an Environment reviewing its own PR's CI
                     # cannot read why a check failed. The URL's SAS token is in the query string, not
                     # a header, so there is nothing for the PAT substitution to attach and no
                     # credentialRef here -- this is the same shape as `packages` below. GET-only:
@@ -522,7 +522,7 @@ def _egress_policies(
                     # pack negotiation and transfer (POST), for a repository addressed with or without
                     # the `.git` suffix. Only github.com serves this protocol -- the CDN hosts in
                     # `github-downloads` never see it. No credentialRef: this is the anonymous surface
-                    # any unauthenticated client has for a public repository, so a sandbox holding it
+                    # any unauthenticated client has for a public repository, so an Environment holding it
                     # gains no identity, only the ability to attempt the same request GitHub already
                     # answers for a public repo (or 401s/404s for a private one it has no other access
                     # to).
@@ -678,7 +678,7 @@ class Egress(Construct):
     def _add_certificate_and_bundle(self) -> None:
         # The interception root the proxy issues leaves from, separate from the cluster's
         # internal CA. Published as a ConfigMap of the same
-        # name, which every sandbox Pod mounts over its system bundle and as its Java trust
+        # name, which every Environment Pod mounts over its system bundle and as its Java trust
         # store (workload_pod.py).
         interception_root_ca(
             self,
