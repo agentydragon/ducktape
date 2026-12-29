@@ -47,10 +47,13 @@ changes generated accessors.
   `session_activity_watch.environment_uid`. Migration 71 moved sender attribution to
   `mailbox_delivery.sender_environment_uid` and the `mailbox_item` view. Migrations 74 and 75 moved
   wake reservations, Sessions and dispatches to `environment_uid` on `identity_wake_reservation`,
-  `service_wake_reservation`, `session_record` and `dispatch_record`. Older replicas write through
-  views under the previous table names.
-  Environment migration 43 uses `environment_uid` on [environment_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
-  Migration 44 exposes `environment_uid` through the writable [environment_volume_attachment](../controlplane/environments/internal/sqlcdb/volumes.sql) view.
-  Migration 45 renames the record table to `environment_record`. Keep the old view until Dispatcher inventory reads the new table.
-  Use new migrations that allow mixed replicas. Preserve wake uniqueness and
-  teardown checks throughout the transition.
+  `service_wake_reservation`, `session_record` and `dispatch_record`.
+  Dispatcher migrations [76](../controlplane/session_dispatcher/migrations/00076_retire_wake_views.sql)
+  and [77](../controlplane/session_dispatcher/migrations/00077_retire_address_views.sql) removed the
+  compatibility views. Rollback images must use the current tables.
+- **Environment storage.** Read the Environment UID from `environment_record.uid`,
+  [environment_child_create.environment_uid](../controlplane/environments/internal/sqlcdb/children.sql)
+  and [environment_volume.environment_uid](../controlplane/environments/internal/sqlcdb/volumes.sql).
+  Migrations [46](../controlplane/environments/migrations/00046_environment_storage_names.sql) and
+  [47](../controlplane/environments/migrations/00047_retire_record_view.sql) retired the child creation,
+  record and Volume attachment views.
