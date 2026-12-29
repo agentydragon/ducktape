@@ -28,8 +28,8 @@ import type { EnvironmentRef } from "../environments/client";
 import { EnvironmentIdentity } from "./environment_identity";
 
 /**
- * What a new Thread is created with. It starts from the Environment's preset and the operator edits it
- * for this one Thread, so its state outlives the panel it is shown in being closed.
+ * What a new Session is created with. It starts from the Environment's preset and the operator edits it
+ * for this one Session, so its state outlives the panel it is shown in being closed.
  */
 export function NewSessionForm({
   target,

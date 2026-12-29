@@ -1,4 +1,4 @@
-"""Visual states for History-only Thread records."""
+"""Visual states for History-only Session records."""
 
 import pytest
 import pytest_bazel

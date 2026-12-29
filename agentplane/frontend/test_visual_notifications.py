@@ -1,4 +1,4 @@
-"""Notification diagnostics seen from a Thread and the owning Environment."""
+"""Notification diagnostics seen from a Session and the owning Environment."""
 
 import re
 
@@ -40,7 +40,7 @@ async def test_settings_push_registration_follows_other_browser(view: VisualPage
     await view.capture(name="settings_push_live_registration")
 
 
-async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_session(IDLE_SESSION)
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
@@ -58,7 +58,7 @@ async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) ->
     await view.capture()
     await page.get_by_text("Inbox diagnostics").click()
     await expect(page.get_by_text("Cursors: latest", exact=False)).to_be_visible()
-    await view.capture(name="thread_notifications_diagnostics")
+    await view.capture(name="session_notifications_diagnostics")
 
 
 @DESKTOP_AND_MOBILE
@@ -72,7 +72,7 @@ async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) ->
     ],
     ids=["deleted", "environment-available", "failed", "admitted"],
 )
-async def test_archived_thread_delivery_diagnostic(
+async def test_archived_session_delivery_diagnostic(
     view: VisualPage, app: AgentplaneFixture, deleted: bool, state: str, reason: str | None, show_explanation: bool
 ) -> None:
     await app.set_retained_mailbox(DELETED_ENVIRONMENT_SESSION, state, reason)
@@ -82,7 +82,7 @@ async def test_archived_thread_delivery_diagnostic(
     delivery = state.removeprefix("DELIVERY_STATE_").lower().replace("_", " ")
     notice = drawer.get_by_text(f"Latest notice through 740: {delivery}", exact=True)
     if show_explanation:
-        # Exercise both sides of the Thread's Environment status wiring with the same queued notice.
+        # Exercise both sides of the Session's Environment status wiring with the same queued notice.
         await app.set_session_archived(DELETED_ENVIRONMENT_SESSION, True)
         await app.mount_session(DELETED_ENVIRONMENT_SESSION)
         await expect(
@@ -237,17 +237,17 @@ async def test_notification_status_reconnect(view: VisualPage, app: AgentplaneFi
 
 
 @MOBILE_ONLY
-async def test_thread_notifications_mobile_menu(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_notifications_mobile_menu(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_session(IDLE_SESSION)
     page = view.page
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menuitem", name="Notifications")).to_be_visible()
-    await view.check(context="Thread notifications menu")
+    await view.check(context="Session notifications menu")
     await page.get_by_role("menuitem", name="Notifications").click()
     await expect(page.get_by_text("2 awaiting notice", exact=False)).to_be_visible()
     await _hover_notification_drawer(page)
-    await view.capture(name="thread_notifications_mobile_drawer")
+    await view.capture(name="session_notifications_mobile_drawer")
 
 
 @MOBILE_ONLY

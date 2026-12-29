@@ -219,7 +219,7 @@ function AutosuspendHint({
   );
 }
 
-interface ThreadConversationProps {
+interface SessionConversationProps {
   showInput: boolean;
   drafts: SessionComposerProps["drafts"];
   sessionId: string;
@@ -255,7 +255,7 @@ function ConversationBody({
   inventoryFresh,
   delivery,
   stream,
-}: ThreadConversationProps & {
+}: SessionConversationProps & {
   history: HistoryWindow;
   /** The Session stream as the topbar reports it; null once the window has stopped following. */
   stream: StreamStatus | null;
@@ -289,7 +289,7 @@ function ConversationBody({
   );
   const observed = observedSession(snapshotItem, activityFresh);
   const setup = observed?.host.value?.setup;
-  const threadCanAcceptInput =
+  const sessionCanAcceptInput =
     syncWritable &&
     !sessionItem.historical &&
     !sessionItem.metadata.archived &&
@@ -299,12 +299,12 @@ function ConversationBody({
     !(observed?.host.case === "centralSamplerV1" && observed.host.value.blocked);
   const running =
     available &&
-    threadCanAcceptInput &&
+    sessionCanAcceptInput &&
     observed !== undefined &&
     (observed.host.case === "centralSamplerV1" ||
       observed.host.value?.harness?.state === HarnessAttachment_State.ATTACHED);
   // Dispatcher admission does not require a running native harness or a current observation.
-  const canSend = threadCanAcceptInput && (available || canQueueCommands);
+  const canSend = sessionCanAcceptInput && (available || canQueueCommands);
   const activeTurn = observed?.activeTurnId || null;
   const status = sessionStatusFromSnapshot(snapshotItem, activityFresh);
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
@@ -371,7 +371,7 @@ function ConversationBody({
   );
 
   useEffect(() => {
-    // Unknown until the Thread's summary folds a runner attachment; no model fits it yet.
+    // Unknown until the Session's summary folds a runner attachment; no model fits it yet.
     if (harness === undefined || harness === Harness.UNSPECIFIED) {
       setPicker(modelPicker(null, Harness.UNSPECIFIED));
       return;
@@ -784,7 +784,7 @@ function ConversationBody({
   );
 }
 
-export function ThreadConversation(props: ThreadConversationProps): JSX.Element {
+export function SessionConversation(props: SessionConversationProps): JSX.Element {
   const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useSessionHistorySync().useHistory();
   // A stopped window is not following the Session at all, and its alert says so.

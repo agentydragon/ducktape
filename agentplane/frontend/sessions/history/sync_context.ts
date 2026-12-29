@@ -86,6 +86,6 @@ export const SessionHistorySyncContext: Context<SessionHistorySync | null> = cre
 
 export function useSessionHistorySync(): SessionHistorySync {
   const sync = useContext(SessionHistorySyncContext);
-  if (sync === null) throw new Error("thread sync is read inside a SessionHistorySyncContext provider");
+  if (sync === null) throw new Error("session sync is read inside a SessionHistorySyncContext provider");
   return sync;
 }

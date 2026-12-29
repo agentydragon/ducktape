@@ -40,7 +40,7 @@ it("groups Sessions by exact Environment identity, newest Session first fixing e
   expect(groups[0].environment?.observedState?.operatingMode).toBe(OperatingMode.SUSPENDED);
 });
 
-it("hides archived Threads without hiding their existing Environment", () => {
+it("hides archived Sessions without hiding their existing Environment", () => {
   const archived = sessionItem("t-1", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`, true);
   const kept = sessionItem("t-2", "sb-b", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
   const environments = { "sb-a": environment("sb-a"), "sb-b": environment("sb-b") };
@@ -53,7 +53,7 @@ it("hides archived Threads without hiding their existing Environment", () => {
   expect(shown.map((group) => group.environmentName)).toEqual(["sb-a", "sb-b"]);
 });
 
-it("keeps the open Thread in its group even when it is archived and archived Threads are hidden", () => {
+it("keeps the open Session in its group even when it is archived and archived Sessions are hidden", () => {
   const uid = `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`;
   const open = sessionItem("t-1", "sb-a", uid, true);
   const other = sessionItem("t-2", "sb-a", uid, true);
@@ -79,7 +79,7 @@ it.each([
   ]);
 });
 
-it("groups historical Threads by retained Environment facts without attaching them to a live Environment", () => {
+it("groups historical Sessions by retained Environment facts without attaching them to a live Environment", () => {
   const uid = `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`;
   const retained = sessionListFixture({
     metadata: { sessionId: "historical" },
@@ -99,7 +99,7 @@ it("groups historical Threads by retained Environment facts without attaching th
   ]);
 });
 
-it("gives historical Threads without a summary an explicit ownerless group", () => {
+it("gives historical Sessions without a summary an explicit ownerless group", () => {
   const retained = sessionListFixture({
     metadata: { sessionId: "historical-without-summary" },
     summary: { environment: undefined },

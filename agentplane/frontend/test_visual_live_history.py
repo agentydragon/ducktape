@@ -1,6 +1,6 @@
-"""How the history follows and paginates a running thread.
+"""How the history follows and paginates a running session.
 
-The fixture app's `LiveSession` hands the thread view each protocol event's fold rows as one commit.
+The fixture app's `LiveSession` hands the session view each protocol event's fold rows as one commit.
 Pagination uses the production window over stored fixture events. Real History reads and reconnects
 stay in `agentplane/app/browser/`.
 """
@@ -44,13 +44,13 @@ DESKTOP_AND_PHONE = pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=[
 
 @pytest_asyncio.fixture(loop_scope="session")
 async def live(view: VisualPage, app: AgentplaneFixture) -> LiveSession:
-    """The running thread, mounted once its first message is in."""
-    thread = await app.live_session()
-    await thread.message("retained-prefix", "Test retained prefix")
+    """The running session, mounted once its first message is in."""
+    session = await app.live_session()
+    await session.message("retained-prefix", "Test retained prefix")
     await install_history_recorders(view.page)
     await app.mount_session(RUNNING_SESSION)
     await expect(view.page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    return thread
+    return session
 
 
 def history_of(page: Page) -> Locator:
@@ -80,7 +80,7 @@ async def append_tool_call(live: LiveSession, name: str) -> int:
 
 
 async def append_run_among_rows(page: Page, live: LiveSession, *, below: int) -> None:
-    """Reading rows, a run of three finished tool calls, then `below` more rows, all in the thread."""
+    """Reading rows, a run of three finished tool calls, then `below` more rows, all in the session."""
     await append_messages(live, "above", range(25))
     for name in ("a", "b", "c"):
         cursor = await append_tool_call(live, name)
@@ -108,7 +108,7 @@ async def output_streaming_in(page: Page, live: LiveSession) -> AsyncIterator[tu
                 three_delivered.set()
 
     async with asyncio.TaskGroup() as tasks:
-        streaming = tasks.create_task(stream(), name="thread-output-stream")
+        streaming = tasks.create_task(stream(), name="session-output-stream")
         try:
             yield delivered, three_delivered
         finally:
@@ -141,7 +141,7 @@ async def test_streaming_message_taller_than_the_viewport_keeps_its_growing_tail
     [(DESKTOP, replace(DESKTOP, height=SMALL_MOBILE.height)), (MOBILE, SMALL_MOBILE)],
     ids=["desktop", "phone"],
 )
-async def test_thread_follows_bottom_until_reader_scrolls_up(
+async def test_session_follows_bottom_until_reader_scrolls_up(
     view: VisualPage, live: LiveSession, viewport: Viewport, resized_viewport: Viewport
 ) -> None:
     page = view.page
@@ -464,10 +464,10 @@ async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(view:
 
 @pytest.mark.parametrize("leaving", ["opening a row", "scrolling up"])
 @DESKTOP_AND_PHONE
-async def test_a_reader_away_from_the_end_of_a_live_thread_can_jump_back_to_it(
+async def test_a_reader_away_from_the_end_of_a_live_session_can_jump_back_to_it(
     view: VisualPage, live: LiveSession, leaving: str
 ) -> None:
-    """The thread is running. A reader who has left its end, by scrolling up or by opening a row that
+    """The session is running. A reader who has left its end, by scrolling up or by opening a row that
     grew past the view, is shown that they are not following it; one click returns to the end, and
     following resumes."""
     page = view.page

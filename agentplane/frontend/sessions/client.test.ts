@@ -46,7 +46,7 @@ import { Operation } from "../../proto/command_pb";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { SessionMetadataSchema } from "../../app/api/app_service_pb";
 
-function watchedSession(id = "thread-id", uid = "environment-uid") {
+function watchedSession(id = "session-id", uid = "environment-uid") {
   return create(SessionSchema, {
     sessionId: id,
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
@@ -63,16 +63,16 @@ afterEach(() => {
 
 it("keeps app metadata and History SessionSummary in their generated message shapes", () => {
   const metadata = create(SessionMetadataSchema, {
-    sessionId: "thread-id",
+    sessionId: "session-id",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
     name: "Generated pair",
   });
   const summary = create(SessionSummarySchema, {
-    sessionId: "thread-id",
+    sessionId: "session-id",
     environmentName: "environment",
     environmentUid: "environment-uid",
     attached: {
-      sessionId: "thread-id",
+      sessionId: "session-id",
       spec: {
         placement: {
           kind: {
@@ -92,8 +92,8 @@ it("keeps app metadata and History SessionSummary in their generated message sha
     { ...listing, limit: 1 },
     null,
     [watchedSession()],
-    new Map([["thread-id", metadata]]),
-    new Map([["thread-id", summary]])
+    new Map([["session-id", metadata]]),
+    new Map([["session-id", summary]])
   );
 
   expect(result.sessionItems).toEqual([
@@ -118,7 +118,7 @@ it("filters and counts archives from Dispatcher, not App metadata", () => {
 });
 
 it("filters Environment membership from Dispatcher Sessions", () => {
-  const sessions = [watchedSession("thread-id", "opaque-uid"), watchedSession("other-thread-id", "other-uid")];
+  const sessions = [watchedSession("session-id", "opaque-uid"), watchedSession("other-session-id", "other-uid")];
   const result = selectSessionListPage(
     { ...listing, environmentUID: "opaque-uid" },
     null,
@@ -126,7 +126,7 @@ it("filters Environment membership from Dispatcher Sessions", () => {
     new Map(),
     new Map()
   );
-  expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual(["thread-id"]);
+  expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual(["session-id"]);
 });
 
 it("pages through retained receipts over the Dispatcher Connect proxy", async () => {
@@ -289,7 +289,7 @@ it.each(["before", "after"] as const)("preserves %s archive cursors above JS int
   );
   await sessionObservations(
     create(ReadSessionObservationsRequestSchema, {
-      sessionId: "test-thread",
+      sessionId: "test-session",
       beforeCursor: direction === "before" ? 9007199254740993n : undefined,
       afterCursor: direction === "after" ? 9007199254740993n : undefined,
       limit: 30,
@@ -297,7 +297,7 @@ it.each(["before", "after"] as const)("preserves %s archive cursors above JS int
   );
   expect(requests).toMatchObject([
     {
-      sessionId: "test-thread",
+      sessionId: "test-session",
       [direction === "before" ? "beforeCursor" : "afterCursor"]: 9007199254740993n,
       limit: 30,
     },
@@ -351,7 +351,7 @@ it.each([
     await expect(
       sessionObservations(
         create(ReadSessionObservationsRequestSchema, {
-          sessionId: "test-thread",
+          sessionId: "test-session",
           beforeCursor: bounds.before === undefined ? undefined : BigInt(bounds.before),
           afterCursor: bounds.after === undefined ? undefined : BigInt(bounds.after),
           limit: 30,
@@ -392,7 +392,7 @@ it.each([
   await expect(
     sessionObservations(
       create(ReadSessionObservationsRequestSchema, {
-        sessionId: "test-thread",
+        sessionId: "test-session",
         beforeCursor: bounds.before === undefined ? undefined : BigInt(bounds.before),
         afterCursor: bounds.after === undefined ? undefined : BigInt(bounds.after),
         limit: 30,
@@ -409,7 +409,7 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
     rpcFetch([
       rpcRoute(HistoryService.method.getSessionSummary, (request) => {
         requests.push({ method: "GetSessionSummary", request });
-        return { summary: create(SessionSummarySchema, { sessionId: "test-thread", foldedThrough: cursor }) };
+        return { summary: create(SessionSummarySchema, { sessionId: "test-session", foldedThrough: cursor }) };
       }),
       rpcRoute(HistoryService.method.readSessionObservations, (request) => {
         requests.push({ method: "ReadSessionObservations", request });
@@ -428,7 +428,7 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
   await expect(
     sessionObservationEntry(
       create(ReadSessionEventsRequestSchema, {
-        sessionId: "test-thread",
+        sessionId: "test-session",
         select: { case: "afterCursor", value: cursor - 1n },
         limit: 1,
       })
@@ -443,7 +443,7 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
     "ReadSessionEvents",
   ]);
   expect(requests[2]!.request).toMatchObject({
-    sessionId: "test-thread",
+    sessionId: "test-session",
     select: { case: "afterCursor", value: 9007199254740992n },
     limit: 1,
   });
@@ -472,7 +472,7 @@ it("treats a settled History cursor as an absent observation", async () => {
   await expect(
     sessionObservationEntry(
       create(ReadSessionEventsRequestSchema, {
-        sessionId: "test-thread",
+        sessionId: "test-session",
         select: { case: "afterCursor", value: 9n },
         limit: 1,
       })
@@ -575,14 +575,14 @@ it.each([
       }),
     ])
   );
-  const failure: unknown = await submitInput("thread", input.commandId, input.text).catch((error: unknown) => error);
+  const failure: unknown = await submitInput("session", input.commandId, input.text).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(Error);
   expect(failure).not.toBeInstanceOf(CommandSubmissionRefused);
 });
 
 it.each([403, 408, 429])("classifies a plain HTTP %i when no RPC status arrives", async (status) => {
   vi.stubGlobal("fetch", async () => new Response("proxy failure", { status }));
-  const failure: unknown = await submitInput("thread", input.commandId, input.text).catch((error: unknown) => error);
+  const failure: unknown = await submitInput("session", input.commandId, input.text).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(Error);
   expect(failure instanceof CommandSubmissionRefused).toBe(status === 403);
 });
@@ -598,7 +598,7 @@ it.each([Code.InvalidArgument, Code.AlreadyExists, Code.PermissionDenied])(
         }),
       ])
     );
-    await expect(submitInput("thread", input.commandId, input.text)).rejects.toBeInstanceOf(CommandSubmissionRefused);
+    await expect(submitInput("session", input.commandId, input.text)).rejects.toBeInstanceOf(CommandSubmissionRefused);
   }
 );
 
@@ -606,28 +606,28 @@ it.each([
   {
     operation: "SubmitInput",
     fields: { text: input.text },
-    call: () => submitInput("thread", input.commandId, input.text),
+    call: () => submitInput("session", input.commandId, input.text),
   },
   {
     operation: "ChangeModel",
     fields: { model: "vendor/model" },
-    call: () => changeModel("thread", input.commandId, "vendor/model"),
+    call: () => changeModel("session", input.commandId, "vendor/model"),
   },
   {
     operation: "ChangeReasoningEffort",
     fields: { effort: "high" },
-    call: () => changeReasoningEffort("thread", input.commandId, "high"),
+    call: () => changeReasoningEffort("session", input.commandId, "high"),
   },
   {
     operation: "InterruptTurn",
     fields: { turnId: "turn-id" },
-    call: () => interruptTurn("thread", input.commandId, "turn-id"),
+    call: () => interruptTurn("session", input.commandId, "turn-id"),
   },
 ])("uses the generated $operation route and preserves a queued Dispatch", async ({ operation, fields, call }) => {
   const requests: { operation: string; request: unknown }[] = [];
   const queued = create(DispatchSchema, {
     commandId: input.commandId,
-    sessionId: "thread",
+    sessionId: "session",
     ...target,
     state: DeliveryState.QUEUED_IN_DISPATCHER,
     reason: "sandbox_resuming",
@@ -657,7 +657,7 @@ it.each([
   const result = await call();
   expect(result).toMatchObject({
     commandId: input.commandId,
-    sessionId: "thread",
+    sessionId: "session",
     ...target,
     state: DeliveryState.QUEUED_IN_DISPATCHER,
     reason: "sandbox_resuming",
@@ -668,7 +668,7 @@ it.each([
     {
       operation,
       request: {
-        sessionId: "thread",
+        sessionId: "session",
         commandId: input.commandId,
         ...fields,
       },
@@ -691,9 +691,9 @@ it.each([true, false])("sends archive=%s to the Dispatcher", async (archived) =>
       }),
     ])
   );
-  await archiveSession("thread", archived);
+  await archiveSession("session", archived);
   expect(requests).toMatchObject([
-    { method: archived ? "ArchiveSession" : "UnarchiveSession", request: { sessionId: "thread" } },
+    { method: archived ? "ArchiveSession" : "UnarchiveSession", request: { sessionId: "session" } },
   ]);
 });
 
@@ -705,25 +705,25 @@ it.each([true, false])("uses the historical archive route when archived=%s", asy
       rpcRoute(SessionDispatcherService.method.archiveHistoricalSession, (request) => {
         requests.push({ method: "ArchiveHistoricalSession", request });
         return create(SessionDispatcherService.method.archiveHistoricalSession.output, {
-          session: create(HistoricalSessionSchema, { sessionId: "thread", archived }),
+          session: create(HistoricalSessionSchema, { sessionId: "session", archived }),
         });
       }),
       rpcRoute(SessionDispatcherService.method.unarchiveHistoricalSession, (request) => {
         requests.push({ method: "UnarchiveHistoricalSession", request });
         return create(SessionDispatcherService.method.unarchiveHistoricalSession.output, {
-          session: create(HistoricalSessionSchema, { sessionId: "thread", archived }),
+          session: create(HistoricalSessionSchema, { sessionId: "session", archived }),
         });
       }),
     ])
   );
-  const result = await archiveSession("thread", archived, true);
+  const result = await archiveSession("session", archived, true);
   expect(requests).toMatchObject([
     {
       method: archived ? "ArchiveHistoricalSession" : "UnarchiveHistoricalSession",
-      request: { sessionId: "thread" },
+      request: { sessionId: "session" },
     },
   ]);
-  expect(result).toMatchObject({ sessionId: "thread", archived });
+  expect(result).toMatchObject({ sessionId: "session", archived });
 });
 
 it.each(["close", "reopen"] as const)(
@@ -738,35 +738,35 @@ it.each(["close", "reopen"] as const)(
           requests.push({ method: "CloseSession", request });
           if (refused) throw new ConnectError("no", Code.InvalidArgument);
           return create(SessionDispatcherService.method.closeSession.output, {
-            session: create(SessionSchema, { sessionId: "thread" }),
+            session: create(SessionSchema, { sessionId: "session" }),
           });
         }),
         rpcRoute(SessionDispatcherService.method.reopenSession, (request) => {
           requests.push({ method: "ReopenSession", request });
           if (refused) throw new ConnectError("no", Code.InvalidArgument);
           return create(SessionDispatcherService.method.reopenSession.output, {
-            session: create(SessionSchema, { sessionId: "thread" }),
+            session: create(SessionSchema, { sessionId: "session" }),
           });
         }),
       ])
     );
-    await setSessionAdmission("thread", action);
+    await setSessionAdmission("session", action);
     expect(requests).toMatchObject([
-      { method: action === "close" ? "CloseSession" : "ReopenSession", request: { sessionId: "thread" } },
+      { method: action === "close" ? "CloseSession" : "ReopenSession", request: { sessionId: "session" } },
     ]);
     refused = true;
-    await expect(setSessionAdmission("thread", action)).rejects.toThrow(`Session ${action} refused`);
+    await expect(setSessionAdmission("session", action)).rejects.toThrow(`Session ${action} refused`);
   }
 );
 
 it.each([
   { label: "missing Dispatch", dispatch: undefined },
-  { label: "missing state", dispatch: { commandId: input.commandId, sessionId: "thread", ...target } },
+  { label: "missing state", dispatch: { commandId: input.commandId, sessionId: "session", ...target } },
   {
     label: "wrong command",
     dispatch: {
       commandId: "other-command",
-      sessionId: "thread",
+      sessionId: "session",
       ...target,
       state: DeliveryState.QUEUED_IN_DISPATCHER,
     },
@@ -790,7 +790,7 @@ it.each([
       ),
     ])
   );
-  const failure: unknown = await submitInput("thread", input.commandId, input.text).catch((error: unknown) => error);
+  const failure: unknown = await submitInput("session", input.commandId, input.text).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(Error);
   expect(failure).not.toBeInstanceOf(CommandSubmissionRefused);
 });
@@ -803,7 +803,7 @@ it("retries the same Session command and payload after a lost transport reply", 
   });
   vi.stubGlobal("fetch", fetcher);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const failure: unknown = await submitInput("thread", input.commandId, input.text).catch((error: unknown) => error);
+    const failure: unknown = await submitInput("session", input.commandId, input.text).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(CommandSubmissionRefused);
   }
@@ -814,7 +814,7 @@ it("retries the same Session command and payload after a lost transport reply", 
     );
     expect(
       fromBinary(SessionDispatcherService.method.submitInput.input, new Uint8Array(await request.arrayBuffer()))
-    ).toEqual(create(SessionDispatcherService.method.submitInput.input, { sessionId: "thread", ...input }));
+    ).toEqual(create(SessionDispatcherService.method.submitInput.input, { sessionId: "session", ...input }));
   }
 });
 

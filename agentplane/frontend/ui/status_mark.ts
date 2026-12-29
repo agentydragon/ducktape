@@ -1,7 +1,7 @@
 /**
- * What a status looks like, wherever it is drawn: a thread's, an Environment's or a binding's indicator in the page, and
- * a thread's mark in the tab favicon and title. This is the only place that decides a status's icon and
- * color; mark_glyph.tsx and thread_favicon.ts only draw what these tables say.
+ * What a status looks like, wherever it is drawn: a session's, an Environment's or a binding's indicator in the page, and
+ * a session's mark in the tab favicon and title. This is the only place that decides a status's icon and
+ * color; mark_glyph.tsx and session_favicon.ts only draw what these tables say.
  */
 import type { ComponentType } from "react";
 import {
@@ -18,8 +18,8 @@ import {
 
 import { RunningChevrons, StatusDot } from "./custom_mark_icons";
 
-/** Each kind's meaning is on its row of `THREAD_STATUS_MARKS`. */
-export type ThreadStatusKind =
+/** Each kind's meaning is on its row of `SESSION_STATUS_MARKS`. */
+export type SessionStatusKind =
   | "running"
   | "idle"
   | "turn_error"
@@ -48,10 +48,10 @@ export interface StatusMark {
   readonly color: string;
 }
 
-/** What the favicon hand-draws for a thread's status; thread_favicon.ts owns the art. */
+/** What the favicon hand-draws for a session's status; session_favicon.ts owns the art. */
 export type FaviconShape = "dot" | "chevrons" | "alert" | "power" | "pause" | "archive" | "question";
 
-// Mantine default-palette shades. Blue means live and waiting, for a thread and an Environment alike, and
+// Mantine default-palette shades. Blue means live and waiting, for a session and an Environment alike, and
 // reads apart from both green (a turn running) and gray (switched off or gone).
 const GREEN = "#40c057"; // green-6
 const BLUE = "#4dabf7"; // blue-4
@@ -60,17 +60,17 @@ const RED = "#fa5252"; // red-6
 const GRAY = "#868e96"; // gray-6
 
 /**
- * A thread's mark, plus what the surfaces that cannot draw `icon` use instead: the favicon's shape,
+ * A session's mark, plus what the surfaces that cannot draw `icon` use instead: the favicon's shape,
  * and the glyph its browser tab title leads with, where there is no color to draw with. The glyph is
  * a plain text character: ones a platform may draw as emoji (▶, ✕) would not follow the tab's text
  * color. Filled means live and hollow means not live.
  */
-export interface ThreadStatusMark extends StatusMark {
+export interface SessionStatusMark extends StatusMark {
   readonly favicon: FaviconShape;
   readonly glyph: string;
 }
 
-export const THREAD_STATUS_MARKS: Record<ThreadStatusKind, ThreadStatusMark> = {
+export const SESSION_STATUS_MARKS: Record<SessionStatusKind, SessionStatusMark> = {
   // A turn is in flight.
   running: { icon: RunningChevrons, color: GREEN, favicon: "chevrons", glyph: "»" },
   // The harness is live and waiting for input.

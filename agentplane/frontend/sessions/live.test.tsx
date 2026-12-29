@@ -69,7 +69,7 @@ afterEach(async () => {
 
 /**
  * Mounts a probe of `useSessionsLive` over mocked watches, once the inventory, App metadata and selected
- * summaries watches have delivered one Thread. The probe shows what `read` makes of the live Threads.
+ * summaries watches have delivered one Session. The probe shows what `read` makes of the live Sessions.
  */
 async function liveSession(
   read: (live: ReturnType<typeof useSessionsLive>) => string,
@@ -276,7 +276,7 @@ it.each([
   expect(fields.includes("idle_since")).toBe(model);
 });
 
-it("watches activity only for the open Thread and switches it when navigation changes", async () => {
+it("watches activity only for the open Session and switches it when navigation changes", async () => {
   let inventory!: Parameters<typeof followSessions>[0];
   let historical!: Parameters<typeof followHistoricalSessions>[0];
   const watches: { request: SummaryWatch[0]; handlers: SummaryWatch[1]; stopped: boolean }[] = [];

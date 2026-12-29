@@ -21,7 +21,7 @@ import { ChronologicalDebugProvider } from "./history/chronological_debug";
 import { BackToThread, useThreadAttachment } from "../thread_sessions/links";
 import { SessionRenameFailure, SessionTitle } from "./session_title";
 import { SessionStatusIndicator } from "./session_status_indicator";
-import { installThreadFavicon } from "./session_favicon";
+import { installSessionFavicon } from "./session_favicon";
 import { sessionActivityFresh, sessionMaterializationLabel, sessionDisplayStatus } from "./session_status";
 import {
   environmentReady,
@@ -34,13 +34,13 @@ import { useSessionNotices } from "../notifications/session_notices";
 import { TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { useFrontendConfig } from "../app_config/frontend_config";
-import { appDocumentTitle, threadDocumentTitle } from "../shell/tab_metadata";
+import { appDocumentTitle, sessionDocumentTitle } from "../shell/tab_metadata";
 import { useSessionHistorySync } from "./history/sync_context";
 import { ProjectionEpochContext } from "./history/evidence";
 import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./commands/command_delivery_history";
-import { ThreadConversation } from "./conversation";
+import { SessionConversation } from "./conversation";
 import { OutstandingDispatchCommands, inlineDispatches } from "./commands/outcomes";
-import { useThreadDelivery } from "./commands/session_delivery";
+import { useSessionDelivery } from "./commands/session_delivery";
 import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "../composer/composer";
 import { useComposerDrafts } from "../composer/drafts";
 import "./page.css";
@@ -97,9 +97,9 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const snapshotItem = sessionsLive.snapshot?.sessionItems.find(
     (candidate) => candidate.metadata.sessionId === sessionId
   );
-  const threadWindowReady = sessionsLive.snapshot !== null;
+  const sessionWindowReady = sessionsLive.snapshot !== null;
   const [sessionItem, setSessionItem] = useState<SessionListItem | null>(snapshotItem ?? null);
-  const delivery = useThreadDelivery(
+  const delivery = useSessionDelivery(
     sessionId,
     !sessionItem?.historical && sessionItem?.metadata.sessionId === sessionId
   );
@@ -126,7 +126,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     !target || sessionItem?.summary.environmentUid === target ? sessionItem?.summary.environmentName : undefined;
   const environmentLabel = environment?.name || recordedName || target || "Unavailable";
   const topbarStatus = sessionDisplayStatus(snapshotItem, sessionActivityFresh(sessionsLive));
-  // A failed read of the Thread; changes report at their own controls.
+  // A failed read of the Session; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
@@ -150,7 +150,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     !sessionItem.historical &&
     sessionItem.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
-  const attachChange = itemMutation("thread", sessionId, "attach", `Attach sessionItem ${sessionId} to an Environment`);
+  const attachChange = itemMutation("session", sessionId, "attach", `Attach Session ${sessionId} to an Environment`);
   const attach = useMutation({
     ...attachChange,
     mutationFn: ({ generation, environment }: { generation: bigint; environment: EnvironmentDescriptor }) =>
@@ -212,7 +212,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     setError(null);
     if (snapshotItem) {
       setSessionItem(snapshotItem);
-    } else if (!threadWindowReady) {
+    } else if (!sessionWindowReady) {
       setSessionItem(null);
     } else {
       setSessionItem(null);
@@ -228,18 +228,18 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     return () => {
       current = false;
     };
-  }, [snapshotItem, threadWindowReady, sessionId]);
+  }, [snapshotItem, sessionWindowReady, sessionId]);
   useEffect(() => {
     if (sessionItem !== null) finishSessionCreate(sessionId);
   }, [sessionItem, sessionId]);
   const documentTitle = settingsOpen
     ? appDocumentTitle("/", true)
-    : threadDocumentTitle(sessionItem?.metadata.name, sessionId, topbarStatus);
+    : sessionDocumentTitle(sessionItem?.metadata.name, sessionId, topbarStatus);
   useEffect(() => {
     document.title = documentTitle;
   }, [documentTitle]);
   useEffect(
-    () => installThreadFavicon(topbarStatus.kind, topbarStatus.closed, topbarStatus.stale),
+    () => installSessionFavicon(topbarStatus.kind, topbarStatus.closed, topbarStatus.stale),
     [topbarStatus.kind, topbarStatus.closed, topbarStatus.stale]
   );
   return (
@@ -351,7 +351,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         {sessionItem && showConversation && (
           <sync.HistoryProvider key={sessionId} sessionId={sessionId}>
             <ProjectionEpochContext.Provider value={sessionItem.summary.projectionEpoch ?? ""}>
-              <ThreadConversation
+              <SessionConversation
                 showInput={showInput}
                 sessionId={sessionId}
                 drafts={drafts}

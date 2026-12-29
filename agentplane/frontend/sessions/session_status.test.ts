@@ -20,7 +20,7 @@ const sessionItem = (activity: Activity) =>
 const hosted = (init: ObservedHostedSessionInit = {}) =>
   sessionListFixture({ metadata: { sessionId: ID }, session: observedHostedSession(ID, init) });
 
-describe("Dispatcher activity owns current Thread status", () => {
+describe("Dispatcher activity owns current Session status", () => {
   it.each([
     [hosted({ activeTurnId: "turn" }), "running"],
     [hosted({ pendingCommands: 2 }), "pending"],
