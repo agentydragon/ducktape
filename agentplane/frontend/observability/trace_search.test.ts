@@ -32,7 +32,7 @@ it.each([
   expect(explorePane.datasource).toBe("tempo-uid");
   const expectedQuery =
     kind === "environment"
-      ? String.raw`{ span.sandbox.name = "environment \"quoted\"\\name" && resource.deployment.environment.name = "agentplane-staging" }`
+      ? String.raw`{ span.environment.name = "environment \"quoted\"\\name" && resource.deployment.environment.name = "agentplane-staging" }`
       : String.raw`{ span.session.id = "session-123" && resource.deployment.environment.name = "agentplane-staging" }`;
   expect(explorePane.queries[0]).toEqual({
     refId: "A",

@@ -64,7 +64,7 @@ function resumeSpan(sessionId: string): Span | null {
     { startTime: new Date(pending.startedAt) },
     parentContext
   );
-  span.setAttribute("sandbox.name", pending.environmentName);
+  span.setAttribute("environment.name", pending.environmentName);
   span.setAttribute("session.id", pending.sessionId);
   activeSpans.set(sessionId, span);
   return span;
@@ -94,7 +94,7 @@ function armExpiration(sessionId: string, startedAt: number): void {
 /** Start at the Create click; this record contains trace identity and time only, never form data. */
 export function beginSessionCreate(sessionId: string, environmentName: string): void {
   const span = tracer.startSpan("agentplane.session.create.user");
-  span.setAttribute("sandbox.name", environmentName);
+  span.setAttribute("environment.name", environmentName);
   span.setAttribute("session.id", sessionId);
   const startedAt = Date.now();
   const parent = span.spanContext();

@@ -265,7 +265,7 @@ under `frontendConfig`. The browser maps absent settings to `null` in its view m
 `frontend_config.trace_search` is null unless the app configures a Grafana base URL, Tempo datasource
 UID, and deployment environment. When configured, Environment and Session ellipsis menus
 link to Grafana Explore with a Tempo TraceQL search scoped to
-`resource.deployment.environment.name`. Environment links match `span.sandbox.name`; Session
+`resource.deployment.environment.name`. Environment links match `span.environment.name`; Session
 links match `span.session.id`. Current spans do not carry an Environment UID, so an Environment name reused
 after deletion can match traces from both Environment instances.
 
