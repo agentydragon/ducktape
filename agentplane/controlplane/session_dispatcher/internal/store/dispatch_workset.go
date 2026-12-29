@@ -24,7 +24,7 @@ func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, calle
 	if err != nil {
 		return nil, 0, err
 	}
-	result := &dispatcherpb.DispatchWorkset{SessionId: sessionID, ActiveLimit: &active, RecentPerCategoryLimit: &recent}
+	result := &dispatcherpb.DispatchWorkset{SessionId: sessionID, ActiveLimit: active, RecentPerCategoryLimit: recent}
 	scope := ScopeOf(caller)
 	err = s.snapshot(ctx, func(q *sqlcdb.Queries) error {
 		if err := validateDispatchCoverage(ctx, q, after, resuming); err != nil {

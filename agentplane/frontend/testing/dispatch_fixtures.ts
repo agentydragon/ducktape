@@ -95,6 +95,9 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
                 case: "workset" as const,
                 value: create(DispatchWorksetSchema, {
                   sessionId: worksetId,
+                  // The Dispatcher's default bounds.
+                  activeLimit: 1024,
+                  recentPerCategoryLimit: 20,
                   ...dispatchWorksets.get(worksetId),
                 }),
               },

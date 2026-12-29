@@ -80,13 +80,12 @@ export async function readSelectedDispatchReceipts(
 function checkWorkset(snapshot: DispatchWorkset, sessionId: string): void {
   if (snapshot.sessionId !== sessionId) throw new Error("Dispatcher returned another Session's workset");
   const ids = new Set<string>();
-  // Older Dispatchers omit both bounds. Re-evaluate on each replacement, including lease renewals.
-  const activeLimit = snapshot.activeLimit ?? 1024;
-  const recentLimit = snapshot.recentPerCategoryLimit ?? 20;
+  // Re-evaluate on each replacement, including lease renewals.
+  const recentLimit = snapshot.recentPerCategoryLimit;
   const groups = [
     {
       rows: snapshot.active,
-      limit: activeLimit,
+      limit: snapshot.activeLimit,
       states: [DeliveryState.QUEUED_IN_DISPATCHER, DeliveryState.DELIVERING_TO_RUNNER],
     },
     { rows: snapshot.recentIssues, limit: recentLimit, states: [DeliveryState.FAILED, DeliveryState.UNKNOWN] },
@@ -117,11 +116,7 @@ export function watchDispatchWorkset(sessionId: string, publish: (view: WorksetV
     publish(view);
   };
   const stop = followConnect(
-    (options) =>
-      sessionDispatcherClient.watchDispatches(
-        { worksetSessionId: sessionId, resumeToken: token, acceptDispatchLimits: true },
-        options
-      ),
+    (options) => sessionDispatcherClient.watchDispatches({ worksetSessionId: sessionId, resumeToken: token }, options),
     {
       initialFrameTimeoutMs: INITIAL_WORKSET_TIMEOUT_MS,
       onFrame: (frame) => {

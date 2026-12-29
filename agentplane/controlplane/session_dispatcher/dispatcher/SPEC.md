@@ -547,23 +547,18 @@ carries `reason_truncated` when a command-ID-filtered ordinary watch is needed t
 full retained reason. Payloads and journal entries remain available through their existing
 reads. History determines command effects. Each item includes its positive Dispatcher receipt version.
 
-Each replacement includes its effective bounds. Clients set `accept_dispatch_limits` to accept
-larger snapshots. For older clients, the Dispatcher clips each group at the smaller of the
-configured and original bounds, with the same overflow flags.
+Each replacement includes its effective bounds.
 
 `dispatch_limits.filter_commands` caps the number of command IDs per ordinary List or Watch
-request (default 1,000, before deduplication). An oversized watch with `accept_dispatch_limits`
-gets a single `filter_limit` frame and no checkpoint. Split the request into smaller filters;
-only reuse a token for the identical filter. Other oversized requests get `INVALID_ARGUMENT`.
-Upgrade clients before lowering this limit. Wait for all Dispatcher replicas to upgrade before
-depending on larger limits.
+request (default 1,000, before deduplication). An oversized watch gets a single `filter_limit`
+frame and no checkpoint. Split the request into smaller filters; only reuse a token for the
+identical filter. An oversized `ListDispatches` gets `INVALID_ARGUMENT`.
 
 The first workset frame on every connection replaces the previous workset. Later replacements follow
 Session-specific Dispatch changes. A PostgreSQL listener interruption ends the stream with
 `UNAVAILABLE`. A resume token is scoped to the workset and Session; a token below the retained
 legacy cursor floor returns `OUT_OF_RANGE`. Clearing the token requests a new current snapshot.
-Omission from a workset gives no evidence that a command was unsent. Older facades and Dispatchers
-reject requests that omit the ordinary filter.
+Omission from a workset gives no evidence that a command was unsent.
 
 ## Session resource
 

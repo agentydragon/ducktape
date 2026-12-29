@@ -17,7 +17,6 @@ func (s *Service) watchDispatchWorkset(
 	caller store.Caller,
 	sessionID string,
 	token string,
-	acceptLimits bool,
 	stream grpc.ServerStreamingServer[dispatcherpb.WatchDispatchesResponse],
 ) error {
 	digest := resumetoken.Digest([]byte("dispatch-workset\x00" + sessionID))
@@ -37,10 +36,6 @@ func (s *Service) watchDispatchWorkset(
 	defer endLease()
 
 	active, recent := s.DispatchLimits.GetActive(), s.DispatchLimits.GetRecentPerCategory()
-	if !acceptLimits {
-		// Older browsers reject snapshots larger than the original bounds.
-		active, recent = min(active, 1024), min(recent, 20)
-	}
 	resuming := token != ""
 	generation := s.Hub.Generation()
 	var previous *dispatcherpb.DispatchWorkset
