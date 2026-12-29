@@ -269,18 +269,30 @@ func offer(key string, group *catalog.Group, executor interface {
 	return nil
 }
 
+// newSchemaCache reflects service.API through cc. A hand-written group has no API to reflect: its one empty
+// descriptor set compiles once, and it shares the reflected groups' discovery and execution paths.
 func newSchemaCache(c config, key string, group *catalog.Group, service services.Service, connections serviceexec.Connections, cc grpc.ClientConnInterface) *schemaCache {
-	name := protoreflect.FullName(service.API.ServiceName)
-	return &schemaCache{
-		group:  key,
-		groups: c.actionGroups,
-		fetch: func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
+	fetch := func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
+		return new(descriptorpb.FileDescriptorSet), nil
+	}
+	resolve := func(*descriptorpb.FileDescriptorSet) (protoreflect.ServiceDescriptor, error) { return nil, nil }
+	if service.API != nil {
+		name := protoreflect.FullName(service.API.ServiceName)
+		fetch = func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
 			ctx, cancel := context.WithTimeout(ctx, requestTimeout(service.Caller.Config))
 			defer cancel()
 			return discovery.Files(ctx, cc, name)
-		},
+		}
+		resolve = func(files *descriptorpb.FileDescriptorSet) (protoreflect.ServiceDescriptor, error) {
+			return discovery.Resolve(files, name)
+		}
+	}
+	return &schemaCache{
+		group:  key,
+		groups: c.actionGroups,
+		fetch:  fetch,
 		build: func(files *descriptorpb.FileDescriptorSet) (*serviceSnapshot, error) {
-			svc, err := discovery.Resolve(files, name)
+			svc, err := resolve(files)
 			if err != nil {
 				return nil, err
 			}
@@ -626,13 +638,17 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		service := registry[key]
 		peer := service.Caller.Config
 		if peer == nil {
-			return fmt.Errorf("ActionGroup %s: missing reflection peer", key)
+			return fmt.Errorf("ActionGroup %s: missing caller peer", key)
 		}
-		conn, err := dial(peer)
-		if err != nil {
-			return fmt.Errorf("ActionGroup %s: %w", key, err)
+		var reflection grpc.ClientConnInterface
+		if service.API != nil {
+			conn, err := dial(peer)
+			if err != nil {
+				return fmt.Errorf("ActionGroup %s: %w", key, err)
+			}
+			defer conn.Close()
+			reflection = conn
 		}
-		defer conn.Close()
 		caller, err := dialDelegated(peer)
 		if err != nil {
 			return fmt.Errorf("dial delegated %s: %w", key, err)
@@ -650,7 +666,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			defer direct.Close()
 			connections.Service = direct
 		}
-		cache := newSchemaCache(c, key, group, service, connections, conn)
+		cache := newSchemaCache(c, key, group, service, connections, reflection)
 		group.Discover = cache.discover
 		byGroup[key] = cache
 	}
