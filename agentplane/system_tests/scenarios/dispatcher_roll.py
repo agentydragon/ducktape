@@ -1,4 +1,4 @@
-"""A live Session keeps its Sandbox Pod, workspace and History through a Dispatcher roll."""
+"""A live Session keeps its Environment Pod, workspace and History through a Dispatcher roll."""
 
 import json
 from datetime import UTC, datetime
@@ -69,12 +69,12 @@ async def a_live_session_continues_through_a_dispatcher_roll(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandboxes: Environments,
+    environments: Environments,
     harness: session_pb2.Harness,
     offered_model: str,
     scripted: ScriptedUpstream,
 ) -> None:
-    view = await sandboxes(f"systest-dispatcher-roll-{uuid4().hex[:8]}")
+    view = await environments(f"systest-dispatcher-roll-{uuid4().hex[:8]}")
     pod = view.kubernetes_diagnostics.pod
     agent = await Agent.create(client, dispatcher, environment=view, harness=harness, model=offered_model)
     model = scripted.model(view.uid, harness)
@@ -118,7 +118,7 @@ async def a_live_session_continues_through_a_dispatcher_roll(
     retained = [entry.SerializeToString() for entry in after_roll[: len(before_roll)]]
     assert retained == [entry.SerializeToString() for entry in before_roll]
     current = await client.get_environment(view)
-    assert current.kubernetes_diagnostics.pod.uid == pod.uid, "the Dispatcher roll replaced the Sandbox Pod"
+    assert current.kubernetes_diagnostics.pod.uid == pod.uid, "the Dispatcher roll replaced the Environment Pod"
 
 
 # gazelle:include_dep @pypi//protobuf

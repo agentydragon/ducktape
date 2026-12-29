@@ -1,4 +1,4 @@
-"""A launch preset, from the preset list to a resumed Sandbox. The k3s target configures the preset
+"""A launch preset, from the preset list to a resumed Environment. The k3s target configures the preset
 (`launch_preset.py`)."""
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ async def a_preset_launches_an_initialized_editable_codex_session(
             with attempt:
                 suspended = await client.get_environment(view)
                 assert suspended.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
-                assert not suspended.kubernetes_diagnostics.HasField("pod"), f"Sandbox {view.name} still has a Pod"
+                assert not suspended.kubernetes_diagnostics.HasField("pod"), f"Environment {view.name} still has a Pod"
 
         suspended_id = uuid4()
         suspended_session = await client.create_session(

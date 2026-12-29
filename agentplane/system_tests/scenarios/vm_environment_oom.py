@@ -161,10 +161,10 @@ async def _command(
         return turn.result(), executed
 
 
-async def _capture_native_profile(cluster: Cluster, sandbox: environment_service_pb2.EnvironmentDescriptor) -> Path:
-    """Copy the selected guest's perf.data from its local-path HarnessStore before Sandbox teardown."""
+async def _capture_native_profile(cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor) -> Path:
+    """Copy the selected guest's perf.data from its local-path HarnessStore before Environment teardown."""
     async with native_environment_client(cluster) as environment:
-        store = (await environment.attached_volumes(sandbox)).harness_store
+        store = (await environment.attached_volumes(view)).harness_store
     claim = await cluster.get_object("pvc", store.kubernetes.claim_name)
     assert claim["metadata"]["uid"] == store.kubernetes.claim_uid
     volume = json.loads(await cluster.kubectl("get", "pv", claim["spec"]["volumeName"], "-o", "json"))
@@ -172,7 +172,7 @@ async def _capture_native_profile(cluster: Cluster, sandbox: environment_service
     assert volume["spec"]["claimRef"]["namespace"] == cluster.namespace
     assert volume["spec"]["claimRef"]["name"] == claim["metadata"]["name"]
     source = Path((volume["spec"].get("hostPath") or volume["spec"]["local"])["path"])
-    output = undeclared_outputs_dir() / "vm-artifacts" / "profiles" / f"{sandbox.uid}.perf.data"
+    output = undeclared_outputs_dir() / "vm-artifacts" / "profiles" / f"{view.uid}.perf.data"
     output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source / "testing" / "profiles" / "native-startup.perf.data", output)
     assert output.stat().st_size > 1024

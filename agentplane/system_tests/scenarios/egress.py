@@ -8,11 +8,11 @@ admitted -- an agent saying "I fetched it" is equally consistent with a request 
 one that never reached the proxy, and a model that ran nothing.
 
 The Kubernetes assertion is the value of a fresh, unpredictable ConfigMap entry granted only to a
-fixture ServiceAccount. The Sandbox Identity reaches it through an explicitly bound EgressCredential
-and the proxy's credential substitution; no per-Sandbox ServiceAccount is involved.
+fixture ServiceAccount. The Environment Identity reaches it through an explicitly bound EgressCredential
+and the proxy's credential substitution; no per-Environment ServiceAccount is involved.
 
 What these encode is the deployed form of agentplane/egress/SPEC.md: an Environment reaches what its
-policies name and nothing else, and the model call uses the Sandbox SVID route through the proxy.
+policies name and nothing else, and the model call uses the Environment SVID route through the proxy.
 They exist because the last gap of this kind
 -- a runner that dropped the proxy variables, so every call bypassed the proxy and hung, leaving an
 empty history behind a green unit suite -- was caught by a person noticing.
@@ -98,7 +98,7 @@ async def a_bound_environment_reaches_what_its_policy_names_and_nothing_else(
     model: str,
 ) -> None:
     """The agent reads a private ConfigMap through its Identity's explicit account-use grant, while
-    the same Sandbox reaches a named public host and is refused elsewhere."""
+    the same Environment reaches a named public host and is refused elsewhere."""
     view = await environments(f"systest-probe-{harness}", policies=[GITHUB_CLONE])
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected_value, account, policy_set):
 
@@ -147,7 +147,7 @@ async def the_model_call_itself_goes_through_the_proxy(
     scripted: ScriptedUpstream,
 ) -> None:
     """The SVID route strips caller authorization and authenticates the destination TLS connection
-    with the runner's Runtime certificate. The proxy admits the CONNECT under the Sandbox Identity;
+    with the runner's Runtime certificate. The proxy admits the CONNECT under the Environment Identity;
     the ingress verifies the same live SVID and presents its server-held LiteLLM key
     on the separate internal hop.
 

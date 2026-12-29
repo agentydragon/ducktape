@@ -126,7 +126,7 @@ async def _cluster_ca_leaf(
         await cluster.kubectl("delete", "namespace", foreign, "--wait=false")
 
 
-async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
+async def a_cluster_ca_leaf_with_a_live_environment_uri_is_refused(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
     # The Environment's registration names the Runtime's URI and the Secret holding its key pair.
