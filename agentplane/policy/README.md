@@ -80,12 +80,12 @@ and [grant contracts](SPEC.md#grants) for caller authority.
 
 Omit `kubernetes` as above. The policy namespace scopes the catalog.
 Reads, writes, watches and timed expiry need no cluster. RPCs requiring
-a live Sandbox return `UNAVAILABLE` without EnvironmentService.
+a live Environment return `UNAVAILABLE` without EnvironmentService.
 
 ### Kubernetes mode
 
-Configure `kubernetes.environment_service` for Sandbox checks. The
-[leader](cmd/main.go) runs [Sandbox owner cleanup](internal/controller/database.go)
+Configure `kubernetes.environment_service` for Environment checks. The
+[leader](cmd/main.go) runs [Environment owner cleanup](internal/controller/database.go)
 and optional workload credential issuance. Its [namespaced permissions](../../cluster/cdk8s/agentplane/policy_controller_rbac.py)
 cover leader election, events and, when configured, workload Certificates
 and Secret cleanup. [RBAC tests](../../cluster/cdk8s/agentplane/test_policy_controller_rbac.py)
