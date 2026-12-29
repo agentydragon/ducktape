@@ -184,7 +184,10 @@ def environment_preset(
     policy_sets: list[str] | None = None,
 ) -> public_config_pb2.EnvironmentPreset:
     return public_config_pb2.EnvironmentPreset(
-        name=name, kubernetes_pod=kubernetes_pod, policy_sets=policy_sets, session_preset=session_preset
+        name=name,
+        kubernetes_pod=kubernetes_pod,
+        new_identity=public_config_pb2.EnvironmentPreset.IdentityToCreate(policy_sets=policy_sets),
+        session_preset=session_preset,
     )
 
 

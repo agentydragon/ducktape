@@ -391,7 +391,7 @@ async def test_app_config_client_decodes_generated_protobuf() -> None:
             "200 OK",
             ParseDict(
                 {
-                    "presets": [{"name": "work", "kubernetesVm": {}, "policySets": [], "sessionPreset": "default"}],
+                    "presets": [{"name": "work", "kubernetesVm": {}, "newIdentity": {}, "sessionPreset": "default"}],
                     "sessionPresets": {
                         "default": {
                             "title": "Default",

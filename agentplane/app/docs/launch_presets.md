@@ -20,9 +20,9 @@ retaining the same GitHub write policy and Session setup.
 An `EnvironmentPreset` owns what is established by or needed to initialize an Environment:
 
 - what it runs on: `kubernetes_pod` with its resources, or `kubernetes_vm`;
-- egress policy selections;
-- action policy set selections, editable at launch like the egress selections and written as one
-  `PolicyBinding` per launched Environment;
+- the Identity a launch acts as: `existing_identity` names an existing Identity, which the launch leaves
+  unchanged; `new_identity.policy_sets` lists the egress and Action `PolicySet`s each launch's new Identity is
+  prefilled with, editable at launch and written as one `PolicyBinding` per launched Environment;
 - persistent workspace/runtime settings.
 
 Every launch attaches a workspace and a harness store. A preset can fill in the pool and size of new ones:

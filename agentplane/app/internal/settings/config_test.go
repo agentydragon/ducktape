@@ -33,7 +33,7 @@ func requiredSettings() map[string]any {
 			"default-session": map[string]any{"title": "Default", "harness": "HARNESS_CLAUDE", "model": "model-a"},
 		},
 		"environment_preset_list": []any{
-			map[string]any{"name": "work-space", "session_preset": "default-session"},
+			map[string]any{"name": "work-space", "session_preset": "default-session", "new_identity": map[string]any{}},
 		},
 		"egress_admin_url":       "http://egress.test.invalid:8080",
 		"connection_service_url": "http://connection.test.invalid:8080",
@@ -447,12 +447,10 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 
 func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 	preset := func(name string) map[string]any {
-		return map[string]any{"name": name, "session_preset": "default-session"}
+		return map[string]any{"name": name, "session_preset": "default-session", "new_identity": map[string]any{}}
 	}
 	grouped := func(name string) map[string]any {
-		entry := preset(name)
-		entry["identity"] = "test-group"
-		return entry
+		return map[string]any{"name": name, "session_preset": "default-session", "existing_identity": "test-group"}
 	}
 	settings := requiredSettings()
 	settings["environment_preset_list"] = []any{preset("zeta"), grouped("alpha")}
@@ -463,7 +461,7 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 	}
 	var got []string
 	for _, preset := range c.Settings.GetEnvironmentPresetList() {
-		got = append(got, preset.GetName()+"/"+preset.GetIdentity())
+		got = append(got, preset.GetName()+"/"+preset.GetExistingIdentity())
 	}
 	if !slices.Equal(got, []string{"zeta/", "alpha/test-group"}) {
 		t.Fatalf("list order and Identities = %v", got)
@@ -490,21 +488,21 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 			func(s map[string]any) { s["environment_preset_list"] = []any{preset("")} },
 			"settings.environment_preset_names",
 		},
-		"Identity and policy sets": {
+		"no Identity": {
 			func(s map[string]any) {
-				entry := grouped("both")
-				entry["policy_sets"] = []string{"test-set"}
-				s["environment_preset_list"] = []any{entry}
-			},
-			"environment_preset.identity_or_policy_sets",
-		},
-		"empty Identity": {
-			func(s map[string]any) {
-				entry := preset("blank")
-				entry["identity"] = ""
+				entry := preset("unset")
+				delete(entry, "new_identity")
 				s["environment_preset_list"] = []any{entry}
 			},
 			"identity",
+		},
+		"empty Identity name": {
+			func(s map[string]any) {
+				entry := grouped("blank")
+				entry["existing_identity"] = ""
+				s["environment_preset_list"] = []any{entry}
+			},
+			"existing_identity",
 		},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
@@ -514,7 +512,7 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 func TestVolumeDefaults(t *testing.T) {
 	configure := func(settings map[string]any, capacity int64) {
 		settings["environment_preset_list"] = []any{map[string]any{
-			"name": "pooled", "session_preset": "default-session",
+			"name": "pooled", "session_preset": "default-session", "new_identity": map[string]any{},
 			"workspace": map[string]any{"pool_name": "builds", "capacity_bytes": capacity},
 		}}
 	}

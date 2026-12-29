@@ -59,7 +59,7 @@ it("reads AppService replies with unknown binary fields", async () => {
           presets: [
             {
               name: "work",
-              policySets: ["baseline"],
+              identity: { case: "newIdentity", value: { policySets: ["baseline"] } },
               sessionPreset: "default",
             },
           ],

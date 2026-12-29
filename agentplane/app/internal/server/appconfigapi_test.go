@@ -66,8 +66,9 @@ func TestAppConfigConnectRoutesUseProtoJSONAndCallerAuthentication(t *testing.T)
 			},
 			EnvironmentPresetList: []*publicconfig.EnvironmentPreset{
 				{
-					Name: proto.String("work"), PolicySets: []string{"team"}, SessionPreset: proto.String("default"),
-					Backend: &publicconfig.EnvironmentPreset_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}},
+					Name: proto.String("work"), SessionPreset: proto.String("default"),
+					Identity: &publicconfig.EnvironmentPreset_NewIdentity{NewIdentity: &publicconfig.EnvironmentPreset_IdentityToCreate{PolicySets: []string{"team"}}},
+					Backend:  &publicconfig.EnvironmentPreset_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}},
 				},
 			},
 			NewEnvironmentDefaults: &publicconfig.NewEnvironmentDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfter: durationpb.New(15 * time.Minute)},
@@ -101,7 +102,7 @@ func TestAppConfigConnectRoutesUseProtoJSONAndCallerAuthentication(t *testing.T)
 		},
 		{
 			procedure: appb.AppService_ListEnvironmentPresets_FullMethodName,
-			want:      `{"presets":[{"name":"work","policySets":["team"],"sessionPreset":"default","kubernetesVm":{}}],"sessionPresets":{"default":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""}}}`,
+			want:      `{"presets":[{"name":"work","newIdentity":{"policySets":["team"]},"sessionPreset":"default","kubernetesVm":{}}],"sessionPresets":{"default":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""}}}`,
 		},
 		{
 			procedure: appb.AppService_GetFrontendConfig_FullMethodName,

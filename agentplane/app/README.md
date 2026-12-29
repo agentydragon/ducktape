@@ -708,9 +708,9 @@ Each group lists its member route IDs. Harness offers control eligibility and de
 An Environment takes `policy_sets` alone. The shared inventory validates the app's configured default sets
 with the submitted policy sets; Action policy sets and Kubernetes grants are not create inputs.
 `AppService.GetEnvironmentForm` returns a sorted snapshot of the PolicySet names visible to the app and
-the app-level `new_environment_defaults`; it does not expose policy rules. A preset names either the
-`PolicySet`s of the Identity each launch creates, or one existing `identity` that every launch acts as
-(Settings refuses both). The wake-on-message and idle-suspend values are the form's initial values regardless of the
+the app-level `new_environment_defaults`; it does not expose policy rules. A preset's `identity` is either
+`new_identity`, the `PolicySet`s each launch's new Identity is prefilled with, or `existing_identity`, the
+name of the Identity every launch acts as. The wake-on-message and idle-suspend values are the form's initial values regardless of the
 preset; the EnvironmentService create request stores only what the caller sends, so an API caller
 that omits them gets neither.
 

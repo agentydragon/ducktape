@@ -6139,29 +6139,6 @@ data:
       token_renew_before: 30s
     environment_preset_list:
       - name: public-coder
-        policy_sets:
-          - basic
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - public-coder-pr-visuals
-          - gaffer-private-contribute
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-archive
-          - sandbox-self
-          - llm-routes-local
-          - llm-routes-anthropic
-          - llm-routes-openai
-          - llm-routes-google
-          - cluster-diagnostics
-          - k8s-account-public-coder
-          - ducktape-pr-failed-jobs
         session_preset: public-coder-codex
         workspace:
           pool_name: hdd-local
@@ -6178,38 +6155,31 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
+        new_identity:
+          policy_sets:
+            - basic
+            - inference-experiments
+            - k8s-account-shared-diagnostics
+            - packages
+            - github-agentydragon-agent
+            - github-clone
+            - github-actions-logs
+            - buildbuddy
+            - public-coder-pr-visuals
+            - gaffer-private-contribute
+            - common-github-read
+            - github-identity-reads
+            - ssh-reads
+            - gaffer-private-archive
+            - sandbox-self
+            - llm-routes-local
+            - llm-routes-anthropic
+            - llm-routes-openai
+            - llm-routes-google
+            - cluster-diagnostics
+            - k8s-account-public-coder
+            - ducktape-pr-failed-jobs
       - name: haku
-        policy_sets:
-          - basic
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - finance-agent-haku
-          - haku-gitlab
-          - packages
-          - google-readonly
-          - activitywatch-read
-          - aiquota-read
-          - haku-mailbox
-          - plaid-postgres-read
-          - postscanmail-read
-          - github-clone
-          - github-agentydragon-agent
-          - github-actions-logs
-          - github-reads
-          - github-identity-reads
-          - sandbox-self
-          - home-assistant-reads
-          - gmail-reads
-          - google-calendar-reads
-          - tana-reads
-          - grocy-sf-reads
-          - ssh-reads
-          - kubernetes-inspection-reads
-          - ducktape-pr-failed-jobs
-          - cluster-diagnostics
-          - coinbase
-          - ovh-billing
-          - k8s-account-haku
         session_preset: haku-codex
         workspace:
           pool_name: hdd-local
@@ -6226,29 +6196,39 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
+        new_identity:
+          policy_sets:
+            - basic
+            - inference-experiments
+            - k8s-account-shared-diagnostics
+            - finance-agent-haku
+            - haku-gitlab
+            - packages
+            - google-readonly
+            - activitywatch-read
+            - aiquota-read
+            - haku-mailbox
+            - plaid-postgres-read
+            - postscanmail-read
+            - github-clone
+            - github-agentydragon-agent
+            - github-actions-logs
+            - github-reads
+            - github-identity-reads
+            - sandbox-self
+            - home-assistant-reads
+            - gmail-reads
+            - google-calendar-reads
+            - tana-reads
+            - grocy-sf-reads
+            - ssh-reads
+            - kubernetes-inspection-reads
+            - ducktape-pr-failed-jobs
+            - cluster-diagnostics
+            - coinbase
+            - ovh-billing
+            - k8s-account-haku
       - name: finance-agent
-        policy_sets:
-          - basic
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - aiquota-read
-          - finance-agent-agentplane
-          - health-insurance-finance-agent
-          - plaid-postgres-read
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-branch-and-pr-creation
-          - cluster-diagnostics
-          - coinbase
-          - ovh-billing
-          - k8s-account-finance-agent
-          - ducktape-pr-failed-jobs
         session_preset: finance-agent-codex
         workspace:
           pool_name: hdd-local
@@ -6265,30 +6245,30 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
+        new_identity:
+          policy_sets:
+            - basic
+            - inference-experiments
+            - k8s-account-shared-diagnostics
+            - packages
+            - aiquota-read
+            - finance-agent-agentplane
+            - health-insurance-finance-agent
+            - plaid-postgres-read
+            - github-agentydragon-agent
+            - github-clone
+            - github-actions-logs
+            - buildbuddy
+            - common-github-read
+            - github-identity-reads
+            - ssh-reads
+            - gaffer-private-branch-and-pr-creation
+            - cluster-diagnostics
+            - coinbase
+            - ovh-billing
+            - k8s-account-finance-agent
+            - ducktape-pr-failed-jobs
       - name: public-coder-ducktape
-        policy_sets:
-          - basic
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - public-coder-pr-visuals
-          - gaffer-private-contribute
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-archive
-          - sandbox-self
-          - llm-routes-local
-          - llm-routes-anthropic
-          - llm-routes-openai
-          - llm-routes-google
-          - cluster-diagnostics
-          - k8s-account-public-coder
-          - ducktape-pr-failed-jobs
         session_preset: public-coder-ducktape-codex
         workspace:
           pool_name: hdd-local
@@ -6305,30 +6285,31 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
+        new_identity:
+          policy_sets:
+            - basic
+            - inference-experiments
+            - k8s-account-shared-diagnostics
+            - packages
+            - github-agentydragon-agent
+            - github-clone
+            - github-actions-logs
+            - buildbuddy
+            - public-coder-pr-visuals
+            - gaffer-private-contribute
+            - common-github-read
+            - github-identity-reads
+            - ssh-reads
+            - gaffer-private-archive
+            - sandbox-self
+            - llm-routes-local
+            - llm-routes-anthropic
+            - llm-routes-openai
+            - llm-routes-google
+            - cluster-diagnostics
+            - k8s-account-public-coder
+            - ducktape-pr-failed-jobs
       - name: public-coder-ducktape-ssd
-        policy_sets:
-          - basic
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - public-coder-pr-visuals
-          - gaffer-private-contribute
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-archive
-          - sandbox-self
-          - llm-routes-local
-          - llm-routes-anthropic
-          - llm-routes-openai
-          - llm-routes-google
-          - cluster-diagnostics
-          - k8s-account-public-coder
-          - ducktape-pr-failed-jobs
         session_preset: public-coder-ducktape-codex
         workspace:
           pool_name: ssd-local
@@ -6345,30 +6326,31 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
+        new_identity:
+          policy_sets:
+            - basic
+            - inference-experiments
+            - k8s-account-shared-diagnostics
+            - packages
+            - github-agentydragon-agent
+            - github-clone
+            - github-actions-logs
+            - buildbuddy
+            - public-coder-pr-visuals
+            - gaffer-private-contribute
+            - common-github-read
+            - github-identity-reads
+            - ssh-reads
+            - gaffer-private-archive
+            - sandbox-self
+            - llm-routes-local
+            - llm-routes-anthropic
+            - llm-routes-openai
+            - llm-routes-google
+            - cluster-diagnostics
+            - k8s-account-public-coder
+            - ducktape-pr-failed-jobs
       - name: public-coder-threads
-        policy_sets:
-          - basic
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - public-coder-pr-visuals
-          - gaffer-private-contribute
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-archive
-          - sandbox-self
-          - llm-routes-local
-          - llm-routes-anthropic
-          - llm-routes-openai
-          - llm-routes-google
-          - cluster-diagnostics
-          - k8s-account-public-coder
-          - ducktape-pr-failed-jobs
         session_preset: public-coder-threads
         workspace:
           pool_name: hdd-local
@@ -6385,6 +6367,30 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
+        new_identity:
+          policy_sets:
+            - basic
+            - inference-experiments
+            - k8s-account-shared-diagnostics
+            - packages
+            - github-agentydragon-agent
+            - github-clone
+            - github-actions-logs
+            - buildbuddy
+            - public-coder-pr-visuals
+            - gaffer-private-contribute
+            - common-github-read
+            - github-identity-reads
+            - ssh-reads
+            - gaffer-private-archive
+            - sandbox-self
+            - llm-routes-local
+            - llm-routes-anthropic
+            - llm-routes-openai
+            - llm-routes-google
+            - cluster-diagnostics
+            - k8s-account-public-coder
+            - ducktape-pr-failed-jobs
     session_dispatcher_request_timeout: 20s
     history_service_request_timeout: 20s
     system_status_timeout: 5s

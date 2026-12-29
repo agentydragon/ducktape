@@ -144,14 +144,13 @@ async function render(
     harnessStore: { poolName: "fast", capacityBytes: (1n << 53n) + 1n },
     name: "test-preset",
     backend: { case: "kubernetesPod", value: { resources: TEST_RESOURCES } },
-    policySets: ["test-basic"],
+    identity: { case: "newIdentity", value: { policySets: ["test-basic"] } },
     sessionPreset: "test-session-preset",
   });
   const groupPreset = create(EnvironmentPresetSchema, {
     ...preset,
     name: "test-group-preset",
-    policySets: [],
-    identity: "test-group",
+    identity: { case: "existingIdentity", value: "test-group" },
   });
   vi.spyOn(appConfigClient, "listEnvironmentPresets").mockResolvedValue(
     create(ListEnvironmentPresetsResponseSchema, {

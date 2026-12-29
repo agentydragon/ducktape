@@ -391,7 +391,7 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
         if doc["kind"] == "PolicySet"
     }
     for preset, spec in presets.items():
-        launch_policies = spec.policy_sets
+        launch_policies = spec.new_identity.policy_sets
         assert all(
             not any(k.startswith("kubernetes") for k in rule) for name in launch_policies for rule in policies[name]
         ), preset
@@ -404,7 +404,7 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
 
     for preset in ("public-coder", "finance-agent", "haku"):
         ref = kubernetes_account_ref.account(staging.ENV.namespace, preset)
-        assert ref.credential_name in presets[preset].policy_sets
+        assert ref.credential_name in presets[preset].new_identity.policy_sets
         find_resource(staging_manifests, "ServiceAccount", ref.name)
 
     for name in (agent_access_profiles.COINBASE_POLICY, agent_access_profiles.OVH_BILLING_POLICY):
