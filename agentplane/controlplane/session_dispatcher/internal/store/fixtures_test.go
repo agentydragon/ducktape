@@ -2,14 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/wake"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -87,78 +85,6 @@ func enqueueWithSession(t *testing.T, store *Store, ctx context.Context, session
 // Sandboxes in namespace.
 func identityWakeKey(namespace, name, uid string) wake.WakeBudgetKey {
 	return wake.WakeBudgetKey{Namespace: namespace, Name: name, UID: uid}
-}
-
-// reserveWakeAttemptAsPreviousWriter reproduces the SQL shape deployed before
-// caller_uid existed: namespace/name locking, all-UID reads, and an INSERT that
-// relies on the migration's empty-UID default.
-func reserveWakeAttemptAsPreviousWriter(
-	ctx context.Context,
-	store *Store,
-	caller wake.WakeBudgetKey,
-	environmentUID string,
-	generation int64,
-) (time.Duration, error) {
-	var retryAfter time.Duration
-	err := store.transaction(ctx, func(tx *sql.Tx, _ *sqlcdb.Queries) error {
-		_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
-			"dispatcher-wake:"+caller.Namespace+":"+caller.Name)
-		if err != nil {
-			return err
-		}
-		var now time.Time
-		if err := tx.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
-			return err
-		}
-		windowStart := now.Add(-WakeWindow)
-		if _, err := tx.ExecContext(ctx, "DELETE FROM wake_attempt WHERE attempted_at <= $1", windowStart); err != nil {
-			return err
-		}
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM wake_attempt
-			WHERE caller_namespace=$1 AND caller_name=$2 AND sandbox_uid=$3 AND wake_generation=$4)`,
-			caller.Namespace, caller.Name, environmentUID, generation).Scan(&exists); err != nil {
-			return err
-		}
-		if exists {
-			return nil
-		}
-		var count int
-		var oldest sql.NullTime
-		if err := tx.QueryRowContext(ctx, `SELECT count(*),min(attempted_at) FROM wake_attempt
-			WHERE caller_namespace=$1 AND caller_name=$2 AND attempted_at>$3`,
-			caller.Namespace, caller.Name, windowStart).Scan(&count, &oldest); err != nil {
-			return err
-		}
-		if count >= WakeLimit {
-			if !oldest.Valid {
-				return errors.New("wake budget full without attempt")
-			}
-			retryAfter = oldest.Time.Add(WakeWindow).Sub(now)
-			if retryAfter < time.Millisecond {
-				retryAfter = time.Millisecond
-			}
-			return nil
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO wake_attempt
-			(caller_namespace,caller_name,sandbox_uid,wake_generation,attempted_at)
-			VALUES ($1,$2,$3,$4,$5)`, caller.Namespace, caller.Name, environmentUID, generation, now)
-		return err
-	})
-	return retryAfter, err
-}
-
-func assertWakeAttemptCount(t *testing.T, store *Store, caller wake.WakeBudgetKey, environmentUID string, want int) {
-	t.Helper()
-	var count int
-	if err := store.DB.QueryRow(`SELECT count(*) FROM wake_attempt
-		WHERE caller_namespace=$1 AND caller_name=$2 AND sandbox_uid=$3`,
-		caller.Namespace, caller.Name, environmentUID).Scan(&count); err != nil {
-		t.Fatal("count wake attempts:", err)
-	}
-	if count != want {
-		t.Fatalf("wake attempt count for %s/%s sandbox %s = %d, want %d", caller.Namespace, caller.Name, environmentUID, count, want)
-	}
 }
 
 func storeDispatchFilter(session string, ids ...string) *dispatcherpb.DispatchFilter {
