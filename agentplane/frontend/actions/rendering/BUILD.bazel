@@ -713,7 +713,6 @@ ts_library(
         "//:node_modules/zod",
         "//agentplane/frontend/actions:history_reads",
         "//agentplane/frontend/references:links",
-        "//agentplane/frontend/sessions:history_rows",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
     ],

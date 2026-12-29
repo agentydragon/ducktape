@@ -63,7 +63,7 @@ presentations("environments", [
       ],
       nextAfterUid: "missing-harness-store",
     },
-    resultText: "Harness store of 1.0 GiB, not attached. Its claim is missing.",
+    resultText: "Harness store of 1.0 GiB, not attached. Claim MISSING.",
     compactCardExpands: false,
   }),
   rpcExample(methods.getVolume, {
@@ -95,7 +95,7 @@ presentations("environments", [
       purpose: VolumePurpose.WORKSPACE,
       layout: VolumeLayout.DIRECTORY_TREE,
     },
-    pendingText: ["Creates a 20.0 GiB workspace volume, stored as a directory tree, in storage pool test-pool."],
+    pendingText: ["Creates a 20.0 GiB workspace volume, stored as DIRECTORY_TREE, in storage pool test-pool."],
     result: {
       volume: {
         uid: "new-workspace",
@@ -109,7 +109,7 @@ presentations("environments", [
         },
       },
     },
-    resultText: "Workspace of 20.0 GiB, not attached. Its claim is being provisioned.",
+    resultText: "Workspace of 20.0 GiB, not attached. Claim PROVISIONING.",
   }),
   rpcExample(methods.deleteVolume, {
     arguments: { uid: "unattached-workspace" },
@@ -157,6 +157,6 @@ presentations("environments", [
   rpcExample(methods.resumeEnvironment, {
     arguments: { environmentUid: "environment-1", resumeToken: "recorded-token" },
     result: { environmentUid: "environment-1", outcome: ResumeOutcome.REQUESTED },
-    resultText: "Resume requested",
+    resultText: "REQUESTED",
   }),
 ]);

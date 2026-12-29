@@ -21,16 +21,9 @@ import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
 import type { ActionPresentation } from "../presentation";
 
-const readinessLabels: Record<ReadinessState, string | undefined> = {
-  [ReadinessState.UNSPECIFIED]: undefined,
-  [ReadinessState.READY]: "Ready",
-  [ReadinessState.NOT_READY]: "Not ready",
-};
-
 function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
   const state = value.observedState;
   const readiness = state?.readiness;
-  const ready = readiness && readinessLabels[readiness.state];
   const mode = state && environmentOperatingMode(value);
   const backend = value.configuration?.spec?.backend.case;
   return (
@@ -39,10 +32,10 @@ function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
       {backend === "kubernetesPod" && <Text size="sm">Pod</Text>}
       {backend === "kubernetesVm" && <Text size="sm">VM</Text>}
       {mode && <Badge variant="light">{mode}</Badge>}
-      {ready ? (
+      {readiness && readiness.state !== ReadinessState.UNSPECIFIED ? (
         <Text size="sm">
-          {ready}
-          {readiness?.detail && `: ${readiness.detail}`}
+          {ReadinessState[readiness.state]}
+          {readiness.detail && `: ${readiness.detail}`}
         </Text>
       ) : (
         state && <Text size="sm">{environmentPhase(value)}</Text>
@@ -51,22 +44,13 @@ function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
   );
 }
 
-// A bound claim is the normal state, so it goes unsaid.
-const claimStates: Record<KubernetesVolumeState, string | undefined> = {
-  [KubernetesVolumeState.UNSPECIFIED]: "Its claim state is unknown.",
-  [KubernetesVolumeState.UNKNOWN]: "Its claim state is unknown.",
-  [KubernetesVolumeState.PROVISIONING]: "Its claim is being provisioned.",
-  [KubernetesVolumeState.MISSING]: "Its claim is missing.",
-  [KubernetesVolumeState.REPLACED]: "Its claim was replaced.",
-  [KubernetesVolumeState.TERMINATING]: "Its claim is terminating.",
-  [KubernetesVolumeState.PENDING]: "Its claim is pending.",
-  [KubernetesVolumeState.BOUND]: undefined,
-  [KubernetesVolumeState.LOST]: "Its claim lost its volume.",
-};
-
 // A volume has no name: it reads as its purpose, size and Environment, with its UID beneath.
 function VolumeEntry({ value }: { value: Volume }): ReactNode {
-  const claim = value.backing.case === "kubernetes" ? claimStates[value.backing.value.state] : undefined;
+  // A bound claim is the normal state, so it goes unsaid.
+  const claim =
+    value.backing.case === "kubernetes" && value.backing.value.state !== KubernetesVolumeState.BOUND
+      ? KubernetesVolumeState[value.backing.value.state]
+      : undefined;
   return (
     <Stack gap={2}>
       <Text size="sm">
@@ -79,7 +63,7 @@ function VolumeEntry({ value }: { value: Volume }): ReactNode {
         ) : (
           ", not attached."
         )}
-        {claim && ` ${claim}`}
+        {claim && ` Claim ${claim}.`}
         {value.deleting && " Being deleted."}
       </Text>
       <Text size="xs" c="dimmed">
@@ -99,13 +83,6 @@ function resourceText({ cpu, memory, ephemeralStorage }: KubernetesResources): s
     )
   );
 }
-
-const layouts: Record<VolumeLayout, string | undefined> = {
-  [VolumeLayout.UNSPECIFIED]: undefined,
-  [VolumeLayout.DIRECTORY_TREE]: "a directory tree",
-  [VolumeLayout.RAW_DISK_IMAGE]: "a raw disk image",
-  [VolumeLayout.BLOCK_FILESYSTEM]: "a filesystem on a block device",
-};
 
 function NewEnvironment({ args }: { args: CreateEnvironmentRequest }): ReactNode {
   const backend = args.spec?.backend;
@@ -155,12 +132,6 @@ function VolumeResult({ volume }: { volume: Volume | undefined }): ReactNode {
 }
 
 const methods = EnvironmentService.method;
-
-const resumeLabels: ReadonlyMap<ResumeOutcome, string> = new Map([
-  [ResumeOutcome.REQUESTED, "Resume requested"],
-  [ResumeOutcome.ALREADY_RUNNING, "Already running"],
-  [ResumeOutcome.STATE_CHANGED, "Environment state changed"],
-]);
 
 export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] =
   rpcPresentationGroup(EnvironmentService, [
@@ -219,15 +190,13 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcCall(methods.createVolume, {
       label: "Create volume",
-      args: ({ args }) => {
-        const layout = layouts[args.layout];
-        return (
-          <Text size="sm">
-            Creates a {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
-            {layout && `, stored as ${layout},`} in storage pool {args.poolUid}.
-          </Text>
-        );
-      },
+      args: ({ args }) => (
+        <Text size="sm">
+          Creates a {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
+          {args.layout !== VolumeLayout.UNSPECIFIED && `, stored as ${VolumeLayout[args.layout]},`} in storage pool{" "}
+          {args.poolUid}.
+        </Text>
+      ),
       result: ({ result }) => <VolumeResult volume={result.volume} />,
     }),
     rpcCall(methods.deleteVolume, {
@@ -264,7 +233,7 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
       result: ({ result }) => (
         <Stack gap={4}>
           <EnvironmentLink uid={result.environmentUid} size="sm" />
-          <Text size="sm">{resumeLabels.get(result.outcome) ?? "Resume outcome unavailable"}</Text>
+          <Text size="sm">{ResumeOutcome[result.outcome]}</Text>
         </Stack>
       ),
     }),

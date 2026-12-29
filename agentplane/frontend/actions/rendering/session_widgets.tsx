@@ -53,19 +53,10 @@ export function SessionRecord({ session, label }: { session: Session; label: str
   );
 }
 
-const deliveryLabels: ReadonlyMap<DeliveryState, string> = new Map([
-  [DeliveryState.QUEUED_IN_DISPATCHER, "Queued for delivery"],
-  [DeliveryState.DELIVERING_TO_RUNNER, "Delivering to the runner"],
-  [DeliveryState.RUNNER_ADMITTED, "Recorded by the runner"],
-  [DeliveryState.FAILED, "Delivery failed"],
-  [DeliveryState.CANCELLED_IN_DISPATCHER, "Cancelled before delivery"],
-  [DeliveryState.UNKNOWN, "Delivery outcome unknown"],
-]);
-
 export function DispatchDetails({ value }: { value: Dispatch }): ReactNode {
   return (
     <Stack gap={4}>
-      <Text size="sm">{deliveryLabels.get(value.state) ?? "Delivery state unavailable"}</Text>
+      <Text size="sm">{DeliveryState[value.state]}</Text>
       {value.reason && <Text size="sm">{value.reason}</Text>}
       <SessionLink id={value.sessionId} size="sm" />
     </Stack>
