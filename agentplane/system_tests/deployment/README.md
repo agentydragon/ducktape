@@ -294,7 +294,7 @@ uses nested KVM on the hosted workers. The manual `test_vm_tcg` comparison and m
 use QEMU software emulation. Kyverno adds the egress relay to each launcher Pod as in
 production. The fixture applies once KubeVirt's VirtualMachine API is served: the Environment Controller
 looks for it only at start. The stack writes KubeVirt's and Kyverno's view of the VMs, each guest's
-serial console and any image a Pod pulled from a registry to `test.outputs/vm-sandboxes.txt`.
+serial console and any image a Pod pulled from a registry to `test.outputs/vm-environments.txt`.
 The manual `test_vm_profile` variant adds a perf-capable guest root for native app-server
 startup profiling; its runtime opt-in, repeat commands, and artifact path are in the
 [native startup profile note](../../debug/vm_startup_latency/2026_10_31_vm_native_startup_profile.md).
@@ -355,7 +355,7 @@ guest configuration. The argument starts a root service that publishes read-only
 kernel counters and executor identity outside both execution slices. Tool processes retain
 production's UID and cgroup permissions.
 
-KubeVirt's and Kyverno's images are Bazel-pulled layouts (`vm_sandboxes/`, pinned in `MODULE.bazel`),
+KubeVirt's and Kyverno's images are Bazel-pulled layouts (`vm/`, pinned in `MODULE.bazel`),
 imported before their releases are applied, so no Pod pulls them; the releases roll out while the
 fixture images import. Fixture images (services, shared runner and optional MCP fixtures)
 and VM guest images are collected separately. Both guest boot and root images import after the fixture

@@ -905,7 +905,7 @@ def running_stack(
         with tracer.start_as_current_span("system_test.stack.diagnostics"):
             print(k3s.report(fixture.namespace))
             if guest is not None:
-                (undeclared_outputs_dir() / "vm-sandboxes.txt").write_text(guest.report(k3s, fixture.namespace))
+                (undeclared_outputs_dir() / "vm-environments.txt").write_text(guest.report(k3s, fixture.namespace))
         if persist_infrastructure:
             # Stop the provisioner, forwards, profilers and guest log capture first. Their checks
             # must pass before we can certify the baseline, while the API and retained node stay live.

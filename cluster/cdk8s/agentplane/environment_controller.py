@@ -254,7 +254,7 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
                 resources=[custom_resource("", "persistentvolumeclaims")],
                 verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
             ),
-            # A VM Sandbox's VM, kept halted while it is stopped, and the VMI it reads status from.
+            # A VM Environment's VM, kept halted while it is stopped, and the VMI it reads status from.
             RolePolicyRule(
                 resources=[custom_resource("kubevirt.io", "virtualmachines")],
                 verbs=["get", "list", "watch", "create", "update", "delete"],
@@ -362,7 +362,7 @@ def mount_settings(
         quiesce_timeout=env.quiesce_timeout,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
         pod_setup_config_map=environment_pod.POD_SETUP_NAME,
-        vm_setup_config_map=environment_vm.SETUP_NAME if env.vm_sandboxes else None,
+        vm_setup_config_map=environment_vm.SETUP_NAME if env.vm_environments else None,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )
     SettingsFile(

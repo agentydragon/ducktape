@@ -17,7 +17,7 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
 pytest_plugins = ("agentplane.system_tests.vm.pytest_plugin", "agentplane.system_tests.app_fixtures")
 
-pytestmark = pytest.mark.vm_sandboxes
+pytestmark = pytest.mark.vm_environments
 
 
 @pytest.mark.timeout(600)
@@ -31,7 +31,7 @@ async def test_one_guest_receives_acpi_and_powers_down(
         write_progress(output_dir, "guest_ready", sandbox_uid=sandbox.uid)
         if host_qemu.virtiofsd_timeline_enabled():
             if not sandbox.kubernetes_diagnostics.HasField("pod"):
-                raise AssertionError("Ready VM Sandbox did not project its launcher Pod identity")
+                raise AssertionError("Ready VM Environment did not project its launcher Pod identity")
             pod = sandbox.kubernetes_diagnostics.pod
             if pod.uid != sandbox.observed_state.runtime_incarnation_uid:
                 raise AssertionError(

@@ -17,7 +17,7 @@ from agentplane.system_tests.vm import (
     block_storage,
     boot_interrupts,
     boot_rcu,
-    environments as vm_sandboxes,
+    environments as vm_environments,
     guest_logs,
     host_qemu,
     infrastructure as vm_infrastructure,
@@ -41,16 +41,18 @@ class VmRuntime:
         if vm_infrastructure.requires_kvm() and not (self._boot_rcu_observer or boot_evidence or shutdown_sysrq):
             # Synchronous printk to nested serial is expensive. Keep warnings immediate.
             # The guest journal retains the full kernel log, including pre-userspace messages.
-            vm_sandboxes.add_kernel_args(objects, "loglevel=5")
+            vm_environments.add_kernel_args(objects, "loglevel=5")
         if self._boot_rcu_observer:
-            vm_sandboxes.add_kernel_args(objects, vm_sandboxes.BOOT_RCU_OBSERVER_ARG, vm_sandboxes.BOOT_RCU_WINDOW_ARG)
+            vm_environments.add_kernel_args(
+                objects, vm_environments.BOOT_RCU_OBSERVER_ARG, vm_environments.BOOT_RCU_WINDOW_ARG
+            )
         if shutdown_sysrq:
-            vm_sandboxes.add_kernel_args(objects, vm_sandboxes.SHUTDOWN_SYSRQ_ARG)
-        vm_sandboxes.select_boot_evidence(objects, enabled=boot_evidence)
-        vm_sandboxes.select_libvirt_monitor_debug(
+            vm_environments.add_kernel_args(objects, vm_environments.SHUTDOWN_SYSRQ_ARG)
+        vm_environments.select_boot_evidence(objects, enabled=boot_evidence)
+        vm_environments.select_libvirt_monitor_debug(
             objects, enabled=os.environ.get("AGENTPLANE_VM_LIBVIRT_MONITOR_DEBUG") == "1"
         )
-        vm_sandboxes.select_native_profile(
+        vm_environments.select_native_profile(
             objects,
             enabled=os.environ.get("AGENTPLANE_VM_NATIVE_PROFILE") == "1",
             profile_root=os.environ.get("K3S_PROFILE_GUEST_ROOT") == "1",
@@ -119,7 +121,7 @@ class VmRuntime:
     def report(self, k3s: K3s, namespace: str) -> str:
         if not host_qemu.virtiofsd_timeline_enabled():
             host_qemu.snapshot_pending(k3s.kubectl, namespace, undeclared_outputs_dir() / "vm-artifacts")
-        return vm_sandboxes.report(k3s.kubectl, namespace)
+        return vm_environments.report(k3s.kubectl, namespace)
 
     def clean(self, k3s: K3s) -> None:
         if json.loads(k3s.kubectl("get", "vm,vmi", "-A", "-o", "json"))["items"]:
