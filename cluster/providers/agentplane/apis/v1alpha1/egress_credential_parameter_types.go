@@ -62,7 +62,7 @@ type Target struct {
 
 // +kubebuilder:validation:XValidation:rule="!has(self.source.kubernetesServiceAccount) || (size(self.targets) == 1 && self.targets[0].method == 'schemeToken' && has(self.targets[0].header) && self.targets[0].header.lowerAscii() == 'authorization' && has(self.targets[0].scheme) && self.targets[0].scheme.lowerAscii() == 'bearer')",message="a kubernetesServiceAccount credential has exactly one target: schemeToken Bearer on Authorization"
 type EgressCredentialParameters struct {
-	// What this credential is and what it can do, in prose, for the sandbox that will present it
+	// What this credential is and what it can do, in prose, for the Environment that will present it
 	// without ever seeing it. It is served to agents over the rules endpoint, so it must contain
 	// nothing secret: name the identity and its reach, never the value.
 	// +kubebuilder:validation:MinLength=1

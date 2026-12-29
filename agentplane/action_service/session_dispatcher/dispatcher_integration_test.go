@@ -38,9 +38,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-const integrationNamespace = "test-delegation-sandboxes"
+const integrationNamespace = "test-delegation-environments"
 
-// identityEnvironment is one live Sandbox naming an Identity.
+// identityEnvironment is one live Environment naming an Identity.
 type identityEnvironment struct {
 	snapshot    dispatcher.EnvironmentSnapshot
 	environment *environmentpb.EnvironmentDescriptor

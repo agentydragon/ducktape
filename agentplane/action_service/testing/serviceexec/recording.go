@@ -37,7 +37,7 @@ func Compile(group string, delegated, service grpc.ClientConnInterface) (*servic
 
 const (
 	CallerNamespace = "test-namespace"
-	CallerName      = "sandbox-one"
+	CallerName      = "environment-one"
 	CallerUID       = "caller-uid-1"
 	SessionID       = "11111111-1111-4111-8111-111111111111"
 	CommandID       = "22222222-2222-4222-8222-222222222222"
@@ -87,7 +87,7 @@ func (b *RecordingBackend) ListEnvironments(ctx context.Context, request *enviro
 	b.assertCaller(ctx)
 	b.GotList = proto.CloneOf(request)
 	return &environmentpb.ListEnvironmentsResponse{
-		Items:         []*environmentpb.EnvironmentDescriptor{{Name: "sandbox-one", Uid: "sandbox-uid-1"}},
+		Items:         []*environmentpb.EnvironmentDescriptor{{Name: "environment-one", Uid: "environment-uid-1"}},
 		NextPageToken: "next-page",
 	}, nil
 }
@@ -95,7 +95,7 @@ func (b *RecordingBackend) ListEnvironments(ctx context.Context, request *enviro
 func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.GetEnvironmentResponse, error) {
 	b.assertCaller(ctx)
 	b.GotGet = proto.CloneOf(request)
-	// The Sandbox acts as the delegating Identity.
+	// The Environment acts as the delegating Identity.
 	descriptor := &environmentpb.EnvironmentDescriptor{
 		Name: CallerName, Uid: request.GetEnvironmentUid(), IdentityName: proto.String("test-identity"),
 	}

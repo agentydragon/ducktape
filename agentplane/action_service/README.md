@@ -43,7 +43,7 @@ integration app presents the operator UI ([consent UI](../app/README.md)). See t
 [ConnectionService implementation](../mcp_edge/internal/connections/service.go) and
 [authorization server](../mcp_edge/internal/authserver/authserver.go).
 
-EnvironmentService calls use the Sandbox Controller's every-replica `environments:8082`
+EnvironmentService calls use the Environment Controller's every-replica `environments:8082`
 listener, presenting the Actions service SVID and verifying the Controller SVID. Delegated
 list/get/resume keep their typed effective-Identity envelope. Session Dispatcher and History
 connections keep their existing peers and authentication.
@@ -186,7 +186,7 @@ grant. Withdraw those rules before rolling back to a version that ignores the se
 `CancelActionRequest` takes a request ID and returns a `CancelActionRequestResponse`: an `outcome`
 and the current caller-safe `request` receipt. Only the
 authenticated owning principal may cancel; operator-all read/decision authority grants no override.
-Workload ownership is the Sandbox principal, not a Thread or caller-supplied provenance. Unknown and
+Workload ownership is the Environment principal, not a Session or caller-supplied provenance. Unknown and
 non-owned requests both fail `NOT_FOUND`.
 
 | Request state                                 | Outcome             | Effect                                                         |
@@ -248,7 +248,7 @@ authenticates external bearers, resolves each Connection to its current live Ide
 SVID and typed Connection provenance. The Action Service does not
 serve `/mcp`, ConnectionService, or the external OAuth protocol. See the edge's
 [MCP handler](../mcp_edge/internal/mcpserver/server.go) and [bearer verifier](../mcp_edge/internal/authserver/tokens.go).
-The `basic` `PolicySet` controls Sandbox egress; it does not grant MCP edge authority.
+The `basic` `PolicySet` controls Environment egress; it does not grant MCP edge authority.
 
 ### External OAuth
 
@@ -581,7 +581,7 @@ again before calling the handler. A denied caller never waits for a grant.
 The [workload resolver](../identity/auth/) resolves a verified client certificate to the live Identity
 its WorkloadCredential names. It rechecks credential validity and the Identity incarnation on calls
 and watches. Owned workloads retain their existing incarnation checks; standing workloads require
-no Sandbox or Pod. A service certificate proves only its exact SPIFFE ID and supplies no workload,
+no Environment or Pod. A service certificate proves only its exact SPIFFE ID and supplies no workload,
 ServiceAccount or Pod proof. Headers never choose the caller.
 
 An external-MCP-only installation can omit `caller_service_account_namespaces` and configure only

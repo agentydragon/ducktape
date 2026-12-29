@@ -1,5 +1,5 @@
-"""agentplane-staging's egress credentials: each real account the staging proxy presents for a
-sandbox, with the Secret plumbing that delivers it and, beyond the GitHub PAT whose EgressCredential
+"""agentplane-staging's egress credentials: each real account the staging proxy presents for an
+Environment, with the Secret plumbing that delivers it and, beyond the GitHub PAT whose EgressCredential
 and policy `egress.py` defines, the egress PolicySet that scopes where it is presented.
 
 Keep each public Gateway egress PolicySet in sync with the shared Cilium backend grants in

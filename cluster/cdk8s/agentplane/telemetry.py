@@ -28,7 +28,7 @@ def service_environment(
 def metrics_environment() -> dict[str, str]:
     """Exports the Go runtime and process metrics `agentplane/observability` registers, to Mimir over OTLP.
 
-    Only for long-lived services: each process exports under a fresh `service.instance.id`, so per-sandbox
+    Only for long-lived services: each process exports under a fresh `service.instance.id`, so per-Environment
     processes would churn series. Services whose `/metrics` a ServiceMonitor scrapes already expose Go and
     process collectors there and must not also export them over OTLP.
     """

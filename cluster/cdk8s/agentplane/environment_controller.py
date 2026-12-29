@@ -246,7 +246,7 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
                 resources=[custom_resource("", "pods")], verbs=["get", "list", "watch", "create", "update", "delete"]
             ),
             RolePolicyRule(resources=[custom_resource("", "pods/proxy")], verbs=["get"]),
-            # Update adds and removes the Sandbox owner reference; patch backfills the durable
+            # Update adds and removes the Environment owner reference; patch backfills the durable
             # state-volume layout record on an older controller-owned claim; delete tears a
             # deleted Environment's claims down.
             RolePolicyRule(

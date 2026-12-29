@@ -25,11 +25,11 @@ on 2026-11-11.
 The [evaluator](../controlplane/environments/client/access/policy.go) matches any
 selector whose fields all match the current Environment.
 
-- `sandbox` requires the exact Environment UID at evaluation. A supplied
+- `environment` requires the exact Environment UID at evaluation. A supplied
   name further constrains it. See [pin resolution](../policy/SPEC.md#reference-resolution).
 - `boundIdentity` matches a pinned Identity UID or, with `self: true`, the
   authenticated caller. One standing grant can cover future Environments.
-- `bind_session` on a specific Environment requires both `sandbox` and `boundIdentity`
+- `bind_session` on a specific Environment requires both `environment` and `boundIdentity`
   in the same entry. A rebind keeps the Environment UID. Pinning the Identity
   prevents an existing grant from authorizing work as its successor.
 

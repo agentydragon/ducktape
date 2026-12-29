@@ -10,7 +10,7 @@ fi
 # System-wide sampling starts before Runner. It stays in this separate systemd service, outside
 # the 256 MiB native executor leaf, and leaves the Codex app-server command and PID unchanged.
 # The state virtiofs is shared with the launcher's virtiofs-state sidecar, which the test uses
-# to retain the raw file before deleting this Sandbox.
+# to retain the raw file before deleting this Environment.
 profile=/state/testing/profiles/native-startup.perf.data
 mkdir -p /state/testing/profiles
 (

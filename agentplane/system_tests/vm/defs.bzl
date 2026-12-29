@@ -1,4 +1,4 @@
-"""VM Sandbox scenarios on hosted KVM or managed QEMU emulation."""
+"""VM Environment scenarios on hosted KVM or managed QEMU emulation."""
 
 load("//agentplane/system_tests/k3s:defs.bzl", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KUBEVIRT_STOPPED_RECYCLING_KEY", "KVM_EXEC_PROPERTIES", "VM_DIAGNOSTICS_OFF", "k3s_fixture", "k3s_recycling_key")
 load("//devinfra/python:defs.bzl", "py_test")

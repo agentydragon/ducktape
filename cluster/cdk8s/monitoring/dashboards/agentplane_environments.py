@@ -5,7 +5,7 @@ from grafana_foundation_sdk.models import dashboard
 from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
 
 # The environments controller labels every environment Pod with the
-# controller-assigned Sandbox name (agentplane.allegedly.works/sandbox); the
+# controller-assigned Environment name (agentplane.allegedly.works/sandbox); the
 # app calls these workloads Environments, and this dashboard uses that name
 # while the wire label keeps its Sandbox spelling. kube-state-metrics exports
 # the allowlisted label on kube_pod_labels. cAdvisor series carry no pod
