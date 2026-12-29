@@ -28,6 +28,7 @@ ts_library(
     deps = [
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/environments:live",
         "//agentplane/frontend/policy:watch",
         "//agentplane/frontend/sessions:live",
@@ -46,6 +47,8 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
+        "//agentplane/frontend/environments:volume_purpose",
+        "//agentplane/frontend/ui:format_bytes",
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:placeholder",
     ],
@@ -57,11 +60,14 @@ agentplane_vitest_test(
     deps = [
         ":directory",
         ":links",
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/testing:stream_status",
+        "//agentplane/proto:volume_pb",
         "//util/frontend:react_test_utils",
     ],
 )

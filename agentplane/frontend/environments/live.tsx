@@ -17,7 +17,7 @@ import {
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { followConnect } from "../transport/connect";
 import { type StreamConnection } from "../transport/stream_reader";
-import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
+import { type StreamStatus, useOptionalStreamStatus, useStreamStatus } from "../transport/stream_status";
 
 import { type Live } from "../transport/live";
 
@@ -119,4 +119,10 @@ function followVolumes(handlers: CollectionWatchHandlers<CollectionFrame<Volume,
 export function useVolumeInventory(): { items: Volume[] | null; current: boolean; status: StreamStatus } {
   const { items, current, connection } = useWatchCollection(VOLUMES, followVolumes);
   return { items, current, status: useStreamStatus("Volumes", connection) };
+}
+
+/** `useVolumeInventory` only while `watching`: otherwise no watch, and no stream for the topbar to report. */
+export function useVolumeInventoryWhile(watching: boolean): { volumes: Volume[] | null; status: StreamStatus | null } {
+  const { items, connection } = useWatchCollection(VOLUMES, watching ? followVolumes : null);
+  return { volumes: items, status: useOptionalStreamStatus("Volumes", watching ? connection : null) };
 }

@@ -2,7 +2,6 @@
 import { ActionIcon, Button, Modal, Stack, Tabs, Tooltip } from "@mantine/core";
 import {
   EnvironmentIcon,
-  IconDatabase,
   IconHeartbeat,
   IconListCheck,
   IconMessages,
@@ -11,6 +10,7 @@ import {
   IconX,
   IdentityIcon,
   SessionIcon,
+  VolumeIcon,
 } from "../ui/icons";
 import { environmentPath } from "../references/paths";
 import { type JSX, useEffect, useState } from "react";
@@ -213,7 +213,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="Volumes"
             onClick={() => goTo("/volumes")}
           >
-            <IconDatabase />
+            <VolumeIcon />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="Identities" withArrow>

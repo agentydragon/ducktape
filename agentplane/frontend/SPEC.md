@@ -235,6 +235,11 @@ and names the watch on hover, tap or focus. An Environment or Identity that the 
 shows the name its record carries, or its short UID, dimmed, struck through and unlinked. A name never selects a
 same-name replacement.
 
+A volume has no name or page. Where one is named by UID, it reads as a phrase inside the sentence: what it holds and
+the Environment it is attached to ("the workspace volume of review-box"), or its size while it is unattached ("an
+unattached 1.0 GiB harness store volume"), after a database icon, unlinked. While it waits and once it is gone it
+reads like the kinds above, as its short UID.
+
 ## Environment status
 
 Hover over an Environment status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.

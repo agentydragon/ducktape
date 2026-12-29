@@ -40,8 +40,8 @@ import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import type { JSX, SVGProps } from "react";
 import "./icon_size.css";
 
-// The marks for an Environment, an Identity and a Session, wherever the app names one: the sidebar's links to their
-// pages, and every reference to one of them (`references/links.tsx`).
+// The marks for an Environment, an Identity, a Session and a volume, wherever the app names one: the sidebar's links to
+// their pages, and every reference to one of them (`references/links.tsx`).
 export function EnvironmentIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   return <IconBox {...props} />;
 }
@@ -52,6 +52,10 @@ export function IdentityIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
 
 export function SessionIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   return <IconLogs {...props} />;
+}
+
+export function VolumeIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return <IconDatabase {...props} />;
 }
 
 export function BoldQuestionMark(): JSX.Element {
@@ -123,7 +127,6 @@ export {
   IconCircleCheck,
   IconCircleX,
   IconClock,
-  IconDatabase,
   IconDotsVertical,
   IconFileText,
   IconHeartbeat,

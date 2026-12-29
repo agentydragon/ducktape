@@ -68,7 +68,7 @@ presentations("environments", [
   }),
   rpcExample(methods.getVolume, {
     scopedRead: true,
-    compact: ["Volume attached-workspace"],
+    compact: ["Details of attached."],
     arguments: { uid: "attached-workspace" },
     result: {
       volume: {
@@ -113,7 +113,7 @@ presentations("environments", [
   }),
   rpcExample(methods.deleteVolume, {
     arguments: { uid: "unattached-workspace" },
-    pendingText: ["Permanently deletes volume unattached-workspace and its data."],
+    pendingText: ["Permanently deletes unattach and its data."],
     result: {},
     resultText: "Volume deleted.",
   }),
@@ -140,8 +140,8 @@ presentations("environments", [
     },
     pendingText: [
       "A Pod acting as example-, requesting 2 CPU and 8Gi memory, limited to 4 CPU, 16Gi memory, and 20Gi ephemeral storage.",
-      "Its workspace is volume new-workspace.",
-      "Its harness store is volume new-harness-store.",
+      "Its workspace is new-work.",
+      "Its harness store is new-harn.",
       "It suspends after 30 minutes idle, and a new message resumes it.",
       "Its Sessions take messages sent to inbox tag review.",
     ],
