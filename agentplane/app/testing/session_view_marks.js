@@ -1,3 +1,4 @@
+/* global window, performance, PerformanceObserver */
 // Browser-test-only collector for session-view User Timing marks. Unlike the full
 // history probe, this does not read layout or run work on every animation frame.
 (() => {
