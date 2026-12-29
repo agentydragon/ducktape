@@ -13,7 +13,7 @@ SELECT s.uid, s.namespace, s.name, s.resource_version::text AS resource_version,
     l.incarnation_uid AS current_uid, l.quiesced_incarnation_uid, l.quiesce_target_uid,
     l.quiesce_attempted_at, l.stop_acknowledged, l.quiescing, l.teardown_started, l.stopped_confirmed,
     c.pod_uid, c.last_vmi_uid, c.is_vm
-FROM sandbox_record s
+FROM environment_record s
 LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
 LEFT JOIN environment_spec e ON e.environment_uid = s.uid
 LEFT JOIN environment_lifecycle l ON l.environment_uid = s.uid
@@ -33,14 +33,14 @@ SELECT pg_try_advisory_xact_lock_shared(hashtextextended(sqlc.arg(lock_key)::tex
 -- Sample time after locking: a renewal may have waited past expiry.
 -- name: ClaimController :one
 WITH locked AS (
- SELECT uid,resource_version,controller_owner,controller_until FROM sandbox_record r
+ SELECT uid,resource_version,controller_owner,controller_until FROM environment_record r
  WHERE r.uid=sqlc.arg(uid) AND r.resource_version=sqlc.arg(resource_version) FOR UPDATE
  ), decision AS MATERIALIZED (
  SELECT locked.*,clock_timestamp() AS instant FROM locked
  )
- UPDATE sandbox_record s SET
+ UPDATE environment_record s SET
  resource_version=CASE WHEN d.controller_owner=sqlc.arg(holder)::text AND d.controller_until>d.instant
- THEN d.resource_version ELSE GREATEST(nextval('sandbox_record_version'),d.resource_version+1) END,
+ THEN d.resource_version ELSE GREATEST(next_environment_version(),d.resource_version+1) END,
  controller_owner=sqlc.arg(holder)::text,controller_until=d.instant+sqlc.arg(micros)::bigint*interval '1 microsecond'
  FROM decision d WHERE s.uid=d.uid AND
  (d.controller_owner IS NULL OR d.controller_owner=sqlc.arg(holder)::text OR d.controller_until<=d.instant)
@@ -48,7 +48,7 @@ WITH locked AS (
 
 -- name: ReleaseController :exec
 WITH released AS (
-    UPDATE sandbox_record SET controller_until=clock_timestamp()
+    UPDATE environment_record SET controller_until=clock_timestamp()
     WHERE controller_owner=sqlc.arg(holder)::text AND controller_until>clock_timestamp()
     RETURNING namespace,name
 )
@@ -56,7 +56,7 @@ SELECT pg_notify(sqlc.arg(channel)::text, namespace || '/' || name) FROM release
 
 -- name: CheckController :one
 SELECT EXISTS (
-    SELECT 1 FROM sandbox_record
+    SELECT 1 FROM environment_record
     WHERE uid=sqlc.arg(uid) AND resource_version=sqlc.arg(resource_version)
       AND controller_owner=sqlc.arg(holder)::text AND controller_until>clock_timestamp()
 );
@@ -67,4 +67,4 @@ SELECT
  count(*) FILTER (WHERE controller_until<=statement_timestamp()) AS expired,
  count(*) FILTER (WHERE controller_owner IS NULL) AS unclaimed,
  GREATEST(0,extract(epoch FROM statement_timestamp()-min(controller_until)))::float8 AS oldest_expired_seconds
- FROM sandbox_record WHERE namespace=sqlc.arg(namespace);
+ FROM environment_record WHERE namespace=sqlc.arg(namespace);

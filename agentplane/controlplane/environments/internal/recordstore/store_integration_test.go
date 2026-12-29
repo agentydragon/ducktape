@@ -50,7 +50,7 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	}
 	defer tx.Rollback()
 	var pid int
-	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM sandbox_record WHERE uid=$1 FOR UPDATE", environment.UID).Scan(&pid); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM environment_record WHERE uid=$1 FOR UPDATE", environment.UID).Scan(&pid); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -77,7 +77,7 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE sandbox_record SET controller_until=clock_timestamp() WHERE uid=$1", environment.UID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE environment_record SET controller_until=clock_timestamp() WHERE uid=$1", environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -167,7 +167,7 @@ func put(t *testing.T, store *Store, environment *environmentapi.Environment) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, resource_version)
+	if _, err := tx.ExecContext(t.Context(), `INSERT INTO environment_record (uid, namespace, name, resource_version)
 		VALUES ($1, $2, $3, $4)`, environment.UID, environment.Namespace, environment.Name, environment.Revision); err != nil {
 		t.Fatal(err)
 	}

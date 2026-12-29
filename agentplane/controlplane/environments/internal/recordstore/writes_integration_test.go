@@ -87,7 +87,7 @@ func TestActingIdentityPinAppliesOnlyToTheSameName(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, `UPDATE sandbox_record SET resource_version = nextval('sandbox_record_version') WHERE uid = $1`, desired.UID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE environment_record SET resource_version = next_environment_version() WHERE uid = $1`, desired.UID); err != nil {
 			t.Fatal(err)
 		}
 		if err := ReplaceFields(ctx, tx, desired); err != nil {
