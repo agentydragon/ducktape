@@ -162,7 +162,7 @@ func TestSyncClaimsOnlyTheEnvironmentsInTheControllersNamespace(t *testing.T) {
 	r, _, fake, _ := newClaimingReconciler(t, false)
 	recordLegacyEnvironment(t, r, &environmentapi.Environment{
 		Namespace: "test-other-environments", Name: environmentName,
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: defaultIdentityOf(t, r).UID}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: defaultIdentityOf(t, r).UID}},
 	})
 	if err := r.Claims.Sync(context.Background(), r.listBindings); err != nil {
 		t.Fatal(err)

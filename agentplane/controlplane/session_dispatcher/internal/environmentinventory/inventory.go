@@ -343,16 +343,14 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, snapshot dispatche
 	if err != nil || !found || environment.GetObservedState().GetDeletionRequestedAt() != nil {
 		return nil, false, err
 	}
-	if environment.IdentityName == nil {
+	if environment.IdentityUid == nil {
 		return nil, true, nil
 	}
-	// Resolve by UID and fence a same-name replacement: the name only confirms
-	// the incarnation the UID names.
 	name, found, err := i.identities.GetIdentityName(ctx, environment.GetIdentityUid())
 	if err != nil {
 		return nil, false, fmt.Errorf("read Environment Identity: %w", err)
 	}
-	if !found || name == "" || name != environment.GetIdentityName() {
+	if !found || name == "" {
 		return nil, false, nil
 	}
 	return &identitypb.Identity{Name: name, Uid: environment.GetIdentityUid()}, true, nil

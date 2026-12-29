@@ -85,9 +85,7 @@ class PolicyObjects:
     async def create_binding(
         self, name: str, *, environment: environment_service_pb2.EnvironmentDescriptor, policy_sets: list[str]
     ) -> str:
-        return await self.create_identity_binding(
-            name, identity_name=environment.identity_name, policy_sets=policy_sets
-        )
+        return await self.create_identity_binding(name, identity_uid=environment.identity_uid, policy_sets=policy_sets)
 
     async def delete_binding(self, name: str) -> None:
         """Withdraw a binding this scope created; its later cleanup tolerates the absence."""
@@ -96,9 +94,9 @@ class PolicyObjects:
         async with policy_manager_client(self.cluster) as manager:
             await manager.delete_policy_binding(record_uid=uid)
 
-    async def create_identity_binding(self, name: str, *, identity_name: str, policy_sets: list[str]) -> str:
+    async def create_identity_binding(self, name: str, *, identity_uid: str, policy_sets: list[str]) -> str:
         spec: dict[str, Any] = {
-            "subject": {"identity": {"name": identity_name}},
+            "subject": {"identity": {"uid": identity_uid}},
             "policySetRefs": [{"name": policy} for policy in policy_sets],
         }
         await self._create("binding", name, spec)

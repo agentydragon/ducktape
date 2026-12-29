@@ -101,12 +101,9 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 	b.assertCaller(ctx)
 	b.GotGet = proto.CloneOf(request)
 	// The Environment acts as the delegating Identity.
-	descriptor := &environmentpb.EnvironmentDescriptor{
-		Name: CallerName, Uid: request.GetEnvironmentUid(), IdentityName: proto.String("test-identity"),
-	}
+	descriptor := &environmentpb.EnvironmentDescriptor{Name: CallerName, Uid: request.GetEnvironmentUid()}
 	if b.Identity != nil || !b.Direct {
 		identity := b.recordedIdentity()
-		descriptor.IdentityName = proto.String(identity.GetName())
 		if uid := identity.GetUid(); uid != "" {
 			descriptor.IdentityUid = proto.String(uid)
 		}

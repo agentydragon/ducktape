@@ -57,10 +57,14 @@ async def get_identity(cluster: Cluster, name: str) -> identity_pb2.Identity:
 async def environment_identity(
     cluster: Cluster, environment: environment_service_pb2.EnvironmentDescriptor
 ) -> identity_pb2.Identity:
-    """The live incarnation of the Identity a launched Environment's spec.identity names."""
-    if not environment.identity_name:
-        raise ValueError(f"Environment {environment.name} names no Identity")
-    return await get_identity(cluster, environment.identity_name)
+    """The live Identity incarnation a launched Environment's spec.identity binds."""
+    if not environment.HasField("identity_uid"):
+        raise ValueError(f"Environment {environment.name} binds no Identity")
+    async with policy_client(cluster) as client:
+        identity = await client.get_identity_by_uid(environment.identity_uid)
+    if identity is None:
+        raise LookupError(f"Identity {environment.identity_uid=} does not exist")
+    return identity_pb2.Identity(name=identity.identity.name, uid=identity.identity.uid)
 
 
 class ScenarioIdentityReferencedError(RuntimeError):
@@ -122,7 +126,7 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
         ):
             inventory = await anext(snapshots)
         for environment in inventory:
-            if environment.identity_name == identity["name"]:
+            if environment.identity_uid == identity["uid"]:
                 raise ScenarioIdentityReferencedError(f"Environment/{environment.name} references Identity")
 
         # Delete test-created bindings that still reference the Identity before deleting it.

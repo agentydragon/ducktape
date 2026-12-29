@@ -159,6 +159,11 @@ class PolicyClient:
         )
         return response.identity if response is not None else None
 
+    async def get_identity_by_uid(self, uid: str) -> policy_service_pb2.Identity | None:
+        """The Identity incarnation `uid`, or None when there is none."""
+        response = await self._allow_missing(self._service.GetIdentity, policy_service_pb2.GetIdentityRequest(uid=uid))
+        return response.identity if response is not None else None
+
     async def ensure_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
         """The Identity `name`, created when absent; safe when another caller creates it first."""
         if (existing := await self.get_identity(name)) is not None:

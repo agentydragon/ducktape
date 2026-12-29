@@ -8,11 +8,11 @@ import (
 )
 
 func TestEnvironmentTextShowsBoundIdentity(t *testing.T) {
-	identityName := "environment-identity"
+	identityUID := "environment-identity-uid"
 	text := environmentText(&environmentpb.EnvironmentDescriptor{
-		IdentityName: &identityName,
+		IdentityUid: &identityUID,
 	})
-	if !strings.Contains(text, "identity=environment-identity") {
+	if !strings.Contains(text, "identity_uid=environment-identity-uid") {
 		t.Fatalf("environment text = %q; want bound Identity", text)
 	}
 	if strings.Contains(text, "account=") {
@@ -22,7 +22,7 @@ func TestEnvironmentTextShowsBoundIdentity(t *testing.T) {
 
 func TestEnvironmentTextOmitsUnavailablePolicySubject(t *testing.T) {
 	text := environmentText(&environmentpb.EnvironmentDescriptor{})
-	if strings.Contains(text, "account=") || strings.Contains(text, "identity=") {
+	if strings.Contains(text, "account=") || strings.Contains(text, "identity_uid=") {
 		t.Fatalf("environment text = %q; should not print an empty policy subject", text)
 	}
 }

@@ -51,9 +51,6 @@ func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.En
 		HarnessStoreUid: spec.HarnessStoreUID, WorkspaceVolumeUid: spec.WorkspaceVolumeUID,
 		OperatingMode: string(status.OperatingMode), SuspendedByIdle: status.SuspendedBy != nil && *status.SuspendedBy == observedstate.SuspendedByIdle,
 	}
-	if spec.Identity != nil {
-		d.IdentityName = &spec.Identity.Name
-	}
 	for i := range status.Conditions {
 		data, err := status.Conditions[i].Marshal()
 		if err != nil {
@@ -139,11 +136,8 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 	if d.HasResumePolicy {
 		s.Spec.ResumePolicy = &environmentapi.ResumePolicy{AllowOwnServiceAccount: row.AllowServiceAccountResume.Bool}
 	}
-	if d.IdentityName != nil {
-		if *d.IdentityName != row.ActingIdentityName || row.ActingIdentityUID == "" {
-			return nil, fmt.Errorf("environment %s names Identity %q without its pin", row.UID, *d.IdentityName)
-		}
-		s.Spec.Identity = &environmentapi.IdentityRef{Name: *d.IdentityName, UID: row.ActingIdentityUID, ClaimID: optionalText(row.ClaimID)}
+	if row.ActingIdentityUID != "" {
+		s.Spec.Identity = &environmentapi.IdentityRef{UID: row.ActingIdentityUID, ClaimID: optionalText(row.ClaimID)}
 	}
 	st := &s.Status
 	st.OperatingMode = environmentapi.OperatingMode(d.OperatingMode)

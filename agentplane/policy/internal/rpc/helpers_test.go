@@ -89,9 +89,6 @@ func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmen
 		return nil, status.Error(codes.NotFound, "environment not found")
 	}
 	descriptor := &environmentpb.EnvironmentDescriptor{Name: key.Name, Uid: uid, ObservedState: &environmentpb.EnvironmentObservedState{}}
-	if environment.identity != "" {
-		descriptor.IdentityName = proto.String(environment.identity)
-	}
 	if environment.identityUID != "" {
 		descriptor.IdentityUid = proto.String(environment.identityUID)
 	}

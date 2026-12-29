@@ -45,11 +45,9 @@ async def test_go_app_creates_an_environment_and_rejects_invalid_create_requests
     assert created.kubernetes_diagnostics.HasField("pod")
     assert created.configuration.wake_on_send is False
 
-    # The Environment names an Identity created separately, and the browser-facing ProtoJSON
-    # descriptor carries that name through the existing GetEnvironment route.
-    assert created_response.json()["environment"]["identityName"] == "route-identity"
-    assert created.HasField("identity_name")
-    assert created.identity_name == "route-identity"
+    # The Environment binds an Identity created separately, and the browser-facing ProtoJSON
+    # descriptor carries its UID through the existing GetEnvironment route.
+    assert created_response.json()["environment"]["identityUid"] == record.identity.uid
     assert created.identity_uid == record.identity.uid
 
     missing = await rpc(http, "environments", "GetEnvironment", {"environmentUid": str(uuid4())})

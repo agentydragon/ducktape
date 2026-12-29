@@ -347,7 +347,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	key := types.NamespacedName{Namespace: ns, Name: "environment"}
 	// The helper returns once the view holds the Identity, so the Environment below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
-	acting := &environmentapi.IdentityRef{Name: agent.Name, UID: agent.UID}
+	acting := &environmentapi.IdentityRef{UID: agent.UID}
 	environment := f.create(t, key.Name, smallPod(), acting)
 	var pod corev1.Pod
 	eventually.Eventually(t, "the Environment to bind its Pod's credential", func() bool {

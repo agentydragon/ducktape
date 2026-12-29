@@ -119,7 +119,8 @@ func newCredentialReconciler(t *testing.T, environment *environmentapi.Environme
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
 	recorded := environment.DeepCopy()
 	recorded.Generation, recorded.Revision = 1, "1"
-	if ref := recorded.Spec.Identity; ref != nil && ref.Name == identity.Name {
+	// The fixture binds the default test Identity once PolicyService has created it.
+	if ref := recorded.Spec.Identity; ref != nil {
 		ref.UID = identity.UID
 	}
 	recordstoretesting.Record(t, db, recorded)
@@ -132,7 +133,7 @@ func newCredentialReconciler(t *testing.T, environment *environmentapi.Environme
 const credentialTestNamespace = "environments"
 
 func credentialTestEnvironment() *environmentapi.Environment {
-	return &environmentapi.Environment{Namespace: credentialTestNamespace, Name: "test", UID: environmentUID, Spec: environmentapi.EnvironmentSpec{Running: true, Backend: podBackend(), Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}}}
+	return &environmentapi.Environment{Namespace: credentialTestNamespace, Name: "test", UID: environmentUID, Spec: environmentapi.EnvironmentSpec{Running: true, Backend: podBackend(), Identity: &environmentapi.IdentityRef{}}}
 }
 
 // readRecord is the Environment's registration in r's PolicyService.

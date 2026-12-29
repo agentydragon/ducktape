@@ -140,7 +140,7 @@ func newReconciler(t *testing.T, running bool, setup *corev1.ConfigMap, objects 
 	environment := &environmentapi.Environment{
 		Namespace: namespace, Name: environmentName, UID: environmentUID, Generation: 1, Revision: "1",
 		Spec: environmentapi.EnvironmentSpec{
-			Running: running, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
+			Running: running, Identity: &environmentapi.IdentityRef{UID: identity.UID},
 			Backend: backend, HarnessStoreUID: "store", WorkspaceVolumeUID: "workspace",
 		},
 		Status: environmentapi.EnvironmentStatus{Volumes: &environmentapi.EnvironmentVolumes{

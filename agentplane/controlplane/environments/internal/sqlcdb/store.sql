@@ -1,7 +1,6 @@
 -- name: ReadEnvironments :many
 -- Read a consistent snapshot, including incomplete rows so decoding fails closed.
 SELECT s.uid, s.namespace, s.name, s.resource_version::text AS resource_version,
-    COALESCE(s.acting_identity_name, '')::text AS acting_identity_name,
     COALESCE(s.acting_identity_uid::text, '')::text AS acting_identity_uid,
     ra.generation, ra.incarnation_uid, ra.host, ra.port, ra.expected_peer_uri,
     ra.admission, ra.accepted_boot_id,

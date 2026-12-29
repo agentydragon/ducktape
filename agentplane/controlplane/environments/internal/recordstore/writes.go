@@ -73,13 +73,11 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 		if err != nil {
 			return err
 		}
-		identityName, identityUID := identityColumns(created)
 		created.Revision, err = q.InsertEnvironment(ctx, sqlcdb.InsertEnvironmentParams{
 			UID:          string(created.UID),
 			Namespace:    created.Namespace,
 			Name:         created.Name,
-			IdentityName: identityName,
-			IdentityUID:  identityUID,
+			IdentityUID:  identityUID(created),
 			BackendProto: backendProto,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -197,8 +195,7 @@ func (s *Store) write(
 		if generational {
 			next.Generation++
 		}
-		identityName, identityUID := identityColumns(next)
-		next.Revision, err = q.UpdateEnvironment(ctx, identityName, identityUID, string(next.UID))
+		next.Revision, err = q.UpdateEnvironment(ctx, identityUID(next), string(next.UID))
 		if err != nil {
 			return err
 		}
@@ -242,9 +239,7 @@ func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, environment *en
 }
 
 func sameRecord(a, b *environmentapi.Environment) (bool, error) {
-	_, aUID := identityColumns(a)
-	_, bUID := identityColumns(b)
-	if aUID != bUID {
+	if identityUID(a) != identityUID(b) {
 		return false, nil
 	}
 	// An assignment-only change must advance the revision and notify watchers.
@@ -265,15 +260,15 @@ func validateIdentityPin(environment *environmentapi.Environment) error {
 		return nil
 	}
 	uid, err := uuid.Parse(ref.UID)
-	if ref.Name == "" || err != nil || uid == uuid.Nil || uid.String() != ref.UID {
-		return errors.New("acting Identity requires a name and canonical nonzero UUID")
+	if err != nil || uid == uuid.Nil || uid.String() != ref.UID {
+		return errors.New("acting Identity requires a canonical nonzero UUID")
 	}
 	return nil
 }
 
-func identityColumns(environment *environmentapi.Environment) (name, uid string) {
+func identityUID(environment *environmentapi.Environment) string {
 	if ref := environment.Spec.Identity; ref != nil {
-		return ref.Name, ref.UID
+		return ref.UID
 	}
-	return "", ""
+	return ""
 }

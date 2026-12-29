@@ -127,10 +127,10 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		otherName    = "other-agent"
 	)
 	current := environmentObject(environmentUID)
-	current.Spec.Identity = &environmentapi.IdentityRef{Name: identityName, UID: uuid.NewString()}
+	current.Spec.Identity = &environmentapi.IdentityRef{UID: uuid.NewString()}
 	other := environmentObject(otherEnvironmentUID)
 	other.Name = "other-workspace"
-	other.Spec.Identity = &environmentapi.IdentityRef{Name: otherName, UID: uuid.NewString()}
+	other.Spec.Identity = &environmentapi.IdentityRef{UID: uuid.NewString()}
 	objects := readerWithEnvironments(t, current, other)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, identityName)

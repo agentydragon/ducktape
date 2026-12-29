@@ -68,7 +68,7 @@ func sessionTestEnvironment() *environmentpb.EnvironmentDescriptor {
 	return &environmentpb.EnvironmentDescriptor{
 		Name: "demo", Uid: "uid",
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
-		IdentityName:  proto.String("demo-identity"), IdentityUid: proto.String("identity-uid"),
+		IdentityUid:   proto.String("identity-uid"),
 	}
 }
 

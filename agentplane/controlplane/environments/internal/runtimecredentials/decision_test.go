@@ -38,7 +38,7 @@ func (r *recordingRequester) Revoke(_ context.Context, owner requester.Owner) er
 func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 	environment := &environmentapi.Environment{
 		Name: "environment", Namespace: "test", UID: "environment-uid", Revision: "7",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: "identity-uid"}},
 	}
 	identity := registration.Identity{Name: "agent", UID: "identity-uid"}
 	record := registration.Registration{
@@ -71,7 +71,7 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	environment := &environmentapi.Environment{
 		Name: "environment", Namespace: "test", UID: "environment-uid",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "old-identity-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: "old-identity-uid"}},
 	}
 	oldIdentity := registration.Identity{Name: "agent", UID: "old-identity-uid"}
 	recreatedIdentity := LiveIdentity{Identity: registration.Identity{Name: "agent", UID: "new-identity-uid"}}
@@ -134,7 +134,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	environment := &environmentapi.Environment{
 		Name: "environment", Namespace: "test", UID: "environment-uid",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "recorded-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: "recorded-uid"}},
 	}
 	recorded := registration.Identity{Name: "agent", UID: "recorded-uid"}
 	record := registration.Registration{
@@ -178,7 +178,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 func TestIncarnationWithoutCredentialIsReplaced(t *testing.T) {
 	environment := &environmentapi.Environment{
 		Name: "environment", Namespace: "test", UID: "environment-uid",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: "identity-uid"}},
 	}
 	running := kubevirtv1.RunStrategyAlways
 	for name, workload := range map[string]Workload{
@@ -210,7 +210,7 @@ func TestIncarnationWithoutCredentialIsReplaced(t *testing.T) {
 func TestIncarnationWithoutItsRegistrationIsReplaced(t *testing.T) {
 	environment := &environmentapi.Environment{
 		Name: "environment", Namespace: "test", UID: "environment-uid",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{UID: "identity-uid"}},
 	}
 	labels := map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef"}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Name: environment.Name, Annotations: labels}}

@@ -52,7 +52,7 @@ func (r *Reconciler) readIdentity(environment *environmentapi.Environment) (runt
 		return runtimecredentials.UnknownIdentity{}, nil
 	case err != nil:
 		return nil, err
-	case !found || !ref.Matches(identity.Name, identity.UID):
+	case !found:
 		return runtimecredentials.MissingIdentity{}, nil
 	}
 	return runtimecredentials.LiveIdentity{Identity: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)}}, nil

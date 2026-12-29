@@ -108,7 +108,6 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}
 		environment := &environmentpb.EnvironmentDescriptor{
 			Name: snapshot.Name, Uid: snapshot.UID,
-			IdentityName:  proto.String(identity.GetName()),
 			IdentityUid:   proto.String(identity.GetUid()),
 			Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
 		}

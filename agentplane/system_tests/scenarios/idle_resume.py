@@ -47,7 +47,7 @@ async def _resume_grant(cluster: Cluster, view: environment_service_pb2.Environm
     ]
     async with PolicyObjects(cluster=cluster) as policies:
         await policies.create_set(name, rules)
-        binding = await policies.create_identity_binding(name, identity_name=view.identity_name, policy_sets=[name])
+        binding = await policies.create_identity_binding(name, identity_uid=view.identity_uid, policy_sets=[name])
         await policies.wait_ready(binding, "EnvironmentReady")
         yield
 
@@ -62,7 +62,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     """An explicit grant controls Identity resume; an operator later resumes without replaying work."""
     view = await environments(f"systest-explicit-resume-{uuid4().hex[:8]}", idle_suspend_after_seconds=20)
     assert view.kubernetes_diagnostics.HasField("pod")
-    assert view.identity_name
+    assert view.HasField("identity_uid")
     old_pod = view.kubernetes_diagnostics.pod
 
     harness = session_pb2.HARNESS_CODEX
@@ -152,7 +152,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
         json.dumps(
             {
                 "environment": MessageToDict(view, preserving_proto_field_name=True),
-                "identity_name": view.identity_name,
+                "identity_uid": view.identity_uid,
                 "identity_resume_denial": denied["error"],
                 "explicit_identity_grant": granted,
                 "old_pod_uid": old_pod.uid,

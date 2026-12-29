@@ -51,7 +51,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			environment := environmentObject(environmentUID)
-			environment.Spec.Identity = &environmentapi.IdentityRef{Name: "test-owner"}
+			environment.Spec.Identity = &environmentapi.IdentityRef{}
 			environment.Spec.WakeGeneration = 3
 			environment.Spec.WakeOnSend = true
 			environment.Spec.ResumePolicy.AllowOwnServiceAccount = tc.allowOwn

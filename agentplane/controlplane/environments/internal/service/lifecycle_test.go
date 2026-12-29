@@ -244,11 +244,15 @@ func recordedObjects(t *testing.T, environment *environmentapi.Environment, obje
 // through the PolicyService Fixture: newExecutionIdentity.
 func testIdentityObjects(t *testing.T, environment *environmentapi.Environment, executionUID string) lifecycleObjects {
 	t.Helper()
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName, UID: uuid.NewString()}
+	environment.Spec.Identity = &environmentapi.IdentityRef{UID: pendingExecutionIdentityUID}
 	return testObjects(t, environment, executionUID)
 }
 
-// newExecutionIdentity creates the execution Identity and binds its UID to the Environment when named.
+// pendingExecutionIdentityUID stands for the execution Identity until newExecutionIdentity creates it.
+const pendingExecutionIdentityUID = "00000000-0000-4000-8000-00000000e0e0"
+
+// newExecutionIdentity creates the execution Identity and binds its UID to the Environment if the Environment binds
+// pendingExecutionIdentityUID.
 func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservicetesting.Fixture, auth.Identity) {
 	t.Helper()
 	policy := newPolicy(t)
@@ -257,7 +261,7 @@ func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservic
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref := environment.Spec.Identity; ref != nil && ref.Name == executionIdentityName {
+	if ref := environment.Spec.Identity; ref != nil && ref.UID == pendingExecutionIdentityUID {
 		ref.UID = identity.UID
 		recordstoretesting.Record(t, objects.db, environment)
 	}
@@ -340,10 +344,10 @@ func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedEnvironment(t *testi
 
 func TestIdentityGrantCanResumeForeignEnvironment(t *testing.T) {
 	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 4)
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent", UID: uuid.NewString()}
+	environment.Spec.Identity = &environmentapi.IdentityRef{UID: uuid.NewString()}
 	objects := testObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
-	target := policy.CreateIdentityAndWait(t, environment.Spec.Identity.Name)
+	target := policy.CreateIdentityAndWait(t, "target-agent")
 	environment.Spec.Identity.UID = target.UID
 	recordstoretesting.Record(t, objects.db, environment)
 	rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{Environment: &resourcepb.EnvironmentTarget{Uid: string(environment.UID)}}}, nil)
@@ -362,10 +366,10 @@ func TestIdentityGrantCanResumeForeignEnvironment(t *testing.T) {
 
 func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
 	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 3)
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "another-agent", UID: uuid.NewString()}
+	environment.Spec.Identity = &environmentapi.IdentityRef{UID: uuid.NewString()}
 	objects := testObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
-	target := policy.CreateIdentityAndWait(t, environment.Spec.Identity.Name)
+	target := policy.CreateIdentityAndWait(t, "another-agent")
 	environment.Spec.Identity.UID = target.UID
 	recordstoretesting.Record(t, objects.db, environment)
 	h := newIdentityHarness(t, policy, objects, nil, access.NewIndex(), func() error { return nil })
@@ -378,7 +382,7 @@ func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
 func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 	t.Run("stale indexed Identity UID", func(t *testing.T) {
 		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
-		environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName, UID: uuid.NewString()}
+		environment.Spec.Identity = &environmentapi.IdentityRef{UID: pendingExecutionIdentityUID}
 		objects := testObjects(t, environment, executionUID)
 		policy, current := newExecutionIdentity(t, objects)
 		indexed := auth.Identity{Name: current.Name, UID: "old-identity-uid"}
@@ -461,7 +465,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 
 	t.Run("bound target Identity is deleted", func(t *testing.T) {
 		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent", UID: uuid.NewString()}
+		environment.Spec.Identity = &environmentapi.IdentityRef{UID: uuid.NewString()}
 		objects := testObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		target := policy.CreateIdentityAndWait(t, "target-agent")
@@ -483,7 +487,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 
 	t.Run("bound target is rebound", func(t *testing.T) {
 		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent", UID: uuid.NewString()}
+		environment.Spec.Identity = &environmentapi.IdentityRef{UID: uuid.NewString()}
 		objects := testObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		target := policy.CreateIdentityAndWait(t, "target-agent")
@@ -499,7 +503,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 			if err != nil {
 				return err
 			}
-			current.Spec.Identity = &environmentapi.IdentityRef{Name: replacement.Name, UID: replacement.UID}
+			current.Spec.Identity = &environmentapi.IdentityRef{UID: replacement.UID}
 			return objects.rows.WriteSpec(ctx, current)
 		}, nil)
 		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
@@ -872,7 +876,7 @@ func TestAutomaticWakeAuthorizesTheEnvironmentsOwnIdentity(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			environment := suspendedEnvironment(tc.policy, true, observedstate.SuspendedByIdle, 1)
 			if tc.named != "" {
-				environment.Spec.Identity = &environmentapi.IdentityRef{Name: tc.named, UID: uuid.NewString()}
+				environment.Spec.Identity = &environmentapi.IdentityRef{UID: uuid.NewString()}
 			}
 			objects := recordedObjects(t, environment)
 			policy := newPolicy(t)

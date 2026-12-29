@@ -179,10 +179,10 @@ intermediate release or newer. Older binaries require restoring the JSON copy.
 
 ### Acting Identity UIDs
 
-An Environment binds an exact Identity name and UID. Authoring may resolve an explicitly selected name
-to its live UID when writing a new binding; requests that include a UID must still match that live
-Identity. Reads, controller reconciliation and claim sync never recover a missing or stale pin from the
-current name, an Identity claim or a `WorkloadCredential`.
+An Environment binds an exact Identity incarnation by its UID alone; readers that show or authorize by the
+Identity's name look it up in PolicyService. A binding request names a live Identity's UID. Reads,
+controller reconciliation and claim sync never recover a missing or stale pin from an Identity claim or a
+`WorkloadCredential`.
 
 Explicit rebinds append a fresh binding ID to the Environment claim key. An
 earlier release can only remove its own binding, even when the Identity
