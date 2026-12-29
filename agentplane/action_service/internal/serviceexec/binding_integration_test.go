@@ -85,7 +85,7 @@ func TestReflectedActions(t *testing.T) {
 			t.Fatal(err)
 		}
 		ex := serviceexec.NewGroup(serviceexec.Connections{Delegated: conn})
-		if err := ex.AddUnaryMethods(remote, "inventory", time.Second); err != nil {
+		if err := ex.AddUnaryMethods(remote, time.Second); err != nil {
 			t.Fatal(err)
 		}
 		return ex
@@ -206,7 +206,7 @@ func TestMissingActionDescription(t *testing.T) {
 		t.Fatal(err)
 	}
 	group := serviceexec.NewGroup(serviceexec.Connections{})
-	if err := group.AddUnaryMethods(fd.Services().ByName(linked.Name()), "inventory", time.Second); err == nil || !strings.Contains(err.Error(), "missing action.description") {
+	if err := group.AddUnaryMethods(fd.Services().ByName(linked.Name()), time.Second); err == nil || !strings.Contains(err.Error(), "missing action.description") {
 		t.Fatalf("missing description: %v", err)
 	}
 }

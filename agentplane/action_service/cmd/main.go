@@ -272,14 +272,29 @@ func offer(key string, group *catalog.Group, executor interface {
 // newSchemaCache reflects service.API through cc. A hand-written group has no API to reflect: its one empty
 // descriptor set compiles once, and it shares the reflected groups' discovery and execution paths.
 func newSchemaCache(c config, key string, group *catalog.Group, service services.Service, connections serviceexec.Connections, cc grpc.ClientConnInterface) *schemaCache {
+	var name protoreflect.FullName
+	if service.API != nil {
+		name = protoreflect.FullName(service.API.ServiceName)
+	}
+	compile := func(descriptor protoreflect.ServiceDescriptor) (*serviceexec.Group, error) {
+		return service.Compile(key, descriptor, connections, c.argumentPatternBudget())
+	}
+	return reflectedSchemaCache(c, key, group, name, compile, requestTimeout(service.Caller.Config), cc)
+}
+
+// reflectedSchemaCache reflects the service name through cc on each read, with timeout; an empty name reflects
+// nothing and compiles a nil descriptor.
+func reflectedSchemaCache(
+	c config, key string, group *catalog.Group, name protoreflect.FullName,
+	compile func(protoreflect.ServiceDescriptor) (*serviceexec.Group, error), timeout time.Duration, cc grpc.ClientConnInterface,
+) *schemaCache {
 	fetch := func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
 		return new(descriptorpb.FileDescriptorSet), nil
 	}
 	resolve := func(*descriptorpb.FileDescriptorSet) (protoreflect.ServiceDescriptor, error) { return nil, nil }
-	if service.API != nil {
-		name := protoreflect.FullName(service.API.ServiceName)
+	if name != "" {
 		fetch = func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
-			ctx, cancel := context.WithTimeout(ctx, requestTimeout(service.Caller.Config))
+			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			return discovery.Files(ctx, cc, name)
 		}
@@ -296,7 +311,7 @@ func newSchemaCache(c config, key string, group *catalog.Group, service services
 			if err != nil {
 				return nil, err
 			}
-			handlers, err := service.Compile(key, svc, connections, c.argumentPatternBudget())
+			handlers, err := compile(svc)
 			if err != nil {
 				return nil, err
 			}
@@ -628,11 +643,34 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		hintClient = readspb.NewGitHubHintsServiceClient(conn)
 		hints = make(githubHints, 1)
 	}
+	endpoints := map[string]grpcEndpoint{}
+	for name, peer := range c.settings.GetGrpcEndpoints() {
+		service, err := dial(peer)
+		if err != nil {
+			return fmt.Errorf("gRPC endpoint %s: %w", name, err)
+		}
+		defer service.Close()
+		delegated, err := dialDelegated(peer)
+		if err != nil {
+			return fmt.Errorf("gRPC endpoint %s: %w", name, err)
+		}
+		defer delegated.Close()
+		endpoints[name] = grpcEndpoint{
+			connections: serviceexec.Connections{Delegated: delegated, Service: service}, timeout: requestTimeout(peer),
+		}
+	}
 	// Use the service's SVID for reflection, independent of the authority
 	// selected for each invocation. Reuse the connection across reads.
 	registry := services.ByGroup(c.settings)
 	for key, group := range c.actionGroups.Groups() {
-		if _, ok := group.Executor.(catalog.ServiceBinding); !ok {
+		binding, ok := group.Executor.(catalog.ServiceBinding)
+		if !ok {
+			continue
+		}
+		if binding.Endpoint != "" {
+			cache := endpointGroup(c, key, group, binding, endpoints[binding.Endpoint])
+			group.Discover = cache.discover
+			byGroup[key] = cache
 			continue
 		}
 		service := registry[key]

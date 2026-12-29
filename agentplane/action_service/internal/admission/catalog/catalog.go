@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -107,6 +108,11 @@ type PodBinding struct {
 type ServiceBinding struct {
 	Kind        action_servicepb.ExecutorKind
 	Description string
+	// Endpoint is the grpc_endpoints key of a GRPC group, and of a HISTORY_WAIT group that does not use the History
+	// peers.
+	Endpoint string
+	// Service is a GRPC group's service on Endpoint.
+	Service protoreflect.FullName
 }
 
 func (MCPBinding) isBinding()     {}
@@ -470,8 +476,12 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY,
-		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT:
-		return ServiceBinding{Kind: s.GetExecutorKind(), Description: s.GetDescription()}, nil
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC:
+		return ServiceBinding{
+			Kind: s.GetExecutorKind(), Description: s.GetDescription(),
+			Endpoint: s.GetEndpoint(), Service: protoreflect.FullName(s.GetService()),
+		}, nil
 	default:
 		return nil, errors.New("unsupported executor kind")
 	}

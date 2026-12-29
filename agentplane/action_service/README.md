@@ -454,6 +454,15 @@ reflected descriptor when available. Use `agent_field_description` for guidance 
 do not convey and `action_omit` for fields that have no meaning in the Action. A write that fails
 without a definite backend refusal ends with an unknown outcome.
 
+An `EXECUTOR_KIND_GRPC` group names a `grpc_endpoints` key and a service's full name; its key, title
+and description are the group's own, so one service can be mounted as several groups, on one endpoint
+or several. Its Actions are the service's annotated unary methods, reflected like the groups above,
+and each allows the group's `caller_profile_id` and `service_profile_id`: the service must accept both
+authorities, and refuses what neither grants. The group takes no per-Action settings. The service
+needs no `action_group`, but the App's renderers find a service's Actions by that key
+([`rpc.ts`](../frontend/actions/rpc.ts)), so a group under another key shows recorded JSON. A
+`history_wait` group may name an endpoint too, instead of the History peers.
+
 ### Authoring built-in inputs
 
 For Actions without an annotated RPC, keep names, wire input structs, constraints and metadata in

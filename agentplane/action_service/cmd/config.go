@@ -171,12 +171,17 @@ func (c *config) usesMode(group *catalog.Group, mode executionprofile.Mode) bool
 	return false
 }
 
-// Validate the same peers startup will dial. More than one group can use a peer.
+// Validate the same peers startup will dial. More than one group can use a peer; every grpc_endpoints peer needs one.
 func (c *config) validateServicePeers() error {
 	registry := services.ByGroup(c.settings)
 	required := map[string]bool{}
+	unused := maps.Clone(c.settings.GetGrpcEndpoints())
 	for key, group := range c.actionGroups.Groups() {
-		if _, ok := group.Executor.(catalog.ServiceBinding); ok {
+		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
+			if binding.Endpoint != "" {
+				delete(unused, binding.Endpoint)
+				continue
+			}
 			service, ok := registry[key]
 			if !ok {
 				return fmt.Errorf("no service for ActionGroup %s", key)
@@ -207,6 +212,9 @@ func (c *config) validateServicePeers() error {
 		if key != "environment_service" && peers[key] != nil && !required[key] {
 			return fmt.Errorf("%s is set, but no Action calls it", key)
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(unused)) {
+		return fmt.Errorf("grpc_endpoints %s is set, but no ActionGroup names it", name)
 	}
 	return nil
 }

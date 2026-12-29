@@ -22,6 +22,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
@@ -340,6 +343,74 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	}
 	if pin := current.DirectTools["wait_for_turn"]; pin == nil || *pin != "self" {
 		t.Fatalf("wait_for_turn direct tool pinned to %v", pin)
+	}
+}
+
+func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
+	server := grpc.NewServer()
+	historypb.RegisterHistoryServiceServer(server, historypb.UnimplementedHistoryServiceServer{})
+	if err := discovery.Register(server, &historypb.HistoryService_ServiceDesc); err != nil {
+		t.Fatal(err)
+	}
+	conn := grpcserver.ConnectInMemory(t, server)
+	settings, err := settingstest.Settings(`action_groups:
+  first:
+    title: First History
+    description: The first mount.
+    caller_profile_id: self
+    service_profile_id: svc
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
+  second:
+    title: Second History
+    description: The second mount.
+    caller_profile_id: self
+    service_profile_id: svc
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
+  history_wait:
+    title: Waits
+    description: Hand-written waits.
+    caller_profile_id: self
+    service_profile_id: svc
+    executor: {executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: local, endpoint: test-endpoint}
+grpc_endpoints:
+  test-endpoint:
+    target: test-endpoint:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
+`, map[string]*actionconfig.ExecutionProfile{
+		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
+		"svc":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Actions SVID")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config{settings: settings, actionGroups: groups}
+	endpoint := grpcEndpoint{connections: serviceexec.Connections{Delegated: conn, Service: conn}, timeout: 5 * time.Second}
+	for key, group := range groups.Groups() {
+		group.Discover = endpointGroup(cfg, key, group, group.Executor.(catalog.ServiceBinding), endpoint).discover
+	}
+	for key, title := range map[string]string{"first": "First History", "second": "Second History"} {
+		group, summary, err := groups.Resolve(t.Context(), key, "GetSessionSummary")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group.Title != title || group.Executor.(catalog.ServiceBinding).Kind != action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC {
+			t.Fatalf("%s group = %q %+v", key, group.Title, group.Executor)
+		}
+		if !slices.Equal(summary.AllowedProfiles, []string{"self", "svc"}) || summary.RPCMethod != historypb.HistoryService_GetSessionSummary_FullMethodName {
+			t.Fatalf("%s GetSessionSummary = method %q profiles %v", key, summary.RPCMethod, summary.AllowedProfiles)
+		}
+		if pin := group.DirectTools["GetSessionSummary"]; pin == nil || *pin != "self" {
+			t.Fatalf("%s GetSessionSummary direct tool pinned to %v", key, pin)
+		}
+	}
+	wait, _ := groups.Group("history_wait")
+	if current := wait.Current(t.Context()); !slices.Equal(slices.Collect(maps.Keys(current.Actions)), []string{"wait_for_turn"}) {
+		t.Fatalf("history_wait offered %v", slices.Collect(maps.Keys(current.Actions)))
 	}
 }
 

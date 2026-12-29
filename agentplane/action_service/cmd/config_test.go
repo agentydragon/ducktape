@@ -431,6 +431,61 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 	}
 }
 
+func TestAGRPCGroupNamesAnEndpointAServiceAndBothProfiles(t *testing.T) {
+	const grpcGroup = `execution_profiles:
+  self:
+    execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
+    description: Use the caller's Identity.
+  broker:
+    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
+    description: Use service authority.
+grpc_endpoints:
+  test-backend:
+    target: test-backend.agentplane.svc:8080
+    request_timeout: 12s
+    tls:
+      ca_file: /trust/ca.pem
+      server_uri: spiffe://agentplane/threads
+      cert_file: /svid/actions.crt
+      key_file: /svid/actions.key
+      client_uri: spiffe://agentplane/actions
+action_groups:
+  test-threads:
+    title: Test threads
+    description: Threads on the test backend.
+    caller_profile_id: self
+    service_profile_id: broker
+    executor:
+      executor_kind: EXECUTOR_KIND_GRPC
+      description: Calls the test backend.
+      endpoint: test-backend
+      service: agentplane.thread_service.api.threads.ThreadService
+`
+	c, err := loadTestConfig(t, requiredFile+grpcGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, _ := c.actionGroups.Group("test-threads")
+	if binding := group.Executor.(catalog.ServiceBinding); binding.Endpoint != "test-backend" || binding.Service != "agentplane.thread_service.api.threads.ThreadService" {
+		t.Fatalf("test-threads executor = %+v", binding)
+	}
+	for name, invalid := range map[string]string{
+		"unknown endpoint":    strings.Replace(grpcGroup, "endpoint: test-backend", "endpoint: missing", 1),
+		"no service":          strings.Replace(grpcGroup, "      service: agentplane.thread_service.api.threads.ThreadService\n", "", 1),
+		"no service profile":  strings.Replace(grpcGroup, "    service_profile_id: broker\n", "", 1),
+		"swapped profiles":    strings.Replace(strings.Replace(grpcGroup, "caller_profile_id: self", "caller_profile_id: broker", 1), "service_profile_id: broker", "service_profile_id: self", 1),
+		"per-Action override": grpcGroup + "    actions:\n      GetThread:\n        allowed_profiles: [self]\n",
+		"unused endpoint":     grpcGroup[:strings.Index(grpcGroup, "action_groups:\n")],
+		"foreign caller":      strings.Replace(grpcGroup, peertls.ActionsURI, peertls.AppURI, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, requiredFile+invalid); err == nil {
+				t.Fatal("accepted an invalid grpc group")
+			}
+		})
+	}
+}
+
 func TestServiceProfileRequiresOnlyTheDirectPeersItsActionCalls(t *testing.T) {
 	const profile = `execution_profiles:
   selected:

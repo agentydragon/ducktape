@@ -38,17 +38,21 @@ func WorkerTiming() *actionconfig.WorkerTiming {
 // PolicyNamespace is the settings' policy_namespace.
 const PolicyNamespace = "test-agentplane"
 
-// ActionGroups decodes document, an `action_groups` mapping in YAML or JSON, as the service decodes its settings file,
-// with profiles as `execution_profiles`. It completes the settings a catalog doesn't need and checks config.proto's rules.
+// ActionGroups decodes document, an `action_groups` mapping in YAML or JSON, as Settings does.
 func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionProfile) (*actionconfig.Settings, error) {
+	return Settings("action_groups:\n  "+strings.ReplaceAll(strings.TrimSpace(document), "\n", "\n  ")+"\n", profiles)
+}
+
+// Settings decodes document, settings in YAML, as the service decodes its settings file, with profiles as
+// `execution_profiles`. It completes the settings a catalog doesn't need and checks config.proto's rules.
+func Settings(document string, profiles map[string]*actionconfig.ExecutionProfile) (*actionconfig.Settings, error) {
 	settings := &actionconfig.Settings{}
-	indented := "action_groups:\n  " + strings.ReplaceAll(strings.TrimSpace(document), "\n", "\n  ") + "\n"
 	file, err := os.CreateTemp("", "settingstest-*.yaml")
 	if err != nil {
 		return nil, err
 	}
 	defer os.Remove(file.Name())
-	if _, err := file.WriteString(indented); err != nil {
+	if _, err := file.WriteString(document); err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
 	if err := file.Close(); err != nil {
