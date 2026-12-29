@@ -178,6 +178,8 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox",
+        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AppendMailboxMessage",
+        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxMessage",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSubscription",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSubscriptions",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSubscription",
