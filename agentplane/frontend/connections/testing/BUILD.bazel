@@ -1,7 +1,5 @@
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
-load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(
     default_testonly = True,
@@ -63,15 +61,3 @@ typed_lint_sources(
     name = "typed_lint_srcs",
     visibility = ["//agentplane/frontend:__pkg__"],
 )
-
-agentplane_ts_visual_test(
-    srcs = [
-        "connections_controls.ts",
-        "connections_entry.ts",
-    ],
-    suite = "connections",
-    title = "connections",
-    deps = ["//agentplane/frontend/testing:visual_app"],
-)
-
-check_vitest_specs()

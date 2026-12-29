@@ -7,17 +7,18 @@ mounted without an uncaught error. Before calling a component/stylesheet change 
 rendered PNG of every state you touched, via either:
 
 - CI's `pr-visuals` PR comment (before/after/diff for every visual scenario), or
-- `bbr test //agentplane/frontend/sessions/testing:visual_session_history_test --nocache_test_results`,
+- `bbr test //agentplane/frontend/sessions/visual:visual_session_history_test --nocache_test_results`,
   then inspect the PNGs from `bbapi artifact list <invocation-id>` and
   `bbapi artifact download <invocation-id> "<name>.png"`. For a failing shard, use
-  `bbapi target log <invocation-id> //agentplane/frontend/sessions/testing:visual_session_history_test --failed`.
+  `bbapi target log <invocation-id> //agentplane/frontend/sessions/visual:visual_session_history_test --failed`.
 
 Run the app interactively only when a static screenshot cannot show the change (motion itself;
 visual tests disable animations).
 
 ## Adding a visual test
 
-Put the Playwright spec and its browser entry in the feature's `testing/` directory. Use
+Put production-facing Playwright specs, browser entries and Bazel test targets in the feature's `visual/` package.
+Reserve `testing/` for shared fixtures, helpers and tests of that infrastructure. Use
 `agentplane_ts_visual_test` for a dedicated bundle. For Action renderer examples, add a case
 to the provider's existing spec. Run a single target or use `--test_tag_filters=visual` on
 `//agentplane/frontend/...`.
@@ -28,8 +29,8 @@ to the provider's existing spec. Run a single target or use `--test_tag_filters=
 - The Vitest spec owns readiness, clicks, scrolls, assertions and captures. Pass the viewport to
   `visual` and crop with `await capture({ target: locator })`. Use a distinct `checkpoint` for
   each additional capture. Case IDs and checkpoints never select behavior.
-- See [the transcript message suite](sessions/testing/messages.test.ts) and
-  [the session inventory suite](sessions/testing/session_inventory.test.ts) for examples.
+- See [the transcript message suite](sessions/visual/messages.test.ts) and
+  [the session inventory suite](sessions/visual/session_inventory.test.ts) for examples.
 
 ## Scrolling review scenes
 
