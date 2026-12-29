@@ -814,7 +814,7 @@ func TestDeleteIdentityRefusesWhileAWorkloadCredentialActsAsIt(t *testing.T) {
 	api, state := fixture(
 		t, credentialed, both,
 		identityCredential("fake-workloads", "standing-agent", credentialed),
-		identityCredential("policies", "sandbox-agent", credentialed),
+		identityCredential("policies", "environment-agent", credentialed),
 		identityCredential("fake-workloads", "standing-agent-2", both),
 		identityBinding("standing-grant", "doubly-referenced-identity"),
 	)
@@ -822,7 +822,7 @@ func TestDeleteIdentityRefusesWhileAWorkloadCredentialActsAsIt(t *testing.T) {
 		identity *identitySeed
 		want     []string
 	}{
-		{credentialed, []string{"WorkloadCredential/fake-workloads/standing-agent", "WorkloadCredential/policies/sandbox-agent"}},
+		{credentialed, []string{"WorkloadCredential/fake-workloads/standing-agent", "WorkloadCredential/policies/environment-agent"}},
 		{both, []string{"WorkloadCredential/fake-workloads/standing-agent-2"}},
 	} {
 		_, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{Namespace: "policies", Name: tc.identity.Name, Uid: string(tc.identity.UID)})
@@ -1413,7 +1413,7 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 	client := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.EnvironmentControllerURI))
 	ctx := testContext(t)
 	record, err := state.policies.CreateWorkloadRegistration(ctx, registration.Registration{
-		Namespace: "policies", Name: "sandbox", Holder: registration.Environment{Name: "sandbox", UID: uid},
+		Namespace: "policies", Name: "worker", Holder: registration.Environment{Name: "worker", UID: uid},
 		Subject: registration.Identity{Name: subject.Name, UID: types.UID(subject.UID)},
 	})
 	if err != nil {
@@ -1443,7 +1443,7 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 	stream := watch(uid, false)
 	check(stream, subject.UID, false)
 	if err := state.policies.ReportWorkloadRegistration(ctx, record, registration.Status{
-		ObservedGeneration: record.Generation, CredentialID: "0123456789abcdef0123456789abcdef", SecretName: "svid-sandbox",
+		ObservedGeneration: record.Generation, CredentialID: "0123456789abcdef0123456789abcdef", SecretName: "svid-worker",
 		Ready: &registration.Condition{True: true, Reason: "Issued"},
 	}); err != nil {
 		t.Fatal(err)

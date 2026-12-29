@@ -116,7 +116,7 @@ class PolicyController:
             return await client.ensure_identity(name, description)
 
 
-# Runs the EnvironmentService of a controller's namespace on the endpoint the controller's Sandbox checks read. Its
+# Runs the EnvironmentService of a controller's namespace on the endpoint the controller's Environment checks read. Its
 # module runs Policy Controllers itself, so the fixture that owns the registry supplies it.
 type Environments = Callable[
     [PolicyController, EnvironmentServiceEndpoint, bool, bool], AbstractAsyncContextManager[rpc.EnvironmentServiceStub]
@@ -165,7 +165,7 @@ class PolicyControllers:
         observe_runtime: bool = False,
     ) -> PolicyController:
         """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`, with the
-        namespace's EnvironmentService, which its Sandbox checks read.
+        namespace's EnvironmentService, which its Environment checks read.
 
         It issues workload credentials in every namespace a reader resolves them in, and in `namespace` itself with
         `workload_registrations`.
@@ -243,7 +243,7 @@ async def policy_controller(
 
     With a `workload_issuer`, it keeps workload registrations in that database, and the Environment Controller and the
     Crossplane provider may request them in every one of `workload_namespaces`. With `environments`, which a
-    kubeconfig requires, its Sandbox checks read that EnvironmentService, which serves those records.
+    kubeconfig requires, its Environment checks read that EnvironmentService, which serves those records.
     """
     if kubeconfig is not None:
         await _ensure_namespace(kubeconfig, policy_namespace)

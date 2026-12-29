@@ -84,7 +84,7 @@ shell when it is enabled.
 
 ## Simplify Environment Runtime reconciliation and coordination
 
-- Map lifecycle transitions and mutation ownership across Sandbox Controller, Gateway,
+- Map lifecycle transitions and mutation ownership across Environment Controller, Gateway,
   Runtime and native executor. Include admission, connection replacement, terminal cleanup,
   lost replies, controller restart, concurrent wake and deletion. Then simplify one
   coordination path under the race tests, preserving identity fencing, cleanup ownership
@@ -221,7 +221,7 @@ The central sampler already reaches Runtime's embedded Executor through the Gate
 integration test exercises that route with PID 1 supervision, and the Pod system-test scenario
 covers suspend and resume. Extend central execution coverage to the production PID1 Pod and VM
 systemd paths, including ownership loss, executor replacement and descendant cleanup; keep the
-Sandbox incarnation and uncertain-effect boundaries in those checks.
+Environment incarnation and uncertain-effect boundaries in those checks.
 
 ## Investigate VM executor health loss during tool OOM
 

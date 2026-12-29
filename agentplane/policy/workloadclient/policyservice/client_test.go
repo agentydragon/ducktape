@@ -23,7 +23,7 @@ func (f lookupFunc) ResolveWorkloadCredential(ctx context.Context, req *policypb
 	return f(ctx, req, opts...)
 }
 
-const testURI = "spiffe://agentplane/test-sandboxes/test-runner/00000000000000000000000000000001"
+const testURI = "spiffe://agentplane/test-environments/test-runner/00000000000000000000000000000001"
 
 func testLeaf(t *testing.T) *x509.Certificate {
 	t.Helper()
@@ -52,7 +52,7 @@ func TestReceiverChecksTheCertificateBeforeLookup(t *testing.T) {
 			selected, err := Records(lookupFunc(func(context.Context, *policypb.ResolveWorkloadCredentialRequest, ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
 				t.Fatal("invalid certificate reached PolicyService")
 				return nil, nil
-			}), []string{"test-sandboxes"})
+			}), []string{"test-environments"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,7 +66,7 @@ func TestReceiverChecksTheCertificateBeforeLookup(t *testing.T) {
 }
 
 func TestPolicyServiceLookupKeepsProofAndFailsClosed(t *testing.T) {
-	proof := &policypb.ResolveWorkloadCredentialResponse{IdentityUid: "identity-uid", EnvironmentUid: new("sandbox-uid")}
+	proof := &policypb.ResolveWorkloadCredentialResponse{IdentityUid: "identity-uid", EnvironmentUid: new("environment-uid")}
 	var lookupError error
 	var requests int
 	selected, err := Records(lookupFunc(func(_ context.Context, req *policypb.ResolveWorkloadCredentialRequest, _ ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error) {
@@ -75,7 +75,7 @@ func TestPolicyServiceLookupKeepsProofAndFailsClosed(t *testing.T) {
 			t.Errorf("lookup URI = %q, want %q", req.GetUri(), testURI)
 		}
 		return proof, lookupError
-	}), []string{"test-sandboxes"})
+	}), []string{"test-environments"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestPolicyServiceLookupKeepsProofAndFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	uri, _ := peer.Workload.URI()
-	if uri != testURI || peer.Subject.UID != "identity-uid" || peer.Environment == nil || peer.Environment.UID != "sandbox-uid" || peer.Binding != nil || peer.Pod != nil {
+	if uri != testURI || peer.Subject.UID != "identity-uid" || peer.Environment == nil || peer.Environment.UID != "environment-uid" || peer.Binding != nil || peer.Pod != nil {
 		t.Fatalf("resolved incomplete or incorrect proof: %+v", peer)
 	}
 	for code, want := range map[codes.Code]error{
