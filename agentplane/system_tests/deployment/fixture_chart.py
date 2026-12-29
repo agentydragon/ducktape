@@ -413,6 +413,7 @@ _RUNTIME_DEADLINES = env_config.RuntimeDeadlines(
     command_startup=duration_pb2.Duration(seconds=30),
     command_message=duration_pb2.Duration(seconds=5),
     command_fence=duration_pb2.Duration(seconds=90),
+    session_watch_write_timeout=duration_pb2.Duration(seconds=10),
 )
 _EXECUTOR_TRANSPORT = env_config.ExecutorTransport(
     native_send_timeout=duration_pb2.Duration(seconds=10),

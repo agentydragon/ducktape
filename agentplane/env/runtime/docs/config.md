@@ -222,8 +222,7 @@ verify fresh Pod and guest executor sessions can open before rolling farther bac
 ## Startup and command deadlines
 
 `Environment.runtime_deadlines` renders the required `RuntimeDeadlines` message into Pod and VM
-settings. The four startup and command durations are required. The session watch write timeout is
-optional and defaults to 10s. Each duration must be positive and at most 2147483647 seconds.
+settings. All five durations are required. Each must be positive and at most 2147483647 seconds.
 Staging renders:
 
 ```json
@@ -232,7 +231,8 @@ Staging renders:
     "session_startup": "90s",
     "command_startup": "30s",
     "command_message": "5s",
-    "command_fence": "90s"
+    "command_fence": "90s",
+    "session_watch_write_timeout": "10s"
   }
 }
 ```
