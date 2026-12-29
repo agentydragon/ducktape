@@ -88,6 +88,12 @@ func TestActionPolicyListReadersAcceptLegacyOrTypedAndRejectDivergence(t *testin
 	if err := CheckAction(dualEntity); err != nil {
 		t.Fatalf("matching dual entity services: %v", err)
 	}
+	for _, input := range []*pb.ActionPolicy{legacyEntity, typedEntity, dualEntity} {
+		got := proto.CloneOf(input)
+		if err := CompleteActionLists(got); err != nil || !proto.Equal(got.GetHomeAssistantEntityControl(), dualEntity.GetHomeAssistantEntityControl()) {
+			t.Fatalf("completed entity services = %v, %v", got, err)
+		}
+	}
 	dualEntity.GetHomeAssistantEntityControl().EntitiesV2["light.office"] = policyspec.TypedEntityServices("turn_on", "unlock")
 	if err := CheckAction(dualEntity); err == nil {
 		t.Fatal("accepted divergent legacy and typed entity services")
