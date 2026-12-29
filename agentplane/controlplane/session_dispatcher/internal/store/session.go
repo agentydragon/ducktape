@@ -53,9 +53,9 @@ type Session struct {
 
 // sessionFrom converts a generated Session read: every one selects the same columns as GetSession.
 func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
-	r := row.Session
+	r := row.SessionRecord
 	o := &Session{
-		SessionID: r.SessionID, EnvironmentName: r.SandboxName, EnvironmentUID: r.SandboxUID,
+		SessionID: r.SessionID, EnvironmentName: r.EnvironmentName, EnvironmentUID: r.EnvironmentUID,
 		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
 		SetupScript: optionalString(r.SetupScript), State: dispatcherpb.SessionStatus_Materialization(r.StateValue),
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -112,7 +112,7 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 }
 
 func sessionsFrom[Row ~struct {
-	Session             sqlcdb.Session
+	SessionRecord       sqlcdb.SessionRecord
 	ActivityLive        bool
 	PlacementGeneration int64
 }](rows []Row) ([]*Session, error) {
@@ -337,7 +337,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 			return err
 		}
 		err = q.InsertSession(ctx, sqlcdb.InsertSessionParams{
-			SessionID: sessionID, SandboxName: environmentName, SandboxUID: environmentUID, Spec: data,
+			SessionID: sessionID, EnvironmentName: environmentName, EnvironmentUID: environmentUID, Spec: data,
 			SetupScript: ptrString(setupScript), StateValue: int32(SessionWaitingState),
 			Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
 			ExecutionIdentityName: execution.Identity.GetName(), ExecutionIdentityUID: execution.Identity.GetUid(),

@@ -92,7 +92,7 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 	if err != nil {
 		return err
 	}
-	environmentName, environmentUID := address.SandboxName, address.SandboxUID
+	environmentName, environmentUID := address.EnvironmentName, address.EnvironmentUID
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
 			return err

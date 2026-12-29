@@ -324,3 +324,27 @@ func TestSessionActivityLeaseRollout(t *testing.T) {
 		t.Fatalf("old replica did not observe lease expiration: %v", err)
 	}
 }
+
+func TestEnvironmentAddressRollout(t *testing.T) {
+	ctx := t.Context()
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 71)
+	const insert = `INSERT INTO public.session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value)
+		VALUES ($1, 'env', gen_random_uuid(), '', now(), now(), 1)`
+	postgres.Exec(t, db, insert, "before")
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, insert, "during")
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.session_record
+		JOIN public.session_placement USING (session_id, environment_uid, environment_name)`); n != 2 {
+		t.Fatalf("got %d matching placements, want 2", n)
+	}
+	postgres.Exec(t, db, `INSERT INTO public.dispatch
+		(command_id, session_id, sandbox_name, sandbox_uid, operation_value, command, state_value, created_at, updated_at)
+		SELECT 'cmd', session_id, sandbox_name, sandbox_uid, 1, '', 1, now(), now() FROM public.session WHERE session_id='during'`)
+	postgres.Exec(t, db, `UPDATE public.dispatch_record SET reason='updated' WHERE environment_name='env'`)
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.dispatch WHERE reason='updated'`); n != 1 {
+		t.Fatalf("legacy reader saw %d updated commands", n)
+	}
+}
