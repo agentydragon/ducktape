@@ -189,7 +189,10 @@ it.each([
     ...rpcInvocation(SessionDispatcherService.method.getSession, { sessionId: "test-session" }),
     scope: "Session test-ses",
   },
-  { ...rpcInvocation(EnvironmentService.method.getEnvironment, { environmentUid: "uid-1" }), scope: "Environment uid-1" },
+  {
+    ...rpcInvocation(EnvironmentService.method.getEnvironment, { environmentUid: "uid-1" }),
+    scope: "Environment uid-1",
+  },
   { ...rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 25 }), scope: "Up to 25 environments" },
 ])("shows the principal and decisions on a profiled $group/$name read", async ({ group, name, args, scope }) => {
   const container = await mount(
