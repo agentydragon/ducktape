@@ -86,7 +86,8 @@ func TestChildReservationAcrossControllerUpgrade(t *testing.T) {
 	migratetest.UpTo(t, db, schema, 42)
 	store := &Store{db: db, queries: sqlcdb.New(db), databaseURL: url}
 	environment := testEnvironment("worker", firstUID, "1")
-	put(t, store, environment)
+	postgres.Exec(t, db, "INSERT INTO sandbox_record (uid, namespace, name, resource_version) VALUES ($1, $2, $3, $4)",
+		environment.UID, environment.Namespace, environment.Name, environment.Revision)
 	old := ChildCreate{Attempt: uuid.New(), Kind: "Pod", Name: "worker"}
 	const reserve = `INSERT INTO sandbox_child_create (sandbox_uid, attempt, kind, name)
 		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING sandbox_uid`
@@ -448,6 +449,9 @@ func TestEnvironmentRecordMixedWriters(t *testing.T) {
 	}
 	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT resource_version FROM environment_record WHERE uid=$1 AND to_regclass('sandbox_record') IS NULL", firstUID).Scan(&seen); err != nil || seen != next {
+		t.Fatalf("revision after view removal: got %d, want %d: %v", seen, next, err)
 	}
 	if err := db.QueryRowContext(ctx, "SELECT next_environment_version()").Scan(&seen); err != nil || seen <= next {
 		t.Fatalf("revision after sequence rename: %d -> %d, %v", next, seen, err)
