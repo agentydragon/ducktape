@@ -1,4 +1,4 @@
-// Package lifecycle shares policy and guarded Sandbox writes across environment lifecycle owners.
+// Package lifecycle shares policy and guarded Environment writes across environment lifecycle owners.
 package lifecycle
 
 import (
@@ -9,7 +9,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 )
 
-// Target identifies one durable Sandbox. Namespace, name and UID are all required because names
+// Target identifies one durable Environment. Namespace, name and UID are all required because names
 // can be reused after deletion; its Pod/VM incarnations are separate controller-managed details.
 type Target = identitypb.EnvironmentTarget
 
@@ -17,7 +17,7 @@ type Target = identitypb.EnvironmentTarget
 type ServiceAccountIdentity = identitypb.ServiceAccountIdentity
 
 // WakeCaller is the caller a wake is assessed for: a ServiceAccount (never authorized), a
-// first-party service broker, or an Identity acting for its bound Sandbox.
+// first-party service broker, or an Identity acting for its bound Environment.
 type WakeCaller interface{ isWakeCaller() }
 
 // AccountWakeCaller is a ServiceAccount incarnation. It holds no wake or resume authority;
@@ -25,7 +25,7 @@ type WakeCaller interface{ isWakeCaller() }
 type AccountWakeCaller struct{ Account *ServiceAccountIdentity }
 
 // IdentityWakeCaller is an Identity incarnation, whether its own workload or a component acting for
-// it. It wakes only a Sandbox acting as it, under that Sandbox's existing resume policy opt-in.
+// it. It wakes only an Environment acting as it, under that Environment's existing resume policy opt-in.
 type IdentityWakeCaller struct{ Identity *identitypb.Identity }
 
 // ServiceWakeCaller is a verified first-party service. Its SPIFFE ID stays distinct from
