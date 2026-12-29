@@ -46,6 +46,7 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     workload_tls,
 )
+from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_file
 
 _TEST_LOCAL_MODEL = LocalModel(url="http://scripted-model.k3s-fixture.invalid:4000")
@@ -257,8 +258,8 @@ def test_suite_observer_selection_keeps_history(runfiles: Runfiles, location: st
     assert (GITHUB_OBSERVER_URI in policy["workload_reader_scopes"]) is observer_enabled
 
     _, bootstrap = _postgres_bootstrap(fixture.objects)
-    assert "CREATE DATABASE history " in bootstrap
-    assert ("CREATE DATABASE notifications " in bootstrap) is observer_enabled
+    assert f"CREATE DATABASE {Database.HISTORY} " in bootstrap
+    assert (f"CREATE DATABASE {Database.GITHUB_OBSERVER} " in bootstrap) is observer_enabled
 
 
 @pytest.mark.parametrize("location", ["K3S_DEFAULT_FIXTURE_RLOCATION", "K3S_CENTRAL_FIXTURE_RLOCATION"])
@@ -945,7 +946,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert history_pod["automountServiceAccountToken"] is False
     _, bootstrap = _postgres_bootstrap(docs)
     assert "CREATE ROLE app " not in bootstrap
-    assert "CREATE ROLE notifications " in bootstrap
+    assert "CREATE ROLE notifications " not in bootstrap
 
 
 if __name__ == "__main__":

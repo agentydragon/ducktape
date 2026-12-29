@@ -33,12 +33,10 @@ def render(
     include_mcp_edge: bool = False,
     include_central_sampler: bool = False,
     include_history: bool = True,
-    include_observer: bool | None = None,
+    include_observer: bool = False,
     guest_root_host_disk: bool = False,
     short_sandbox_claims: bool = False,
 ) -> RenderedFixture:
-    if include_observer is None:
-        include_observer = include_history
     if not include_history and (include_app or include_mcp_edge or include_central_sampler):
         raise ValueError("App, MCP Edge and central sampler fixtures require History")
     models = MODEL_PLACEHOLDERS[backend]
