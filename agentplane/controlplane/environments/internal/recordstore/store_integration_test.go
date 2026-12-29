@@ -159,8 +159,7 @@ func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Environme
 	return &environment
 }
 
-// put preserves the exact UID and revision required by fencing tests. It also seeds
-// databases before migration 45, so use the legacy alias shared by both schemas.
+// put preserves the exact UID and revision required by fencing tests.
 func put(t *testing.T, store *Store, environment *environmentapi.Environment) {
 	t.Helper()
 	tx, err := store.db.BeginTx(t.Context(), nil)
@@ -168,7 +167,7 @@ func put(t *testing.T, store *Store, environment *environmentapi.Environment) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, resource_version)
+	if _, err := tx.ExecContext(t.Context(), `INSERT INTO environment_record (uid, namespace, name, resource_version)
 		VALUES ($1, $2, $3, $4)`, environment.UID, environment.Namespace, environment.Name, environment.Revision); err != nil {
 		t.Fatal(err)
 	}
