@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 )
 
 // These are the reads and writes of shared GitHub state a reconcile makes between its calls to GitHub, each in a
@@ -26,7 +26,7 @@ type SubjectState struct {
 	// RetryAfterFailure says RetryAt retries a failed refresh rather than waiting for mergeability.
 	RetryAfterFailure bool
 	// PullRequestState is empty until a pull request has been observed.
-	PullRequestState githubmodel.PullRequestState
+	PullRequestState observation.PullRequestState
 }
 
 // Subject reads the refresh state of the subject.
@@ -51,7 +51,7 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 		return SubjectState{}, fmt.Errorf("pull request subject %q: %w", key.Key, err)
 	}
 	subjectRow, err := g.queries.Subject(ctx, int64(key.RepositoryID), int64(number))
-	prState := githubmodel.PullRequestState(subjectRow)
+	prState := observation.PullRequestState(subjectRow)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SubjectState{}, err
 	}

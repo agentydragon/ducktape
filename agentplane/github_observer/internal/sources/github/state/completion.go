@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
@@ -57,11 +58,11 @@ func (g *State) completeRefresh(ctx context.Context, lease RefreshLease, fence *
 }
 
 // CompleteCheckRuns commits a successful check-run read, including an empty result.
-func (g *State) CompleteCheckRuns(ctx context.Context, lease RefreshLease, fence AccessFence, runs []githubmodel.CheckRun) error {
+func (g *State) CompleteCheckRuns(ctx context.Context, lease RefreshLease, fence AccessFence, runs []observation.CheckRun) error {
 	return completeCommit(ctx, g, lease, fence, githubmodel.EventCheckRun, runs,
-		func(run githubmodel.CheckRun) (publication.Revision, int64) {
+		func(run observation.CheckRun) (publication.Revision, int64) {
 			return publication.Revision{RepositoryID: run.RepositoryID, SHA: run.HeadSHA}, run.ID
-		}, func(run githubmodel.CheckRun) *time.Time {
+		}, func(run observation.CheckRun) *time.Time {
 			if run.CompletedAt != nil {
 				return run.CompletedAt
 			}
@@ -70,11 +71,11 @@ func (g *State) CompleteCheckRuns(ctx context.Context, lease RefreshLease, fence
 }
 
 // CompleteCommitStatuses commits a successful commit-status read, including an empty result.
-func (g *State) CompleteCommitStatuses(ctx context.Context, lease RefreshLease, fence AccessFence, statuses []githubmodel.CommitStatus) error {
+func (g *State) CompleteCommitStatuses(ctx context.Context, lease RefreshLease, fence AccessFence, statuses []observation.CommitStatus) error {
 	return completeCommit(ctx, g, lease, fence, githubmodel.EventStatus, statuses,
-		func(status githubmodel.CommitStatus) (publication.Revision, int64) {
+		func(status observation.CommitStatus) (publication.Revision, int64) {
 			return publication.Revision{RepositoryID: status.RepositoryID, SHA: status.SHA}, 0
-		}, func(status githubmodel.CommitStatus) *time.Time { return status.UpdatedAt }, observeGitHubCommitStatus)
+		}, func(status observation.CommitStatus) *time.Time { return status.UpdatedAt }, observeGitHubCommitStatus)
 }
 
 func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fence AccessFence, event githubmodel.EventName,
@@ -101,16 +102,16 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 		}
 		var changed bool
 		var ids []int64
-		for _, observation := range observations {
-			head, checkID := revision(observation)
+		for _, snapshot := range observations {
+			head, checkID := revision(snapshot)
 			if head.RepositoryID != commit.Subject.RepositoryID || head.SHA != lease.HeadSHA {
 				return &RefreshDeferredError{Until: now()}
 			}
-			appended, err := record(ctx, tx, commit.AppID, commit.InstallationID, observation, at, 0)
+			appended, err := record(ctx, tx, commit.AppID, commit.InstallationID, snapshot, at, 0)
 			if err != nil {
 				return err
 			}
-			tally.observe(appended, changedAt(observation), at)
+			tally.observe(appended, changedAt(snapshot), at)
 			if lease.pendingThrough > 0 && checkID != 0 {
 				ids = append(ids, checkID)
 			}
@@ -162,7 +163,7 @@ func settleRefresh(ctx context.Context, q *sqlcdb.Queries, key RefreshKey, at ti
 }
 
 // CompleteReviews commits the current submitted and dismissed reviews under their independent refresh lease.
-func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence AccessFence, reviews []githubmodel.ReviewObservation) error {
+func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence AccessFence, reviews []observation.Review) error {
 	var tally repairTally
 	err := g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {
 		review, ok := lease.Key.(ReviewRefreshKey)
@@ -179,13 +180,13 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence A
 			return err
 		}
 		changed := false
-		for _, observation := range reviews {
+		for _, snapshot := range reviews {
 			result, err := observeGitHubPRReview(ctx, tx, review.AppID, review.InstallationID,
-				review.Subject.RepositoryID, PRNumber(review.Subject), observation, at, 0)
+				review.Subject.RepositoryID, PRNumber(review.Subject), snapshot, at, 0)
 			if err != nil {
 				return err
 			}
-			tally.observe(result.changed, observation.SubmittedAt, at)
+			tally.observe(result.changed, snapshot.SubmittedAt, at)
 			changed = changed || result.changed
 		}
 		if lease.pendingThrough > 0 && len(reviews) > 0 {
@@ -231,7 +232,7 @@ func (lease RefreshLease) markPRPoll(ctx context.Context, tx transaction.Tx, app
 
 // SubjectObservation holds the state returned by a successful subject refresh.
 type SubjectObservation struct {
-	PullRequest *githubmodel.PullRequestObservation
+	PullRequest *observation.PullRequest
 	Branch      *BranchObservation
 }
 
@@ -250,7 +251,7 @@ func (o SubjectObservation) revision(subject SubjectKey) string {
 }
 
 // CompleteSubject commits a subject read and its PR observation together under the subject lease.
-func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence AccessFence, observation SubjectObservation) error {
+func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence AccessFence, snapshot SubjectObservation) error {
 	var branchChange *branchChange
 	var tally *repairTally
 	err := g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {
@@ -264,7 +265,7 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence A
 			return errors.New("subject refresh requires access to its repository")
 		}
 		var changed bool
-		if sha := observation.revision(subject); sha != "" {
+		if sha := snapshot.revision(subject); sha != "" {
 			var err error
 			changed, err = AddRevisionTx(ctx, tx, subject, sha)
 			if err != nil {
@@ -272,12 +273,12 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence A
 			}
 		}
 		at := now()
-		if observation.Branch != nil {
+		if snapshot.Branch != nil {
 			if subject.Kind != "branch" {
 				return errors.New("a branch observation requires a branch subject")
 			}
 			var err error
-			branchChange, err = observeBranch(ctx, tx, subject, fence.Key, *observation.Branch, at)
+			branchChange, err = observeBranch(ctx, tx, subject, fence.Key, *snapshot.Branch, at)
 			if err != nil {
 				return err
 			}
@@ -285,12 +286,12 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence A
 		if err := settleRefresh(ctx, tx.Queries, lease.Key, at); err != nil {
 			return err
 		}
-		if observation.PullRequest != nil {
+		if snapshot.PullRequest != nil {
 			tally = &repairTally{
-				resource: string(githubmodel.EventPullRequest), prState: pullRequestStateLabel(observation.PullRequest.State),
+				resource: string(githubmodel.EventPullRequest), prState: pullRequestStateLabel(snapshot.PullRequest.State),
 				first: lease.firstRefresh, queued: lease.receiptsQueued,
 			}
-			if err := lease.observePullRequest(ctx, tx, g.mergeability, subject, fence.Key, *observation.PullRequest, at, &changed, tally); err != nil {
+			if err := lease.observePullRequest(ctx, tx, g.mergeability, subject, fence.Key, *snapshot.PullRequest, at, &changed, tally); err != nil {
 				return err
 			}
 		}

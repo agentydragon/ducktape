@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -43,7 +44,7 @@ func TestAcceptedDeliveryProjectionsMatchGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 			if vector.Ingest.RepositoryID != nil {
-				want.Repository = &githubmodel.Repository{ID: *vector.Ingest.RepositoryID, Name: *vector.Ingest.RepositoryName}
+				want.Repository = &observation.Repository{ID: *vector.Ingest.RepositoryID, Name: *vector.Ingest.RepositoryName}
 			}
 			for _, subject := range vector.Ingest.Subjects {
 				want.Subjects = append(want.Subjects, githubstate.SubjectKey{
@@ -125,7 +126,7 @@ func TestWebhookCheckRunObservationPreservesAppIDAndNativeStatus(t *testing.T) {
 		t.Fatalf("ingest = %+v, want raw creation activity and a native check-run fact", ingest)
 	}
 	if ingest.CheckRun.RepositoryID != 100 || ingest.CheckRun.HeadSHA != fixture.SHA || ingest.CheckRun.ID != 42 ||
-		ingest.CheckRun.AppID != 812 || ingest.CheckRun.Status != githubmodel.CheckRunCompleted ||
+		ingest.CheckRun.AppID != 812 || ingest.CheckRun.Status != observation.CheckRunCompleted ||
 		ingest.CheckRun.Conclusion == nil || *ingest.CheckRun.Conclusion != "success" {
 		t.Errorf("check run = %+v, want repository 100, app 812 and completed success", ingest.CheckRun)
 	}
@@ -141,7 +142,7 @@ func TestWebhookCommitStatusObservationKeepsLegacyErrorState(t *testing.T) {
 		t.Fatalf("ingest = %+v, want a native commit-status fact", ingest)
 	}
 	if ingest.CommitStatus.RepositoryID != 100 || ingest.CommitStatus.SHA != fixture.SHA || ingest.CommitStatus.ID != 77 ||
-		ingest.CommitStatus.State != githubmodel.CommitStatusError || ingest.CommitStatus.Context != "continuous-integration/legacy" ||
+		ingest.CommitStatus.State != observation.CommitStatusError || ingest.CommitStatus.Context != "continuous-integration/legacy" ||
 		ingest.CommitStatus.TargetURL != "https://ci.test/legacy" || ingest.CommitStatus.UpdatedAt == nil ||
 		ingest.CommitStatus.Description == nil || *ingest.CommitStatus.Description != "legacy runner errored" {
 		t.Errorf("commit status = %+v, want preserved legacy error state and details", ingest.CommitStatus)

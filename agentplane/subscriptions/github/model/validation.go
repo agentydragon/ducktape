@@ -17,3 +17,8 @@ func IsCommitSHA(value string) bool {
 func IsRepositoryName(value string) bool {
 	return len(value) <= 200 && repositoryPattern.MatchString(value)
 }
+
+// IsActionName checks the GitHub action spelling. Subscription filters separately limit its length.
+func IsActionName(value string) bool {
+	return actionPattern.MatchString(value)
+}

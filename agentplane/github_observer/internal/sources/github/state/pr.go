@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -42,12 +43,12 @@ func (k ReviewRefreshKey) validate() error {
 
 type githubPRStatePayload struct {
 	PullRequestNumber int64 `json:"pullRequestNumber"`
-	githubmodel.ReviewObservation
+	observation.Review
 	ObservedAt time.Time `json:"observedAt"`
 }
 
 type githubPRLifecyclePayload struct {
-	githubmodel.PRLifecycleObservation
+	observation.PRLifecycle
 	ObservedAt time.Time `json:"observedAt"`
 }
 
@@ -164,8 +165,8 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 		// to webhook subscribers since no transition represents it.
 		return prObservation{}, nil
 	}
-	if found && event == githubmodel.EventPullRequestReview && previousState == string(githubmodel.ReviewDismissed) &&
-		payload.(githubPRStatePayload).State != githubmodel.ReviewDismissed {
+	if found && event == githubmodel.EventPullRequestReview && previousState == string(observation.ReviewDismissed) &&
+		payload.(githubPRStatePayload).State != observation.ReviewDismissed {
 		return prObservation{}, nil
 	}
 	if found && sameState {
@@ -173,7 +174,7 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 	}
 	// Only the first open poll is quiet. An explicit opening action creates a transition.
 	lifecycle, isLifecycle := payload.(githubPRLifecyclePayload)
-	baseline := !found && isLifecycle && lifecycle.State == githubmodel.PullRequestOpen && lifecycle.Action == nil
+	baseline := !found && isLifecycle && lifecycle.State == observation.PullRequestOpen && lifecycle.Action == nil
 	var sequence int64
 	if !baseline {
 		insertPREventRow, err := tx.Queries.InsertPREvent(ctx, sqlcdb.InsertPREventParams{
@@ -205,36 +206,36 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 }
 
 func observeGitHubPRReview(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID,
-	pullRequestNumber int64, review githubmodel.ReviewObservation, at time.Time, position int64,
+	pullRequestNumber int64, review observation.Review, at time.Time, position int64,
 ) (prObservation, error) {
 	var err error
-	review, err = githubmodel.NormalizeReview(review)
+	review, err = observation.NormalizeReview(review)
 	if err != nil {
 		return prObservation{}, err
 	}
 	return observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, pullRequestNumber,
 		review.ID, githubmodel.EventPullRequestReview,
-		githubPRStatePayload{PullRequestNumber: pullRequestNumber, ReviewObservation: review, ObservedAt: at}, position)
+		githubPRStatePayload{PullRequestNumber: pullRequestNumber, Review: review, ObservedAt: at}, position)
 }
 
 func observeGitHubPRLifecycle(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
-	observation githubmodel.PRLifecycleObservation, at time.Time, position int64,
+	snapshot observation.PRLifecycle, at time.Time, position int64,
 ) (prObservation, error) {
 	var err error
-	observation, err = githubmodel.NormalizePRLifecycle(observation)
+	snapshot, err = observation.NormalizePRLifecycle(snapshot)
 	if err != nil {
 		return prObservation{}, err
 	}
-	payload := githubPRLifecyclePayload{PRLifecycleObservation: observation, ObservedAt: at}
-	result, err := observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, observation.PullRequestNumber,
-		observation.PullRequestNumber, githubmodel.EventPullRequest, payload, position)
+	payload := githubPRLifecyclePayload{PRLifecycle: snapshot, ObservedAt: at}
+	result, err := observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, snapshot.PullRequestNumber,
+		snapshot.PullRequestNumber, githubmodel.EventPullRequest, payload, position)
 	if err != nil || !result.changed {
 		return result, err
 	}
-	if err := tx.Queries.WakeSubject(ctx, int64(repositoryID), strconv.FormatInt(observation.PullRequestNumber, 10)); err != nil {
+	if err := tx.Queries.WakeSubject(ctx, int64(repositoryID), strconv.FormatInt(snapshot.PullRequestNumber, 10)); err != nil {
 		return prObservation{}, err
 	}
-	if err := invalidateGitHubReviewForPullRequest(ctx, tx, repositoryID, observation.PullRequestNumber); err != nil {
+	if err := invalidateGitHubReviewForPullRequest(ctx, tx, repositoryID, snapshot.PullRequestNumber); err != nil {
 		return prObservation{}, err
 	}
 	return result, nil

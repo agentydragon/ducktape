@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
@@ -143,7 +144,7 @@ func (o object) list(name, path string) ([]object, error) {
 	return objects, nil
 }
 
-func parseRepository(o object, path string) (*githubmodel.Repository, error) {
+func parseRepository(o object, path string) (*observation.Repository, error) {
 	if o == nil {
 		return nil, nil
 	}
@@ -158,13 +159,13 @@ func parseRepository(o object, path string) (*githubmodel.Repository, error) {
 	if !githubmodel.IsRepositoryName(name) {
 		return nil, invalidPayload("%s.full_name is not owner/name", path)
 	}
-	return &githubmodel.Repository{ID: id, Name: name}, nil
+	return &observation.Repository{ID: id, Name: name}, nil
 }
 
 // envelope is what every delivery carries.
 type envelope struct {
 	installationID int64
-	repository     *githubmodel.Repository
+	repository     *observation.Repository
 	action         *string
 }
 
@@ -464,7 +465,7 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 		ingest.Subjects = append(ingest.Subjects, key)
 	}
 	if common.repository != nil && found.sha != nil {
-		revision := githubmodel.HeadRevision{Repository: *common.repository, SHA: *found.sha}
+		revision := observation.HeadRevision{Repository: *common.repository, SHA: *found.sha}
 		switch event {
 		case string(githubmodel.EventPullRequest):
 			ingest.Lifecycle, err = found.pr.lifecycle(revision.SHA, common.action)
@@ -484,13 +485,13 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 	// delivery can become the head of the durable queue.
 	switch {
 	case ingest.CheckRun != nil:
-		*ingest.CheckRun, err = githubmodel.NormalizeCheckRun(*ingest.CheckRun)
+		*ingest.CheckRun, err = observation.NormalizeCheckRun(*ingest.CheckRun)
 	case ingest.CommitStatus != nil:
-		*ingest.CommitStatus, err = githubmodel.NormalizeCommitStatus(*ingest.CommitStatus)
+		*ingest.CommitStatus, err = observation.NormalizeCommitStatus(*ingest.CommitStatus)
 	case ingest.Review != nil:
-		ingest.Review.Review, err = githubmodel.NormalizeReview(ingest.Review.Review)
+		ingest.Review.Review, err = observation.NormalizeReview(ingest.Review.Review)
 	case ingest.Lifecycle != nil:
-		*ingest.Lifecycle, err = githubmodel.NormalizePRLifecycle(*ingest.Lifecycle)
+		*ingest.Lifecycle, err = observation.NormalizePRLifecycle(*ingest.Lifecycle)
 	}
 	if err != nil {
 		return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
@@ -500,7 +501,7 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 
 // A check webhook may carry only correlation fields. Preserve those as raw activity; complete state
 // observations share normalization with polling so the same change has one durable identity.
-func webhookCheckRun(check object, raw json.RawMessage, action *string, revision githubmodel.HeadRevision) (*githubmodel.CheckRun, error) {
+func webhookCheckRun(check object, raw json.RawMessage, action *string, revision observation.HeadRevision) (*observation.CheckRun, error) {
 	if !webhookActionIs(action, "created", "in_progress", "completed") ||
 		check.present("id") == nil || check.present("name") == nil || check.present("status") == nil {
 		return nil, nil
@@ -518,7 +519,7 @@ func webhookCheckRun(check object, raw json.RawMessage, action *string, revision
 }
 
 // A status webhook may carry only correlation fields. Preserve those as raw activity.
-func webhookCommitStatus(body object, revision githubmodel.HeadRevision) (*githubmodel.CommitStatus, error) {
+func webhookCommitStatus(body object, revision observation.HeadRevision) (*observation.CommitStatus, error) {
 	if body.present("id") == nil || body.present("context") == nil || body.present("state") == nil {
 		return nil, nil
 	}
@@ -530,9 +531,9 @@ func webhookCommitStatus(body object, revision githubmodel.HeadRevision) (*githu
 	if err := json.Unmarshal(raw, &status); err != nil {
 		return nil, err
 	}
-	observation, err := client.CommitStatusObservation(&status, revision)
+	observed, err := client.CommitStatusObservation(&status, revision)
 	if err != nil {
 		return nil, err
 	}
-	return &observation, nil
+	return &observed, nil
 }

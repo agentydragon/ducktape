@@ -1,4 +1,4 @@
-package model
+package observation
 
 // Repository is a repository by the numeric ID that survives a rename, with the name last seen for it.
 type Repository struct {

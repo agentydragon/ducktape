@@ -1,8 +1,10 @@
-package model
+package observation
 
 import (
 	"errors"
 	"fmt"
+
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 // PullRequestState uses GitHub's PullRequestState vocabulary.
@@ -30,9 +32,9 @@ type MergeCommit struct {
 	HeadSHA string `json:"headSha"`
 }
 
-// PullRequestObservation records observed refs and GitHub's mergeability result.
+// PullRequest records observed refs and GitHub's mergeability result.
 // An open MERGEABLE result also requires a test merge whose parents match those refs.
-type PullRequestObservation struct {
+type PullRequest struct {
 	BaseRef      string
 	HeadSHA      string
 	BaseSHA      string
@@ -42,7 +44,7 @@ type PullRequestObservation struct {
 }
 
 // Validate checks GitHub's pull request vocabulary and the parent proof for a positive mergeability result.
-func (o PullRequestObservation) Validate() error {
+func (o PullRequest) Validate() error {
 	switch o.State {
 	case PullRequestOpen, PullRequestClosed, PullRequestMerged:
 	default:
@@ -55,7 +57,7 @@ func (o PullRequestObservation) Validate() error {
 	}
 	if proof := o.MergeCommit; proof != nil {
 		if o.State != PullRequestOpen || o.Mergeability != Mergeable ||
-			!IsCommitSHA(proof.SHA) || !IsCommitSHA(proof.BaseSHA) || !IsCommitSHA(proof.HeadSHA) ||
+			!model.IsCommitSHA(proof.SHA) || !model.IsCommitSHA(proof.BaseSHA) || !model.IsCommitSHA(proof.HeadSHA) ||
 			proof.BaseSHA != o.BaseSHA || proof.HeadSHA != o.HeadSHA {
 			return errors.New("test merge proof does not match the open mergeable observation")
 		}

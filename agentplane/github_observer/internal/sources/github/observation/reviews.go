@@ -1,8 +1,9 @@
-package model
+package observation
 
 import (
 	"time"
 
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // GitHub source validation shares a package name with the subscription model.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
@@ -22,8 +23,8 @@ const (
 	ReviewDismissed        ReviewState = "DISMISSED"
 )
 
-// ReviewObservation is one submitted or dismissed pull request review, as returned by REST or a webhook.
-type ReviewObservation struct {
+// Review is one submitted or dismissed pull request review, as returned by REST or a webhook.
+type Review struct {
 	ID          int64       `json:"id"`
 	Reviewer    Reviewer    `json:"reviewer"`
 	State       ReviewState `json:"state"`
@@ -34,8 +35,8 @@ type ReviewObservation struct {
 	Action      *string     `json:"action,omitempty"`
 }
 
-// PRLifecycleObservation is the lifecycle subset that can be recovered from the current PR snapshot.
-type PRLifecycleObservation struct {
+// PRLifecycle is the lifecycle subset that can be recovered from the current PR snapshot.
+type PRLifecycle struct {
 	PullRequestNumber int64            `json:"pullRequestNumber"`
 	State             PullRequestState `json:"state"`
 	HeadSHA           string           `json:"headSha"`
@@ -45,21 +46,21 @@ type PRLifecycleObservation struct {
 }
 
 // NormalizeReview validates and normalizes one review observation.
-func NormalizeReview(review ReviewObservation) (ReviewObservation, error) {
+func NormalizeReview(review Review) (Review, error) {
 	if review.ID <= 0 || review.Reviewer.ID <= 0 {
-		return ReviewObservation{}, model.Invalid("review observation must name a review and reviewer above 0")
+		return Review{}, model.Invalid("review observation must name a review and reviewer above 0")
 	}
 	if err := model.CheckText("reviewer login", review.Reviewer.Login, 1, 255); err != nil {
-		return ReviewObservation{}, err
+		return Review{}, err
 	}
-	if !IsCommitSHA(review.CommitSHA) {
-		return ReviewObservation{}, model.Invalid("review observation commit SHA is invalid")
+	if !githubmodel.IsCommitSHA(review.CommitSHA) {
+		return Review{}, model.Invalid("review observation commit SHA is invalid")
 	}
 	if err := model.CheckText("review body", review.Body, 0, 65536); err != nil {
-		return ReviewObservation{}, err
+		return Review{}, err
 	}
 	if err := model.CheckText("review HTML URL", review.HTMLURL, 0, 4096); err != nil {
-		return ReviewObservation{}, err
+		return Review{}, err
 	}
 	var expectedAction string
 	switch review.State {
@@ -68,12 +69,12 @@ func NormalizeReview(review ReviewObservation) (ReviewObservation, error) {
 	case ReviewDismissed:
 		expectedAction = "dismissed"
 	default:
-		return ReviewObservation{}, model.Invalid("review observation state is invalid")
+		return Review{}, model.Invalid("review observation state is invalid")
 	}
 	if review.Action == nil {
 		review.Action = &expectedAction
 	} else if *review.Action != "submitted" && *review.Action != "dismissed" && *review.Action != "edited" {
-		return ReviewObservation{}, model.Invalid("review observation action is invalid")
+		return Review{}, model.Invalid("review observation action is invalid")
 	}
 	if review.SubmittedAt != nil {
 		value := review.SubmittedAt.UTC().Truncate(time.Microsecond)
@@ -83,20 +84,20 @@ func NormalizeReview(review ReviewObservation) (ReviewObservation, error) {
 }
 
 // NormalizePRLifecycle validates one lifecycle observation recovered from the current PR snapshot.
-func NormalizePRLifecycle(observation PRLifecycleObservation) (PRLifecycleObservation, error) {
-	if observation.PullRequestNumber <= 0 || !IsCommitSHA(observation.HeadSHA) {
-		return PRLifecycleObservation{}, model.Invalid("pull request lifecycle must name a positive PR and commit SHA")
+func NormalizePRLifecycle(observation PRLifecycle) (PRLifecycle, error) {
+	if observation.PullRequestNumber <= 0 || !githubmodel.IsCommitSHA(observation.HeadSHA) {
+		return PRLifecycle{}, model.Invalid("pull request lifecycle must name a positive PR and commit SHA")
 	}
 	switch observation.State {
 	case PullRequestOpen, PullRequestClosed, PullRequestMerged:
 	default:
-		return PRLifecycleObservation{}, model.Invalid("pull request lifecycle state is invalid")
+		return PRLifecycle{}, model.Invalid("pull request lifecycle state is invalid")
 	}
 	if err := model.CheckText("pull request base ref", observation.BaseRef, 1, 255); err != nil {
-		return PRLifecycleObservation{}, err
+		return PRLifecycle{}, err
 	}
-	if observation.Action != nil && !actionPattern.MatchString(*observation.Action) {
-		return PRLifecycleObservation{}, model.Invalid("pull request lifecycle action is invalid")
+	if observation.Action != nil && !githubmodel.IsActionName(*observation.Action) {
+		return PRLifecycle{}, model.Invalid("pull request lifecycle action is invalid")
 	}
 	return observation, nil
 }

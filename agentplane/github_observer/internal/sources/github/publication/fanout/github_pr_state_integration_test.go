@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	githubtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
@@ -29,14 +30,14 @@ func prStateObservationEntries(t *testing.T, entries []githubtesting.Entry) []gi
 	return observations
 }
 
-func testPRReview(id int64, state githubmodel.ReviewState, sha string) githubmodel.ReviewObservation {
-	return githubmodel.ReviewObservation{
-		ID: id, Reviewer: githubmodel.Reviewer{ID: 41, Login: "reviewer"}, State: state,
+func testPRReview(id int64, state observation.ReviewState, sha string) observation.Review {
+	return observation.Review{
+		ID: id, Reviewer: observation.Reviewer{ID: 41, Login: "reviewer"}, State: state,
 		CommitSHA: sha, Body: "review body", HTMLURL: "https://github.com/test-owner/test-repo/pull/7#pullrequestreview-" + fmt.Sprint(id),
 	}
 }
 
-func (g githubFixture) pollReviews(t *testing.T, subject githubstate.SubjectKey, reviews []githubmodel.ReviewObservation) {
+func (g githubFixture) pollReviews(t *testing.T, subject githubstate.SubjectKey, reviews []observation.Review) {
 	t.Helper()
 	key := githubstate.ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject}
 	lease, err := g.state.Acquire(t.Context(), key)
@@ -61,19 +62,19 @@ func (g githubFixture) pollReviews(t *testing.T, subject githubstate.SubjectKey,
 	}
 }
 
-func reviewDelivery(g githubFixture, number int64, observation githubmodel.ReviewObservation, action string) githubstate.Ingest {
-	observation.Action = &action
+func reviewDelivery(g githubFixture, number int64, observed observation.Review, action string) githubstate.Ingest {
+	observed.Action = &action
 	ingest := g.delivery(string(githubmodel.EventPullRequestReview), withAction(action), onPullRequest(number))
-	ingest.Review = &githubstate.PRReviewObservation{PullRequestNumber: number, Review: observation}
+	ingest.Review = &githubstate.PRReviewObservation{PullRequestNumber: number, Review: observed}
 	return ingest
 }
 
-func lifecycleDelivery(g githubFixture, number int64, state githubmodel.PullRequestState, head, baseRef, action string) githubstate.Ingest {
-	observation := githubmodel.PRLifecycleObservation{
+func lifecycleDelivery(g githubFixture, number int64, state observation.PullRequestState, head, baseRef, action string) githubstate.Ingest {
+	observed := observation.PRLifecycle{
 		PullRequestNumber: number, State: state, HeadSHA: head, BaseRef: baseRef, Action: &action,
 	}
 	ingest := g.delivery(string(githubmodel.EventPullRequest), withAction(action), onPullRequest(number))
-	ingest.Lifecycle = &observation
+	ingest.Lifecycle = &observed
 	return ingest
 }
 
@@ -88,17 +89,17 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 			source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
 			first := g.follow(t, source)
 			second := g.follow(t, source)
-			g.observePullRequest(t, first, githubmodel.PullRequestObservation{
+			g.observePullRequest(t, first, observation.PullRequest{
 				BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-				State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+				State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 			})
 
-			review := testPRReview(7001, githubmodel.ReviewApproved, commitB) // A review may refer to an older head.
+			review := testPRReview(7001, observation.ReviewApproved, commitB) // A review may refer to an older head.
 			if webhookFirst {
 				g.ingest(t, reviewDelivery(g, 7, review, "submitted"))
-				g.pollReviews(t, first.Subject, []githubmodel.ReviewObservation{review})
+				g.pollReviews(t, first.Subject, []observation.Review{review})
 			} else {
-				g.pollReviews(t, first.Subject, []githubmodel.ReviewObservation{review})
+				g.pollReviews(t, first.Subject, []observation.Review{review})
 				g.ingest(t, reviewDelivery(g, 7, review, "submitted"))
 			}
 
@@ -114,11 +115,11 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 			if !slices.Contains(entries[0].SubscriptionIDs, first.ID) || !slices.Contains(entries[0].SubscriptionIDs, second.ID) {
 				t.Errorf("shared observation subscriptions = %v, want both subscribers", entries[0].SubscriptionIDs)
 			}
-			var payload githubmodel.ReviewObservation
+			var payload observation.Review
 			if err := json.Unmarshal(entries[0].Payload, &payload); err != nil {
 				t.Fatal(err)
 			}
-			if payload.ID != review.ID || payload.CommitSHA != commitB || payload.State != githubmodel.ReviewApproved {
+			if payload.ID != review.ID || payload.CommitSHA != commitB || payload.State != observation.ReviewApproved {
 				t.Errorf("review observation = %+v, want review on its original commit", payload)
 			}
 
@@ -146,21 +147,21 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	})
 	submitted := g.follow(t, submittedSource)
 	dismissed := g.follow(t, dismissedSource)
-	g.observePullRequest(t, submitted, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, submitted, observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 	})
 
-	approved := testPRReview(7002, githubmodel.ReviewApproved, commitB)
-	g.pollReviews(t, submitted.Subject, []githubmodel.ReviewObservation{approved})
+	approved := testPRReview(7002, observation.ReviewApproved, commitB)
+	g.pollReviews(t, submitted.Subject, []observation.Review{approved})
 	g.reconcileSubscription(t, submitted)
 	g.reconcileSubscription(t, dismissed)
 	if got := len(prStateObservationEntries(t, g.entries(t, g.sessionID))); got != 1 {
 		t.Fatalf("submitted-only review observations after approval = %d, want one", got)
 	}
 
-	dismissal := testPRReview(7002, githubmodel.ReviewDismissed, commitB)
-	g.pollReviews(t, submitted.Subject, []githubmodel.ReviewObservation{dismissal})
+	dismissal := testPRReview(7002, observation.ReviewDismissed, commitB)
+	g.pollReviews(t, submitted.Subject, []observation.Review{dismissal})
 	g.reconcileSubscription(t, submitted)
 	g.reconcileSubscription(t, dismissed)
 	entries := prStateObservationEntries(t, g.entries(t, g.sessionID))
@@ -169,16 +170,16 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	}
 	var dismissedCount, submittedCount int
 	for _, entry := range entries {
-		var review githubmodel.ReviewObservation
+		var review observation.Review
 		if err := json.Unmarshal(entry.Payload, &review); err != nil {
 			t.Fatal(err)
 		}
-		if review.State == githubmodel.ReviewDismissed {
+		if review.State == observation.ReviewDismissed {
 			dismissedCount++
 			if !slices.Contains(entry.SubscriptionIDs, dismissed.ID) || slices.Contains(entry.SubscriptionIDs, submitted.ID) {
 				t.Errorf("dismissed transition subscriptions = %v, want dismissed-only", entry.SubscriptionIDs)
 			}
-		} else if review.State == githubmodel.ReviewApproved {
+		} else if review.State == observation.ReviewApproved {
 			submittedCount++
 			if !slices.Contains(entry.SubscriptionIDs, submitted.ID) || slices.Contains(entry.SubscriptionIDs, dismissed.ID) {
 				t.Errorf("submitted transition subscriptions = %v, want submitted-only", entry.SubscriptionIDs)
@@ -199,11 +200,11 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	if len(lateEntries) != 1 {
 		t.Fatalf("late review current snapshot = %d, want one current fact", len(lateEntries))
 	}
-	var current githubmodel.ReviewObservation
+	var current observation.Review
 	if err := json.Unmarshal(lateEntries[0].Payload, &current); err != nil {
 		t.Fatal(err)
 	}
-	if current.State != githubmodel.ReviewDismissed || current.CommitSHA != commitB {
+	if current.State != observation.ReviewDismissed || current.CommitSHA != commitB {
 		t.Errorf("late current review = %+v, want dismissed review on original commit", current)
 	}
 }
@@ -212,12 +213,12 @@ func TestGitHubPRReviewDescriptionChangesDoNotAdvanceOrRewriteObservation(t *tes
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7},
 		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}))
-	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, sub, observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 	})
-	review := testPRReview(7010, githubmodel.ReviewApproved, commitB)
-	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{review})
+	review := testPRReview(7010, observation.ReviewApproved, commitB)
+	g.pollReviews(t, sub.Subject, []observation.Review{review})
 
 	var firstSequence int64
 	var firstBody, firstLogin string
@@ -230,7 +231,7 @@ func TestGitHubPRReviewDescriptionChangesDoNotAdvanceOrRewriteObservation(t *tes
 	descriptiveChange := review
 	descriptiveChange.Reviewer.Login = "renamed-login"
 	descriptiveChange.Body = "edited review text"
-	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{descriptiveChange})
+	g.pollReviews(t, sub.Subject, []observation.Review{descriptiveChange})
 
 	var nextSequence int64
 	var nextBody, nextLogin string
@@ -256,13 +257,13 @@ func TestGitHubPRLifecyclePollProjectsCloseAndReopenActions(t *testing.T) {
 		Event: githubmodel.EventPullRequest, Actions: []string{"closed", "reopened"},
 	})
 	sub := g.follow(t, source)
-	open := githubmodel.PullRequestObservation{
+	open := observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 	}
 	g.observePullRequest(t, sub, open)
 	closed := open
-	closed.State = githubmodel.PullRequestClosed
+	closed.State = observation.PullRequestClosed
 	g.observePullRequest(t, sub, closed)
 	g.observePullRequest(t, sub, open)
 	g.reconcileSubscription(t, sub)
@@ -273,7 +274,7 @@ func TestGitHubPRLifecyclePollProjectsCloseAndReopenActions(t *testing.T) {
 	}
 	wantActions := []string{"closed", "reopened"}
 	for i, entry := range entries {
-		var lifecycle githubmodel.PRLifecycleObservation
+		var lifecycle observation.PRLifecycle
 		if err := json.Unmarshal(entry.Payload, &lifecycle); err != nil {
 			t.Fatal("decode lifecycle payload:", err)
 		}
@@ -298,30 +299,30 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 		Event: githubmodel.EventPullRequest, Actions: []string{"closed"},
 	})
 	closed := g.followIn(t, "closed-pr", closedSource)
-	g.observePullRequest(t, closed, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, closed, observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 	})
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_event WHERE repository_id = $1 AND pull_request_number = 7`, g.repository); got != 0 {
 		t.Fatalf("initial API OPEN state emitted %d lifecycle events, want quiet baseline", got)
 	}
 
 	// The poll catches a close whose webhook was missed and infers the action from the prior OPEN state.
-	g.observePullRequest(t, closed, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, closed, observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestClosed, Mergeability: observation.MergeabilityUnknown,
 	})
-	g.ingest(t, lifecycleDelivery(g, 7, githubmodel.PullRequestClosed, commitA, "main", "closed"))
+	g.ingest(t, lifecycleDelivery(g, 7, observation.PullRequestClosed, commitA, "main", "closed"))
 	g.reconcileSubscription(t, closed)
 	closedEntries := prStateObservationEntries(t, g.entries(t, closed.SessionID))
 	if len(closedEntries) != 1 {
 		t.Fatalf("recovered closed lifecycle entries = %d, want one", len(closedEntries))
 	}
-	var closedPayload githubmodel.PRLifecycleObservation
+	var closedPayload observation.PRLifecycle
 	if err := json.Unmarshal(closedEntries[0].Payload, &closedPayload); err != nil {
 		t.Fatal(err)
 	}
-	if closedPayload.State != githubmodel.PullRequestClosed || closedPayload.Action == nil || *closedPayload.Action != "closed" {
+	if closedPayload.State != observation.PullRequestClosed || closedPayload.Action == nil || *closedPayload.Action != "closed" {
 		t.Errorf("recovered lifecycle payload = %+v, want closed action", closedPayload)
 	}
 
@@ -331,11 +332,11 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 		Event: githubmodel.EventPullRequest, Actions: []string{"reopened"},
 	})
 	reopened := g.followIn(t, "reopened-pr", reopenedSource)
-	g.observePullRequest(t, reopened, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, reopened, observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitC, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 	})
-	g.ingest(t, lifecycleDelivery(g, 8, githubmodel.PullRequestOpen, commitC, "main", "reopened"))
+	g.ingest(t, lifecycleDelivery(g, 8, observation.PullRequestOpen, commitC, "main", "reopened"))
 	g.reconcileSubscription(t, reopened)
 	if got := len(prStateObservationEntries(t, g.entries(t, reopened.SessionID))); got != 0 {
 		t.Errorf("same-state reopened generated observations = %d, want zero", got)
@@ -359,9 +360,9 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 		{
 			name: "pull request lifecycle change",
 			act: func(t *testing.T, g githubFixture, sub githubSubscription) {
-				g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+				g.observePullRequest(t, sub, observation.PullRequest{
 					BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-					State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
+					State: observation.PullRequestClosed, Mergeability: observation.MergeabilityUnknown,
 				})
 			},
 		},
@@ -375,14 +376,14 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 		t.Run(test.name, func(t *testing.T) {
 			g := newGitHubFixture(t)
 			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}))
-			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+			g.observePullRequest(t, sub, observation.PullRequest{
 				BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-				State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+				State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 			})
 			key := githubstate.ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject}
 			lease := statetest.Acquire(t, g.state, key)
 			test.act(t, g, sub)
-			err := g.state.CompleteReviews(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), []githubmodel.ReviewObservation{testPRReview(7003, githubmodel.ReviewApproved, commitB)})
+			err := g.state.CompleteReviews(t.Context(), *lease, statetest.Validate(t, g.state, g.access()), []observation.Review{testPRReview(7003, observation.ReviewApproved, commitB)})
 			var deferred *githubstate.RefreshDeferredError
 			if !errors.As(err, &deferred) {
 				t.Fatalf("stale review success error = %v, want deferred write fence", err)
@@ -400,11 +401,11 @@ func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
 	sub := g.follow(t, source)
-	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, sub, observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 	})
-	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{testPRReview(7004, githubmodel.ReviewCommented, commitB)})
+	g.pollReviews(t, sub.Subject, []observation.Review{testPRReview(7004, observation.ReviewCommented, commitB)})
 	g.reconcileSubscription(t, sub)
 	before := prStateObservationEntries(t, g.entries(t, sub.SessionID))
 	if len(before) != 1 {
@@ -438,18 +439,18 @@ func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 
 func TestPRWebhookCoverageMatchesTheStoredTransition(t *testing.T) {
 	g := newGitHubFixture(t)
-	approved := testPRReview(101, githubmodel.ReviewApproved, commitA)
-	dismissed := testPRReview(101, githubmodel.ReviewDismissed, commitA)
+	approved := testPRReview(101, observation.ReviewApproved, commitA)
+	dismissed := testPRReview(101, observation.ReviewDismissed, commitA)
 	for _, test := range []struct {
 		name     string
 		delivery githubstate.Ingest
 		covered  bool
 	}{
-		{"opened", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "opened"), true},
-		{"duplicate open", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "opened"), true},
-		{"different action", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "main", "reopened"), false},
-		{"base edit", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "next", "edited"), true},
-		{"same-state edit", lifecycleDelivery(g, 7, githubmodel.PullRequestOpen, commitA, "next", "edited"), false},
+		{"opened", lifecycleDelivery(g, 7, observation.PullRequestOpen, commitA, "main", "opened"), true},
+		{"duplicate open", lifecycleDelivery(g, 7, observation.PullRequestOpen, commitA, "main", "opened"), true},
+		{"different action", lifecycleDelivery(g, 7, observation.PullRequestOpen, commitA, "main", "reopened"), false},
+		{"base edit", lifecycleDelivery(g, 7, observation.PullRequestOpen, commitA, "next", "edited"), true},
+		{"same-state edit", lifecycleDelivery(g, 7, observation.PullRequestOpen, commitA, "next", "edited"), false},
 		{"approval", reviewDelivery(g, 7, approved, "submitted"), true},
 		{"duplicate approval", reviewDelivery(g, 7, approved, "submitted"), true},
 		{"review edit", reviewDelivery(g, 7, approved, "edited"), false},
@@ -483,14 +484,14 @@ func TestPollSupersedesQueuedPRStateWithoutDroppingRawActions(t *testing.T) {
 	g := routedFixture(t, "targeted")
 	ctx := t.Context()
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-	open := githubmodel.PullRequestObservation{
+	open := observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown,
 	}
 	g.observePullRequest(t, sub, open)
-	approval := testPRReview(11, githubmodel.ReviewApproved, commitA)
+	approval := testPRReview(11, observation.ReviewApproved, commitA)
 	for _, d := range []githubstate.Ingest{
-		lifecycleDelivery(g, 7, githubmodel.PullRequestClosed, commitA, "main", "closed"),
+		lifecycleDelivery(g, 7, observation.PullRequestClosed, commitA, "main", "closed"),
 		reviewDelivery(g, 7, approval, "submitted"),
 	} {
 		if ok, err := g.coordinator.Receive(ctx, d); err != nil || !ok {
@@ -499,7 +500,7 @@ func TestPollSupersedesQueuedPRStateWithoutDroppingRawActions(t *testing.T) {
 	}
 	// Even a poll that confirms unchanged state supersedes a queued close.
 	g.observePullRequest(t, sub, open)
-	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{testPRReview(11, githubmodel.ReviewChangesRequested, commitA)})
+	g.pollReviews(t, sub.Subject, []observation.Review{testPRReview(11, observation.ReviewChangesRequested, commitA)})
 	for range 2 {
 		if ok, err := g.coordinator.ApplyNextReceipt(ctx); err != nil || !ok {
 			t.Fatalf("apply = %v, %v", ok, err)

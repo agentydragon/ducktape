@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
@@ -18,15 +19,15 @@ func TestPullRequestCommentsSelectsEndpointPaginatesAndPreservesFacts(t *testing
 		path       string
 		firstPage  string
 		secondPage string
-		want       []githubmodel.CommentObservation
+		want       []observation.Comment
 	}{
 		"issue comments": {
 			event:      githubmodel.EventIssueComment,
 			path:       "/repos/owner/repo/issues/7/comments",
 			firstPage:  `[{"id":11,"user":{"id":21,"login":"alice"},"created_at":"2026-10-27T03:02:03+02:00","updated_at":"2026-10-27T03:03:03+02:00","body":"issue comment","html_url":"https://github.test/comments/11"}]`,
 			secondPage: `[{"id":12,"created_at":"2026-10-27T01:04:05Z","updated_at":"2026-10-27T01:04:05Z","body":"deleted author","html_url":"https://github.test/comments/12"}]`,
-			want: []githubmodel.CommentObservation{
-				{ID: 11, User: &githubmodel.Reviewer{ID: 21, Login: "alice"}, CreatedAt: time.Date(2026, 10, 27, 1, 2, 3, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 3, 3, 0, time.UTC), Body: "issue comment", HTMLURL: "https://github.test/comments/11"},
+			want: []observation.Comment{
+				{ID: 11, User: &observation.Reviewer{ID: 21, Login: "alice"}, CreatedAt: time.Date(2026, 10, 27, 1, 2, 3, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 3, 3, 0, time.UTC), Body: "issue comment", HTMLURL: "https://github.test/comments/11"},
 				{ID: 12, CreatedAt: time.Date(2026, 10, 27, 1, 4, 5, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 4, 5, 0, time.UTC), Body: "deleted author", HTMLURL: "https://github.test/comments/12"},
 			},
 		},
@@ -35,8 +36,8 @@ func TestPullRequestCommentsSelectsEndpointPaginatesAndPreservesFacts(t *testing
 			path:       "/repos/owner/repo/pulls/7/comments",
 			firstPage:  `[{"id":31,"user":{"id":41,"login":"bob"},"created_at":"2026-10-27T01:02:03Z","updated_at":"2026-10-27T01:05:06Z","body":"inline comment","html_url":"https://github.test/comments/31","path":"main.go","line":8,"original_line":7,"start_line":6,"original_start_line":5,"position":9,"original_position":8,"commit_id":"current-sha","original_commit_id":"original-sha","diff_hunk":"@@ -1 +1 @@","side":"RIGHT","start_side":"LEFT","subject_type":"line","in_reply_to_id":30}]`,
 			secondPage: `[{"id":32,"created_at":"2026-10-27T01:06:07Z","updated_at":"2026-10-27T01:06:07Z","body":"second page","html_url":"https://github.test/comments/32"}]`,
-			want: []githubmodel.CommentObservation{
-				{ID: 31, User: &githubmodel.Reviewer{ID: 41, Login: "bob"}, CreatedAt: time.Date(2026, 10, 27, 1, 2, 3, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 5, 6, 0, time.UTC), Body: "inline comment", HTMLURL: "https://github.test/comments/31", Path: "main.go", Line: new(8), OriginalLine: new(7), StartLine: new(6), OriginalStartLine: new(5), Position: new(9), OriginalPosition: new(8), CommitSHA: "current-sha", OriginalCommitSHA: "original-sha", DiffHunk: "@@ -1 +1 @@", Side: "RIGHT", StartSide: "LEFT", SubjectType: "line", InReplyToID: new(int64(30))},
+			want: []observation.Comment{
+				{ID: 31, User: &observation.Reviewer{ID: 41, Login: "bob"}, CreatedAt: time.Date(2026, 10, 27, 1, 2, 3, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 5, 6, 0, time.UTC), Body: "inline comment", HTMLURL: "https://github.test/comments/31", Path: "main.go", Line: new(8), OriginalLine: new(7), StartLine: new(6), OriginalStartLine: new(5), Position: new(9), OriginalPosition: new(8), CommitSHA: "current-sha", OriginalCommitSHA: "original-sha", DiffHunk: "@@ -1 +1 @@", Side: "RIGHT", StartSide: "LEFT", SubjectType: "line", InReplyToID: new(int64(30))},
 				{ID: 32, CreatedAt: time.Date(2026, 10, 27, 1, 6, 7, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 27, 1, 6, 7, 0, time.UTC), Body: "second page", HTMLURL: "https://github.test/comments/32"},
 			},
 		},

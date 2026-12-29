@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
@@ -36,10 +37,10 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 	}
 	var snapshot githubstoragecodec.MergeabilityPayload
 	snapshot.PullRequestNumber = number
-	snapshot.PreviousMergeability = githubmodel.MergeabilityUnknown
+	snapshot.PreviousMergeability = observation.MergeabilityUnknown
 	mergeabilityHeadRow, err := tx.Queries.MergeabilityHead(ctx, int64(subject.RepositoryID), int64(number))
-	state := githubmodel.PullRequestState(mergeabilityHeadRow.State)
-	snapshot.Mergeability = githubmodel.MergeableState(mergeabilityHeadRow.Mergeability)
+	state := observation.PullRequestState(mergeabilityHeadRow.State)
+	snapshot.Mergeability = observation.MergeableState(mergeabilityHeadRow.Mergeability)
 	snapshot.BaseRef = mergeabilityHeadRow.BaseRef
 	snapshot.HeadSHA = mergeabilityHeadRow.HeadSha
 	snapshot.BaseSHA = mergeabilityHeadRow.BaseSha
@@ -57,7 +58,7 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 		RepositoryID:      int64(subject.RepositoryID),
 		PullRequestNumber: int64(number),
 		Sequence:          after,
-		Limit:             int32(githubmodel.DeliveryPageSize),
+		Limit:             int32(DeliveryPageSize),
 	})
 	if err != nil {
 		return page{}, err
@@ -73,13 +74,13 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 		e.payload = mergeabilityEventsRow.PayloadJson
 		events = append(events, e)
 	}
-	result := page{more: len(events) == githubmodel.DeliveryPageSize}
+	result := page{more: len(events) == DeliveryPageSize}
 	for _, e := range events {
 		identity := githubmodel.MergeabilityEvent{AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Sequence: e.sequence}
 		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: e.payload})
 		after = max(after, e.sequence)
 	}
-	if !initialized && len(events) == 0 && state == githubmodel.PullRequestOpen && snapshot.Mergeability == githubmodel.Conflicting {
+	if !initialized && len(events) == 0 && state == observation.PullRequestOpen && snapshot.Mergeability == observation.Conflicting {
 		payload, err := json.Marshal(snapshot)
 		if err != nil {
 			return page{}, err
@@ -89,7 +90,7 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 		}
 		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: payload})
 	}
-	initialized = initialized || len(result.entries) > 0 || state != githubmodel.PullRequestOpen || snapshot.Mergeability != githubmodel.MergeabilityUnknown
+	initialized = initialized || len(result.entries) > 0 || state != observation.PullRequestOpen || snapshot.Mergeability != observation.MergeabilityUnknown
 	result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
 		return tx.Queries.AdvanceMergeability(ctx, subscriptionID, after, initialized)
 	})

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	githubfilters "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -162,7 +163,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("before follow"))
 
 	const secondInstallation = 22
-	secondBaseGrant := statetest.Grant(t, g.state, g.app, secondInstallation, model.Repository{ID: g.repository, Name: testRepositoryName})
+	secondBaseGrant := statetest.Grant(t, g.state, g.app, secondInstallation, observation.Repository{ID: g.repository, Name: testRepositoryName})
 	fork := g.fork(1000)
 	const forkInstallation = 23
 	forkGrant := statetest.Grant(t, g.state, g.app, forkInstallation, fork)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
@@ -237,7 +238,7 @@ func TestCheckRunStatesRemainDistinctAndOnlyDefaultCompletionNotifies(t *testing
 		if len(entries) != index+1 {
 			t.Fatalf("after %s: entries = %d, want %d distinct native states", status, len(entries), index+1)
 		}
-		var run githubmodel.CheckRun
+		var run observation.CheckRun
 		if err := json.Unmarshal(entries[index].Payload, &run); err != nil {
 			t.Fatal(err)
 		}

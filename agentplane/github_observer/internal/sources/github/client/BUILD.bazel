@@ -21,6 +21,7 @@ go_library(
     deps = [
         "//agentplane/github_observer:config_go_proto",
         "//agentplane/github_observer/internal/durations",
+        "//agentplane/github_observer/internal/sources/github/observation",
         "//agentplane/observability",
         "//agentplane/subscriptions/github/model",
         "@com_github_bradleyfalzon_ghinstallation_v2//:ghinstallation",
@@ -44,6 +45,7 @@ go_test(
     embed = [":client"],
     deps = [
         "//agentplane/github_observer:config_go_proto",
+        "//agentplane/github_observer/internal/sources/github/observation",
         "//agentplane/github_observer/internal/sources/github/testing",
         "//agentplane/subscriptions/github/model",
         "@com_github_google_go_github_v93//github",
