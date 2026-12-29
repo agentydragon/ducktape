@@ -64,12 +64,8 @@ func (p *harnessHostProxy) ListSessions(ctx context.Context, request *harnesshos
 	if err != nil {
 		return nil, err
 	}
-	var header metadata.MD
-	response, err := connection.harnessHost.ListSessions(ctx, request, grpc.Header(&header))
+	response, err := connection.harnessHost.ListSessions(ctx, request)
 	if err != nil {
-		return nil, err
-	}
-	if err := harnesshost.RequireSessionVersion(header); err != nil {
 		return nil, err
 	}
 	if err := grpc.SetHeader(ctx, metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
@@ -89,20 +85,16 @@ func (p *harnessHostProxy) WatchSessions(request *harnesshostpb.WatchSessionsReq
 	if err != nil {
 		return err
 	}
-	// Header reads no protobuf frames. Legacy SessionSummary fields collide with
-	// Session, so reject old Runtimes before the first Recv can decode their data.
-	header, err := upstream.Header()
+	// Answer the caller's header only once the Runtime has answered its own.
+	_, err = upstream.Header()
 	// Cancellation can return an empty header without an error. Connection loss
-	// remains an incarnation-fence error, not an unsupported-version diagnosis.
+	// remains an incarnation-fence error.
 	select {
 	case <-connection.Ended:
 		return connection.Err()
 	default:
 	}
 	if err != nil {
-		return err
-	}
-	if err := harnesshost.RequireSessionVersion(header); err != nil {
 		return err
 	}
 	if err := stream.SendHeader(metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {

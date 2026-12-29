@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 )
 
@@ -33,7 +32,6 @@ func (target harnessHostTarget) watchActivity(ctx context.Context, apply func(*h
 	})
 }
 
-// Both hosts validate headers before Recv, so incompatible Session bytes are never decoded.
 func consumeActivity(ctx context.Context, client harnesshostpb.HarnessHostClient, timeout time.Duration, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -44,15 +42,11 @@ func consumeActivity(ctx context.Context, client harnesshostpb.HarnessHostClient
 	if err != nil {
 		return err
 	}
-	header, err := stream.Header()
-	if err != nil {
+	if _, err := stream.Header(); err != nil {
 		return err
 	}
 	if !headerTimeout.Stop() {
 		return context.DeadlineExceeded
-	}
-	if err := harnesshost.RequireSessionVersion(header); err != nil {
-		return err
 	}
 	for {
 		frame, err := stream.Recv()

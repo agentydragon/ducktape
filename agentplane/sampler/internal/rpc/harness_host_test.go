@@ -129,8 +129,8 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	if err != nil || len(listed.GetSessions()) != 1 || listed.Sessions[0].GetActiveTurnId() != "input" || listed.Sessions[0].GetPendingCommands() != 3 {
 		t.Fatalf("list=%v err=%v", listed, err)
 	}
-	if err := harnesshost.RequireSessionVersion(transport.header); err != nil {
-		t.Fatal(err)
+	if got := transport.header.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
+		t.Fatalf("ListSessions version header = %q", got)
 	}
 	hidden, err := h.ListSessions(grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.ActionsURI), &hostTransport{}), &harnesshostpb.ListSessionsRequest{})
 	if err != nil || len(hidden.GetSessions()) != 0 {
@@ -251,8 +251,8 @@ func hostWatchBatch(t *testing.T, stream *hostWatchStream) []*harnesshostpb.Sess
 		select {
 		case frame := <-stream.messages:
 			if frame.GetCaughtUp() != nil {
-				if err := harnesshost.RequireSessionVersion(stream.header); err != nil {
-					t.Fatal(err)
+				if got := stream.header.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
+					t.Fatalf("WatchSessions version header = %q", got)
 				}
 				return sessions
 			}

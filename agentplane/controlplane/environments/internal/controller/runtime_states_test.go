@@ -307,12 +307,6 @@ func TestAssignmentFencesOldBootAndWithdrawal(t *testing.T) {
 	if first == nil || first.Generation != 1 || first.Admission != environmentapi.RuntimeServing {
 		t.Fatal(first)
 	}
-	legacyPort := *first
-	legacyPort.Port = 0
-	environment.Status.RuntimeAssignment = &legacyPort
-	if same := expectedRuntime(environment, w, snap, true, snap.LastSeen); same.Generation != first.Generation {
-		t.Fatalf("implicit legacy port advanced assignment generation: %v", same)
-	}
 	environment.Status.RuntimeAssignment = first
 	w.pod.Status.PodIP = "10.1.2.4"
 	next := expectedRuntime(environment, w, snap, true, snap.LastSeen)

@@ -49,11 +49,7 @@ func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessio
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := connection.Runtime.GetStatus(ctx, request)
-	if err != nil {
-		return nil, err
-	}
-	return runtimeDiagnostics(snapshot), nil
+	return connection.Runtime.GetStatus(ctx, request)
 }
 
 func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error) {

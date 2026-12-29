@@ -246,9 +246,7 @@ checkpoints from Runtime change notifications. Intermediate states may coalesce;
 polling or historical replay. A reconnect rebuilds the small per-Environment inventory from a fresh
 snapshot, without a resume token. Harness process diagnostics remain in `EnvironmentRuntime.GetStatus`.
 
-Both status RPCs send `x-agentplane-harness-host-session-version: 1` in initial metadata. Readers
-must require this version before accepting status, and before receiving any watch frame: earlier
-Runtimes used incompatible `SessionSummary` fields at the same numbers. The Environments proxy
-checks the upstream watch header before decoding frames and forwards the version to its callers.
+Both status RPCs still send `x-agentplane-harness-host-session-version: 1` in initial metadata for
+readers that required it; current readers ignore it.
 Missing, duplicate or unsupported versions fail with `FailedPrecondition`. An older proxy does not
 forward the marker, so a reader must treat that route as unobserved too.

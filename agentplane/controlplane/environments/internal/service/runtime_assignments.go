@@ -40,17 +40,13 @@ func runtimeAssignment(environment *environmentapi.Environment) (*environmentpb.
 	if assignment.Generation < 0 {
 		return nil, status.Error(codes.Internal, "stored Runtime assignment generation is negative")
 	}
-	port := assignment.Port
-	if port == 0 {
-		port = environmentapi.EnvironmentRuntimeServicePort
-	}
 	return &environmentpb.RuntimeAssignment{
 		EnvironmentUid:  string(environment.UID),
 		EnvironmentName: environment.Name,
 		Generation:      uint64(assignment.Generation),
 		IncarnationUid:  assignment.IncarnationUID,
 		Host:            assignment.Host,
-		Port:            uint32(port),
+		Port:            uint32(assignment.Port),
 		ExpectedPeerUri: assignment.ExpectedPeerURI,
 		Admission:       assignment.Admission,
 		AcceptedBootId:  assignment.AcceptedBootID,

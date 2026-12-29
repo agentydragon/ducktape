@@ -22,7 +22,6 @@ go_library(
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/environmentapi",
-        "//agentplane/controlplane/environments/internal/createintent",
         "//agentplane/controlplane/environments/internal/recordstore/details:details_go_proto",
         "//agentplane/controlplane/environments/internal/sqlcdb",
         "//agentplane/controlplane/environments/migrations",

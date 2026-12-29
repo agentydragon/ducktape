@@ -190,7 +190,6 @@ abandoned with its last observed cursor and buffered output, then returns contro
 Use the API to inspect the durable record:
 
 1. Call `HarnessHost.ListSessions` as the Session owner and select the matching `session_id`.
-   Verify the response header `x-agentplane-harness-host-session-version` is `1`.
    Inspect `central_sampler_v1.blocked` for the cause and detail. Confirm the Session is still blocked.
 2. With separate [History read access](../../history_service/README.md#read-and-follow-one-session),
    run `agentplane rpc history ReadSessionEvents '{"sessionId":"SESSION_ID","afterCursor":"0","limit":100}'`.

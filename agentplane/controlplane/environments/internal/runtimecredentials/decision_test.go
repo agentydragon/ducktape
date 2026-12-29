@@ -173,6 +173,37 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	}
 }
 
+// A running incarnation without a controller-issued credential is never kept: it is replaced
+// without asking PolicyService for anything.
+func TestIncarnationWithoutCredentialIsReplaced(t *testing.T) {
+	environment := &environmentapi.Environment{
+		Name: "environment", Namespace: "test", UID: "environment-uid",
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
+	}
+	running := kubevirtv1.RunStrategyAlways
+	for name, workload := range map[string]Workload{
+		"Pod": {Pod: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: environment.Name, UID: "pod-uid"}}},
+		"VM":  {VM: &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Name: environment.Name}, Spec: kubevirtv1.VirtualMachineSpec{RunStrategy: &running}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			credentials := &recordingRequester{}
+			requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: registration.Identity{Name: "agent", UID: "identity-uid"}}}
+			outcome, err := requests.Decide(context.Background(), environment, workload, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch outcome.(type) {
+			case ReplacePod, HaltMismatch:
+			default:
+				t.Fatalf("outcome = %#v, want the incarnation replaced", outcome)
+			}
+			if len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
+				t.Fatalf("credential requests = %+v, revocations = %+v", credentials.requests, credentials.revoked)
+			}
+		})
+	}
+}
+
 // An incarnation started before its registration was lost, as every running Environment was when
 // registrations moved stores, is replaced: PolicyService will not bind a registration it lacks, so
 // asking again would fail forever.

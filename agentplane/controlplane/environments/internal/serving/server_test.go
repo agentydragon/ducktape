@@ -912,7 +912,7 @@ func TestEnvironmentOwnerTakeover(t *testing.T) {
 	ctx := t.Context()
 	rows, db := recordstoretesting.Listening(t)
 	environment := &environmentapi.Environment{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}
-	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, Admission: environmentapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", ExpectedPeerURI: "spiffe://agentplane/runtime"}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, Admission: environmentapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", Port: environmentapi.EnvironmentRuntimeServicePort, ExpectedPeerURI: "spiffe://agentplane/runtime"}
 	environment.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
 	recordstoretesting.Record(t, db, environment)
 	claim := func(holder string, want bool) {

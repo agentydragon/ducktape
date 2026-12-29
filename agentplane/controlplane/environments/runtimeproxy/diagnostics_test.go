@@ -14,7 +14,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -48,10 +47,6 @@ func TestRuntimeDiagnosticsUsesFencedLiveConnection(t *testing.T) {
 	}
 	snapshot := &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: "diagnostic-boot", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	expected := proto.CloneOf(snapshot)
-	legacyRow := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), "legacy-session")
-	legacyRow = protowire.AppendVarint(protowire.AppendTag(legacyRow, 7, protowire.VarintType), 1)
-	// An old Runtime still returns field 2 after Environments contracts its descriptor.
-	snapshot.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 2, protowire.BytesType), legacyRow))
 	runtime := &diagnosticRuntime{observedRuntime: observedRuntime{environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: "diagnostic-boot"}, read: func() (*sessionpb.GetStatusResponse, error) { return snapshot, nil }}
 	server := grpc.NewServer(grpc.Creds(credentials))
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, runtime)

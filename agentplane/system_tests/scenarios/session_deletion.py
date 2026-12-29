@@ -52,13 +52,7 @@ def _retry_list_sessions_poll_error(error: BaseException) -> bool:
 async def _list_hosted_sessions(
     runner: harness_host_pb2_grpc.HarnessHostStub, metadata: tuple[tuple[str, str], ...]
 ) -> harness_host_pb2.ListSessionsResponse:
-    call = runner.ListSessions(harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=15)
-    headers = await call.initial_metadata()
-    if await call.code() == grpc.StatusCode.OK:
-        versions = [value for name, value in headers if name == "x-agentplane-harness-host-session-version"]
-        if versions != ["1"]:
-            raise RuntimeError(f"Unsupported HarnessHost session status version: {versions}")
-    return await call
+    return await runner.ListSessions(harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=15)
 
 
 @asynccontextmanager

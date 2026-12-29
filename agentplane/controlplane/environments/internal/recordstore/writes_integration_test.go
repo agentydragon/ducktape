@@ -334,7 +334,7 @@ func TestDeleteDrainsPersistedRuntimeAssignment(t *testing.T) {
 	if err := store.WriteSpec(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
-	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: environmentapi.RuntimeServing}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Port: environmentapi.EnvironmentRuntimeServicePort, Admission: environmentapi.RuntimeServing}
 	if err := store.WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
@@ -361,8 +361,8 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 	store := openMigrated(t)
 	environment := create(t, store, "assignment-fence")
 	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{
-		Generation: 7, IncarnationUID: "pod-7", Host: "10.0.0.7", ExpectedPeerURI: "spiffe://runner/7",
-		Admission: environmentapi.RuntimeServing, AcceptedBootID: "boot-7",
+		Generation: 7, IncarnationUID: "pod-7", Host: "10.0.0.7", Port: environmentapi.EnvironmentRuntimeServicePort,
+		ExpectedPeerURI: "spiffe://runner/7", Admission: environmentapi.RuntimeServing, AcceptedBootID: "boot-7",
 	}
 	if err := store.WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
@@ -418,7 +418,7 @@ func TestRuntimeAssignmentWriteRollsBackStatusWhenAssignmentFails(t *testing.T) 
 		FOR EACH ROW EXECUTE FUNCTION reject_runtime_assignment()`); err != nil {
 		t.Fatal(err)
 	}
-	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod", Admission: environmentapi.RuntimeServing}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod", Port: environmentapi.EnvironmentRuntimeServicePort, Admission: environmentapi.RuntimeServing}
 	if err := store.WriteStatus(t.Context(), environment); err == nil {
 		t.Fatal("typed assignment trigger unexpectedly allowed the write")
 	}

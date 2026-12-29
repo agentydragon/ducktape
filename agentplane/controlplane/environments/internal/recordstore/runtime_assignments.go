@@ -45,7 +45,7 @@ func (c runtimeAssignmentColumns) value() (*environmentapi.RuntimeAssignment, er
 	return normalizeRuntimeAssignment(assignment)
 }
 
-// normalizeRuntimeAssignment applies the legacy fixed-port default and the durable withdrawal shape.
+// normalizeRuntimeAssignment applies the durable withdrawal shape.
 func normalizeRuntimeAssignment(assignment *environmentapi.RuntimeAssignment) (*environmentapi.RuntimeAssignment, error) {
 	if assignment == nil {
 		return nil, nil
@@ -67,13 +67,8 @@ func normalizeRuntimeAssignment(assignment *environmentapi.RuntimeAssignment) (*
 		copy.Port = 0
 		copy.ExpectedPeerURI = ""
 		copy.AcceptedBootID = ""
-	} else {
-		if copy.Port == 0 {
-			copy.Port = environmentapi.EnvironmentRuntimeServicePort
-		}
-		if copy.Port < 1 || copy.Port > 65535 {
-			return nil, fmt.Errorf("Runtime assignment port %d is outside the TCP port range", copy.Port)
-		}
+	} else if copy.Port < 1 || copy.Port > 65535 {
+		return nil, fmt.Errorf("Runtime assignment port %d is outside the TCP port range", copy.Port)
 	}
 	return &copy, nil
 }

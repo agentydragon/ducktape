@@ -13,10 +13,8 @@ HarnessHost carries `agentplane.harness_host.Session`: active turn, pending
 command count, setup and per-Session harness attachment. EnvironmentRuntime serves no Session
 creation, command or inventory RPCs. Its diagnostic response has no per-Session rows.
 
-Both HarnessHost inventory RPCs send `x-agentplane-harness-host-session-version: 1` in initial
-metadata. A status reader must validate that marker before receiving watch frames; older Runtimes
-serve colliding `SessionSummary` wire fields. Environments validates it before reading the upstream
-stream and forwards it. Missing or unsupported versions mean unavailable status, never idle.
+Both HarnessHost inventory RPCs still send `x-agentplane-harness-host-session-version: 1` in initial
+metadata for readers that required it; current readers ignore it.
 
 `HarnessHost.WatchSessions` sends snapshot upserts followed by `CaughtUp`, then changed Session
 upserts with a `CaughtUp` checkpoint. Runtime change notifications trigger fresh inventory reads;

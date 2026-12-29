@@ -278,12 +278,7 @@ class ControlListener:
 
     async def list_sessions(self) -> list[harness_host_pb2.Session]:
         host = await self.host()
-        call = host.ListSessions(harness_host_pb2.ListSessionsRequest())
-        headers = await call.initial_metadata()
-        version = [value for key, value in headers if key == "x-agentplane-harness-host-session-version"]
-        if version != ["1"]:
-            raise RuntimeError("HarnessHost ListSessions returned an unsupported session version")
-        return list((await call).sessions)
+        return list((await host.ListSessions(harness_host_pb2.ListSessionsRequest())).sessions)
 
 
 @dataclass
