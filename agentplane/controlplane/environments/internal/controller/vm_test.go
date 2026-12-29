@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -14,13 +15,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -76,50 +74,9 @@ func readVMGuestContract(t *testing.T) vmGuestContract {
 	return contract
 }
 
-func testVMTemplate(image string) *recordstore.Template {
-	template := testTemplate(image)
-	template.Spec.Pod = nil
-	template.Spec.VM = &kubevirtv1.VirtualMachineSpec{
-		DataVolumeTemplates: []kubevirtv1.DataVolumeTemplateSpec{{ObjectMeta: metav1.ObjectMeta{Name: workspaceVolume}}},
-		Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{
-			ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app.kubernetes.io/name": "test-environment-vm"}},
-			Spec: kubevirtv1.VirtualMachineInstanceSpec{
-				Domain: kubevirtv1.DomainSpec{Devices: kubevirtv1.Devices{Disks: []kubevirtv1.Disk{{Name: "root"}, {Name: workspaceVolume}}}},
-				Volumes: []kubevirtv1.Volume{
-					{Name: "root", VolumeSource: kubevirtv1.VolumeSource{ContainerDisk: &kubevirtv1.ContainerDiskSource{Image: image}}},
-					{Name: workspaceVolume, VolumeSource: kubevirtv1.VolumeSource{DataVolume: &kubevirtv1.DataVolumeSource{Name: workspaceVolume}}},
-				},
-			},
-		},
-	}
-	return template
-}
-
-// testWorkspaceVMTemplate is testVMTemplate with the workspace disk a PVC the controller creates
-// instead of a DataVolume the VM does.
-func testWorkspaceVMTemplate(image string) *recordstore.Template {
-	template := testVMTemplate(image)
-	template.Spec.VM.DataVolumeTemplates = nil
-	volumes := &template.Spec.VM.Template.Spec.Volumes
-	*volumes = slices.DeleteFunc(*volumes, func(v kubevirtv1.Volume) bool { return v.Name == workspaceVolume })
-	for i := range template.Spec.VM.Template.Spec.Domain.Devices.Disks {
-		disk := &template.Spec.VM.Template.Spec.Domain.Devices.Disks[i]
-		if disk.Name == workspaceVolume {
-			disk.Disk = &kubevirtv1.DiskTarget{Bus: "virtio"}
-		}
-	}
-	template.Spec.WorkspaceVolume = &templatespec.WorkspaceVolume{Name: workspaceVolume, Layout: templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}, Claim: corev1.PersistentVolumeClaimSpec{
-		AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-		Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
-			corev1.ResourceStorage: resource.MustParse("2Gi"),
-		}},
-	}}
-	return template
-}
-
 func getWorkspacePVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 	t.Helper()
-	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: WorkspaceVolumeName(environmentName)})
+	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: attachedWorkspace})
 }
 
 func getVM(t *testing.T, c client.Client) *kubevirtv1.VirtualMachine {
@@ -172,14 +129,14 @@ func controllerRef(kind, name string, uid types.UID) metav1.OwnerReference {
 	return metav1.OwnerReference{APIVersion: kubevirtv1.SchemeGroupVersion.String(), Kind: kind, Name: name, UID: uid, Controller: &controller}
 }
 
-func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
+func TestVMEnvironmentGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	t.Parallel()
 	contract := readVMGuestContract(t)
-	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
+	r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
 
 	if getPod(t, c) != nil {
-		t.Fatal("a VM template started a Pod")
+		t.Fatal("a VM Environment started a Pod")
 	}
 	vm := getVM(t, c)
 	if vm == nil {
@@ -195,7 +152,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 		t.Errorf("VMI template labels = %v; the VMI and its virt-launcher Pod need the Environment label", labels)
 	}
 	state := volume(vm, contract.State.VolumeName)
-	if state == nil || state.PersistentVolumeClaim == nil || state.PersistentVolumeClaim.ClaimName != StateVolumeName(environmentName) {
+	if state == nil || state.PersistentVolumeClaim == nil || state.PersistentVolumeClaim.ClaimName != attachedState {
 		t.Fatalf("VM state volume = %v, want the state PVC", state)
 	}
 	filesystems := vm.Spec.Template.Spec.Domain.Devices.Filesystems
@@ -243,37 +200,30 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if EnvironmentRuntimeTLSMountPath != contract.EnvironmentRuntimeTLS.RuntimePath || EnvironmentRuntimeTrustMountPath != contract.EnvironmentRuntimeTrust.Mount {
 		t.Fatalf("Runtime credential paths = TLS %q, trust %q; want %q and %q", EnvironmentRuntimeTLSMountPath, EnvironmentRuntimeTrustMountPath, contract.EnvironmentRuntimeTLS.RuntimePath, contract.EnvironmentRuntimeTrust.Mount)
 	}
-	// One template serves many Environments, and DataVolume names are per namespace.
-	workspace := environmentName + "-" + workspaceVolume
-	if dvs := vm.Spec.DataVolumeTemplates; len(dvs) != 1 || dvs[0].Name != workspace {
-		t.Errorf("VM DataVolume templates = %v, want %s", dvs, workspace)
-	}
-	if v := volume(vm, workspaceVolume); v == nil || v.DataVolume == nil || v.DataVolume.Name != workspace {
-		t.Errorf("VM workspace volume = %v, want DataVolume %s", v, workspace)
-	}
 	if reason := runningReason(t, r); reason != "Starting" {
 		t.Errorf("Running reason = %s, want Starting", reason)
 	}
 }
 
-func TestRenderVMRejectsVirtiofsTagsOverQEMULimit(t *testing.T) {
+func TestVirtiofsTagsOverQEMULimitAreRefused(t *testing.T) {
 	t.Parallel()
-	template := testVMTemplate("test-guest:v1")
-	template.Spec.StateVolume.Name = strings.Repeat("s", maxVirtiofsTagBytes-1) + "é"
-	environment := &environmentapi.Environment{Namespace: namespace, Name: environmentName}
-
-	vm, blocked := renderVM(environment, template, requester.Issued{ID: "0123456789abcdef0123456789abcdef", SecretName: runtimeCredentialTestSecret})
-	if vm != nil {
-		t.Fatal("rendered a VM with an overlength virtiofs tag")
+	setup := vmSetupConfigMap("test-guest:v1")
+	setup.Data["vm.json"] = fmt.Sprintf(`{"template": {"spec": {"domain": {"devices": {
+		"disks": [{"name": "workspace", "disk": {}}], "filesystems": [{"name": %q, "virtiofs": {}}]}}}}}`,
+		strings.Repeat("s", maxVirtiofsTagBytes-1)+"é")
+	r, c := newReconciler(t, true, setup)
+	reconcileOnce(t, r)
+	if getVM(t, c) != nil {
+		t.Fatal("created a VM with an overlength virtiofs tag")
 	}
-	if blocked == nil || blocked.reason != "TemplateInvalid" || !strings.Contains(blocked.message, "37 UTF-8 bytes") {
-		t.Fatalf("blocked = %v, want TemplateInvalid for a 37-byte QEMU virtiofs tag", blocked)
+	if reason := runningReason(t, r); reason != "SetupInvalid" {
+		t.Fatalf("Running reason = %s, want SetupInvalid for a 37-byte QEMU virtiofs tag", reason)
 	}
 }
 
 func TestRunningVMReportsItsLauncherPodAsTheIncarnation(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
+	r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
 	_, launcher := startVMI(t, c, kubevirtv1.Running)
 	reconcileOnce(t, r)
@@ -287,7 +237,7 @@ func TestRunningVMReportsItsLauncherPodAsTheIncarnation(t *testing.T) {
 
 func TestVMEnvironmentIsReadyWhenItsLauncherPodIsReady(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
+	r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
 	_, launcher := startVMI(t, c, kubevirtv1.Running)
 	reconcileOnce(t, r)
@@ -311,7 +261,7 @@ func TestVMEnvironmentIsReadyWhenItsLauncherPodIsReady(t *testing.T) {
 
 func TestStopHaltsTheVMAndKeepsIt(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
+	r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
 	vmi, _ := startVMI(t, c, kubevirtv1.Running)
 	setRunning(t, r, false)
@@ -350,7 +300,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
+			r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 			reconcileOnce(t, r)
 			vmi, launcher := startVMI(t, c, kubevirtv1.Scheduling)
 			reconcileOnce(t, r)
@@ -435,9 +385,9 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 	}
 }
 
-func TestStartRendersAHaltedVMFromTheTemplateAsItIsThen(t *testing.T) {
+func TestStartRendersAHaltedVMFromTheSetupAsItIsThen(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, false, testVMTemplate("test-guest:v1"))
+	r, c := newReconciler(t, false, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
@@ -446,7 +396,7 @@ func TestStartRendersAHaltedVMFromTheTemplateAsItIsThen(t *testing.T) {
 	before := getVM(t, c)
 	seedNamespaceLaunch(t, c)
 
-	replaceTemplate(t, r, testVMTemplate("test-guest:v2"))
+	replaceSetup(t, c, vmSetupConfigMap("test-guest:v2"))
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	vm := getVM(t, c)
@@ -456,44 +406,18 @@ func TestStartRendersAHaltedVMFromTheTemplateAsItIsThen(t *testing.T) {
 		t.Fatal("start replaced the halted VM, and with it its disks")
 	}
 	if !runtimecredentials.VMRunning(vm) || volume(vm, "root").ContainerDisk.Image != "test-guest:v2" {
-		t.Errorf("started VM runs %v with image %s, want Always with the template's new image", vm.Spec.RunStrategy, volume(vm, "root").ContainerDisk.Image)
-	}
-}
-
-func TestSwitchToAPodTemplateDeletesTheVMBeforeThePodStarts(t *testing.T) {
-	t.Parallel()
-	template := testVMTemplate("test-guest:v1")
-	// A VM without persistent guest disks can switch kinds without discarding their contents.
-	template.Spec.VM.DataVolumeTemplates = nil
-	template.Spec.VM.Template.Spec.Volumes = slices.DeleteFunc(template.Spec.VM.Template.Spec.Volumes, func(v kubevirtv1.Volume) bool { return v.DataVolume != nil })
-	template.Spec.VM.Template.Spec.Domain.Devices.Disks = slices.DeleteFunc(template.Spec.VM.Template.Spec.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == workspaceVolume })
-	r, c := newReconciler(t, true, template)
-	reconcileOnce(t, r)
-	setRunning(t, r, false)
-	reconcileOnce(t, r)
-
-	replaceTemplate(t, r, testTemplate("test-image:v1"))
-	setRunning(t, r, true)
-	reconcileOnce(t, r)
-	if getVM(t, c) != nil || getPod(t, c) != nil {
-		t.Fatal("the Pod was started before the VM went")
-	}
-	reconcileOnce(t, r)
-	if getPod(t, c) == nil {
-		t.Fatal("no Pod once the VM was gone")
-	}
-	if getPVC(t, c) == nil {
-		t.Fatal("switching kinds deleted the state PVC")
+		t.Errorf("started VM runs %v with image %s, want Always with the setup's new image", vm.Spec.RunStrategy, volume(vm, "root").ContainerDisk.Image)
 	}
 }
 
 func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
+	r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
 	vmi, launcher := startVMI(t, c, kubevirtv1.Running)
 	reconcileOnce(t, r) // Accept the VMI and publish its launcher as the Environment Runtime incarnation.
 	connect(t, r, string(launcher.UID))
+	stateKey, _ := makeLegacy(t, r, c)
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
@@ -506,7 +430,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 		t.Fatal("deletion left the VM once the Sessions were sealed")
 	}
 	reconcileOnce(t, r)
-	if getPVC(t, c) == nil {
+	if getOrNil[corev1.PersistentVolumeClaim](t, c, stateKey) == nil {
 		t.Fatal("the state PVC went while the VMI's guest could still be writing to it")
 	}
 	if getOrNil[corev1.Pod](t, c, client.ObjectKeyFromObject(launcher)) == nil {
@@ -519,7 +443,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 		}
 	}
 	reconcileOnce(t, r)
-	if getPVC(t, c) != nil {
+	if getOrNil[corev1.PersistentVolumeClaim](t, c, stateKey) != nil {
 		t.Fatal("the state PVC outlived the VMI")
 	}
 	reconcileOnce(t, r)
@@ -528,50 +452,19 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 	}
 }
 
-func TestWorkspaceVolumeIsAPVCOfTheEnvironmentAttachedToTheVM(t *testing.T) {
-	t.Parallel()
-	template := testWorkspaceVMTemplate("test-guest:v1")
-	r, c := newReconciler(t, true, template)
-	reconcileOnce(t, r)
-
-	pvc := getWorkspacePVC(t, c)
-	if pvc == nil {
-		t.Fatal("no workspace PVC")
-	}
-	if !ownedBy(pvc, getEnvironment(t, r)) || pvc.Labels[reference.EnvironmentLabel] != environmentName || len(pvc.OwnerReferences) != 0 {
-		t.Errorf("workspace PVC owners %v, labels %v; the Environment's labels alone must make it the Environment's and the cache select it", pvc.OwnerReferences, pvc.Labels)
-	}
-	if !apiequality.Semantic.DeepEqual(pvc.Spec, template.Spec.WorkspaceVolume.Claim) {
-		t.Errorf("workspace PVC spec = %v, want the template's claim", pvc.Spec)
-	}
-	vm := getVM(t, c)
-	if v := volume(vm, workspaceVolume); v == nil || v.PersistentVolumeClaim == nil || v.PersistentVolumeClaim.ClaimName != pvc.Name {
-		t.Errorf("VM workspace volume = %v, want the workspace PVC", v)
-	}
-	if len(vm.Spec.DataVolumeTemplates) != 0 {
-		t.Errorf("VM DataVolume templates = %v, want none", vm.Spec.DataVolumeTemplates)
-	}
-}
-
 func TestHaltedVMKeepsItsWorkspaceVolume(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testWorkspaceVMTemplate("test-guest:v1"))
+	r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
-	pvc := getWorkspacePVC(t, c)
-	pvc.Annotations["test.example/marker"] = "kept"
-	if err := c.Update(context.Background(), pvc); err != nil {
-		t.Fatal(err)
-	}
-
 	setRunning(t, r, false)
 	reconcileOnce(t, r)
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
 
-	if pvc := getWorkspacePVC(t, c); pvc == nil || pvc.Annotations["test.example/marker"] != "kept" {
+	if pvc := getWorkspacePVC(t, c); pvc == nil || pvc.UID != attachedClaimUID || !pvc.DeletionTimestamp.IsZero() {
 		t.Errorf("workspace PVC after stop and start = %v, want the one from before", pvc)
 	}
-	if v := volume(getVM(t, c), workspaceVolume); v == nil || v.PersistentVolumeClaim == nil {
+	if v := volume(getVM(t, c), workspaceVolume); v == nil || v.PersistentVolumeClaim == nil || v.PersistentVolumeClaim.ClaimName != attachedWorkspace {
 		t.Errorf("restarted VM workspace volume = %v, want the PVC", v)
 	}
 }
@@ -581,15 +474,14 @@ func TestHaltedVMKeepsItsWorkspaceVolume(t *testing.T) {
 // retaining the binding needed to clean up the old claim at deletion.
 func TestResumeVMWithRetiredRuntimeClaim(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testWorkspaceVMTemplate("guest:v1"))
+	r, c := newReconciler(t, true, vmSetupConfigMap("guest:v1"))
 	reconcileOnce(t, r)
 	box := getEnvironment(t, r)
-	legacy, err := r.Kube.createClaim(t.Context(), box, environmentName+"-runtime", testClaim(),
-		"agentplane.allegedly.works/runtime-volume-record", stateVolumeRecord{Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}})
-	if err != nil {
+	legacy := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: environmentName + "-runtime", Labels: environmentLabels(box)}}
+	if err := c.Create(t.Context(), legacy); err != nil {
 		t.Fatal(err)
 	}
-	box.Status.Volumes.Runtime = &environmentapi.StateBinding{Name: legacy.Name, UID: string(legacy.UID), Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}}
+	box.Status.Volumes.Runtime = &environmentapi.StateBinding{Name: legacy.Name, UID: string(legacy.UID), Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}}
 	if err := r.Rows.WriteStatus(t.Context(), box); err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +498,7 @@ func TestResumeVMWithRetiredRuntimeClaim(t *testing.T) {
 		t.Fatal("expected the suspended VM to retain its original Runtime attachment")
 	}
 
-	replaceTemplate(t, r, testWorkspaceVMTemplate("guest:v2"))
+	replaceSetup(t, c, vmSetupConfigMap("guest:v2"))
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	resumed := getVM(t, c)

@@ -31,7 +31,7 @@ var viewChanges = []viewChange{
 // newViewReconciler is an Environment acting as defaultTestIdentity, read through a hand-driven view that holds it.
 func newViewReconciler(t *testing.T, running bool) (*Reconciler, client.Client, *controllableView) {
 	t.Helper()
-	r, c := newReconciler(t, running, testTemplate("test-image:v1"))
+	r, c := newReconciler(t, running, podSetupConfigMap("test-image:v1"))
 	view := newControllableView(t)
 	view.setIdentity(defaultTestIdentity, defaultIdentityOf(t, r).UID)
 	r.Identities = view.Cache

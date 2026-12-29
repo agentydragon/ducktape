@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	corev1 "k8s.io/api/core/v1"
@@ -69,9 +68,9 @@ func (RotateVMI) isOutcome()     {}
 func (HaltMismatch) isOutcome()  {}
 func (ReplacePod) isOutcome()    {}
 
-// Decide requests credentials and returns the child/status action for the controller. Template is
+// Decide requests credentials and returns the child/status action for the controller. A backend is
 // required only when there is no child and needsRuntime is true. Objects are never mutated.
-func (r Requests) Decide(ctx context.Context, environment *environmentapi.Environment, w Workload, needsRuntime bool, template *recordstore.Template) (Outcome, error) {
+func (r Requests) Decide(ctx context.Context, environment *environmentapi.Environment, w Workload, needsRuntime bool) (Outcome, error) {
 	switch {
 	case w.Pod != nil:
 		return r.ensurePod(ctx, environment, w)
@@ -83,7 +82,7 @@ func (r Requests) Decide(ctx context.Context, environment *environmentapi.Enviro
 		return Revoke{}, nil
 	}
 	kind := environmentapi.RunnerCredentialKindPod
-	if template.Spec.VM != nil {
+	if environment.Spec.Backend.KubernetesVM != nil {
 		kind = environmentapi.RunnerCredentialKindVM
 	}
 	issued, pending, err := r.RequestStart(ctx, environment)

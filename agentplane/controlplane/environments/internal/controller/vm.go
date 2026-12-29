@@ -6,9 +6,7 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -20,20 +18,17 @@ import (
 // KubeVirt maps Filesystem.Name to QEMU's virtiofs tag, which is limited to 36 UTF-8 bytes.
 const maxVirtiofsTagBytes = 36
 
-func invalidVirtiofsTag(template string, filesystems []kubevirtv1.Filesystem) *unready {
+func invalidVirtiofsTag(filesystems []kubevirtv1.Filesystem) *unready {
 	for _, filesystem := range filesystems {
 		if filesystem.Virtiofs == nil {
 			continue
 		}
 		// Go string length is the UTF-8 byte length passed through to QEMU.
 		if tagBytes := len(filesystem.Name); tagBytes > maxVirtiofsTagBytes {
-			return &unready{
-				reason: "TemplateInvalid",
-				message: fmt.Sprintf(
-					"template %s defines virtiofs tag %q with %d UTF-8 bytes; QEMU allows at most %d",
-					template, filesystem.Name, tagBytes, maxVirtiofsTagBytes,
-				),
-			}
+			return setupInvalid(fmt.Sprintf(
+				"the VM setup defines virtiofs tag %q with %d UTF-8 bytes; QEMU allows at most %d",
+				filesystem.Name, tagBytes, maxVirtiofsTagBytes,
+			))
 		}
 	}
 	return nil
@@ -84,13 +79,13 @@ func (r *KubernetesBackend) rotateVMICredential(ctx context.Context, vm *kubevir
 	return r.client.Update(ctx, vm)
 }
 
-// startVM creates the Environment's VM, or starts its halted one with the template as it is now, so a
-// changed image or template applies at this start; a halted VM's disks are kept.
-func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmentapi.Environment, w workload, template *recordstore.Template) (workload, *unready, error) {
+// startVM creates the Environment's VM, or starts its halted one with the setup as it is now, so a
+// changed image or setup applies at this start; a halted VM's disks are kept.
+func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmentapi.Environment, w workload, setup *kubevirtv1.VirtualMachineSpec) (workload, *unready, error) {
 	if !runtimecredentials.ValidID(w.credential.ID) {
 		return w, &unready{reason: "RunnerCredentialMissing", message: "no Environment Runtime credential is issued for the next VMI"}, nil
 	}
-	vm, blocked := renderVM(environment, template, w.credential)
+	vm, blocked := renderVM(environment, setup, w.credential)
 	if blocked != nil {
 		return w, blocked, nil
 	}
@@ -112,63 +107,32 @@ func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmen
 	return w, nil, nil
 }
 
-// renderVM is the template's VM for this Environment, running, with the state PVC over virtiofs and, where the template has a workspace volume, the
-// workspace PVC as the volume of its name. The launcher's ServiceAccount is not set here: KubeVirt
+// renderVM is the setup's VM for this Environment, running, with the state PVC over virtiofs and the
+// workspace PVC as the disk of its name. The launcher's ServiceAccount is not set here: KubeVirt
 // sets it only from a serviceAccount volume, which would hand the guest the token, so the
 // namespace's launcher admission sets the Environment's.
-func renderVM(environment *environmentapi.Environment, template *recordstore.Template, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
-	if blocked := validTemplate(template); blocked != nil {
-		return nil, blocked
-	}
-	spec := template.Spec.VM.DeepCopy()
-	if spec.Template == nil {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s has no VM template", template.Name)}
-	}
+func renderVM(environment *environmentapi.Environment, setup *kubevirtv1.VirtualMachineSpec, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
+	spec := setup.DeepCopy()
 	instance := &spec.Template.Spec
-	volume := template.Spec.StateVolume.Name
-	if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == volume }) ||
-		slices.ContainsFunc(instance.Domain.Devices.Filesystems, func(f kubevirtv1.Filesystem) bool { return f.Name == volume }) {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, volume)}
+	managed := func(name string) bool { return name == setupStateVolume || name == setupWorkspaceVolume }
+	if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return managed(v.Name) }) ||
+		slices.ContainsFunc(instance.Domain.Devices.Filesystems, func(f kubevirtv1.Filesystem) bool { return managed(f.Name) }) {
+		return nil, setupInvalid("the VM setup defines a managed volume itself")
 	}
-	workspace := template.Spec.WorkspaceVolume
-	if workspace != nil && (workspace.Name == volume ||
-		slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == workspace.Name })) {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the workspace volume %s itself, or as the state volume", template.Name, workspace.Name)}
-	}
-	if blocked := withLaunchDisk(environment, template, instance); blocked != nil {
+	if blocked := withLaunchDisk(environment, instance); blocked != nil {
 		return nil, blocked
 	}
-	if blocked := withEnvironmentRuntimeTLSDisk(template, instance, credential.SecretName); blocked != nil {
+	if blocked := withEnvironmentRuntimeTLSDisk(instance, credential.SecretName); blocked != nil {
 		return nil, blocked
 	}
-	// DataVolume names are per namespace, so each Environment's VM gets its own, prefixed with the
-	// Environment's name. They belong to the VM: kept while it is halted, deleted with it.
-	renamed := map[string]string{}
-	for i := range spec.DataVolumeTemplates {
-		dv := &spec.DataVolumeTemplates[i]
-		renamed[dv.Name] = environment.Name + "-" + dv.Name
-		dv.Name = renamed[dv.Name]
-	}
-	for _, v := range instance.Volumes {
-		if v.DataVolume != nil {
-			if name, ok := renamed[v.DataVolume.Name]; ok {
-				v.DataVolume.Name = name
-			}
-		}
-	}
-	instance.Volumes = append(instance.Volumes, pvcVolume(volume, stateClaimName(environment)))
-	if workspace != nil {
-		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, workspaceClaimName(environment)))
-		if workspace.Layout.Type == templatespec.DirectoryTree {
-			instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems, kubevirtv1.Filesystem{
-				Name: workspace.Name, Virtiofs: &kubevirtv1.FilesystemVirtiofs{},
-			})
-		}
-	}
-	instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems,
-		kubevirtv1.Filesystem{Name: volume, Virtiofs: &kubevirtv1.FilesystemVirtiofs{}},
+	instance.Volumes = append(instance.Volumes,
+		pvcVolume(setupStateVolume, environment.Status.Volumes.State.Name),
+		pvcVolume(setupWorkspaceVolume, environment.Status.Volumes.Workspace.Name),
 	)
-	if blocked := invalidVirtiofsTag(template.Name, instance.Domain.Devices.Filesystems); blocked != nil {
+	instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems,
+		kubevirtv1.Filesystem{Name: setupStateVolume, Virtiofs: &kubevirtv1.FilesystemVirtiofs{}},
+	)
+	if blocked := invalidVirtiofsTag(instance.Domain.Devices.Filesystems); blocked != nil {
 		return nil, blocked
 	}
 	// The VMI and its virt-launcher Pod carry the Environment labels too.

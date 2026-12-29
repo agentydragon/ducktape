@@ -28,7 +28,6 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/retry"
 )
 
@@ -42,8 +41,6 @@ type Access struct {
 	actor      Actor
 	// minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 	minimumIdleSuspend time.Duration
-	// acceptTemplates lets a create name a template instead of giving a spec.
-	acceptTemplates bool
 }
 
 // Records reads and writes the Environments, as recordstore.Records does.
@@ -59,13 +56,12 @@ type Records interface {
 // Actor is the service principal whose idempotent creation receipt is recorded.
 type Actor struct{ ServiceSPIFFEID string }
 
-// New creates access for a directly admitted service principal. records reads and writes the Environments and lists the
-// templates; identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
-// the Environments it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set;
-// acceptTemplates lets a create name a template instead of giving a spec.
+// New creates access for a directly admitted service principal. records reads and writes the Environments;
+// identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
+// the Environments it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 func New(
 	namespace string, records Records, identities auth.IdentityUIDReader, claims *environmentclaims.Owner, actor Actor,
-	minimumIdleSuspend time.Duration, acceptTemplates bool,
+	minimumIdleSuspend time.Duration,
 ) (*Access, error) {
 	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" || minimumIdleSuspend <= 0 {
 		return nil, errors.New("Environment namespace, Environment records, Identity reader, Identity claims, service actor and a positive minimum idle suspend duration are required")
@@ -79,7 +75,7 @@ func New(
 	}
 	return &Access{
 		namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor,
-		minimumIdleSuspend: minimumIdleSuspend, acceptTemplates: acceptTemplates,
+		minimumIdleSuspend: minimumIdleSuspend,
 	}, nil
 }
 
@@ -100,15 +96,12 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if len(request.ProtoReflect().GetUnknown()) != 0 {
 		return nil, &InvalidEnvironmentError{Reason: "unsupported Environment creation fields"}
 	}
-	if request.GetSpec() == nil && !a.acceptTemplates {
-		return nil, &InvalidEnvironmentError{Reason: "a spec is required; templates no longer start new Environments"}
-	}
 
-	workspace, harness := volumeUIDs(request)
-	if (workspace != "" && !canonicaluuid.Valid(workspace)) || (harness != "" && !canonicaluuid.Valid(harness)) {
+	workspace, harness := request.GetSpec().GetWorkspace().GetVolumeUid(), request.GetSpec().GetHarnessStoreUid()
+	if !canonicaluuid.Valid(workspace) || !canonicaluuid.Valid(harness) {
 		return nil, &InvalidEnvironmentError{Reason: "supplied Volume UIDs must be canonical UUIDs"}
 	}
-	if workspace != "" && workspace == harness {
+	if workspace == harness {
 		return nil, &InvalidEnvironmentError{Reason: "workspace and harness store must use distinct Volumes"}
 	}
 
@@ -463,22 +456,18 @@ func environmentForCreate(
 	namespace string,
 	identity auth.Identity,
 ) (*environmentapi.Environment, error) {
-	workspace, harness := volumeUIDs(request)
+	backend, err := environmentapi.ParseBackend(request.GetSpec())
+	if err != nil {
+		return nil, &InvalidEnvironmentError{Reason: err.Error()}
+	}
 	inboxTags := uniqueSorted(request.GetInboxTags())
 	resource := &environmentapi.Environment{
 		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: environmentapi.EnvironmentSpec{
-			WorkspaceVolumeUID: workspace, HarnessStoreUID: harness,
-			Template: request.GetTemplate(), Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
+			WorkspaceVolumeUID: request.GetSpec().GetWorkspace().GetVolumeUid(), HarnessStoreUID: request.GetSpec().GetHarnessStoreUid(),
+			Backend: backend, Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
 		},
-	}
-	if spec := request.GetSpec(); spec != nil {
-		backend, err := environmentapi.ParseBackend(spec)
-		if err != nil {
-			return nil, &InvalidEnvironmentError{Reason: err.Error()}
-		}
-		resource.Spec.Backend = backend
 	}
 	if request.IdleSuspendAfter != nil {
 		resource.Spec.IdleSuspendAfter = &metav1.Duration{Duration: request.IdleSuspendAfter.AsDuration()}
@@ -486,36 +475,12 @@ func environmentForCreate(
 	return resource, nil
 }
 
-func volumeUIDs(request *environmentpb.CreateEnvironmentRequest) (workspace, harness string) {
-	if spec := request.GetSpec(); spec != nil {
-		return spec.GetWorkspace().GetVolumeUid(), spec.GetHarnessStoreUid()
-	}
-	return request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
-}
-
-func validateSource(request *environmentpb.CreateEnvironmentRequest) error {
-	spec := request.GetSpec()
-	if spec == nil {
-		if len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
-			return &InvalidEnvironmentError{Reason: "a valid template or a spec is required"}
-		}
-		return nil
-	}
-	if request.GetTemplate() != "" || request.GetWorkspaceVolumeUid() != "" || request.GetHarnessStoreUid() != "" {
-		return &InvalidEnvironmentError{Reason: "spec replaces template, workspace_volume_uid and harness_store_uid"}
-	}
-	if spec.GetWorkspace().GetVolumeUid() == "" || spec.GetHarnessStoreUid() == "" {
-		return &InvalidEnvironmentError{Reason: "spec needs workspace.volume_uid and harness_store_uid"}
-	}
-	return nil
-}
-
 func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdleSuspend time.Duration) error {
 	if request == nil || !reference.IsValidEnvironmentName(request.GetName()) {
 		return &InvalidEnvironmentError{Reason: "a valid name is required"}
 	}
-	if err := validateSource(request); err != nil {
-		return err
+	if spec := request.GetSpec(); spec.GetWorkspace().GetVolumeUid() == "" || spec.GetHarnessStoreUid() == "" {
+		return &InvalidEnvironmentError{Reason: "spec needs workspace.volume_uid and harness_store_uid"}
 	}
 	if request.GetActingIdentityUid() == "" {
 		return &InvalidEnvironmentError{Reason: "the exact Identity name and UID the Environment acts as are required"}

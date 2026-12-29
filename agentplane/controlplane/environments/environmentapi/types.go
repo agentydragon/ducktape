@@ -8,25 +8,20 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
 type EnvironmentSpec struct {
-	// Immutable references to independently managed storage. Empty selects template-owned storage.
+	// Immutable references to the attached Volumes. Only an Environment being deleted since before specs lacks them.
 	WorkspaceVolumeUID string `json:"workspaceVolumeUID,omitempty"`
 	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
 	// ScopeRuntimeState isolates lifecycle records on newly attached harness stores.
 	ScopeRuntimeState bool `json:"scopeRuntimeState,omitempty"`
-	// Backend is the immutable choice of an Environment created from a spec; nil when it names a Template.
+	// Backend is the immutable choice of what to run on; nil only in an Environment being deleted since before specs.
 	Backend *Backend `json:"backend,omitempty"`
-	// Template is the display name and watch key of the template chosen at create.
-	Template string `json:"template"`
-	// TemplateUID is the canonical reference. The record store keeps it in a UUID column.
-	TemplateUID string `json:"-"`
-	Running     bool   `json:"running"`
+	Running bool     `json:"running"`
 	// WakeOnSend allows queued delivery to request an automatic resume when it needs a suspended
 	// Environment. Caller lifecycle authority is checked separately, and a requested stop stays sticky.
 	WakeOnSend bool `json:"wakeOnSend,omitempty"`
@@ -48,7 +43,7 @@ type EnvironmentSpec struct {
 	InboxTags []string `json:"inboxTags,omitempty"`
 }
 
-// Backend is what an Environment created from a spec runs on. Exactly one field is set.
+// Backend is what an Environment runs on. Exactly one field is set.
 type Backend struct {
 	KubernetesPod *KubernetesPod `json:"kubernetesPod,omitempty"`
 	KubernetesVM  *KubernetesVM  `json:"kubernetesVM,omitempty"`
@@ -243,11 +238,25 @@ type EnvironmentStatus struct {
 	Conditions []metav1.Condition      `json:"conditions,omitempty"`
 }
 
+type VolumeLayoutType string
+
+const (
+	DirectoryTree   VolumeLayoutType = "DirectoryTree"
+	RawDiskImage    VolumeLayoutType = "RawDiskImage"
+	BlockFilesystem VolumeLayoutType = "BlockFilesystem"
+)
+
+// VolumeLayout describes contents independently of the workload attachment. Disk layouts name their Filesystem.
+type VolumeLayout struct {
+	Type       VolumeLayoutType `json:"type"`
+	Filesystem string           `json:"filesystem,omitempty"`
+}
+
 // WorkspaceBinding projects the creation record and pins the claim's identity.
 type WorkspaceBinding struct {
-	Name   string                    `json:"name"`
-	UID    string                    `json:"uid"`
-	Layout templatespec.VolumeLayout `json:"layout"`
+	Name   string       `json:"name"`
+	UID    string       `json:"uid"`
+	Layout VolumeLayout `json:"layout"`
 }
 
 type EnvironmentVolumes struct {
@@ -259,9 +268,9 @@ type EnvironmentVolumes struct {
 
 // StateBinding projects a state or legacy PVC's durable layout record and pins the claim's identity.
 type StateBinding struct {
-	Name   string                    `json:"name"`
-	UID    string                    `json:"uid"`
-	Layout templatespec.VolumeLayout `json:"layout"`
+	Name   string       `json:"name"`
+	UID    string       `json:"uid"`
+	Layout VolumeLayout `json:"layout"`
 }
 
 type OperatingMode string
@@ -279,7 +288,7 @@ type Environment struct {
 	Name      string
 	UID       types.UID
 	Revision  string
-	// Preset records the launch choice. It is independent of the resolved template.
+	// Preset records the launch choice.
 	Preset            *string
 	Generation        int64
 	CreationTimestamp metav1.Time

@@ -152,8 +152,7 @@ The retained ServiceAccount's direct Kubernetes access includes:
   the `agent-readable-*` namespaces (section 4).
 - The same narrow console metadata and ClickHouse diagnostics Roles used by public coder and
   Haku.
-- `get`/`list` on the Agentplane `environmenttemplates` declarations and read-only KubeVirt VM/VMI views, plus the VMI
-  `console` subresource, in **agentplane-staging** (`claude-ai-sandbox-reader`), so a read-only
+- Read-only KubeVirt VM/VMI views, plus the VMI `console` subresource, in **agentplane-staging** (`claude-ai-sandbox-reader`), so a read-only
   check needs no approval.
 - `get` on one explicitly named Secret: `agentplane-staging/coinbase-api-credentials`
   (the view-only Coinbase CDP key).

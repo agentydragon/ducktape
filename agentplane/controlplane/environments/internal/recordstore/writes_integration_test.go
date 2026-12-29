@@ -18,7 +18,7 @@ import (
 
 func create(t *testing.T, store *Store, name string) *environmentapi.Environment {
 	t.Helper()
-	environment := testEnvironment(name, "", "test-template", "")
+	environment := launchable(t, store, name)
 	if err := store.Create(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,8 @@ func version(t *testing.T, environment *environmentapi.Environment) uint64 {
 func TestCreateRecordsANewEnvironmentUnderANewUID(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	environment := testEnvironment("test-box", firstUID, "test-template", "7")
+	environment := launchable(t, store, "test-box")
+	environment.UID, environment.Revision = firstUID, "7"
 	environment.Generation = 5
 	environment.Labels = map[string]string{"test.example/label": "x"}
 	environment.Status.OperatingMode = environmentapi.OperatingModeRunning
@@ -66,93 +67,15 @@ func TestCreateRecordsANewEnvironmentUnderANewUID(t *testing.T) {
 		!got.CreationTimestamp.Equal(&environment.CreationTimestamp) {
 		t.Fatalf("read %+v after creating %+v", got, environment)
 	}
-	if err := store.Create(ctx, testEnvironment("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
+	if err := store.Create(ctx, launchable(t, store, "test-box")); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("creating a taken name returned %v", err)
-	}
-}
-
-func TestCreatePinsTheTemplateAtAuthoringAndKeepsThatPin(t *testing.T) {
-	store := openMigrated(t)
-	ctx := t.Context()
-	original, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	environment := create(t, store, "test-box")
-	if environment.Spec.TemplateUID != original.UID.String() {
-		t.Fatalf("created Environment template UID = %q, want %s", environment.Spec.TemplateUID, original.UID)
-	}
-	if err := store.DeleteTemplate(ctx, original.Name, original.UID); err != nil {
-		t.Fatal(err)
-	}
-	successor, err := store.CreateTemplate(ctx, original.Name, templateSpec("test-next-state"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	environment.Spec.Running = false
-	if err := store.WriteSpec(ctx, environment); err != nil {
-		t.Fatal(err)
-	}
-	if got := get(t, store, environment).Spec.TemplateUID; got != original.UID.String() || got == successor.UID.String() {
-		t.Fatalf("spec write rebound the Environment to template UID %q, original %s, successor %s", got, original.UID, successor.UID)
-	}
-}
-
-func TestSpecWriteCannotChangeThePersistedTemplateReference(t *testing.T) {
-	store := openMigrated(t)
-	ctx := t.Context()
-	if _, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil); err != nil {
-		t.Fatal(err)
-	}
-	environment := create(t, store, "test-box")
-
-	for _, mutate := range []struct {
-		name  string
-		apply func(*environmentapi.EnvironmentSpec)
-	}{
-		{name: "name", apply: func(spec *environmentapi.EnvironmentSpec) { spec.Template = "test-template-other" }},
-		{name: "UID", apply: func(spec *environmentapi.EnvironmentSpec) { spec.TemplateUID = uuid.NewString() }},
-	} {
-		candidate := environment.DeepCopy()
-		mutate.apply(&candidate.Spec)
-		if err := store.WriteSpec(ctx, candidate); !errors.Is(err, ErrTemplateReferenceChanged) {
-			t.Errorf("write changing template %s returned %v, want ErrTemplateReferenceChanged", mutate.name, err)
-		}
-		if got := get(t, store, environment); got.Spec.Template != testTemplate || got.Spec.TemplateUID != environment.Spec.TemplateUID {
-			t.Errorf("write changing template %s changed persisted reference to (%q, %q)", mutate.name, got.Spec.Template, got.Spec.TemplateUID)
-		}
-	}
-}
-
-func TestUnresolvedTemplateReferenceNeverBindsWhenTheNameAppears(t *testing.T) {
-	store := openMigrated(t)
-	ctx := t.Context()
-	environment := testEnvironment("test-unresolved", "", "test-later-template", "")
-	if err := store.Create(ctx, environment); err != nil {
-		t.Fatal(err)
-	}
-	if environment.Spec.TemplateUID != "" {
-		t.Fatalf("created unresolved Environment has template UID %q", environment.Spec.TemplateUID)
-	}
-	if _, err := store.CreateTemplate(ctx, environment.Spec.Template, templateSpec("test-state"), nil); err != nil {
-		t.Fatal(err)
-	}
-
-	environment.Spec.Running = false
-	if err := store.WriteSpec(ctx, environment); err != nil {
-		t.Fatal(err)
-	}
-	if got := get(t, store, environment).Spec.TemplateUID; got != "" {
-		t.Fatalf("later template creation or spec write rebound the unresolved Environment to %q", got)
 	}
 }
 
 func TestActingIdentityPinAppliesOnlyToTheSameName(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	environment := testEnvironment("test-box", "", "test-template", "")
+	environment := launchable(t, store, "test-box")
 	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "agent", UID: uuid.NewString()}
 	if err := store.Create(ctx, environment); err != nil {
 		t.Fatal(err)
@@ -204,7 +127,7 @@ func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
 	}
 	otherUID := environment.DeepCopy()
 	otherUID.UID = secondUID
-	missing := testEnvironment("test-box-missing", thirdUID, "test-template", "1")
+	missing := testEnvironment("test-box-missing", thirdUID, "1")
 	for _, write := range []struct {
 		name  string
 		write func(context.Context, *environmentapi.Environment) error
@@ -261,14 +184,14 @@ func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
 	store := openMigrated(t)
 	environment := create(t, store, "test-box")
 	changed := environment.DeepCopy()
-	changed.Spec.Template = "test-template-other"
+	changed.Spec.WakeOnSend = true
 	changed.Labels = map[string]string{"test.example/label": "x"}
 	changed.Status.OperatingMode = environmentapi.OperatingModeRunning
 	if err := store.WriteStatus(t.Context(), changed); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, store, environment)
-	if got.Spec.Template != "test-template" || len(got.Labels) != 0 || got.Generation != 1 ||
+	if got.Spec.WakeOnSend || len(got.Labels) != 0 || got.Generation != 1 ||
 		got.Status.OperatingMode != environmentapi.OperatingModeRunning {
 		t.Fatalf("after a status write read %+v, want only the status changed", got)
 	}
@@ -295,7 +218,7 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 	if again.Revision != marked.Revision {
 		t.Fatal("requesting the deletion again changed the record")
 	}
-	if err := store.Create(ctx, testEnvironment("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
+	if err := store.Create(ctx, launchable(t, store, "test-box")); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("creating the name of a deleting Environment returned %v", err)
 	}
 
@@ -312,8 +235,8 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 
 func TestWritesMoveAVersionPastTheMirroredOne(t *testing.T) {
 	store := openMigrated(t)
-	put(t, store, testEnvironment("test-box", firstUID, "test-template", "900000"))
-	environment := get(t, store, testEnvironment("test-box", firstUID, "", ""))
+	put(t, store, testEnvironment("test-box", firstUID, "900000"))
+	environment := get(t, store, testEnvironment("test-box", firstUID, ""))
 	environment.Status.OperatingMode = environmentapi.OperatingModeRunning
 	if err := store.WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
@@ -373,7 +296,7 @@ func TestWritesNotifyTheirName(t *testing.T) {
 func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	environment := testEnvironment("test-box", "", "test-template", "")
+	environment := launchable(t, store, "test-box")
 	if err := store.Create(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +307,7 @@ func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
 		{Name: "agent", UID: "invalid"},
 		{Name: "agent", UID: "{" + uuid.NewString() + "}"},
 	} {
-		candidate := testEnvironment("other-box", "", "test-template", "")
+		candidate := launchable(t, store, "other-box")
 		candidate.Spec.Identity = &ref
 		if err := store.Create(ctx, candidate); err == nil {
 			t.Fatalf("created with invalid pin %+v", ref)

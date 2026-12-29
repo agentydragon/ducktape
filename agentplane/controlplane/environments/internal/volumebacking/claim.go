@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,8 +32,16 @@ func CreateClaim(ctx context.Context, reader client.Reader, writer client.Writer
 	return pvc, nil
 }
 
+// ClaimMode is the claim's volume mode, Filesystem when unset.
+func ClaimMode(spec corev1.PersistentVolumeClaimSpec) corev1.PersistentVolumeMode {
+	if spec.VolumeMode == nil {
+		return corev1.PersistentVolumeFilesystem
+	}
+	return *spec.VolumeMode
+}
+
 // ValidateAttachment checks the pinned identity and mode before a workload mounts a claim.
-func ValidateAttachment(pvc *corev1.PersistentVolumeClaim, uid string, layout templatespec.VolumeLayout) error {
+func ValidateAttachment(pvc *corev1.PersistentVolumeClaim, uid string, layout environmentapi.VolumeLayout) error {
 	if pvc == nil {
 		return errors.New("attached claim is missing")
 	}
@@ -45,10 +53,10 @@ func ValidateAttachment(pvc *corev1.PersistentVolumeClaim, uid string, layout te
 	}
 	// A WaitForFirstConsumer class needs the workload to exist before binding.
 	mode := corev1.PersistentVolumeFilesystem
-	if layout.Type == templatespec.BlockFilesystem {
+	if layout.Type == environmentapi.BlockFilesystem {
 		mode = corev1.PersistentVolumeBlock
 	}
-	if templatespec.ClaimMode(pvc.Spec) != mode {
+	if ClaimMode(pvc.Spec) != mode {
 		return errors.New("attached claim has the wrong volume mode")
 	}
 	return nil

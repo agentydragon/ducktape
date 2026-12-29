@@ -1,6 +1,7 @@
 """Exercise the Environment API, Environment reconciler and PolicyService together on envtest."""
 
 import asyncio
+import json
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -14,8 +15,12 @@ from agentplane.net.peertls.config import ENVIRONMENT_CONTROLLER_URI
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.policy.testing.workload_registrations import issue_certificates
+from agentplane.proto import volume_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, make_ca
+
+# The serving fixture reads its Pod setup from this ConfigMap.
+_POD_SETUP = "test-pod-setup"
 
 
 @dataclass(frozen=True)
@@ -31,7 +36,7 @@ class ControllerSite(EnvironmentSite):
     policy: PolicyController
     service: rpc.EnvironmentServiceStub
     ca: CertificateAuthority
-    template: str
+    storage_pool_uid: str
 
     async def find(self, name: str) -> pb.EnvironmentDescriptor | None:
         try:
@@ -42,9 +47,51 @@ class ControllerSite(EnvironmentSite):
             return None
         return response.environment
 
+    async def pod_spec(self) -> pb.EnvironmentSpec:
+        """A Pod spec with new Volumes."""
+        resources = pb.KubernetesResources(cpu="1", memory="1Gi")
+        return pb.EnvironmentSpec(
+            workspace=pb.WorkspaceSource(
+                volume_uid=await self._volume(
+                    volume_pb2.VOLUME_PURPOSE_WORKSPACE, volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+                )
+            ),
+            harness_store_uid=await self._volume(
+                volume_pb2.VOLUME_PURPOSE_HARNESS_STORE, volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+            ),
+            kubernetes_pod=pb.KubernetesPod(
+                resources=pb.KubernetesResourceRequirements(requests=resources, limits=resources)
+            ),
+        )
+
+    async def vm_spec(self) -> pb.EnvironmentSpec:
+        """A VM spec with new Volumes."""
+        return pb.EnvironmentSpec(
+            workspace=pb.WorkspaceSource(
+                volume_uid=await self._volume(
+                    volume_pb2.VOLUME_PURPOSE_WORKSPACE, volume_pb2.VOLUME_LAYOUT_BLOCK_FILESYSTEM
+                )
+            ),
+            harness_store_uid=await self._volume(
+                volume_pb2.VOLUME_PURPOSE_HARNESS_STORE, volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+            ),
+            kubernetes_vm=pb.KubernetesVm(),
+        )
+
+    async def _volume(self, purpose: volume_pb2.VolumePurpose, layout: volume_pb2.VolumeLayout) -> str:
+        uid = str(uuid4())
+        await self.service.CreateVolume(
+            pb.CreateVolumeRequest(
+                uid=uid, purpose=purpose, layout=layout, pool_uid=self.storage_pool_uid, capacity_bytes=1 << 30
+            ),
+            timeout=30,
+        )
+        return uid
+
     async def create(self, name: str, identity_uid: str) -> pb.CreateEnvironmentResponse:
         return await self.service.CreateEnvironment(
-            pb.CreateEnvironmentRequest(name=name, template=self.template, acting_identity_uid=identity_uid), timeout=10
+            pb.CreateEnvironmentRequest(name=name, spec=await self.pod_spec(), acting_identity_uid=identity_uid),
+            timeout=10,
         )
 
     async def suspend(self, uid: str) -> None:
@@ -121,33 +168,13 @@ class ControllerSite(EnvironmentSite):
                     self.namespace, label_selector=f"{environment_labels.ENVIRONMENT_UID_LABEL}={target.uid}"
                 )
                 await issue_certificates(self.server, self.ca, self.namespace)
-                claims = await core.list_namespaced_persistent_volume_claim(
-                    self.namespace, label_selector=f"{environment_labels.ENVIRONMENT_UID_LABEL}={target.uid}"
-                )
-                if not pods.items:
-                    # envtest lacks the PVC protection controller.
-                    for claim in claims.items:
-                        if claim.metadata.deletion_timestamp and "kubernetes.io/pvc-protection" in (
-                            claim.metadata.finalizers or []
-                        ):
-                            claim.metadata.finalizers.remove("kubernetes.io/pvc-protection")
-                            try:
-                                await core.replace_namespaced_persistent_volume_claim(
-                                    claim.metadata.name, self.namespace, claim
-                                )
-                            except client.ApiException as error:
-                                if error.status not in {404, 409}:
-                                    raise
-                    if (
-                        not claims.items
-                        and await registrations.inspect_workload_registration(self.owner(target)) is None
-                    ):
-                        try:
-                            await self.service.GetEnvironment(query, timeout=5)
-                        except grpc.aio.AioRpcError as exc:
-                            if exc.code() != grpc.StatusCode.NOT_FOUND:
-                                raise
-                            break
+                if not pods.items and await registrations.inspect_workload_registration(self.owner(target)) is None:
+                    try:
+                        await self.service.GetEnvironment(query, timeout=5)
+                    except grpc.aio.AioRpcError as exc:
+                        if exc.code() != grpc.StatusCode.NOT_FOUND:
+                            raise
+                        break
                 await asyncio.sleep(0.2)
 
 
@@ -163,22 +190,35 @@ async def controller_site(
 ) -> ControllerSite:
     service = policy.environments
     assert service is not None
-    template = pb.CreateEnvironmentTemplateRequest(name="pod")
-    template.spec.update(
+    namespace = namespace or policy.namespace
+    containers = [
+        {"name": "environment-runtime", "image": "tools", "volumeMounts": [{"name": "state", "mountPath": "/state"}]},
         {
-            "pod": {"spec": {"containers": [{"name": "environment-runtime", "image": "example.invalid/runner:v1"}]}},
-            "stateVolume": {
-                "name": "state",
-                "layout": {"type": "DirectoryTree"},
-                "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
-            },
-        }
-    )
+            "name": "codex-executor",
+            "image": "tools",
+            "volumeMounts": [{"name": "workspace", "mountPath": "/workspace"}],
+        },
+    ]
     try:
-        await service.CreateEnvironmentTemplate(template, timeout=10)
-    except grpc.aio.AioRpcError as exc:
-        if exc.code() != grpc.StatusCode.ALREADY_EXISTS:
+        await client.CoreV1Api(server.api).create_namespaced_config_map(
+            namespace,
+            client.V1ConfigMap(
+                metadata=client.V1ObjectMeta(name=_POD_SETUP),
+                data={
+                    "tools": "example.invalid/tools:v1",
+                    "pod.json": json.dumps({"spec": {"containers": containers}}),
+                },
+            ),
+        )
+    except client.ApiException as error:
+        if error.status != 409:
             raise
-    return ControllerSite(
-        server, namespace or policy.namespace, policy, service, make_ca("cert-manager test issuer"), template.name
+    pool = await service.CreateStoragePool(
+        pb.CreateStoragePoolRequest(
+            name="test-volumes",
+            idempotency_key="controller-site",
+            spec=pb.StoragePoolSpec(kubernetes=pb.KubernetesStoragePool(storage_class="test-volumes")),
+        ),
+        timeout=10,
     )
+    return ControllerSite(server, namespace, policy, service, make_ca("cert-manager test issuer"), pool.pool.uid)

@@ -55,13 +55,13 @@ func (s *Store) transaction(ctx context.Context, f func(*sql.Tx, *sqlcdb.Queries
 	})
 }
 
-// Listen starts following the record, template and volume channels. It returns once the
+// Listen starts following the record and volume channels. It returns once the
 // LISTEN connection is up; the connection reconnects by itself, and every reconnect wakes the subscribers.
 func (s *Store) Listen(ctx context.Context) error {
 	if s.changes != nil {
 		return errors.New("Environment record store is already listening")
 	}
-	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel, TemplateChannel, volumeChannel)
+	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel, volumeChannel)
 	if err != nil {
 		return fmt.Errorf("listen to Environment record changes: %w", err)
 	}

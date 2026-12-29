@@ -125,7 +125,7 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
 def runtime_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = False) -> catalog_pb2.Catalog:
     """Publish runtime choices and workspace guidance. Every Environment's
     Runtime enforces `WORKSPACE_ROOT` (`workspace_root` in its configuration)."""
-    guidance = catalog_pb2.TemplateRuntimeConfig(
+    guidance = catalog_pb2.EnvironmentRuntimeConfig(
         workspace_root=WORKSPACE_ROOT,
         workspace_provenance="DEPLOYMENT_CONFIG",
         workspace_root_enforced=True,

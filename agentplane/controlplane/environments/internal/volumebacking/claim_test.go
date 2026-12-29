@@ -3,7 +3,7 @@ package volumebacking
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -17,14 +17,14 @@ func TestCollisionChecksActualClaimBeforeAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	layout := templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+	layout := environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}
 	if err := ValidateAttachment(actual, "old", layout); err == nil {
 		t.Fatal("accepted replacement PVC")
 	}
 	if err := ValidateAttachment(actual, "live", layout); err != nil {
 		t.Fatalf("pending first consumer: %v", err)
 	}
-	if err := ValidateAttachment(actual, "live", templatespec.VolumeLayout{Type: templatespec.BlockFilesystem}); err == nil {
+	if err := ValidateAttachment(actual, "live", environmentapi.VolumeLayout{Type: environmentapi.BlockFilesystem}); err == nil {
 		t.Fatal("accepted filesystem PVC for block volume")
 	}
 }

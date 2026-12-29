@@ -489,10 +489,9 @@ targeting the same UID after the runtime disconnects or restarts.
 The runtime reports readiness when it attaches. A request to start or stop compute is optional.
 A locally started process should be able to attach without a Kubernetes object.
 
-**Records.** Environment records and templates are rows in the Environment schema
+**Records.** Environment records are rows in the Environment schema
 ([Environments](../controlplane/environments/README.md)); Kubernetes owns the concrete Pods or VMs and reports
-their state. Git-authored `EnvironmentTemplate` declarations write through EnvironmentService; an
-Environment kind is [`ENVIRONMENT_DECLARATIONS`](task_dag.md#environment_declarations--declare-environments-through-crossplane).
+their state. An Environment kind for Git declarations is [`ENVIRONMENT_DECLARATIONS`](task_dag.md#environment_declarations--declare-environments-through-crossplane).
 The operator chose (December 4) to start with today's monolithic record and revisit granularity
 after the move. Splitting registration, credential binding, attachment and provisioning intent
 remains open.

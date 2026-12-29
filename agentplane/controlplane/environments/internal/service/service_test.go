@@ -24,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -124,7 +123,6 @@ func (o testObjects) records() recordstore.Records {
 func (o testObjects) options(options Options) Options {
 	options.Records = o.rows
 	options.MinimumIdleSuspendAfter = time.Minute
-	options.AcceptTemplateCreates = true
 	return options
 }
 
@@ -254,7 +252,7 @@ func environmentObject(uid types.UID) *environmentapi.Environment {
 	return &environmentapi.Environment{
 		Namespace: discoveryNamespace, Name: environmentName, UID: uid,
 		Spec: environmentapi.EnvironmentSpec{
-			Template: "runner-vm", Running: true, ResumePolicy: &environmentapi.ResumePolicy{AllowOwnServiceAccount: true},
+			Running: true, ResumePolicy: &environmentapi.ResumePolicy{AllowOwnServiceAccount: true},
 		},
 		Status: environmentapi.EnvironmentStatus{OperatingMode: environmentapi.OperatingModeRunning},
 	}
@@ -308,18 +306,13 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 	}
 	policy := newPolicy(t)
 	actor := policy.CreateIdentityAndWait(t, "acting")
-	client := func(independent bool) environmentpb.EnvironmentServiceClient {
-		t.Helper()
-		service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-			Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
-			DirectCreators:            sets.New(broker, other),
-			IndependentVolumeDefaults: independent,
-		})
-		return environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
-			environmentpb.RegisterEnvironmentServiceServer(server, service)
-		}))
-	}
-	rpc := client(false)
+	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
+		DirectCreators: sets.New(broker, other),
+	})
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}))
 	check := func(actor, uid string, want codes.Code) {
 		t.Helper()
 		_, err := rpc.DeleteEnvironment(serviceContext(t, actor), &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: uid})
@@ -328,19 +321,9 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 		}
 	}
 	check(broker, environmentUID, codes.PermissionDenied) // No receipt.
-	layout := templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
-	_, err = objects.rows.CreateTemplate(ctx, "pod", &templatespec.EnvironmentTemplateSpec{
-		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
-			Name: "runner", VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: "/work"}},
-		}}}},
-		StateVolume:     templatespec.StateVolume{Name: "state", Layout: layout},
-		WorkspaceVolume: &templatespec.WorkspaceVolume{Name: "work", Layout: layout},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	layout := environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}
 	pool := uuid.MustParse(createVolumePool(t, rpc, "fast"))
-	volume := func(t *testing.T, purpose volumepb.VolumePurpose) string {
+	volume := func(purpose volumepb.VolumePurpose) string {
 		t.Helper()
 		v, err := objects.rows.CreatePoolVolume(ctx, recordstore.Volume{UID: uuid.New(), Purpose: purpose, PoolUID: pool, Layout: layout, CapacityBytes: 1 << 30})
 		if err != nil {
@@ -352,9 +335,9 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 		return v.UID.String()
 	}
 	req := &environmentpb.CreateEnvironmentRequest{
-		Name: "paired", Template: "pod", ActingIdentityUid: actor.UID,
-		WorkspaceVolumeUid: volume(t, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE),
-		HarnessStoreUid:    volume(t, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE),
+		Name: "paired", ActingIdentityUid: actor.UID,
+		Spec: recordstoretesting.PodSpec(
+			volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE), volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)),
 	}
 	create := func(request *environmentpb.CreateEnvironmentRequest, want codes.Code) string {
 		t.Helper()
@@ -364,9 +347,9 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 		}
 		return resp.GetUid()
 	}
-	for _, uid := range []string{uuid.Nil.String(), "{" + req.WorkspaceVolumeUid + "}", req.HarnessStoreUid} {
+	for _, uid := range []string{uuid.Nil.String(), "{" + req.Spec.Workspace.GetVolumeUid() + "}", req.Spec.HarnessStoreUid} {
 		bad := proto.CloneOf(req)
-		bad.WorkspaceVolumeUid = uid
+		bad.Spec.Workspace.Source = &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: uid}
 		create(bad, codes.InvalidArgument)
 	}
 	uid := create(req, codes.OK)
@@ -374,41 +357,18 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 		t.Fatal("retry did not recover the original creation")
 	}
 	changed := proto.CloneOf(req)
-	changed.HarnessStoreUid = uuid.NewString()
+	changed.Spec.HarnessStoreUid = uuid.NewString()
 	create(changed, codes.AlreadyExists)
 	check(broker, uid, codes.PermissionDenied)
 	check(other, uid, codes.PermissionDenied)
 
-	_, err = objects.rows.CreateTemplate(ctx, "state-only", &templatespec.EnvironmentTemplateSpec{
-		Pod:         &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "runner"}}}},
-		StateVolume: templatespec.StateVolume{Name: "state", Layout: layout},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	independent := client(true)
 	for name, caller := range map[string]string{"creator": other, "manager": peertls.ActionsURI} {
-		t.Run(name, func(t *testing.T) {
-			ctx := serviceContext(t, caller)
-			request := &environmentpb.CreateEnvironmentRequest{Name: name + "-default", Template: "pod", ActingIdentityUid: actor.UID}
-			if _, err := rpc.CreateEnvironment(ctx, request); err != nil {
-				t.Fatalf("template storage: %v", err)
-			}
-			request.Name = name + "-independent"
-			request.Template = "state-only"
-			if _, err := independent.CreateEnvironment(ctx, request); status.Code(err) != codes.InvalidArgument {
-				t.Fatalf("missing harness store: %v, want InvalidArgument", err)
-			}
-			request.HarnessStoreUid = volume(t, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
-			request.Template = "pod"
-			if _, err := independent.CreateEnvironment(ctx, request); status.Code(err) != codes.InvalidArgument {
-				t.Fatalf("missing declared workspace: %v, want InvalidArgument", err)
-			}
-			request.Template = "state-only"
-			if _, err := independent.CreateEnvironment(ctx, request); err != nil {
-				t.Fatalf("harness store only: %v", err)
-			}
-		})
+		request := &environmentpb.CreateEnvironmentRequest{
+			Name: name, ActingIdentityUid: actor.UID, Spec: recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace),
+		}
+		if _, err := rpc.CreateEnvironment(serviceContext(t, caller), request); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -903,16 +863,9 @@ func TestManagementRejectsUnrepresentableDuration(t *testing.T) {
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unrepresentable duration: got %v", err)
 	}
-	_, err = rpc.CreateEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.CreateEnvironmentRequest{Name: "overflow", Template: "runner-vm", IdleSuspendAfter: tooLarge})
+	_, err = rpc.CreateEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.CreateEnvironmentRequest{Name: "overflow", Spec: recordstoretesting.PodSpec(uuid.NewString(), uuid.NewString()), IdleSuspendAfter: tooLarge})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unrepresentable create duration: got %v", err)
-	}
-}
-
-func TestManagementTemplatesNeedManagerGrant(t *testing.T) {
-	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
-	if _, err := rpc.ListEnvironmentTemplates(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.ListEnvironmentTemplatesRequest{}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("ungranted service listed templates: %v", err)
 	}
 }
 
