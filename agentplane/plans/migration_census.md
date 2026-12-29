@@ -131,7 +131,7 @@ duplicate or incomplete targets and unrecognized nested fields block restore. Ot
 Identity and HarnessStore pins, receipts and seals survive. The load validates every record before
 writing changes. A restart can safely resume a partially written upgrade.
 
-Launch files carry Sandbox and scope pins. SQLite journal entries carry events and placement generation.
+Launch files carry Environment and scope pins. SQLite journal entries carry events and placement generation.
 Neither contains the Session placement to migrate. Before rollout, verify a seeded old database reopens
 twice and that an invalid record prevents upgrades from being written. For rollback use the preceding
 reader that accepts direct UIDs. Do not reconstruct names or rewrite the journal.
