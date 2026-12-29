@@ -3541,16 +3541,27 @@ data:
     common --test_env=HTTP_PROXY --test_env=HTTPS_PROXY --test_env=http_proxy --test_env=https_proxy --test_env=NO_PROXY --test_env=no_proxy --test_env=SSL_CERT_FILE --test_env=NODE_EXTRA_CA_CERTS --test_env=CURL_CA_BUNDLE --test_env=GIT_SSL_CAINFO --test_env=REQUESTS_CA_BUNDLE
 immutable: false
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: environment-tool-config
+  namespace: agentplane-staging
+data:
+  bazel.bazelrc: |
+    startup --host_jvm_args=-Djavax.net.ssl.trustStore=/run/agentplane/trust/ca-certificates.p12
+    common --test_env=HTTP_PROXY --test_env=HTTPS_PROXY --test_env=http_proxy --test_env=https_proxy --test_env=NO_PROXY --test_env=no_proxy --test_env=SSL_CERT_FILE --test_env=NODE_EXTRA_CA_CERTS --test_env=CURL_CA_BUNDLE --test_env=GIT_SSL_CAINFO --test_env=REQUESTS_CA_BUNDLE
+immutable: false
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: agentplane-sandbox-tool-config-reader
+  name: agentplane-environment-tool-config-reader
   namespace: agentplane-staging
 rules:
   - apiGroups:
       - ""
     resourceNames:
-      - sandbox-tool-config
+      - environment-tool-config
     resources:
       - configmaps
     verbs:
@@ -9174,7 +9185,7 @@ data:
           },
           {
             "configMap": {
-              "name": "sandbox-tool-config"
+              "name": "environment-tool-config"
             },
             "name": "tool-config"
           },
@@ -9401,8 +9412,8 @@ spec:
       message: A launcher must be created by KubeVirt's controller.
     - expression: request.operation != 'CREATE' || (variables.vmiOwner.uid == variables.vmi.metadata.uid && variables.vmOwner.uid == variables.vm.metadata.uid && !variables.vmiVolumes.exists(v, has(v.serviceAccount)))
       message: A launcher must be owned by a live VMI of a live VirtualMachine, and the guest gets no Kubernetes token.
-    - expression: request.operation != 'CREATE' || (variables.sandboxName != '' && variables.sandboxUID != '' && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential-vmi-uid'] == variables.vmi.metadata.uid && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'] != '' && variables.vmi.metadata.labels['agentplane.allegedly.works/environment-runtime-credential'] == variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'])
-      message: The launcher's VirtualMachine must be labelled as a Sandbox's that accepted its VMI's credential.
+    - expression: request.operation != 'CREATE' || (variables.environmentName != '' && variables.environmentUID != '' && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential-vmi-uid'] == variables.vmi.metadata.uid && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'] != '' && variables.vmi.metadata.labels['agentplane.allegedly.works/environment-runtime-credential'] == variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'])
+      message: The launcher's VirtualMachine must be labelled with the Environment that accepted its VMI's credential.
     - expression: request.operation != 'CREATE' || variables.eligibleVirtiofs.all(n, object.spec.containers.filter(c, c.name == 'virtiofs-' + n).size() == 0 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).size() == 1 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).filter(c, has(c.restartPolicy) && c.restartPolicy == 'Always').size() == 1 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).exists(c, has(c.command) && c.command.size() > 0 && c.command[0] == '/usr/libexec/virtiofsd'))
       message: Every PVC-, Secret-, or ConfigMap-backed VMI virtiofs daemon must be one native sidecar.
     - expression: request.operation != 'CREATE' || (object.spec.serviceAccountName == 'default' && has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false && object.spec.containers.filter(c, c.name == 'egress-sidecar').size() == 0 && variables.initContainers.filter(c, c.name == 'egress-sidecar').size() == 1 && variables.initContainers.filter(c, c.name == 'egress-sidecar' && has(c.restartPolicy) && c.restartPolicy == 'Always').size() == 1)
@@ -9417,9 +9428,9 @@ spec:
     - expression: resource.Get('kubevirt.io/v1', 'virtualmachines', request.namespace, variables.vmOwner.name)
       name: vm
     - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox']
-      name: sandboxName
+      name: environmentName
     - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox-uid']
-      name: sandboxUID
+      name: environmentUID
     - expression: "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])"
       name: vmiVolumes
     - expression: variables.vmiVolumes.filter(v, v.name == 'agentplane-environment-runtime-tls' && has(v.secret))[0].secret.secretName
@@ -9489,9 +9500,9 @@ spec:
     - expression: resource.Get('kubevirt.io/v1', 'virtualmachines', request.namespace, variables.vmOwner.name)
       name: vm
     - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox']
-      name: sandboxName
+      name: environmentName
     - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox-uid']
-      name: sandboxUID
+      name: environmentUID
     - expression: "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])"
       name: vmiVolumes
     - expression: variables.vmiVolumes.filter(v, v.name == 'agentplane-environment-runtime-tls' && has(v.secret))[0].secret.secretName
@@ -9512,7 +9523,7 @@ spec:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: launcher-relay-sandbox-reader
+  name: launcher-relay-environment-reader
   namespace: agentplane-staging
 rules:
   - apiGroups:
@@ -9525,12 +9536,12 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: launcher-relay-sandbox-reader
+  name: launcher-relay-environment-reader
   namespace: agentplane-staging
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: launcher-relay-sandbox-reader
+  name: launcher-relay-environment-reader
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
@@ -10178,7 +10189,7 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: sandbox-controller
+  name: environment-controller
   namespace: agentplane-staging
 spec:
   endpoints:
@@ -13235,7 +13246,7 @@ template:
           name: agentplane-egress-ca
         name: egress-ca
       - configMap:
-          name: sandbox-tool-config
+          name: environment-tool-config
         name: tool-config
       - configMap:
           name: sandbox-egress-sidecar-postgres
@@ -13373,7 +13384,7 @@ template:
           name: agentplane-egress-ca
         name: egress-ca
       - configMap:
-          name: sandbox-tool-config
+          name: environment-tool-config
         name: tool-config
       - configMap:
           name: sandbox-egress-sidecar-postgres

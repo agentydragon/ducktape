@@ -231,7 +231,7 @@ class ControllerResources(Construct):
         ServiceMonitor(
             self,
             "service-monitor",
-            metadata=ApiObjectMetadata(name="sandbox-controller", namespace=namespace),
+            metadata=ApiObjectMetadata(name="environment-controller", namespace=namespace),
             spec=replace(environments, port=_METRICS_PORT).service_monitor_spec(),
         )
 

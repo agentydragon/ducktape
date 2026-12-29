@@ -198,7 +198,7 @@ def environment_chart(
         )
     pod_setup.add_platform_resources(runner_scope)
     environment_controller.ControllerResources(
-        chart, "sandbox-controller", env, crossplane_provider_agentplane=crossplane_provider_agentplane.PODS
+        chart, "environment-controller", env, crossplane_provider_agentplane=crossplane_provider_agentplane.PODS
     ).add_platform_resources()
     runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env)
     actions.Actions(

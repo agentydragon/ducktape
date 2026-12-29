@@ -556,7 +556,12 @@ func render(environment *environmentapi.Environment, setup *corev1.PodTemplateSp
 // environmentLabels label an object made for the Environment: its name maps the object's events back to the Environment, and its
 // UID makes the object the Environment's. No owner reference does: an Environment need not be a Kubernetes object.
 func environmentLabels(environment *environmentapi.Environment) map[string]string {
-	return map[string]string{reference.EnvironmentLabel: environment.Name, reference.EnvironmentUIDLabel: string(environment.UID)}
+	return map[string]string{
+		reference.EnvironmentNameLabel:     environment.Name,
+		reference.EnvironmentOwnerUIDLabel: string(environment.UID),
+		reference.EnvironmentLabel:         environment.Name,
+		reference.EnvironmentUIDLabel:      string(environment.UID),
+	}
 }
 
 // ownedBy reports whether obj is the Environment's: it carries the Environment's UID label.

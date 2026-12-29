@@ -11,7 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const fieldManager = "agentplane-sandbox-controller"
+const fieldManager = "agentplane-environment-controller"
 
 // applyOwned accepts fresh apply builders or explicit CRD intent, never a fetched object.
 // An exclusive create and guarded updates keep field ownership from adopting a foreign child.
