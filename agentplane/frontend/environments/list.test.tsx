@@ -936,8 +936,25 @@ it("frees a harness store once every Session keeping it is closed, or once its c
   expect(volumeButton(container, "Delete volume closed-store").disabled).toBe(false);
   expect(volumeButton(container, "Delete volume missing-store").disabled).toBe(false);
   expect(volumeButton(container, "Delete volume open-store").disabled).toBe(true);
-  // Deleting a Session's store takes a deliberate delete of that row.
-  expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Delete unused (0)")).toBe(true);
+  // Delete unused offers both, but takes a closed Session's store only when asked to.
+  const remove = vi.spyOn(environmentClient, "deleteVolume").mockResolvedValue(undefined);
+  await act(async () =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === "Delete unused (2)")!.click()
+  );
+  const group = (name: string) => {
+    const label = [...document.querySelectorAll<HTMLLabelElement>('[role="dialog"] label')].find(
+      (l) => l.textContent === name
+    )!;
+    return document.getElementById(label.htmlFor) as HTMLInputElement;
+  };
+  const confirm = (name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === name)!;
+  expect(group("Kubernetes claim missing").checked).toBe(true);
+  expect(group("Harness stores of closed Sessions").checked).toBe(false);
+  expect(confirm("Delete 1 volume")).toBeDefined();
+  await act(async () => group("Harness stores of closed Sessions").click());
+  await act(async () => confirm("Delete 2 volumes").click());
+  expect(remove.mock.calls).toEqual([["missing-store"], ["closed-store"]]);
 });
 
 it("offers deletion only for unattached volumes with confirmed claim ownership", async () => {

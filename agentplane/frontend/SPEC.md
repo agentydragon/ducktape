@@ -570,11 +570,12 @@ While reconnecting, the last complete inventory remains visible and deletion is 
 the replacement snapshot is complete. The page offers an explicit retry for unfinished deletions,
 including claims still terminating. It never retries a deletion automatically.
 
-**Delete unused** includes eligible volumes matching the current search, across the whole
-inventory when the search is empty. It skips attached volumes, deletions already in progress,
-claims with uncertain ownership and harness stores that any Session keeps, closed ones included, or
-whose Session inventory watch is not current. The confirmation lists the exact volumes and total
-capacity. A volume that becomes ineligible disables an open confirmation.
+**Delete unused** offers the deletable workspaces and harness stores matching the current search,
+across the whole inventory when the search is empty. It skips deletions already in progress. Its
+dialog asks which groups to delete: volumes whose claim is missing, unattached workspaces, harness
+stores no Session uses, and harness stores of closed Sessions. All but the last start chosen. The
+confirmation lists the exact volumes and total capacity. A volume that becomes ineligible disables
+an open confirmation.
 Each deletion is checked independently. Failures identify the affected volumes.
 
 The Environments list includes a Runtime assignments table from the EnvironmentService's watched

@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Anchor,
   Button,
+  Checkbox,
   Group,
   Modal,
   SimpleGrid,
@@ -137,13 +138,32 @@ function deletable(v: Volume, references: References): boolean {
   return deletionRefusal(v, references, undefined) === null;
 }
 
-/** Deletable and kept by no Session, closed ones included: a bulk delete never takes a Session's store. */
-function unused(v: Volume, references: References): boolean {
-  return (
-    deletable(v, references) &&
-    !(v.purpose === VolumePurpose.HARNESS_STORE && (references?.get(v.uid)?.length ?? 0) > 0)
-  );
+/** The groups Delete unused offers, in the order its dialog lists them. */
+const UNUSED_KINDS = [
+  { kind: "missing", label: "Kubernetes claim missing", detail: "Kubernetes no longer has their data.", chosen: true },
+  { kind: "workspace", label: "Unattached workspaces", detail: null, chosen: true },
+  { kind: "store", label: "Harness stores no Session uses", detail: null, chosen: true },
+  {
+    kind: "closed",
+    label: "Harness stores of closed Sessions",
+    detail: "Those Sessions can never reopen.",
+    chosen: false,
+  },
+] as const;
+type UnusedKind = (typeof UNUSED_KINDS)[number]["kind"];
+
+/** Which group of Delete unused this volume falls in, or null when it offers the volume only by its own row. */
+function unusedKind(v: Volume, references: References): UnusedKind | null {
+  if (v.deleting || ![VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE].includes(v.purpose)) return null;
+  if (!deletable(v, references)) return null;
+  if (kubernetes(v)?.state === State.MISSING) return "missing";
+  if (v.purpose === VolumePurpose.WORKSPACE) return "workspace";
+  // Deletable, so every Session that keeps it is closed.
+  return references?.get(v.uid)?.length ? "closed" : "store";
 }
+
+/** What the delete dialog asks about: one row's volume, or the unused volumes in view, grouped when offered. */
+type DeleteRequest = { volume: Volume } | { unused: { volume: Volume; kind: UnusedKind }[] };
 
 export function storageClass(volume: Volume): string {
   return kubernetes(volume)?.storageClass ?? "—";
@@ -525,7 +545,7 @@ function VolumeTable({
       references: References;
       /** The stream `references` comes from, which a harness store's delete waits for. */
       referencesStatus: StreamStatus | null;
-      onDelete: (volumes: Volume[]) => void;
+      onDelete: (request: DeleteRequest) => void;
     }
 )): JSX.Element {
   const [query, setQuery] = useState("");
@@ -552,10 +572,10 @@ function VolumeTable({
       backingState(v),
     ].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))
   );
-  const bulk = visible.filter(
-    (v) =>
-      !v.deleting && [VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE].includes(v.purpose) && unused(v, references)
-  );
+  const unused = visible.flatMap((volume) => {
+    const kind = unusedKind(volume, references);
+    return kind ? [{ volume, kind }] : [];
+  });
   if (items.length === 0)
     return <Text size="sm">{onPick ? "No available volumes for this slot." : "No retained volumes."}</Text>;
   return (
@@ -574,10 +594,10 @@ function VolumeTable({
             color="red"
             variant="light"
             size="compact-sm"
-            disabled={stale || !bulk.length}
-            onClick={() => onDelete(bulk)}
+            disabled={stale || !unused.length}
+            onClick={() => onDelete({ unused })}
           >
-            {query.trim() ? "Delete matching unused" : "Delete unused"} ({bulk.length})
+            {query.trim() ? "Delete matching unused" : "Delete unused"} ({unused.length})
           </Button>
         )}
       </Group>
@@ -696,7 +716,7 @@ function VolumeTable({
                           <DeleteButton
                             volume={v}
                             refusal={refusal ?? (stale ? "Deletion waits for a current volume list." : null)}
-                            onDelete={() => onDelete([v])}
+                            onDelete={() => onDelete({ volume: v })}
                           />
                         </Table.Td>
                       )}
@@ -809,13 +829,31 @@ export function VolumesPage(): JSX.Element {
     }
     return byStore;
   }, [sessions]);
-  const [targets, setTargets] = useState<Volume[]>([]);
+  const [request, setRequest] = useState<DeleteRequest | null>(null);
+  const [kinds, setKinds] = useState<ReadonlySet<UnusedKind>>(new Set());
+  const offered =
+    request && "unused" in request
+      ? UNUSED_KINDS.map((group) => ({
+          ...group,
+          volumes: request.unused.flatMap(({ volume, kind }) => (kind === group.kind ? [volume] : [])),
+        })).filter((group) => group.volumes.length > 0)
+      : [];
+  const targets = !request
+    ? []
+    : "volume" in request
+      ? [request.volume]
+      : offered.flatMap((group) => (kinds.has(group.kind) ? group.volumes : []));
   const [progress, setProgress] = useState<number | null>(null);
   const pending = progress !== null;
   const [failures, setFailures] = useState<string[]>([]);
 
   const eligible = new Set(items?.filter((v) => deletable(v, references)).map((v) => v.uid));
-  const canConfirm = current && targets.every((t) => eligible.has(t.uid));
+  const canConfirm = current && targets.length > 0 && targets.every((t) => eligible.has(t.uid));
+
+  function openDeletion(next: DeleteRequest): void {
+    setKinds(new Set(UNUSED_KINDS.filter((group) => group.chosen).map((group) => group.kind)));
+    setRequest(next);
+  }
 
   async function confirmDelete(): Promise<void> {
     setFailures([]);
@@ -831,7 +869,7 @@ export function VolumesPage(): JSX.Element {
       }
     }
     setProgress(null);
-    setTargets([]);
+    setRequest(null);
     setFailures(errors);
   }
 
@@ -922,23 +960,48 @@ export function VolumesPage(): JSX.Element {
             poolNames={poolNames}
             references={references}
             referencesStatus={inventory?.stream ?? null}
-            onDelete={setTargets}
+            onDelete={openDeletion}
             stale={!current || pending}
           />
         </LastSeen>
       )}
-      {targets.length > 0 && (
+      {request && (
         <Modal
           opened
-          title={targets.length === 1 ? "Delete retained volume?" : `Delete ${targets.length} unused volumes?`}
+          title={"volume" in request ? "Delete retained volume?" : "Delete unused volumes?"}
           onClose={() => {
-            if (!pending) setTargets([]);
+            if (!pending) setRequest(null);
           }}
           withCloseButton={!pending}
         >
           <Stack>
+            {offered.length > 0 && (
+              <Stack gap="xs">
+                <Text size="sm">Choose which unused volumes to delete.</Text>
+                {offered.map((group) => (
+                  <Checkbox
+                    key={group.kind}
+                    label={group.label}
+                    description={[
+                      `${group.volumes.length} ${group.volumes.length === 1 ? "volume" : "volumes"}, ${formatBytes(group.volumes.reduce((sum, v) => sum + v.capacityBytes, 0n))}.`,
+                      group.detail,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    checked={kinds.has(group.kind)}
+                    disabled={pending}
+                    onChange={(e) => {
+                      const next = new Set(kinds);
+                      if (e.currentTarget.checked) next.add(group.kind);
+                      else next.delete(group.kind);
+                      setKinds(next);
+                    }}
+                  />
+                ))}
+              </Stack>
+            )}
             <Text>
-              {targets.length === 1
+              {"volume" in request
                 ? "This permanently deletes the volume and its data."
                 : `This permanently deletes the listed volumes and their data (${formatBytes(targets.reduce((sum, v) => sum + v.capacityBytes, 0n))} total).`}{" "}
               This cannot be undone.
@@ -961,15 +1024,17 @@ export function VolumesPage(): JSX.Element {
                 Deleting {progress} of {targets.length}…
               </Text>
             )}
-            {!pending && !canConfirm && (
+            {!pending && targets.length > 0 && !canConfirm && (
               <Text role="alert">Cannot confirm these volumes are still unused. Cancel and review the table.</Text>
             )}
             <Group justify="flex-end">
-              <Button variant="default" disabled={pending} onClick={() => setTargets([])} data-autofocus>
+              <Button variant="default" disabled={pending} onClick={() => setRequest(null)} data-autofocus>
                 Cancel
               </Button>
               <Button color="red" disabled={!canConfirm} loading={pending} onClick={() => void confirmDelete()}>
-                {targets.length === 1 ? "Delete volume" : `Delete ${targets.length} volumes`}
+                {"volume" in request
+                  ? "Delete volume"
+                  : `Delete ${targets.length} ${targets.length === 1 ? "volume" : "volumes"}`}
               </Button>
             </Group>
           </Stack>

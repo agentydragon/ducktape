@@ -59,14 +59,17 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
   const uid = "98f6fba0-f271-4533-a721-b15667023ab1";
   const deleteVolume = table.getByRole("button", { name: `Delete volume ${uid}`, exact: true });
   await expect(deleteVolume).toBeVisible();
-  // Every row has a delete button; those it refuses are disabled and say why. The archived Session's store can go,
-  // but only by its own button: Delete unused never takes a Session's store.
+  // Every row has a delete button; those it refuses are disabled and say why.
   await expect(table.locator('button[aria-label^="Delete volume"]:enabled')).toHaveCount(4);
   await capture({ target: page.locator("#app") });
-  await page.getByRole("button", { name: "Delete unused (3)" }).click();
-  const bulk = page.getByRole("dialog", { name: "Delete 3 unused volumes?" });
+  await page.getByRole("button", { name: "Delete unused (4)" }).click();
+  const bulk = page.getByRole("dialog", { name: "Delete unused volumes?" });
+  // The archived Session's store is offered, but left out until chosen.
+  await expect(bulk.getByRole("checkbox", { name: "Harness stores of closed Sessions" })).not.toBeChecked();
   await expect(bulk.getByText("115.0 GiB total", { exact: false })).toBeVisible();
+  await expect(bulk.getByText("7b1d9e42", { exact: false })).toHaveCount(0);
   await expect(bulk.getByText("de124a9d", { exact: false })).toHaveCount(0);
+  await expect(bulk.getByRole("button", { name: "Delete 3 volumes" })).toBeEnabled();
   await capture({ target: bulk, checkpoint: "confirm_unused_volumes" });
   await bulk.getByRole("button", { name: "Cancel" }).click();
   await expect(bulk).toHaveCount(0);
@@ -78,7 +81,7 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
   await expect(dialog).toHaveCount(0);
   const search = page.getByRole("searchbox", { name: "Search volumes" });
   await search.fill("DirectoryTree");
-  await expect(page.getByRole("button", { name: "Delete matching unused (2)" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Delete matching unused (3)" })).toBeEnabled();
   const details = table.getByRole("button", { name: "de124a9d", exact: true });
   await details.click();
   await deleteVolume.click();
