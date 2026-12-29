@@ -130,6 +130,13 @@ oci_image(
     user = "1000:1000",
 )
 
+oci_image(
+    name = "environment_tools_codex_image",
+    base = "@debian_trixie_slim_linux_amd64",
+    tars = _ENVIRONMENT_TOOLS_TARS + _CODEX_HARNESS_TARS + [":runner_kubectl"],
+    user = "1000:1000",
+)
+
 RENDER_MANIFESTS = fixture_runfiles({
     "K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:recovery_manifests.json",
     "K3S_CENTRAL_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:history_manifests.json",
