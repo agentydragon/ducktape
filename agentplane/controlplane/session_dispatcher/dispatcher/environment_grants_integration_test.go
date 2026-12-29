@@ -56,7 +56,7 @@ func addEnvironmentGrant(
 	})
 }
 
-func acquireEnvironmentAdvisoryLock(t *testing.T, queueStore *store.Store, environmentUID string) *sql.Conn {
+func acquireEnvironmentAdvisoryLock(t *testing.T, queueStore *store.Store, key string) *sql.Conn {
 	t.Helper()
 	gate, err := queueStore.DB.Conn(t.Context())
 	if err != nil {
@@ -68,7 +68,7 @@ func acquireEnvironmentAdvisoryLock(t *testing.T, queueStore *store.Store, envir
 	if _, err := gate.ExecContext(t.Context(), "BEGIN"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gate.ExecContext(t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "sandbox:"+environmentUID); err != nil {
+	if _, err := gate.ExecContext(t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", key); err != nil {
 		t.Fatal(err)
 	}
 	return gate
@@ -245,7 +245,7 @@ func TestIdentityNativeCreateRechecksTargetAfterEnvironmentLock(t *testing.T) {
 	client := dial(owner.URI)
 	request := nativeCreateRequest(uuid.NewString(), environment.UID, ownerIdentity)
 
-	gate := acquireEnvironmentAdvisoryLock(t, queueStore, environment.UID)
+	gate := acquireEnvironmentAdvisoryLock(t, queueStore, "sandbox:"+environment.UID)
 	createDone := make(chan error, 1)
 	go func() {
 		_, err := client.CreateSession(t.Context(), request)
@@ -284,7 +284,7 @@ func TestIdentityNativeCreateHidesEnvironmentDeletedWhileWaitingForLock(t *testi
 	client := dial(owner.URI)
 	request := nativeCreateRequest(uuid.NewString(), environment.UID, identity)
 
-	gate := acquireEnvironmentAdvisoryLock(t, queueStore, environment.UID)
+	gate := acquireEnvironmentAdvisoryLock(t, queueStore, "environment:"+environment.UID)
 	createDone := make(chan error, 1)
 	go func() {
 		_, err := client.CreateSession(t.Context(), request)

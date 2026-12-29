@@ -318,7 +318,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		return err
 	case ok := <-synced:
 		if !ok {
-			return errors.New("Sandbox inventory did not synchronize")
+			return errors.New("Environment inventory did not synchronize")
 		}
 	}
 	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()

@@ -21,7 +21,7 @@ _DNS_NAME = re.compile(
 
 
 class RefusedError(Exception):
-    """The runner or the Sandbox's state refused the operation (FAILED_PRECONDITION)."""
+    """The runner or the Environment's state refused the operation (FAILED_PRECONDITION)."""
 
 
 class ServiceError(ConnectionError):

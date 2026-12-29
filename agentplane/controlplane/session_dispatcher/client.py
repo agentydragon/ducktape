@@ -111,7 +111,7 @@ class EnvironmentControlClient:
     async def list_sessions(
         self, destination: EnvironmentDestination, *, expected_incarnation_uid: str | None = None
     ) -> list[harness_host_pb2.Session]:
-        """Read live Session-host inventory through the Runtime gateway, fenced to this Sandbox identity."""
+        """Read live Session-host inventory through the Runtime gateway, fenced to this Environment identity."""
         async with dial(
             self.host_target, channel_credentials=self.channel_credentials, server_name=self.server_name
         ) as channel:
@@ -146,7 +146,7 @@ class EnvironmentControlClient:
 
 
 class EnvironmentRunner:
-    """One Sandbox's runner, reached through the shared Environments Service."""
+    """One Environment's runner, reached through the shared Environments Service."""
 
     def __init__(
         self,
