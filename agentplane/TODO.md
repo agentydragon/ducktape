@@ -37,11 +37,10 @@
       stored Action arguments, App SessionSpec overrides, CLI output, MCP input schemas. Stage
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
-  - [Runtime consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
-    `env/api/executor.proto` (`SandboxIncarnationChanged`).
-  - Dispatcher columns: the `environment_name`/`sandbox_uid`
-    columns ([baseline](controlplane/session_dispatcher/migrations/00056_baseline.sql)). Rename them in new
-    migrations that old and new replicas can both run against.
+  - Retire the [legacy Runtime status reader](plans/environment_uid_consumers.md) once all
+    running Runtimes send `EnvironmentIncarnationChanged`.
+  - Remove the Dispatcher compatibility views from migrations 74 and 75 once every reader
+    and writer uses the reservation and record tables. Include Volume retention and census queries.
   - Use Session for the agent trace, Session view for its projection, and Thread for editable messages.
 
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
