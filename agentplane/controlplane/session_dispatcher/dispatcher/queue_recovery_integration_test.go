@@ -37,7 +37,7 @@ func (c *queueRecoveryCatalog) GetEnvironmentSnapshot(_ context.Context, uid str
 		return EnvironmentSnapshot{}, false, nil
 	case dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED:
 		environment.ManualStop = true
-		environment.Blocker = "sandbox_suspended"
+		environment.Blocker = "environment_suspended"
 	default:
 		environment.WakeGeneration = 1
 		environment.Incarnation = "ready-runtime"
@@ -147,7 +147,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 			t.Fatalf("observe manually stopped Environment: %v", err)
 		}
 		waiting := frame.GetSession().GetStatus()
-		if waiting.GetReason() == "sandbox_operator_requested_stop" {
+		if waiting.GetReason() == "environment_operator_requested_stop" {
 			if waiting.GetDeliveryBlocker().GetKind() != environmentlifecyclepb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP ||
 				waiting.GetWakeAssessment().GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED ||
 				waiting.GetWakeAssessment().GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP ||
@@ -211,7 +211,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	// and see the terminal outcome on its own PostgreSQL listener.
 	catalog.setDown(dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED)
 	failed := watchDispatchState(t, watches[0], deletionCommand, store.FailedState)
-	if failed.GetReason() != "sandbox_deleted" || failed.GetAdmission() != nil || failed.GetEnvironmentUid() != environment.UID ||
+	if failed.GetReason() != "environment_deleted" || failed.GetAdmission() != nil || failed.GetEnvironmentUid() != environment.UID ||
 		!proto.Equal(failed.GetCreatedAt(), queuedForDeletion.GetCreatedAt()) {
 		t.Fatalf("unexpected deletion outcome: %v", failed)
 	}
