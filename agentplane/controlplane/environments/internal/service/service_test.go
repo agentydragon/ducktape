@@ -1332,7 +1332,7 @@ func TestRecordAndKubernetesReadFailuresReturnUnavailable(t *testing.T) {
 			name: "Environment read",
 			reader: func(t *testing.T) testObjects {
 				objects := baseReader(t)
-				if _, err := objects.db.ExecContext(t.Context(), `ALTER TABLE sandbox_record RENAME TO unreadable_sandbox_record`); err != nil {
+				if _, err := objects.db.ExecContext(t.Context(), `ALTER TABLE environment_record RENAME TO unreadable_environment_record`); err != nil {
 					t.Fatal(err)
 				}
 				return objects

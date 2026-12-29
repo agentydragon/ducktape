@@ -43,7 +43,7 @@ func TestPublishedSchema(t *testing.T) {
 	}
 	defer unsub()
 	var isolated bool
-	if err := dst.QueryRowContext(ctx, "SELECT to_regclass('environment_records.sandbox_record') IS NOT NULL AND to_regclass('public.sandbox_record') IS NULL").Scan(&isolated); err != nil || !isolated {
+	if err := dst.QueryRowContext(ctx, "SELECT to_regclass('environment_records.environment_record') IS NOT NULL AND to_regclass('public.environment_record') IS NULL").Scan(&isolated); err != nil || !isolated {
 		t.Fatalf("Environment schema isolation: %t, error=%v", isolated, err)
 	}
 	if _, err := next.db.ExecContext(ctx, "NOTIFY sandbox_record_changes"); err != nil {

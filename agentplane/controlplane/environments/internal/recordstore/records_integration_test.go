@@ -13,7 +13,7 @@ func TestControllerCountsSeparateLocalAndFleetState(t *testing.T) {
 	put(t, store, testEnvironment("first", firstUID, "1"))
 	put(t, store, testEnvironment("second", secondUID, "2"))
 	put(t, store, testEnvironment("third", thirdUID, "3"))
-	if _, err := store.db.ExecContext(ctx, `UPDATE sandbox_record SET controller_owner='a',
+	if _, err := store.db.ExecContext(ctx, `UPDATE environment_record SET controller_owner='a',
  controller_until=clock_timestamp()+CASE name WHEN 'first' THEN interval '1 hour' ELSE interval '-10 seconds' END
  WHERE name != 'third'`); err != nil {
 		t.Fatal(err)
@@ -64,5 +64,23 @@ func TestRecordsRefuseTakenNamesAndStaleWrites(t *testing.T) {
 	}
 	if get(t, store, environment).DeletionTimestamp == nil {
 		t.Fatal("the deletion request left the row undeleted")
+	}
+}
+
+func TestEnvironmentRecordMixedWriters(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	const oldInsert = `INSERT INTO sandbox_record (uid, namespace, name, resource_version)
+		VALUES ($1, 'ns', 'env', nextval('sandbox_record_version')) ON CONFLICT DO NOTHING RETURNING resource_version`
+	var old, next, seen int64
+	if err := store.db.QueryRowContext(ctx, oldInsert, firstUID).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRowContext(ctx, `UPDATE environment_record SET resource_version=next_environment_version()
+		WHERE uid=$1 RETURNING resource_version`, firstUID).Scan(&next); err != nil || next <= old {
+		t.Fatalf("revision after legacy insert: %d -> %d, %v", old, next, err)
+	}
+	if err := store.db.QueryRowContext(ctx, `SELECT resource_version FROM sandbox_record WHERE uid=$1`, firstUID).Scan(&seen); err != nil || seen != next {
+		t.Fatalf("old reader saw %d, want %d: %v", seen, next, err)
 	}
 }

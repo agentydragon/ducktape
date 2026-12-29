@@ -178,7 +178,7 @@ on `:8081`, and claims Environment rows for reconciliation.
 Environments keeps its records in the Sessions database: startup
 checks publication and opens `environment_records`. Standalone fixtures can use a separate
 database. Each replica applies Environment migrations before the manager starts.
-Each `sandbox_record` row holds the Environment UID, namespace, name, pins and revision.
+Each `environment_record` row holds the Environment UID, namespace, name, pins and revision.
 [Typed child records](internal/sqlcdb/store.sql) supply the rest of the snapshot.
 EnvironmentService enforces admission, including requiring a stop before an Identity change.
 Writers check name availability or the observed revision. Each change notifies

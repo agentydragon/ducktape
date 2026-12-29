@@ -50,7 +50,7 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	}
 	defer tx.Rollback()
 	var pid int
-	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM sandbox_record WHERE uid=$1 FOR UPDATE", environment.UID).Scan(&pid); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM environment_record WHERE uid=$1 FOR UPDATE", environment.UID).Scan(&pid); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -77,7 +77,7 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE sandbox_record SET controller_until=clock_timestamp() WHERE uid=$1", environment.UID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE environment_record SET controller_until=clock_timestamp() WHERE uid=$1", environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -159,7 +159,8 @@ func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Environme
 	return &environment
 }
 
-// put preserves the exact UID and revision required by fencing tests.
+// put preserves the exact UID and revision required by fencing tests. It also seeds
+// databases before migration 45, so use the legacy alias shared by both schemas.
 func put(t *testing.T, store *Store, environment *environmentapi.Environment) {
 	t.Helper()
 	tx, err := store.db.BeginTx(t.Context(), nil)

@@ -95,7 +95,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 		terminateWriter(t, db, recordstore.WriterKey(key.Namespace, key.Name))
 		// Advance just this claim to expiry without draining the old process.
 		var uid string
-		if err := db.QueryRowContext(ctx, `UPDATE sandbox_record SET controller_until=clock_timestamp()
+		if err := db.QueryRowContext(ctx, `UPDATE environment_record SET controller_until=clock_timestamp()
 			WHERE uid=$1 AND controller_owner=$2 RETURNING uid`, environment.UID, old.Ownership.Holder).Scan(&uid); err != nil {
 			t.Fatal(err)
 		}

@@ -29,6 +29,13 @@ func defaultTemplateName(t *testing.T, db *sql.DB) {
 	postgres.Exec(t, db, "ALTER TABLE environment_spec ALTER COLUMN template_name SET DEFAULT ''")
 }
 
+// Legacy fixtures stop at 39. Expose the current writer's names after backend_proto exists.
+func exposeEnvironmentRecord(t *testing.T, db *sql.DB) {
+	t.Helper()
+	postgres.Exec(t, db, "CREATE VIEW environment_record AS SELECT * FROM sandbox_record")
+	postgres.Exec(t, db, "CREATE FUNCTION next_environment_version() RETURNS bigint LANGUAGE sql VOLATILE RETURN nextval('sandbox_record_version'::regclass)")
+}
+
 func legacyJSON(s *environmentapi.Environment) ([]byte, error) {
 	return json.Marshal(struct {
 		Metadata metav1.ObjectMeta                `json:"metadata"`
@@ -115,6 +122,7 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	first := seedLegacyInventory(t, db, 400)
 	start := time.Now()
 	migratetest.UpTo(t, db, schema, beforeSpecs)
+	exposeEnvironmentRecord(t, db)
 	t.Logf("400 environments: %v", time.Since(start))
 	if got := postgres.Count(t, db, `SELECT count(*) FROM environment_spec e JOIN environment_lifecycle l USING(environment_uid)
  JOIN environment_create_receipt r USING(environment_uid)`); got != 400 {
@@ -187,6 +195,7 @@ func TestEnvironmentSpecWriterCutover(t *testing.T) {
 		t.Fatal("current writer did not use the empty default")
 	}
 	migratetest.UpTo(t, db, schema, beforeSpecs)
+	exposeEnvironmentRecord(t, db)
 	if postgres.Count(t, db, `SELECT count(*) FROM pg_attribute WHERE attrelid='environment_spec'::regclass AND attname='bootstrap_utf8' AND NOT attisdropped`) != 0 {
 		t.Fatal("retired script column still present")
 	}
@@ -269,6 +278,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	migratetest.UpTo(t, db, schema, beforeSpecs)
+	exposeEnvironmentRecord(t, db)
 	after := get(t, store, mixed)
 	if _, ok := after.Annotations[environmentapi.CreateIntentAnnotation]; ok || before == after.Revision {
 		t.Fatal("annotation retirement did not advance the record")
@@ -388,7 +398,7 @@ func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	if err := store.WriteStatus(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if got := postgres.Count(t, store.db, `SELECT count(*) FROM pg_attribute WHERE attrelid='sandbox_record'::regclass AND attname='object' AND NOT attisdropped`); got != 0 {
+	if got := postgres.Count(t, store.db, `SELECT count(*) FROM pg_attribute WHERE attrelid='environment_record'::regclass AND attname='object' AND NOT attisdropped`); got != 0 {
 		t.Fatal("legacy object column still present")
 	}
 	check := func(got *environmentapi.Environment) {

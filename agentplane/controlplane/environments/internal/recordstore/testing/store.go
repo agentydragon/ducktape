@@ -90,24 +90,24 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(t.Context(), `DELETE FROM runtime_assignment WHERE environment_uid=(SELECT uid FROM sandbox_record WHERE namespace=$1 AND name=$2)`, environment.Namespace, environment.Name); err != nil {
+	if _, err := tx.ExecContext(t.Context(), `DELETE FROM runtime_assignment WHERE environment_uid=(SELECT uid FROM environment_record WHERE namespace=$1 AND name=$2)`, environment.Namespace, environment.Name); err != nil {
 		t.Fatal(err)
 	}
 	// Reusing a name replaces the parent. Cascade the old incarnation's fields
 	// and receipt before inserting the successor, without mutating a UID.
-	if _, err := tx.ExecContext(t.Context(), `DELETE FROM sandbox_record
+	if _, err := tx.ExecContext(t.Context(), `DELETE FROM environment_record
 		WHERE namespace=$1 AND name=$2 AND uid<>$3`, environment.Namespace, environment.Name, environment.UID); err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sandbox_record
+	if err := tx.QueryRowContext(t.Context(), `INSERT INTO environment_record
 		(uid, namespace, name, resource_version, acting_identity_name, acting_identity_uid, backend_proto)
-		VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::bigint, nextval('sandbox_record_version')),
+		VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::bigint, next_environment_version()),
 			NULLIF($5, ''), NULLIF($6, '')::uuid, $7)
 		ON CONFLICT (namespace, name)
 		DO UPDATE SET resource_version = EXCLUDED.resource_version,
 			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid,
 			backend_proto = EXCLUDED.backend_proto
-		WHERE sandbox_record.uid = EXCLUDED.uid
+		WHERE environment_record.uid = EXCLUDED.uid
 		RETURNING resource_version::text`,
 		environment.UID, environment.Namespace, environment.Name, environment.Revision, identityName, identityUID, backendProto).Scan(&environment.Revision); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 // Forget deletes the named Environment's row and notifies its change as a store write does.
 func Forget(t *testing.T, db *sql.DB, name types.NamespacedName) {
 	t.Helper()
-	notified(t, db, name.Namespace+"/"+name.Name, `DELETE FROM sandbox_record WHERE namespace = $1 AND name = $2
+	notified(t, db, name.Namespace+"/"+name.Name, `DELETE FROM environment_record WHERE namespace = $1 AND name = $2
 		RETURNING resource_version::text`, name.Namespace, name.Name)
 }
 
@@ -141,7 +141,7 @@ func Forget(t *testing.T, db *sql.DB, name types.NamespacedName) {
 // The SQL condition can inspect the new fields via NEW.environment_uid.
 func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 	t.Helper()
-	if _, err := db.ExecContext(t.Context(), `CREATE FUNCTION refuse_sandbox_record_write() RETURNS trigger
+	if _, err := db.ExecContext(t.Context(), `CREATE FUNCTION refuse_environment_record_write() RETURNS trigger
 		LANGUAGE plpgsql AS $$
 		BEGIN
 			IF `+condition+` THEN
@@ -149,14 +149,14 @@ func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 			END IF;
 			RETURN NEW;
 		END $$;
-		CREATE TRIGGER refuse_sandbox_record_write AFTER INSERT ON environment_record_details
-			FOR EACH ROW EXECUTE FUNCTION refuse_sandbox_record_write()`); err != nil {
+		CREATE TRIGGER refuse_environment_record_write AFTER INSERT ON environment_record_details
+			FOR EACH ROW EXECUTE FUNCTION refuse_environment_record_write()`); err != nil {
 		t.Fatal(err)
 	}
 	return func() {
 		t.Helper()
-		if _, err := db.ExecContext(t.Context(), `DROP TRIGGER refuse_sandbox_record_write ON environment_record_details;
-			DROP FUNCTION refuse_sandbox_record_write()`); err != nil {
+		if _, err := db.ExecContext(t.Context(), `DROP TRIGGER refuse_environment_record_write ON environment_record_details;
+			DROP FUNCTION refuse_environment_record_write()`); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -205,7 +205,7 @@ func ChangeWithLostNotice(t *testing.T, db *sql.DB, environment *environmentapi.
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := tx.QueryRowContext(t.Context(), `UPDATE sandbox_record SET resource_version = nextval('sandbox_record_version')
+	if err := tx.QueryRowContext(t.Context(), `UPDATE environment_record SET resource_version = next_environment_version()
 		WHERE uid = $1 RETURNING resource_version::text`, environment.UID).Scan(&environment.Revision); err != nil {
 		t.Fatal(err)
 	}
