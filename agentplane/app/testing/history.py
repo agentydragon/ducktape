@@ -30,7 +30,7 @@ class SessionHistory:
     async def seed(self, environment: str, session_id: str) -> UUID:
         public_id = fixture_session_id(environment, session_id)
         await self.history.open(
-            public_id, sandbox_name=environment, sandbox_namespace=self.environment_namespaces.get(environment)
+            public_id, environment_name=environment, environment_namespace=self.environment_namespaces.get(environment)
         )
         return public_id
 

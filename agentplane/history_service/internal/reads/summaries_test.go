@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// environmentName is a Sandbox name no other test's Sessions have.
+// environmentName is an Environment name no other test's Sessions have.
 func environmentName(prefix string) string { return prefix + uuid.NewString()[:8] }
 
 func idsOf(sessionIDs ...uuid.UUID) []string {
@@ -251,10 +251,10 @@ func TestSessionsAreFoundByTheNameOfTheEnvironmentThatWroteThem(t *testing.T) {
 func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
 	f := newFixture(t)
 	first, second := uuid.New(), uuid.New()
-	for index, environmentUID := range []string{"sandbox-uid-first", "sandbox-uid-replacement"} {
+	for index, environmentUID := range []string{"environment-uid-first", "environment-uid-replacement"} {
 		sessionID := []uuid.UUID{first, second}[index]
 		writer := storage.ServiceAccountWriter{
-			Namespace: "test-sandbox-namespace", Name: "same-name", UID: "writer-account-" + environmentUID,
+			Namespace: "test-environment-namespace", Name: "same-name", UID: "writer-account-" + environmentUID,
 		}
 		if _, err := f.history.BindWriter(t.Context(), sessionID, writer, environmentUID); err != nil {
 			t.Fatal(err)
