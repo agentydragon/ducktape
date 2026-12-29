@@ -15,7 +15,6 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GITHUB_OBSERVER_URI,
-    HISTORY_SERVICE_URI,
     RUNTIME_PROXY_URI,
     SESSION_DISPATCHER_URI,
     SESSIONS_URI,
@@ -70,14 +69,11 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     auth = rpc["spiffe"]
     gateway = settings["gateway_tls"]
     sampler = settings["central_sampler"]["tls"]
-    history = settings["handoff_history"]["tls"]
-    assert history["server_uri"] == HISTORY_SERVICE_URI
-    assert history["client_uri"] == SESSIONS_URI
     assert gateway["server_uri"] == RUNTIME_PROXY_URI
     assert sampler["server_uri"] == CENTRAL_SAMPLER_URI
     assert gateway["client_uri"] == sampler["client_uri"] == SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
-        assert history[field] == sampler[field] == gateway[field]
+        assert sampler[field] == gateway[field]
     assert auth["ca_file"] == gateway["ca_file"]
 
     for tls, expected_uri in ((rpc["tls"], SESSION_DISPATCHER_URI), (gateway, SESSIONS_URI)):

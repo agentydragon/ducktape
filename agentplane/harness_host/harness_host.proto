@@ -59,16 +59,16 @@ message InspectHandoffRequest {
   string destination_environment_uid = 6;
 }
 
+// The Runtime checked closure locally; no History cursor crosses this RPC.
 message InspectHandoffResponse {
-  // The Runtime checked local closure; no History cursor crosses this RPC.
-  bool local_closure = 2;
-  agentplane.proto.Sealed seal = 1;
+  reserved 1, 2;
+  reserved "seal", "local_closure";
 }
 
 message RestoreHandoffRequest {
-  bool local_closure = 3;
+  reserved 2, 3;
+  reserved "seal", "local_closure";
   InspectHandoffRequest handoff = 1;
-  agentplane.proto.Sealed seal = 2;
 }
 
 message RestoreHandoffResponse {

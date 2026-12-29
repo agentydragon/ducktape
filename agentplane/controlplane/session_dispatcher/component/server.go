@@ -27,8 +27,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
-	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
-	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -191,24 +189,8 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	noticeWorker := &dispatcher.MailboxNoticeWorker{
 		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI}, Debounce: noticeDebounce,
 	}
-	var history dispatcher.NativeHistory
-	if cfg := s.GetHandoffHistory(); cfg != nil {
-		tls := peertls.ClientTLSFromConfig(cfg.GetTls())
-		if tls == nil || tls.ServerURI != peertls.HistoryIngressURI {
-			return fmt.Errorf("handoff requires verified History ingress TLS")
-		}
-		if err := tls.ValidateCaller(peertls.SessionsURI); err != nil {
-			return err
-		}
-		conn, err := svidclient.Dial(cfg.GetTarget(), runnerTimeout, tls)
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		history = ingress.NewNativeJournalPlacementServiceClient(conn)
-	}
 	service := &dispatcher.Service{
-		Host: host, History: history,
+		Host:  host,
 		Store: queueStore, DispatcherServices: sets.New(s.GetDispatcherServiceCallers()...),
 		Environments:            catalog,
 		LookupSenderIdentity:    identities.LookupUID,

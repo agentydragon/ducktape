@@ -26,8 +26,6 @@ go_library(
         "//agentplane/grpc/actionstatus",
         "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
-        "//agentplane/grpc/svidclient",
-        "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
         "//agentplane/net/peertls",

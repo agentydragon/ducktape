@@ -42,7 +42,7 @@ func closeRuntimeForTest(t *testing.T, r *Runtime) error {
 	return r.Close(ctx)
 }
 
-func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
+func TestNativeSuccessorRequiresExportedOriginalConversation(t *testing.T) {
 	owner := &identitypb.Identity{Name: "owner", Uid: "identity"}
 	const old, next = "old", "new"
 	guard := &harnesshostpb.DeliveryGuard{
@@ -52,28 +52,28 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	record := &retained.Record{
 		ExecutionIdentity: owner, EventSourceId: "source", NativeSessionId: proto.String("conversation"),
 		HarnessStoreUid: "store", Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: old, Harness: sessionpb.Harness_HARNESS_CODEX},
-		PlacementGeneration: 1,
+		PlacementGeneration: 1, PlacementExport: true,
 	}
 	seal := cosistate.EnvironmentSeal{IncarnationUID: "sealer"}
-	ack := &retained.Acknowledgement{Cursor: 77, Sealed: true}
 	for _, mutate := range []func(*retained.Record){
 		func(r *retained.Record) { r.NativeSessionId = nil },
 		func(r *retained.Record) { r.HarnessStoreUid = "replacement" },
 		func(r *retained.Record) { r.ExecutionIdentity.Uid = "replacement" },
 		func(r *retained.Record) { r.PlacementGeneration = 2 },
+		func(r *retained.Record) { r.PlacementExport = false },
 	} {
 		source := proto.CloneOf(record)
 		mutate(source)
-		if _, _, err := prepareSuccessor(source, seal, ack, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+		if _, err := prepareSuccessor(source, seal, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("accepted incompatible source: %v", err)
 		}
 	}
-	if _, _, err := prepareSuccessor(record, seal, nil, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("missing journal acknowledgement: %v", err)
+	if _, err := prepareSuccessor(record, cosistate.EnvironmentSeal{}, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("unsealed previous Environment: %v", err)
 	}
 	extra := proto.CloneOf(record)
 	extra.Placement.ProtoReflect().SetUnknown([]byte("\xa0\x06\x07"))
-	moved, _, err := prepareSuccessor(extra, seal, ack, owner, guard, next)
+	moved, err := prepareSuccessor(extra, seal, owner, guard, next)
 	if err != nil || moved.GetPlacement().GetEnvironmentUid() != next || string(moved.GetPlacement().ProtoReflect().GetUnknown()) != "\xa0\x06\x07" {
 		t.Fatalf("handoff with unrelated unknown field = %v, %v", moved, err)
 	}
@@ -81,28 +81,24 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 		legacy := proto.CloneOf(record)
 		legacy.Placement.EnvironmentUid = uid
 		legacy.Placement.ProtoReflect().SetUnknown([]byte("\x0a\x0b\x0a\x04host\x12\x03old"))
-		if _, _, err := prepareSuccessor(legacy, seal, ack, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+		if _, err := prepareSuccessor(legacy, seal, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("retired placement with direct UID %q: %v", uid, err)
 		}
 	}
-	placed := proto.CloneOf(record)
-	placed.PlacementExport = true
-	for _, progress := range []*retained.Acknowledgement{nil, {Cursor: 480}} {
-		successor, proof, err := prepareSuccessor(placed, seal, progress, owner, guard, next)
-		if err != nil || proof != nil || successor.PlacementGeneration != 2 || !validExportProgress(500, proof, progress) {
-			t.Fatalf("local handoff: %v, %v, %v", successor, proof, err)
+	for _, progress := range []*retained.Acknowledgement{nil, {Cursor: 480}, {Cursor: 500, Sealed: true}} {
+		if !validExportProgress(500, progress) {
+			t.Fatalf("rejected consistent export state: %+v", progress)
 		}
 	}
 	for _, bad := range []*retained.Acknowledgement{{Cursor: 501}, {Cursor: 480, Sealed: true}} {
-		if validExportProgress(500, nil, bad) {
+		if validExportProgress(500, bad) {
 			t.Fatalf("accepted inconsistent export state: %+v", bad)
 		}
 	}
-	successor, proof, err := prepareSuccessor(record, seal, ack, owner, guard, next)
-	if err != nil || proof.GetCursor() != 77 || proof.GetIncarnationUid() != "sealer" ||
-		successor.EventSourceId != "source" || successor.GetNativeSessionId() != "conversation" ||
+	successor, err := prepareSuccessor(record, seal, owner, guard, next)
+	if err != nil || successor.EventSourceId != "source" || successor.GetNativeSessionId() != "conversation" ||
 		successor.PlacementGeneration != 2 || successor.Placement.EnvironmentUid != "new" || record.Placement.EnvironmentUid != "old" {
-		t.Fatalf("handoff: %v, %v, %v", successor, proof, err)
+		t.Fatalf("handoff: %v, %v", successor, err)
 	}
 }
 

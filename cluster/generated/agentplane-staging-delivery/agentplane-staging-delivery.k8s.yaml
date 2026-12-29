@@ -756,14 +756,6 @@ data:
         cert_file: /run/agentplane/controlplane-client-tls/tls.crt
         key_file: /run/agentplane/controlplane-client-tls/tls.key
         client_uri: spiffe://agentplane/sessions
-    handoff_history:
-      target: history-service.agentplane-staging.svc.cluster.local:8080
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/history-ingress
-        cert_file: /run/agentplane/controlplane-client-tls/tls.crt
-        key_file: /run/agentplane/controlplane-client-tls/tls.key
-        client_uri: spiffe://agentplane/sessions
     identity_claim_sync_interval: 60s
     identity_claim_timeout: 5s
     dispatcher_watch_lease: 300s

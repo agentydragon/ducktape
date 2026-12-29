@@ -710,7 +710,6 @@ def add_backend_services(
         session_claim_sync_interval=duration_pb2.Duration(seconds=5),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
         sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset",
-        handoff_history_target=history_service.service(env.namespace).authority if include_history else None,
         registry_secret_name=None,
         placement=None,
         container_env=database_env,

@@ -22,8 +22,7 @@ creation result remain [open](#coherent-harness-ownership-alternatives).
 - **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
   History's acknowledgement of each sealed cursor. Ordinary command delivery does not require a History read.
   [Reattachment](../controlplane/session_dispatcher/dispatcher/attach.go)
-  requires sealed History transfer for legacy records. A scoped store can prove
-  closure locally. History checks the new placement at export.
+  proves closure on the scoped store locally. History checks the new placement at export.
   [Mailbox notices](../controlplane/session_dispatcher/internal/store/mailbox_notice.go)
   track Dispatcher command state separately from History.
 

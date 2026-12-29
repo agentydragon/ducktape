@@ -31,7 +31,6 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GITHUB_OBSERVER_URI,
-    HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
     SESSION_DISPATCHER_URI,
@@ -160,7 +159,6 @@ class ControlPlane(Construct):
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         container_env: Mapping[str, EnvValue] | None = None,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
-        handoff_history_target: str | None = None,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
         super().__init__(scope, id)
@@ -241,7 +239,7 @@ class ControlPlane(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSession",
                     *(
                         ("/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AttachSession",)
-                        if handoff_history_target
+                        if env.native_session_handoff
                         else ()
                     ),
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSession",
@@ -296,11 +294,6 @@ class ControlPlane(Construct):
             unacknowledged_mailbox_messages_per_sender=128,
             runner_request_timeout=duration_pb2.Duration(seconds=10),
             central_sampler=central_sampler_target,
-            handoff_history=config_pb2.HandoffHistory(
-                target=handoff_history_target, tls=client.client_tls(HISTORY_SERVICE_URI, client_uri=SESSIONS_URI)
-            )
-            if handoff_history_target
-            else None,
         )
         SettingsFile(
             sessions,
@@ -385,7 +378,6 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image=SESSIONS_IMAGE,
         session_claim_sync_interval=duration_pb2.Duration(seconds=60),
-        handoff_history_target=history_service.service(env.namespace).authority if env.native_session_handoff else None,
         dispatcher_callers=callers | actions.subscription_callers(env),
         delegation_actor=delegation_actor,
     ).add_platform_resources()
