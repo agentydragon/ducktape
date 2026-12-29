@@ -37,7 +37,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		ctx, "Environment Runtime CreateSession",
 		trace.WithAttributes(
 			attribute.String("session.id", request.GetSessionId()),
-			attribute.String("sandbox.name", r.config.Launch.GetEnvironment().GetName()),
+			attribute.String("environment.name", r.config.Launch.GetEnvironment().GetName()),
 		),
 	)
 	defer func() { observability.End(span, resultErr) }()

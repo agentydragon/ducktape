@@ -21,7 +21,7 @@ def test_process_spans_are_exported_with_identity_and_parentage(tmp_path: Path) 
                 resource=Resource(
                     attributes=[
                         KeyValue(key="service.name", value=AnyValue(string_value="agentplane-environment-runtime")),
-                        KeyValue(key="sandbox.uid", value=AnyValue(string_value="test-sandbox-uid")),
+                        KeyValue(key="environment.uid", value=AnyValue(string_value="test-environment-uid")),
                     ]
                 ),
                 scope_spans=[
@@ -39,7 +39,7 @@ def test_process_spans_are_exported_with_identity_and_parentage(tmp_path: Path) 
                                     KeyValue(key="session.id", value=AnyValue(string_value="s1")),
                                     KeyValue(key="agentplane.codex.generation", value=AnyValue(int_value=3)),
                                     KeyValue(key="rpc.grpc.status_code", value=AnyValue(int_value=14)),
-                                    KeyValue(key="sandbox.phase", value=AnyValue(string_value="Quiescing")),
+                                    KeyValue(key="environment.phase", value=AnyValue(string_value="Quiescing")),
                                     KeyValue(key="runtime.proxy.allow_suspending", value=AnyValue(bool_value=True)),
                                     KeyValue(key="runtime.proxy.pod_ready", value=AnyValue(bool_value=False)),
                                     KeyValue(
@@ -65,7 +65,7 @@ def test_process_spans_are_exported_with_identity_and_parentage(tmp_path: Path) 
                                         time_unix_nano=160,
                                         attributes=[
                                             KeyValue(
-                                                key="sandbox.incarnation_uid",
+                                                key="environment.incarnation_uid",
                                                 value=AnyValue(string_value="test-pod-uid"),
                                             ),
                                             KeyValue(
@@ -140,11 +140,11 @@ def test_process_spans_are_exported_with_identity_and_parentage(tmp_path: Path) 
     assert {span["trace_id"] for span in spans} == {"01" * 16}
     assert {span["parent_span_id"] for span in spans} == {"03" * 8}
     assert {span["service"] for span in spans} == {"agentplane-environment-runtime"}
-    assert {span["resource"]["sandbox.uid"] for span in spans} == {"test-sandbox-uid"}
+    assert {span["resource"]["environment.uid"] for span in spans} == {"test-environment-uid"}
     assert {span["attributes"]["session.id"] for span in spans} == {"s1"}
     assert {span["attributes"]["agentplane.codex.generation"] for span in spans} == {3}
     assert {span["attributes"]["rpc.grpc.status_code"] for span in spans} == {14}
-    assert {span["attributes"]["sandbox.phase"] for span in spans} == {"Quiescing"}
+    assert {span["attributes"]["environment.phase"] for span in spans} == {"Quiescing"}
     assert all(span["attributes"]["runtime.proxy.allow_suspending"] is True for span in spans)
     assert all(span["attributes"]["runtime.proxy.pod_ready"] is False for span in spans)
     assert {span["attributes"]["runtime.proxy.route"] for span in spans} == {"destination_unavailable"}
@@ -160,7 +160,7 @@ def test_process_spans_are_exported_with_identity_and_parentage(tmp_path: Path) 
             {
                 "name": "runner.control.ready",
                 "time_unix_nano": 160,
-                "attributes": {"sandbox.incarnation_uid": "test-pod-uid", "runtime.boot_id": "test-boot-id"},
+                "attributes": {"environment.incarnation_uid": "test-pod-uid", "runtime.boot_id": "test-boot-id"},
             },
         ]
         for span in spans

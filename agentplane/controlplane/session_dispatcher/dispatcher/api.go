@@ -496,7 +496,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		ctx, "Dispatcher CreateSession",
 		trace.WithAttributes(
 			attribute.String("session.id", request.GetSessionId()),
-			attribute.String("sandbox.uid", targetUID),
+			attribute.String("environment.uid", targetUID),
 		),
 	)
 	defer func() { observability.End(span, resultErr) }()

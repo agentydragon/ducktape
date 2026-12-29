@@ -126,11 +126,11 @@ func (r *environmentResolver) readyDestination(ctx context.Context, record *envi
 	view := routingView(record)
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
-		attribute.String("sandbox.phase", view.phase),
+		attribute.String("environment.phase", view.phase),
 		attribute.Bool("runtime.proxy.allow_suspending", allowSuspending),
 	)
 	if view.incarnation != nil {
-		span.SetAttributes(attribute.String("sandbox.incarnation_uid", view.incarnation.UID))
+		span.SetAttributes(attribute.String("environment.incarnation_uid", view.incarnation.UID))
 	}
 	if view.phase == modeSuspended || view.phase == phaseSuspend && !allowSuspending {
 		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED)
