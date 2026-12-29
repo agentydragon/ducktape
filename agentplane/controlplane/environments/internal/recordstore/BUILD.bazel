@@ -64,7 +64,6 @@ go_test(
         "//agentplane/controlplane/session_dispatcher/migrations",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/postgres/migrate/migratetest",
-        "//agentplane/postgres/wakeups",
         "//agentplane/proto:volume_go_proto",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",
