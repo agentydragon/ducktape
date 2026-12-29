@@ -31,11 +31,12 @@ Times are UTC.
 - [x] Repair the volumes marked out of sync between `ovh-ns104952` and `ovh-ns104963` although
       `UpToDate`: `grocy-{sf,vallejo}/grocy-config-piraeus-backup` and `haku-sandbox/wal-haku-ui-1`
       (1.1–1.8 GB each). Establish which copy is good first.
-- [ ] Run two replicas of GitLab's web service and registry. The operator wants required spreading across nodes and
-      is fine with control planes. Needs about 3 GB of memory and no persistent storage.
+- [x] Run two replicas of GitLab's web service and registry, on separate nodes and allowed on control planes:
+      [#28781](https://github.com/agentydragon/ducktape/pull/28781).
 - [x] Resume SeaweedFS `replication-repair`: [#28744](https://github.com/agentydragon/ducktape/pull/28744).
-- [ ] Review the surplus SeaweedFS copies. At least three volumes gained slightly stale
-      copies on `ovh-ns103656` (337, 1275, 1702). Pruning must keep the complete copies.
+- [x] Review the surplus SeaweedFS copies. 35 volumes had a third copy, and several copies were missing files. All
+      1,577 volumes had exactly two copies by 00:59 on 2026-12-29. `volume.fix.replication` with `-doCheck` trimmed 25. It refused 10: four were deleted directly after `volume.fsck -findMissingChunksInFiler -v` showed both
+      kept copies had every file in use, and six were first rebuilt from their one complete copy.
 
 ## Findings
 
