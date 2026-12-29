@@ -20,7 +20,7 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
         decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
         rules_namespace="test-rules",
         credentials_namespace="test-credentials",
-        allowed_service_account_namespaces=["test-sandboxes"],
+        allowed_service_account_namespaces=["test-environments"],
         forward=listener_pb2.Listener(
             listen_address="127.0.0.1:8888",
             tls=listener_pb2.TLS(cert_file="/svid/tls.crt", key_file="/svid/tls.key"),
@@ -34,6 +34,11 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
         ),
         idle_timeout=Duration(seconds=120),
         read_header_timeout=Duration(seconds=30),
+        decision_history_size=200,
+        decision_retention=Duration(seconds=7 * 24 * 3600),
+        decision_queue_size=2000,
+        decision_batch_size=100,
+        watch_write_timeout=Duration(seconds=5),
         ca_cert="/ca.crt",
         ca_key="/ca.key",
         policy_service=config_pb2.PolicyServicePeer(

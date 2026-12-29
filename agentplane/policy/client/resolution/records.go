@@ -72,12 +72,12 @@ func Live(expiresAt *timestamppb.Timestamp, now time.Time) bool {
 }
 
 // EnvironmentTargetPinned rejects a target without a UID.
-func EnvironmentTargetPinned(target *resourcepb.SandboxTarget) bool {
+func EnvironmentTargetPinned(target *resourcepb.EnvironmentTarget) bool {
 	return target.GetUid() != "" && target.GetUid() != UnresolvedCredentialUID
 }
 
 // EnvironmentTargetMatches reports whether a pinned target names this incarnation.
 // A name on the target is authoring residue; only the UID matches.
-func EnvironmentTargetMatches(target *resourcepb.SandboxTarget, uid string) bool {
+func EnvironmentTargetMatches(target *resourcepb.EnvironmentTarget, uid string) bool {
 	return EnvironmentTargetPinned(target) && target.GetUid() == uid
 }

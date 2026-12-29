@@ -97,6 +97,9 @@ func newServerTimingOut(t *testing.T, lease, requestTimeout time.Duration) testS
 
 // newServiceAccessServer serves the API over the shared database with a hub listening to the channels the watch
 // follows. The app may connect whether or not it is among directCallers.
+// The page budgets staging deploys.
+var testFollowLimits = storage.FollowLimits{Entries: 128, Settlements: 128, MaxBytes: 1 << 20}
+
 func newServiceAccessServer(
 	t *testing.T,
 	lease, requestTimeout time.Duration,
@@ -107,7 +110,7 @@ func newServiceAccessServer(
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
 	hub := testwakeups.NewHub(t, integrationDatabase.URL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
-	history := storage.NewStore(db, storage.Options{SettleDeltas: true})
+	history := storage.NewStore(db, storage.Options{FollowLimits: testFollowLimits, SettleDeltas: true})
 	service := NewService(Options{
 		Reader:  &reads.Reader{DB: db, History: history, NativeFrameReadBatchSize: 200},
 		Wakeups: hub, RequestTimeout: requestTimeout, WatchLease: lease,

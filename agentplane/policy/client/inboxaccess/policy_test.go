@@ -25,7 +25,7 @@ func recipient(tags ...string) Recipient {
 	return Recipient{Name: "test-recipient", UID: currentUID, InboxTags: tags}
 }
 
-func sendRule(targets *resourcepb.SandboxTargets) *resourcepb.Grant {
+func sendRule(targets *resourcepb.EnvironmentTargets) *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_SendMessage{SendMessage: targets}}
 }
 
@@ -44,29 +44,29 @@ func policyOf(rules ...*resourcepb.Grant) *reader.Index[Rule] {
 }
 
 func TestASendIsPermittedOnlyToTheEnvironmentsARuleTargets(t *testing.T) {
-	named := func(target *resourcepb.SandboxTarget) *resourcepb.SandboxTargets {
-		return &resourcepb.SandboxTargets{Sandboxes: []*resourcepb.SandboxTarget{target}}
+	named := func(target *resourcepb.EnvironmentTarget) *resourcepb.EnvironmentTargets {
+		return &resourcepb.EnvironmentTargets{Environments: []*resourcepb.EnvironmentTarget{target}}
 	}
 	cases := []struct {
 		name        string
-		targets     *resourcepb.SandboxTargets
+		targets     *resourcepb.EnvironmentTargets
 		environment Recipient
 		want        bool
 	}{
-		{"UID only", named(&resourcepb.SandboxTarget{Uid: currentUID}), recipient(), true},
-		{"replaced UID", named(&resourcepb.SandboxTarget{Uid: formerUID}), recipient(), false},
-		{"empty selector", named(&resourcepb.SandboxTarget{}), recipient(), false},
-		{"named without a UID", named(&resourcepb.SandboxTarget{Name: "test-recipient"}), recipient(), false},
-		{"named with its UID", named(&resourcepb.SandboxTarget{Name: "test-recipient", Uid: currentUID}), recipient(), true},
-		{"named with another incarnation's UID", named(&resourcepb.SandboxTarget{Name: "test-recipient", Uid: formerUID}), recipient(), false},
-		{"another Environment named", named(&resourcepb.SandboxTarget{Name: "test-elsewhere"}), recipient(), false},
-		{"every Environment", &resourcepb.SandboxTargets{AllSandboxes: true}, recipient(), true},
-		{"a tag it holds", &resourcepb.SandboxTargets{InboxTags: []string{"test-other-group", "test-group"}}, recipient("test-group"), true},
-		{"a tag it does not hold", &resourcepb.SandboxTargets{InboxTags: []string{"test-other-group"}}, recipient("test-group"), false},
-		{"a tag, to an untagged Environment", &resourcepb.SandboxTargets{InboxTags: []string{"test-group"}}, recipient(), false},
+		{"UID only", named(&resourcepb.EnvironmentTarget{Uid: currentUID}), recipient(), true},
+		{"replaced UID", named(&resourcepb.EnvironmentTarget{Uid: formerUID}), recipient(), false},
+		{"empty selector", named(&resourcepb.EnvironmentTarget{}), recipient(), false},
+		{"named without a UID", named(&resourcepb.EnvironmentTarget{Name: "test-recipient"}), recipient(), false},
+		{"named with its UID", named(&resourcepb.EnvironmentTarget{Name: "test-recipient", Uid: currentUID}), recipient(), true},
+		{"named with another incarnation's UID", named(&resourcepb.EnvironmentTarget{Name: "test-recipient", Uid: formerUID}), recipient(), false},
+		{"another Environment named", named(&resourcepb.EnvironmentTarget{Name: "test-elsewhere"}), recipient(), false},
+		{"every Environment", &resourcepb.EnvironmentTargets{AllEnvironments: true}, recipient(), true},
+		{"a tag it holds", &resourcepb.EnvironmentTargets{InboxTags: []string{"test-other-group", "test-group"}}, recipient("test-group"), true},
+		{"a tag it does not hold", &resourcepb.EnvironmentTargets{InboxTags: []string{"test-other-group"}}, recipient("test-group"), false},
+		{"a tag, to an untagged Environment", &resourcepb.EnvironmentTargets{InboxTags: []string{"test-group"}}, recipient(), false},
 		{
 			"a tag it no longer holds beside its UID",
-			&resourcepb.SandboxTargets{InboxTags: []string{"test-group"}, Sandboxes: []*resourcepb.SandboxTarget{{Uid: currentUID}}},
+			&resourcepb.EnvironmentTargets{InboxTags: []string{"test-group"}, Environments: []*resourcepb.EnvironmentTarget{{Uid: currentUID}}},
 			recipient(), true,
 		},
 	}
@@ -80,7 +80,7 @@ func TestASendIsPermittedOnlyToTheEnvironmentsARuleTargets(t *testing.T) {
 }
 
 func TestOnlyTheBoundAccountMaySend(t *testing.T) {
-	policy := policyOf(sendRule(&resourcepb.SandboxTargets{AllSandboxes: true}))
+	policy := policyOf(sendRule(&resourcepb.EnvironmentTargets{AllEnvironments: true}))
 	if Permits(policy, other, recipient()) {
 		t.Error("an account no binding names may send")
 	}
@@ -102,7 +102,7 @@ func TestARuleThisServiceCannotEnforceIsRefused(t *testing.T) {
 		"no operation":      {},
 		"unknown operation": {},
 		"no targets":        {Permission: &resourcepb.Grant_SendMessage{SendMessage: nil}},
-		"empty targets":     {Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{}}},
+		"empty targets":     {Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.EnvironmentTargets{}}},
 	} {
 		if _, err := ParseRule(rule); err == nil {
 			t.Errorf("%s: parsed", name)
@@ -116,7 +116,7 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 	policy := NewRules()
 	policy.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-set", Uid: "set-uid"},
-		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{sendRule(&resourcepb.SandboxTargets{AllSandboxes: true})}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{sendRule(&resourcepb.EnvironmentTargets{AllEnvironments: true})}},
 	})
 	policy.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-binding"},

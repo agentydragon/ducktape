@@ -33,7 +33,7 @@ from agentplane.net.peertls.config import (
     THREADS_URI,
 )
 from cluster.cdk8s.agentplane import egress, mounted_settings, session_dispatcher, staging
-from cluster.cdk8s.agentplane.sandbox_pod import SIDECAR_SETTINGS_VOLUME_NAME
+from cluster.cdk8s.agentplane.workload_pod import SIDECAR_SETTINGS_VOLUME_NAME
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.testing.manifests import find_resource
 

@@ -22,10 +22,10 @@ const (
 
 func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 	index := indexFor(t, &resourcepb.EnvironmentSelector{
-		Sandbox:       &resourcepb.SandboxTarget{Name: "test-first", Uid: otherUID},
+		Environment:   &resourcepb.EnvironmentTarget{Name: "test-first", Uid: otherUID},
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
 	}, &resourcepb.EnvironmentSelector{
-		Sandbox:       &resourcepb.SandboxTarget{Name: "test-target", Uid: testTarget},
+		Environment:   &resourcepb.EnvironmentTarget{Name: "test-target", Uid: testTarget},
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
 	})
 	target := environment("test-target", testTarget, "test-worker")
@@ -60,7 +60,7 @@ func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 
 func TestUIDOnlySelectorRequiresBothPins(t *testing.T) {
 	index := indexFor(t, &resourcepb.EnvironmentSelector{
-		Sandbox:       &resourcepb.SandboxTarget{Uid: testTarget},
+		Environment:   &resourcepb.EnvironmentTarget{Uid: testTarget},
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID},
 	})
 	target := environment("worker", testTarget, "worker-identity")
@@ -105,14 +105,14 @@ func TestSelfSelectorResolvesAgainstTheLookupIdentity(t *testing.T) {
 }
 
 func TestEnvironmentNameWithoutAUIDCannotGrant(t *testing.T) {
-	selector := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: "test-target"}}
+	selector := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Name: "test-target"}}
 	if _, err := ParseRule(rule(selector)); err == nil {
 		t.Fatal("an unpinned Environment name was accepted")
 	}
 }
 
 func TestEvaluateRequiresAValidSupportedOperationAndIdentityCaller(t *testing.T) {
-	index := indexFor(t, &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}})
+	index := indexFor(t, &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}})
 	target := environment("test-target", testTarget, "test-worker")
 	for name, args := range map[string]struct {
 		caller      reader.Identity
@@ -133,7 +133,7 @@ func TestEvaluateRequiresAValidSupportedOperationAndIdentityCaller(t *testing.T)
 }
 
 func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
-	valid := rule(&resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}})
+	valid := rule(&resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}})
 	invalid := map[string]*resourcepb.Grant{
 		"wrong type":             {Permission: &resourcepb.Grant_SendMessage{SendMessage: nil}},
 		"missing operation":      {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Environments: valid.GetEnvironment().Environments}}},
@@ -141,7 +141,7 @@ func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 		"duplicate operation":    ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_RESUME}, valid.GetEnvironment().Environments...),
 		"missing selectors":      {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}}}},
 		"empty selector":         rule(&resourcepb.EnvironmentSelector{}),
-		"empty Environment name": rule(&resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{}}),
+		"empty Environment name": rule(&resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{}}),
 		"unresolved name":        rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker"}}),
 		"pin on self":            rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true, Uid: testUID}}),
 		"empty bound Identity":   rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{}}),
@@ -169,8 +169,8 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 	index.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-set", Uid: testSetUID},
 		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-			rule(&resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}}),
-			ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{999}, &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}}),
+			rule(&resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}}),
+			ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{999}, &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}}),
 		}},
 	})
 	index.PutIdentity(testUID)
@@ -250,7 +250,7 @@ func TestOperationsGrantOnlyTheirNamedCapability(t *testing.T) {
 
 func TestBindSessionNamedEnvironmentAlsoPinsBoundIdentity(t *testing.T) {
 	for _, uid := range []string{"", testTarget} {
-		named := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: "test-target", Uid: uid}}
+		named := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Name: "test-target", Uid: uid}}
 		if _, err := ParseRule(ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, named)); err == nil {
 			t.Fatalf("bind_session accepted an Environment without boundIdentity (UID %s)", uid)
 		}
@@ -262,12 +262,12 @@ func TestBindSessionNamedEnvironmentAlsoPinsBoundIdentity(t *testing.T) {
 }
 
 func TestEvaluateReportsWhetherOnlyBoundIdentitySelectorsGrant(t *testing.T) {
-	byUID := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}}
-	otherPin := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: "other-uid"}}
+	byUID := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}}
+	otherPin := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: "other-uid"}}
 	bound := &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID}}
 	self := &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}
 	namedAndBound := &resourcepb.EnvironmentSelector{
-		Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}, BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
+		Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}, BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
 	}
 	for name, tc := range map[string]struct {
 		selectors   []*resourcepb.EnvironmentSelector

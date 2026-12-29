@@ -36,7 +36,7 @@ func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.
 		t.Fatalf("idle source made %d GitHub requests", got-requests)
 	}
 
-	// No Sandbox, Dispatcher, History or delivery worker exists in this fixture. A webhook still
+	// No Environment, Dispatcher, History or delivery worker exists in this fixture. A webhook still
 	// publishes its durable mailbox entry, after renewing stale access for that actual pending work.
 	h.ingest("issue_comment", comment(7))
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {

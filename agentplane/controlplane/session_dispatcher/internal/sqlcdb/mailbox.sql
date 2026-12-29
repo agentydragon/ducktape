@@ -1,14 +1,14 @@
 -- name: SessionClosedForCaller :one
-SELECT (session.closed_at IS NOT NULL)::bool AS closed FROM session
-WHERE session.session_id = sqlc.arg(session_id)
-    AND (sqlc.arg(privileged)::bool OR session.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
+SELECT (session_record.closed_at IS NOT NULL)::bool AS closed FROM session_record
+WHERE session_record.session_id = sqlc.arg(session_id)
+    AND (sqlc.arg(privileged)::bool OR session_record.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 
 -- name: LockSessionMailbox :one
 SELECT mailbox_id, last_cursor, acknowledged, covered, notice_command_id FROM session_mailbox WHERE session_id = $1 FOR UPDATE;
 
 -- name: GetMailboxForCaller :one
 SELECT m.mailbox_id, m.last_cursor, m.acknowledged, m.covered, (s.closed_at IS NOT NULL)::bool AS closed
-FROM session s JOIN session_mailbox m ON m.session_id = s.session_id
+FROM session_record s JOIN session_mailbox m ON m.session_id = s.session_id
 WHERE s.session_id = sqlc.arg(session_id)
     AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 

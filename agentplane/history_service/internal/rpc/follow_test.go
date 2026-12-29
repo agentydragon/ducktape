@@ -569,7 +569,7 @@ func TestFollowSessionBoundsEntryFramesAndAllowsOneOversizedEntry(t *testing.T) 
 
 	bytesSession, _ := server.record(t)
 	oversized := testEntry(1)
-	oversized.Event.Observation = &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte(strings.Repeat("x", storage.FollowBytesLimit+100))}}
+	oversized.Event.Observation = &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte(strings.Repeat("x", testFollowLimits.MaxBytes+100))}}
 	appendFollowEntries(t, server, bytesSession, oversized, testEntry(2))
 	byBytes := server.follow(t, &historypb.FollowSessionRequest{
 		SessionId: bytesSession.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 0},
@@ -578,7 +578,7 @@ func TestFollowSessionBoundsEntryFramesAndAllowsOneOversizedEntry(t *testing.T) 
 	if entries := oversizedFrame.GetEntries().GetEntries(); len(entries) != 1 || entries[0].GetCursor() != 1 {
 		t.Fatalf("oversized entry was not sent alone: %v", oversizedFrame)
 	}
-	if size := proto.Size(oversizedFrame); size <= storage.FollowBytesLimit {
+	if size := proto.Size(oversizedFrame); size <= testFollowLimits.MaxBytes {
 		t.Fatalf("oversized frame size %d did not exceed the configured byte bound", size)
 	}
 	byBytes.wantEntries(2)

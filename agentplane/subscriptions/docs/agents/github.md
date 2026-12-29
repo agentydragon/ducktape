@@ -176,5 +176,5 @@ subscriptions receive only facts carrying their selected action.
 
 Use the same `/notifications/inbox_handling.md` workflow as other
 sources. Inspect subscription errors and expiry; cancel monitoring when its purpose is complete.
-Delivery errors can prevent a new turn, and a notice to a suspended Sandbox waits until the Sandbox runs again
-unless the Sandbox has wake on message turned on.
+Delivery errors can prevent a new turn. A notice waits until the Environment runs again.
+Automatic wake requires wake on send and cannot override a manual stop.

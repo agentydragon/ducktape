@@ -184,7 +184,7 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 		t.Fatalf("different issuer with same subject: %v, %v", rows, err)
 	}
 	var issuer, subject string
-	if err := store.db.QueryRowContext(ctx, "SELECT operator_issuer,operator_subject FROM command_notice_acknowledgement WHERE acknowledgement_id=$1", page[0].ID).Scan(&issuer, &subject); err != nil || issuer != session.Issuer || subject != session.Subject {
+	if err := store.db.QueryRowContext(ctx, "SELECT operator_issuer,operator_subject FROM session_command_notice_acknowledgement WHERE acknowledgement_id=$1", page[0].ID).Scan(&issuer, &subject); err != nil || issuer != session.Issuer || subject != session.Subject {
 		t.Fatalf("persisted OIDC identity: issuer=%q subject=%q err=%v", issuer, subject, err)
 	}
 	next, err := store.ListNoticeAcknowledgements(ctx, session, &page[0].ID, 2)

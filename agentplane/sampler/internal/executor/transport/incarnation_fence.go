@@ -81,7 +81,7 @@ func (e *Transport) setScope(scope *executorpb.ExecutionScope) {
 	e.scope = proto.CloneOf(scope)
 }
 
-// incarnationFenceError accepts only authenticated SandboxIncarnationChanged details.
+// incarnationFenceError accepts only authenticated incarnation change details.
 func (e *Transport) incarnationFenceError(err error, scope *executorpb.ExecutionScope, method Method, intentID, processID, executionSessionID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome Outcome) *Failure {
 	changed, ok := environmentIncarnationChanged(err, scope)
 	if !ok {
@@ -112,7 +112,7 @@ func (e *Transport) stopCurrentSessionStream(ctx context.Context) error {
 	return nil
 }
 
-func environmentIncarnationChanged(err error, scope *executorpb.ExecutionScope) (*executorpb.SandboxIncarnationChanged, bool) {
+func environmentIncarnationChanged(err error, scope *executorpb.ExecutionScope) (*executorpb.EnvironmentIncarnationChanged, bool) {
 	if err == nil || scope == nil || scope.GetDestination() == nil || scope.GetDestination().GetTarget().GetUid() == "" || scope.GetExpectedIncarnationUid() == "" {
 		return nil, false
 	}
@@ -122,8 +122,16 @@ func environmentIncarnationChanged(err error, scope *executorpb.ExecutionScope) 
 			continue
 		}
 		for _, detail := range statusValue.Details() {
-			changed, ok := detail.(*executorpb.SandboxIncarnationChanged)
-			if !ok || changed.GetSandboxUid() != scope.GetDestination().GetTarget().GetUid() || changed.GetIncarnationUid() == "" || changed.GetIncarnationUid() == scope.GetExpectedIncarnationUid() {
+			var changed *executorpb.EnvironmentIncarnationChanged
+			switch value := detail.(type) {
+			case *executorpb.EnvironmentIncarnationChanged:
+				changed = value
+			case *executorpb.SandboxIncarnationChanged:
+				changed = &executorpb.EnvironmentIncarnationChanged{EnvironmentUid: value.GetSandboxUid(), IncarnationUid: value.GetIncarnationUid()}
+			default:
+				continue
+			}
+			if changed.GetEnvironmentUid() != scope.GetDestination().GetTarget().GetUid() || changed.GetIncarnationUid() == "" || changed.GetIncarnationUid() == scope.GetExpectedIncarnationUid() {
 				continue
 			}
 			return changed, true

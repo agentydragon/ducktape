@@ -50,21 +50,21 @@ func (s *Store) EndEnvironment(ctx context.Context, environmentUID string) error
 			return err
 		}
 		if err := q.HoldRetainedInput(ctx, sqlcdb.HoldRetainedInputParams{
-			QueuedState: int32(QueueState), SandboxUID: environmentUID, DeliveringState: int32(DeliveringState),
+			QueuedState: int32(QueueState), EnvironmentUID: environmentUID, DeliveringState: int32(DeliveringState),
 			SubmitInput: int32(commandpb.Operation_OPERATION_SUBMIT_INPUT), SessionIds: retained, Channel: NotifyChannel,
 		}); err != nil {
 			return err
 		}
 		if err := q.SettleDeletedEnvironmentDispatches(ctx, sqlcdb.SettleDeletedEnvironmentDispatchesParams{
 			AdmittedState: int32(AdmittedState), UnknownState: int32(UnknownState), FailedState: int32(FailedState),
-			SandboxUID: environmentUID, QueuedState: int32(QueueState), DeliveringState: int32(DeliveringState),
+			EnvironmentUID: environmentUID, QueuedState: int32(QueueState), DeliveringState: int32(DeliveringState),
 			SubmitInput: int32(commandpb.Operation_OPERATION_SUBMIT_INPUT), Channel: NotifyChannel,
 		}); err != nil {
 			return err
 		}
 		if err := q.EndEnvironmentSessions(ctx, sqlcdb.EndEnvironmentSessionsParams{
 			WaitingState: int32(SessionWaitingState), FailedState: int32(SessionFailedState),
-			InProgressState: int32(SessionInProgressState), UnknownState: int32(SessionUnknownState), SandboxUID: environmentUID,
+			InProgressState: int32(SessionInProgressState), UnknownState: int32(SessionUnknownState), EnvironmentUID: environmentUID,
 		}); err != nil {
 			return err
 		}
@@ -217,12 +217,12 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 			return err
 		}
 		if err := q.MoveSession(ctx, sqlcdb.MoveSessionParams{
-			Spec: data, SandboxName: h.DestinationName, SandboxUID: h.DestinationUID, SessionID: h.SessionID,
+			Spec: data, EnvironmentName: h.DestinationName, EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
 		}); err != nil {
 			return err
 		}
 		if err := q.MoveDispatches(ctx, sqlcdb.MoveDispatchesParams{
-			QueuedState: int32(QueueState), SandboxName: h.DestinationName, SandboxUID: h.DestinationUID, SessionID: h.SessionID,
+			QueuedState: int32(QueueState), EnvironmentName: h.DestinationName, EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
 			PreviousUID: h.PreviousUID,
 		}); err != nil {
 			return err

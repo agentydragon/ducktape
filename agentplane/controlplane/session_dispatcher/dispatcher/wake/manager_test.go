@@ -14,15 +14,12 @@ import (
 )
 
 const (
-	testNamespace      = "test-wake-namespace"
 	testEnvironmentUID = "test-environment-uid"
 	testServiceID      = "spiffe://test.invalid/test-service"
 )
 
-// Each wake requester spends its own budget: an Identity by its Environment namespace, name and UID, a service by its
-// SPIFFE ID.
+// Each wake requester spends its own budget: an Identity by UID, a service by SPIFFE ID.
 func TestBudgetKeyNamesTheRequester(t *testing.T) {
-	manager := &Manager{namespace: testNamespace}
 	for _, tc := range []struct {
 		request *environmentpb.WakeEnvironmentRequest
 		want    WakeBudgetKey
@@ -31,7 +28,7 @@ func TestBudgetKeyNamesTheRequester(t *testing.T) {
 			request: &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{
 				RequesterIdentityUid: "00000000-0000-4000-8000-0000000000b1",
 			}},
-			want: WakeBudgetKey{Namespace: testNamespace, Name: "test-identity", UID: "00000000-0000-4000-8000-0000000000b1"},
+			want: WakeBudgetKey{UID: "00000000-0000-4000-8000-0000000000b1"},
 		},
 		{
 			request: &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{
@@ -40,11 +37,11 @@ func TestBudgetKeyNamesTheRequester(t *testing.T) {
 			want: WakeBudgetKey{ServiceSPIFFEID: testServiceID},
 		},
 	} {
-		if got, err := manager.budgetKey(tc.request, tc.want.Name); err != nil || got != tc.want {
+		if got, err := budgetKey(tc.request); err != nil || got != tc.want {
 			t.Errorf("budgetKey(%v) = %+v, %v; want %+v", tc.request.GetRequester(), got, err, tc.want)
 		}
 	}
-	if _, err := manager.budgetKey(&environmentpb.WakeEnvironmentRequest{}, ""); err == nil {
+	if _, err := budgetKey(&environmentpb.WakeEnvironmentRequest{}); err == nil {
 		t.Error("budgetKey accepted a request without a requester")
 	}
 }
@@ -100,7 +97,7 @@ func TestRequestWakeReservesBeforeAskingEnvironments(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			budget := tc.budget
 			environments := &fakeEnvironments{err: tc.callErr}
-			manager, err := NewManager(environments, testNamespace, &budget)
+			manager, err := NewManager(environments, &budget)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +105,7 @@ func TestRequestWakeReservesBeforeAskingEnvironments(t *testing.T) {
 				EnvironmentUid:         testEnvironmentUID,
 				ExpectedWakeGeneration: 4,
 				Requester:              &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: testServiceID},
-			}, "")
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,13 +123,13 @@ func TestRequestWakeReservesBeforeAskingEnvironments(t *testing.T) {
 func TestRequestWakeLeavesTheOutcomeUnknownOnlyWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	manager, err := NewManager(&fakeEnvironments{err: status.Error(codes.Canceled, "test cancellation")}, testNamespace, &fakeBudget{})
+	manager, err := NewManager(&fakeEnvironments{err: status.Error(codes.Canceled, "test cancellation")}, &fakeBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if wake, err := manager.RequestWake(ctx, &environmentpb.WakeEnvironmentRequest{
 		Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: testServiceID},
-	}, ""); err == nil {
+	}); err == nil {
 		t.Fatalf("RequestWake after its context ended = %v; want an error", wake)
 	}
 }

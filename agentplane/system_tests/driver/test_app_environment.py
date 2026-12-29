@@ -23,6 +23,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import Backend
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind
+from agentplane.system_tests.vm import app_readiness, boot_rcu, launcher_topology
 
 
 def _environment(
@@ -564,13 +565,31 @@ async def test_scope_selects_vm_validation_from_controller_binding(
     _bind_runner_kind(view, RunnerCredentialKind.VM)
     monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
     admitted = AsyncMock()
-    monkeypatch.setattr(app_environment, "assert_admitted_launcher_topology", admitted)
+    monkeypatch.setattr(launcher_topology, "assert_admitted_launcher_topology", admitted)
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
-    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer(), vm=app_readiness) as create:
         assert await create("custom-vm") is view
 
     admitted.assert_awaited_once_with(cluster, created.name, created.uid, view.kubernetes_diagnostics.pod)
+
+
+async def test_pod_scope_rejects_unexpected_vm_and_releases_it(
+    cluster: Cluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = create_autospec(Client, instance=True)
+    [created] = _create_targets(client, "unexpected-vm")
+    view = _environment(created.name, created.uid, ready=True, pod_uid="launcher-pod-uid")
+    _bind_runner_kind(view, RunnerCredentialKind.VM)
+    monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
+    delete = AsyncMock()
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
+
+    with pytest.raises(EnvironmentNotReadyError, match="Pod-only scope received a VM binding"):
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+            await create(created.name)
+
+    delete.assert_awaited_once_with(cluster, client, created.name, created.uid)
 
 
 async def test_scope_does_not_select_vm_validation_for_pod(cluster: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -580,10 +599,10 @@ async def test_scope_does_not_select_vm_validation_for_pod(cluster: Cluster, mon
     _bind_runner_kind(view, RunnerCredentialKind.POD)
     monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
     admitted = AsyncMock()
-    monkeypatch.setattr(app_environment, "assert_admitted_launcher_topology", admitted)
+    monkeypatch.setattr(launcher_topology, "assert_admitted_launcher_topology", admitted)
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
-    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer(), vm=app_readiness) as create:
         assert await create("ordinary-pod") is view
 
     admitted.assert_not_awaited()
@@ -599,7 +618,7 @@ async def test_scope_rejects_ready_view_without_runner_binding(
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
     with pytest.raises(EnvironmentNotReadyError, match="without a runner credential binding"):
-        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer(), vm=app_readiness) as create:
             await create("unbound-ready")
 
 
@@ -612,7 +631,7 @@ async def test_scope_rejects_malformed_ready_runner_binding(cluster: Cluster, mo
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
     with pytest.raises(ValueError, match="unknown runner credential kind"):
-        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer(), vm=app_readiness) as create:
             await create("malformed-ready")
 
 
@@ -640,11 +659,11 @@ async def test_scope_captures_failed_vm_before_suspend_and_preserves_readiness_e
 
     readiness = AsyncMock(side_effect=readiness_error)
     monkeypatch.setattr(app_environment, "wait_until_running", readiness)
-    monkeypatch.setattr(app_environment.boot_rcu, "capture_readiness_failure", capture)
+    monkeypatch.setattr(boot_rcu, "capture_readiness_failure", capture)
     monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
     with pytest.raises(EnvironmentNotReadyError, match="did not reach Ready") as raised:
-        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer(), vm=app_readiness) as create:
             await create(created.name)
 
     readiness.assert_awaited_once_with(client, created)
@@ -671,11 +690,11 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
 
     readiness = AsyncMock(side_effect=readiness_error)
     monkeypatch.setattr(app_environment, "wait_until_running", readiness)
-    monkeypatch.setattr(app_environment.boot_rcu, "capture_readiness_failure", capture)
+    monkeypatch.setattr(boot_rcu, "capture_readiness_failure", capture)
     monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
     with pytest.raises(EnvironmentNotReadyError, match="VM was replaced") as raised:
-        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer(), vm=app_readiness) as create:
             await create("failed-vm")
 
     readiness.assert_awaited_once_with(client, created)
@@ -713,11 +732,11 @@ async def test_scope_skips_capture_for_pod_failure_and_ready_vm(
         return
 
     monkeypatch.setattr(app_environment, "wait_until_running", readiness)
-    monkeypatch.setattr(app_environment.boot_rcu, "capture_readiness_failure", capture)
-    monkeypatch.setattr(app_environment, "assert_admitted_launcher_topology", admitted_launcher)
+    monkeypatch.setattr(boot_rcu, "capture_readiness_failure", capture)
+    monkeypatch.setattr(launcher_topology, "assert_admitted_launcher_topology", admitted_launcher)
     monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
-    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer(), vm=app_readiness) as create:
         with pytest.raises(EnvironmentNotReadyError, match="Pod did not reach Ready"):
             await create("failed-pod")
         assert await create("ready-vm") is ready_vm
@@ -756,11 +775,11 @@ async def test_scope_keeps_generic_diagnostics_when_failed_readiness_has_no_bind
     readiness = AsyncMock(side_effect=readiness_error)
     monkeypatch.setattr(app_environment, "wait_until_running", readiness)
     monkeypatch.setattr(app_environment, "_write_environment_diagnostics", diagnostics)
-    monkeypatch.setattr(app_environment.boot_rcu, "capture_readiness_failure", capture)
+    monkeypatch.setattr(boot_rcu, "capture_readiness_failure", capture)
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
     with pytest.raises(EnvironmentNotReadyError, match="did not reach Ready") as raised:
-        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer(), vm=app_readiness) as create:
             await create("unbound-failure")
 
     readiness.assert_awaited_once_with(client, created)

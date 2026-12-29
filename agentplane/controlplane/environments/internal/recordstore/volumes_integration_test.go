@@ -113,6 +113,18 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	if err := s.Create(ctx, box); err != nil {
 		t.Fatal(err)
 	}
+	// An older controller sees the same reservation, including its release on teardown.
+	checkPriorOwner := func(want string) {
+		t.Helper()
+		var owner string
+		if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(sandbox_uid::text, '') FROM environment_volume WHERE uid=$1", volume).Scan(&owner); err != nil {
+			t.Fatal(err)
+		}
+		if owner != want {
+			t.Fatalf("prior controller sees owner %q, want %q", owner, want)
+		}
+	}
+	checkPriorOwner(string(box.UID))
 	if !get(t, s, box).Spec.ScopeRuntimeState {
 		t.Fatal("new attachment would reload the prior Environment's runtime records")
 	}
@@ -133,6 +145,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	if err := s.Remove(ctx, box); err != nil {
 		t.Fatal(err)
 	}
+	checkPriorOwner("")
 	if err := s.BeginVolumeDeletion(ctx, volume); err != nil {
 		t.Fatal(err)
 	}
@@ -246,8 +259,8 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO public.session
- (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, environment_deleted_at,
+	if _, err := db.ExecContext(ctx, `INSERT INTO public.session_record
+ (session_id, environment_name, environment_uid, spec, created_at, updated_at, environment_deleted_at,
   closed_at, archived_at, state_value, harness_store_uid, native_continuation)
  VALUES ('retained', 'gone', gen_random_uuid(), '', now(), now(), now(), now(), now(), 1, $1, $2)`, uid, pin); err != nil {
 		t.Fatal(err)
@@ -258,14 +271,14 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 	if err := s.BeginVolumeDeletion(ctx, newVolume()); err != nil {
 		t.Fatalf("unrelated store: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session DROP CONSTRAINT session_continuation_is_indexed`); err != nil {
+	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session_record DROP CONSTRAINT session_continuation_is_indexed`); err != nil {
 		t.Fatal(err)
 	}
 	unverified := newVolume()
 	if err := s.BeginVolumeDeletion(ctx, unverified); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
 		t.Fatalf("missing constraint: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session ADD CONSTRAINT session_continuation_is_indexed
+	if _, err := db.ExecContext(ctx, `ALTER TABLE public.session_record ADD CONSTRAINT session_continuation_is_indexed
  CHECK ((native_continuation IS NULL) = (harness_store_uid IS NULL)) NOT VALID`); err != nil {
 		t.Fatal(err)
 	}

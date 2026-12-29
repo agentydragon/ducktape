@@ -80,7 +80,7 @@ func (r *deliveryRuntime) SubmitInput(_ context.Context, request *harnesshostpb.
 
 type noWake struct{}
 
-func (noWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error) {
+func (noWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	return nil, errors.New("test Environment should not need wake")
 }
 
@@ -323,9 +323,9 @@ func TestClaimErrorsRetryWithoutRescan(t *testing.T) {
 				f.await(t, f.runtime.opened, session)
 				f.accepted(t, session)
 			}
-			table, state := "dispatch", int32(store.DeliveringState)
+			table, state := "dispatch_record", int32(store.DeliveringState)
 			if sessionClaim {
-				table, state = "session", int32(store.SessionInProgressState)
+				table, state = "session_record", int32(store.SessionInProgressState)
 			}
 			// A sequence increment survives the aborted transaction. The first claim
 			// raises a real serialization error; a later claim can commit without any

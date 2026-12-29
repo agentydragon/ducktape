@@ -216,7 +216,7 @@ func TestConcurrentSessionCapAndWakeBudget(t *testing.T) {
 	if accepted != 2 || full != 1 {
 		t.Fatalf("cap race: accepted=%d full=%d", accepted, full)
 	}
-	caller := identityWakeKey("agentplane", "app", "wake-budget-app-uid")
+	caller := identityWakeKey("wake-budget-app-uid")
 	var wakeWG sync.WaitGroup
 	wakeErrs := make(chan error, WakeLimit+1)
 	wakeDurations := make(chan bool, WakeLimit+1)
@@ -259,7 +259,7 @@ func TestConcurrentSessionCapAndWakeBudget(t *testing.T) {
 	if wait, err := store.ReserveWakeAttempt(ctx, caller, environmentUID, acceptedGeneration); err != nil || wait != 0 {
 		t.Fatalf("same-generation retry: %v %v", wait, err)
 	}
-	replacement := identityWakeKey(caller.Namespace, caller.Name, "replacement-wake-budget-app-uid")
+	replacement := identityWakeKey("replacement-wake-budget-app-uid")
 	if wait, err := store.ReserveWakeAttempt(ctx, replacement, environmentUID, acceptedGeneration); err != nil || wait != 0 {
 		t.Fatalf("replacement Identity inherited old budget: %v %v", wait, err)
 	}

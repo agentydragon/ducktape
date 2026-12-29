@@ -52,7 +52,7 @@ func sessionCallContext(r *Runtime, ctx context.Context) context.Context {
 	uid := r.desired.IncarnationUID
 	r.mu.Unlock()
 	return metadata.NewIncomingContext(ctx, metadata.Pairs(
-		control.SandboxMetadata, r.config.Launch.GetEnvironment().GetUid(),
+		control.EnvironmentMetadata, r.config.Launch.GetEnvironment().GetUid(),
 		control.IncarnationMetadata, uid,
 		control.BootMetadata, r.bootID,
 	))

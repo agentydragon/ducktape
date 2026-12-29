@@ -703,7 +703,7 @@ func resumedStoreWithRetainedSession(t *testing.T) (*sessionstore.Store, session
 
 func changedIncarnationStatus(t *testing.T, environmentUID, incarnationUID string) *status.Status {
 	t.Helper()
-	st, err := status.New(codes.FailedPrecondition, "Environment incarnation changed").WithDetails(&executorpb.SandboxIncarnationChanged{SandboxUid: environmentUID, IncarnationUid: incarnationUID})
+	st, err := status.New(codes.FailedPrecondition, "Environment incarnation changed").WithDetails(&executorpb.EnvironmentIncarnationChanged{EnvironmentUid: environmentUID, IncarnationUid: incarnationUID})
 	if err != nil {
 		t.Fatal(err)
 	}

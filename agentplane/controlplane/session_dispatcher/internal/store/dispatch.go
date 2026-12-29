@@ -37,10 +37,10 @@ type Dispatch struct {
 }
 
 // dispatchFrom converts a stored dispatch row. Its Environment address is the receipt's, when it has one.
-func dispatchFrom(r sqlcdb.Dispatch) (*Dispatch, error) {
+func dispatchFrom(r sqlcdb.DispatchRecord) (*Dispatch, error) {
 	d := &Dispatch{
 		DeliveryAttempted: r.DeliveryAttempted, Position: r.Position, CommandID: r.CommandID, SessionID: r.SessionID,
-		EnvironmentName: r.SandboxName, EnvironmentUID: r.SandboxUID,
+		EnvironmentName: r.EnvironmentName, EnvironmentUID: r.EnvironmentUID,
 		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
 		Operation: commandpb.Operation(r.OperationValue), State: dispatcherpb.DeliveryState(r.StateValue),
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -195,7 +195,7 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries
 		return nil, err
 	}
 	row, err := q.InsertDispatch(ctx, sqlcdb.InsertDispatchParams{
-		CommandID: command.GetCommandId(), SessionID: sessionID, SandboxName: environmentName, SandboxUID: environmentUID,
+		CommandID: command.GetCommandId(), SessionID: sessionID, EnvironmentName: environmentName, EnvironmentUID: environmentUID,
 		OperationValue: int32(op), Command: data, StateValue: int32(QueueState),
 		Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
 		ActorIdentityName: attribution.identityName, ActorIdentityUID: attribution.identityUID,
@@ -222,7 +222,7 @@ func getDispatch(ctx context.Context, q *sqlcdb.Queries, id string) (*Dispatch, 
 	return dispatchFrom(row)
 }
 
-func dispatchesFrom(rows []sqlcdb.Dispatch) ([]*Dispatch, error) {
+func dispatchesFrom(rows []sqlcdb.DispatchRecord) ([]*Dispatch, error) {
 	var result []*Dispatch
 	for _, row := range rows {
 		d, err := dispatchFrom(row)

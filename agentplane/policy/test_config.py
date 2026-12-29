@@ -82,7 +82,7 @@ _ISSUING: dict[str, Any] = {
                     EGRESS_PROXY_URI: {"namespaces": ["tools"]},
                     LLM_INGRESS_URI: {"namespaces": ["agents", "tools"]},
                 },
-                "workload_writer_namespaces": {"sandbox_controller": ["agents"], "standing": ["tools"]},
+                "workload_writer_namespaces": {"environment_controller": ["agents"], "standing": ["tools"]},
             },
             id="workload issuance with scoped readers and writers",
         ),
@@ -126,11 +126,12 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
             id="reader scope outside the issuer namespaces",
         ),
         pytest.param(
-            _ISSUING | {"workload_writer_namespaces": {"sandbox_controller": ["agents"], "actions": ["other"]}},
+            _ISSUING | {"workload_writer_namespaces": {"environment_controller": ["agents"], "actions": ["other"]}},
             id="writer outside",
         ),
         pytest.param(
-            _ISSUING | {"workload_writer_namespaces": {"standing": ["agents"]}}, id="writers without the Sandbox scope"
+            _ISSUING | {"workload_writer_namespaces": {"standing": ["agents"]}},
+            id="writers without the Environment scope",
         ),
     ],
 )

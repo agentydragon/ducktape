@@ -69,7 +69,7 @@ reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/actions]
 service_delegation:
   actors: [{spiffe_id: spiffe://agentplane/actions}]
   methods: [/agentplane.history_service.HistoryService/ReadSessionEvents]
-` + policyServiceFile + backgroundMigrationsFile + `ingress:
+` + policyServiceFile + backgroundMigrationsFile + followLimitsFile + `ingress:
   writer_namespaces: [test-agentplane]
   commit_entry_limit: 512
   commit_byte_limit: 2097152
@@ -128,7 +128,7 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 }
 
 func TestFollowLimits(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile+"follow_limits: {entries: 7, settlements: 2, max_bytes: 64}\n")
+	c, err := loadTestConfig(t, requiredFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,7 @@ func TestFollowLimits(t *testing.T) {
 		t.Fatalf("follow limits: %v", limits)
 	}
 	for _, invalid := range []string{
+		"",
 		"{entries: 1, settlements: 1}",
 		"{entries: 0, settlements: 1, max_bytes: 1}",
 		"{entries: 1, settlements: -1, max_bytes: 1}",
@@ -143,7 +144,11 @@ func TestFollowLimits(t *testing.T) {
 		"{entries: 2147483647, settlements: 1, max_bytes: 1}",
 		"{entries: 1, settlements: 2147483647, max_bytes: 1}",
 	} {
-		if _, err := loadTestConfig(t, requiredFile+"follow_limits: "+invalid+"\n"); err == nil {
+		contents := strings.Replace(requiredFile, followLimitsFile, "", 1)
+		if invalid != "" {
+			contents += "follow_limits: " + invalid + "\n"
+		}
+		if _, err := loadTestConfig(t, contents); err == nil {
 			t.Errorf("accepted follow_limits: %s", invalid)
 		}
 	}

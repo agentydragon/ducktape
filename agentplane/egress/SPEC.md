@@ -2,7 +2,7 @@
 
 The central proxy [watches policy and credentials](#resources-and-status),
 authorizes outbound requests and substitutes credentials outside the Environment.
-See the [design decision](docs/adr_sandbox_proxy_gateway.md).
+See the [design decision](docs/adr_environment_proxy_gateway.md).
 
 ## Configuration
 

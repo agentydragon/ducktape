@@ -323,11 +323,11 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec *resourcepb.Polic
 		for _, selector := range rule.GetEnvironment().GetEnvironments() {
 			// A Environment target is pinned by UID alone; its name is authoring
 			// residue, as with bound identities below.
-			if sandbox := selector.GetSandbox(); sandbox != nil {
-				if sandbox.GetUid() == "" {
+			if target := selector.GetEnvironment(); target != nil {
+				if target.GetUid() == "" {
 					return status.Error(codes.FailedPrecondition, "supply the Environment UID explicitly")
 				}
-				sandbox.Name = ""
+				target.Name = ""
 			}
 			b := selector.GetBoundIdentity()
 			if b == nil || b.GetSelf() {
@@ -597,8 +597,8 @@ func validateRules(rules []*resourcepb.Grant) error {
 			valid = true
 		case *resourcepb.Grant_SendMessage:
 			targets := p.SendMessage
-			valid = targets != nil && (targets.AllSandboxes || len(targets.Sandboxes) != 0 || len(targets.InboxTags) != 0)
-			for _, target := range targets.GetSandboxes() {
+			valid = targets != nil && (targets.AllEnvironments || len(targets.Environments) != 0 || len(targets.InboxTags) != 0)
+			for _, target := range targets.GetEnvironments() {
 				valid = valid && resolution.EnvironmentTargetPinned(target)
 			}
 		case *resourcepb.Grant_ReadStoragePoolInventory:

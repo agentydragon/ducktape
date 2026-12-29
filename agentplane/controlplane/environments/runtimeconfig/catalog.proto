@@ -2,7 +2,7 @@
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
 
-package agentplane.sandboxes.runtimeconfig;
+package agentplane.environments.runtimeconfig;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/struct.proto";

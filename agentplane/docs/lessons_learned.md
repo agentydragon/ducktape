@@ -22,7 +22,7 @@ after an RBAC change.
 Runner's OTLP route and exited within 50 ms, so Runner's final shutdown spans had no export path and
 Runner lingered about five seconds before exiting. #13319 made the relay a native sidecar
 (`initContainers` with `restartPolicy: Always`, the `keep_sidecar_until_workload_exit` option in
-`cluster/cdk8s/agentplane/sandbox_pod.py`), which kubelet stops after the workload containers.
+`cluster/cdk8s/agentplane/workload_pod.py`), which kubelet stops after the workload containers.
 
 ## `fsGroup` can widen a persistent directory's mode
 

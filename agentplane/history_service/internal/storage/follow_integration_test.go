@@ -75,11 +75,11 @@ func TestFollowEntryBoundsAndFilteredCursor(t *testing.T) {
 	batch[128] = nativeEntry(129, "selected")
 	appendEntries(t, store, sessionID, batch...)
 	first := followPage(t, store, sessionID, 0)
-	if len(first.Entries) != FollowEntriesLimit || first.ThroughCursor != 128 || first.LastCursor != 260 {
+	if len(first.Entries) != testFollowEntries || first.ThroughCursor != 128 || first.LastCursor != 260 {
 		t.Fatalf("first page: %d entries through %d of %d", len(first.Entries), first.ThroughCursor, first.LastCursor)
 	}
 	second := followPage(t, store, sessionID, first.ThroughCursor)
-	if len(second.Entries) != FollowEntriesLimit || second.ThroughCursor != 256 {
+	if len(second.Entries) != testFollowEntries || second.ThroughCursor != 256 {
 		t.Fatalf("second page: %d entries through %d", len(second.Entries), second.ThroughCursor)
 	}
 	last := followPage(t, store, sessionID, second.ThroughCursor)
@@ -113,9 +113,9 @@ func TestFollowByteBoundAndOversizedEntry(t *testing.T) {
 	store := testStore(t)
 	sessionID := opened(t, store)
 	batch := []*eventlogpb.EventEntry{
-		nativeEntry(1, strings.Repeat("a", FollowBytesLimit/2)),
-		nativeEntry(2, strings.Repeat("b", FollowBytesLimit/2)),
-		nativeEntry(3, strings.Repeat("c", FollowBytesLimit+1)),
+		nativeEntry(1, strings.Repeat("a", testFollowBytes/2)),
+		nativeEntry(2, strings.Repeat("b", testFollowBytes/2)),
+		nativeEntry(3, strings.Repeat("c", testFollowBytes+1)),
 		entry(4),
 	}
 	appendEntries(t, store, sessionID, batch...)
@@ -126,7 +126,7 @@ func TestFollowByteBoundAndOversizedEntry(t *testing.T) {
 		if page.ThroughCursor != wantThrough {
 			t.Fatalf("page after %d through %d, want %d", i, page.ThroughCursor, wantThrough)
 		}
-		if i != 2 && proto.Size(page.Entries[0]) > FollowBytesLimit {
+		if i != 2 && proto.Size(page.Entries[0]) > testFollowBytes {
 			t.Fatal("normal frame exceeds byte bound")
 		}
 	}
@@ -176,7 +176,7 @@ func TestFollowResumesAcrossConfiguredLimits(t *testing.T) {
 
 func TestFollowFilterDoesNotDecodeOtherKinds(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	native := nativeEntry(2, "selected")
 	appendEntries(t, store, sessionID, entry(1), native, entry(3))
@@ -194,7 +194,7 @@ func TestFollowFilterDoesNotDecodeOtherKinds(t *testing.T) {
 
 func TestFollowMetadataReplaysLateCorrectionsWithBoundedPagination(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	appendEntries(t, store, sessionID, entries(1, 10)...)
 	page := followPage(t, store, sessionID, 0)
@@ -249,10 +249,10 @@ func TestFollowMetadataReplaysLateCorrectionsWithBoundedPagination(t *testing.T)
 
 func TestFollowPageBoundsSettlementsWhenKindsFilterOutCompletions(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
-	appendEntries(t, store, sessionID, entries(1, FollowSettlementsLimit+1)...)
-	for cursor := uint64(1); cursor <= FollowSettlementsLimit+1; cursor++ {
+	appendEntries(t, store, sessionID, entries(1, testFollowSettlements+1)...)
+	for cursor := uint64(1); cursor <= testFollowSettlements+1; cursor++ {
 		settled := &historypb.SettledDeltas{CompletionCursor: cursor}
 		if err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
 			return recordSettlement(t.Context(), blockReadLimits{}, tx, sessionID, settled, nil)
@@ -264,11 +264,11 @@ func TestFollowPageBoundsSettlementsWhenKindsFilterOutCompletions(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Entries) != 0 || len(page.Settlements) != FollowSettlementsLimit || page.ThroughCursor != FollowSettlementsLimit {
+	if len(page.Entries) != 0 || len(page.Settlements) != testFollowSettlements || page.ThroughCursor != testFollowSettlements {
 		t.Fatalf("bounded page: entries %d, settlements %d, through %d", len(page.Entries), len(page.Settlements), page.ThroughCursor)
 	}
 	page, err = store.ReadFollowEntries(t.Context(), sessionID, page.ThroughCursor, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true, nil)
-	if err != nil || len(page.Entries) != 0 || len(page.Settlements) != 1 || page.ThroughCursor != FollowSettlementsLimit+1 {
+	if err != nil || len(page.Entries) != 0 || len(page.Settlements) != 1 || page.ThroughCursor != testFollowSettlements+1 {
 		t.Fatalf("remaining page: entries %d, settlements %d, through %d, error %v", len(page.Entries), len(page.Settlements), page.ThroughCursor, err)
 	}
 }
@@ -308,10 +308,10 @@ func TestFollowedContextSendsEntriesAfterHeldCursorsWhole(t *testing.T) {
 
 	// A context longer than a frame comes in pages.
 	start := uint64(len(journal))
-	for cursor := start + 1; cursor <= start+FollowEntriesLimit+1; cursor++ {
+	for cursor := start + 1; cursor <= start+testFollowEntries+1; cursor++ {
 		appendEntries(t, store, sessionID, textDelta(cursor, "reasoning-item", "é"))
 	}
-	start += FollowEntriesLimit + 1
+	start += testFollowEntries + 1
 	view = NewFollowView(&historypb.ViewFilter{FollowItems: []*historypb.FollowedItem{{ItemId: "reasoning-item", HeldThroughCursor: 7}}}, start, false)
 	var paged []uint64
 	for after := uint64(0); after < start; {
@@ -319,13 +319,13 @@ func TestFollowedContextSendsEntriesAfterHeldCursorsWhole(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(page.Entries) > FollowEntriesLimit {
+		if len(page.Entries) > testFollowEntries {
 			t.Fatalf("context page holds %d entries", len(page.Entries))
 		}
 		paged = append(paged, cursors(&historypb.ReadSessionEventsResponse{Entries: page.Entries})...)
 		after = page.ThroughCursor
 	}
-	if len(paged) != FollowEntriesLimit+1 || paged[0] != 8 || paged[len(paged)-1] != start {
+	if len(paged) != testFollowEntries+1 || paged[0] != 8 || paged[len(paged)-1] != start {
 		t.Errorf("paged context %v", paged)
 	}
 }

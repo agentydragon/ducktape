@@ -690,7 +690,7 @@ func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.WatchEnv
 		return status.Error(codes.Unavailable, "Environment credentials are not served here")
 	}
 	owner := &policypb.WorkloadRegistrationOwner{Namespace: s.namespace, Name: environment.Name, EnvironmentUid: environment.Uid}
-	records, err := s.registrationWatch.WatchSandboxWorkloadIdentity(ctx, &policypb.WatchSandboxWorkloadIdentityRequest{Owner: owner})
+	records, err := s.registrationWatch.WatchEnvironmentWorkloadIdentity(ctx, &policypb.WatchEnvironmentWorkloadIdentityRequest{Owner: owner})
 	if err != nil {
 		return watchFailure(ctx, err)
 	}

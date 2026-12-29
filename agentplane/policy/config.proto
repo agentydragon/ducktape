@@ -124,7 +124,7 @@ message Namespaces {
 message Kubernetes {
   reserved 1, 2;
   reserved subject_namespaces, accounts_namespace;
-  // EnvironmentService, which answers the Sandbox checks of Sandbox grants and registrations, and the owner checks.
+  // EnvironmentService, which checks Environment grants, registrations and ownership.
   EnvironmentServicePeer environment_service = 3 [(buf.validate.field).required = true];
   // Absent issues no workload registrations.
   WorkloadIssuance workload_issuance = 4;
@@ -152,10 +152,14 @@ message WorkloadIssuance {
 
 message WorkloadWriterNamespaces {
   // Namespaces the Environment Controller may manage workload registrations in.
-  repeated string sandbox_controller = 1 [(buf.validate.field).repeated = {
-    min_items: 1
-    unique: true
-  }];
+  // The chart emits the proto field name until all readers accept environment_controller.
+  repeated string sandbox_controller = 1 [
+    json_name = "environment_controller",
+    (buf.validate.field).repeated = {
+      min_items: 1
+      unique: true
+    }
+  ];
   // Namespaces in which Actions may manage Action-box registrations.
   repeated string actions = 2 [(buf.validate.field).repeated.unique = true];
   // Namespaces in which the Crossplane provider may manage standing registrations.

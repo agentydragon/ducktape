@@ -32,8 +32,8 @@ boundary. They are not unresolved hosted-build acceptance or a selected proxy-re
 ## Two products called "remote"
 
 1. **Local Bazel client, remote BuildBuddy actions.** The Bazel process stays in the Agentplane
-   Sandbox while Build Event Service, cache, and Remote Execution calls go to BuildBuddy. The
-   existing proxy can keep the API key out of the Sandbox by replacing a whole
+   Environment while Build Event Service, cache, and Remote Execution calls go to BuildBuddy. The
+   existing proxy can keep the API key out of the Environment by replacing a whole
    `x-buildbuddy-api-key` HTTP/gRPC metadata value. This path is measured and needs no new target
    method.
 2. **BuildBuddy-hosted `bb remote`.** The local CLI asks BuildBuddy to start a hosted runner, then a
@@ -43,7 +43,7 @@ boundary. They are not unresolved hosted-build acceptance or a selected proxy-re
 
 The smallest useful question is not whether body rewriting is technically possible. It is:
 
-> Is keeping the real key out of the local Sandbox sufficient when agent-controlled code on the
+> Is keeping the real key out of the local Environment sufficient when agent-controlled code on the
 > BuildBuddy-hosted runner can recover it?
 
 ## Observed evidence
@@ -75,7 +75,7 @@ nested Bazel authentication fails.
 ## Candidate: narrow RunRequest rewrite
 
 A BuildBuddy-specific request-body rewrite would make hosted remote builds work while keeping the
-real key out of the local Sandbox:
+real key out of the local Environment:
 
 1. Admit and authenticate the request under the ordinary egress rule decision.
 2. Match only `remote.buildbuddy.io`, `POST`, and the exact
@@ -96,11 +96,11 @@ the credential model and would reverse the property that body placeholders are i
 
 ## Security semantics
 
-The rewrite provides **local-Sandbox credentiallessness**:
+The rewrite provides **credential isolation in the local Environment**:
 
-- the local Sandbox receives only the placeholder;
+- the local Environment receives only the placeholder;
 - the real key exists in the central proxy and in the request after it leaves that proxy;
-- ordinary Sandbox files, environment, and process arguments contain no real key.
+- ordinary Environment files, environment, and process arguments contain no real key.
 
 It does **not** provide credentiallessness from agent-controlled hosted code. BuildBuddy receives a
 command containing the real key, and the hosted runner executes it. Code on that runner may be able

@@ -19,19 +19,19 @@ message IdentitySpec {
   string description = 1 [json_name = "description"];
 }
 
-message SandboxTargets {
-  repeated SandboxTarget sandboxes = 1 [json_name = "sandboxes"];
-  bool all_sandboxes = 2 [json_name = "allSandboxes"];
+message EnvironmentTargets {
+  repeated EnvironmentTarget environments = 1 [json_name = "sandboxes"];
+  bool all_environments = 2 [json_name = "allSandboxes"];
   repeated string inbox_tags = 3 [json_name = "inboxTags"];
 }
 
-message SandboxTarget {
+message EnvironmentTarget {
   string name = 1 [json_name = "name"];
   string uid = 2 [json_name = "uid"];
 }
 
 message EnvironmentSelector {
-  SandboxTarget sandbox = 1 [json_name = "sandbox"];
+  EnvironmentTarget environment = 1 [json_name = "sandbox"];
   BoundIdentitySelector bound_identity = 2 [json_name = "boundIdentity"];
 }
 
@@ -204,7 +204,7 @@ message Grant {
   oneof permission {
     HttpAccess http = 1;
     ActionPolicy auto_approve = 2;
-    SandboxTargets send_message = 3;
+    EnvironmentTargets send_message = 3;
     SessionAccess session = 4;
     EnvironmentAccess environment = 5;
     ReadStoragePoolInventory read_storage_pool_inventory = 6;

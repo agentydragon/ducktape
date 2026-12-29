@@ -79,6 +79,41 @@ func TestLegacyEnvironmentMetadataAndDeepCopy(t *testing.T) {
 	}
 }
 
+func TestChildReservationAcrossControllerUpgrade(t *testing.T) {
+	ctx := t.Context()
+	url := integrationDatabase.Clone(t)
+	db := postgres.Open(t, url)
+	migratetest.UpTo(t, db, schema, 42)
+	store := &Store{db: db, queries: sqlcdb.New(db), databaseURL: url}
+	environment := testEnvironment("worker", firstUID, "1")
+	put(t, store, environment)
+	old := ChildCreate{Attempt: uuid.New(), Kind: "Pod", Name: "worker"}
+	const reserve = `INSERT INTO sandbox_child_create (sandbox_uid, attempt, kind, name)
+		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING sandbox_uid`
+	postgres.Exec(t, db, reserve, firstUID, old.Attempt, old.Kind, old.Name)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.PendingChildCreate(ctx, firstUID); err != nil || got == nil || *got != old {
+		t.Fatalf("pending reservation after migration: %+v, %v; want %+v", got, err, old)
+	}
+	if err := store.FinishChildCreate(ctx, firstUID, old.Attempt); err != nil {
+		t.Fatal(err)
+	}
+	next := ChildCreate{Attempt: uuid.New(), Kind: "Pod", Name: "replacement"}
+	if err := store.BeginChildCreate(ctx, environment, next); err != nil {
+		t.Fatal(err)
+	}
+	var uid string
+	if err := db.QueryRowContext(ctx, reserve, firstUID, old.Attempt, old.Kind, old.Name).Scan(&uid); err != sql.ErrNoRows {
+		t.Fatalf("old writer competing with new reservation: %v, want no rows", err)
+	}
+	postgres.Exec(t, db, "DELETE FROM sandbox_child_create WHERE sandbox_uid=$1 AND attempt=$2", firstUID, next.Attempt)
+	if got, err := store.PendingChildCreate(ctx, firstUID); err != nil || got != nil {
+		t.Fatalf("pending reservation after old controller finished: %+v, %v", got, err)
+	}
+}
+
 func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	ctx := t.Context()
 	url := integrationDatabase.Clone(t)

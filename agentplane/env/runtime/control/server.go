@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	SandboxMetadata     = "agentplane-sandbox-uid"
+	EnvironmentMetadata = "agentplane-sandbox-uid"
 	IncarnationMetadata = "agentplane-incarnation-uid"
 	BootMetadata        = "agentplane-environment-runtime-boot-id"
 
@@ -164,14 +164,14 @@ func (s *Server) Authorize(ctx context.Context) (*Authorization, error) {
 	value := func(name string) (string, bool) {
 		return oneMetadataValue(values.Get(name))
 	}
-	environmentUID, environmentOK := value(SandboxMetadata)
+	environmentUID, environmentOK := value(EnvironmentMetadata)
 	incarnationUID, incarnationOK := value(IncarnationMetadata)
 	bootID, bootOK := value(BootMetadata)
 	if !environmentOK || !incarnationOK || !bootOK {
 		return nil, status.Error(codes.Unauthenticated, "Environment Runtime control metadata is incomplete or invalid")
 	}
 	if environmentUID != s.config.EnvironmentUID {
-		return nil, status.Error(codes.PermissionDenied, "Environment Runtime control metadata names another Sandbox")
+		return nil, status.Error(codes.PermissionDenied, "Environment Runtime control metadata names another Environment")
 	}
 	if s.config.IsClosing() {
 		return nil, status.Error(codes.Unavailable, "Environment Runtime is closing")

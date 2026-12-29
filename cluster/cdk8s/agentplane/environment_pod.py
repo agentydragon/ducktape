@@ -2,7 +2,7 @@
 
 PodSetup renders it as the ConfigMap the Environment controller reads at each start. Staging uses
 the Ducktape tools image and the k3s fixture supplies its own. It adds a harness runner to the shared
-egress configuration in sandbox_pod.py.
+egress configuration in workload_pod.py.
 
 The setup names no ServiceAccount. The Environment controller runs each Pod as the
 namespace's default account with token automount disabled. Explicit projected volumes provide
@@ -38,8 +38,8 @@ from cluster.cdk8s.agentplane import (
     history_service,
     llm_ingress,
     platform_routes,
-    sandbox_pod,
     telemetry,
+    workload_pod,
     workload_routes,
 )
 from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
@@ -124,7 +124,7 @@ class PodSetup(Construct):
         image: str,
         environment_runtime_resources: k8s.ResourceRequirements | None = None,
         sidecar_resources: k8s.ResourceRequirements | None = None,
-        image_pull_secret_names: Sequence[str] = sandbox_pod.PULL_SECRETS,
+        image_pull_secret_names: Sequence[str] = workload_pod.PULL_SECRETS,
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
         session_reconcile_concurrency: int | None = None,
         codex_readiness: config_pb2.CodexReadiness | None = None,
@@ -137,7 +137,7 @@ class PodSetup(Construct):
         self.environment_runtime_resources = environment_runtime_resources
         self.sidecar_resources = sidecar_resources
         self.image_pull_secret_names = image_pull_secret_names
-        self.trust_mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
+        self.trust_mounts = trust_mounts if trust_mounts is not None else workload_pod.proxy_trust_mounts()
         self.session_reconcile_concurrency = session_reconcile_concurrency
         self.codex_readiness = codex_readiness
         self.codex_config_values = codex_config_values
@@ -162,7 +162,7 @@ class PodSetup(Construct):
 
     def _executor_container(self) -> k8s.Container:
         health_get = k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_number(_EXECUTOR_HEALTH_PORT))
-        # Restarting this container ends every native session and process in the Sandbox. Under node-wide CPU
+        # Restarting this container ends every native session and process in the Environment. Under node-wide CPU
         # starvation one 2 s probe miss is normal, so require three consecutive misses (~15 s) before restarting.
         liveness_probe = k8s.Probe(
             http_get=health_get, initial_delay_seconds=5, period_seconds=5, timeout_seconds=2, failure_threshold=3
@@ -185,8 +185,8 @@ class PodSetup(Construct):
                 _EXECUTION_SERVICE_BINARY,
             ],
             working_dir=_WORKSPACE_DIR,
-            security_context=sandbox_pod.workload_security_context(),
-            env=sandbox_pod.workload_environment(self.env, sandbox_pod.proxy_environment()),
+            security_context=workload_pod.workload_security_context(),
+            env=workload_pod.workload_environment(self.env, workload_pod.proxy_environment()),
             liveness_probe=liveness_probe,
             readiness_probe=readiness_probe,
             volume_mounts=[*self._execution_mounts(), *self._isolated_executor_mounts()],
@@ -199,8 +199,8 @@ class PodSetup(Construct):
             dict.fromkeys(
                 [
                     "PATH",
-                    *self.env.sandbox_workload_env,
-                    *(var.name for var in sandbox_pod.proxy_environment()),
+                    *self.env.workload_env,
+                    *(var.name for var in workload_pod.proxy_environment()),
                     *self.agent_cli_env,
                 ]
             )
@@ -233,7 +233,7 @@ class PodSetup(Construct):
             ingress=config_pb2.Endpoint(
                 target=history_service.service(self.env.namespace).authority,
                 svid=config_pb2.SVIDEndpoint(
-                    server_uri=HISTORY_SERVICE_URI, proxy_address=f"127.0.0.1:{sandbox_pod.SIDECAR_LISTEN_PORT}"
+                    server_uri=HISTORY_SERVICE_URI, proxy_address=f"127.0.0.1:{workload_pod.SIDECAR_LISTEN_PORT}"
                 ),
             ),
             model_config_target=PLATFORM_ROUTES_LISTEN_ADDRESS,
@@ -274,8 +274,8 @@ class PodSetup(Construct):
             # The runner works in absolute paths. This is for a command exec'd in: the sandbox
             # Actions' `runner` boxes start there unless the caller names a directory.
             working_dir=_STATE_DIR,
-            security_context=sandbox_pod.workload_security_context(),
-            env=sandbox_pod.workload_environment(
+            security_context=workload_pod.workload_security_context(),
+            env=workload_pod.workload_environment(
                 self.env,
                 [
                     *(
@@ -287,7 +287,7 @@ class PodSetup(Construct):
                         ).items()
                     ),
                     # On the container and not just on the harness children the runner spawns.
-                    *sandbox_pod.proxy_environment(),
+                    *workload_pod.proxy_environment(),
                     *(k8s.EnvVar(name=name, value=value) for name, value in self.agent_cli_env.items()),
                     # Harnesses require these API-key variables, but the sidecar's exact-origin
                     # SVID route strips Authorization before the LLM ingress receives the request.
@@ -316,7 +316,7 @@ class PodSetup(Construct):
             "launcher-relay-template",
             metadata=k8s.ObjectMeta(name=name, namespace=self.env.namespace),
             template=k8s.PodTemplateSpec(
-                spec=sandbox_pod.relay_pod_spec(
+                spec=workload_pod.relay_pod_spec(
                     self.env,
                     sidecar_settings=self.sidecar_settings,
                     sidecar_resources=self.sidecar_resources,
@@ -334,7 +334,7 @@ class PodSetup(Construct):
 
     def _add_sidecar_settings(self, *, name: str, listen_host: str | None = None) -> SettingsFile:
         bind_host = listen_host or "127.0.0.1"
-        return sandbox_pod.add_sidecar_settings(
+        return workload_pod.add_sidecar_settings(
             self,
             self.env,
             name=name,
@@ -342,7 +342,7 @@ class PodSetup(Construct):
                 *platform_routes.runner_routes(self.env.namespace), listen_host=bind_host
             ),
             workload_routes=workload_routes.sidecar_routes(self.env.namespace),
-            listen_address=(f"{bind_host}:{sandbox_pod.SIDECAR_LISTEN_PORT}" if listen_host is not None else None),
+            listen_address=(f"{bind_host}:{workload_pod.SIDECAR_LISTEN_PORT}" if listen_host is not None else None),
             proxy_transport=ProxyTransport(
                 ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
                 auth=ProxyAuth(
@@ -353,9 +353,9 @@ class PodSetup(Construct):
         )
 
     def _add_pod_setup(self) -> None:
-        pod = sandbox_pod.render_pod_template(
+        pod = workload_pod.render_pod_template(
             ENVIRONMENT_RUNTIME_LABELS,
-            sandbox_pod.pod_spec(
+            workload_pod.pod_spec(
                 self.env,
                 workload=self._environment_runtime_container(),
                 sidecar_settings=self.sidecar_settings,
@@ -385,7 +385,7 @@ class PodSetup(Construct):
             ),
         )
         for container in pod["spec"]["initContainers"]:
-            if container["image"] == sandbox_pod.EGRESS_SIDECAR_IMAGE:
+            if container["image"] == workload_pod.EGRESS_SIDECAR_IMAGE:
                 container["image"] = _SIDECAR_IMAGE_KEY
         ConfigMap(
             self,
@@ -394,7 +394,7 @@ class PodSetup(Construct):
             data={
                 _POD_IMAGE_KEY: f"{self.image}:{_PLACEHOLDER_TAG}",
                 _RUNNER_DISK_KEY: environment_vm.RUNNER_DISK_IMAGE,
-                _SIDECAR_IMAGE_KEY: sandbox_pod.EGRESS_SIDECAR_IMAGE,
+                _SIDECAR_IMAGE_KEY: workload_pod.EGRESS_SIDECAR_IMAGE,
                 "pod.json": json_config(pod),
             },
         )

@@ -62,7 +62,7 @@ _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
     f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
 )
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
-# Service requesters whose sends may wake a Sandbox: the App, Action-attributed sends (the Actions
+# Service requesters whose sends may wake an Environment: the App, Action-attributed sends (the Actions
 # broker grant), and the Session Dispatcher's own mailbox notices.
 WAKE_SERVICE_CALLERS = frozenset({APP_URI, ACTIONS_URI, SESSIONS_URI})
 
@@ -104,8 +104,8 @@ def environment_service_authority(
             ):
                 delegated_methods.append(f"{_ENVIRONMENT_SERVICE}{method}")
     return EnvironmentServiceAuthority(
-        # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
-        # the Environments its Sandbox grants and registrations name.
+        # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads
+        # the Environments its Environment grants and registrations name.
         service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
         | (frozenset({ACTIONS_URI}) if needs_reader else frozenset()),
         service_managers=frozenset({APP_URI}),
@@ -248,7 +248,7 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             RolePolicyRule(resources=[custom_resource("", "pods/proxy")], verbs=["get"]),
             # Update adds and removes the Sandbox owner reference; patch backfills the durable
             # state-volume layout record on an older controller-owned claim; delete tears a
-            # deleted Sandbox's claims down.
+            # deleted Environment's claims down.
             RolePolicyRule(
                 resources=[custom_resource("", "persistentvolumeclaims")],
                 verbs=["get", "list", "watch", "create", "update", "patch", "delete"],
@@ -268,7 +268,7 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             ),
             # Resolve the caller's ServiceAccount for SVID revocation.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),
-            # Records its own Events, and watches those about Sandbox Pods for what a starting one waits on.
+            # Records its own Events, and watches those about Environment Pods for what a starting one waits on.
             RolePolicyRule(
                 resources=[custom_resource("", "events")], verbs=["get", "list", "watch", "create", "patch"]
             ),

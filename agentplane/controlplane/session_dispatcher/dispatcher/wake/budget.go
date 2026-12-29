@@ -10,10 +10,9 @@ import (
 var ErrTargetGone = errors.New("wake target is deleting or absent")
 
 // WakeBudgetKey is whose budget a wake attempt spends. Identities use their UID; services use their SPIFFE ID.
-// Namespace and name are still written for older Dispatcher replicas.
 type WakeBudgetKey struct {
-	Namespace, Name, UID string
-	ServiceSPIFFEID      string
+	UID             string
+	ServiceSPIFFEID string
 }
 
 // WakeBudget reserves a bounded automatic wake attempt without depending on Dispatcher storage.

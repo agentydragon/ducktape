@@ -30,7 +30,7 @@ from cluster.cdk8s.agentplane.launcher_relay import (
     RUNNER_TLS_VOLUME_NAME,
     LauncherRelayPolicy,
 )
-from cluster.cdk8s.agentplane.sandbox_pod import SIDECAR_SETTINGS_VOLUME_NAME
+from cluster.cdk8s.agentplane.workload_pod import SIDECAR_SETTINGS_VOLUME_NAME
 from cluster.cdk8s.kyverno.apply import KyvernoApplyResult, apply_policy
 
 NAMESPACE = "launcher-relay-test"

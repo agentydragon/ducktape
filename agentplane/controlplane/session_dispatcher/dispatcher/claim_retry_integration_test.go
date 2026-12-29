@@ -37,9 +37,9 @@ func TestFailedClaimAloneSchedulesDelivery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			table, state := "dispatch", int32(store.DeliveringState)
+			table, state := "dispatch_record", int32(store.DeliveringState)
 			if opening {
-				table, state = "session", int32(store.SessionInProgressState)
+				table, state = "session_record", int32(store.SessionInProgressState)
 			}
 			if _, err := queueStore.DB.ExecContext(ctx, `CREATE SEQUENCE test_claim_attempt;
    CREATE FUNCTION test_claim_once() RETURNS trigger LANGUAGE plpgsql AS $$

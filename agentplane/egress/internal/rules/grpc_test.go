@@ -148,7 +148,7 @@ func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 	}
 	for _, forbidden := range []string{secretValue, "vault-entry", "credential-key", "secretRef", workload.URI} {
 		if strings.Contains(got.String(), forbidden) {
-			t.Errorf("%q reached a sandbox-readable response", forbidden)
+			t.Errorf("%q reached an Environment-readable response", forbidden)
 		}
 	}
 }
@@ -192,7 +192,7 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 	}
 	for _, forbidden := range []string{"do-not-disclose", "private-secret", "private-password", "secretRef"} {
 		if strings.Contains(got.String(), forbidden) {
-			t.Errorf("%q reached a sandbox-readable response", forbidden)
+			t.Errorf("%q reached an Environment-readable response", forbidden)
 		}
 	}
 }

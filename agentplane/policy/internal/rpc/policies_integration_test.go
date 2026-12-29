@@ -29,7 +29,7 @@ type policyFixture struct {
 	database                                                  string
 }
 
-// openPolicyFixture serves PolicyService, with EnvironmentService describing sandboxes.
+// openPolicyFixture serves PolicyService, with EnvironmentService describing Environments.
 func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyFixture {
 	t.Helper()
 	database := integrationDatabase.Clone(t)
@@ -216,7 +216,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "deleted UID without a name", err, codes.NotFound)
 	bound.Uid = replacement
-	spec.Grants[0].GetEnvironment().Environments[0].Sandbox = &resourcepb.SandboxTarget{Uid: uuid.NewString()}
+	spec.Grants[0].GetEnvironment().Environments[0].Environment = &resourcepb.EnvironmentTarget{Uid: uuid.NewString()}
 	changed, err = f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
@@ -238,6 +238,23 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(changed.GetPolicySet(), next)
+}
+
+// Existing grant documents and the Crossplane provider use these JSON keys.
+func TestEnvironmentTargetJSON(t *testing.T) {
+	for key, message := range map[string]proto.Message{
+		"sandbox":      &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: "target"}},
+		"sandboxes":    &resourcepb.EnvironmentTargets{Environments: []*resourcepb.EnvironmentTarget{{Uid: "target"}}},
+		"allSandboxes": &resourcepb.EnvironmentTargets{AllEnvironments: true},
+	} {
+		data, err := protojson.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), `"`+key+`":`) {
+			t.Errorf("missing grant key %q in %s", key, data)
+		}
+	}
 }
 
 func TestSubjectEncoding(t *testing.T) {
@@ -611,7 +628,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		return got.GetPolicySet()
 	}
 	good := createSet("good", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-		{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{AllSandboxes: true}}},
+		{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.EnvironmentTargets{AllEnvironments: true}}},
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"allowed.example.org"}}}},
 	}})
 	db, err := f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "db-reader", Spec: testBearerCredentialSpec()})

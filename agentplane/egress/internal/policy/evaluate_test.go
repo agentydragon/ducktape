@@ -189,7 +189,7 @@ func TestEvaluate(t *testing.T) {
 		"no binding": {
 			standardIndex([]*policypb.PolicySet{policySet("github", githubRule)}), outbound(), Denied{decision.NoBinding},
 		},
-		"binding for another sandbox": {
+		"binding for another Environment": {
 			standardIndex(
 				[]*policypb.PolicySet{policySet("github", githubRule)},
 				bindingFor(reader.ServiceAccount{Namespace: namespace, Name: "other"}, "b", "github"),
@@ -636,7 +636,7 @@ func TestTheProxysBearerGoesOnlyToTheLocalAPIServerOverTLS(t *testing.T) {
 
 func TestLosingTheUseRuleStopsImpersonationOnTheNextRequest(t *testing.T) {
 	index := accountIndex(proxyToken)
-	other := reader.ServiceAccount{Namespace: namespace, Name: "other-sandbox"}
+	other := reader.ServiceAccount{Namespace: namespace, Name: "other-environment"}
 	index.Rules.PutBinding(bindingFor(other, "other", "account"))
 	if _, ok := admit(index, caller, toAPIServer()).(Allowed); !ok {
 		t.Fatal("the bound caller was refused")

@@ -127,7 +127,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	check(false)
 	const setUID = "00000000-0000-4000-8000-00000000000d"
 	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}}}})
-	selector := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: environment.Name, Uid: string(environment.UID)}}
+	selector := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Name: environment.Name, Uid: string(environment.UID)}}
 	grant := func(op resourcepb.EnvironmentAccess_Operation) {
 		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-read", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{op}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}}}})
 	}
@@ -141,7 +141,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	policyError = errors.New("watch unavailable")
 	check(false)
 	policyError = nil
-	selector.Sandbox = &resourcepb.SandboxTarget{Name: environment.Name, Uid: "another-uid"}
+	selector.Environment = &resourcepb.EnvironmentTarget{Name: environment.Name, Uid: "another-uid"}
 	grant(resourcepb.EnvironmentAccess_OPERATION_READ)
 	check(false)
 	selector = &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: worker.Name, Uid: identity.UID}}

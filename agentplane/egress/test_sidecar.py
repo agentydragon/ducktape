@@ -61,7 +61,7 @@ async def central(ca: CertificateAuthority, tmp_path: Path) -> AsyncIterator[Lis
 def proxy_config(central: Listener, ca: CertificateAuthority, tmp_path: Path) -> Proxy:
     directory = tmp_path / "sidecar"
     directory.mkdir()
-    certificate = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), directory)
+    certificate = issue_workload_leaf(ca, workload_uri("test-ns", "test-environment", "credential-id"), directory)
     return sidecar_proxy(
         f"{central.host}:{central.port}", ca_file=write_ca(ca, tmp_path, "root")[0], certificate=certificate
     )

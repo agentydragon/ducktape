@@ -28,8 +28,7 @@ Session: the controller calls `GatewayLifecycleService.Quiesce` through the Runt
 `status.quiescedIncarnation`. The controller uses `lifecycle_gateway_target` with the client certificate
 from `runner_gateway_tls`. The controller's `runtime_watch_heartbeat_timeout` bounds both the initial
 Runtime binding and silence between gateway observations. `quiesce_timeout` bounds each Quiesce RPC
-within the remaining Environment writer deadline. Both are positive durations and default independently
-to 30s when omitted. Wait for all controller replicas to upgrade before relying on overrides.
+within the remaining Environment writer deadline. Both are required positive durations.
 `identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`) for the Environments' claims on their Identities; see [SPEC](SPEC.md#identity).
 Storage layouts, compatible attachments and retained identities: [Environment storage](docs/environment_storage.md).
 
@@ -271,14 +270,14 @@ or absence for a new record. Upgrade PolicyService before the controller;
 older servers ignore the revision preconditions. Roll back in reverse order.
 
 Each Environment-owned Kubernetes create first reserves a unique attempt in
-`sandbox_child_create`. Recovery checks the live child's Environment UID and attempt.
+`environment_child_create`. Recovery checks the live child's Environment UID and attempt.
 The reservation prevents finalization until confirmed. A throttle rejection can retry;
 an uncertain create reports `ChildCreateUnconfirmed` when no matching object
 is found, incrementing `agentplane_environment_unconfirmed_create_total`. Independent volumes use
 their existing provisioning attempts. Deletes target exact UIDs. Quiescence
 requests retain their own persisted attempts and Runtime fences.
 
-For a blocked create, inspect `environment_records.sandbox_child_create` by Environment UID, name, attempt and `started_at`. Match the live object's Environment UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage for inspection.
+For a blocked create, inspect `environment_records.environment_child_create` by Environment UID, name, attempt and `started_at`. Match the live object's Environment UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage for inspection.
 
 Each replica repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports

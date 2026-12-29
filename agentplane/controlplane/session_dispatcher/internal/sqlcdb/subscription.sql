@@ -1,10 +1,10 @@
 -- name: SessionExecutionIdentityUID :one
-SELECT execution_identity_uid FROM session WHERE session_id = $1;
+SELECT execution_identity_uid FROM session_record WHERE session_id = $1;
 
 -- name: SubscriptionQuotaUsage :one
 SELECT count(*) FILTER (WHERE w.session_id = sqlc.arg(session_id)) AS this_session,
     count(DISTINCT w.session_id) FILTER (WHERE w.session_id <> sqlc.arg(session_id)) AS other_sessions
-FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
+FROM mailbox_subscription w JOIN session_record s ON s.session_id = w.session_id
 WHERE s.execution_identity_uid = sqlc.arg(owner_uid)::uuid AND w.subscription_id <> sqlc.arg(exclude)::uuid
     AND w.cancelled_at IS NULL AND w.accepted IS NOT FALSE AND w.expires_at > statement_timestamp();
 
@@ -18,12 +18,12 @@ VALUES (sqlc.arg(session_id), sqlc.arg(provider), sqlc.arg(provider_spiffe_id), 
 RETURNING *;
 
 -- name: GetSubscriptionForCaller :one
-SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
+SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session_record s ON s.session_id = w.session_id
 WHERE w.session_id = sqlc.arg(session_id) AND w.subscription_id = sqlc.arg(subscription_id)::uuid
     AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 
 -- name: ListSubscriptionsForCaller :many
-SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
+SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session_record s ON s.session_id = w.session_id
 WHERE w.session_id = sqlc.arg(session_id) AND w.revision > sqlc.arg(after)
     AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ORDER BY w.revision LIMIT 128;
@@ -66,7 +66,7 @@ INSERT INTO session_subscription (subscription_id, watched_session_id) VALUES ($
 -- name: SessionSubscriptionsDue :many
 SELECT w.subscription_id, w.session_id
 FROM session_subscription p JOIN mailbox_subscription w USING (subscription_id)
-JOIN session target ON target.session_id = p.watched_session_id
+JOIN session_record target ON target.session_id = p.watched_session_id
 WHERE w.provider = 'sessions' AND w.provider_spiffe_id = sqlc.arg(principal)
     AND w.cancelled_at IS NULL AND w.accepted IS NOT FALSE AND w.expires_at > statement_timestamp()
     AND target.version > p.observed_version AND w.subscription_id > sqlc.arg(after_id)::uuid
@@ -76,7 +76,7 @@ ORDER BY w.subscription_id LIMIT sqlc.arg(row_limit);
 SELECT w.accepted, p.watched_session_id, p.observed_version, p.observed_status,
        recipient.execution_identity_name, recipient.execution_identity_uid
 FROM session_subscription p JOIN mailbox_subscription w USING (subscription_id)
-JOIN session recipient ON recipient.session_id = w.session_id
+JOIN session_record recipient ON recipient.session_id = w.session_id
 WHERE w.provider = 'sessions' AND w.provider_spiffe_id = sqlc.arg(principal)
     AND w.subscription_id = sqlc.arg(subscription_id) AND w.session_id = sqlc.arg(session_id)
     AND w.cancelled_at IS NULL AND w.accepted IS NOT FALSE AND w.expires_at > statement_timestamp()

@@ -50,7 +50,7 @@ func (r *Reconciler) credentialChanges() source.Source {
 }
 
 func waitForCredential(ctx context.Context, policy policypb.PolicyServiceClient, owner credentialOwner) error {
-	stream, err := policy.WatchSandboxWorkloadIdentity(ctx, &policypb.WatchSandboxWorkloadIdentityRequest{
+	stream, err := policy.WatchEnvironmentWorkloadIdentity(ctx, &policypb.WatchEnvironmentWorkloadIdentityRequest{
 		Owner: &policypb.WorkloadRegistrationOwner{Namespace: owner.key.Namespace, Name: owner.key.Name, EnvironmentUid: string(owner.uid)},
 	})
 	if err != nil {

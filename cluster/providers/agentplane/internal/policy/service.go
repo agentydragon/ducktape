@@ -137,11 +137,11 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 				}
 				b.Name = ""
 			}
-			if sandbox := selector.GetSandbox(); sandbox != nil {
-				if sandbox.Uid == "" {
-					return nil, fmt.Errorf("sandbox requires a UID")
+			if target := selector.GetEnvironment(); target != nil {
+				if target.Uid == "" {
+					return nil, fmt.Errorf("Environment requires a UID")
 				}
-				sandbox.Name = ""
+				target.Name = ""
 			}
 		}
 	}

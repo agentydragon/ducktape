@@ -49,6 +49,7 @@ def _settings() -> config_pb2.Settings:
             max_retained_wal_bytes=1 << 30,
             status_interval=Duration(seconds=1),
         ),
+        follow_limits=config_pb2.FollowLimits(entries=128, settlements=128, max_bytes=1 << 20),
     )
 
 
@@ -95,6 +96,7 @@ def _lock_timeout_outlasting_lease(settings: config_pb2.Settings) -> None:
         pytest.param(_agent_reader, id="agent identity as reader service"),
         pytest.param(_listener_without_spiffe, id="listener without spiffe"),
         pytest.param(_lock_timeout_outlasting_lease, id="lock timeout outlasting lease"),
+        pytest.param(lambda settings: settings.ClearField("follow_limits"), id="no follow limits"),
     ],
 )
 def test_invalid_settings(change: Callable[[config_pb2.Settings], None]) -> None:

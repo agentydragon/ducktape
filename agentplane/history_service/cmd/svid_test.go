@@ -61,6 +61,7 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 				BatchDelay: durationpb.New(0), PassDelay: durationpb.New(0), Poll: durationpb.New(time.Second),
 				MaxRetainedWalBytes: proto.Int64(1 << 30), StatusInterval: durationpb.New(time.Second),
 			},
+			FollowLimits: &historyconfig.FollowLimits{Entries: proto.Int32(128), Settlements: proto.Int32(128), MaxBytes: proto.Int32(1 << 20)},
 		},
 	}
 }

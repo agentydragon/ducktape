@@ -36,10 +36,10 @@ from cluster.cdk8s.agentplane import (
     llm_ingress,
     mcp_edge,
     runtime_gateway,
-    sandbox_pod,
     session_dispatcher,
     telemetry,
     threads,
+    workload_pod,
 )
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment import Environment
@@ -63,7 +63,7 @@ class Namespace(Construct):
             self,
             "namespace",
             name=env.namespace,
-            # Runner Pods are Sandbox-owned, not Deployments. Static staging services opt in separately.
+            # Runner Pods are Environment-owned, not Deployments. Static staging services opt in separately.
             vpa=Vpa.DISABLED,
             # Standing agent access to metadata and logs (Kyverno-generated bindings).
             # Environment-specific write access is layered on by its chart.
@@ -119,7 +119,7 @@ def environment_chart(
             docs.tls_service(env.namespace),
         ],
     ).add_platform_resources()
-    sandbox_pod.add_tool_config(chart, env)
+    workload_pod.add_tool_config(chart, env)
     if env.threads:
         threads.Threads(
             chart,
@@ -170,7 +170,7 @@ def environment_chart(
         "pod-setup",
         env,
         image=environment_tools_image,
-        image_pull_secret_names=sandbox_pod.PULL_SECRETS,
+        image_pull_secret_names=workload_pod.PULL_SECRETS,
         codex_config_values=PRODUCTION_CONFIG,
     )
     if env.vm_environments:

@@ -1,4 +1,4 @@
-"""The sandbox Actions' own boxes, behind the egress path every agentplane box shares (sandbox_pod.py),
+"""The sandbox Actions' own boxes, behind the egress path every agentplane box shares (workload_pod.py),
 with no harness and no state volume. The command box runs the plain sandbox image
 (agentplane/env/images/tools_image.nix) and costs the namespace quota what a command needs; the build box is
 the same box sized for a build, on the build image (agentplane/env/images/build.nix), which adds Bazel
@@ -18,7 +18,7 @@ from constructs import Construct
 
 from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import egress, platform_routes, sandbox_pod
+from cluster.cdk8s.agentplane import egress, platform_routes, workload_pod
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.container_resources import container_resources
@@ -75,15 +75,15 @@ class CommandSandbox(Construct):
         env: Environment,
         *,
         runner_zone: str | None,
-        image_pull_secret_names: Sequence[str] = sandbox_pod.PULL_SECRETS,
+        image_pull_secret_names: Sequence[str] = workload_pod.PULL_SECRETS,
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
     ) -> None:
         super().__init__(scope, id)
         self.env = env
         self.runner_zone = runner_zone
         self.image_pull_secret_names = image_pull_secret_names
-        mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
-        self.sidecar_settings = sandbox_pod.add_sidecar_settings(
+        mounts = trust_mounts if trust_mounts is not None else workload_pod.proxy_trust_mounts()
+        self.sidecar_settings = workload_pod.add_sidecar_settings(
             self,
             env,
             name=f"{NAME}-egress-sidecar",
@@ -122,7 +122,7 @@ class CommandSandbox(Construct):
             template=k8s.PodTemplateSpec(
                 metadata=k8s.ObjectMeta(labels=_LABELS),
                 # The Action Service runs each box as its caller, with no account of its own.
-                spec=sandbox_pod.pod_spec(
+                spec=workload_pod.pod_spec(
                     self.env,
                     workload=workload,
                     workload_volumes=[
@@ -174,14 +174,14 @@ def workload(
         # PID 1 ignores a signal it installs no handler for, so a bare `sleep` would hold every
         # dispose, and the quota the box holds, for the whole termination grace period.
         command=["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"],
-        security_context=sandbox_pod.workload_security_context(),
-        env=sandbox_pod.workload_environment(
+        security_context=workload_pod.workload_security_context(),
+        env=workload_pod.workload_environment(
             env,
             [
-                *sandbox_pod.proxy_environment(),
+                *workload_pod.proxy_environment(),
                 k8s.EnvVar(name="AGENTPLANE_EGRESS_GRPC_URL", value=platform_routes.listener_url()),
             ],
         ),
         resources=resources,
-        volume_mounts=[*trust_mounts, sandbox_pod.bazelrc_mount(), *mounts],
+        volume_mounts=[*trust_mounts, workload_pod.bazelrc_mount(), *mounts],
     )

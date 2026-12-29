@@ -176,7 +176,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
           permission: {
             case: "sendMessage",
             value: {
-              sandboxes: [{ name: "test-environment", uid: "00000000-0000-4000-8000-000000000001" }],
+              environments: [{ name: "test-environment", uid: "00000000-0000-4000-8000-000000000001" }],
               inboxTags: ["test-team"],
             },
           },
@@ -184,7 +184,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "Inbox access to all current and future Environments",
-        rule: create(GrantSchema, { permission: { case: "sendMessage", value: { allSandboxes: true } } }),
+        rule: create(GrantSchema, { permission: { case: "sendMessage", value: { allEnvironments: true } } }),
       },
       {
         title: "Environment access with alternate selectors",
@@ -194,7 +194,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             value: {
               operations: [EnvironmentAccess_Operation.RESUME, EnvironmentAccess_Operation.BIND_SESSION],
               environments: [
-                { sandbox: { name: "test-environment", uid: "00000000-0000-4000-8000-000000000002" } },
+                { environment: { name: "test-environment", uid: "00000000-0000-4000-8000-000000000002" } },
                 { boundIdentity: { self: true } },
               ],
             },

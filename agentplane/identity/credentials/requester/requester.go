@@ -75,7 +75,7 @@ func versionOf(record registration.Registration) string {
 }
 
 // Owner is whose a registration is: the record is Namespace/Name, and Holder is how the
-// requester tells that record from another's. A Sandbox's record takes the Sandbox's name
+// requester tells that record from another's. An Environment's record takes the Environment's name
 // (ForEnvironment); an owner of several workloads names each record after its workload, as the Action
 // Service names a box's after the box. A record of the name held by a gone Environment of the same
 // name is a predecessor's, which Ensure revokes; any other holder's is never adopted or revoked.
@@ -93,7 +93,7 @@ type Owner struct {
 	ExpectedCredentialID string
 }
 
-// ForEnvironment names the Sandbox as the holder of the record of its own name.
+// ForEnvironment names the Environment as the holder of the record of its own name.
 func ForEnvironment(namespace, name string, uid types.UID) Owner {
 	return Owner{Namespace: namespace, Name: name, Holder: registration.Environment{Name: name, UID: uid}}
 }
@@ -107,7 +107,7 @@ type Request struct {
 	// ExpectedCredentialID optionally fences acceptance to the ID delivered to the workload.
 	ExpectedCredentialID string
 	// RequireExisting forbids creating an already-bound registration. WaitForGC never deletes
-	// the registration of a different Sandbox incarnation, even if the live owner was read.
+	// the registration of a different Environment incarnation, even if the live owner was read.
 	RequireExisting, WaitForGC bool
 	Owner                      Owner
 	Subject                    registration.Identity
@@ -194,12 +194,12 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 	if record.Holder != owner.Holder {
 		if holder, ok := owner.Holder.(registration.Environment); ok && !request.WaitForGC {
 			if prior, ok := record.Holder.(registration.Environment); ok && prior.Name == holder.Name {
-				// An earlier Sandbox of the same name is gone, since this one holds the name now,
+				// An earlier Environment of the same name is gone, since this one holds the name now,
 				// and its record was left behind.
 				if err := r.records.Revoke(ctx, record); err != nil && !errors.Is(err, registration.ErrNotFound) {
 					return nil, fmt.Errorf("revoke predecessor's workload registration %s: %w", key, err)
 				}
-				return Pending{Reason: "PredecessorDeleting", Message: fmt.Sprintf("workload registration %s belonged to an earlier Sandbox and is being revoked", key)}, nil
+				return Pending{Reason: "PredecessorDeleting", Message: fmt.Sprintf("workload registration %s belonged to an earlier Environment and is being revoked", key)}, nil
 			}
 		}
 		return Pending{Reason: "RecordConflict", Message: fmt.Sprintf("workload registration %s belongs to another owner", key)}, nil
@@ -301,7 +301,7 @@ func checkOwner(owner Owner) error {
 	switch holder := owner.Holder.(type) {
 	case registration.Environment:
 		if holder.Name == "" || holder.UID == "" {
-			return errors.New("a Sandbox holder needs the Sandbox's name and UID")
+			return errors.New("an Environment holder needs the Environment's name and UID")
 		}
 	case registration.ActionBox:
 		if holder.Caller.UID == "" {

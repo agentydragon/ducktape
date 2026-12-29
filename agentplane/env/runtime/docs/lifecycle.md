@@ -39,12 +39,12 @@ fences. See [supervision](../supervision/docs/supervision.md).
 | Session journals and native continuations    | Runtime Session components; `<state_dir>/sessions/`                                  |
 | Shared Codex native home                     | Shared app-server component; `<state_dir>/codex/`                                    |
 
-`session-resources.db` is in `<state_dir>`, or in `<state_dir>/environments/<sandbox-uid>/` when the
+`session-resources.db` is in `<state_dir>`, or in `<state_dir>/environments/<environment-uid>/` when the
 launch scopes it.
 
 `EnvironmentRuntimeDesiredStates` is the sole environment lifecycle desire. Its mode, incarnation,
 seal UID and generation are distinct from observations. Runtime boot ID fences an external process
-lifetime; Sandbox/incarnation identity and Runtime boot ID authorize external calls.
+lifetime; Environment/incarnation identity and Runtime boot ID authorize external calls.
 Session/app-server `EnvironmentGeneration` records the desired revision their controller observed.
 Session demand, app-server demand, Execution attempt generation, one-off operation ID and native
 process attempt ID retain their separate meanings.

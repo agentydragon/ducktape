@@ -1,4 +1,4 @@
-// Sandbox lifecycle and process diagnostics served over the Runtime control transport; contract
+// Environment lifecycle and process diagnostics served over the Runtime control transport; contract
 // in agentplane/env/runtime/docs/control.md. Session creation, commands and inventory are HarnessHost.
 syntax = "proto3";
 
@@ -10,7 +10,7 @@ import "google/protobuf/timestamp.proto";
 
 // Served beside HarnessHost over the Runtime control transport. Process startup, native readiness
 // and reconciliation are owned by the environment services.
-// Runtimes in running Sandboxes serve this name; renaming it would break them.
+// Runtimes in running Environments serve this name; renaming it would break them.
 // buf:lint:ignore SERVICE_SUFFIX
 service EnvironmentRuntime {
   // The Controller's authenticated observe_only watch binds the workload incarnation once
@@ -18,9 +18,9 @@ service EnvironmentRuntime {
   // Each Gateway observes independently; observation does not own control-call admission.
   // No Gateway watch can change incarnation.
   rpc WatchState(WatchStateRequest) returns (stream WatchStateResponse);
-  // Informational live snapshot; never starts a process or wakes a Sandbox.
+  // Informational live snapshot; never starts a process or wakes an Environment.
   rpc GetStatus(agentplane.proto.GetStatusRequest) returns (agentplane.proto.GetStatusResponse);
-  // Sandbox teardown: durably refuse new Sessions and execution, let setup finish, stop harnesses,
+  // Environment teardown: durably refuse new Sessions and execution, let setup finish, stop harnesses,
   // and seal every journal at its final cursor. Unary: it returns once teardown is requested, without waiting
   // for it, with the current `QuiesceStage` (at least `DRAINING`); WatchState facts carry the same stage.
   // Idempotent: a repeat reports the current stage and restarts a failed attempt, so teardown repeats it

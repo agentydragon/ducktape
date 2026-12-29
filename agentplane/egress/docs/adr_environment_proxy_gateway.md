@@ -1,8 +1,8 @@
-# ADR: credentialless Sandbox egress through a Pod-bound sidecar token and external gateway
+# ADR: credentialless Environment egress through a Pod-bound sidecar token and external gateway
 
 - **Status:** Historical. The external proxy still holds upstream credentials. The Pod-token authentication decision below was superseded: the proxy now authenticates a workload SVID and resolves its Identity through PolicyService. See the [current egress identity contract](../SPEC.md#identity) for configuration and troubleshooting.
 - **Date:** 2026-09-01
-- **Scope:** Agentplane's Kubernetes/Sandbox egress composition
+- **Scope:** Agentplane's egress from Kubernetes-backed Environments
 - **Scope boundary:** This design does not make the current staging path ready to carry production
   credentials; freshness, replay resistance, rotation, and escape tests remain separate gates.
 
@@ -16,7 +16,7 @@ Agent / runner
     |
     | ordinary HTTP(S) proxy request on loopback
     v
-per-Sandbox proxy sidecar
+per-Environment proxy sidecar
     |
     | audience-scoped, Pod-bound Kubernetes ServiceAccount token
     v
@@ -34,10 +34,10 @@ tokens for the gateway and configured destinations. The gateway is the credentia
 authorization boundary. It validates the token through Kubernetes TokenReview and authorizes the
 ServiceAccount identity the API server bound to the Pod. TokenReview returns the Pod name and UID;
 the API server rejects a token bound to a deleted or replaced Pod. The current egress gateway does
-not check the connection source address or resolve the Pod's Sandbox owner.
+not check the connection source address or resolve the Pod's Environment owner.
 
-The gateway's principal is a Pod-bound ServiceAccount, not a Sandbox or Thread. A destination that
-needs Sandbox or Thread identity must resolve it through that identity's owning authority; it cannot
+The gateway's principal is a Pod-bound ServiceAccount, not an Environment or Session. A destination that
+needs Environment or Session identity must resolve it through that identity's owning authority; it cannot
 infer it from workload authentication.
 
 ## Problem and constraints
@@ -46,11 +46,11 @@ We wanted all of the following:
 
 - keep real upstream credentials outside the Agent's trust domain;
 - let a downstream service authenticate the Pod-bound ServiceAccount making the call;
-- support per-Sandbox/per-Thread provisioning without warm-pool reassignment ambiguity;
+- support per-Environment/per-Session provisioning without warm-pool reassignment ambiguity;
 - use native Kubernetes and Agent Sandbox authorities where possible;
 - keep the local relay credentialless and make the central capability narrow enough that an Agent
   cannot turn it into a credential-redemption oracle; and
-- preserve a path to request freshness, replay control, and eventual Thread binding.
+- preserve a path to request freshness, replay control, and eventual Session binding.
 
 The relevant network constraint is structural: a Kubernetes Pod is the usual network-policy identity.
 Cilium and NetworkPolicy selectors generally authorize the Pod's traffic, not individual containers in
@@ -77,7 +77,7 @@ The spike's custom verifier used TokenReview claims, source-Pod-IP comparison an
 lookup; it rejected a copied token presented for the other Sandbox. Those source and owner checks are
 historical test behavior, not the current egress gateway contract. The production proxy relies on
 TokenReview's Pod-bound identity and authorizes the ServiceAccount subject; it does not inspect source
-IP or follow a Sandbox owner. Current behavior is specified in the [egress contract](../SPEC.md#identity).
+IP or follow an Environment owner. Current behavior is specified in the [egress contract](../SPEC.md#identity).
 
 The spike also exercised restarts and Pod replacement. It did not establish durable anti-replay: its
 nonce set was in verifier memory and was lost on restart. The current gateway has no request-bound
@@ -96,9 +96,9 @@ when the Agent can inspect the runner's security domain.
 
 ### Not a real upstream credential in the sidecar
 
-A sidecar is better isolated from the runner than a shared process, but it remains inside the Sandbox
+A sidecar is better isolated from the runner than a shared process, but it remains inside the Environment
 Pod's broader trust and operational boundary. Keeping the valuable credential at the external gateway
-reduces the blast radius of a compromised or misconfigured Sandbox and leaves the sidecar with only a
+reduces the blast radius of a compromised or misconfigured Environment and leaves the sidecar with only a
 short-lived workload assertion.
 
 ### Not NetworkPolicy/Cilium alone
@@ -124,12 +124,12 @@ gateway does not use it; TokenReview supplies the Pod-bound identity that this c
 ### Not SPIFFE/SPIRE as the complete answer
 
 SPIFFE/SPIRE is a candidate workload-authentication layer, not a complete Agentplane identity design.
-It does not automatically establish the Agentplane Thread, request freshness, replay resistance, or
+It does not automatically establish the Agentplane Session, request freshness, replay resistance, or
 real-secret exclusion, so it would not replace this gateway design.
 
 ### Not mTLS alone
 
-mTLS can authenticate a workload or gateway peer, but it does not by itself say which Thread is active,
+mTLS can authenticate a workload or gateway peer, but it does not by itself say which Session is active,
 prevent an authorized workload from repeating a request, or keep a credential out of the Agent's trust
 domain if key material is readable there.
 
@@ -143,8 +143,8 @@ proxy-only Secret mounting is impossible, not as the default architecture.
 ### Not warm-pool adoption or a shared template credential
 
 Warm pools are not part of the near-term design. A template-level Secret reference is shared by every
-Pod using that template and cannot express unique per-Thread credentials. If unique credentials are
-ever needed, the provisioning path must bind a per-Sandbox/per-Thread Secret or equivalent gateway
+Pod using that template and cannot express unique per-Session credentials. If unique credentials are
+ever needed, the provisioning path must bind a per-Environment/per-Session Secret or equivalent gateway
 capability before startup.
 
 ### Not Firecracker/Kata/gVisor immediately
@@ -162,7 +162,7 @@ a stronger runtime before that threat is concrete.
 - The gateway receives a native, short-lived Kubernetes workload assertion rather than trusting Agent-
   supplied identity fields.
 - TokenReview rejects a Pod-bound token after its Pod is deleted or replaced.
-- Agentplane can later add authoritative Pod/Sandbox/Thread binding without changing native harness
+- Agentplane can later add authoritative Pod/Environment/Session binding without changing native harness
   semantics.
 - The proxy and gateway can be tested as narrow capabilities before integrating real upstream services.
 
@@ -172,8 +172,8 @@ a stronger runtime before that threat is concrete.
 - The gateway must be Kubernetes-aware or call an authority that is; this is not a portable standalone
   HTTP authentication scheme.
 - TokenReview adds a Kubernetes API availability dependency. The current egress gateway does not
-  correlate the caller's source address or resolve its Sandbox owner.
-- Durable request replay control and request-bound Thread assertions are absent; implement them only
+  correlate the caller's source address or resolve its Environment owner.
+- Durable request replay control and request-bound Session assertions are absent; implement them only
   when a product path requires those guarantees.
 - Ordinary runc isolation is not a VM-strength boundary.
 
@@ -181,7 +181,7 @@ a stronger runtime before that threat is concrete.
 
 1. Add request-body policy only when a granted operation needs a narrower request shape than
    host/method/path and credential-presentation rules provide.
-2. Add durable replay protection or bind requests to an authoritative Sandbox/Thread mapping only if
+2. Add durable replay protection or bind requests to an authoritative Environment/Session mapping only if
    a product path requires those guarantees.
 3. Revisit gVisor/Kata/Firecracker only if measured threat or escape evidence exceeds ordinary
    container/sidecar isolation.

@@ -63,13 +63,6 @@ func resolveGitHubAPI(s *egressconfig.Settings) githubAPI {
 }
 
 func resolveUpstreamPools(p *egressconfig.UpstreamPools) proxy.UpstreamPoolLimits {
-	if p == nil {
-		// During rollout the new binary may start with the previous ConfigMap.
-		return proxy.UpstreamPoolLimits{
-			MaxCachedUpstreams: 256, MaxIdlePerUpstream: 4,
-			IdleTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
-		}
-	}
 	return proxy.UpstreamPoolLimits{
 		MaxCachedUpstreams:  int(p.GetMaxCachedUpstreams()),
 		MaxIdlePerUpstream:  int(p.GetMaxIdlePerUpstream()),
@@ -81,10 +74,10 @@ func resolveUpstreamPools(p *egressconfig.UpstreamPools) proxy.UpstreamPoolLimit
 func resolveDurations(s *egressconfig.Settings) durations {
 	postgres := s.GetPostgres()
 	return durations{
-		databaseOperationTimeout: protosettings.DurationOr(s.GetDatabaseOperationTimeout(), 2*time.Second),
+		databaseOperationTimeout: s.GetDatabaseOperationTimeout().AsDuration(),
 		idleTimeout:              s.GetIdleTimeout().AsDuration(),
 		readHeaderTimeout:        s.GetReadHeaderTimeout().AsDuration(),
-		decisionRetention:        protosettings.DurationOr(s.GetDecisionRetention(), 7*24*time.Hour),
+		decisionRetention:        s.GetDecisionRetention().AsDuration(),
 		postgresCancelTimeout:    postgres.GetCancelTimeout().AsDuration(),
 		postgresSetupTimeout:     postgres.GetSetupTimeout().AsDuration(),
 		postgresDrainGrace:       postgres.GetDrainGrace().AsDuration(),
@@ -92,21 +85,8 @@ func resolveDurations(s *egressconfig.Settings) durations {
 }
 
 func applyDefaults(s *egressconfig.Settings) {
-	// Previous ConfigMaps predate the configurable cancellation worker ceiling.
-	if s.PgcancelWorkerLimit == nil {
-		s.PgcancelWorkerLimit = proto.Int32(32)
-	}
 	if s.AdminListenAddress == nil {
 		s.AdminListenAddress = proto.String("0.0.0.0:8081")
-	}
-	if s.DecisionHistorySize == nil {
-		s.DecisionHistorySize = proto.Int32(200)
-	}
-	if s.DecisionQueueSize == nil {
-		s.DecisionQueueSize = proto.Int32(2000)
-	}
-	if s.DecisionBatchSize == nil {
-		s.DecisionBatchSize = proto.Int32(100)
 	}
 }
 

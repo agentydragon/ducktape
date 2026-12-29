@@ -6,7 +6,7 @@ import { ItemKind } from "../../../proto/event_pb";
 import { RUNNING_SESSION, SUSPENDED_SESSION } from "../testing/session_ids";
 import { command, commandProgressRows, confirmedInput, item, viewState } from "../testing/session_rows";
 import {
-  rememberDispatch as rememberForThread,
+  rememberDispatch as rememberForSession,
   queuedReasons,
   dispatchWorksets,
   dispatchDetails,
@@ -190,7 +190,7 @@ async function savedDeliveryIssueOutsideWorkset(): Promise<string> {
 }
 
 function rememberDispatch(suspended = false): Promise<void> {
-  return rememberForThread(suspended ? SUSPENDED_SESSION : RUNNING_SESSION);
+  return rememberForSession(suspended ? SUSPENDED_SESSION : RUNNING_SESSION);
 }
 function setWatchUnavailable(on: boolean): void {
   setFlag("dispatchWatchUnavailable", on);

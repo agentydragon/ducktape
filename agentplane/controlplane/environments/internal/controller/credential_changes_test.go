@@ -26,13 +26,13 @@ type credentialStream struct {
 	frames chan bool
 }
 
-func (c *credentialWatchClient) WatchSandboxWorkloadIdentity(ctx context.Context, req *policypb.WatchSandboxWorkloadIdentityRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[policypb.WatchSandboxWorkloadIdentityResponse], error) {
+func (c *credentialWatchClient) WatchEnvironmentWorkloadIdentity(ctx context.Context, req *policypb.WatchEnvironmentWorkloadIdentityRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[policypb.WatchEnvironmentWorkloadIdentityResponse], error) {
 	stream := &credentialStream{ctx: ctx, owner: req.GetOwner(), frames: make(chan bool)}
 	c.calls <- stream
 	return stream, nil
 }
 
-func (s *credentialStream) Recv() (*policypb.WatchSandboxWorkloadIdentityResponse, error) {
+func (s *credentialStream) Recv() (*policypb.WatchEnvironmentWorkloadIdentityResponse, error) {
 	select {
 	case <-s.ctx.Done():
 		return nil, s.ctx.Err()
@@ -40,7 +40,7 @@ func (s *credentialStream) Recv() (*policypb.WatchSandboxWorkloadIdentityRespons
 		if !ok {
 			return nil, io.EOF
 		}
-		return &policypb.WatchSandboxWorkloadIdentityResponse{CredentialReady: ready}, nil
+		return &policypb.WatchEnvironmentWorkloadIdentityResponse{CredentialReady: ready}, nil
 	}
 }
 

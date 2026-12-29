@@ -40,7 +40,7 @@ func TestAppendPacksNewFramesDirectlyAcrossSparseTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	const kind = historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD
-	store := NewStore(testDB(t), Options{EventPackers: map[historypb.EventKind]*eventblock.Packer{kind: p}})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: map[historypb.EventKind]*eventblock.Packer{kind: p}})
 	id := opened(t, store)
 	var events []*eventlogpb.EventEntry
 	for i := uint64(1); i <= 10; i++ {
@@ -77,7 +77,7 @@ func TestAppendPacksNewFramesDirectlyAcrossSparseTail(t *testing.T) {
 	if raw, blocks := packedRows(t, store, id); raw != 2 || blocks != 2 {
 		t.Fatalf("got %d rows and %d blocks", raw, blocks)
 	}
-	reader := NewStore(store.db, Options{})
+	reader := NewStore(store.db, Options{FollowLimits: testFollowLimits})
 	assertEntries(t, readPage(t, reader, id, 0, 20).Entries, events...)
 	assertEntries(t, followPage(t, reader, id, 3, kind).Entries, events[3:]...)
 	// An acknowledgement lost after commit permits an exact replay.
@@ -87,7 +87,7 @@ func TestAppendPacksNewFramesDirectlyAcrossSparseTail(t *testing.T) {
 }
 
 func TestAppendReplayAcrossPagesAndRemovedRange(t *testing.T) {
-	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: repackTestPackers(t)})
 	id := opened(t, store)
 	const last = eventblock.MaxEntries + 5
 	batch := repackTestEntries(last)
@@ -138,7 +138,7 @@ func TestAppendReplayAcceptsOversizedSingleton(t *testing.T) {
 }
 
 func TestAppendSettlesAcrossPendingPagesBeforeWriting(t *testing.T) {
-	store := NewStore(testDB(t), Options{SettleDeltas: true, EventPackers: repackTestPackers(t)})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SettleDeltas: true, EventPackers: repackTestPackers(t)})
 	id := opened(t, store)
 	chunks := make([]string, 160)
 	for i := range chunks {
@@ -164,7 +164,7 @@ func TestAppendLeavesUneconomicalGroupsOutsideTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := NewStore(testDB(t), Options{EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind(observationNumber(entry(1))): p}})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind(observationNumber(entry(1))): p}})
 	id := opened(t, store)
 	appendEntries(t, store, id, entry(1))
 	appendEntries(t, store, id, entries(2, 5)...)
@@ -215,7 +215,7 @@ func nativePackingStore(t *testing.T, targetEntries int) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewStore(testDB(t), Options{EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_NATIVE: p}})
+	return NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_NATIVE: p}})
 }
 
 func TestAppendSealsProfitablePartialTail(t *testing.T) {
@@ -234,7 +234,7 @@ func TestAppendSealsProfitablePartialTail(t *testing.T) {
 	if raw, blocks := packedRows(t, store, id); raw != 1 || blocks != 1 {
 		t.Fatalf("partial seal: got %d rows and %d blocks", raw, blocks)
 	}
-	reader := NewStore(store.db, Options{})
+	reader := NewStore(store.db, Options{FollowLimits: testFollowLimits})
 	assertEntries(t, readPage(t, reader, id, 0, 20).Entries, events...)
 	assertEntries(t, followPage(t, reader, id, 2, historypb.EventKind_EVENT_KIND_NATIVE).Entries, events[2:]...)
 	if cursor := appendEntries(t, store, id, events...); cursor != 17 {

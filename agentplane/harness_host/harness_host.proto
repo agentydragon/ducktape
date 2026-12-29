@@ -7,7 +7,7 @@ import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
-// Runtimes in running Sandboxes serve this name; renaming it would break them.
+// Runtimes in running Environments serve this name; renaming it would break them.
 // buf:lint:ignore SERVICE_SUFFIX
 service HarnessHost {
   // Durably reserve or confirm immutable Session creation configuration, before native readiness.
@@ -80,7 +80,7 @@ message CreateSessionRequest {
   DeliveryGuard guard = 6;
   agentplane.proto.SessionSpec spec = 2;
   optional string setup_script = 3;  // selected only at creation
-  // The Identity the Dispatcher recorded from the Sandbox's `spec.identity` at creation, absent when
+  // The Identity the Dispatcher recorded from the Environment's `spec.identity` at creation, absent when
   // it named none. The Host retains it with the Session.
   agentplane.proto.Identity execution_identity = 5;
 }
@@ -177,7 +177,7 @@ message Session {
 }
 
 message EnvironmentHostedSession {
-  // This Session's setup script, in its cwd on this Sandbox.
+  // This Session's setup script, in its cwd on this Environment.
   agentplane.proto.SetupState setup = 1;
   HarnessAttachment harness = 2;
   NativeContinuation continuation = 3;
@@ -196,7 +196,7 @@ message HarnessAttachment {
 }
 
 message CentralSamplerSession {
-  // Setup on the executor Sandbox; NOT_REQUIRED when there is no executor.
+  // Setup on the executor Environment; NOT_REQUIRED when there is no executor.
   agentplane.proto.SetupState setup = 1;
   optional Blocked blocked = 2;
 }

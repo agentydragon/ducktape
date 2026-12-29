@@ -45,7 +45,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 			}
 		}
 		rows, err := q.DispatchPage(ctx, sqlcdb.DispatchPageParams{
-			SessionID: sessionID, SandboxName: name, SandboxUID: uid, Before: cursor.Before, RowLimit: int32(limit + 1),
+			SessionID: sessionID, EnvironmentName: name, EnvironmentUID: uid, Before: cursor.Before, RowLimit: int32(limit + 1),
 		})
 		if err != nil {
 			return err
@@ -79,7 +79,7 @@ func dispatchSessionAddress(ctx context.Context, q *sqlcdb.Queries, sessionID st
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
-	return row.SandboxName, row.SandboxUID, err
+	return row.EnvironmentName, row.EnvironmentUID, err
 }
 
 func (s *Store) BatchGetDispatches(ctx context.Context, sessionID string, caller Caller, ids []string) (*dispatcherpb.BatchGetDispatchesResponse, error) {
@@ -90,7 +90,7 @@ func (s *Store) BatchGetDispatches(ctx context.Context, sessionID string, caller
 			return err
 		}
 		rows, err := q.BatchGetDispatches(ctx, sqlcdb.BatchGetDispatchesParams{
-			SessionID: sessionID, SandboxName: name, SandboxUID: uid, CommandIds: ids,
+			SessionID: sessionID, EnvironmentName: name, EnvironmentUID: uid, CommandIds: ids,
 		})
 		if err != nil {
 			return err

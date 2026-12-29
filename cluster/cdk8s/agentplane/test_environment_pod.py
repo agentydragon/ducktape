@@ -18,7 +18,7 @@ from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.env import config_pb2
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.net.peertls.config import LLM_INGRESS_URI
-from cluster.cdk8s.agentplane import environment_vm, llm_ingress, sandbox_pod, staging
+from cluster.cdk8s.agentplane import environment_vm, llm_ingress, staging, workload_pod
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment_pod import NAME, POD_SETUP_NAME, PodSetup
 from cluster.cdk8s.container_resources import container_resources
@@ -165,7 +165,7 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     assert executor_mount_names.isdisjoint({"egress-token", "environment-runtime-config"})
     executor_env = {variable["name"]: variable["value"] for variable in executor["env"]}
     runner_env = {variable["name"]: variable["value"] for variable in runner["env"]}
-    for name in (*sandbox_pod.PROXY_VAR_NAMES, *sandbox_pod.NO_PROXY_VAR_NAMES, *sandbox_pod.CA_BUNDLE_VAR_NAMES):
+    for name in (*workload_pod.PROXY_VAR_NAMES, *workload_pod.NO_PROXY_VAR_NAMES, *workload_pod.CA_BUNDLE_VAR_NAMES):
         assert executor_env[name] == runner_env[name]
     assert "KUBECONFIG" not in executor_env | runner_env
     assert "/run/agentplane/config/kubeconfig" not in executor_mounts.keys() | runner_mounts.keys()

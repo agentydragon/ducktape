@@ -76,6 +76,8 @@ _BACKGROUND_MIGRATIONS = runner_pb2.Runner(
     status_interval=Duration(seconds=1),
 )
 
+_FOLLOW_LIMITS = config_pb2.FollowLimits(entries=128, settlements=128, max_bytes=1 << 20)
+
 
 def _listener(listen_address: str, *, cert_file: Path, key_file: Path, ca_file: Path) -> listener_pb2.Listener:
     return listener_pb2.Listener(
@@ -116,6 +118,7 @@ def migrate_history_database(database_url: str) -> None:
                 frame_queue_limit=16,
             ),
             background_migrations=_BACKGROUND_MIGRATIONS,
+            follow_limits=_FOLLOW_LIMITS,
         )
         config = directory / "history-service.yaml"
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
@@ -453,6 +456,7 @@ async def go_history_service(
             # The fold also runs when a commit announces itself; the interval only bounds a missed notice.
             fold_interval=Duration(nanos=50_000_000),
             background_migrations=_BACKGROUND_MIGRATIONS,
+            follow_limits=_FOLLOW_LIMITS,
         )
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
 

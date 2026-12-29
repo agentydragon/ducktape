@@ -251,7 +251,7 @@ class GitHubAppProps:
 
 @dataclass(frozen=True)
 class EnvironmentOwnership:
-    """The Sandbox controller's pass bound, and how long a crashed controller's claims block its successor."""
+    """The Environment controller's pass bound, and how long a crashed controller's claims block its successor."""
 
     writer_timeout: duration_pb2.Duration
     # The receiver requires more than two writer passes.
@@ -287,7 +287,7 @@ class Environment:
     pod_executor_transport: env_config.ExecutorTransport | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: catalog_pb2.Catalog | None = None
-    # Query the cluster Mimir gateway for Sandbox resource readings.
+    # Query the cluster Mimir gateway for Environment resource readings.
     resource_metrics_enabled: bool = False
     runtime_watch_heartbeat_timeout: duration_pb2.Duration = field(
         default_factory=lambda: duration_pb2.Duration(seconds=30)
@@ -323,7 +323,7 @@ class Environment:
     github_observer_app: GitHubAppProps | None = None
     # Non-secret environment defaults shared by every runner Pod workload container;
     # the common pod builder applies them, and the runner explicitly forwards these names to harnesses.
-    sandbox_workload_env: Mapping[str, str] = field(default_factory=lambda: {"TZ": "America/Los_Angeles"})
+    workload_env: Mapping[str, str] = field(default_factory=lambda: {"TZ": "America/Los_Angeles"})
     # Image-owned values explicitly inherited by harnesses. Runtime configuration can override
     # these through harness_environment.values; undeclared Runner variables reach no harness.
     # Nixpkgs glibc needs TZDIR to resolve the deployment's TZ against the image's zoneinfo.

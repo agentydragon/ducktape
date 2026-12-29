@@ -62,7 +62,7 @@ func TestWatchStatePublishesChangesAndPeriodicHeartbeat(t *testing.T) {
 		go func() {
 			done <- server.forwardWatchState(ctx, server.authorizeProxyPeer, func() (*environmentruntimepb.WatchStateResponse, error) {
 				return &environmentruntimepb.WatchStateResponse{
-					EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid", EnvironmentRuntimeBootId: "environment-runtime-boot-id",
+					EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid", EnvironmentRuntimeBootId: "environment-runtime-boot-id",
 					Facts: proto.CloneOf(facts),
 				}, nil
 			}, stream.Send)
@@ -128,7 +128,7 @@ func TestControllerWatchLossDoesNotRevokeCalls(t *testing.T) {
 		// server must let its first observer adopt the replacement Pod's UID.
 		incarnation := "restored-incarnation"
 		server := New(Config{
-			Security: security, EnvironmentUID: "sandbox", BootID: "boot", IsClosing: func() bool { return false },
+			Security: security, EnvironmentUID: "environment", BootID: "boot", IsClosing: func() bool { return false },
 			AdoptIncarnation: func(_ context.Context, uid string) error { incarnation = uid; return nil },
 			Facts: func() (*environmentruntimestatepb.EnvironmentRuntimeFacts, error) {
 				return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil
@@ -151,20 +151,20 @@ func TestControllerWatchLossDoesNotRevokeCalls(t *testing.T) {
 			}
 			return cancel, done
 		}
-		cancelInitial, initialDone := start(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: "replacement", ObserveOnly: true})
+		cancelInitial, initialDone := start(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: "replacement", ObserveOnly: true})
 		synctest.Wait()
 		if incarnation != "replacement" {
 			t.Fatalf("initial passive adoption retained %q", incarnation)
 		}
-		cancelGateway, gatewayDone := start(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: "replacement"})
+		cancelGateway, gatewayDone := start(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: "replacement"})
 		callCtx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(
-			SandboxMetadata, "sandbox", IncarnationMetadata, "replacement", BootMetadata, "boot",
+			EnvironmentMetadata, "environment", IncarnationMetadata, "replacement", BootMetadata, "boot",
 		))
 		authorization, err := server.Authorize(callCtx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		cancelSecond, secondDone := start(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: "replacement", ObserveOnly: true})
+		cancelSecond, secondDone := start(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: "replacement", ObserveOnly: true})
 		cancelInitial()
 		cancelSecond()
 		for _, done := range []<-chan error{initialDone, secondDone} {
@@ -190,7 +190,7 @@ func TestControllerBindingSurvivesUncertainAdoption(t *testing.T) {
 	backendIncarnation := ""
 	attempts := 0
 	server := New(Config{
-		EnvironmentUID: "sandbox",
+		EnvironmentUID: "environment",
 		AdoptIncarnation: func(_ context.Context, uid string) error {
 			backendIncarnation = uid
 			attempts++
@@ -202,7 +202,7 @@ func TestControllerBindingSurvivesUncertainAdoption(t *testing.T) {
 	}, nil, nil)
 	observer := func(uid string) *watch {
 		t.Helper()
-		w, err := server.passiveWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: uid, ObserveOnly: true}, t.Context())
+		w, err := server.passiveWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: uid, ObserveOnly: true}, t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -218,7 +218,7 @@ func TestControllerBindingSurvivesUncertainAdoption(t *testing.T) {
 			t.Fatalf("different Controller UID %s after uncertain adoption = %v", uid, err)
 		}
 	}
-	if _, err := server.directWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: "current"}, t.Context()); status.Code(err) != codes.Unavailable {
+	if _, err := server.directWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: "current"}, t.Context()); status.Code(err) != codes.Unavailable {
 		t.Fatalf("Gateway admitted before settled binding = %v", err)
 	}
 	if backendIncarnation != "current" || attempts != 1 {
@@ -227,7 +227,7 @@ func TestControllerBindingSurvivesUncertainAdoption(t *testing.T) {
 	if err := server.bindControllerWatch(current); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.directWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: "older"}, t.Context()); status.Code(err) != codes.FailedPrecondition {
+	if _, err := server.directWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: "older"}, t.Context()); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("Gateway changed settled binding = %v", err)
 	}
 }
@@ -241,7 +241,7 @@ func TestCallsRemainBoundToIncarnationAcrossIndependentGatewayWatches(t *testing
 		t.Cleanup(func() { _ = security.Close() })
 		changed := make(chan struct{})
 		server := New(Config{
-			Security: security, EnvironmentUID: "sandbox", BootID: "boot", IsClosing: func() bool { return false },
+			Security: security, EnvironmentUID: "environment", BootID: "boot", IsClosing: func() bool { return false },
 			AdoptIncarnation: func(context.Context, string) error { return nil },
 			Facts: func() (*environmentruntimestatepb.EnvironmentRuntimeFacts, error) {
 				return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil
@@ -249,7 +249,7 @@ func TestCallsRemainBoundToIncarnationAcrossIndependentGatewayWatches(t *testing
 			Changes: func() <-chan struct{} { return changed },
 		}, nil, nil)
 		callContext := func(incarnation, boot string) context.Context {
-			return metadata.NewIncomingContext(t.Context(), metadata.Pairs(SandboxMetadata, "sandbox", IncarnationMetadata, incarnation, BootMetadata, boot))
+			return metadata.NewIncomingContext(t.Context(), metadata.Pairs(EnvironmentMetadata, "environment", IncarnationMetadata, incarnation, BootMetadata, boot))
 		}
 		if _, err := server.Authorize(callContext("pod", "boot")); status.Code(err) != codes.Unavailable {
 			t.Fatalf("call before incarnation adoption = %v", err)
@@ -260,7 +260,7 @@ func TestCallsRemainBoundToIncarnationAcrossIndependentGatewayWatches(t *testing
 			stream := &watchStateTestStream{ctx: ctx, responses: make(chan *environmentruntimepb.WatchStateResponse, 1)}
 			done := make(chan error, 1)
 			go func() {
-				done <- server.WatchState(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: incarnation}, stream)
+				done <- server.WatchState(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: incarnation}, stream)
 			}()
 			select {
 			case <-stream.responses:
@@ -269,7 +269,7 @@ func TestCallsRemainBoundToIncarnationAcrossIndependentGatewayWatches(t *testing
 			}
 			return cancel, done
 		}
-		binding, err := server.passiveWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: "pod", ObserveOnly: true}, t.Context())
+		binding, err := server.passiveWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: "pod", ObserveOnly: true}, t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -300,16 +300,16 @@ func TestCallsRemainBoundToIncarnationAcrossIndependentGatewayWatches(t *testing
 		if err := server.Validate(admission); err != nil {
 			t.Fatalf("Gateway watch change ended admission: %v", err)
 		}
-		for _, key := range []string{SandboxMetadata, IncarnationMetadata, BootMetadata} {
+		for _, key := range []string{EnvironmentMetadata, IncarnationMetadata, BootMetadata} {
 			for _, values := range [][]string{nil, {""}, {"value", "value"}} {
-				md := metadata.Pairs(SandboxMetadata, "sandbox", IncarnationMetadata, "pod", BootMetadata, "boot")
+				md := metadata.Pairs(EnvironmentMetadata, "environment", IncarnationMetadata, "pod", BootMetadata, "boot")
 				md[key] = values
 				if _, err := server.Authorize(metadata.NewIncomingContext(t.Context(), md)); status.Code(err) != codes.Unauthenticated {
 					t.Fatalf("invalid %s %v = %v", key, values, err)
 				}
 			}
 		}
-		if _, err := server.directWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox", IncarnationUid: "new-pod"}, t.Context()); status.Code(err) != codes.FailedPrecondition {
+		if _, err := server.directWatchContext(&environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment", IncarnationUid: "new-pod"}, t.Context()); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("Gateway changed immutable binding = %v", err)
 		}
 		if err := server.Validate(admission); err != nil {

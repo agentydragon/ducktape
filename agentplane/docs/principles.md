@@ -167,7 +167,7 @@ Agents do not hold real credentials. Inside their sandbox they are otherwise unr
 
 - The sandbox receives placeholders (`agentplane-credential-<name>`); the egress proxy authenticates
   the Pod-bound workload token and substitutes the real credential per request
-  ([ADR](../egress/docs/adr_sandbox_proxy_gateway.md), [workload authentication](workload_authentication.md)). The
+  ([ADR](../egress/docs/adr_environment_proxy_gateway.md), [workload authentication](workload_authentication.md)). The
   LLM ingress holds the model-provider key.
 - Within the sandbox the harness runs without per-command approval: Claude Code's `can_use_tool`
   is answered allow, Codex runs with `approval_policy: never`.

@@ -15,7 +15,7 @@ and R3 is "hand-kept SPIFFE ID lists". Open decisions are at the end.
   `actions_tls`, Sampler's `history_tls` and `Connection.tls` are all optional. Staging sets them all.
   `agentplane/system_tests/deployment/fixture_chart.py` does not: its App reaches MCP edge and the Action Service
   over plaintext gRPC, although both URLs say `https://`.
-- **Transports are implicit.** MCP edge reads `docs_url: http://docs…:8080` in staging, which is plaintext. The Sandbox
+- **Transports are implicit.** MCP edge reads `docs_url: http://docs…:8080` in staging, which is plaintext. The Environment
   sidecar route already verifies the docs service on 8443. Sampler's `anthropic-api`
   connection has no `tls` block, so its `https://` URL gets system roots. Sampler's `llm-ingress` connection has a
   block, so it gets mutual TLS. Nothing in either config says which of the three transports it is.
@@ -126,7 +126,7 @@ enum Service {
   SERVICE_SESSION_DISPATCHER = 5 [(spiffe_path) = "session-dispatcher"];
   SERVICE_SESSIONS = 6 [(spiffe_path) = "sessions"];
   SERVICE_RUNTIME_PROXY = 7 [(spiffe_path) = "runtime-proxy"];
-  SERVICE_SANDBOX_CONTROLLER = 8 [(spiffe_path) = "sandbox-controller"];
+  SERVICE_ENVIRONMENT_CONTROLLER = 8 [(spiffe_path) = "sandbox-controller"];
   SERVICE_EGRESS_PROXY = 9 [(spiffe_path) = "egress-proxy"];
   SERVICE_HISTORY_INGRESS = 10 [(spiffe_path) = "history-ingress"];
   SERVICE_GITHUB_OBSERVER = 11 [(spiffe_path) = "github-observer"];
@@ -314,16 +314,16 @@ message UrlPeer {
 shape. The flat `*_target`, `*_tls` and `*_request_timeout` fields all retire. `EnvironmentServicePeer` and
 `SamplerStatsPeer` retire too. Go call sites:
 
-| Peer                  | Server identity named in code |
-| --------------------- | ----------------------------- |
-| `session_dispatcher`  | `serviceid.SessionDispatcher` |
-| `history_service`     | `serviceid.HistoryIngress`    |
-| `policy_service`      | `serviceid.PolicyController`  |
-| `environment_service` | `serviceid.SandboxController` |
-| `sampler_stats`       | `serviceid.CentralSampler`    |
-| `connection_service`  | `serviceid.MCPEdge`           |
-| `egress_admin`        | `serviceid.EgressProxy`       |
-| `actions`             | `serviceid.Actions`           |
+| Peer                  | Server identity named in code     |
+| --------------------- | --------------------------------- |
+| `session_dispatcher`  | `serviceid.SessionDispatcher`     |
+| `history_service`     | `serviceid.HistoryIngress`        |
+| `policy_service`      | `serviceid.PolicyController`      |
+| `environment_service` | `serviceid.EnvironmentController` |
+| `sampler_stats`       | `serviceid.CentralSampler`        |
+| `connection_service`  | `serviceid.MCPEdge`               |
+| `egress_admin`        | `serviceid.EgressProxy`           |
+| `actions`             | `serviceid.Actions`               |
 
 Rendered staging YAML, before (one of eight):
 
@@ -482,8 +482,8 @@ The pattern is the same for each:
 `PolicyServicePeer` becomes a plain `ServicePeer`. Its `policy_service.caller_svid` and `policy_service.server_uri`
 rules go.
 
-**Out of scope:** the Sandbox side. These are the Environment Runtime's `peertls.Security`/`TLS`, the egress sidecar's
-routes, and `ingress.svid.server_uri`. Their readers ship in Sandbox images, so each roll also waits for old Sandboxes
+**Out of scope:** the Environment side. These are the Environment Runtime's `peertls.Security`/`TLS`, the egress sidecar's
+routes, and `ingress.svid.server_uri`. Their readers ship in Environment images, so each roll also waits for old Environments
 to drain. `Security`'s `transport { mtls | insecure }` oneof is already close to this design. Once the service side has
 landed, a later proposal can move it onto the shared `Transport`.
 

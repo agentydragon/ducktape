@@ -71,7 +71,7 @@ from kyverno_validatingpolicy_crds.io.kyverno.policies import (
 
 from agentplane.egress import sidecar_config
 from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
-from cluster.cdk8s.agentplane import sandbox_pod
+from cluster.cdk8s.agentplane import workload_pod
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.cert_manager import cluster_ca
 
@@ -235,7 +235,7 @@ def _mutations(*, relay_name: str, settings_config_map: str, tls_secret: str) ->
     pod = "variables.templatePod"
     init = _count("initContainers")
     relay_path = f"'/spec/initContainers/' + string({init})"
-    settings_volume = {"name": sandbox_pod.SIDECAR_SETTINGS_VOLUME_NAME, "configMap": {"name": settings_config_map}}
+    settings_volume = {"name": workload_pod.SIDECAR_SETTINGS_VOLUME_NAME, "configMap": {"name": settings_config_map}}
     secret_source = {
         "secret": {
             "name": "set below",
@@ -299,7 +299,7 @@ def _mutations(*, relay_name: str, settings_config_map: str, tls_secret: str) ->
     )
     expressions = [
         pod_fields,
-        _append_named("volumes", sandbox_pod.SIDECAR_SETTINGS_VOLUME_NAME, _constant(settings_volume)),
+        _append_named("volumes", workload_pod.SIDECAR_SETTINGS_VOLUME_NAME, _constant(settings_volume)),
         _append_named("volumes", RUNNER_TLS_VOLUME_NAME, _constant(tls_volume), then=f"[{tls_secret_name}]"),
         relay,
         daemons,
@@ -314,7 +314,7 @@ def _mutations(*, relay_name: str, settings_config_map: str, tls_secret: str) ->
 
 class LauncherRelayPolicy(Construct):
     """`relay_template` is the core PodTemplate whose egress sidecar container and pull secrets the relay
-    copies at admission (sandbox_pod.relay_pod_spec), so its image is pinned where the runner's is.
+    copies at admission (workload_pod.relay_pod_spec), so its image is pinned where the runner's is.
     `settings_config_map` holds the relay's own sidecar settings, which listen where the guest can reach; the
     runner fence keeps every other peer off those ports.
 

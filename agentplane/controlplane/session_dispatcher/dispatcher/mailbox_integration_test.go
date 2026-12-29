@@ -372,7 +372,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	}
 	sendRules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: "mailbox-send", Uid: "00000000-0000-4000-8000-00000000000f"},
-		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{InboxTags: []string{inboxTag}}}}}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.EnvironmentTargets{InboxTags: []string{inboxTag}}}}}},
 	})
 	sendRules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "mailbox-send"},

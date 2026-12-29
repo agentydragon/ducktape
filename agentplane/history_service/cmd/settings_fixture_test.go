@@ -28,7 +28,9 @@ const policyServiceFile = `policy_service:
 const backgroundMigrationsFile = `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
 `
 
-const requiredTail = backgroundMigrationsFile + `ingress:
+const followLimitsFile = "follow_limits: {entries: 7, settlements: 2, max_bytes: 64}\n"
+
+const requiredTail = backgroundMigrationsFile + followLimitsFile + `ingress:
   writer_namespaces: [test-agentplane]
   commit_entry_limit: 512
   commit_byte_limit: 2097152

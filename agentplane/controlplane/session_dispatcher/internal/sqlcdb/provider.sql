@@ -1,7 +1,7 @@
 -- name: ListProviderSubscriptions :many
 SELECT w.subscription_id::text AS subscription_id, w.source_spec, w.created_at, w.expires_at, (w.accepted IS TRUE)::bool AS accepted,
     s.execution_identity_name, s.execution_identity_uid
-FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
+FROM mailbox_subscription w JOIN session_record s ON s.session_id = w.session_id
 WHERE w.provider = sqlc.arg(provider) AND w.provider_spiffe_id = sqlc.arg(provider_spiffe_id)
     AND (sqlc.narg(after)::uuid IS NULL OR w.subscription_id > sqlc.narg(after)::uuid)
     AND w.cancelled_at IS NULL AND w.accepted IS NOT FALSE AND w.expires_at > statement_timestamp()
@@ -41,7 +41,7 @@ WHERE (p.diagnostics, p.provider_spiffe_id) IS DISTINCT FROM (excluded.diagnosti
 -- name: ProviderStatusesForCaller :many
 SELECT p.diagnostics FROM subscription_provider_status p
 JOIN mailbox_subscription w ON w.subscription_id = p.subscription_id AND w.provider_spiffe_id = p.provider_spiffe_id
-JOIN session s ON s.session_id = w.session_id
+JOIN session_record s ON s.session_id = w.session_id
 WHERE w.session_id = sqlc.arg(session_id) AND w.accepted AND w.cancelled_at IS NULL AND w.expires_at > statement_timestamp()
     AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ORDER BY p.subscription_id;

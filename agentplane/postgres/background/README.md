@@ -46,7 +46,7 @@ goose.NewGoMigration(45, &goose.GoFunc{RunDB: Background.RequireFinished("<name>
   insertion order doesn't matter. Advance strictly on each page. Returning the same non-null JSON cursor
   rolls back the batch and records an error. The batch must enforce ordering itself; the runner can't detect
   backward moves or longer cycles. Every Agentplane table has a primary key
-  except `session_dispatcher.sandbox_activity_watch`.
+  except `session_dispatcher.session_activity_watch`.
 - **Page by key first, then filter.** Select the next keys after the cursor, then change the rows among them
   that still need it. Filtering inside the keyset query can scan far past one batch when few rows remain.
 - **Never carry a `ctid` across transactions.** An update moves the row.

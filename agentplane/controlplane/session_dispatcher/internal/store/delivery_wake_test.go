@@ -38,7 +38,7 @@ func TestWakeRequestMapsActionAttributionToServiceAndPreservesOtherKinds(t *test
 		{name: "unattributed", attribution: nil, want: nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, _ := WakeRequest(tc.attribution); !proto.Equal(got, tc.want) {
+			if got := WakeRequest(tc.attribution); !proto.Equal(got, tc.want) {
 				t.Fatalf("wake request = %v, want %v", got, tc.want)
 			}
 		})

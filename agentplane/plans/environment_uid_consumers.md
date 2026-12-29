@@ -11,8 +11,9 @@ changes generated accessors.
   [Runtime](../env/runtime/internal/coordinator/forward.go) and
   [Runtime Gateway](../controlplane/environments/runtimeproxy/forwarding/executor.go) attach this status
   detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
-  compares it with the destination UID before rebinding. Keep the message's full
-  name: changing it also changes the type URL inside the gRPC status.
+  checks the destination UID before rebinding and accepts both this type URL and
+  `EnvironmentIncarnationChanged`. Deploy that reader before switching either writer.
+  Retain the old type until no running Runtime sends it.
 
 ## Check independently before changing names
 
@@ -43,8 +44,11 @@ changes generated accessors.
   `wake_attempt` and `service_wake_attempt`. Migrations 68 and 69 moved deletion and
   activity tracking to `deleted_environment.environment_uid` and
   `session_activity_watch.environment_uid`. Migration 71 moved sender attribution to
-  `mailbox_delivery.sender_environment_uid` and the `mailbox_item` view. Environment
-  records also use the column on [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql)
-  and [sandbox_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
+  `mailbox_delivery.sender_environment_uid` and the `mailbox_item` view. Migrations 74 and 75 moved
+  wake reservations, Sessions and dispatches to `environment_uid` on `identity_wake_reservation`,
+  `service_wake_reservation`, `session_record` and `dispatch_record`. Older replicas write through
+  views under the previous table names.
+  Environment migration 43 uses `environment_uid` on [environment_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
+  Migration 44 exposes `environment_uid` through the writable [environment_volume_attachment](../controlplane/environments/internal/sqlcdb/volumes.sql) view.
   Use new migrations that allow mixed replicas. Preserve wake uniqueness and
   teardown checks throughout the transition.

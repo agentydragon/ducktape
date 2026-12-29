@@ -54,7 +54,7 @@ func executionEvidenceEntry(cursor uint64, boundary bool) *eventlogpb.EventEntry
 }
 
 func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
-	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
 	chunks := make([]string, 320)
 	for index := range chunks {
@@ -72,7 +72,7 @@ func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
 		t.Fatalf("compaction left %d singleton rows and %d blocks for %d events", raw, blocks, len(prefix))
 	}
 	// A newly created reader has compaction disabled, as all API and projector readers do.
-	reader := NewStore(store.db, Options{})
+	reader := NewStore(store.db, Options{FollowLimits: testFollowLimits})
 	assertEntries(t, readPage(t, reader, sessionID, 0, 1000).Entries, prefix...)
 	assertEntries(t, readPage(t, reader, sessionID, 37, 17).Entries, prefix[37:54]...)
 	for after := uint64(0); after < uint64(len(prefix)); {
@@ -90,7 +90,7 @@ func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
 			native = append(native, entry)
 		}
 	}
-	assertEntries(t, filtered.Entries, native[:FollowEntriesLimit]...)
+	assertEntries(t, filtered.Entries, native[:testFollowEntries]...)
 	for _, reverse := range []bool{false, true} {
 		var before, after *uint64
 		want := prefix[37:54]
@@ -139,7 +139,7 @@ func TestSettlementPrunesPackedPairsWithoutLosingInterleavedFrames(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := NewStore(testDB(t), Options{AppendMetrics: appendMetrics, EventPackers: repackTestPackers(t), SettleDeltas: true})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, AppendMetrics: appendMetrics, EventPackers: repackTestPackers(t), SettleDeltas: true})
 	sessionID := opened(t, store)
 	chunks := make([]string, 80)
 	for index := range chunks {
@@ -183,7 +183,7 @@ func TestSettlementPrunesPackedPairsWithoutLosingInterleavedFrames(t *testing.T)
 }
 
 func TestLongUnfinishedItemIsCompactedBeyondSettlementScanLimit(t *testing.T) {
-	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
 	chunks := make([]string, 10_050)
 	for index := range chunks {
@@ -216,9 +216,9 @@ func TestLongUnfinishedItemIsCompactedBeyondSettlementScanLimit(t *testing.T) {
 }
 
 func TestCompactionLeavesOversizedFramesReadable(t *testing.T) {
-	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
-	batch := []*eventlogpb.EventEntry{nativeEntry(1, strings.Repeat("large", FollowBytesLimit))}
+	batch := []*eventlogpb.EventEntry{nativeEntry(1, strings.Repeat("large", testFollowBytes))}
 	batch = append(batch, nativeEntry(2, strings.Repeat("a", 128<<10+1)), nativeEntry(3, strings.Repeat("b", 128<<10+1)))
 	for cursor := uint64(4); cursor < 104; cursor++ {
 		batch = append(batch, nativeEntry(cursor, "small"))
@@ -240,7 +240,7 @@ func TestCorruptPackedContentOrIndexFailsBodyRead(t *testing.T) {
 		"UPDATE session_event_block SET payload=$2 WHERE session_id=$1",
 		"UPDATE session_event_block SET sizes[1]=sizes[1]+1 WHERE session_id=$1 AND $2::bytea IS NOT NULL",
 	} {
-		store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
+		store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: repackTestPackers(t)})
 		id := opened(t, store)
 		var batch []*eventlogpb.EventEntry
 		for cursor := uint64(1); cursor <= 80; cursor++ {
@@ -330,7 +330,7 @@ func TestVersionedWriterPacksLargeBoundaryOnCrossing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := NewStore(testDB(t), Options{EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: p}})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: p}})
 	id := opened(t, store)
 	var original []*eventlogpb.EventEntry
 	for i := uint64(1); i <= 4; i++ {

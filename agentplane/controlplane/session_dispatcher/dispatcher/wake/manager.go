@@ -34,16 +34,15 @@ type attemptResult struct {
 }
 
 type Manager struct {
-	namespace string
-	attempt   func(context.Context, *environmentpb.WakeEnvironmentRequest, WakeBudgetKey, int64) attemptResult
+	attempt func(context.Context, *environmentpb.WakeEnvironmentRequest, WakeBudgetKey, int64) attemptResult
 }
 
 // NewManager reserves before calling a standalone EnvironmentService.
-func NewManager(environments Executor, namespace string, budget WakeBudget) (*Manager, error) {
-	if environments == nil || namespace == "" || budget == nil {
-		return nil, errors.New("EnvironmentService client, Environment namespace and wake budget are required")
+func NewManager(environments Executor, budget WakeBudget) (*Manager, error) {
+	if environments == nil || budget == nil {
+		return nil, errors.New("EnvironmentService client and wake budget are required")
 	}
-	return &Manager{namespace: namespace, attempt: func(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, key WakeBudgetKey, next int64) attemptResult {
+	return &Manager{attempt: func(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, key WakeBudgetKey, next int64) attemptResult {
 		delay, err := budget.ReserveWakeAttempt(ctx, key, request.GetEnvironmentUid(), next)
 		if err != nil || delay > 0 {
 			return attemptResult{delay: delay, budgetErr: err}
@@ -54,11 +53,11 @@ func NewManager(environments Executor, namespace string, budget WakeBudget) (*Ma
 }
 
 // NewAtomicManager debits only inside the guarded generation write.
-func NewAtomicManager(executor atomicExecutor, namespace string, budget sharedBudget) (*Manager, error) {
-	if executor == nil || namespace == "" || budget == nil {
-		return nil, errors.New("local executor, Environment namespace and shared wake budget are required")
+func NewAtomicManager(executor atomicExecutor, budget sharedBudget) (*Manager, error) {
+	if executor == nil || budget == nil {
+		return nil, errors.New("local executor and shared wake budget are required")
 	}
-	return &Manager{namespace: namespace, attempt: func(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, key WakeBudgetKey, next int64) attemptResult {
+	return &Manager{attempt: func(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, key WakeBudgetKey, next int64) attemptResult {
 		var delay time.Duration
 		var err error
 		response, wakeErr := executor.WakeWithDebit(ctx, request, func(ctx context.Context, tx *sql.Tx) error {
@@ -76,8 +75,8 @@ func NewAtomicManager(executor atomicExecutor, namespace string, budget sharedBu
 // clients first reserve the attempt for that generation. A failed call is a FAILED assessment the caller retries:
 // a repeat cannot wake twice, since Environments writes only at the expected generation and leaves a woken Environment
 // alone. Only the end of ctx leaves the outcome unknown.
-func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, budgetName string) (*environmentlifecyclepb.WakeAssessment, error) {
-	key, err := s.budgetKey(request, budgetName)
+func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+	key, err := budgetKey(request)
 	if err != nil {
 		return nil, err
 	}
@@ -109,10 +108,10 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 	return result.response.GetWake(), nil
 }
 
-func (s *Manager) budgetKey(request *environmentpb.WakeEnvironmentRequest, budgetName string) (WakeBudgetKey, error) {
+func budgetKey(request *environmentpb.WakeEnvironmentRequest) (WakeBudgetKey, error) {
 	switch requester := request.GetRequester().(type) {
 	case *environmentpb.WakeEnvironmentRequest_RequesterIdentityUid:
-		return WakeBudgetKey{Namespace: s.namespace, Name: budgetName, UID: requester.RequesterIdentityUid}, nil
+		return WakeBudgetKey{UID: requester.RequesterIdentityUid}, nil
 	case *environmentpb.WakeEnvironmentRequest_ServiceSpiffeId:
 		return WakeBudgetKey{ServiceSPIFFEID: requester.ServiceSpiffeId}, nil
 	default:

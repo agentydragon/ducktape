@@ -135,12 +135,12 @@ from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import CHATGPT_SUB_ROUTES, STAGING_APP_MODELS
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
-from cluster.cdk8s.agentplane.sandbox_pod import (
-    PULL_SECRETS as SANDBOX_PULL_SECRETS,
+from cluster.cdk8s.agentplane.service_database import Database
+from cluster.cdk8s.agentplane.workload_pod import (
+    PULL_SECRETS as WORKLOAD_PULL_SECRETS,
     TOOL_CONFIG_GRANT,
     tool_config_grant,
 )
-from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -1228,7 +1228,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         "command-sandbox",
         env,
         runner_zone=node_scheduling.HIL_OVH_ZONE,
-        image_pull_secret_names=SANDBOX_PULL_SECRETS,
+        image_pull_secret_names=WORKLOAD_PULL_SECRETS,
     ).add_platform_resources()
     # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
     for name in sorted(_ASSIGNABLE_ROLE_SETS):

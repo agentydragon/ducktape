@@ -189,7 +189,7 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
 	return s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		row, err := q.LockVolume(ctx, uid)
-		if errors.Is(err, sql.ErrNoRows) || row.Retired || row.SandboxUID != nil {
+		if errors.Is(err, sql.ErrNoRows) || row.Retired || row.EnvironmentUID != nil {
 			return ErrVolumeConflict
 		}
 		if err != nil {
@@ -246,12 +246,12 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, environment *environm
 			return ClaimPin{}, err
 		}
 		row, err := q.BindVolume(ctx, sqlcdb.BindVolumeParams{
-			SandboxUID: new(string(environment.UID)),
-			UID:        id,
-			Namespace:  environment.Namespace,
-			Purpose:    value,
-			Layout:     string(layout.Type),
-			Filesystem: layout.Filesystem,
+			EnvironmentUID: new(string(environment.UID)),
+			UID:            id,
+			Namespace:      environment.Namespace,
+			Purpose:        value,
+			Layout:         string(layout.Type),
+			Filesystem:     layout.Filesystem,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ClaimPin{}, ErrVolumeConflict
@@ -396,7 +396,7 @@ func (s *Store) finishFailedClaimProvision(ctx context.Context, id uuid.UUID, re
 // VolumeReservation reports the exclusive attachment, including suspended hosts.
 func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid string, deleting bool, err error) {
 	row, err := s.queries.VolumeOwner(ctx, id)
-	return row.SandboxUID, row.Deleting, err
+	return row.EnvironmentUID, row.Deleting, err
 }
 
 // Call after locking the Volume. The activity writer takes a conflicting

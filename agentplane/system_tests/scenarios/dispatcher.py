@@ -116,12 +116,12 @@ BEGIN
     END IF;
     RETURN NEW;
 END $$;
-CREATE TRIGGER test_hold_delivery_settlement BEFORE UPDATE ON dispatch
+CREATE TRIGGER test_hold_delivery_settlement BEFORE UPDATE ON dispatch_record
 FOR EACH ROW EXECUTE FUNCTION test_hold_delivery_settlement('{command}');
 SELECT pg_advisory_lock(16422, 1);
 SELECT 'test-gate-held';
 """
-    release = "SELECT pg_advisory_unlock(16422, 1);\nDROP TRIGGER IF EXISTS test_hold_delivery_settlement ON dispatch;\nDROP FUNCTION IF EXISTS test_hold_delivery_settlement();\n"
+    release = "SELECT pg_advisory_unlock(16422, 1);\nDROP TRIGGER IF EXISTS test_hold_delivery_settlement ON dispatch_record;\nDROP FUNCTION IF EXISTS test_hold_delivery_settlement();\n"
     async with _held_database_gate(cluster, DATABASE, setup, release):
         yield
 
@@ -776,9 +776,9 @@ async def _wakes_only_opted_in_environment(
                 assert (await environment.get_environment(target_handle)).actions.wake_generation == 1
                 # Both replicas saw the queued work. The shared transaction charges only the winning wake.
                 debits = f"""
-                    SELECT wake_generation FROM public.wake_attempt WHERE sandbox_uid='{uid}'
+                    SELECT wake_generation FROM public.identity_wake_reservation WHERE environment_uid='{uid}'
                     UNION ALL
-                    SELECT wake_generation FROM public.service_wake_attempt WHERE sandbox_uid='{uid}'
+                    SELECT wake_generation FROM public.service_wake_reservation WHERE environment_uid='{uid}'
                 """
                 assert (await cluster.kubectl(*psql_command(DATABASE, debits))).strip() == "1"
                 evidence["wake_generation"] = waking.actions.wake_generation

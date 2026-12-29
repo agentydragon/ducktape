@@ -40,7 +40,7 @@ type wakeBudget struct {
 func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.WakeBudgetKey, environmentUID string, generation int64) (time.Duration, error) {
 	var lockKey string
 	if caller.ServiceSPIFFEID != "" {
-		if caller.Namespace != "" || caller.Name != "" || caller.UID != "" {
+		if caller.UID != "" {
 			return 0, errors.New("service wake budget cannot contain account fields")
 		}
 		if err := auth.ValidateServiceCallers([]string{caller.ServiceSPIFFEID}); err != nil {
@@ -48,13 +48,8 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 		}
 		lockKey = "dispatcher-service-wake:" + caller.ServiceSPIFFEID
 	} else {
-		if caller.Namespace == "" || caller.Name == "" || caller.UID == "" {
-			return 0, errors.New("wake caller namespace, name and UID are required")
-		}
-		// Older replicas still lock and read by namespace and name. Keep that lock
-		// and the corresponding insert columns until every reader budgets by UID.
-		if err := q.AdvisoryXactLock(ctx, "dispatcher-wake:"+caller.Namespace+":"+caller.Name); err != nil {
-			return 0, err
+		if caller.UID == "" {
+			return 0, errors.New("wake caller UID is required")
 		}
 		lockKey = "dispatcher-identity-wake:" + caller.UID
 	}
@@ -78,7 +73,7 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 			return 0, err
 		}
 		row, err := q.ServiceWakeBudget(ctx, sqlcdb.ServiceWakeBudgetParams{
-			WindowStart: windowStart, SandboxUID: environmentUID, WakeGeneration: generation, ServiceSpiffeID: caller.ServiceSPIFFEID,
+			WindowStart: windowStart, EnvironmentUID: environmentUID, WakeGeneration: generation, ServiceSpiffeID: caller.ServiceSPIFFEID,
 		})
 		if err != nil {
 			return 0, err
@@ -89,7 +84,7 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 			return 0, err
 		}
 		row, err := q.IdentityWakeBudget(ctx, sqlcdb.IdentityWakeBudgetParams{
-			WindowStart: windowStart, SandboxUID: environmentUID, WakeGeneration: generation,
+			WindowStart: windowStart, EnvironmentUID: environmentUID, WakeGeneration: generation,
 			CallerUID: caller.UID,
 		})
 		if err != nil {
@@ -105,12 +100,12 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 	}
 	if caller.ServiceSPIFFEID != "" {
 		return 0, q.InsertServiceWakeAttempt(ctx, sqlcdb.InsertServiceWakeAttemptParams{
-			SandboxUID: environmentUID, WakeGeneration: generation, AttemptedAt: now, ServiceSpiffeID: caller.ServiceSPIFFEID,
+			EnvironmentUID: environmentUID, WakeGeneration: generation, AttemptedAt: now, ServiceSpiffeID: caller.ServiceSPIFFEID,
 		})
 	}
 	return 0, q.InsertWakeAttempt(ctx, sqlcdb.InsertWakeAttemptParams{
-		SandboxUID: environmentUID, WakeGeneration: generation, AttemptedAt: now,
-		CallerNamespace: caller.Namespace, CallerName: caller.Name, CallerUID: caller.UID,
+		EnvironmentUID: environmentUID, WakeGeneration: generation, AttemptedAt: now,
+		CallerUID: caller.UID,
 	})
 }
 
@@ -275,7 +270,7 @@ func (s *Store) FailExpiredWake(
 				session, err = sessionFrom(sqlcdb.GetSessionRow(row))
 			}
 		} else {
-			var row sqlcdb.Dispatch
+			var row sqlcdb.DispatchRecord
 			row, err = q.FailExpiredDispatchWake(ctx, sqlcdb.FailExpiredDispatchWakeParams{
 				UnknownState: int32(UnknownState), FailedState: int32(FailedState), Reason: reason, Now: now,
 				Blocker: blockerBytes, WakeAssessment: assessmentBytes, CommandID: id, SessionID: owner.SessionID,

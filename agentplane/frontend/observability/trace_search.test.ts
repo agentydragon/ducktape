@@ -15,7 +15,7 @@ function pane(url: string): Record<string, unknown> {
 }
 
 it.each([
-  ["environment", 'environment "quoted"\\name'],
+  ["environment", 'environment "quoted"\\uid'],
   ["session", "session-123"],
 ] as const)("builds a scoped Grafana Explore link for a %s", (kind, id) => {
   const url = new URL(traceSearchUrl(settings, { kind, id }));
@@ -32,7 +32,7 @@ it.each([
   expect(explorePane.datasource).toBe("tempo-uid");
   const expectedQuery =
     kind === "environment"
-      ? String.raw`{ span.sandbox.name = "environment \"quoted\"\\name" && resource.deployment.environment.name = "agentplane-staging" }`
+      ? String.raw`{ .environment.uid = "environment \"quoted\"\\uid" && resource.deployment.environment.name = "agentplane-staging" }`
       : String.raw`{ span.session.id = "session-123" && resource.deployment.environment.name = "agentplane-staging" }`;
   expect(explorePane.queries[0]).toEqual({
     refId: "A",

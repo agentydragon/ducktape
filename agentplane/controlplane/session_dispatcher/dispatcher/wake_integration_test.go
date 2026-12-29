@@ -31,7 +31,7 @@ func identityRequester(identity *identitypb.Identity) *environmentpb.WakeEnviron
 
 type testWake struct{}
 
-func (testWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error) {
+func (testWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	return &environmentlifecyclepb.WakeAssessment{
 		State:      environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED,
 		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(0),
@@ -43,7 +43,7 @@ type scriptedWake struct {
 	callers     []*environmentpb.WakeEnvironmentRequest
 }
 
-func (w *scriptedWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest, _ string) (*environmentlifecyclepb.WakeAssessment, error) {
+func (w *scriptedWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.callers = append(w.callers, request)
 	if len(w.assessments) == 0 {
 		return nil, errors.New("unexpected lifecycle wake request")
@@ -431,7 +431,7 @@ type cancelDuringWake struct {
 	calls      int
 }
 
-func (w *cancelDuringWake) RequestWake(ctx context.Context, _ *environmentpb.WakeEnvironmentRequest, _ string) (*environmentlifecyclepb.WakeAssessment, error) {
+func (w *cancelDuringWake) RequestWake(ctx context.Context, _ *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.calls++
 	if _, err := w.queueStore.CancelForCaller(ctx, w.commandID, testStoreCaller()); err != nil {
 		return nil, err
@@ -472,7 +472,7 @@ type changingWakeGrant struct {
 	callers []*environmentpb.WakeEnvironmentRequest
 }
 
-func (w *changingWakeGrant) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, budgetName string) (*environmentlifecyclepb.WakeAssessment, error) {
+func (w *changingWakeGrant) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	w.callers = append(w.callers, request)
 	if sameWakeCaller(request, w.opener) {
 		if w.allowed {
@@ -481,7 +481,7 @@ func (w *changingWakeGrant) RequestWake(ctx context.Context, request *environmen
 		return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED}, nil
 	}
 	w.allowed = true
-	return w.cancelDuringWake.RequestWake(ctx, request, budgetName)
+	return w.cancelDuringWake.RequestWake(ctx, request)
 }
 
 func TestNewSessionWakeGrantCannotBypassCancelledNotificationUncertainty(t *testing.T) {

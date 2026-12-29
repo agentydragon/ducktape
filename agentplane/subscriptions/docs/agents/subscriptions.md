@@ -99,7 +99,8 @@ shows the next mergeability refresh while the result is pending, without a failu
 On inbox reads, `inbox.deliveryError` says why a
 notice could not be delivered and `notice` how far the latest one got. If creation or delivery fails,
 use a bounded status check or explain the limitation; do not claim monitoring is active.
-A notice to a suspended Sandbox waits until the Sandbox runs again unless the Sandbox has wake on message turned on.
+A notice waits until the Environment runs again.
+Automatic wake requires wake on send and cannot override a manual stop.
 
 Subscriptions expire unless renewed: `agentplane notifications renew ID --lifetime-days N`
 (the API contract documents the limits). Exit `4` means the subscription was cancelled or changed since `renew` read

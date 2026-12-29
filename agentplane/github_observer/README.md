@@ -157,7 +157,7 @@ quotas:
 Each value must be positive and is set in the deployment YAML. Configure the same quotas on all replicas.
 Lowering a quota does not delete retained data; it blocks new allocations
 when capacity is exhausted. `sessions_per_account` counts the Sessions with subscriptions per execution
-Identity, across Sandbox incarnations, and `active_subscriptions_per_session` counts a Session's subscriptions that
+Identity, across Environment incarnations, and `active_subscriptions_per_session` counts a Session's subscriptions that
 are neither cancelled nor expired.
 
 ### GitHub event retention

@@ -12,8 +12,8 @@ FROM environment_volume v LEFT JOIN environment_volume_kubernetes_claim c ON c.v
 WHERE v.uid = $1 AND NOT v.retired;
 
 -- name: LockVolume :one
-SELECT purpose, sandbox_uid, deleting, retired, allocation_started_at, allocation_uncertain
-FROM environment_volume WHERE uid=$1 FOR UPDATE;
+SELECT purpose, environment_uid, deleting, retired, allocation_started_at, allocation_uncertain
+FROM environment_volume_attachment WHERE uid=$1 FOR UPDATE;
 
 -- name: MarkDeleting :exec
 UPDATE environment_volume SET deleting=true WHERE uid=$1 AND NOT retired;
@@ -26,11 +26,11 @@ WHERE uid=$1 AND deleting AND allocation_started_at IS NULL AND NOT allocation_u
 SELECT uid FROM environment_volume WHERE NOT retired AND uid>$1 ORDER BY uid LIMIT $2;
 
 -- name: BindVolume :one
-UPDATE environment_volume v SET sandbox_uid=$1
+UPDATE environment_volume_attachment v SET environment_uid=$1
 FROM environment_volume_kubernetes_claim c
 WHERE v.uid=$2 AND v.uid=c.volume_uid AND c.namespace=$3
 AND v.purpose=$4 AND v.layout=$5 AND v.filesystem=$6
-AND v.sandbox_uid IS NULL AND NOT v.deleting AND NOT v.retired
+AND v.environment_uid IS NULL AND NOT v.deleting AND NOT v.retired
 RETURNING c.namespace,c.name,c.claim_uid;
 
 -- name: AllocationStarted :one
@@ -69,8 +69,8 @@ UPDATE environment_volume SET allocation_started_at=NULL
 WHERE uid=$1 AND allocation_revision=$2 AND allocation_uncertain AND NOT deleting AND NOT retired;
 
 -- name: VolumeOwner :one
-SELECT COALESCE(sandbox_uid::text,'')::text AS sandbox_uid, deleting
-FROM environment_volume WHERE uid=$1 AND NOT retired;
+SELECT COALESCE(environment_uid::text,'')::text AS environment_uid, deleting
+FROM environment_volume_attachment WHERE uid=$1 AND NOT retired;
 
 -- name: SharedVolumeSchema :one
 SELECT (current_schema()='environment_records')::boolean;
@@ -83,6 +83,10 @@ LOCK TABLE public.session IN ACCESS SHARE MODE;
 
 -- name: ContinuationIndexVerified :one
 SELECT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='public.session'::regclass
+    SELECT 1 FROM pg_catalog.pg_constraint
+    -- LOCK TABLE on the compatibility view also locks its underlying Session table.
+    WHERE conrelid = CASE WHEN EXISTS (
+        SELECT 1 FROM pg_catalog.pg_class WHERE oid='public.session'::regclass AND relkind='v'
+    ) THEN pg_catalog.to_regclass('public.session_record') ELSE 'public.session'::regclass END
     AND conname='session_continuation_is_indexed' AND contype='c' AND convalidated
 );

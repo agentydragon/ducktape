@@ -69,7 +69,7 @@ func TestListTurnsReportsCompletionsAndCountsNewestFirst(t *testing.T) {
 		completed = historypb.EventKind_EVENT_KIND_TURN_COMPLETED
 		native    = historypb.EventKind_EVENT_KIND_NATIVE
 	)
-	for name, options := range map[string]Options{"singleton rows": {}, "packed blocks": {EventPackers: historytesting.EventPackers(t, 2)}} {
+	for name, options := range map[string]Options{"singleton rows": {FollowLimits: testFollowLimits}, "packed blocks": {FollowLimits: testFollowLimits, EventPackers: historytesting.EventPackers(t, 2)}} {
 		t.Run(name, func(t *testing.T) {
 			store := NewStore(testDB(t), options)
 			sessionID := opened(t, store)
@@ -170,7 +170,7 @@ func readTurns(t *testing.T, store *Store, sessionID uuid.UUID, limit int, kinds
 
 func TestTurnReadsTakeEachTurnWithItsConfirmedInputs(t *testing.T) {
 	native := []historypb.EventKind{historypb.EventKind_EVENT_KIND_NATIVE}
-	for name, options := range map[string]Options{"singleton rows": {}, "packed blocks": {EventPackers: historytesting.EventPackers(t, 2)}} {
+	for name, options := range map[string]Options{"singleton rows": {FollowLimits: testFollowLimits}, "packed blocks": {FollowLimits: testFollowLimits, EventPackers: historytesting.EventPackers(t, 2)}} {
 		t.Run(name, func(t *testing.T) {
 			store := NewStore(testDB(t), options)
 			sessionID := opened(t, store)

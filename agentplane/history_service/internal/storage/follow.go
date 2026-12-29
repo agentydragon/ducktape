@@ -15,12 +15,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	FollowEntriesLimit     = 128
-	FollowSettlementsLimit = 128
-	FollowBytesLimit       = 1 << 20
-)
-
 // FollowLimits bounds a Follow read. MaxBytes allows one oversized entry to advance the cursor.
 type FollowLimits struct {
 	Entries, Settlements, MaxBytes int

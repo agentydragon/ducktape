@@ -865,7 +865,7 @@ func standardTestCredentials(t *testing.T, config peertls.Config, server bool) c
 
 func TestOpenedServerCredentialsAdmitOnlyExplicitClientIdentities(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	runnerURI := "spiffe://agentplane/test/sandbox/credential-id"
+	runnerURI := "spiffe://agentplane/test/environment/credential-id"
 	runner := ca.Issue(t, runnerURI)
 	opened, err := (peertls.Security{Mode: peertls.MutualTLS, TLS: &runner}).Open(t.Context())
 	if err != nil {

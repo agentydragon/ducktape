@@ -39,7 +39,7 @@ import (
 
 func TestWorkloadHTTPDefaultPortRoutePresentsSVIDThroughOpaqueConnectAndStreams(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	uri, err := workloadid.ID{Namespace: "test", Name: "environment-uid", CredentialID: "credential-id"}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestWorkloadHTTPDefaultPortRoutePresentsSVIDThroughOpaqueConnectAndStreams(
 
 func TestPublicWorkloadRouteVerifiesServerWithoutPresentingClientCertificate(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	uri, err := workloadid.ID{Namespace: "test", Name: "environment-uid", CredentialID: "credential-id"}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestPublicWorkloadRouteVerifiesServerWithoutPresentingClientCertificate(t *
 
 func TestWorkloadRouteDoesNotRetryWrongServiceIdentityAsPlaintext(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	uri, err := workloadid.ID{Namespace: "test", Name: "environment-uid", CredentialID: "credential-id"}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func (h *workloadRouteHealth) Check(ctx context.Context, _ *healthpb.HealthCheck
 
 func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	uri, err := workloadid.ID{Namespace: "test", Name: "environment-uid", CredentialID: "credential-id"}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func workloadRouteSettings(upstream, serverURI string, serverOnly bool) *sidecar
 // a net/http client sends the same upgrade in absolute form. LLM ingress offers h2 and http/1.1.
 func TestWorkloadRouteRelaysWebSocketUpgrade(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	uri, err := workloadid.ID{Namespace: "test", Name: "environment-uid", CredentialID: "credential-id"}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}

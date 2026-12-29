@@ -97,7 +97,7 @@ does not rule out a proxy.
 A Pod network policy allowing the relay to reach a service also lets the agent try it.
 Compare replay of a stolen credential directly and through central, where host, method,
 path and substitution can constrain it. Decide separately whether agents may hold their
-own credentials. Keep substituted upstream secrets out of the Sandbox and beyond its
+own credentials. Keep substituted upstream secrets out of the Environment and beyond its
 ServiceAccount's reach.
 
 For deployments needing neither filtering nor substitution, compare external traffic

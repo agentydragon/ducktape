@@ -296,7 +296,7 @@ export function EnvironmentPage({
     }
     // Only the independent IDs survive reload. In particular, never persist instructions or setup.
     rememberCreateAttempt({ sessionId });
-    beginSessionCreate(sessionId, name);
+    beginSessionCreate(sessionId, { name: environment.name, uid: environment.uid });
     setLaunching(false);
     setError(null);
     let createAccepted = false;
@@ -437,7 +437,7 @@ export function EnvironmentPage({
               {traceSearch && (
                 <Menu.Item
                   component="a"
-                  href={traceSearchUrl(traceSearch, { kind: "environment", id: name })}
+                  href={traceSearchUrl(traceSearch, { kind: "environment", id: environment.uid })}
                   target="_blank"
                   rel="noreferrer"
                   leftSection={<GrafanaIcon />}

@@ -9,9 +9,9 @@ PolicyService stores Identity permissions and expires PolicyBindings. Kubernetes
 component service allowlists come from that file. The PostgreSQL URL is supplied through
 `AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL`.
 The optional [Kubernetes configuration](README.md#kubernetes-mode) requires an
-EnvironmentService peer for Sandbox owner checks. It can also enable
+EnvironmentService peer for Environment owner checks. It can also enable
 workload certificate issuance. In API-only mode, `policy_namespace` is a
-catalog scope and operations requiring live Sandbox evidence return `UNAVAILABLE`.
+catalog scope and operations requiring live Environment evidence return `UNAVAILABLE`.
 
 ## Expiry
 
@@ -51,9 +51,9 @@ Readers skip that reference; a replacement needs a new pin.
 | Reference                                              | Effect of reusing a name                                                                                                                                     |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | PolicySet, Identity subject or session target          | No access transfers. A stored name invalidates the pin.                                                                                                      |
-| Sandbox in an inbox or Environment rule                | The Sandbox UID must match. A supplied name is an additional constraint.                                                                                     |
+| Environment in an inbox or access rule                 | Only the Environment UID participates in matching. A name alone grants no access.                                                                            |
 | Environment bound Identity                             | An explicit UID follows that Identity across Environments. A legacy name must also match. `self` compares the current binding to the caller on each request. |
-| Inbox tag or `allSandboxes`                            | Membership is dynamic. A new Sandbox matching the selector is in scope.                                                                                      |
+| Inbox tag or `allSandboxes`                            | Membership is dynamic. A new Environment matching the selector is in scope.                                                                                  |
 | EgressCredential                                       | Grants require a UID. Crossplane resolves names. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.  |
 | Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                    |
 
@@ -96,13 +96,13 @@ Roll out PolicyService and the relevant readers before writing these bindings.
 Older readers do not recognize the new subject and cannot grant it to an Identity.
 
 New operator grants use `GrantIdentityPolicyBinding`. Use `RevokeEnvironmentPolicyBinding`
-to revoke existing Environment-owned grants. Older browsers can still call `RevokeSandboxPolicyBinding`. `writer_services` lists the exact service SPIFFE IDs allowed to write;
+to revoke existing Environment-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
 verify clients against `rpc.spiffe.ca_file`. Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
-identity. Revoke requires the Sandbox UID and the
-binding's observed UID. The binding must belong to that Sandbox incarnation and name its acting
+identity. Revoke requires the Environment UID and the
+binding's observed UID. The binding must belong to that Environment incarnation and name its acting
 Identity. Revoke refuses Flux-managed bindings. The delete checks the record UID and revision.
 
 `PolicyService.CreateIdentity`, behind the same writer allowlist, creates an Identity of the
@@ -120,13 +120,13 @@ composing effective grants. Environment ownership is independent of this Identit
 PolicySets and PolicyBindings identify an owning Environment only by `environment_owner`.
 It carries the exact Environment UID and a flag for controller management. PolicyBinding
 responses expose both fields. PolicyService rejects a malformed UID, mixed ownership
-encodings or a retired Sandbox owner reference on either kind of record. It checks the
+encodings or a retired Environment owner reference on either kind of record. It checks the
 stored owner even when previewing or deleting an Identity with owned bindings. A matching
 Identity label cannot turn an unsupported grant into an Identity grant. Watch readers
 withdraw an unsupported binding, including a replacement for a previously valid grant.
 Historical backfills preserve ownership evidence. Credential ownership is unchanged.
 
-Only a matching operator grant can be revoked through the Sandbox operation.
+Only a matching operator grant can be revoked through `RevokeEnvironmentPolicyBinding`.
 Cleanup removes Environment-owned bindings and sets only after EnvironmentService reports
 the exact UID absent and the transaction confirms the same record UID and revision.
 An unavailable service or a deletion in progress leaves the grant in place.
@@ -135,7 +135,7 @@ No RPC writes `environment_owner` anymore. A record that carries it keeps this o
 revocation and cleanup.
 
 **Deployment and rollback.** The operator's retirement census found zero PolicySets and
-zero PolicyBindings with legacy Sandbox owners. Before deploying strict readers to another
+zero PolicyBindings with legacy Environment owners. Before deploying strict readers to another
 catalog or restoring a backup, confirm both counts are zero. An unsupported record can
 block a catalog read or cleanup sweep. Resolve any remaining grants with dual readers
 before proceeding. This change performs no data conversion.
@@ -149,7 +149,7 @@ Kubernetes meaning.
 
 `RevokeIdentityPolicyBinding` removes an Identity-owned grant, after checking the live Identity UID,
 the observed binding UID and revision, its subject and ownership. It refuses Flux-managed records
-and records with other owners. Only operator-managed Environment grants are revocable through the Sandbox operation.
+and records with other owners. Use `RevokeEnvironmentPolicyBinding` for operator-managed Environment grants.
 
 Both creates take an optional `idempotency_key` of 1 to 200 UTF-8 characters. An identical
 retry returns the original live record, even for concurrent requests. Reusing a key with a
@@ -258,11 +258,11 @@ and deletion require the exact record UID, and refuse a record with a managed ow
 
 ## Workload credentials
 
-`WatchSandboxWorkloadIdentity` lets the Sandbox controller follow the Identity of an exact
+`WatchEnvironmentWorkloadIdentity` lets the Environment controller follow the Identity of an exact
 registration owner in its configured namespaces. It emits an empty subject when that owner
 has no record and reconfirms the subject periodically for the downstream reader check.
 It also reports whether the issuer marked the current registration generation ready. The
-Sandbox controller watches while issuance is pending and rechecks the binding through
+Environment controller watches while issuance is pending and rechecks the binding through
 `EnsureWorkloadRegistration` on readiness. The scheduled retry covers lost events and
 older PolicyService replicas that omit the readiness field.
 
@@ -281,8 +281,8 @@ three-segment workload URIs:
 - The first incarnation the controller sees bound for an ID becomes the accepted one. When the
   binding later differs from it, cleared or replaced, a fresh ID is minted; nothing else rotates an
   ID.
-- A new record of a Sandbox's or with a binding gets `svid-<name>-<id>`. An initially unbound
-  record no Sandbox holds gets `svid-<name>` so a standing Deployment can name it. The Secret name
+- A new record owned by an Environment or created with a binding gets `svid-<name>-<id>`. An initially unbound
+  record without an Environment owner gets `svid-<name>` so a standing Deployment can name it. The Secret name
   stays fixed for that credential ID, including its first Pod binding. A later ID rotation always
   gets `svid-<name>-<id>`, including when an accepted binding is cleared.
 - `Ready` turns True once the Certificate for the current ID is Ready and its Secret holds the key

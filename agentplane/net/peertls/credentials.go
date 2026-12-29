@@ -56,10 +56,10 @@ const ThreadsURI = "spiffe://agentplane/threads"
 
 const GitHubObserverURI = "spiffe://agentplane/github-observer"
 
-// LLMIngressURI is the LLM ingress listener that authenticates Sandbox SVIDs.
+// LLMIngressURI is the LLM ingress listener that authenticates Environment SVIDs.
 const LLMIngressURI = "spiffe://agentplane/llm-ingress"
 
-// SessionDispatcherURI is the Session Dispatcher's Sandbox workload listener.
+// SessionDispatcherURI is the Session Dispatcher's Environment workload listener.
 const SessionDispatcherURI = "spiffe://agentplane/session-dispatcher"
 
 // ActionsURI is the Action Service workload listener.
@@ -207,7 +207,7 @@ func (c Config) ClientTLSConfig(expectedPeerURI string) (*tls.Config, error) {
 
 // WorkloadServerTLSConfig creates mTLS server credentials for the egress
 // listener. It accepts only a current EnvironmentRuntime identity with an
-// explicit clientAuth EKU; callers resolve the URI to live Sandbox state.
+// explicit clientAuth EKU; callers resolve the URI to live Environment state.
 func (c Config) WorkloadServerTLSConfig(localURI string) (*tls.Config, error) {
 	return c.workloadServerTLSConfig(localURI, false, false)
 }

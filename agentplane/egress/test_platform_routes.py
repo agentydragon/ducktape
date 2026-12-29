@@ -92,7 +92,7 @@ def token_file(tmp_path: Path) -> Path:
 def unused_proxy(tmp_path: Path) -> Proxy:
     """A proxy hop the sidecar requires at startup and the plaintext route never dials."""
     ca = make_ca("agentplane-egress-sidecar-test")
-    certificate = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), tmp_path)
+    certificate = issue_workload_leaf(ca, workload_uri("test-ns", "test-environment", "credential-id"), tmp_path)
     return sidecar_proxy("127.0.0.1:1", ca_file=write_ca(ca, tmp_path, "root")[0], certificate=certificate)
 
 

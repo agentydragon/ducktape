@@ -70,7 +70,7 @@ _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
 )
 _FINANCE_AGENT_THREAD_SETUP = Path(__file__).with_name("finance_agent_thread_setup.sh").read_text(encoding="utf-8")
 
-# Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Sandboxes carry
+# Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Environmentes carry
 # its inbox tag and hold its `send_to` PolicySet, so they may message one another.
 INBOX_GROUPS = {
     "public-coder": ("public-coder", "public-coder-ducktape", SSD_PRESET, "public-coder-threads"),
@@ -80,7 +80,7 @@ INBOX_GROUPS = {
 
 
 def send_to(group: str) -> str:
-    """The PolicySet that lets its holder message every Sandbox tagged `group`."""
+    """The PolicySet that lets its holder message every Environment tagged `group`."""
     return f"send-to-{group}"
 
 
@@ -116,7 +116,7 @@ def config(
             GITHUB_IDENTITY_READS_SET,
             SSH_READS_SET,
             gaffer_archive.NAME,
-            # This preset explicitly grants its Sandbox Identity the reviewed egress and Action sets,
+            # This preset explicitly grants its Environment Identity the reviewed egress and Action sets,
             # including the write-capable agentydragon-agent GitHub token (operator, 2026-10-24).
             SANDBOX_SELF_SET,
             *_launch_sets("public-coder", namespace=namespace),
@@ -191,7 +191,7 @@ def config(
                 POSTSCANMAIL_READ_POLICY,
                 *HAKU_SHARED_GITHUB_POLICIES,
                 *HAKU_SHARED_ACTION_SETS,
-                # Only the launched Sandbox gets to rerun failed ducktape CI jobs.
+                # Only the launched Environment gets to rerun failed ducktape CI jobs.
                 DUCKTAPE_PR_FAILED_JOBS_SET,
                 *_launch_sets("haku", namespace=namespace),
             ],
@@ -245,15 +245,15 @@ def config(
     thread.title = "Public coder / ducktape / Codex"
     thread.setup_script = _DUCKTAPE_THREAD_SETUP
     thread.instructions += "\n\n" + Path(__file__).with_name("ducktape_container_instructions.md").read_text().strip()
-    sandbox = cfg.environment_preset_list.add()
-    sandbox.CopyFrom(public_coder)
-    sandbox.name = "public-coder-ducktape"
-    sandbox.session_preset = "public-coder-ducktape-codex"
-    ssd_sandbox = cfg.environment_preset_list.add()
-    ssd_sandbox.CopyFrom(sandbox)
-    ssd_sandbox.name = SSD_PRESET
+    ducktape_preset = cfg.environment_preset_list.add()
+    ducktape_preset.CopyFrom(public_coder)
+    ducktape_preset.name = "public-coder-ducktape"
+    ducktape_preset.session_preset = "public-coder-ducktape-codex"
+    ssd_preset = cfg.environment_preset_list.add()
+    ssd_preset.CopyFrom(ducktape_preset)
+    ssd_preset.name = SSD_PRESET
     threads = cfg.environment_preset_list.add()
-    threads.CopyFrom(sandbox)
+    threads.CopyFrom(ducktape_preset)
     threads.name = "public-coder-threads"
     threads.session_preset = "public-coder-threads"
     messenger = cfg.session_presets[threads.session_preset]
@@ -271,7 +271,7 @@ def config(
     defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
     for launch in cfg.environment_preset_list:
         launch.policy_sets[:] = list(dict.fromkeys([*defaults, *launch.policy_sets]))
-    # A new staging Sandbox suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
+    # A new staging Environment suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
     cfg.new_environment_defaults.CopyFrom(
         public_config_pb2.NewEnvironmentDefaults(wake_on_send=True, idle_suspend_after=Duration(seconds=15 * 60))
     )

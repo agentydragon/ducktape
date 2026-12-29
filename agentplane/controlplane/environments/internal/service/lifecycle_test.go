@@ -345,7 +345,7 @@ func TestIdentityGrantCanResumeForeignEnvironment(t *testing.T) {
 	target := policy.CreateIdentityAndWait(t, environment.Spec.Identity.Name)
 	environment.Spec.Identity.UID = target.UID
 	recordstoretesting.Record(t, objects.db, environment)
-	rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{Sandbox: &resourcepb.SandboxTarget{Uid: string(environment.UID)}}}, nil)
+	rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{Environment: &resourcepb.EnvironmentTarget{Uid: string(environment.UID)}}}, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 	request := resumeRequest(testEnvironmentUID, 4)
 

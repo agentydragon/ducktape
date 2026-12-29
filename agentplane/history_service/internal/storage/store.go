@@ -172,10 +172,6 @@ type Options struct {
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
-	if options.FollowLimits == (FollowLimits{}) {
-		// Settings files predating follow_limits use the original page budgets.
-		options.FollowLimits = FollowLimits{Entries: FollowEntriesLimit, Settlements: FollowSettlementsLimit, MaxBytes: FollowBytesLimit}
-	}
 	return &Store{db: db, options: options}
 }
 

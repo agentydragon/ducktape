@@ -133,7 +133,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	policyClient, identities := state.client, state.view.Identities
 	runnerTimeout := timing.runnerRequestTimeout
 	local := api.Sessions(runnerTimeout)
-	wakeManager, err := wake.NewAtomicManager(local, api.KubernetesNamespace, queueStore)
+	wakeManager, err := wake.NewAtomicManager(local, queueStore)
 	if err != nil {
 		return err
 	}

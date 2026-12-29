@@ -26,5 +26,5 @@ Environments does not affect the decision. A command can still fail because exec
 Deploy policy readers before issuing grants. Enforce read scope before filtering or paging, and
 recheck access on streams and before delivering queued commands. New launchers should bind the
 parent to the worker Identity, with lifetime and cleanup tied to that worker. Do not translate old
-Sandbox grants into broader Identity rights automatically. No backfill is required for stopped or
+Environment grants into broader Identity rights automatically. No backfill is required for stopped or
 archived workers. Review still-active workflows before retiring their broker path.

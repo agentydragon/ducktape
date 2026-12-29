@@ -35,7 +35,7 @@ both depend on it. Until then agents dispose of their own boxes and the operator
 
 Both paths run a workload for an Identity in the same namespace, and already share:
 
-- the Pod recipe [`sandbox_pod.py`](../../../cluster/cdk8s/agentplane/sandbox_pod.py): egress sidecar,
+- the Pod recipe [`workload_pod.py`](../../../cluster/cdk8s/agentplane/workload_pod.py): egress sidecar,
   proxy environment and interception CA;
 - the namespace's `default` ServiceAccount with no token mounted;
 - a workload registration with PolicyService

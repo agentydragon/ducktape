@@ -39,7 +39,6 @@
       Remaining:
   - [Runtime consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
     `env/api/executor.proto` (`SandboxIncarnationChanged`).
-  - Policy RPC: `RevokeSandboxPolicyBinding` (`policy/api/policy_service.proto`).
   - Dispatcher columns: the `environment_name`/`sandbox_uid`
     columns ([baseline](controlplane/session_dispatcher/migrations/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.

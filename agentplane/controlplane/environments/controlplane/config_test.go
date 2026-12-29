@@ -58,8 +58,8 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		LifecycleGatewayTarget:       proto.String("runtime-gateway:8443"),
 		PodSetupConfigMap:            proto.String("test-pod-setup"),
 		EnvironmentService:           c.settings.GetEnvironmentService(),
-		RuntimeWatchHeartbeatTimeout: durationpb.New(30 * time.Second),
-		QuiesceTimeout:               durationpb.New(30 * time.Second),
+		RuntimeWatchHeartbeatTimeout: durationpb.New(1500 * time.Millisecond),
+		QuiesceTimeout:               durationpb.New(7 * time.Second),
 		RunnerGatewayTls: &peertlsconfig.ClientTLS{
 			CaFile:    proto.String("/run/agentplane/workload-trust/ca.crt"),
 			ServerUri: proto.String(peertls.SessionDispatcherURI),
@@ -76,27 +76,6 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 	}
 	if !proto.Equal(c.settings, want) || c.databaseURL != testDatabaseURL {
 		t.Fatalf("unexpected settings: %v", c.settings)
-	}
-}
-
-func TestControllerDeadlinesOverrideIndependently(t *testing.T) {
-	for _, tc := range []struct {
-		line           string
-		watch, quiesce time.Duration
-	}{
-		{"runtime_watch_heartbeat_timeout: 1.5s", 1500 * time.Millisecond, 30 * time.Second},
-		{"quiesce_timeout: 7s", 30 * time.Second, 7 * time.Second},
-	} {
-		t.Setenv(configFileEnv, settingsFile(t, validSettings+"\n"+tc.line+"\n"))
-		c, err := LoadControlPlaneConfig(testDatabaseURL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		watch := c.settings.GetRuntimeWatchHeartbeatTimeout().AsDuration()
-		quiesce := c.settings.GetQuiesceTimeout().AsDuration()
-		if watch != tc.watch || quiesce != tc.quiesce {
-			t.Errorf("%s: got watch %v, quiesce %v; want %v, %v", tc.line, watch, quiesce, tc.watch, tc.quiesce)
-		}
 	}
 }
 
@@ -130,11 +109,13 @@ func TestBindAddressesDefaultWhenOmittedFromYAML(t *testing.T) {
 
 func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	missing := map[string]string{
-		"namespace":                "namespace: agentplane\n",
-		"lifecycle_gateway_target": "lifecycle_gateway_target: runtime-gateway:8443\n",
-		"runner_gateway_tls":       runnerGatewayTLSSettings,
-		"identity_claims":          "identity_claims:\n  disabled: {}\n",
-		"runner_security":          "runner_security:\n  mtls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
+		"namespace":                       "namespace: agentplane\n",
+		"lifecycle_gateway_target":        "lifecycle_gateway_target: runtime-gateway:8443\n",
+		"runner_gateway_tls":              runnerGatewayTLSSettings,
+		"identity_claims":                 "identity_claims:\n  disabled: {}\n",
+		"runtime_watch_heartbeat_timeout": "runtime_watch_heartbeat_timeout: 1.5s\n",
+		"quiesce_timeout":                 "quiesce_timeout: 7s\n",
+		"runner_security":                 "runner_security:\n  mtls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
 	}
 	cases := map[string]string{
 		"malformed YAML":     "namespace: [unclosed\n",
@@ -154,8 +135,7 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	}
 	for _, field := range []string{"runtime_watch_heartbeat_timeout", "quiesce_timeout"} {
 		for _, value := range []string{"0s", "-1s", "invalid"} {
-			line := field + ": " + value
-			cases[line] = validSettings + "\n" + line + "\n"
+			cases[field+": "+value] = strings.Replace(validSettings, missing[field], field+": "+value+"\n", 1)
 		}
 	}
 	for name, line := range missing {

@@ -18,7 +18,7 @@ import (
 
 func protectionFixture(t *testing.T, events []*eventlogpb.EventEntry) (*Store, SamplerJournal, uuid.UUID) {
 	t.Helper()
-	store := NewStore(testDB(t), Options{SamplerServiceActor: testSamplerSPIFFEID, SettleDeltas: true})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SamplerServiceActor: testSamplerSPIFFEID, SettleDeltas: true})
 	journal := SamplerJournal{
 		SessionID: uuid.New(), Writer: ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Source: events[0].Origin.SourceId,
 		Identity: Identity{Name: "retired", UID: uuid.NewString()}, Executor: Environment{Name: "executor", UID: uuid.NewString()},
@@ -149,7 +149,7 @@ func TestProtectPrefixRetriesAfterLostReply(t *testing.T) {
 	if _, _, err := store.ProtectPrefix(ctx, journal, storeID, 1, digests[1:64]); err != nil {
 		t.Fatal(err)
 	}
-	restarted := NewStore(store.db, Options{SamplerServiceActor: testSamplerSPIFFEID, EventPackers: repackTestPackers(t)})
+	restarted := NewStore(store.db, Options{FollowLimits: testFollowLimits, SamplerServiceActor: testSamplerSPIFFEID, EventPackers: repackTestPackers(t)})
 	p, err = restarted.SamplerJournalStatus(ctx, journal)
 	if err != nil || p.ProtectedThrough != 64 || p.StoreID != storeID {
 		t.Fatalf("restarted History = %+v, err %v", p, err)
@@ -208,7 +208,7 @@ func TestProtectedNativeFramePreventsLaterSettlementAndRemoval(t *testing.T) {
 		t.Fatalf("proof = %+v, verified %d, err %v", p, verified, err)
 	}
 	// A different appender receives the linked semantic delta and completion.
-	appendEntries(t, NewStore(store.db, Options{SettleDeltas: true}), j.SessionID, events[3:]...)
+	appendEntries(t, NewStore(store.db, Options{FollowLimits: testFollowLimits, SettleDeltas: true}), j.SessionID, events[3:]...)
 	page := readPage(t, store, j.SessionID, 0, 20)
 	assertEntries(t, page.Entries, events...)
 	if len(page.Settlements) != 0 {

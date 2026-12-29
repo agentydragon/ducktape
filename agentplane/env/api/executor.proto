@@ -19,14 +19,20 @@ message ExecutionScope {
 }
 
 // A stale expected incarnation can be rebound only when the owner verified that the
-// destination still names this Sandbox and observed its current incarnation.
+// destination still names this Environment and observed its current incarnation.
+message EnvironmentIncarnationChanged {
+  string environment_uid = 1;
+  string incarnation_uid = 2;
+}
+
+// Keep the original gRPC status type URL for running Runtimes.
 message SandboxIncarnationChanged {
   string sandbox_uid = 1;
   string incarnation_uid = 2;
 }
 
 // A verified, scoped execution request was refused before native dispatch.
-// Gateway attaches route/lifecycle states after caller authorization and exact Sandbox UID
+// Gateway attaches route/lifecycle states after caller authorization and exact Environment UID
 // resolution; a scoped Runtime may attach a local readiness state before native dispatch. It
 // carries no replacement identity and does not authorize waking or provisioning an environment.
 message ExecutionEnvironmentFailure {
@@ -235,7 +241,7 @@ message ExecutionNativeFrame {
 }
 
 // Typed execution operations; no caller-owned transport tunnel.
-// Runtimes in running Sandboxes serve this name; renaming it would break them.
+// Runtimes in running Environments serve this name; renaming it would break them.
 // buf:lint:ignore SERVICE_SUFFIX
 service Executor {
   rpc OpenSession(OpenSessionRequest) returns (stream OpenSessionResponse);

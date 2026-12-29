@@ -274,7 +274,7 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 	connection := ca.Connect(t, address, peertls.AppURI, peertls.EgressProxyURI)
 	requireAdminOnly(t, connection)
 	// A workload bearer neither reads rules, which authenticate SVIDs alone, nor administers.
-	workloadToken, err := api.WorkloadToken(t.Context(), auth.Account{Namespace: "test-ns", Name: "test-sandbox"}, testAudience)
+	workloadToken, err := api.WorkloadToken(t.Context(), auth.Account{Namespace: "test-ns", Name: "test-environment"}, testAudience)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ type rulesWorkloads struct {
 // testWorkloads registers both a Pod-bound runner and a standing credential for the same Identity.
 func testWorkloads(t *testing.T) rulesWorkloads {
 	t.Helper()
-	uri, err := workloadid.ID{Namespace: "test-ns", Name: "test-sandbox", CredentialID: runnerCredentialID}.URI()
+	uri, err := workloadid.ID{Namespace: "test-ns", Name: "test-environment", CredentialID: runnerCredentialID}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func testWorkloads(t *testing.T) rulesWorkloads {
 	testAgent := policies.CreateIdentityAndWait(t, "test-agent")
 	pod := registration.Pod{Name: "runner", UID: "00000000-0000-4000-8000-000000000001"}
 	record := &registration.Registration{
-		Namespace: "test-ns", Name: "test-sandbox", Holder: registration.Environment{Name: "test-sandbox", UID: "00000000-0000-4000-8000-000000000002"},
+		Namespace: "test-ns", Name: "test-environment", Holder: registration.Environment{Name: "test-environment", UID: "00000000-0000-4000-8000-000000000002"},
 		Subject: registration.Identity{Name: testAgent.Name, UID: types.UID(testAgent.UID)}, Binding: pod,
 		Status: registration.Status{CredentialID: runnerCredentialID, Accepted: pod.Incarnation()},
 	}

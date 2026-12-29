@@ -49,7 +49,7 @@ func supersededJournal(t *testing.T, store *Store) uuid.UUID {
 func TestReadsSkipDeltasTheirReadCoversCompletionsOf(t *testing.T) {
 	text := []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}
 	skip := &historypb.ViewFilter{SkipSupersededDeltas: true}
-	for name, options := range map[string]Options{"singleton rows": {}, "packed blocks": {EventPackers: historytesting.EventPackers(t, 2)}} {
+	for name, options := range map[string]Options{"singleton rows": {FollowLimits: testFollowLimits}, "packed blocks": {FollowLimits: testFollowLimits, EventPackers: historytesting.EventPackers(t, 2)}} {
 		t.Run(name, func(t *testing.T) {
 			store := NewStore(testDB(t), options)
 			sessionID := supersededJournal(t, store)

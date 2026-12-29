@@ -48,7 +48,7 @@ type Options struct {
 	IdleTimeout time.Duration
 	// ReadHeaderTimeout bounds header reads and the wait for the first byte inside CONNECT.
 	ReadHeaderTimeout time.Duration
-	// CA signs the leaf certificates the sandboxes' clients are shown inside a tunnel.
+	// CA signs the leaf certificates Environment clients are shown inside a tunnel.
 	CA tls.Certificate
 	// UpstreamRoots verifies the destinations, independently of CA.
 	UpstreamRoots  *x509.CertPool
