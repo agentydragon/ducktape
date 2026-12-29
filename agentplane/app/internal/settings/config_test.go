@@ -45,7 +45,6 @@ func requiredSettings() map[string]any {
 				"jwks_uri": "https://actions.example.test/jwks",
 			},
 		},
-		"sandbox_namespace":         "sandboxes",
 		"session_dispatcher_target": "session-dispatcher.test.invalid:9090",
 		"session_dispatcher_tls":    appSVIDTLS(peertls.SessionDispatcherURI),
 		"policy_service_target":     "policy-controller.test.invalid:8083",
@@ -87,7 +86,6 @@ func section(settings map[string]any, name string) map[string]any {
 
 func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 	settings := requiredSettings()
-	delete(settings, "sandbox_namespace")
 	settings["kubevirt_console_namespace"] = "environments"
 	writeSettings(t, settings)
 	c, err := Load()
@@ -122,12 +120,16 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 	}
 }
 
-func TestLoadWithoutKubeVirtConsole(t *testing.T) {
+func TestLegacyConsoleNamespace(t *testing.T) {
 	settings := requiredSettings()
-	delete(settings, "sandbox_namespace")
+	settings["sandbox_namespace"] = "legacy"
 	writeSettings(t, settings)
-	if _, err := Load(); err != nil {
+	c, err := Load()
+	if err != nil {
 		t.Fatal(err)
+	}
+	if got := c.Settings.GetSandboxNamespace(); got != "legacy" {
+		t.Fatalf("console namespace = %q, want legacy", got)
 	}
 }
 
@@ -443,7 +445,7 @@ func TestPageSizes(t *testing.T) {
 
 func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	for name, contents := range map[string]string{
-		"second document": "sandbox_namespace: sandboxes\n---\nsandbox_namespace: other\n",
+		"second document": "kubevirt_console_namespace: first\n---\nkubevirt_console_namespace: other\n",
 		"malformed YAML":  "session_presets: [\n",
 		"wrong type":      "system_status_timeout: soon\n",
 	} {
