@@ -66,6 +66,14 @@ func TestLegacyEnvironmentMetadataAndDeepCopy(t *testing.T) {
 	}
 }
 
+func storeAtVersion(t *testing.T, version int64) *Store {
+	t.Helper()
+	url := integrationDatabase.Clone(t)
+	db := postgres.Open(t, url)
+	migratetest.UpTo(t, db, schema, version)
+	return &Store{db: db, queries: sqlcdb.New(db), databaseURL: url}
+}
+
 func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	ctx := t.Context()
 	url := integrationDatabase.Clone(t)

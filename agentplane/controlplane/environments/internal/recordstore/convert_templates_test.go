@@ -1,27 +1,18 @@
 package recordstore
 
 import (
-	"database/sql"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	volumepb "github.com/agentydragon/ducktape/agentplane/proto/volumepb"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 )
-
-// convertAgain runs migration 40 over records this version wrote: it changes no schema.
-func convertAgain(t *testing.T, db *sql.DB) error {
-	t.Helper()
-	postgres.Exec(t, db, "DELETE FROM environments_goose_version WHERE version_id = 40")
-	return Up(t.Context(), db)
-}
 
 func executorResources(memoryLimit string) corev1.ResourceRequirements {
 	return corev1.ResourceRequirements{
@@ -66,6 +57,9 @@ func createFromTemplate(t *testing.T, store *Store, name string, spec *templates
 		t.Fatal(err)
 	}
 	environment := testEnvironment(name, "", name, "")
+	if err := store.Create(ctx, environment); err != nil {
+		t.Fatal(err)
+	}
 	if attached {
 		volume := func(purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout) string {
 			uid := uuid.New()
@@ -77,19 +71,37 @@ func createFromTemplate(t *testing.T, store *Store, name string, spec *templates
 			if err := store.PinClaim(ctx, uid, ClaimPin{Namespace: testNamespace, Name: uid.String(), UID: uid.String()}); err != nil {
 				t.Fatal(err)
 			}
+			// The attachment view does not exist at schema 39.
+			if _, err := store.db.ExecContext(ctx, "UPDATE environment_volume SET sandbox_uid=$1 WHERE uid=$2", environment.UID, uid); err != nil {
+				t.Fatal(err)
+			}
 			return uid.String()
 		}
 		environment.Spec.HarnessStoreUID = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, spec.StateVolume.Layout)
 		environment.Spec.WorkspaceVolumeUID = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, spec.WorkspaceVolume.Layout)
-	}
-	if err := store.Create(ctx, environment); err != nil {
-		t.Fatal(err)
+		environment.Spec.ScopeRuntimeState = true
+		state, workspace := environment.Spec.HarnessStoreUID, environment.Spec.WorkspaceVolumeUID
+		environment.Status.Volumes = &environmentapi.EnvironmentVolumes{
+			State:     &environmentapi.StateBinding{Name: state, UID: state, Layout: spec.StateVolume.Layout},
+			Workspace: &environmentapi.WorkspaceBinding{Name: workspace, UID: workspace, Layout: spec.WorkspaceVolume.Layout},
+		}
+		tx, err := store.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := ReplaceFields(ctx, tx, environment); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return environment
 }
 
 func TestTemplateEnvironmentsGetTheSpecThatStartsTheSameWorkload(t *testing.T) {
-	store := openMigrated(t)
+	store := storeAtVersion(t, 39)
 	pod := createFromTemplate(t, store, "pod", podTemplate("8Gi"), true)
 	vm := createFromTemplate(t, store, "vm", vmTemplate(), true)
 	// Without Volumes it fits no spec, but it will never start again.
@@ -98,7 +110,7 @@ func TestTemplateEnvironmentsGetTheSpecThatStartsTheSameWorkload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := convertAgain(t, store.db); err != nil {
+	if err := Up(t.Context(), store.db); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
@@ -137,11 +149,11 @@ func TestConversionRefusesAnEnvironmentNoSpecMatches(t *testing.T) {
 		"no-volumes":  {podTemplate("8Gi"), false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			store := openMigrated(t)
+			store := storeAtVersion(t, 39)
 			fits := createFromTemplate(t, store, "fits", podTemplate("8Gi"), true)
 			createFromTemplate(t, store, name, test.template, test.attached)
 			// The operator needs the name to investigate.
-			if err := convertAgain(t, store.db); err == nil || !strings.Contains(err.Error(), name) {
+			if err := Up(t.Context(), store.db); err == nil || !strings.Contains(err.Error(), name) {
 				t.Fatalf("conversion = %v, want a refusal naming %s", err, name)
 			}
 			if got := get(t, store, fits); got.Spec.Backend != nil {
