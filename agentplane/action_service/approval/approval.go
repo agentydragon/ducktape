@@ -29,13 +29,10 @@ func Compile(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (*Compi
 	if err := grants.CheckAction(spec); err != nil {
 		return nil, err
 	}
-	actions, err := grants.EffectiveActionNames(spec)
-	if err != nil {
-		return nil, err
-	}
+	actions := spec.GetActions()
 	c := &Compiled{Actions: make(map[string]sets.Set[string], len(actions))}
-	for group, names := range actions {
-		c.Actions[group] = sets.New(names...)
+	for group, groupActions := range actions {
+		c.Actions[group] = sets.New(groupActions.GetNames()...)
 	}
 	if schema := spec.GetArgumentSchema(); schema != nil {
 		compiled, err := parseArgumentSchema(schema, patternBudget)
@@ -50,16 +47,13 @@ func Compile(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (*Compi
 				return nil, fmt.Errorf("group %q: only %s is reviewed", group, serviceCallAction)
 			}
 		}
-		entities, err := grants.EffectiveEntityServices(control)
-		if err != nil {
-			return nil, err
-		}
+		entities := control.GetEntities()
 		c.Entities = make(map[string]sets.Set[string], len(entities))
 		for id, names := range entities {
 			if !entityIDPattern.MatchString(id) {
 				return nil, errors.New("invalid Home Assistant entity ID")
 			}
-			services := sets.New(names...)
+			services := sets.New(names.GetServices()...)
 			for service := range services {
 				if !servicePattern.MatchString(service) {
 					return nil, errors.New("invalid Home Assistant service name")
