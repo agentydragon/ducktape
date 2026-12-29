@@ -13,8 +13,8 @@ opening a stream.
 
 ## P1: keep work moving between Sessions
 
-Reuse the [registered groups](../action_service/internal/services/services.go) for Dispatcher,
-History and Environments. Egress needs a new binding.
+Reuse the `grpc` [Action groups](../action_service/README.md#direct-tools) for Dispatcher, History
+and Environments. Egress needs a new endpoint and group.
 
 | Service and candidate RPCs                                                          | Agent task and first check                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

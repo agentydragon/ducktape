@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -342,95 +341,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	}
 }
 
-func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *testing.T) {
-	const group = `action_groups:
-  environments:
-    title: Environments
-    description: same-principal environments
-    executor: {executor_kind: EXECUTOR_KIND_ENVIRONMENTS, description: forwards the caller}
-`
-	const dispatcher = `session_delegation_dispatcher:
-  target: test-dispatcher:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 40s
-`
-	const history = `session_delegation_history:
-  target: test-history:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 40s
-`
-	const historyGroup = `action_groups:
-  history:
-    title: History
-    description: Retained history
-    executor: {executor_kind: EXECUTOR_KIND_HISTORY, description: forwards the caller}
-`
-	if _, err := loadTestConfig(t, requiredFile+historyGroup+history); err != nil {
-		t.Fatal(err)
-	}
-	c, err := loadTestConfig(t, requiredFile+group+dispatcher)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.settings.GetSessionDelegationDispatcher().GetTarget() != "test-dispatcher:8080" || c.settings.GetSessionDelegationHistory() != nil {
-		t.Fatalf("delegation peers: dispatcher=%v history=%v", c.settings.GetSessionDelegationDispatcher(), c.settings.GetSessionDelegationHistory())
-	}
-	for name, file := range map[string]string{
-		"delegation group missing the shared dispatcher peer": group + history,
-		"history missing its peer":                            historyGroup + dispatcher,
-		"unused History":                                      group + dispatcher + history,
-		"delegation peers without a delegation group":         dispatcher + history,
-		"delegate peer without the Action Service SVID":       group + strings.Replace(dispatcher, `client_uri: "spiffe://agentplane/actions"`, "", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := loadTestConfig(t, requiredFile+file); err == nil {
-				t.Fatal("accepted")
-			}
-		})
-	}
-}
-
-func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
-	if c, err := loadTestConfig(t, requiredFile); err != nil || c.settings.GetEnvironmentService() != nil {
-		t.Fatalf("omitted environment_service = %v, error = %v", c.settings.GetEnvironmentService(), err)
-	}
-
-	const environment = `environment_service:
-  target: sandbox-controller.agentplane.svc:8082
-  request_timeout: 12s
-  tls:
-    ca_file: /trust/ca.pem
-    server_uri: spiffe://agentplane/sandbox-controller
-    cert_file: /svid/actions.crt
-    key_file: /svid/actions.key
-    client_uri: spiffe://agentplane/actions
-`
-	c, err := loadTestConfig(t, requiredFile+environment)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if environment := c.settings.GetEnvironmentService(); environment.GetTarget() != "sandbox-controller.agentplane.svc:8082" ||
-		requestTimeout(environment) != 12*time.Second || environment.GetTls().GetServerUri() != peertls.EnvironmentControllerURI ||
-		environment.GetTls().GetClientUri() != peertls.ActionsURI {
-		t.Fatalf("environment_service = %v", environment)
-	}
-
-	for name, invalid := range map[string]string{
-		"missing target":    strings.Replace(environment, "  target: sandbox-controller.agentplane.svc:8082\n", "", 1),
-		"missing timeout":   strings.Replace(environment, "  request_timeout: 12s\n", "", 1),
-		"missing SVID":      strings.Replace(environment, "  tls:\n    ca_file: /trust/ca.pem\n    server_uri: spiffe://agentplane/sandbox-controller\n    cert_file: /svid/actions.crt\n    key_file: /svid/actions.key\n    client_uri: spiffe://agentplane/actions\n", "", 1),
-		"wrong server URI":  strings.Replace(environment, peertls.EnvironmentControllerURI, peertls.GitHubObserverURI, 1),
-		"wrong caller SVID": strings.Replace(environment, peertls.ActionsURI, peertls.AppURI, 1),
-		"partial SVID":      strings.Replace(environment, "    key_file: /svid/actions.key\n", "", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := loadTestConfig(t, requiredFile+invalid); err == nil {
-				t.Fatal("accepted invalid environment_service configuration")
-			}
-		})
-	}
-}
-
 func TestAGRPCGroupNamesAnEndpointAServiceAndBothProfiles(t *testing.T) {
 	const grpcGroup = `execution_profiles:
   self:
@@ -486,92 +396,6 @@ action_groups:
 	}
 }
 
-func TestServiceProfileRequiresOnlyTheDirectPeersItsActionCalls(t *testing.T) {
-	const profile = `execution_profiles:
-  selected:
-    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
-    description: Use service authority.
-action_groups:
-  %s:
-    title: Existing operations
-    description: Operate on an existing resource.
-    executor: {executor_kind: EXECUTOR_KIND_%s, description: Existing resources}
-    actions:
-      %s: {allowed_profiles: [selected]}
-`
-	const delegatedPeer = `%s:
-  target: test-peer:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 10s
-`
-	settingsFor := func(group, action string) string {
-		kind := group
-		if group == "sessions" {
-			kind = "session_dispatcher"
-		}
-		settings := requiredFile + fmt.Sprintf(profile, group, strings.ToUpper(kind), action)
-		switch group {
-		case "sessions":
-			settings += fmt.Sprintf(delegatedPeer, "session_delegation_dispatcher")
-		case "history", "history_wait":
-			settings += fmt.Sprintf(delegatedPeer, "session_delegation_history")
-		}
-		return settings
-	}
-	peer := func(key, server string) string {
-		return fmt.Sprintf(`%s:
-  target: test-peer:8080
-  request_timeout: 10s
-  tls:
-    ca_file: /trust/ca.pem
-    server_uri: %s
-    cert_file: /svid/actions.crt
-    key_file: /svid/actions.key
-    client_uri: spiffe://agentplane/actions
-`, key, server)
-	}
-	environment := peer("environment_service", peertls.EnvironmentControllerURI)
-	dispatcher := peer("session_service_dispatcher", peertls.SessionDispatcherURI)
-	history := peer("session_service_history", peertls.HistoryIngressURI)
-	for _, test := range []struct {
-		group, action  string
-		peers, missing string
-	}{
-		{"environments", "ListEnvironments", environment, "environment_service"},
-		{"environments", "GetStoragePool", environment, "environment_service"},
-		{"sessions", "CreateSession", dispatcher, "session_service_dispatcher"},
-		{"sessions", "CancelDispatch", dispatcher, "session_service_dispatcher"},
-		{"sessions", "GetDispatch", dispatcher, "session_service_dispatcher"},
-		{"history_wait", "wait_for_turn", history, "session_service_history"},
-		{"history", "GetSessionSummary", history, "session_service_history"},
-		{"history", "ReadSessionEvents", history, "session_service_history"},
-		{"history", "ListSessionTurns", history, "session_service_history"},
-	} {
-		t.Run(test.group+"/"+test.action, func(t *testing.T) {
-			settings := settingsFor(test.group, test.action)
-			// The dedicated Environment peer also carries delegated calls.
-			withPeers := settings + test.peers
-			if test.group == "environments" {
-				settings += fmt.Sprintf(delegatedPeer, "session_delegation_dispatcher")
-			}
-			if _, err := loadTestConfig(t, withPeers); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := loadTestConfig(t, settings); err == nil || !strings.HasPrefix(err.Error(), test.missing+" is required") {
-				t.Fatalf("load without direct peers = %v, want required %s", err, test.missing)
-			}
-		})
-	}
-	listTurns := settingsFor("history", "ListSessionTurns")
-	if _, err := loadTestConfig(t, listTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
-		t.Fatalf("load with unused Dispatcher peer = %v", err)
-	}
-	wrongHistory := peer("session_service_history", peertls.AppURI)
-	if _, err := loadTestConfig(t, listTurns+wrongHistory); err == nil || !strings.Contains(err.Error(), "session_service_history.tls.server_uri") {
-		t.Fatalf("load with untrusted History peer = %v", err)
-	}
-}
-
 func TestListenerRequiresExplicitAddressAndAuthentication(t *testing.T) {
 	for _, fragment := range []string{
 		"rpc: {listen_address: ':8080', tls: {cert_file: /tls/cert, key_file: /tls/key}}\n",
@@ -620,29 +444,40 @@ func TestMCPClientIDCanComeFromItsProjectedSecretFile(t *testing.T) {
 }
 
 func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
-	const group = `action_groups:
-  environments:
-    title: Environments
-    description: same-principal environments
-    executor: {executor_kind: EXECUTOR_KIND_ENVIRONMENTS, description: forwards the caller}
+	const source = requiredFile + `execution_profiles:
+  self: {execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY, description: Use the caller's Identity.}
+  broker: {execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE, description: Use service authority.}
+action_groups:
+  test-sessions:
+    title: Test Sessions
+    description: Sessions on the test backend.
+    caller_profile_id: self
+    service_profile_id: broker
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Calls the test backend., endpoint: test-backend, service: agentplane.runner_gateway.dispatcher.SessionDispatcherService}
+grpc_endpoints:
+  test-backend:
+    target: test-backend:8443
+    request_timeout: 10s
+    tls:
+      ca_file: /trust/ca.pem
+      server_uri: spiffe://agentplane/session-dispatcher
+      cert_file: /svid/tls.crt
+      key_file: /svid/tls.key
+      client_uri: spiffe://agentplane/actions
 `
-	const peer = `
-  target: peer:8443
-  request_timeout: 10s
-  tls:
-    ca_file: /trust/ca.pem
-    server_uri: spiffe://agentplane/session-dispatcher
-    cert_file: /svid/tls.crt
-    key_file: /svid/tls.key
-    client_uri: spiffe://agentplane/actions
-`
-	source := requiredFile + group + "session_delegation_dispatcher:" + peer
-	if _, err := loadTestConfig(t, source); err != nil {
+	c, err := loadTestConfig(t, source)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if endpoint := c.settings.GetGrpcEndpoints()["test-backend"]; requestTimeout(endpoint) != 10*time.Second || endpoint.GetTls().GetClientUri() != peertls.ActionsURI {
+		t.Fatalf("test-backend = %v", endpoint)
+	}
 	for name, invalid := range map[string]string{
-		"wrong role": strings.Replace(source, "client_uri: spiffe://agentplane/actions", "client_uri: spiffe://agentplane/app", 1),
-		"partial":    strings.Replace(source, "    key_file: /svid/tls.key\n", "", 1),
+		"missing target":  strings.Replace(source, "    target: test-backend:8443\n", "", 1),
+		"missing timeout": strings.Replace(source, "    request_timeout: 10s\n", "", 1),
+		"missing SVID":    source[:strings.Index(source, "    tls:\n")],
+		"wrong role":      strings.Replace(source, "client_uri: spiffe://agentplane/actions", "client_uri: spiffe://agentplane/app", 1),
+		"partial":         strings.Replace(source, "      key_file: /svid/tls.key\n", "", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, invalid); err == nil {

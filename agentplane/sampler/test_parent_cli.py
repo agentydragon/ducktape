@@ -24,7 +24,7 @@ from agentplane.proto import event_pb2, session_pb2
 from agentplane.sampler.gateway_stack import GatewayStack
 from agentplane.sampler.parent_actions_fixture import workload_actions
 from agentplane.sampler.testing import Request
-from agentplane.system_tests.driver.action_cli import submission
+from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, submission
 
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
@@ -50,6 +50,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                     {
                         "autoApprove": {
                             "exactActions": {},
+                            "executionProfileId": CALLER_PROFILE,
                             "actions": {
                                 "sessions": {"names": ["CreateSession", "SubmitInput", "GetSession", "GetDispatch"]},
                                 "history": {"names": ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents"]},
@@ -147,7 +148,8 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             group: str, name: str, arguments: dict, *, state: action_service_pb2.ActionState
         ) -> action_service_pb2.ActionRequest:
             output = await run_cli(
-                "--json", *submission(group, name, arguments, profile=None, title="Delegate through CLI", wait=True)
+                "--json",
+                *submission(group, name, arguments, profile=CALLER_PROFILE, title="Delegate through CLI", wait=True),
             )
             receipts = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
             assert len(receipts) == 1, output

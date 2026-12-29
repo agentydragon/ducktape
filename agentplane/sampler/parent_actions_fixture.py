@@ -12,7 +12,8 @@ from google.protobuf import duration_pb2, json_format
 from python.runfiles import Runfiles
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP
+from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
+from agentplane.action_service.catalog import SERVICE_BY_GROUP
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.egress.testing.sidecar_process import workload_cli_origin
@@ -22,12 +23,22 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, SESSION_DISPATCHER_URI
 from agentplane.postgres.background import testing as background_testing
 from agentplane.proto.database_pool_pb2 import DatabasePool
+from agentplane.system_tests.driver.action_cli import CALLER_PROFILE
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import create_temporary_database
 from util.net import listen_tcp
+
+_SERVICE_PROFILE = "fixture-service"
+# The Deployment each group's endpoint stands in for.
+_ENDPOINT_BY_GROUP = {
+    "environments": "environments",
+    "sessions": "sessions",
+    "history": "history",
+    "history_wait": "history",
+}
 
 
 @dataclass(frozen=True)
@@ -95,19 +106,44 @@ async def workload_actions(
             policy_namespace=environment.namespace,
             policy_service=environment.policy_controller.peer(ACTIONS_URI),
             caller_service_account_namespaces=[environment.namespace],
+            execution_profiles={
+                CALLER_PROFILE: config_pb2.ExecutionProfile(
+                    execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+                    description="Fixture caller profile: the submitting Identity.",
+                ),
+                _SERVICE_PROFILE: config_pb2.ExecutionProfile(
+                    execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+                    description="Fixture service profile: the Action Service workload.",
+                ),
+            },
             action_groups={
                 group: config_pb2.ActionGroup(
                     title=group.title(),
-                    description=f"Test {group} caller delegation.",
-                    executor=config_pb2.Executor(
-                        executor_kind=EXECUTOR_KIND_BY_GROUP[group], description="Execute as the caller's Identity."
+                    description=f"Test {group} Actions.",
+                    caller_profile_id=CALLER_PROFILE,
+                    service_profile_id=_SERVICE_PROFILE,
+                    executor=(
+                        config_pb2.Executor(
+                            executor_kind=executor_kind_pb2.EXECUTOR_KIND_HISTORY_WAIT,
+                            description="Execute with the selected authority.",
+                            endpoint=endpoint,
+                        )
+                        if group == "history_wait"
+                        else config_pb2.Executor(
+                            executor_kind=executor_kind_pb2.EXECUTOR_KIND_GRPC,
+                            description="Execute with the selected authority.",
+                            endpoint=endpoint,
+                            service=SERVICE_BY_GROUP[group],
+                        )
                     ),
                 )
-                for group in ("environments", "sessions", "history", "history_wait")
+                for group, endpoint in _ENDPOINT_BY_GROUP.items()
             },
-            session_delegation_dispatcher=peer(dispatcher.target, SESSION_DISPATCHER_URI),
-            session_delegation_history=peer(history.read_target, HISTORY_SERVICE_URI),
-            environment_service=peer(environments.target, environments.tls.server_uri),
+            grpc_endpoints={
+                "environments": peer(environments.target, environments.tls.server_uri),
+                "sessions": peer(dispatcher.target, SESSION_DISPATCHER_URI),
+                "history": peer(history.read_target, HISTORY_SERVICE_URI),
+            },
         )
         config = directory / "actions.json"
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))

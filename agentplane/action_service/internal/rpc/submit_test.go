@@ -104,21 +104,26 @@ func TestASubmissionNoPolicyDecidesWaitsForAnOperator(t *testing.T) {
 }
 
 func TestCallerIdentityGrantUsesResolvedMode(t *testing.T) {
-	settings, err := settingstest.ActionGroups(`
-sessions:
-  title: Session controls
-  description: Queued Session changes
-  executor: {executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER, description: Session Dispatcher}
-  actions:
-    change: {description: Choose an authority, allowed_profiles: [delegated, caller_identity]}
-    future: {description: Use the configured authority, allowed_profiles: [delegated]}
-    legacy: {description: No profile}
-threads:
-  title: Threads
-  description: Caller-only posts
-  executor: {executor_kind: EXECUTOR_KIND_THREADS, description: Threads}
-  available: true
-  caller_profile_id: delegated
+	settings, err := settingstest.Settings(`action_groups:
+  sessions:
+    title: Session controls
+    description: Queued Session changes
+    executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
+    actions:
+      change: {description: Choose an authority, allowed_profiles: [delegated, caller_identity]}
+      future: {description: Use the configured authority, allowed_profiles: [delegated]}
+      legacy: {description: No profile}
+  threads:
+    title: Threads
+    description: Caller-only posts
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Threads, endpoint: test-threads, service: agentplane.thread_service.api.threads.ThreadService}
+    caller_profile_id: delegated
+    service_profile_id: caller_identity
+grpc_endpoints:
+  test-threads:
+    target: test-threads:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/threads", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
 `, map[string]*actionconfig.ExecutionProfile{
 		"delegated":       {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Uses caller authority")},
 		"caller_identity": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Uses service authority despite its ID")},
@@ -188,7 +193,7 @@ func TestPolicyMatchesTheResolvedProfileAndArguments(t *testing.T) {
 sessions:
   title: Session controls
   description: Queued Session changes
-  executor: {executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER, description: Session Dispatcher}
+  executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
   actions:
     change: {description: Choose an authority, allowed_profiles: [caller, service]}
     single: {description: Use the configured authority, allowed_profiles: [caller]}

@@ -13,12 +13,9 @@ enum ExecutorKind {
   EXECUTOR_KIND_POD = 2;
   reserved 3, 4;
   reserved "EXECUTOR_KIND_ORCHESTRATION_V1", "EXECUTOR_KIND_SESSION_DELEGATION";
-  // Each service Action uses the authority selected by its execution profile.
-  EXECUTOR_KIND_ENVIRONMENTS = 5;
-  EXECUTOR_KIND_SESSION_DISPATCHER = 6;
-  EXECUTOR_KIND_HISTORY = 7;
-  EXECUTOR_KIND_THREADS = 8;
-  // Hand-written waits on History, with the History peers; no reflected methods.
+  reserved 5 to 8;
+  reserved "EXECUTOR_KIND_ENVIRONMENTS", "EXECUTOR_KIND_SESSION_DISPATCHER", "EXECUTOR_KIND_HISTORY", "EXECUTOR_KIND_THREADS";
+  // Hand-written waits on the History endpoint it names; no reflected methods.
   EXECUTOR_KIND_HISTORY_WAIT = 9;
   // One service of a configured gRPC endpoint, reflected; its annotated unary methods are the group's Actions.
   EXECUTOR_KIND_GRPC = 10;

@@ -104,12 +104,11 @@ type PodBinding struct {
 	MaxOutputBytes    int
 }
 
-// ServiceBinding selects the executor for one native service.
+// ServiceBinding is a GRPC or HISTORY_WAIT group's executor.
 type ServiceBinding struct {
 	Kind        action_servicepb.ExecutorKind
 	Description string
-	// Endpoint is the grpc_endpoints key of a GRPC group, and of a HISTORY_WAIT group that does not use the History
-	// peers.
+	// Endpoint is the grpc_endpoints key the group's calls go to.
 	Endpoint string
 	// Service is a GRPC group's service on Endpoint.
 	Service protoreflect.FullName
@@ -371,11 +370,10 @@ func New(
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
 		if group.CallerProfileID != "" || group.ServiceProfileID != "" {
-			service, ok := group.Executor.(ServiceBinding)
-			if !ok || len(group.DirectTools) != 0 || c.profiles[group.CallerProfileID].Mode != executionprofile.CallerIdentity {
+			if _, ok := group.Executor.(ServiceBinding); !ok || len(group.DirectTools) != 0 || c.profiles[group.CallerProfileID].Mode != executionprofile.CallerIdentity {
 				return nil, fmt.Errorf("group %s: automatic direct tools require a reflected group, caller profile and no explicit direct_tools", key)
 			}
-			if id := group.ServiceProfileID; id != "" && (service.Kind == action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS || c.profiles[id].Mode != executionprofile.ActionService) {
+			if id := group.ServiceProfileID; id != "" && c.profiles[id].Mode != executionprofile.ActionService {
 				return nil, fmt.Errorf("group %s: invalid service profile", key)
 			}
 			for name, ids := range group.ActionProfileOverrides {
@@ -472,12 +470,7 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
 			MaxTimeoutSeconds: int(protosettings.DurationOr(s.GetMaxTimeout(), 30*time.Minute) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
-		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
-		action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS,
-		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY,
-		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT,
-		action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC:
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC:
 		return ServiceBinding{
 			Kind: s.GetExecutorKind(), Description: s.GetDescription(),
 			Endpoint: s.GetEndpoint(), Service: protoreflect.FullName(s.GetService()),

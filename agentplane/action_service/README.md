@@ -353,9 +353,10 @@ group descriptions, or hidden schemas through nested payloads.
 
 A reflected gRPC group with `caller_profile_id` exposes every annotated unary Action that allows
 that profile as a direct tool pinned to the caller. The hand-written `history_wait` group offers its
-`wait_for_turn` handler the same way. Set `service_profile_id` only for a backend that accepts service calls.
-Use `request_action` with that profile to request service authority. Per-Action `allowed_profiles`
-replace the defaults: a service-only Action has no direct tool. Hidden Actions stay hidden.
+`wait_for_turn` handler the same way. A `grpc` group also sets `service_profile_id`.
+Use `request_action` with that profile to request service authority. In a `history_wait` group,
+per-Action `allowed_profiles` replace the defaults: a service-only Action has no direct tool. Hidden
+Actions stay hidden.
 Adding an annotation to a delegated RPC opts it into caller-mode discovery and policy.
 
 Other groups retain explicit direct tools. For a direct tool with multiple allowed profiles, set `direct_tool_profile_id` on its Action
@@ -446,22 +447,21 @@ incompatible schemas remain terminal. New requests to known unavailable groups r
 
 ### Authoring RPC-backed Actions
 
-The `environments`, `sessions`, `history` and `threads` groups publish annotated gRPC methods.
-Set `action_group` on the service and [`action`](../proto/action.proto) on each published unary
-method, with an effect and an agent-facing description. [`serviceexec`](internal/serviceexec/binding.go)
-derives the input schema from the request message and its protovalidate rules, using the peer's
-reflected descriptor when available. Use `agent_field_description` for guidance the type and rules
+A `grpc` group publishes a service's annotated gRPC methods. Set `action_group` on the service and
+[`action`](../proto/action.proto) on each published unary method, with an effect and an agent-facing
+description. [`serviceexec`](internal/serviceexec/binding.go) derives the input schema from the request
+message and its protovalidate rules, using the endpoint's reflected descriptor. Use `agent_field_description` for guidance the type and rules
 do not convey and `action_omit` for fields that have no meaning in the Action. A write that fails
 without a definite backend refusal ends with an unknown outcome.
 
 An `EXECUTOR_KIND_GRPC` group names a `grpc_endpoints` key and a service's full name; its key, title
 and description are the group's own, so one service can be mounted as several groups, on one endpoint
-or several. Its Actions are the service's annotated unary methods, reflected like the groups above,
-and each allows the group's `caller_profile_id` and `service_profile_id`: the service must accept both
+or several. Its Actions are the service's annotated unary methods, reflected on each read, and each
+allows the group's `caller_profile_id` and `service_profile_id`: the service must accept both
 authorities, and refuses what neither grants. The group takes no per-Action settings. The service
 needs no `action_group`, but the App's renderers find a service's Actions by that key
 ([`rpc.ts`](../frontend/actions/rpc.ts)), so a group under another key shows recorded JSON. A
-`history_wait` group may name an endpoint too, instead of the History peers.
+`history_wait` group names its History endpoint the same way.
 
 ### Authoring built-in inputs
 

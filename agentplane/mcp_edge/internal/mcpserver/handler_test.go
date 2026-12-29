@@ -484,7 +484,7 @@ func answeredRequest(t *testing.T) *pb.ActionRequest {
 	return succeeded
 }
 
-func TestSessionDispatcherResultIsReturnedAsStructuredContent(t *testing.T) {
+func TestGRPCResultIsReturnedAsStructuredContent(t *testing.T) {
 	stored, err := structpb.NewValue(map[string]any{
 		"dispatch": map[string]any{
 			"command_id": "22222222-2222-4222-8222-222222222222",
@@ -496,7 +496,7 @@ func TestSessionDispatcherResultIsReturnedAsStructuredContent(t *testing.T) {
 	}
 	request := testRequest(pb.ActionState_ACTION_STATE_SUCCEEDED)
 	request.Execution = &pb.Execution{Result: stored}
-	result, err := actionresult.Result(request, pb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER, 0)
+	result, err := actionresult.Result(request, pb.ExecutorKind_EXECUTOR_KIND_GRPC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
