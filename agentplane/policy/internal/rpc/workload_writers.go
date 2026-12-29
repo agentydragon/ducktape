@@ -321,10 +321,6 @@ func (s *Service) RevokeActionBoxWorkloadRegistration(
 	return &policypb.RevokeActionBoxWorkloadRegistrationResponse{}, nil
 }
 
-func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.WatchEnvironmentWorkloadIdentityRequest, stream grpc.ServerStreamingServer[policypb.WatchEnvironmentWorkloadIdentityResponse]) error {
-	return s.WatchEnvironmentWorkloadIdentity(request, stream)
-}
-
 // WatchEnvironmentWorkloadIdentity follows the same owner checks as inspection.
 // Reconfirm unchanged subjects periodically so the relay can recheck its reader.
 func (s *Service) WatchEnvironmentWorkloadIdentity(request *policypb.WatchEnvironmentWorkloadIdentityRequest, stream grpc.ServerStreamingServer[policypb.WatchEnvironmentWorkloadIdentityResponse]) error {

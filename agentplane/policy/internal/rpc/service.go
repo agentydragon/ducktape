@@ -237,7 +237,6 @@ func (s *Service) Methods() (auth.Methods, error) {
 		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName:  standingWriter,
 		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:         workloadWriter,
 		policypb.PolicyService_WatchEnvironmentWorkloadIdentity_FullMethodName:    environmentWorkloadWriter,
-		policypb.PolicyService_WatchSandboxWorkloadIdentity_FullMethodName:        environmentWorkloadWriter,
 		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:          workloadWriter,
 		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          environmentWorkloadWriter,
 		policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName: actionWorkloadWriter,
