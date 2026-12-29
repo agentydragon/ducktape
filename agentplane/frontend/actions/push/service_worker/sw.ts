@@ -3,6 +3,7 @@ import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequ
 import { notificationDecision } from "../../notifications/decision";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { notificationPreviewsEnabled } from "../preview_preference";
+import { notificationTargetNames } from "../target_names";
 
 // A push only invalidates the pending list. Clicks use the version shown by this worker.
 interface PushMessage {
@@ -82,13 +83,9 @@ async function showPending(message: PushMessage): Promise<void> {
   if (pending.length === 1) {
     const [request] = pending;
     const kind = notificationPreviewKind(request);
-    const names =
-      kind && (await notificationPreviewsEnabled())
-        ? await getIntegrationPreviewNames(kind, request.id).catch(() => undefined)
-        : undefined;
-    const includeNames = names && (await notificationPreviewsEnabled());
+    const names = kind ? await integrationPreviewNames(kind, request) : await targetNames(request);
     if (revision !== pendingRevision) return;
-    const content = formatActionNotification(request, includeNames ? names : undefined);
+    const content = formatActionNotification(request, names);
     const decision = notificationDecision(request);
     if (!decision) {
       await self.registration.showNotification(content.title, {
@@ -118,6 +115,26 @@ async function showPending(message: PushMessage): Promise<void> {
         .join("\n"),
       data: { kind: "summary" } satisfies NoticeData,
     });
+  }
+}
+
+async function integrationPreviewNames(
+  kind: "gmail" | "tana",
+  request: ActionRequest
+): Promise<ReadonlyMap<string, string> | undefined> {
+  if (!(await notificationPreviewsEnabled())) return undefined;
+  const names = await getIntegrationPreviewNames(kind, request.id).catch(() => undefined);
+  // The browser can opt out while the lookup runs.
+  return names && (await notificationPreviewsEnabled()) ? names : undefined;
+}
+
+// Names of the operator's own Environments and Sessions are not previews of private content, so they need no opt-in.
+async function targetNames(request: ActionRequest): Promise<ReadonlyMap<string, string> | undefined> {
+  try {
+    return await notificationTargetNames(request);
+  } catch (error) {
+    console.warn("Could not look up the name of the notification's target; showing its ID", error);
+    return undefined;
   }
 }
 
