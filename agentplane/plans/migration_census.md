@@ -122,6 +122,50 @@ rewrite receipts, executor bytes or journal pins to clear a count. Before select
 follow the [executor migration checks](../sampler/README.md#running). The sampler census
 does not inspect `sampler_journal_protection.binding` or verify external routing labels.
 
+### Action receipts
+
+In `actions`, count both requests and executions. One result can contain placements for many Sessions.
+This check finds literal ProtoJSON placement keys, including the snake-case spellings of the variants.
+It does not decode opaque strings or prove the identity behind a UID. Limit JSONB conversion to candidate
+documents because unrelated JSON strings can contain escaped NULs. Treat conversion errors as unresolved.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+WITH documents AS (
+    SELECT 'arguments' AS source, id, state, arguments::jsonb AS doc FROM public.action_request
+    WHERE arguments::text LIKE '%"placement"%'
+    UNION ALL
+    SELECT 'result', id, state, result::jsonb FROM public.action_execution WHERE result::text LIKE '%"placement"%'
+), placements AS (
+    SELECT source, id, state, f.value AS p
+    FROM documents
+    CROSS JOIN LATERAL jsonb_path_query(doc, 'strict $.** ? (@.type() == "object" && exists (@."placement"))') o
+    CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(o->'placement') = 'object'
+                                     THEN o->'placement' ELSE '{}'::jsonb END) f
+    WHERE f.key IN ('environmentHosted', 'environment_hosted', 'centralSamplerV1', 'central_sampler_v1')
+), shapes AS (
+    SELECT source, id, state,
+           p ?| ARRAY['environment', 'executorEnvironment', 'executor_environment'] AS nested,
+           p ?| ARRAY['environmentUid', 'environment_uid', 'executorEnvironmentUid', 'executor_environment_uid'] AS direct
+    FROM placements
+)
+SELECT source, state, count(DISTINCT id) AS documents, count(*) AS placements,
+       count(DISTINCT id) FILTER (WHERE nested) AS legacy_documents,
+       count(*) FILTER (WHERE nested) AS legacy_placements,
+       count(*) FILTER (WHERE direct) AS direct_placements,
+       count(*) FILTER (WHERE direct AND nested) AS mixed,
+       count(*) FILTER (WHERE NOT (direct OR nested)) AS missing
+FROM shapes GROUP BY source, state ORDER BY source, state;
+ROLLBACK;
+```
+
+Investigate nonterminal work before removing a reader. A successful execution cannot be
+[claimed again](../action_service/internal/store/executions.go). Its
+[stored result](../action_service/internal/store/requests.go) remains JSON. Preserve the original
+arguments and results for idempotency and audit. Check consumers of historical JSON separately from
+readers of binary Session records.
+
 ### Deleted executor checks
 
 Compare read-only snapshots by UID. Keep payloads inside the
