@@ -19,10 +19,10 @@ type Rule struct {
 // ParseRule reads a rule, refusing one this service cannot enforce as written.
 func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	targets := g.GetSendMessage()
-	if targets == nil || (len(targets.Sandboxes) == 0 && len(targets.InboxTags) == 0 && !targets.AllSandboxes) {
+	if targets == nil || (len(targets.Environments) == 0 && len(targets.InboxTags) == 0 && !targets.AllEnvironments) {
 		return Rule{}, errors.New("targets must name an Environment or an inbox tag, or set allSandboxes")
 	}
-	for _, target := range targets.Sandboxes {
+	for _, target := range targets.Environments {
 		if !resolution.EnvironmentTargetPinned(target) {
 			return Rule{}, errors.New("Environment target requires a UID")
 		}
@@ -40,10 +40,10 @@ type Recipient struct {
 // covers reports whether the rule targets the recipient as it is now: every Environment, this one by name with no UID
 // or with its UID, or an inbox tag it holds.
 func (r Rule) covers(recipient Recipient) bool {
-	if r.Targets.AllSandboxes {
+	if r.Targets.AllEnvironments {
 		return true
 	}
-	for _, target := range r.Targets.Sandboxes {
+	for _, target := range r.Targets.Environments {
 		if resolution.EnvironmentTargetMatches(target, recipient.UID) {
 			return true
 		}

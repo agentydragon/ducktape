@@ -177,9 +177,9 @@ function boundIdentitySummary(identity: NonNullable<EnvironmentSelector["boundId
 
 function selectorSummary(selector: EnvironmentSelector): string {
   const fields: string[] = [];
-  if (selector.sandbox) {
+  if (selector.environment) {
     fields.push(
-      `Environment ${selector.sandbox.name}${selector.sandbox.uid ? ` (UID ${selector.sandbox.uid})` : " (no UID pin)"}`
+      `Environment ${selector.environment.name}${selector.environment.uid ? ` (UID ${selector.environment.uid})` : " (no UID pin)"}`
     );
   }
   if (selector.boundIdentity) {
@@ -308,8 +308,8 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
     case "sendMessage": {
       const targets = p.value;
       const targetValues = [
-        ...(targets?.allSandboxes ? ["all current and future Environments"] : []),
-        ...(targets?.sandboxes.map(
+        ...(targets?.allEnvironments ? ["all current and future Environments"] : []),
+        ...(targets?.environments.map(
           (environment) =>
             `Environment ${environment.name}${environment.uid ? ` (UID ${environment.uid})` : " (name can include a recreated Environment)"}`
         ) ?? []),
@@ -594,10 +594,10 @@ function renderRuleDetails({
           <Detail label="Environment targets">
             {targets ? (
               <Stack gap={2}>
-                {targets.allSandboxes && (
+                {targets.allEnvironments && (
                   <Text size="sm">every Environment in the PolicySet namespace, including future Environments</Text>
                 )}
-                {targets.sandboxes.map((environment) => (
+                {targets.environments.map((environment) => (
                   <Text key={`${environment.name}:${environment.uid}`} size="sm" style={{ overflowWrap: "anywhere" }}>
                     Environment {environment.name}
                     {environment.uid
@@ -610,7 +610,7 @@ function renderRuleDetails({
                     inbox tag {tag}
                   </Text>
                 ))}
-                {!targets.allSandboxes && !targets.sandboxes.length && !targets.inboxTags.length && (
+                {!targets.allEnvironments && !targets.environments.length && !targets.inboxTags.length && (
                   <Text size="sm">no targets configured</Text>
                 )}
               </Stack>
@@ -637,11 +637,11 @@ function renderRuleDetails({
                     <Text size="xs" c="dimmed">
                       Selector {index + 1}
                     </Text>
-                    {selector.sandbox && (
+                    {selector.environment && (
                       <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                        Environment {selector.sandbox.name}
-                        {selector.sandbox.uid
-                          ? `, pinned to UID ${selector.sandbox.uid}`
+                        Environment {selector.environment.name}
+                        {selector.environment.uid
+                          ? `, pinned to UID ${selector.environment.uid}`
                           : ", including a recreated Environment with the same name"}
                       </Text>
                     )}
@@ -650,7 +650,7 @@ function renderRuleDetails({
                         {boundIdentitySummary(selector.boundIdentity)}
                       </Text>
                     )}
-                    {!selector.sandbox && !selector.boundIdentity && (
+                    {!selector.environment && !selector.boundIdentity && (
                       <Text size="sm">no selector fields configured</Text>
                     )}
                   </Stack>

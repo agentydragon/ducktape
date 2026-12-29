@@ -97,8 +97,8 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation resou
 }
 
 func matches(selector *resourcepb.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
-	if selector.Sandbox != nil {
-		target := selector.Sandbox
+	if selector.Environment != nil {
+		target := selector.Environment
 		if !resolution.EnvironmentTargetMatches(target, string(environment.UID)) {
 			return false
 		}
