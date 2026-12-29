@@ -17,7 +17,7 @@ from agentplane.system_tests.deployment.rendered_fixture import (
 from cluster.cdk8s.agentplane.environment import EnvironmentOwnership
 from cluster.cdk8s.agentplane.service_database import Database
 
-# Crash suites wait for a killed controller's Sandbox claims to expire; the deployed 120 s claim only adds
+# Crash suites wait for a killed controller's Environment claims to expire; the deployed 120 s claim only adds
 # idle time. A pass renews its claim when it starts, then requeues after a third of the claim: a 40 s claim
 # over 10 s passes keeps about 16 s of renewal headroom, above the 5-13 s RBE disk stalls seen in envtest.
 SHORT_ENVIRONMENT_CLAIMS = EnvironmentOwnership(
@@ -35,7 +35,7 @@ def render(
     include_history: bool = True,
     include_observer: bool = False,
     guest_root_host_disk: bool = False,
-    short_sandbox_claims: bool = False,
+    short_environment_claims: bool = False,
 ) -> RenderedFixture:
     if not include_history and (include_app or include_mcp_edge or include_central_sampler):
         raise ValueError("App, MCP Edge and central sampler fixtures require History")
@@ -77,7 +77,7 @@ def render(
         actions=action_props,
         mcp_edge=fixture_chart.mcp_edge_props(operator_oidc=operator_oidc, oauth_secret_name=None),
     )
-    if short_sandbox_claims:
+    if short_environment_claims:
         env = replace(env, environment_ownership=SHORT_ENVIRONMENT_CLAIMS)
 
     chart = fixture_chart.new_chart(env)

@@ -1,4 +1,4 @@
-"""Dispatcher admission through a real k3s Sandbox executor to retained central-sampler History."""
+"""Dispatcher admission through a real k3s Environment executor to retained central-sampler History."""
 
 import asyncio
 import json
@@ -180,7 +180,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
             if (boundary := entry.event.boundary_record).boundary == "executor"
             and boundary.direction == "incarnation_changed"
         ]
-        assert incarnation_change["sandbox_uid"] == deployed.environment_uid
+        assert incarnation_change["environment_uid"] == deployed.environment_uid
         assert incarnation_change["previous_incarnation_uid"] == previous_incarnation
         assert incarnation_change["replacement_incarnation_uid"] == resumed.kubernetes_diagnostics.pod.uid
         assert not host_status.central_sampler_v1.HasField("blocked"), host_status
@@ -188,8 +188,8 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
             json.dumps(
                 {
                     "session_id": session_id,
-                    "sandbox": deployed.environment_name,
-                    "sandbox_uid": deployed.environment_uid,
+                    "environment": deployed.environment_name,
+                    "environment_uid": deployed.environment_uid,
                     "previous_incarnation_uid": previous_incarnation,
                     "resumed_incarnation_uid": resumed.kubernetes_diagnostics.pod.uid,
                     "first_command_id": first_command_id,

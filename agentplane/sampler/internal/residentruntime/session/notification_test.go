@@ -132,7 +132,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				request := &sessionconfig.Configuration{
 					SessionId: uuid.NewString(),
 					Executor: &identitypb.EnvironmentDestination{
-						Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"},
+						Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
 					},
 					ExpectedIncarnationUid: "original",
 					Spec:                   &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
@@ -165,8 +165,8 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				}
 				noticeText := "retained exec-server session was definitively lost"
 				if incarnationChange {
-					noticeText = "The execution Sandbox changed incarnation from original to replacement while retaining Sandbox UID sandbox-uid"
-					err = store.RebindExecutorIncarnation(t.Context(), owner, "sandbox-uid", "original", "replacement", "")
+					noticeText = "The execution Environment changed incarnation from original to replacement while retaining Environment UID environment-uid"
+					err = store.RebindExecutorIncarnation(t.Context(), owner, "environment-uid", "original", "replacement", "")
 				} else {
 					err = store.RetireLostExecutorSession(t.Context(), owner, "retained-executor", "")
 				}

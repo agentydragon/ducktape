@@ -18,6 +18,7 @@ from kubernetes_asyncio.client.exceptions import ApiException
 from agentplane.controlplane.environments.api.environment_service_pb2 import CreateEnvironmentRequest
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2_grpc
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
+from agentplane.environment_labels import ENVIRONMENT_LABEL
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.client import HistoryServiceClient
@@ -144,8 +145,7 @@ async def _diagnostics(cluster: Cluster) -> None:
         environment_pods = [
             pod
             for pod in json.loads(state)["items"]
-            if pod.get("kind") == "Pod"
-            and pod.get("metadata", {}).get("labels", {}).get("agentplane.allegedly.works/sandbox")
+            if pod.get("kind") == "Pod" and pod.get("metadata", {}).get("labels", {}).get(ENVIRONMENT_LABEL)
         ]
         if environment_pods:
             async with cluster.api_client() as connection:

@@ -370,10 +370,10 @@ def _capture_container_restarts(k3s: K3s, namespace: str, output: Path) -> None:
 
 @tracer.start_as_current_span("system_test.stack.baseline.clean")
 def _no_environments_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
-    """Refuse to recycle a fixture whose Environments database still holds a Sandbox."""
-    sandboxes = json.loads(k3s.kubectl("-n", fixture.namespace, *records_command(fixture.namespace)))
-    if sandboxes:
-        raise RuntimeError(f"fixture left {len(sandboxes)} Sandboxes; refusing to recycle it")
+    """Refuse to recycle a fixture whose Environments database still holds an Environment."""
+    environments = json.loads(k3s.kubectl("-n", fixture.namespace, *records_command(fixture.namespace)))
+    if environments:
+        raise RuntimeError(f"fixture left Environments behind: {len(environments)}; refusing to recycle it")
 
 
 def _delete_namespaces(k3s: K3s, names: list[str], *, optional: bool = False) -> None:
@@ -819,7 +819,7 @@ def running_stack(
                     k3s.kubectl, ("cluster-internal-ca-bundle", "agentplane-workload-ca-bundle")
                 )
                 setup.add_event("workload CA issued and trust distributed")
-                # Guest images serve Sandboxes created after stack readiness, so they can import during apply.
+                # Guest images serve Environments created after stack readiness, so they can import during apply.
                 if guest_import is not None:
                     guest_import.result()
                     if deferred_import is None:
