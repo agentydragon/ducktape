@@ -135,9 +135,9 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           evaluator: {
             case: "homeAssistantEntityControl",
-            value: { entities: actionNameLists({ "light.test_room": ["turn_on", "turn_off"] }) },
+            value: { entitiesV2: { "light.test_room": { services: ["turn_on", "turn_off"] } } },
           },
-          actions: actionNameLists({ test_home: ["call_service"] }),
+          actionsV2: { test_home: { names: ["call_service"] } },
         },
       },
     }),
@@ -216,6 +216,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "test-owner/test-repo",
       "unauthenticated GitHub lookup",
       "light.test_room: turn_on, turn_off",
+      "test_home: call_service",
       "inbox tag test-group",
       "bound Identity of the binding subject",
       "bound Identity worker (UID 10000000-0000-4000-8000-000000000001)",

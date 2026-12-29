@@ -13,6 +13,7 @@ import {
   type SessionAccess,
   type EnvironmentSelector,
   type ActionPolicy,
+  type ActionPolicy_EntityControl,
   type Grant,
 } from "../../policy/api/policy_types_pb";
 import { CodeBlock } from "../../../util/frontend/code_block";
@@ -41,8 +42,23 @@ function policyListItems(values: ListValue): string[] {
   return json.map((value) => (typeof value === "string" ? value : JSON.stringify(value)));
 }
 
-function policyList(values: ListValue, empty: string): string {
-  return valueList(policyListItems(values), empty);
+// Pick one complete map. Combining representations could display broader access.
+function scopeLists<T>(
+  typed: Record<string, T>,
+  items: (list: T) => string[],
+  legacy: Record<string, ListValue>
+): Record<string, string[]> {
+  return Object.keys(typed).length
+    ? Object.fromEntries(Object.entries(typed).map(([key, list]) => [key, items(list)]))
+    : Object.fromEntries(Object.entries(legacy).map(([key, list]) => [key, policyListItems(list)]));
+}
+
+function actionLists(policy: ActionPolicy) {
+  return scopeLists(policy.actionsV2, (list) => list.names, policy.actions);
+}
+
+function entityLists(control: ActionPolicy_EntityControl) {
+  return scopeLists(control.entitiesV2, (list) => list.services, control.entities);
 }
 
 function isJsonObject(value: JsonValue | undefined): value is JsonObject {
@@ -168,12 +184,12 @@ function postgresIdentifierLabel(value: string): string {
   return value === "" || /\s/.test(value) ? (JSON.stringify(value) ?? '""') : value;
 }
 
-function actionScope(actions: Record<string, ListValue>): LimitedText {
+function actionScope(actions: Record<string, string[]>): LimitedText {
   let truncated = false;
   const groups = Object.entries(actions)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([group, names]) => {
-      const limitedNames = limitList(policyListItems(names));
+      const limitedNames = limitList(names);
       truncated ||= limitedNames.truncated;
       return `${group}: ${limitedNames.value}`;
     });
@@ -256,7 +272,7 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
     }
     case "autoApprove": {
       const policy = p.value;
-      const actions = actionScope(policy.actions);
+      const actions = actionScope(actionLists(policy));
       const executionProfile = actionExecutionProfileScope(p.value);
       const profileType = policy.executionProfileId ? ` · ${executionProfile}` : "";
       const withProfile = (scope: string) => `${executionProfile}; ${scope}`;
@@ -296,9 +312,9 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
             truncated: actions.truncated,
           };
         case "homeAssistantEntityControl": {
-          const entities = Object.entries(policy.evaluator.value.entities)
+          const entities = Object.entries(entityLists(policy.evaluator.value))
             .sort(([left], [right]) => left.localeCompare(right))
-            .map(([entity, services]) => `${entity}: ${policyList(services, "no services")}`);
+            .map(([entity, services]) => `${entity}: ${valueList(services, "no services")}`);
           const limitedEntities = limitList(entities);
           return {
             type: `Action auto-approval · Home Assistant entities${profileType}`,
@@ -442,13 +458,13 @@ function CredentialDetails({
   );
 }
 
-function ActionNames({ actions }: { actions: Record<string, ListValue> }): JSX.Element {
+function ActionNames({ actions }: { actions: Record<string, string[]> }): JSX.Element {
   const groups = Object.entries(actions);
   return groups.length ? (
     <Stack gap={2}>
       {groups.map(([group, names]) => (
         <Text key={group} size="sm" style={{ overflowWrap: "anywhere" }}>
-          {group}: {policyList(names, "no actions configured")}
+          {group}: {valueList(names, "no actions configured")}
         </Text>
       ))}
     </Stack>
@@ -458,7 +474,7 @@ function ActionNames({ actions }: { actions: Record<string, ListValue> }): JSX.E
 }
 
 function renderActionPolicyDetails(policy: ActionPolicy): JSX.Element | null {
-  const actionNames = <ActionNames actions={policy.actions} />;
+  const actionNames = <ActionNames actions={actionLists(policy)} />;
   switch (policy.evaluator.case) {
     case "callerIdentity":
       return (
@@ -508,7 +524,7 @@ function renderActionPolicyDetails(policy: ActionPolicy): JSX.Element | null {
         </Stack>
       );
     case "homeAssistantEntityControl": {
-      const entities = Object.entries(policy.evaluator.value.entities);
+      const entities = Object.entries(entityLists(policy.evaluator.value));
       return (
         <Stack gap="xs">
           <Detail label="Configured action scope">{actionNames}</Detail>
@@ -517,7 +533,7 @@ function renderActionPolicyDetails(policy: ActionPolicy): JSX.Element | null {
               <Stack gap={2}>
                 {entities.map(([entity, services]) => (
                   <Text key={entity} size="sm" style={{ overflowWrap: "anywhere" }}>
-                    {entity}: {policyList(services, "no services configured")}
+                    {entity}: {valueList(services, "no services configured")}
                   </Text>
                 ))}
               </Stack>
