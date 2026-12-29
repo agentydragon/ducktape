@@ -114,6 +114,11 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 	}
 	// Compare the UID-only selectors that PolicyService stores.
 	for _, grant := range spec.Grants {
+		if policy := grant.GetAutoApprove(); policy != nil {
+			if err := grants.CheckAction(policy); err != nil {
+				return nil, err
+			}
+		}
 		if target := grant.GetSession().GetTargetIdentity(); target != nil {
 			if err := checkIdentityPin(ctx, service, target.Name, target.Uid); err != nil {
 				return nil, err
