@@ -1,4 +1,3 @@
-import type { DescEnum } from "@bufbuild/protobuf";
 import { Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 
@@ -6,24 +5,13 @@ import {
   type Dispatch,
   DeliveryState,
   type Session,
-  SessionStatus_MaterializationSchema,
 } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { HarnessSchema, type SessionSpec } from "../../../proto/session_pb";
-import { enumValueName } from "../rpc";
+import type { SessionSpec } from "../../../proto/session_pb";
 import { SessionLink } from "../../references/links";
+import { materializationLabel } from "../../sessions/materialization";
+import { harnessLabel } from "../../sessions/model_catalog";
 import { ShellCommandView } from "../../ui/shell_command_view";
 import { TextBlock } from "../../ui/text_block";
-
-export function sentence(value: string): string {
-  const words = value.toLowerCase().replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** An enum value as a sentence ("Running"); `undefined` when unset or unknown to this build. */
-export function enumLabel(schema: DescEnum, value: number): string | undefined {
-  const name = enumValueName(schema, value);
-  return name === undefined ? undefined : sentence(name);
-}
 
 export function SessionSetup({
   spec,
@@ -33,13 +21,12 @@ export function SessionSetup({
   setupScript?: string | undefined;
 }): ReactNode {
   const placement = spec.placement?.kind;
-  const harness =
-    placement?.case === "environmentHosted" ? enumLabel(HarnessSchema, placement.value.harness) : "Central sampler";
+  const harness = placement?.case === "environmentHosted" ? harnessLabel(placement.value.harness) : "Central sampler";
   return (
     <>
       <Text size="sm">
-        {harness ?? "Unknown harness"} · {spec.model}
-        {spec.reasoningEffort && ` · ${spec.reasoningEffort} effort`}
+        {harness} with {spec.model}
+        {spec.reasoningEffort && `, ${spec.reasoningEffort} effort`}
       </Text>
       <Text size="sm" style={{ overflowWrap: "anywhere" }}>
         Working directory {spec.cwd}
@@ -56,33 +43,20 @@ export function SessionSetup({
 }
 
 export function SessionRecord({ session, label }: { session: Session; label: string }): ReactNode {
-  const materialization =
-    session.status && enumLabel(SessionStatus_MaterializationSchema, session.status.materialization);
   return (
     <Stack gap={4}>
-      <Text size="sm">
-        {label}
-        {materialization && ` · ${materialization}`}
-      </Text>
+      <Text size="sm">{label}</Text>
+      {session.status && <Text size="sm">{materializationLabel(session.status.materialization)}</Text>}
       {session.status?.reason && <Text size="sm">{session.status.reason}</Text>}
       <SessionLink id={session.sessionId} size="sm" />
     </Stack>
   );
 }
 
-const deliveryLabels: ReadonlyMap<DeliveryState, string> = new Map([
-  [DeliveryState.QUEUED_IN_DISPATCHER, "Queued for delivery"],
-  [DeliveryState.DELIVERING_TO_RUNNER, "Delivering to the runner"],
-  [DeliveryState.RUNNER_ADMITTED, "Recorded by the runner"],
-  [DeliveryState.FAILED, "Delivery failed"],
-  [DeliveryState.CANCELLED_IN_DISPATCHER, "Cancelled before delivery"],
-  [DeliveryState.UNKNOWN, "Delivery outcome unknown"],
-]);
-
 export function DispatchDetails({ value }: { value: Dispatch }): ReactNode {
   return (
     <Stack gap={4}>
-      <Text size="sm">{deliveryLabels.get(value.state) ?? "Delivery state unavailable"}</Text>
+      <Text size="sm">{DeliveryState[value.state]}</Text>
       {value.reason && <Text size="sm">{value.reason}</Text>}
       <SessionLink id={value.sessionId} size="sm" />
     </Stack>

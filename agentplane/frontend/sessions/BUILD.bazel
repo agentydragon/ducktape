@@ -34,6 +34,13 @@ ts_library(
 )
 
 ts_library(
+    name = "materialization",
+    srcs = ["materialization.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb"],
+)
+
+ts_library(
     name = "model_catalog",
     srcs = ["model_catalog.ts"],
     tsconfig = TSCONFIG,

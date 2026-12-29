@@ -64,7 +64,7 @@ presentations("sessions", [
     result: {
       session: { sessionId: EXAMPLE_SESSION, status: { materialization: SessionStatus_Materialization.WAITING } },
     },
-    resultText: "Session created · Waiting",
+    resultText: "Waiting for the placement owner",
   }),
   rpcExample(methods.getSession, {
     scopedRead: true,
@@ -73,7 +73,7 @@ presentations("sessions", [
     result: {
       session: { sessionId: EXAMPLE_SESSION, status: { materialization: SessionStatus_Materialization.ACCEPTED } },
     },
-    resultText: "Dispatcher Session record · Accepted",
+    resultText: "Accepted by the placement owner",
     compactCardExpands: false,
   }),
   rpcExample(methods.listSessions, {
@@ -93,35 +93,35 @@ presentations("sessions", [
     result: {
       dispatch: { commandId: EXAMPLE_COMMAND, sessionId: EXAMPLE_SESSION, state: DeliveryState.DELIVERING_TO_RUNNER },
     },
-    resultText: "Delivering to the runner",
+    resultText: "DELIVERING_TO_RUNNER",
     compactCardExpands: false,
   }),
   rpcExample(methods.submitInput, {
     arguments: { sessionId: EXAMPLE_SESSION, commandId: EXAMPLE_COMMAND, text: "Review the deployment notes." },
     result: dispatch(DeliveryState.QUEUED_IN_DISPATCHER),
-    resultText: "Queued for delivery",
+    resultText: "QUEUED_IN_DISPATCHER",
   }),
   rpcExample(methods.cancelDispatch, {
     arguments: { commandId: EXAMPLE_COMMAND },
     result: dispatch(DeliveryState.CANCELLED_IN_DISPATCHER),
-    resultText: "Cancelled before delivery",
+    resultText: "CANCELLED_IN_DISPATCHER",
   }),
   rpcExample(methods.interruptTurn, {
     arguments: { sessionId: EXAMPLE_SESSION, commandId: EXAMPLE_COMMAND, turnId: "turn-5" },
     result: dispatch(DeliveryState.RUNNER_ADMITTED),
-    resultText: "Recorded by the runner",
+    resultText: "RUNNER_ADMITTED",
   }),
   rpcExample(methods.changeModel, {
     ...changeSettings,
     arguments: { sessionId: EXAMPLE_SESSION, commandId: EXAMPLE_COMMAND, model: "gpt-5.4" },
     result: dispatch(DeliveryState.QUEUED_IN_DISPATCHER),
-    resultText: "Queued for delivery",
+    resultText: "QUEUED_IN_DISPATCHER",
   }),
   rpcExample(methods.changeReasoningEffort, {
     ...changeSettings,
     arguments: { sessionId: EXAMPLE_SESSION, commandId: EXAMPLE_COMMAND, effort: "high" },
     result: dispatch(DeliveryState.QUEUED_IN_DISPATCHER),
-    resultText: "Queued for delivery",
+    resultText: "QUEUED_IN_DISPATCHER",
   }),
   rpcExample(methods.readMailbox, {
     scopedRead: true,

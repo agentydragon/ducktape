@@ -48,6 +48,7 @@ import { traceSearchUrl } from "../observability/trace_search";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { TopbarActions, TopbarTitle } from "../shell/topbar";
 import type { SessionSpec } from "../../proto/session_pb";
+import { materializationLabel } from "../sessions/materialization";
 
 // Persist only the Session ID, never instructions or setup scripts (which can contain secrets).
 function pendingCreateKey(environment: string): string {
@@ -55,23 +56,6 @@ function pendingCreateKey(environment: string): string {
 }
 
 type PendingCreate = { sessionId: string; state?: SessionStatus_Materialization; reason?: string };
-
-function sessionStateLabel(state: SessionStatus_Materialization | undefined): string {
-  switch (state) {
-    case SessionStatus_Materialization.WAITING:
-      return "Waiting for the placement owner";
-    case SessionStatus_Materialization.IN_PROGRESS:
-      return "Creating the Session";
-    case SessionStatus_Materialization.ACCEPTED:
-      return "Accepted by the placement owner";
-    case SessionStatus_Materialization.FAILED:
-      return "Session creation failed";
-    case SessionStatus_Materialization.UNKNOWN:
-      return "Session creation outcome unavailable";
-    default:
-      return "Waiting for Session status";
-  }
-}
 
 // The page's tabs, named in the URL (`?tab=`) so a tab can be linked to and survives a reload.
 const TABS = ["sessions", "egress_log", "identity", "status", "console"] as const;
@@ -347,7 +331,7 @@ export function EnvironmentPage({
             finishSessionCreate(sessionId, "failed");
           const state = session.status?.materialization;
           const reason = session.status?.reason;
-          setError(`${sessionStateLabel(state)}${reason ? `: ${reason}` : "."}`);
+          setError(`${materializationLabel(state)}${reason ? `: ${reason}` : "."}`);
         } catch (reason: unknown) {
           if (sessionNotVisible(reason)) {
             setError("The Session isn’t visible yet. Check later; this attempt is never retried.");
@@ -529,7 +513,7 @@ export function EnvironmentPage({
         <Alert ref={createProgress.shownBy} color="yellow" role="status" title="Session creation">
           <Stack gap="xs">
             <Text size="sm">
-              Session {pendingCreate.sessionId}: {sessionStateLabel(pendingCreate.state)}
+              Session {pendingCreate.sessionId}: {materializationLabel(pendingCreate.state)}
               {pendingCreate.reason ? ` — ${pendingCreate.reason}` : ""}. Check before creating another session. An
               unconfirmed attempt is never retried automatically.
             </Text>

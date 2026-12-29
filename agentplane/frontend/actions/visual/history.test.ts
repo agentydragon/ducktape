@@ -25,7 +25,7 @@ presentations("history", [
       ],
       throughCursor: 52n,
     },
-    resultText: "Completed · turn turn-8",
+    resultText: "Turn turn-8 COMPLETED",
     compactCardExpands: false,
   }),
   // A handwritten Action with no proto messages: its arguments and result are the Action Service's own JSON.
@@ -39,7 +39,7 @@ presentations("history", [
       turn: { turn_id: "turn-5", status: "TURN_STATUS_COMPLETED" },
       resume_after_cursor: "47",
     },
-    resultText: "Completed · turn turn-5",
+    resultText: "Turn turn-5 COMPLETED",
     compactCardExpands: false,
   },
   rpcExample(methods.getSessionSummary, {
@@ -47,7 +47,7 @@ presentations("history", [
     result: {
       summary: { sessionId: EXAMPLE_SESSION, committedCursor: 47n, lastTurnStatus: TurnStatus.COMPLETED },
     },
-    resultText: "Last turn Completed",
+    resultText: "Last turn COMPLETED",
     compactCardExpands: false,
   }),
 ]);

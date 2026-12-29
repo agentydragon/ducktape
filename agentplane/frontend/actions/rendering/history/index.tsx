@@ -2,10 +2,9 @@ import { Stack, Text } from "@mantine/core";
 import * as z from "zod";
 
 import { HistoryService } from "../../../../history_service/api/history_service_pb";
-import { TurnStatusSchema } from "../../../../proto/event_pb";
+import { TurnStatus, TurnStatusSchema } from "../../../../proto/event_pb";
 import { compactSessionRead, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { SessionLink } from "../../../references/links";
-import { enumLabel, sentence } from "../session_widgets";
 import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import type { ActionPresentation } from "../presentation";
@@ -31,7 +30,8 @@ const turnWaitResult = defineResultPreview(
       {result.completed && result.turn ? (
         <>
           <Text size="sm">
-            {sentence(result.turn.status.replace(/^TURN_STATUS_/, ""))} · turn {result.turn.turn_id}
+            Turn {result.turn.turn_id}{" "}
+            {TurnStatusSchema.values.find(({ name }) => name === result.turn?.status)?.localName ?? result.turn.status}
           </Text>
           {result.turn.error && <Text size="sm">{result.turn.error}</Text>}
         </>
@@ -78,7 +78,7 @@ export const historyPresentationGroup: readonly [string, ReadonlyMap<string, Act
             <Stack gap={4}>
               {result.turns.map((turn) => (
                 <Text key={turn.turnId} size="sm">
-                  {enumLabel(TurnStatusSchema, turn.status) ?? "Unfinished"} · turn {turn.turnId}
+                  Turn {turn.turnId} {turn.completedCursor !== undefined ? TurnStatus[turn.status] : "in progress"}
                 </Text>
               ))}
             </Stack>
@@ -91,12 +91,12 @@ export const historyPresentationGroup: readonly [string, ReadonlyMap<string, Act
         args: ({ args }) => <SessionLink id={args.sessionId} size="sm" />,
         result: ({ result: { summary } }) => {
           if (!summary) return <Text size="sm">No Session summary returned.</Text>;
-          const lastTurn =
-            summary.lastTurnStatus === undefined ? undefined : enumLabel(TurnStatusSchema, summary.lastTurnStatus);
           return (
             <Stack gap={4}>
               <SessionLink id={summary.sessionId} size="sm" />
-              {lastTurn && <Text size="sm">Last turn {lastTurn}</Text>}
+              {summary.lastTurnStatus !== undefined && (
+                <Text size="sm">Last turn {TurnStatus[summary.lastTurnStatus]}</Text>
+              )}
               {summary.committedCursor > 0n && (
                 <Text size="sm" c="dimmed">
                   History through cursor {summary.committedCursor}
