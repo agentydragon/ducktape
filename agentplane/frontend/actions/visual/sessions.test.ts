@@ -54,7 +54,7 @@ presentations("sessions", [
   }),
   rpcExample(methods.getSession, {
     scopedRead: true,
-    compact: [EXAMPLE_SESSION],
+    compact: [EXAMPLE_SESSION_LABEL],
     arguments: { sessionId: EXAMPLE_SESSION },
     result: {
       session: { sessionId: EXAMPLE_SESSION, status: { materialization: SessionStatus_Materialization.ACCEPTED } },
@@ -66,7 +66,7 @@ presentations("sessions", [
     scopedRead: true,
     compact: ["Up to 20 Sessions"],
     async checkReceipt(receipt) {
-      const sessionLink = receipt.getByRole("link", { name: EXAMPLE_SESSION, exact: true });
+      const sessionLink = receipt.getByRole("link", { name: EXAMPLE_SESSION_LABEL, exact: true });
       await expect(sessionLink).toHaveAttribute("href", `/sessions/${EXAMPLE_SESSION}`);
     },
     arguments: { limit: 20 },

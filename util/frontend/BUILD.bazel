@@ -299,6 +299,7 @@ ts_library(
         "//agentplane/frontend/environments:__pkg__",
         "//agentplane/frontend/identities:__pkg__",
         "//agentplane/frontend/policy:__pkg__",
+        "//agentplane/frontend/references:__pkg__",
         "//agentplane/frontend/sessions:__pkg__",
         "//agentplane/frontend/shell:__pkg__",
         "//agentplane/frontend/testing:__pkg__",
