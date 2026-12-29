@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -26,8 +25,8 @@ const (
 	pendingLoginTTL    = 10 * time.Minute
 )
 
-// OIDCConfig contains the relying-party settings and browser-session policy. Session durations
-// use their configured defaults. TokenRenewBeforeSeconds intentionally accepts zero.
+// OIDCConfig contains the relying-party settings and browser-session policy. The login lifetimes
+// must be positive; TokenRenewBeforeSeconds may be zero.
 type OIDCConfig struct {
 	Issuer                     string
 	ClientID                   string
@@ -85,10 +84,10 @@ func LoadOIDC(settings *appconfig.Oidc) (*OIDCConfig, error) {
 	c := &OIDCConfig{
 		Issuer: settings.GetIssuer(), ClientID: secrets[0], ClientSecret: secrets[1], SessionSecret: secrets[2],
 		PublicBaseURL:              settings.GetPublicBaseUrl(),
-		SessionMaxSeconds:          wholeSeconds(settings.GetSessionMax(), 7*24*time.Hour),
-		SessionIdleSeconds:         wholeSeconds(settings.GetSessionIdle(), 24*time.Hour),
-		SessionActivityStepSeconds: wholeSeconds(settings.GetSessionActivityStep(), 5*time.Minute),
-		TokenRenewBeforeSeconds:    wholeSeconds(settings.GetTokenRenewBefore(), 30*time.Second),
+		SessionMaxSeconds:          wholeSeconds(settings.GetSessionMax()),
+		SessionIdleSeconds:         wholeSeconds(settings.GetSessionIdle()),
+		SessionActivityStepSeconds: wholeSeconds(settings.GetSessionActivityStep()),
+		TokenRenewBeforeSeconds:    wholeSeconds(settings.GetTokenRenewBefore()),
 	}
 	keys, err := staticKeys(settings.GetIssuer(), settings.GetStaticEd25519Keys())
 	if err != nil {
@@ -101,9 +100,10 @@ func LoadOIDC(settings *appconfig.Oidc) (*OIDCConfig, error) {
 	return c, nil
 }
 
-// wholeSeconds is an oidc duration in whole seconds, or fallback's when the setting is absent.
-func wholeSeconds(value *durationpb.Duration, fallback time.Duration) int {
-	return int(protosettings.DurationOr(value, fallback) / time.Second)
+// wholeSeconds is an oidc duration in whole seconds; an absent one is zero, which validate refuses
+// for the login lifetimes.
+func wholeSeconds(value *durationpb.Duration) int {
+	return int(value.AsDuration() / time.Second)
 }
 
 // staticKeys decodes keys pinned for a test issuer. Only an issuer under the reserved `.test` domain
@@ -140,23 +140,13 @@ func (c OIDCConfig) validate() error {
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" || base.RawQuery != "" || base.Fragment != "" {
 		return errors.New("OIDC public base URL must be an HTTP(S) origin without query or fragment")
 	}
-	if c.SessionMaxSeconds < 0 || c.SessionIdleSeconds < 0 || c.SessionActivityStepSeconds < 0 || c.TokenRenewBeforeSeconds < 0 {
-		return errors.New("OIDC session settings must be non-negative")
+	if c.SessionMaxSeconds <= 0 || c.SessionIdleSeconds <= 0 || c.SessionActivityStepSeconds <= 0 {
+		return errors.New("OIDC session_max, session_idle and session_activity_step must be positive")
+	}
+	if c.TokenRenewBeforeSeconds < 0 {
+		return errors.New("OIDC token_renew_before must be non-negative")
 	}
 	return nil
-}
-
-func (c OIDCConfig) withDefaults() OIDCConfig {
-	if c.SessionMaxSeconds == 0 {
-		c.SessionMaxSeconds = 604800
-	}
-	if c.SessionIdleSeconds == 0 {
-		c.SessionIdleSeconds = 86400
-	}
-	if c.SessionActivityStepSeconds == 0 {
-		c.SessionActivityStepSeconds = 300
-	}
-	return c
 }
 
 // Config wires persistence and OIDC into an Auth instance.

@@ -21,7 +21,14 @@ from agentplane.app import config_pb2
 from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import BrowserCertificate
 from agentplane.app.testing.connect import procedure
-from agentplane.app.testing.go_app import AppProcess, OIDCProviderOptions, message_dict, oidc_provider, spawn_go_app
+from agentplane.app.testing.go_app import (
+    AppProcess,
+    OIDCProviderOptions,
+    message_dict,
+    oidc_provider,
+    oidc_settings,
+    spawn_go_app,
+)
 from agentplane.controlplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
@@ -331,7 +338,7 @@ async def app_process(
                 )
                 settings["session_dispatcher_target"] = gateway.target
                 settings["session_dispatcher_tls"] = message_dict(gateway.tls)
-            oidc = config_pb2.Oidc(
+            oidc = oidc_settings(
                 issuer=issuer,
                 public_base_url=certificate.url if certificate is not None else f"http://127.0.0.1:{port}",
             )

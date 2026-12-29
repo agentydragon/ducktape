@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"google.golang.org/protobuf/proto"
@@ -12,7 +13,11 @@ import (
 )
 
 func oidcSettings(issuer, publicBaseURL string, keys ...string) *appconfig.Oidc {
-	return &appconfig.Oidc{Issuer: proto.String(issuer), PublicBaseUrl: proto.String(publicBaseURL), StaticEd25519Keys: keys}
+	return &appconfig.Oidc{
+		Issuer: proto.String(issuer), PublicBaseUrl: proto.String(publicBaseURL), StaticEd25519Keys: keys,
+		SessionMax: durationpb.New(time.Hour), SessionIdle: durationpb.New(10 * time.Minute),
+		SessionActivityStep: durationpb.New(time.Minute), TokenRenewBefore: durationpb.New(45 * time.Second),
+	}
 }
 
 func clearOIDCSecretEnv(t *testing.T) {
@@ -55,26 +60,33 @@ func TestLoadOIDCRequiresCompleteSecretInputsWhenStaticSettingsExist(t *testing.
 	}
 }
 
-func TestLoadOIDCUsesDefaultsAndPreservesExplicitTokenRenewZero(t *testing.T) {
+func TestLoadOIDCPreservesExplicitTokenRenewZero(t *testing.T) {
 	clearOIDCSecretEnv(t)
 	setOIDCSecretEnv(t)
 	settings := oidcSettings("https://auth.example.test/", "https://app.example.test")
-	config, err := LoadOIDC(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.SessionMaxSeconds != 604800 || config.SessionIdleSeconds != 86400 ||
-		config.SessionActivityStepSeconds != 300 || config.TokenRenewBeforeSeconds != 30 {
-		t.Fatalf("OIDC defaults = %+v", config)
-	}
-
 	settings.TokenRenewBefore = durationpb.New(0)
-	config, err = LoadOIDC(settings)
+	config, err := LoadOIDC(settings)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if config.TokenRenewBeforeSeconds != 0 {
 		t.Fatalf("explicit token renew zero changed to %d", config.TokenRenewBeforeSeconds)
+	}
+}
+
+func TestLoadOIDCRefusesAMissingLoginLifetime(t *testing.T) {
+	clearOIDCSecretEnv(t)
+	setOIDCSecretEnv(t)
+	for name, clear := range map[string]func(*appconfig.Oidc){
+		"session_max":           func(s *appconfig.Oidc) { s.SessionMax = nil },
+		"session_idle":          func(s *appconfig.Oidc) { s.SessionIdle = nil },
+		"session_activity_step": func(s *appconfig.Oidc) { s.SessionActivityStep = nil },
+	} {
+		settings := oidcSettings("https://auth.example.test/", "https://app.example.test")
+		clear(settings)
+		if config, err := LoadOIDC(settings); err == nil || config != nil {
+			t.Errorf("without %s = (%+v, %v), want an error", name, config, err)
+		}
 	}
 }
 

@@ -311,14 +311,26 @@ message Oidc {
   string issuer = 1 [(buf.validate.field).required = true];
   // The app's public origin used to build the redirect URI.
   string public_base_url = 2 [(buf.validate.field).required = true];
-  // How long a login lasts at most, however it is used. Absent means 7 days.
-  google.protobuf.Duration session_max = 8 [(buf.validate.field).duration.gte = {seconds: 1}];
-  // How long a login lasts without an authenticated request. Absent means 1 day.
-  google.protobuf.Duration session_idle = 9 [(buf.validate.field).duration.gte = {seconds: 1}];
-  // Activity moves the idle deadline only once it would move by more than this. Absent means 5 minutes.
-  google.protobuf.Duration session_activity_step = 10 [(buf.validate.field).duration.gte = {seconds: 1}];
-  // Renew the login access token once it is this close to expiry. Absent means 30s.
-  google.protobuf.Duration token_renew_before = 11 [(buf.validate.field).duration.gte = {}];
+  // How long a login lasts at most, however it is used.
+  google.protobuf.Duration session_max = 8 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {seconds: 1}
+  ];
+  // How long a login lasts without an authenticated request.
+  google.protobuf.Duration session_idle = 9 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {seconds: 1}
+  ];
+  // Activity moves the idle deadline only once it would move by more than this.
+  google.protobuf.Duration session_activity_step = 10 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {seconds: 1}
+  ];
+  // Renew the login access token once it is this close to expiry. Zero renews only an expired token.
+  google.protobuf.Duration token_renew_before = 11 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {}
+  ];
   // Unpadded base64url Ed25519 public keys verifying bearer ID tokens in place of the issuer's discovered keys; empty
   // uses discovery.
   repeated string static_ed25519_keys = 7 [(buf.validate.field).repeated.unique = true];

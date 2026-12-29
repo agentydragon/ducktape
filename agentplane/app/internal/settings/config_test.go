@@ -396,7 +396,7 @@ func TestOIDCComesFromTheFileAndSecretInputs(t *testing.T) {
 	settings := requiredSettings()
 	settings["oidc"] = map[string]any{
 		"issuer": "https://auth.example.test/application/o/agentplane/", "public_base_url": "https://app.example.test",
-		"token_renew_before": "0s",
+		"session_max": "3600s", "session_idle": "600s", "session_activity_step": "60s", "token_renew_before": "0s",
 	}
 	writeSettings(t, settings)
 	t.Setenv("AGENTPLANE_OIDC_CLIENT_ID", "client")
@@ -407,7 +407,7 @@ func TestOIDCComesFromTheFileAndSecretInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.OIDC == nil || c.OIDC.Issuer != "https://auth.example.test/application/o/agentplane/" || c.OIDC.ClientSecret != "client-secret" ||
-		c.OIDC.SessionMaxSeconds != 604800 || c.OIDC.TokenRenewBeforeSeconds != 0 {
+		c.OIDC.SessionMaxSeconds != 3600 || c.OIDC.TokenRenewBeforeSeconds != 0 {
 		t.Fatalf("OIDC settings = %+v", c.OIDC)
 	}
 }

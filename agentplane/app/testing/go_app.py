@@ -212,6 +212,18 @@ def _unused_peers(directory: Path) -> dict[str, object]:
     }
 
 
+def oidc_settings(*, issuer: str, public_base_url: str) -> config_pb2.Oidc:
+    """The App's oidc section with staging's login lifetimes."""
+    return config_pb2.Oidc(
+        issuer=issuer,
+        public_base_url=public_base_url,
+        session_max=Duration(seconds=604800),
+        session_idle=Duration(seconds=86400),
+        session_activity_step=Duration(seconds=300),
+        token_renew_before=Duration(seconds=30),
+    )
+
+
 def message_dict(message: Message) -> dict[str, object]:
     return MessageToDict(message, preserving_proto_field_name=True)
 
