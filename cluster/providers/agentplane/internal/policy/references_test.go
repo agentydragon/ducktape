@@ -489,7 +489,7 @@ func TestPolicySetPinsSurviveObservation(t *testing.T) {
 	bound := &v1alpha1.BoundIdentitySelector{Name: "worker", UID: "original"}
 	cr.Spec.ForProvider.Grants = []v1alpha1.Grant{
 		{Session: &v1alpha1.SessionAccess{Operations: []string{"OPERATION_READ"}, TargetIdentity: v1alpha1.SessionIdentity{Name: "worker", UID: "original"}}},
-		{Environment: &v1alpha1.EnvironmentAccess{Operations: []string{"OPERATION_RESUME"}, Environments: []v1alpha1.EnvironmentSelector{{Sandbox: &v1alpha1.EnvironmentTarget{Name: "environment", UID: "target"}, BoundIdentity: bound}}}},
+		{Environment: &v1alpha1.EnvironmentAccess{Operations: []string{"OPERATION_RESUME"}, Environments: []v1alpha1.EnvironmentSelector{{Environment: &v1alpha1.EnvironmentTarget{Name: "environment", UID: "target"}, BoundIdentity: bound}}}},
 	}
 	stored, err := policySetDesired(t.Context(), service, cr, nil)
 	if err != nil {

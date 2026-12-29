@@ -64,7 +64,7 @@ func TestLoadChecksTheEnvironmentServicePeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := load(t, validConfig+strings.Replace(environmentService, "sandbox-controller", "policy-controller", 1)); err == nil {
-		t.Fatal("accepted an EnvironmentService peer that is not the Sandbox Controller")
+		t.Fatal("accepted an EnvironmentService peer that is not the Environment Controller")
 	}
 	if err := load(t, validConfig+strings.Replace(environmentService, "crossplane-provider-agentplane", "actions", 1)); err == nil {
 		t.Fatal("accepted an EnvironmentService caller that is not the provider")
