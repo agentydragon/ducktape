@@ -223,13 +223,13 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 func TestHostProcessTargetsAreAccepted(t *testing.T) {
 	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
 	settings = strings.Replace(settings, "gateway_target: 'runtime-gateway.agentplane.svc:8082'",
-		"runner_control_target_template: 127.0.0.1:41001", 1)
+		"gateway_target: 127.0.0.1:41001", 1)
 	c, err := loadTestConfig(t, settings)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := c.settings.GetGatewayTarget(); got != "127.0.0.1:41001" {
-		t.Fatalf("legacy gateway address resolved to %q", got)
+		t.Fatalf("host gateway address resolved to %q", got)
 	}
 }
 

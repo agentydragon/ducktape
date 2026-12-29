@@ -87,7 +87,6 @@ message Settings {
   agentplane.net.peertls.ClientTLS gateway_tls = 9 [(buf.validate.field).required = true];
   // Fixed Runtime gateway address.
   string gateway_target = 10 [
-    json_name = "runner_control_target_template",
     default = "runtime-gateway:8082",
     (buf.validate.field).string.not_contains = "{",
     (buf.validate.field).string.min_len = 1
