@@ -139,7 +139,7 @@ presentations("environments", [
       inboxTags: ["review"],
     },
     pendingText: [
-      "A Pod acting as Identity example-, requesting 2 CPU and 8Gi memory, limited to 4 CPU, 16Gi memory, and 20Gi ephemeral storage.",
+      "A Pod acting as example-, requesting 2 CPU and 8Gi memory, limited to 4 CPU, 16Gi memory, and 20Gi ephemeral storage.",
       "Its workspace is volume new-workspace.",
       "Its harness store is volume new-harness-store.",
       "It suspends after 30 minutes idle, and a new message resumes it.",
@@ -150,7 +150,7 @@ presentations("environments", [
   }),
   rpcExample(methods.deleteEnvironment, {
     arguments: { environmentUid: "suspended-environment" },
-    pendingText: ["Begins tearing down Environment suspende. Its retained volumes become available afterwards."],
+    pendingText: ["Begins tearing down suspende. Its retained volumes become available afterwards."],
     result: {},
     resultText: "Teardown started.",
   }),
