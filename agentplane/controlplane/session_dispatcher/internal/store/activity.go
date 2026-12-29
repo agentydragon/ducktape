@@ -19,11 +19,11 @@ import (
 )
 
 var environmentActivityLease = lease.Table{
-	Name: "sandbox_activity_watch", Key: []string{"sandbox_uid"}, Holder: "holder", Until: "expires_at",
+	Name: "session_activity_watch", Key: []string{"environment_uid"}, Holder: "holder", Until: "expires_at",
 }
 
 var samplerActivityLease = lease.Table{
-	Name: "sandbox_activity_watch", Key: []string{"central_sampler"}, Holder: "holder", Until: "expires_at",
+	Name: "session_activity_watch", Key: []string{"central_sampler"}, Holder: "holder", Until: "expires_at",
 }
 
 type ActivityEnvironment struct{ Name, UID string }
@@ -279,7 +279,7 @@ func (s *Store) ActivityEnvironments(ctx context.Context, after int64) (map[Acti
 			return nil, after, err
 		}
 		if placement.PlacementOf(spec) == placement.EnvironmentHosted {
-			keys[ActivityEnvironment{Name: row.SandboxName, UID: row.SandboxUID}] = struct{}{}
+			keys[ActivityEnvironment{Name: row.EnvironmentName, UID: row.EnvironmentUID}] = struct{}{}
 		}
 	}
 	return keys, after, nil
@@ -317,7 +317,7 @@ func (s *Store) RenewActivity(ctx context.Context, owner ActivityOwner) error {
 }
 
 // Serialize the first continuation with deletion of its independent Volume.
-// Legacy Sandbox-owned stores have no Volume row; retired rows are tombstones.
+// Legacy Environment-owned stores have no Volume row; retired rows are tombstones.
 func lockHarnessStore(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) error {
 	shared, err := q.EnvironmentRecordsPresent(ctx)
 	if err != nil || !shared {

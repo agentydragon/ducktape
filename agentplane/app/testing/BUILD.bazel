@@ -114,11 +114,23 @@ py_library(
 )
 
 py_library(
+    name = "frontend_readiness",
+    srcs = ["frontend_readiness.py"],
+    deps = ["@pypi//httpx"],
+)
+
+py_library(
+    name = "browser_diagnostics",
+    srcs = ["browser_diagnostics.py"],
+)
+
+py_library(
     name = "http2_proxy",
     srcs = ["http2_proxy.py"],
     data = ["http2_proxy.conf.j2"],
     deps = [
         ":browser_certificate",
+        ":frontend_readiness",
         "//agentplane/frontend/serving/testing:image",
         "//devinfra/oci",
         "//testing:container_logs",
@@ -162,6 +174,7 @@ py_library(
     srcs = ["session_browser.py"],
     deps = [
         ":browser_certificate",
+        ":browser_diagnostics",
         ":history",
         ":history_probe",
         ":http2_proxy",
@@ -196,7 +209,7 @@ py_test(
     size = "small",
     srcs = ["test_session_browser_diagnostics.py"],
     deps = [
-        ":session_browser",
+        ":browser_diagnostics",
         "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -304,7 +317,7 @@ py_test(
     size = "medium",
     srcs = ["test_http2_proxy.py"],
     deps = [
-        ":http2_proxy",
+        ":frontend_readiness",
         "//:conftest",
         "@pypi//httpx",
         "@pypi//pytest",

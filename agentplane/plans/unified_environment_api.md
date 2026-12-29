@@ -153,7 +153,7 @@ CreateEnvironment {name: build-2, actingIdentityUid: A,
 ```
 
 **Current: operator app launches a native Session.** The staging presets
-request a 50 GiB workspace and a 5 GiB HarnessStore in the template’s pool.
+request a 50 GiB workspace and a 5 GiB HarnessStore.
 For an existing workspace, skip the first call.
 
 ```text
@@ -161,8 +161,8 @@ CreateVolume {uid: V, poolUid: D, purpose: VOLUME_PURPOSE_WORKSPACE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "53687091200"} → {volume: {uid: V}}
 CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "5368709120"} → {volume: {uid: H}}
-CreateEnvironment {name: review-1, template: environment-tools, actingIdentityUid: I,
-  workspaceVolumeUid: V, harnessStoreUid: H} → {uid: G}
+CreateEnvironment {name: review-1, actingIdentityUid: I,
+  spec: {workspace: {volumeUid: V}, harnessStoreUid: H, kubernetesPod: pod}} → {uid: G}
 CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/project,
   placement: {environmentHosted: {environmentUid: G, harness: HARNESS_CODEX}}}} → {session: {sessionId: S}}
 ```
@@ -196,12 +196,11 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
 
 - Callers pass a full spec. The service validates it and checks it against what the caller may do.
   A template is a convenience for filling in a spec, never a requirement.
-- The spec is Agentplane's own typed message with a flat `oneof`: `kubernetes_pod`, later
+- The spec is Agentplane's own typed message with a flat `oneof`: `kubernetes_pod` or
   `kubernetes_vm`. The Kubernetes variants expose Kubernetes-shaped details. Another backend, such as
   Docker, would be another variant.
 - Agentplane manages the images it ships, such as the Environment Runtime and executor, and keeps
-  them current. They are not caller fields. Flux image automation could write their versions to a
-  ConfigMap. Today it pins them [inside each template](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml).
+  them current. They are not caller fields.
 - A running Environment picks up new images on suspend and resume, as today.
 - The workspace and HarnessStore sit beside the backend `oneof`, not inside it: they name Agentplane
   Volumes. The service checks that the chosen backend can attach each Volume's pool and layout.
@@ -241,7 +240,7 @@ Stopping preserves attachments; deletion releases them after teardown.
 ### Split up templates
 
 An [`EnvironmentTemplate`](../controlplane/environments/templatespec/types.go) mixes the caller's
-choices, Agentplane's own Pod setup and a name for both. `CreateEnvironment` requires one, and the
+choices, Agentplane's own Pod setup and a name for both. The
 controller [rereads it at each start](../controlplane/environments/SPEC.md). Split it
 (operator approved, 2026-12-28):
 
@@ -260,28 +259,19 @@ This can finish on its own, before any [execution work](#first-milestone-run-a-c
 (operator, 2026-12-28). It covers only what the app launches today: Pods and VMs with a HarnessStore
 and retained workspace. Scratch storage and Pods without a HarnessStore come later.
 
-1. **Accept a typed Pod spec** as an alternative to a template name and store it on the Environment.
-   Include Kubernetes-style resource requests and limits, and today's Volume UIDs. The controller builds the Pod from the spec and one
-   ConfigMap holding Agentplane's setup. Generate the ConfigMap and the templates from the same code.
-   Leave templates and Environments launched from them unchanged.
-   - **Images:** the ConfigMap has one key per image. Flux keeps committing tags to
-     [`image-pins`](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml), and Kustomize
-     fills them in there. The controller reads it through the Kubernetes API at each start. Do not mount
-     it: Reloader would restart `sessions` on every new image and reset idle timers.
-   - **Updates:** a running Environment keeps its images until it stops. Check that a new image arrives
-     on suspend and resume. Later, the app could show that a restart would apply newer ones.
-   - **BuildBuddy API key:** templates and the setup no longer mount it (operator, 2026-12-28).
-     [Agents get it another way](task_dag.md#buildbuddy_key_from_secret--give-agents-the-buildbuddy-key-through-kubernetes).
-   - **Check:** launch through the manually approved `environments/create` Action. The Pod must match a
-     template launch except for the choices made.
-2. **Switch the app's Pod launches.** Presets hold specs and the form sends one. A preset has one
-   name, such as `public-coder`, and no separate title (operator, 2026-12-28). Existing Environments
-   store that name, so keep the current ones. Replace the
-   [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto)'s lookup by template name.
-3. **Add VMs** to the spec, with the VM's setup in a ConfigMap too, and switch their launches.
-4. **Convert remaining Environments.** Copy their template's choices into their records.
-5. **Delete templates:** the request field, RPCs, table, writer role, Crossplane kind and provider
-   controller. Count Environments that still use one first.
+1. **Check [typed specs](../controlplane/environments/internal/service/SPEC.md#typed-specs) in staging.**
+   Launch a Pod and a VM from the app. Each must match a template launch except for the choices made.
+   Check that a new image arrives on suspend and resume. Later, the
+   app could show that a restart would apply newer ones.
+2. **Delete templates:** the request field and `accept_template_creates`, RPCs, table, writer role, Crossplane
+   kind, provider
+   controller and [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto) lookup. Count
+   Environments without a spec first: one launched from a template during the rollout of the conversion can have
+   missed it. Move the system tests that launch from templates to specs. Also finish the `CLEANUP` in
+   [`EnvironmentPreset`](../app/public_config.proto).
+
+Later: let callers choose a VM's size. Its Runtime's own limits are
+[configured separately](../env/config.proto) (`GuestResources`), so they must first follow from the VM's size.
 
 ### Additional backends
 

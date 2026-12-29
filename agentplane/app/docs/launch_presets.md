@@ -12,32 +12,29 @@ lock them or grant capabilities beyond the caller's authority.
 The first concrete preset is `public-coder`: a Codex runner Environment composing the `basic` and
 `github-agentydragon-agent` egress `PolicySet`s, a runner-owned workspace initialization script, and a Codex Session
 default. Staging also publishes `public-coder-ducktape` and
-`public-coder-ducktape-ssd`; the latter selects the SSD `environment-tools` template while
+`public-coder-ducktape-ssd`; the latter allocates its Volumes in the SSD pool while
 retaining the same GitHub write policy and Session setup.
 
 ## Split and ownership
 
 An `EnvironmentPreset` owns what is established by or needed to initialize an Environment:
 
-- the `SandboxTemplate` selection;
+- what it runs on: `kubernetes_pod` with its resources, or `kubernetes_vm`;
 - egress policy selections;
 - action policy set selections, editable at launch like the egress selections and written as one
   `PolicyBinding` per launched Environment;
 - persistent workspace/runtime settings.
 
-Set either or both storage defaults on an EnvironmentPreset to allocate retained
-volumes when the operator clicks **New environment**:
+Every launch attaches a workspace and a harness store. A preset can fill in the pool and size of new ones:
 
 ```yaml
-workspace: { pool_name: builds, layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacity_bytes: "21474836480" }
-harness_store: { pool_name: durable, layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacity_bytes: "8000000000" }
+workspace: { pool_name: builds, capacity_bytes: "21474836480" }
+harness_store: { pool_name: durable, capacity_bytes: "8000000000" }
 ```
 
 Use a positive byte count. The form displays the example workspace as 20 GiB
-and the harness store as 8000000000 bytes. Match each layout to the runtime
-template. Harness stores require `VOLUME_LAYOUT_DIRECTORY_TREE`. Workspaces
-also support `VOLUME_LAYOUT_RAW_DISK_IMAGE` and `VOLUME_LAYOUT_BLOCK_FILESYSTEM`.
-Omit a slot to keep its template default. The form resolves
+and the harness store as 8000000000 bytes. The form picks the layouts: a Pod's workspace is a
+directory tree and a VM's a block filesystem. Without a slot's defaults, the operator chooses its pool. The form resolves
 pool names to UIDs through the operator's pool inventory. A retry uses the
 original UIDs even if a pool name has since been reused. Roll out app support
 and provision the pools before enabling these defaults.

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
+	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 )
@@ -80,7 +81,7 @@ func (transport tlsProxyTransport) dial(ctx context.Context, address string) (ne
 	if err != nil {
 		return nil, err
 	}
-	tlsConnection, err := peertls.ClientTLSConnection(dialContext, connection, transport.security)
+	tlsConnection, err := httptls.ClientConn(dialContext, connection, transport.security)
 	if err != nil {
 		_ = connection.Close()
 		return nil, err

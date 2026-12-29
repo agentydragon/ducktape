@@ -71,6 +71,7 @@ type Service struct {
 	workloadInspector      requester.Inspector
 	registrationWatch      policypb.PolicyServiceClient
 	minimumIdleSuspend     time.Duration
+	acceptTemplateCreates  bool
 }
 
 // New serves namespace's Sandboxes; identities resolves the live incarnation of Identities in namespace.
@@ -102,6 +103,7 @@ func New(
 		workloadInspector:      options.WorkloadInspector,
 		registrationWatch:      options.RegistrationWatch,
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
+		acceptTemplateCreates:  options.AcceptTemplateCreates,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		volumeManagers:         options.VolumeManagers,
@@ -142,6 +144,8 @@ type Options struct {
 	StoragePoolWriters sets.Set[string]
 	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
 	MinimumIdleSuspendAfter time.Duration
+	// AcceptTemplateCreates lets CreateEnvironment take a template name instead of a spec.
+	AcceptTemplateCreates bool
 }
 
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.
@@ -604,6 +608,9 @@ func (s *Service) describe(
 	descriptor.Configuration.Instructions = &environmentpb.TextFact{Availability: environmentpb.Availability_AVAILABILITY_ABSENT}
 	descriptor.Configuration.ConfigurationsAvailability = environmentpb.Availability_AVAILABILITY_UNAVAILABLE
 	template, known := s.runtime.Templates[object.Spec.Template]
+	if object.Spec.Backend != nil && s.runtime.TypedSpecs != nil {
+		template, known = *s.runtime.TypedSpecs, true
+	}
 	if !known {
 		return descriptor, nil
 	}

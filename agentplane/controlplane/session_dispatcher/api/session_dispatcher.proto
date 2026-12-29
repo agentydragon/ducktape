@@ -20,7 +20,7 @@ import "google/protobuf/empty.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb";
 
 // One RPC per command, mirroring the runner's. Each stores the command durably and answers with its
-// `Dispatch` in `DELIVERY_STATE_QUEUED_IN_DISPATCHER`, or fail `NOT_FOUND` for a Sandbox that does not exist;
+// `Dispatch` in `DELIVERY_STATE_QUEUED_IN_DISPATCHER`, or fail `NOT_FOUND` for an Environment that does not exist;
 // none waits for delivery. `command_id` is the
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
@@ -29,7 +29,12 @@ service SessionDispatcherService {
 
   // The destination Session determines ownership. Source authorization happens
   // asynchronously at the provider. A successful create can still be pending.
-  rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {}
+  rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Use caller_identity to watch exactly one source (session, threads, actions or github). The caller must own the receiving Session's inbox. Choose a fresh idempotency_key and reuse the identical request on retry. An absent accepted field means pending. Lifetime is 1 to 30 days, default 7."
+    };
+  }
   // Operator-only launch helper for the authored Thread trial.
   rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -48,8 +53,18 @@ service SessionDispatcherService {
       description: "Inspect one subscription using the inbox owner's caller Identity. The Action Service profile cannot fetch individual subscriptions. Use a subscription_id from an inbox event to check the source, expiry and provider decision. An absent accepted field means the decision is pending."
     };
   }
-  rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {}
-  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {}
+  rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Use caller_identity as the inbox owner to reset a watch's lifetime to 1 to 30 days from now (default 7). Supply the current version from GetSubscription. On ABORTED, recheck the watch before deciding whether to renew."
+    };
+  }
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Use caller_identity as the inbox owner to stop one watch. This preserves inbox entries and does not cancel the watched work. Use a fresh idempotency key to watch again."
+    };
+  }
   // Start at zero for current state. Apply upserts by ID through caught_up,
   // then follow changes. Intermediate states can coalesce. Resume after the
   // last version received on lease expiry (EOF) or transport failure.
@@ -109,7 +124,7 @@ service SessionDispatcherService {
   rpc UnarchiveSession(UnarchiveSessionRequest) returns (UnarchiveSessionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Reserve the Session before owner admission. Native delivery waits for the Sandbox
+  // Reserve the Session before owner admission. Native delivery waits for the Environment
   // to be Ready. Central V1 still requires an exact executor but can open while suspended.
   // A missing target fails NOT_FOUND and a different current UID fails FAILED_PRECONDITION
   // before recording. An authorized retry with the same session_id and immutable request
@@ -178,7 +193,7 @@ service SessionDispatcherService {
   rpc BatchGetDispatches(BatchGetDispatchesRequest) returns (BatchGetDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Current Dispatch rows of a Session or Sandbox, followed by versioned row updates.
+  // Current Dispatch rows of a Session or Environment, followed by versioned row updates.
   // CaughtUp checkpoints may repeat; every frame carries a resumable position. No token requests
   // a fresh snapshot. Cursors below the retained legacy floor return OUT_OF_RANGE; surface the loss and resync.
   rpc WatchDispatches(WatchDispatchesRequest) returns (stream WatchDispatchesResponse) {
@@ -258,10 +273,10 @@ service SessionDispatcherService {
   // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
   // many unacknowledged messages fails `RESOURCE_EXHAUSTED`.
   //
-  // An Identity workload sends as itself: its credential names the sender and its Sandbox, and the
+  // An Identity workload sends as itself: its credential names the sender and its Environment, and the
   // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
   // Identity without a grant; any other Identity needs a `session_inbox_access` rule allowing
-  // `send_message` to the Session's Sandbox, else `PERMISSION_DENIED`. A Dispatcher service caller
+  // `send_message` to the Session's Environment, else `PERMISSION_DENIED`. A Dispatcher service caller
   // supplies an already verified sender UID. Names, when supplied with UIDs,
   // are checked labels. A retry retains the first message's attribution.
   rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
@@ -1057,8 +1072,8 @@ message MailboxSubscription {
 }
 
 message SubscriptionRef {
-  string session_id = 1;
-  string subscription_id = 2;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
+  string subscription_id = 2 [(buf.validate.field).string.min_len = 1];
 }
 
 message CreateSubscriptionResponse {
@@ -1075,8 +1090,8 @@ message GetSubscriptionResponse {
 }
 
 message CancelSubscriptionRequest {
-  string session_id = 1;
-  string subscription_id = 2;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
+  string subscription_id = 2 [(buf.validate.field).string.min_len = 1];
 }
 
 message CancelSubscriptionResponse {
@@ -1084,10 +1099,10 @@ message CancelSubscriptionResponse {
 }
 
 message RenewSubscriptionRequest {
-  SubscriptionRef subscription = 1;
-  int64 version = 2;
+  SubscriptionRef subscription = 1 [(buf.validate.field).required = true];
+  int64 version = 2 [(buf.validate.field).int64.gt = 0];
   // From the time of renewal, 1 to 30 days. Defaults to 7.
-  optional int32 lifetime_days = 3;
+  optional int32 lifetime_days = 3 [(buf.validate.field).int32 = {gte: 1, lte: 30}];
 }
 
 message RenewSubscriptionResponse {

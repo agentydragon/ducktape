@@ -801,6 +801,7 @@ flowchart LR
     SESSION_LAUNCH_FRICTION[Alongside: fewer clicks on reused environments]
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
     SERVICE_CALLER_METHOD_MAP[Candidate: one map of callers to RPCs]
+    DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
@@ -946,6 +947,28 @@ Service's authority. Keep approval in policy: an annotation must not grant acces
 
 **Exit:** annotating one more RPC on a published service makes it an Action with no other source or
 settings change.
+
+### `DATABASE_READER_DESIGN` — whether to restore read-only SQL access to the service databases
+
+**Unscheduled; operator, 2026-12-28.** The `agentplane_reader` login let a chosen agent query reviewed
+tables in every service database. It was switched off because Jobs outside the owning services granted
+its access, and one deadlocked a `sessions` deploy
+([#28787](https://github.com/agentydragon/ducktape/pull/28787)). First settle who owns database roles
+and how their permissions are managed. Then decide whether to restore it.
+
+- **Need:** which diagnostics lack a service API. The
+  [approval friction skill](../skills/approval_friction/SKILL.md) now needs direct `kubectl`.
+- **Ownership:** recommended, CNPG creates the role and each service's migrations grant its tables.
+  [#28825](https://github.com/agentydragon/ducktape/pull/28825) did this, closed unmerged; its
+  migration numbers are stale. A missing role would then stop a service from starting on a fresh database.
+- **Exclusions:** keep browser sessions, OAuth tokens, state and verifiers, and Web Push keys and
+  endpoints unreadable, with a test on the migrated schema.
+
+Until then [CNPG](../../cluster/cdk8s/agentplane/database.py) keeps the role without login, because the
+databases still hold its grants.
+
+**Exit:** the reader is restored under the chosen ownership, or its grants are revoked in every
+database and the role is dropped.
 
 ### `PAGE_TITLE_BAR` — one title bar layout across pages
 
@@ -3022,7 +3045,7 @@ the Environments record store's (`environment_records.environments_goose_version
 [`environments/migrations/`](../controlplane/environments/migrations/migrations.go)).
 Merge them into one history under `controlplane/migrations/`, the `<component>/migrations/` layout,
 with one baseline adopted at both recorded versions. Decide whether `environment_records` folds into
-`public`; reader grants name that schema ([`reader_tables.py`](../../cluster/cdk8s/agentplane/reader_tables.py)).
+`public`.
 Keep every row in place, and check that a fresh install and an adopted copy of staging end with the
 same schema.
 

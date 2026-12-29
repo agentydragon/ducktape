@@ -116,16 +116,17 @@ async def environment_scope(
             name: str,
             *,
             template: str | None = None,
+            spec: environment_service_pb2.EnvironmentSpec | None = None,
             policies: list[str] | None = None,
             preset: str | None = None,
             idle_suspend_after_seconds: int | None = None,
         ) -> environment_service_pb2.EnvironmentDescriptor:
             if template is None:
-                template = POD_TEMPLATE
+                template = "" if spec is not None else POD_TEMPLATE
             with phase_tracer.start_as_current_span(
                 "system_test.sandbox.create", attributes={"sandbox.name": name, "sandbox.template": template}
             ):
-                request = environment_service_pb2.CreateEnvironmentRequest(name=name, template=template)
+                request = environment_service_pb2.CreateEnvironmentRequest(name=name, template=template, spec=spec)
                 if preset is not None:
                     request.preset = preset
                 if idle_suspend_after_seconds is not None:

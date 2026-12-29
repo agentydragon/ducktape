@@ -60,6 +60,10 @@ def _is_vm_template(doc: dict[str, Any]) -> bool:
     return doc["kind"] == "EnvironmentTemplate" and "vm" in doc["spec"]["forProvider"]
 
 
+def _is_vm_setup(doc: dict[str, Any]) -> bool:
+    return doc["kind"] == "ConfigMap" and "vm.json" in doc.get("data", {})
+
+
 def test_fixture_policy_sets_only_grant_identity_rules(full_fixture: rendered_fixture.RenderedFixture) -> None:
     policies = [obj for obj in full_fixture.objects if obj["kind"] == "PolicySet"]
     assert policies
@@ -159,8 +163,8 @@ def test_host_root_fixture_attaches_only_the_guest_root_as_a_read_only_host_disk
             root_volume if volume["name"] == root_disk["name"] else volume for volume in expected["volumes"]
         ]
         assert host_spec == expected, name
-    container_objects = [doc for doc in container.objects if not _is_vm_template(doc)]
-    host_objects = [doc for doc in host.objects if not _is_vm_template(doc)]
+    container_objects = [doc for doc in container.objects if not (_is_vm_template(doc) or _is_vm_setup(doc))]
+    host_objects = [doc for doc in host.objects if not (_is_vm_template(doc) or _is_vm_setup(doc))]
     assert host_objects == container_objects
 
 
@@ -651,6 +655,10 @@ def test_libvirt_monitor_debug_is_opt_in_and_confined_to_test_vms(vm_fixture: re
 
     vm_sandboxes.select_libvirt_monitor_debug(objects, enabled=True)
     for before, after in zip(original, objects, strict=True):
+        if _is_vm_setup(before):
+            labels = json.loads(after["data"]["vm.json"])["template"]["metadata"]["labels"]
+            assert labels["debugLogs"] == "true"
+            continue
         if not _is_vm_template(before):
             assert after == before
             continue

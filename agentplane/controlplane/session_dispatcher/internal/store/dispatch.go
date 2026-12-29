@@ -36,7 +36,7 @@ type Dispatch struct {
 	CreatedAt, UpdatedAt            time.Time
 }
 
-// dispatchFrom converts a stored dispatch row. Its Sandbox address is the receipt's, when it has one.
+// dispatchFrom converts a stored dispatch row. Its Environment address is the receipt's, when it has one.
 func dispatchFrom(r sqlcdb.Dispatch) (*Dispatch, error) {
 	d := &Dispatch{
 		DeliveryAttempted: r.DeliveryAttempted, Position: r.Position, CommandID: r.CommandID, SessionID: r.SessionID,
@@ -104,7 +104,7 @@ func operation(command *commandpb.Command) (commandpb.Operation, error) {
 // and target binding in the same transaction, including for privileged service callers.
 func (s *Store) Enqueue(ctx context.Context, sessionID, environmentName, environmentUID string, command *commandpb.Command, caller Caller) (*Dispatch, error) {
 	if command == nil || command.GetCommandId() == "" || sessionID == "" || environmentName == "" {
-		return nil, errors.New("command_id, session_id and sandbox are required")
+		return nil, errors.New("command_id, session_id and environment are required")
 	}
 	if err := ValidateCaller(caller); err != nil {
 		return nil, err
@@ -146,7 +146,7 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, environmentName, environ
 	return result, err
 }
 
-// enqueueLocked stores the command in tx, which already holds the Sandbox deletion fence and Session lock.
+// enqueueLocked stores the command in tx, which already holds the Environment deletion fence and Session lock.
 func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, sessionID, environmentName, environmentUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
 	session, err := shareSessionForCaller(ctx, q, sessionID, caller)
 	if errors.Is(err, sql.ErrNoRows) {

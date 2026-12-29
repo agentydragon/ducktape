@@ -54,7 +54,7 @@ message Settings {
     expression: "this.gateway_tls.client_uri == 'spiffe://agentplane/sessions'"
   };
 
-  // Namespace of Agentplane Sandboxes.
+  // Namespace of Agentplane Environments.
   string sandbox_namespace = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
@@ -88,7 +88,7 @@ message Settings {
   agentplane.identity.auth.listener.Listener rpc = 8 [(buf.validate.field).required = true];
   // Authenticates as Sessions to Runtime Gateway.
   agentplane.net.peertls.ClientTLS gateway_tls = 9 [(buf.validate.field).required = true];
-  // Runtime gateway target or {namespace} template used for each Sandbox Runtime proxy.
+  // Runtime gateway target or {namespace} template used for each Environment Runtime proxy.
   string runner_control_target_template = 10 [
     default = "runtime-gateway.{namespace}.svc:8082",
     (buf.validate.field).string.min_len = 1
@@ -134,7 +134,7 @@ message Settings {
   ];
   reserved 20;
   reserved runner_request_timeout_seconds;
-  // Per-Sandbox Runner call timeout. Default 10s.
+  // Per-Environment Runner call timeout. Default 10s.
   google.protobuf.Duration runner_request_timeout = 30 [(buf.validate.field).duration.gte = {seconds: 1}];
   reserved 21;
   reserved subscription_cutover_before;

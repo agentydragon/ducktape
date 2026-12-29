@@ -28,8 +28,17 @@ The remaining rollout is:
    messages with a versioned migration that decodes the old fields, writes the typed fields, and verifies the exact
    values; use the background-migration sequence if the data volume requires it. Reconcile stored CRD resources and
    JSON fixtures to the typed shape as part of the same writer cutover.
-3. After every reader and persisted object has moved, remove the legacy fields and reserve their field numbers and
-   names. Keep wire numbers 2 and 1 reserved permanently; never reuse them for typed messages or unrelated data.
+3. Retire the legacy maps when every reader and persisted object has moved. Permanently reserve the original
+   **numbers** (`ActionPolicy` field 2 and `EntityControl` field 1). Keep typed data on fields 14 and 2 respectively.
+   The final protobuf and JSON names for the typed maps are **`actions` and `entities`**. Both version suffixes are
+   temporary.
+4. Treat the rename as a separate JSON cutover. Verify no legacy arrays remain, including in fixtures, rollback
+   sources and stored Kubernetes objects. Support both spellings of each typed map at JSON boundaries before
+   switching producers. Reject disagreement, including any change to list order. Update the CRD, generated
+   bindings, manifests, clients and fixtures together. Reconcile and verify the stored objects, then remove
+   `actionsV2` and `entitiesV2` support after the last client and supported rollback image have moved. Reserve
+   the retired suffixed protobuf names. Renaming a field on the same wire number preserves binary data but does
+   not make older JSON readers accept the new spelling.
 
 Do not start a typed-only writer before all readers have this compatibility code. Do not remove the legacy fields while
 any persisted record, CRD object, JSON fixture, or live reader still uses them.

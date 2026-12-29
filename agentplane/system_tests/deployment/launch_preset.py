@@ -5,6 +5,7 @@ from __future__ import annotations
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.app import public_config_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import session_pb2
 
 ENVIRONMENT_PRESET = "test-scripted-environment-preset"
@@ -26,11 +27,15 @@ def session_preset(*, model: str) -> public_config_pb2.SessionPreset:
     )
 
 
-def environment_preset(*, template: str, policy_sets: list[str]) -> public_config_pb2.EnvironmentPreset:
+def environment_preset(*, policy_sets: list[str]) -> public_config_pb2.EnvironmentPreset:
     return public_config_pb2.EnvironmentPreset(
         name=ENVIRONMENT_PRESET,
-        title="Test scripted environment preset",
-        template=template,
+        kubernetes_pod=environment_service_pb2.KubernetesPod(
+            resources=environment_service_pb2.KubernetesResourceRequirements(
+                requests=environment_service_pb2.KubernetesResources(cpu="250m", memory="128Mi"),
+                limits=environment_service_pb2.KubernetesResources(cpu="2", memory="1Gi"),
+            )
+        ),
         policy_sets=policy_sets,
         session_preset=SESSION_PRESET,
     )

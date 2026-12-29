@@ -227,7 +227,7 @@ _ONE_REPLICA = ReplicaProfile(count=1, strategy=DeploymentStrategy.recreate(), m
 _EGRESS_CA = "systest-egress-ca"
 _LITELLM_KEY_SECRET = "litellm-key-cheap-experiments"
 _SESSION_PRESETS = {launch_preset.SESSION_PRESET: launch_preset.session_preset(model=GPT6_LUNA_RESPONSES.id)}
-_ENVIRONMENT_PRESETS = [launch_preset.environment_preset(template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY])]
+_ENVIRONMENT_PRESETS = [launch_preset.environment_preset(policy_sets=[egress.PACKAGES_POLICY])]
 
 
 def add_secret(
@@ -461,6 +461,7 @@ def environment(
         vm_console_autologin=True,
         # Idle-suspend scenarios wait out the idle duration they set.
         minimum_idle_suspend_after=duration_pb2.Duration(seconds=10),
+        accept_template_creates=True,
     )
 
 
@@ -844,7 +845,9 @@ def add_runner_templates(chart: Chart, env: Environment) -> environment_pod.Runn
         name=CODEX_WEBSOCKETS_TEMPLATE,
         codex_config_values={**_CODEX_CONFIG, "model_providers.agentplane.supports_websockets": True},
     )
-    return _runner_template(scope, "runner-template", env, name=POD_TEMPLATE, codex_config_values=_CODEX_CONFIG)
+    runner = _runner_template(scope, "runner-template", env, name=POD_TEMPLATE, codex_config_values=_CODEX_CONFIG)
+    runner.add_pod_setup()
+    return runner
 
 
 def _runner_template(
@@ -949,7 +952,7 @@ def add_vm_templates(
         labels=labels,
         state_storage_class=state_storage_class,
         workspace_storage_class=block_storage.STORAGE_CLASS,
-    )
+    ).add_vm_setup()
     oom_config = ConfigMap(
         scope,
         "oom-vm-config",

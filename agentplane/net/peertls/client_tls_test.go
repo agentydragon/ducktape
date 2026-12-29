@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 )
 
 func TestClientTLSValidatesSupportedServerURIs(t *testing.T) {
@@ -39,7 +39,7 @@ func TestClientTLSValidatesSupportedServerURIs(t *testing.T) {
 }
 
 func TestClientTLSVerifiesServiceIdentityServerAuthAndRootsWithoutClientCertificate(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
+	ca := peertlstesting.NewCA(t)
 	server := ca.IssueWithUsage(t, peertls.HistoryIngressURI, x509.ExtKeyUsageServerAuth)
 	serverPair, err := tls.LoadX509KeyPair(server.CertFile, server.KeyFile)
 	if err != nil {
@@ -82,7 +82,7 @@ func TestClientTLSVerifiesServiceIdentityServerAuthAndRootsWithoutClientCertific
 		t.Fatal("client accepted a server certificate without serverAuth EKU")
 	}
 
-	forgedCA := environmentruntimetransporttesting.NewCA(t)
+	forgedCA := peertlstesting.NewCA(t)
 	forgedServer := forgedCA.IssueWithUsage(t, peertls.HistoryIngressURI, x509.ExtKeyUsageServerAuth)
 	forgedPair, err := tls.LoadX509KeyPair(forgedServer.CertFile, forgedServer.KeyFile)
 	if err != nil {
@@ -143,14 +143,14 @@ func TestServiceSVIDCallerValidation(t *testing.T) {
 }
 
 func TestClientSVIDPinsIdentityAndReloadsCertificate(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
+	ca := peertlstesting.NewCA(t)
 	server := ca.Issue(t, peertls.ActionsURI)
 	serverTLS, err := server.WorkloadServerTLSConfigWithServices(peertls.ActionsURI, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	leaf := ca.Issue(t, peertls.AppURI)
-	client := environmentruntimetransporttesting.ClientTLS(leaf, peertls.AppURI, peertls.ActionsURI)
+	client := peertlstesting.ClientTLS(leaf, peertls.AppURI, peertls.ActionsURI)
 	clientTLS, err := client.TLSConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -167,18 +167,18 @@ func TestClientSVIDPinsIdentityAndReloadsCertificate(t *testing.T) {
 		return peer.PeerCertificates[0].Raw
 	}
 	first := string(check())
-	rotateLeaf(t, leaf, ca.Issue(t, peertls.AppURI))
+	peertlstesting.RotateLeaf(t, leaf, ca.Issue(t, peertls.AppURI))
 	if string(check()) == first {
 		t.Fatal("client certificate did not rotate")
 	}
-	rotateLeaf(t, leaf, ca.Issue(t, peertls.MCPEdgeURI))
+	peertlstesting.RotateLeaf(t, leaf, ca.Issue(t, peertls.MCPEdgeURI))
 	if _, _, err := tlsHandshake(t, clientTLS, serverTLS); err == nil {
 		t.Fatal("accepted changed local identity")
 	}
 	if _, err := client.TLSConfig(); err == nil {
 		t.Fatal("accepted certificate not matching configured client_uri")
 	}
-	rotateLeaf(t, leaf, ca.IssueWithUsage(t, peertls.AppURI, x509.ExtKeyUsageServerAuth))
+	peertlstesting.RotateLeaf(t, leaf, ca.IssueWithUsage(t, peertls.AppURI, x509.ExtKeyUsageServerAuth))
 	if _, err := client.Credentials(); err == nil {
 		t.Fatal("accepted local leaf without clientAuth")
 	}

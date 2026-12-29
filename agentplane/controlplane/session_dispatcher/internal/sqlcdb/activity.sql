@@ -1,15 +1,15 @@
 -- name: InsertSamplerActivityWatch :exec
-INSERT INTO sandbox_activity_watch (central_sampler) VALUES (true) ON CONFLICT DO NOTHING;
+INSERT INTO session_activity_watch (central_sampler) VALUES (true) ON CONFLICT DO NOTHING;
 
 -- name: InsertEnvironmentActivityWatch :exec
-INSERT INTO sandbox_activity_watch (sandbox_uid) VALUES (sqlc.arg(sandbox_uid)::uuid) ON CONFLICT DO NOTHING;
+INSERT INTO session_activity_watch (environment_uid) VALUES (sqlc.arg(environment_uid)::uuid) ON CONFLICT DO NOTHING;
 
 -- name: ActivityStreamEpoch :one
-SELECT stream_epoch FROM sandbox_activity_watch WHERE holder = $1;
+SELECT stream_epoch FROM session_activity_watch WHERE holder = $1;
 
 -- A NULL epoch stops late callbacks of an ended stream from committing.
 -- name: SetActivityStreamEpoch :exec
-UPDATE sandbox_activity_watch SET stream_epoch = sqlc.narg(stream_epoch) WHERE holder = sqlc.arg(holder);
+UPDATE session_activity_watch SET stream_epoch = sqlc.narg(stream_epoch) WHERE holder = sqlc.arg(holder);
 
 -- name: CentralActivityCandidates :many
 SELECT session_id, spec, native_continuation, activity, activity_epoch
@@ -33,7 +33,7 @@ UPDATE session SET activity = sqlc.arg(activity), activity_epoch = sqlc.arg(acti
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: SessionPlacementsAfter :many
-SELECT sandbox_name, sandbox_uid::text AS sandbox_uid, spec, version FROM session WHERE version > $1 ORDER BY version;
+SELECT sandbox_name AS environment_name, sandbox_uid::text AS environment_uid, spec, version FROM session WHERE version > $1 ORDER BY version;
 
 -- name: EnvironmentSessionSpecs :many
 SELECT spec FROM session WHERE sandbox_uid = $1;
@@ -41,7 +41,7 @@ SELECT spec FROM session WHERE sandbox_uid = $1;
 -- name: EnvironmentRecordsPresent :one
 SELECT (to_regnamespace('environment_records') IS NOT NULL)::bool AS present;
 
--- Legacy Sandbox-owned stores have no Volume row; retired rows are tombstones.
+-- Legacy Environment-owned stores have no Volume row; retired rows are tombstones.
 -- name: LockHarnessStoreVolume :one
 SELECT (purpose = 'HarnessStore' AND NOT deleting AND NOT retired)::bool AS live
 FROM environment_records.environment_volume WHERE uid = $1 FOR SHARE;

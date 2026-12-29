@@ -57,7 +57,7 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 				name = "sampler/" + test.name
 			}
 			t.Run(name, func(t *testing.T) {
-				environment := EnvironmentSnapshot{Name: "wire-guard", UID: "sandbox-uid"}
+				environment := EnvironmentSnapshot{Name: "wire-guard", UID: "environment-uid"}
 				host := &activityWireHost{version: test.version, t: t}
 				serverURI := peertls.CentralSamplerURI
 				if !central {

@@ -161,7 +161,7 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 	for _, key := range []string{"a", "b"} {
 		if _, err := queueStore.AppendMailboxMessage(ctx, session, store.MailboxMessage{
 			SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-			SenderEnvironmentName: "sender-sandbox", IdempotencyKey: key, Body: "x",
+			SenderEnvironmentName: "sender-environment", IdempotencyKey: key, Body: "x",
 		}, limits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
 			t.Fatal(err)
 		}
@@ -219,7 +219,7 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	}
 	if _, err := queueStore.AppendMailboxMessage(t.Context(), session, store.MailboxMessage{
 		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-		SenderEnvironmentName: "sender-sandbox", IdempotencyKey: "a", Body: "x",
+		SenderEnvironmentName: "sender-environment", IdempotencyKey: "a", Body: "x",
 	}, service.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	// A missing Session is a recipient resolution failure, not a missing command.
 	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
 		SessionId: "test-no-such-session", Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "k", Body: "hello"},
-	}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox" {
+	}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Environment" {
 		t.Fatalf("missing Session: %v", err)
 	}
 }

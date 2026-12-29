@@ -36,7 +36,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 			if err := corev1.AddToScheme(scheme); err != nil {
 				t.Fatal(err)
 			}
-			// The wake reads only the Sandbox's record and Identity; no Pod or ServiceAccount exists here.
+			// The wake reads only the Environment's record and Identity; no Pod or ServiceAccount exists here.
 			objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 			ctx := t.Context()
 			namespace := "fake-action-wake-" + uuid.NewString()[:8]
@@ -46,7 +46,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 			generation := int64(19)
 			records := servicetest.NewRecords(t)
 			records.SeedTemplate(t, "fake-template")
-			seeded := records.Seed(t, types.NamespacedName{Namespace: namespace, Name: "fake-action-sandbox"},
+			seeded := records.Seed(t, types.NamespacedName{Namespace: namespace, Name: "fake-action-environment"},
 				servicetest.SeedSpec{
 					Template: "fake-template", Identity: identity,
 					Running: true, WakeOnSend: true, IdleWakeGeneration: &generation,
@@ -116,7 +116,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 			if tc.wantWake {
 				if stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED ||
 					current.GetActions().GetWakeGeneration() != generation+1 || !current.GetConfiguration().GetRunning() {
-					t.Fatalf("Action broker did not wake Sandbox: assessment=%+v environment=%v", stored.WakeAssessment, current)
+					t.Fatalf("Action broker did not wake Environment: assessment=%+v environment=%v", stored.WakeAssessment, current)
 				}
 				if stored.WakeAssessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER {
 					t.Fatalf("Action broker assessment reason = %v, want allowed broker", stored.WakeAssessment.GetReason())

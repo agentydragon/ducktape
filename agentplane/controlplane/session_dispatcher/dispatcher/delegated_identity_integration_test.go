@@ -179,7 +179,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("acting for another Identity cancelled the Session's command: %v", err)
 	}
 	if _, err := client.CreateSession(actingFor(ownerIdentity), nativeCreateRequest(uuid.NewString(), ownerEnvironment.UID, ownerIdentity)); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("delegated Identity CreateSession on its own Sandbox: %v, want PermissionDenied", err)
+		t.Fatalf("delegated Identity CreateSession on its own Environment: %v, want PermissionDenied", err)
 	}
 
 	sessionPolicySetUID := uuid.NewString()
@@ -241,7 +241,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if err != nil || shared.State != store.FailedState {
 		t.Fatalf("revoked dispatch: %v, %v", shared, err)
 	}
-	// A different Identity can create on this Sandbox only under a grant naming its bound Identity.
+	// A different Identity can create on this Environment only under a grant naming its bound Identity.
 	bindSessionPolicySetUID := uuid.NewString()
 	rules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: "delegated-bind-session", Uid: bindSessionPolicySetUID},
@@ -315,7 +315,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	policyError = errors.New("environment rule watch unavailable")
 	inventory.mu.Lock()
-	inventory.snapshot = EnvironmentSnapshot{Name: "replacement-sandbox", UID: uuid.NewString()}
+	inventory.snapshot = EnvironmentSnapshot{Name: "replacement-environment", UID: uuid.NewString()}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); err != nil {
 		t.Fatalf("exact creator receipt retry after revocation and target loss: %v", err)

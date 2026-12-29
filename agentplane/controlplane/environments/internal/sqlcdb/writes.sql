@@ -3,8 +3,9 @@ SELECT now()::timestamptz;
 
 -- name: InsertSandbox :one
 INSERT INTO sandbox_record
-(uid, namespace, name, resource_version, template_uid, acting_identity_name, acting_identity_uid)
+(uid, namespace, name, resource_version, backend_proto, template_uid, acting_identity_name, acting_identity_uid)
 VALUES (sqlc.arg(uid), sqlc.arg(namespace), sqlc.arg(name), nextval('sandbox_record_version'),
+    sqlc.arg(backend_proto),
     (SELECT uid FROM environment_template t WHERE t.name = sqlc.arg(template_name) FOR KEY SHARE),
     NULLIF(sqlc.arg(identity_name)::text, ''), NULLIF(sqlc.arg(identity_uid)::text, '')::uuid)
 ON CONFLICT DO NOTHING RETURNING resource_version::text, COALESCE(template_uid::text, '')::text AS template_uid;

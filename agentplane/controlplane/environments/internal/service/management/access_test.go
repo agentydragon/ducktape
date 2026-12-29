@@ -133,7 +133,7 @@ func newAccess(t *testing.T, environments ...*environmentapi.Environment) (*Acce
 // accessOver is Access through records, as actor, with the Identity "agent" live.
 func accessOver(t *testing.T, rows environmentRows, records Records, actor Actor) *Access {
 	t.Helper()
-	access, err := New(namespace, records, agentView(t), environmentclaims.Disabled(), actor, time.Minute)
+	access, err := New(namespace, records, agentView(t), environmentclaims.Disabled(), actor, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	rows := newEnvironmentRows(t)
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
-	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
+	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 		}
 		return nil
 	}}
-	access, err := New(namespace, records, policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
+	access, err := New(namespace, records, policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,6 +456,118 @@ func TestRetiredLaunchFieldOnlyRecoversAnExactReceipt(t *testing.T) {
 	}
 }
 
+var directoryTree = templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+
+func createVolume(t *testing.T, store *recordstore.Store, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout) uuid.UUID {
+	t.Helper()
+	v := recordstore.Volume{
+		UID: uuid.New(), Purpose: purpose, Layout: layout,
+		Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
+	}
+	if _, err := store.CreateVolume(t.Context(), v); err != nil {
+		t.Fatal(err)
+	}
+	pin := recordstore.ClaimPin{Namespace: namespace, Name: "claim-" + v.UID.String(), UID: uuid.NewString()}
+	if err := store.PinClaim(t.Context(), v.UID, pin); err != nil {
+		t.Fatal(err)
+	}
+	return v.UID
+}
+
+func podSpecRequest(name, workspace, harness string) *environmentpb.CreateEnvironmentRequest {
+	return &environmentpb.CreateEnvironmentRequest{Name: name, Spec: &environmentpb.EnvironmentSpec{
+		Workspace:       &environmentpb.WorkspaceSource{Source: &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: workspace}},
+		HarnessStoreUid: harness,
+		Backend: &environmentpb.EnvironmentSpec_KubernetesPod{KubernetesPod: &environmentpb.KubernetesPod{
+			Resources: &environmentpb.KubernetesResourceRequirements{
+				Requests: &environmentpb.KubernetesResources{Cpu: "250m", Memory: "1Gi", EphemeralStorage: "2Gi"},
+				Limits:   &environmentpb.KubernetesResources{Cpu: "2", Memory: "8Gi"},
+			},
+		}},
+	}}
+}
+
+func TestCreateFromAPodSpec(t *testing.T) {
+	access, rows := newAccess(t)
+	workspace := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, directoryTree).String()
+	harness := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, directoryTree).String()
+	request := podSpecRequest("typed", workspace, harness)
+	setCreateIdentityUID(t, access, request)
+	created, err := access.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := rows.read(t, request.Name)
+	if stored.Spec.Backend == nil || !proto.Equal(stored.Spec.Backend.Message().GetKubernetesPod(), request.GetSpec().GetKubernetesPod()) {
+		t.Fatalf("stored backend = %+v", stored.Spec.Backend)
+	}
+	if stored.Spec.WorkspaceVolumeUID != workspace || stored.Spec.HarnessStoreUID != harness || stored.Status.Volumes == nil {
+		t.Fatalf("stored Volumes = %+v, %+v", stored.Spec, stored.Status.Volumes)
+	}
+	if retry, err := access.Create(t.Context(), proto.CloneOf(request)); err != nil || !proto.Equal(retry, created) {
+		t.Fatalf("exact retry = %v, %v", retry, err)
+	}
+	changed := proto.CloneOf(request)
+	changed.GetSpec().GetKubernetesPod().Resources.Limits.Memory = "16Gi"
+	if _, err := access.Create(t.Context(), changed); !isConflict(err) {
+		t.Fatalf("changed resources: got %v, want conflict", err)
+	}
+	stored.Spec.Backend.KubernetesPod.Resources.Limits = nil
+	if err := rows.store.WriteSpec(t.Context(), stored); !errors.Is(err, recordstore.ErrBackendChanged) {
+		t.Fatalf("rewriting the backend: %v", err)
+	}
+}
+
+func TestCreateFromAVMSpec(t *testing.T) {
+	access, rows := newAccess(t)
+	block := templatespec.VolumeLayout{Type: templatespec.BlockFilesystem, Filesystem: "ext4"}
+	tree := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, directoryTree).String()
+	disk := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, block).String()
+	harness := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, directoryTree).String()
+	request := podSpecRequest("typed-vm", tree, harness)
+	request.Spec.Backend = &environmentpb.EnvironmentSpec_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}}
+	setCreateIdentityUID(t, access, request)
+	if _, err := access.Create(t.Context(), request); !errors.Is(err, recordstore.ErrVolumeConflict) {
+		t.Fatalf("a directory tree as a VM workspace: got %v, want conflict", err)
+	}
+	request.Spec.Workspace.Source = &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: disk}
+	if _, err := access.Create(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if backend := rows.read(t, request.Name).Spec.Backend; backend == nil || backend.KubernetesVM == nil || backend.KubernetesPod != nil {
+		t.Fatalf("stored backend = %+v", backend)
+	}
+}
+
+func TestCreateRejectsInvalidPodSpecs(t *testing.T) {
+	access, _ := newAccess(t)
+	for name, change := range map[string]func(*environmentpb.CreateEnvironmentRequest){
+		"template too":        func(r *environmentpb.CreateEnvironmentRequest) { r.Template = "pod" },
+		"outer workspace":     func(r *environmentpb.CreateEnvironmentRequest) { r.WorkspaceVolumeUid = uuid.NewString() },
+		"outer harness store": func(r *environmentpb.CreateEnvironmentRequest) { r.HarnessStoreUid = uuid.NewString() },
+		"no workspace":        func(r *environmentpb.CreateEnvironmentRequest) { r.Spec.Workspace = nil },
+		"no harness store":    func(r *environmentpb.CreateEnvironmentRequest) { r.Spec.HarnessStoreUid = "" },
+		"no backend":          func(r *environmentpb.CreateEnvironmentRequest) { r.Spec.Backend = nil },
+		"no limits":           func(r *environmentpb.CreateEnvironmentRequest) { r.Spec.GetKubernetesPod().Resources.Limits = nil },
+		"unparsable quantity": func(r *environmentpb.CreateEnvironmentRequest) {
+			r.Spec.GetKubernetesPod().Resources.Limits.Cpu = "two"
+		},
+		"negative quantity": func(r *environmentpb.CreateEnvironmentRequest) {
+			r.Spec.GetKubernetesPod().Resources.Requests.Cpu = "-1"
+		},
+		"request over limit": func(r *environmentpb.CreateEnvironmentRequest) {
+			r.Spec.GetKubernetesPod().Resources.Requests.Memory = "9Gi"
+		},
+	} {
+		request := podSpecRequest("typed", uuid.NewString(), uuid.NewString())
+		setCreateIdentityUID(t, access, request)
+		change(request)
+		if _, err := access.Create(t.Context(), request); !isInvalid(err) {
+			t.Errorf("%s: got %v, want InvalidEnvironmentError", name, err)
+		}
+	}
+}
+
 func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 	ctx := t.Context()
 	access, rows := newAccess(t)
@@ -472,15 +584,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 	}
 	volume := func(purpose volumepb.VolumePurpose) uuid.UUID {
 		t.Helper()
-		v := recordstore.Volume{UID: uuid.New(), Purpose: purpose, Layout: layout, Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}
-		if _, err := rows.store.CreateVolume(ctx, v); err != nil {
-			t.Fatal(err)
-		}
-		pin := recordstore.ClaimPin{Namespace: namespace, Name: "claim-" + v.UID.String(), UID: uuid.NewString()}
-		if err := rows.store.PinClaim(ctx, v.UID, pin); err != nil {
-			t.Fatal(err)
-		}
-		return v.UID
+		return createVolume(t, rows.store, purpose, layout)
 	}
 	workspace, harness := volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE), volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
 	req := &environmentpb.CreateEnvironmentRequest{
@@ -648,4 +752,26 @@ func setCreateIdentityUID(t *testing.T, access *Access, request *environmentpb.C
 
 func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
+}
+
+func TestATemplateCreateIsRefusedUnlessItRetriesARecordedOne(t *testing.T) {
+	access, rows := newAccess(t)
+	request := &environmentpb.CreateEnvironmentRequest{Name: "launched", Template: "pod"}
+	setCreateIdentityUID(t, access, request)
+	created, err := access.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	specsOnly, err := New(namespace, rows.records(), agentView(t), environmentclaims.Disabled(), access.actor, time.Minute, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry, err := specsOnly.Create(t.Context(), proto.CloneOf(request)); err != nil || !proto.Equal(retry, created) {
+		t.Errorf("exact retry = %v, %v, want %v", retry, err, created)
+	}
+	fresh := proto.CloneOf(request)
+	fresh.Name = "new"
+	if _, err := specsOnly.Create(t.Context(), fresh); !isInvalid(err) {
+		t.Errorf("new template create: got %v, want InvalidEnvironmentError", err)
+	}
 }

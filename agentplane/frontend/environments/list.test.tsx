@@ -32,6 +32,7 @@ import {
   KubernetesVolumeBackingSchema,
   KubernetesVolumeState as State,
   VolumeSchema,
+  type StoragePool,
   StoragePoolSchema,
   type Volume,
   EnvironmentResourceSummarySchema,
@@ -70,12 +71,34 @@ CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 // What the app serves when its configuration leaves the new-Environment defaults unset.
 const UNSET_DEFAULTS: NewEnvironmentDefaults = create(NewEnvironmentDefaultsSchema);
 
+const TEST_RESOURCES = {
+  requests: { cpu: "250m", memory: "1Gi", ephemeralStorage: "2Gi" },
+  limits: { cpu: "2", memory: "8Gi" },
+};
+
+function testPools(): StoragePool[] {
+  return [
+    create(StoragePoolSchema, { name: "durable", uid: "pool-a" }),
+    create(StoragePoolSchema, { name: "fast", uid: "pool-b" }),
+  ];
+}
+
+/** The parts of a create request's spec these tests choose. */
+function specMatching(workspace: string, store: string) {
+  return {
+    spec: {
+      workspace: { source: { case: "volumeUid", value: workspace } },
+      harnessStoreUid: store,
+      backend: { case: "kubernetesPod" },
+    },
+  };
+}
+
 async function render(
   newEnvironmentDefaults: NewEnvironmentDefaults = UNSET_DEFAULTS,
   identityNames: string[] = [],
   initialVolumes: Volume[] = [],
-  templates: Promise<string[]> = Promise.resolve(["test-template", "other-template"]),
-  pooled: "both" | "store" | undefined = undefined
+  pools: StoragePool[] = testPools()
 ) {
   const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     for (const value of initialVolumes) watch.send({ frame: { case: "upsert", value } });
@@ -113,16 +136,10 @@ async function render(
   );
   const onOpen = vi.fn();
   const preset = create(EnvironmentPresetSchema, {
-    workspace:
-      pooled === "both"
-        ? { poolName: "durable", layout: VolumeLayout.RAW_DISK_IMAGE, capacityBytes: 20n << 30n }
-        : undefined,
-    harnessStore: pooled
-      ? { poolName: "fast", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: (1n << 53n) + 1n }
-      : undefined,
+    workspace: { poolName: "durable", capacityBytes: 20n << 30n },
+    harnessStore: { poolName: "fast", capacityBytes: (1n << 53n) + 1n },
     name: "test-preset",
-    title: "Test preset",
-    template: "test-template",
+    backend: { case: "kubernetesPod", value: { resources: TEST_RESOURCES } },
     policySets: ["test-basic"],
     inboxTags: ["test-group"],
     sessionPreset: "test-session-preset",
@@ -135,7 +152,8 @@ async function render(
       },
     })
   );
-  vi.spyOn(environmentClient, "listEnvironmentTemplates").mockReturnValue(templates);
+  vi.spyOn(environmentClient, "listStoragePools").mockResolvedValue(pools);
+  vi.spyOn(environmentClient, "createVolume").mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
   vi.spyOn(appConfigClient, "getEnvironmentForm").mockResolvedValue({
     ...create(GetEnvironmentFormResponseSchema, { policySets: ["test-basic", "test-packages"] }),
     newEnvironmentDefaults,
@@ -149,7 +167,7 @@ async function render(
       </MemoryRouter>
     </QueryClientProvider>
   );
-  await choose(container, "Launch preset", "Test preset");
+  await choose(container, "Launch preset", "test-preset");
   return { container, onOpen, volumes: volumes.served, identities: identities.served, inventory: inventory.served };
 }
 
@@ -186,7 +204,7 @@ function options(container: HTMLElement, label: string): HTMLElement[] {
 
 it("keeps session defaults in the app config instead of writing them onto an Environment", async () => {
   const { container } = await render();
-  expect(input(container, "Runtime template").value).toBe("test-template");
+  expect(input(container, "Memory limit").value).toBe("8Gi");
   expect(container.textContent).toContain("Session defaults stay in app configuration");
   expect(container.textContent).not.toContain("Session launch defaults");
 });
@@ -207,7 +225,17 @@ it("pre-fills the preset's policy sets and inbox tags, hides picked sets, and se
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({
       name: "picked",
-      template: "test-template",
+      spec: expect.objectContaining({
+        backend: {
+          case: "kubernetesPod",
+          value: expect.objectContaining({
+            resources: expect.objectContaining({
+              requests: expect.objectContaining(TEST_RESOURCES.requests),
+              limits: expect.objectContaining(TEST_RESOURCES.limits),
+            }),
+          }),
+        },
+      }),
       preset: "test-preset",
       inboxTags: ["test-group"],
       wakeOnSend: false,
@@ -236,20 +264,47 @@ it("allows an operator to remove the preset's policy set and sends an explicit e
   expect(post).toHaveBeenCalledWith(expect.anything(), expect.any(String), []);
 });
 
-it("lets an operator replace the preset template before creating the environment", async () => {
+it("needs CPU and memory, and sends the sizes an operator edits", async () => {
   const { container } = await render();
-  await choose(container, "Runtime template", "other-template");
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   await type(input(container, "Name"), "picked");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
-  if (!button) throw new Error("Missing New environment button");
-  await act(async () => button.click());
+  await type(input(container, "Memory limit"), "");
+  expect(launchButton(container).disabled).toBe(true);
+  await type(input(container, "Memory limit"), "4Gi");
+  await type(input(container, "Ephemeral storage request"), "");
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+  await act(async () => launchButton(container).click());
+  expect(post.mock.calls[0]![0].spec?.backend).toMatchObject({
+    case: "kubernetesPod",
+    value: { resources: { requests: { memory: "1Gi", ephemeralStorage: "" }, limits: { cpu: "2", memory: "4Gi" } } },
+  });
+});
 
-  expect(post).toHaveBeenCalledWith(
-    expect.objectContaining({ template: "other-template" }),
-    expect.any(String),
-    expect.anything()
+it("launches a VM with a block workspace, whose picker offers only block volumes", async () => {
+  const workspace = (uid: string, layout: VolumeLayout) =>
+    create(VolumeSchema, { uid, layout, purpose: VolumePurpose.WORKSPACE, backing: backing(uid) });
+  const { container } = await render(
+    UNSET_DEFAULTS,
+    [],
+    [workspace("tree", VolumeLayout.DIRECTORY_TREE), workspace("disk", VolumeLayout.BLOCK_FILESYSTEM)]
   );
+  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeButton(container, "Select tree").click());
+  expect(launchButton(container).disabled).toBe(false);
+  await act(async () => container.querySelector<HTMLInputElement>('input[type="radio"][value="vm"]')!.click());
+  // A Pod's workspace does not fit a VM.
+  expect(launchButton(container).disabled).toBe(true);
+  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  expect(container.querySelector('button[aria-label="Select tree"]')).toBeNull();
+  expect(container.querySelector('button[aria-label="Select disk"]')).not.toBeNull();
+  await act(async () => launchButton(container, "Create new").click());
+
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+  await act(async () => launchButton(container).click());
+  expect(vi.mocked(environmentClient.createVolume).mock.calls.map(([request]) => request.layout)).toEqual([
+    VolumeLayout.BLOCK_FILESYSTEM,
+    VolumeLayout.DIRECTORY_TREE,
+  ]);
+  expect(post.mock.calls[0]![0].spec?.backend.case).toBe("kubernetesVm");
 });
 
 it("keeps the creation form and reports rejection without navigating", async () => {
@@ -262,7 +317,8 @@ it("keeps the creation form and reports rejection without navigating", async () 
   // react-query reports the failure from a timer, which can land after the click's act.
   await vi.waitFor(() => expect(container.textContent).toContain("Test creation refused"));
   expect(onOpen).not.toHaveBeenCalled();
-  expect(input(container, "Name").value).toBe("test-not-created");
+  await act(async () => launchButton(container, "Edit launch").click());
+  await vi.waitFor(() => expect(input(container, "Name").value).toBe("test-not-created"));
 });
 
 it("holds New environment while it is created, so a second click creates nothing more", async () => {
@@ -371,15 +427,6 @@ it("requires choosing an existing Identity again after its name is reused", asyn
   expect(button.disabled).toBe(false);
   await act(async () => button.click());
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ actingIdentityUid: "replacement-uid" }));
-});
-
-it("waits for the Runtime templates under a mark named for them, until they are read", async () => {
-  let answer!: (templates: string[]) => void;
-  const { container } = await render(UNSET_DEFAULTS, [], [], new Promise((resolve) => (answer = resolve)));
-  const waiting = () => container.querySelector('[role="status"][aria-label="Waiting for Runtime templates"]');
-  expect(waiting()).not.toBeNull();
-  await act(async () => answer(["test-template"]));
-  expect(waiting()).toBeNull();
 });
 
 it("waits for the Environment inventory before launching with a suggested name", async () => {
@@ -957,11 +1004,12 @@ it("observes claim changes after an unconfirmed delete and lets the operator fin
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
-it("blocks an unavailable selection but lets the operator switch to defaults while offline", async () => {
+it("blocks an unavailable selection but lets the operator create a new volume while offline", async () => {
   const { container, volumes } = await render();
   const disk = create(VolumeSchema, {
     uid: "external",
     purpose: VolumePurpose.WORKSPACE,
+    layout: VolumeLayout.DIRECTORY_TREE,
     backing: backing("owned"),
   });
   await act(async () => volumeButton(container, "Choose Workspace volume").click());
@@ -978,9 +1026,7 @@ it("blocks an unavailable selection but lets the operator switch to defaults whi
   await act(async () => volumes[0]!.drop());
   expect(launch.disabled).toBe(true);
   expect(volumeButton(container, "Choose Harness store").disabled).toBe(true);
-  await act(async () =>
-    [...container.querySelectorAll("button")].find((b) => b.textContent === "Use template default")!.click()
-  );
+  await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Create new")!.click());
   expect(launch.disabled).toBe(false);
 });
 
@@ -1026,7 +1072,7 @@ it("passes only available retained slots to the launch request", async () => {
   await act(async () => volumeButton(container, "Select store").click());
   await type(input(container, "Name"), "picked");
   await click("New environment");
-  expect(post.mock.calls[0]?.[0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
+  expect(post.mock.calls[0]?.[0]).toMatchObject(specMatching("tree", "store"));
 });
 
 function launchButton(container: HTMLElement, name = "New environment") {
@@ -1036,12 +1082,8 @@ function launchButton(container: HTMLElement, name = "New environment") {
 }
 
 async function pooledForm(initial: Volume[] = []) {
-  const pools = [
-    create(StoragePoolSchema, { name: "durable", uid: "pool-a" }),
-    create(StoragePoolSchema, { name: "fast", uid: "pool-b" }),
-  ];
-  vi.spyOn(environmentClient, "listStoragePools").mockResolvedValue(pools);
-  const form = await render(undefined, [], initial, undefined, "both");
+  const pools = testPools();
+  const form = await render(undefined, [], initial, pools);
   await vi.waitFor(() => expect(launchButton(form.container).disabled).toBe(false));
   return { ...form, pools };
 }
@@ -1081,7 +1123,7 @@ it("replays a lost volume reply then retries the same launch without allocating 
   expect(workspace).toMatchObject({
     purpose: VolumePurpose.WORKSPACE,
     poolUid: "pool-a",
-    layout: VolumeLayout.RAW_DISK_IMAGE,
+    layout: VolumeLayout.DIRECTORY_TREE,
     capacityBytes: 20n << 30n,
   });
   expect(store).toMatchObject({
@@ -1100,7 +1142,7 @@ it("replays a lost volume reply then retries the same launch without allocating 
   expect(allocate.mock.calls[2]![0]).toEqual(store);
   expect(allocate.mock.calls[2]![0].poolUid).toBe("pool-b");
   expect(allocate.mock.calls[2]![0].capacityBytes).toBe(9007199254740993n);
-  expect(launch.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: workspace.uid, harnessStoreUid: store.uid });
+  expect(launch.mock.calls[0]![0]).toMatchObject(specMatching(workspace.uid, store.uid));
   await act(async () => launchButton(container, "Retry launch").click());
   expect(launch.mock.calls[1]).toEqual(launch.mock.calls[0]);
   expect(allocated.size).toBe(2);
@@ -1128,7 +1170,12 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
   "skips the reused %s and creates only its peer",
   async (purpose) => {
     const { container } = await pooledForm([
-      create(VolumeSchema, { uid: "retained", purpose, backing: backing("claim") }),
+      create(VolumeSchema, {
+        uid: "retained",
+        purpose,
+        layout: VolumeLayout.DIRECTORY_TREE,
+        backing: backing("claim"),
+      }),
     ]);
     const allocate = vi
       .spyOn(environmentClient, "createVolume")
@@ -1143,52 +1190,31 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
     expect(allocate).toHaveBeenCalledOnce();
     const created = allocate.mock.calls[0]![0];
     expect(created.purpose).toBe(workspace ? VolumePurpose.HARNESS_STORE : VolumePurpose.WORKSPACE);
-    expect(launch.mock.calls[0]![0]).toMatchObject({
-      workspaceVolumeUid: workspace ? "retained" : created.uid,
-      harnessStoreUid: workspace ? created.uid : "retained",
-    });
+    expect(launch.mock.calls[0]![0]).toMatchObject(
+      workspace ? specMatching("retained", created.uid) : specMatching(created.uid, "retained")
+    );
   }
 );
 
-it("keeps an omitted workspace empty when only the harness store has preset storage", async () => {
-  vi.spyOn(environmentClient, "listStoragePools").mockResolvedValue([
-    create(StoragePoolSchema, { name: "fast", uid: "pool" }),
-  ]);
-  const { container } = await render(undefined, [], [], undefined, "store");
-  await vi.waitFor(() => expect(launchButton(container).disabled).toBe(false));
-  const allocate = vi
-    .spyOn(environmentClient, "createVolume")
-    .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
-  await act(async () => launchButton(container).click());
-  expect(allocate).toHaveBeenCalledOnce();
-  const store = allocate.mock.calls[0]![0];
-  expect(store).toMatchObject({ purpose: VolumePurpose.HARNESS_STORE, poolUid: "pool" });
-  expect(post.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: "", harnessStoreUid: store.uid });
-});
-
 it("requires both preset slots to reuse available volumes when no pools exist", async () => {
-  vi.spyOn(environmentClient, "listStoragePools").mockResolvedValue([]);
+  const layout = VolumeLayout.DIRECTORY_TREE;
   const { container } = await render(
     undefined,
     [],
     [
-      create(VolumeSchema, { uid: "tree", purpose: VolumePurpose.WORKSPACE, backing: backing("workspace") }),
-      create(VolumeSchema, { uid: "store", purpose: VolumePurpose.HARNESS_STORE, backing: backing("harness") }),
+      create(VolumeSchema, { uid: "tree", purpose: VolumePurpose.WORKSPACE, layout, backing: backing("workspace") }),
+      create(VolumeSchema, { uid: "store", purpose: VolumePurpose.HARNESS_STORE, layout, backing: backing("harness") }),
     ],
-    undefined,
-    "both"
+    []
   );
   await vi.waitFor(() => expect(container.textContent).toContain("No storage pools configured"));
-  expect(container.textContent).not.toContain("Use template default");
   expect(launchButton(container).disabled).toBe(true);
   await act(async () => volumeButton(container, "Choose Workspace volume").click());
   await act(async () => volumeButton(container, "Select tree").click());
   expect(launchButton(container).disabled).toBe(true);
   await act(async () => volumeButton(container, "Choose Harness store").click());
   await act(async () => volumeButton(container, "Select store").click());
-  expect(container.textContent).not.toContain("Use template default");
   const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
-  expect(post.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
+  expect(post.mock.calls[0]![0]).toMatchObject(specMatching("tree", "store"));
 });

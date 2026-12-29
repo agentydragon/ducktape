@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -267,4 +268,41 @@ func writeFile(t *testing.T, path string, contents []byte, mode os.FileMode) {
 	if err := os.WriteFile(path, contents, mode); err != nil {
 		t.Fatalf("write test certificate file %s: %v", path, err)
 	}
+}
+
+func ReplaceFile(t *testing.T, path string, contents []byte) {
+	t.Helper()
+	temporary := filepath.Join(filepath.Dir(path), "rotated-"+filepath.Base(path))
+	if err := os.WriteFile(temporary, contents, 0o600); err != nil {
+		t.Fatalf("write replacement file: %v", err)
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		t.Fatalf("replace file: %v", err)
+	}
+}
+
+// RotateLeaf replaces each file by rename, as a projected volume changes
+// inodes. The trust bundle can rotate independently.
+func RotateLeaf(t *testing.T, current, replacement peertls.Config) {
+	t.Helper()
+	copyFile(t, replacement.CertFile, current.CertFile)
+	copyFile(t, replacement.KeyFile, current.KeyFile)
+}
+
+func copyFile(t *testing.T, source, destination string) {
+	t.Helper()
+	contents, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ReplaceFile(t, destination, contents)
+}
+
+func WorkloadURI(t *testing.T, credentialID string) string {
+	t.Helper()
+	uri, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: credentialID}.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return uri
 }

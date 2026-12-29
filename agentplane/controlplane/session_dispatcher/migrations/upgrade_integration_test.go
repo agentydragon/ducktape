@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/proto"
 )
@@ -237,6 +238,28 @@ func TestHistoricalSessionRollout(t *testing.T) {
 	}
 }
 
+func TestRetireExecutionAccounts(t *testing.T) {
+	ctx := t.Context()
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 68)
+	postgres.Exec(t, db, `INSERT INTO public.session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value,
+		execution_account_namespace, execution_account_name)
+		VALUES ('s', 'env', gen_random_uuid(), '', now(), now(), 1, 'ns', 'account')`)
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "Session execution account data remains") {
+		t.Fatalf("nonempty execution account migration error = %v", err)
+	}
+	if n := postgres.Count(t, db, "SELECT count(*) FROM public.session WHERE execution_account_name='account'"); n != 1 {
+		t.Fatal("failed migration changed the account")
+	}
+	postgres.Exec(t, db, "UPDATE public.session SET execution_account_namespace=NULL, execution_account_name=NULL")
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, "SELECT count(*) FROM public.session WHERE session_id='s'"); n != 1 {
+		t.Fatal("lost the Session")
+	}
+}
+
 func TestDeletedEnvironmentRollout(t *testing.T) {
 	db := openMigrationDatabase(t)
 	ctx := t.Context()
@@ -272,5 +295,32 @@ func TestDeletedEnvironmentRollout(t *testing.T) {
 		if n, err := result.RowsAffected(); err != nil || n != write.want {
 			t.Fatalf("%s for %s affected %d rows, want %d: %v", write.query, write.uid, n, write.want, err)
 		}
+	}
+}
+
+func TestSessionActivityLeaseRollout(t *testing.T) {
+	db := openMigrationDatabase(t)
+	ctx := t.Context()
+	if err := schema.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	const uid = "00000000-0000-4000-8000-000000000001"
+	const owner = "00000000-0000-4000-8000-000000000002"
+	if _, err := db.ExecContext(ctx, "INSERT INTO sandbox_activity_watch (sandbox_uid, holder, expires_at) VALUES ($1, $2, 'infinity')", uid, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO session_activity_watch (environment_uid) VALUES ($1) ON CONFLICT DO NOTHING", uid); err != nil {
+		t.Fatal(err)
+	}
+	var active bool
+	if err := db.QueryRowContext(ctx, "SELECT holder=$2 AND expires_at>now() FROM session_activity_watch WHERE environment_uid=$1", uid, owner).Scan(&active); err != nil || !active {
+		t.Fatalf("new replica lost the old replica's unexpired lease: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE session_activity_watch SET expires_at='-infinity' WHERE environment_uid=$1", uid); err != nil {
+		t.Fatal(err)
+	}
+	var expired bool
+	if err := db.QueryRowContext(ctx, "SELECT expires_at<now() FROM sandbox_activity_watch WHERE sandbox_uid=$1", uid).Scan(&expired); err != nil || !expired {
+		t.Fatalf("old replica did not observe lease expiration: %v", err)
 	}
 }

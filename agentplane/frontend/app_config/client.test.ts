@@ -59,8 +59,6 @@ it("reads AppService replies with unknown binary fields", async () => {
           presets: [
             {
               name: "work",
-              title: "Work",
-              template: "linux",
               policySets: ["baseline"],
               inboxTags: [],
               sessionPreset: "default",

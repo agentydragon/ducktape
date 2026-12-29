@@ -1,7 +1,7 @@
 # gazelle:ignore
 load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
 
-# Only migrations 21–26 may reference the old object column.
+# Only migrations 21–26 may use these queries.
 sqlc_go_library(
     name = "legacy",
     db_types = {"uuid": "string"},

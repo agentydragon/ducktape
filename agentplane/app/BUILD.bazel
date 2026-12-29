@@ -65,6 +65,7 @@ proto_library(
     name = "public_config_proto",
     srcs = ["public_config.proto"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_proto",
         "//agentplane/proto:session_proto",
         "//agentplane/proto:volume_proto",
         "@protobuf//:duration_proto",
@@ -77,6 +78,7 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/app/publicconfig",
     proto = ":public_config_proto",
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto:volume_go_proto",
         "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
@@ -95,6 +97,7 @@ ts_proto_library(
         "//agentplane/frontend:__subpackages__",
     ],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/proto:session_pb",
         "//agentplane/proto:volume_pb",
         "//third_party/protovalidate:validate_pb",

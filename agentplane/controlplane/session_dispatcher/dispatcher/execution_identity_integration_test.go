@@ -34,7 +34,7 @@ import (
 
 const identityEnvironmentUID = "00000000-0000-4000-8000-000000009021"
 
-// identityCatalog is a live Sandbox view whose named Identity a test sets.
+// identityCatalog is a live Environment view whose named Identity a test sets.
 type identityCatalog struct {
 	testCatalog
 	identity *identitypb.Identity
@@ -160,7 +160,7 @@ func TestSessionExecutesAsTheIdentityItsEnvironmentNamedAtCreation(t *testing.T)
 		t.Fatal("Session was not placed")
 	}
 
-	// The Sandbox now names another Identity: the Session created under the first is not placed.
+	// The Environment now names another Identity: the Session created under the first is not placed.
 	catalog.identity = &identitypb.Identity{Name: "named-identity", Uid: "00000000-0000-4000-8000-0000000090a2"}
 	if err := worker.processSession(ctx, stranded); err != nil {
 		t.Fatalf("process stranded Session: %v", err)
@@ -177,8 +177,8 @@ func TestSessionExecutesAsTheIdentityItsEnvironmentNamedAtCreation(t *testing.T)
 }
 
 // An Identity SVID caller acts on the Sessions whose execution identity is its exact Identity
-// incarnation, and on no other: not another Identity's, nor one its own Sandbox's ServiceAccount owns.
-// It creates none, even on a Sandbox acting as it.
+// incarnation, and on no other: not another Identity's, nor one its own Environment's ServiceAccount owns.
+// It creates none, even on an Environment acting as it.
 func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-policies"
@@ -199,7 +199,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 
 	ownerClient := client(owner.URI)
 	if _, err := ownerClient.CreateSession(ctx, createRequest(uuid.NewString())); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("Identity caller CreateSession on a Sandbox acting as it: %v, want PermissionDenied", err)
+		t.Fatalf("Identity caller CreateSession on an Environment acting as it: %v, want PermissionDenied", err)
 	}
 	owned, ownedSpec := uuid.NewString(), &sessionpb.SessionSpec{}
 	if _, err := createSessionForCaller(queueStore, ctx, owned, ownerEnvironment.Name, ownerEnvironment.UID,
@@ -281,9 +281,9 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 }
 
-// A Sandbox naming an Identity whose managed ServiceAccount is absent runs its Sessions as that
+// An Environment naming an Identity whose managed ServiceAccount is absent runs its Sessions as that
 // Identity alone: its Identity writes to them, the Dispatcher places and delivers them
-// recording no ServiceAccount, and strands them once the Sandbox names another Identity.
+// recording no ServiceAccount, and strands them once the Environment names another Identity.
 func TestAnIdentityRunEnvironmentNeedsNoManagedServiceAccount(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-run-policies"
@@ -332,7 +332,7 @@ func TestAnIdentityRunEnvironmentNeedsNoManagedServiceAccount(t *testing.T) {
 		t.Fatalf("input to an Identity-run Session: %#v %v, want admitted", delivered, err)
 	}
 
-	// The Sandbox now names a same-named successor: queued work is stranded, not delivered as it.
+	// The Environment now names a same-named successor: queued work is stranded, not delivered as it.
 	catalog.identity = &identitypb.Identity{Name: named.Name, Uid: "00000000-0000-4000-8000-0000000090b2"}
 	if err := worker.processSession(ctx, sessionID); err != nil {
 		t.Fatalf("process stranded input: %v", err)

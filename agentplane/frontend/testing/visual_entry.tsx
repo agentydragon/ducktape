@@ -605,13 +605,20 @@ registerRoutes(
     presets: [
       {
         name: "test-coder",
-        title: "Test coder",
-        template: "runner",
+        backend: {
+          case: "kubernetesPod" as const,
+          value: {
+            resources: {
+              requests: { cpu: "250m", memory: "1Gi", ephemeralStorage: "2Gi" },
+              limits: { cpu: "2", memory: "8Gi" },
+            },
+          },
+        },
         policySets: [...TEST_CODER_POLICY_SETS],
         inboxTags: [],
         sessionPreset: "test-coder-session",
-        workspace: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 20n << 30n },
-        harnessStore: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 8_000_000_000n },
+        workspace: { poolName: "builds", capacityBytes: 20n << 30n },
+        harnessStore: { poolName: "builds", capacityBytes: 8_000_000_000n },
       },
     ],
     sessionPresets: {
@@ -705,7 +712,6 @@ registerRoutes(
       signal
     )
   ),
-  rpcRoute(EnvironmentService.method.listEnvironmentTemplates, () => ({ names: ["runner"] })),
   rpcRoute(AppService.method.getEnvironmentForm, () => ({
     policySets: [...TEST_CODER_POLICY_SETS, "pypi", "github-public"],
     newEnvironmentDefaults: { wakeOnSend: false },

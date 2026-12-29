@@ -1,6 +1,21 @@
 # Subscribe, wait, and clean up
 
-## Inspect a watch without a shell
+## Manage a watch without a shell
+
+Use the `caller_identity` profile for these Code Mode calls. To follow another Session,
+call `sessions__create_subscription` with these arguments:
+
+```json
+{
+  "session_id": "YOUR_SESSION_ID",
+  "idempotency_key": "follow-WATCHED_SESSION_ID",
+  "source": { "session": { "session_id": "WATCHED_SESSION_ID" } }
+}
+```
+
+Choose exactly one source: `session`, `threads`, `actions` or `github`. Retry an uncertain
+create with identical arguments. Save the returned `subscription.subscription_id`.
+Creation alone does not confirm that the provider accepted the watch.
 
 In Code Mode, call `sessions__get_subscription` with the receiving `session_id` and a
 `subscription_id` from an inbox event's `subscription_ids`. Check the returned subscription's
@@ -10,6 +25,12 @@ when present, `decision_cursor` points to the provider's explanation in the inbo
 To find a watch, call `sessions__list_subscriptions` with the receiving `session_id`.
 Pass the last `version` as a decimal string in `after_version` until the page is empty.
 Versions are separate from inbox cursors. Neither read returns live provider diagnostics.
+
+To renew, call `sessions__renew_subscription` with the two IDs nested under `subscription`
+and the current `version` as a top-level decimal string. Creation and renewal accept
+`lifetime_days` (1 to 30, default 7). On `ABORTED`, read the watch again.
+When done, call `sessions__cancel_subscription` with top-level `session_id` and
+`subscription_id`. To watch again after cancellation, use a new key.
 
 ## Follow another Session
 

@@ -26,21 +26,22 @@ const GIB = 1n << 30n;
 const MAX_BYTES = (1n << 63n) - 1n;
 
 type Draft = { poolName: string; poolUid?: string; layout: VolumeLayout; size: string; unit: "GiB" | "bytes" };
-type Slot = { existing: string | null; draft: Draft | null; required: boolean };
+/** A retained Volume, or the draft of a new one. */
+type Slot = { existing: string | null; draft: Draft };
 
 function volumeDraft(defaults?: VolumeDefaults): Draft {
   const bytes = defaults?.capacityBytes ?? 10n * GIB;
   const wholeGiB = bytes % GIB === 0n;
   return {
     poolName: defaults?.poolName ?? "",
-    layout: defaults?.layout ?? VolumeLayout.DIRECTORY_TREE,
+    layout: VolumeLayout.DIRECTORY_TREE,
     size: String(wholeGiB ? bytes / GIB : bytes),
     unit: wholeGiB ? "GiB" : "bytes",
   };
 }
 
 function slot(defaults?: VolumeDefaults): Slot {
-  return { existing: null, draft: defaults ? volumeDraft(defaults) : null, required: !!defaults };
+  return { existing: null, draft: volumeDraft(defaults) };
 }
 
 function selectedPool(draft: Draft, pools: StoragePool[] | undefined): StoragePool | undefined {
@@ -61,14 +62,14 @@ function allocation(purpose: VolumePurpose, draft: Draft, pools: StoragePool[] |
   return { purpose, layout, poolUid: pool.uid, capacityBytes };
 }
 
-function resolve(value: Slot, purpose: VolumePurpose, pools: StoragePool[] | undefined) {
+function resolve(value: Slot, purpose: VolumePurpose, layout: VolumeLayout, pools: StoragePool[] | undefined) {
   if (value.existing) return { uid: value.existing, create: null };
-  if (!value.draft) return value.required ? null : { uid: "", create: null };
-  const spec = allocation(purpose, value.draft, pools);
+  const spec = allocation(purpose, { ...value.draft, layout }, pools);
   return spec && { uid: "", create: spec };
 }
 
-export function useLaunchStorage(): {
+/** The Volumes a launch attaches: `workspaceLayout` is the one its backend mounts. */
+export function useLaunchStorage(workspaceLayout: VolumeLayout): {
   reset: (workspace?: VolumeDefaults, store?: VolumeDefaults) => void;
   selectionError: string | null;
   valid: boolean;
@@ -81,13 +82,11 @@ export function useLaunchStorage(): {
     setWorkspace(slot(workspaceDefaults));
     setStore(slot(storeDefaults));
   }, []);
-  const choices = useVolumeChoices(workspace.existing, store.existing);
-  const [manual, setManual] = useState(false);
-  const enabled = manual || !!workspace.draft || !!store.draft;
-  const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools, enabled });
+  const choices = useVolumeChoices(workspace.existing, store.existing, workspaceLayout);
+  const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools });
   const available = pools.isSuccess ? pools.data : undefined;
-  const w = resolve(workspace, VolumePurpose.WORKSPACE, available);
-  const h = resolve(store, VolumePurpose.HARNESS_STORE, available);
+  const w = resolve(workspace, VolumePurpose.WORKSPACE, workspaceLayout, available);
+  const h = resolve(store, VolumePurpose.HARNESS_STORE, VolumeLayout.DIRECTORY_TREE, available);
   return {
     reset,
     selectionError: choices.selectionError,
@@ -127,7 +126,7 @@ export function useLaunchStorage(): {
         <Link to="/volumes" target="_blank" rel="noopener">
           View all volumes in a new tab
         </Link>
-        <details onToggle={(event) => setManual(event.currentTarget.open)}>
+        <details>
           <summary>Create volume</summary>
           <ManualCreate pools={pools} />
         </details>
@@ -152,7 +151,6 @@ function SlotFields({
   pools: Pools;
 }): JSX.Element {
   const { items, current, status } = choices;
-  const fresh = !value.existing && value.draft;
   const label = purpose === VolumePurpose.WORKSPACE ? "Workspace volume" : "Harness store";
   return (
     <Stack gap={4} role="group" aria-label={label}>
@@ -166,20 +164,12 @@ function SlotFields({
             purpose={purpose}
             value={value.existing}
             onChange={(existing) => change({ ...value, existing })}
-            fresh={!!value.draft}
-            onCreate={() => change({ ...value, existing: null, draft: volumeDraft() })}
-            onDefault={value.required ? undefined : () => change(slot())}
           />
         </LastSeen>
       )}
-      {fresh && (
+      {!value.existing && (
         <Group align="start" gap="xs">
-          <VolumeFields
-            draft={fresh}
-            pools={pools}
-            change={(draft) => change({ ...value, draft })}
-            harness={purpose === VolumePurpose.HARNESS_STORE}
-          />
+          <VolumeFields draft={value.draft} pools={pools} change={(draft) => change({ ...value, draft })} />
         </Group>
       )}
     </Stack>
@@ -190,12 +180,12 @@ function VolumeFields({
   draft,
   change,
   pools,
-  harness = false,
+  chooseLayout = false,
 }: {
   draft: Draft;
   change: (draft: Draft) => void;
   pools: Pools;
-  harness?: boolean;
+  chooseLayout?: boolean;
 }): JSX.Element {
   const [since] = useState(() => streamRegistry.now());
   const pool = selectedPool(draft, pools.data);
@@ -222,18 +212,19 @@ function VolumeFields({
                 : undefined
         }
       />
-      <Select
-        label="Layout"
-        flex="1 1 10rem"
-        allowDeselect={false}
-        disabled={harness}
-        data={LAYOUTS.map(({ name }) => name)}
-        value={LAYOUTS.find((item) => item.layout === draft.layout)?.name ?? null}
-        onChange={(name) => {
-          const item = LAYOUTS.find((candidate) => candidate.name === name);
-          if (item) change({ ...draft, layout: item.layout });
-        }}
-      />
+      {chooseLayout && (
+        <Select
+          label="Layout"
+          flex="1 1 10rem"
+          allowDeselect={false}
+          data={LAYOUTS.map(({ name }) => name)}
+          value={LAYOUTS.find((item) => item.layout === draft.layout)?.name ?? null}
+          onChange={(name) => {
+            const item = LAYOUTS.find((candidate) => candidate.name === name);
+            if (item) change({ ...draft, layout: item.layout });
+          }}
+        />
+      )}
       <TextInput
         label={`Capacity (${draft.unit})`}
         w={draft.unit === "GiB" ? "8rem" : "14rem"}
@@ -271,7 +262,7 @@ function ManualCreate({ pools }: { pools: Pools }): JSX.Element {
               if (selected !== undefined) setPurpose(selected);
             }}
           />
-          <VolumeFields draft={draft} change={change} pools={pools} />
+          <VolumeFields draft={draft} change={change} pools={pools} chooseLayout />
         </Group>
         <Button
           ref={allocating.shownBy}

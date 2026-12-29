@@ -90,7 +90,7 @@ func (s *Service) setAdmission(ctx context.Context, sessionID string, change fun
 
 // abortClosedTurn interrupts the turn a closed Session's activity shows as running, through the same
 // delivery an `InterruptTurn` command takes but without a queue slot: the queue is held. It never wakes
-// a Sandbox, since a Sandbox that is not Ready runs no turn. The command ID names the turn, so a repeat
+// an Environment, since an Environment that is not Ready runs no turn. The command ID names the turn, so a repeat
 // is the same command.
 func (w *DeliveryWorker) abortClosedTurn(ctx context.Context, session *store.Session, environment EnvironmentSnapshot) error {
 	turn := describeActivity(session).GetObserved().GetActiveTurnId()
