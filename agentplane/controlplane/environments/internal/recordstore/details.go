@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
-	legacy "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/legacy"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -210,58 +209,4 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 		}
 	}
 	return &s, nil
-}
-
-// Verify that every reconstructed record matches what the old reader served
-// before committing the small live inventory.
-func backfillDetails(ctx context.Context, tx *sql.Tx) error {
-	return checkInventory(ctx, tx, true)
-}
-
-// Recheck the committed projections, without repairing them, before allowing
-// the first typed-only writer. An incomplete inventory must stop the rollout.
-func verifyDetails(ctx context.Context, tx *sql.Tx) error {
-	return checkInventory(ctx, tx, false)
-}
-
-func checkInventory(ctx context.Context, tx *sql.Tx, backfill bool) error {
-	q := sqlcdb.New(tx)
-	rows, err := legacy.New(tx).LockEnvironmentInventory(ctx)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		var old environmentapi.Environment
-		if err := decodeLegacyEnvironment(row.Object, &old); err != nil {
-			return err
-		}
-		if string(old.UID) != row.UID {
-			return fmt.Errorf("environment %s: inconsistent UID", row.UID)
-		}
-		if backfill {
-			if err := projectDetails(ctx, q, &old); err != nil {
-				return err
-			}
-		}
-		stored, err := q.ReadLegacyEnvironment(ctx, row.UID)
-		if err != nil {
-			return err
-		}
-		current, err := decodeRow(stored)
-		if err != nil {
-			return err
-		}
-		old.Status.RuntimeAssignment = current.Status.RuntimeAssignment
-		if old.Spec.Identity != nil && current.Spec.Identity != nil {
-			old.Spec.Identity.UID = current.Spec.Identity.UID
-		}
-		same, err := sameRecord(&old, current)
-		if err != nil {
-			return err
-		}
-		if !same {
-			return fmt.Errorf("environment %s: typed record differs from object", row.UID)
-		}
-	}
-	return nil
 }

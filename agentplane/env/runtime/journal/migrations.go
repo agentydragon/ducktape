@@ -29,8 +29,7 @@ func migrateJournalSchema(ctx context.Context, db *sql.DB) error {
 		goose.WithTableName(journalMigrationTableName),
 		goose.WithDisableGlobalRegistry(true),
 		goose.WithGoMigrations(
-			goose.NewGoMigration(7, &goose.GoFunc{RunTx: applyJournalBaseline}, nil),
-			goose.NewGoMigration(8, &goose.GoFunc{RunTx: removeLegacyEventPayload}, nil),
+			goose.NewGoMigration(8, &goose.GoFunc{RunTx: applyJournalBaseline}, nil),
 		),
 		goose.WithLogger(gooseZapLogger{logger: zap.L().Sugar()}),
 	)
@@ -114,37 +113,11 @@ func applyJournalBaseline(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, journalSchema)
 			return err
 		}
+	case 7:
+		return removeLegacyEventPayload(ctx, tx)
 	case 4:
-		var complete bool
-		if err := tx.QueryRowContext(ctx, `SELECT
-			(SELECT is_applied FROM runner_goose_version WHERE version_id=4 ORDER BY id DESC LIMIT 1)
-			AND (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN
-				('event_entry','command','checkpoint','seal','turn_boundary','debug_checkpoint',
-				 'native_request','native_request_command')) = 8
-			AND NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check)`).Scan(&complete); err != nil {
-			return err
-		}
-		if complete {
-			// Indexing retained events can exceed the startup deadline. Only fresh journals need the index.
-			_, err := tx.ExecContext(ctx, `
--- NULL through_cursor means that the retained events have not yet been scanned.
-ALTER TABLE checkpoint ADD COLUMN harness_failure_cursor INTEGER;
-ALTER TABLE checkpoint ADD COLUMN harness_failure_through_cursor INTEGER;
-CREATE TABLE harness_failure_backfill (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    through_cursor INTEGER NOT NULL,
-    next_cursor INTEGER NOT NULL
-);
--- A NULL kind identifies an entry written by the earlier Runtime. Keep payload
--- for old readers until the operator retires the journals containing old data.
-ALTER TABLE event_entry ADD COLUMN kind INTEGER;
-ALTER TABLE event_entry ADD COLUMN timestamp_seconds INTEGER;
-ALTER TABLE event_entry ADD COLUMN timestamp_nanos INTEGER;
-ALTER TABLE event_entry ADD COLUMN metadata BLOB;
-ALTER TABLE event_entry ADD COLUMN details BLOB;
-`)
-			return err
-		}
+		// These journals lack the event index required for a safe payload removal.
+		return errors.New("retire this legacy journal with the previous Runtime image")
 	}
-	return fmt.Errorf("expected an empty journal or complete version 4, found version %d; check the previous Runtime image", version)
+	return fmt.Errorf("expected an empty journal or version 7, found version %d; check the previous Runtime image", version)
 }

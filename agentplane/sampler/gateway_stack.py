@@ -54,7 +54,6 @@ from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with
 from agentplane.sampler.testing import Endpoint, Request, SamplerTestClient, go_sampler, settings
 from agentplane.sampler.testing_store import Store
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import create_temporary_database
@@ -179,7 +178,6 @@ async def gateway_stack(
 ) -> AsyncIterator[GatewayStack]:
     sampler = ServiceAccountRef(namespace="test-central", name="sampler")
     policy_controller = await policy_controllers.serving(environment.namespace)
-    ensure_electric_role(postgres_admin_url)
     with create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database:
         migrate_history_database(history_database)
         async with (

@@ -391,7 +391,6 @@ py_library(
     deps = [
         ":go_app",
         "//agentplane/history_service/testing:fixtures",
-        "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//agentplane/testing:postgres_url",
         "//testing:postgres",

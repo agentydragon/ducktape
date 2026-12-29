@@ -317,7 +317,7 @@ Use these cases to test the rules.
 ### Should a deleted Identity stay readable as a deactivated record?
 
 **Operator question, December 5.** Can History and the UI identify a one-off
-Environment's former Identity? [PostgreSQL](../policy/migrations/00031_baseline.sql)
+Environment's former Identity? [PostgreSQL](../policy/migrations/00047_baseline.sql)
 retains UID, name, description, creation and deletion times for Identities retired
 under this store. Only live names are unique. [Lookups](../policy/internal/sqlcdb/identities.sql)
 exclude tombstones.
@@ -342,7 +342,7 @@ from authentication and requires the workload's Environment UID even when the re
 Session runs as that same Identity. The trusted service path supplies the sender Identity UID
 and an Environment name or UID. The [store](../controlplane/session_dispatcher/internal/store/mailbox.go)
 refuses a message without an Environment, and the
-[mailbox schema](../controlplane/session_dispatcher/migrations/00056_baseline.sql) requires its name.
+[mailbox schema](../controlplane/session_dispatcher/migrations/00077_baseline.sql) requires its name.
 
 - **Sender and receipts.** Within a Session mailbox, the sender Identity UID scopes
   the pending-message quota and idempotency key. An authorized retry from another Environment

@@ -26,14 +26,6 @@ func nonemptyText(v string) *string {
 	return &v
 }
 
-// projectEnvironment is the historical object backfill used by Goose 21-23.
-func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
-	if err := q.ProjectLegacySpec(ctx, specFields(s)); err != nil {
-		return err
-	}
-	return projectChildren(ctx, q, s)
-}
-
 func specFields(s *environmentapi.Environment) sqlcdb.ProjectSpecParams {
 	spec := s.Spec
 	fields := sqlcdb.ProjectSpecParams{

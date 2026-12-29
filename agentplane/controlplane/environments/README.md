@@ -94,14 +94,14 @@ Roll out Environments before replacing Runtime images. An old controller with a 
 waits for a result that a new Runtime never sends. During the rollout, an exact retry can still
 recover the original creation receipt. New requests carrying the retired field fail validation.
 
-[Goose 36](migrations/00036_default_retired_bootstrap.sql) gives `environment_spec.bootstrap_utf8`
+[Goose 36](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00036_default_retired_bootstrap.sql) gives `environment_spec.bootstrap_utf8`
 an empty default. New writers omit the column. Older writers still name it when replacing
 the spec, even on a status write. Both work with this schema. Only the historical
 [object backfill](internal/recordstore/legacy/object.sql) needs to supply the old value
 before the default exists. Keep the immutable creation receipt for exact retries.
 
 Deploy the release containing only the writer change first. Before deploying
-[Goose 37](migrations/00037_drop_retired_bootstrap.sql), verify all three gates.
+[Goose 37](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00037_drop_retired_bootstrap.sql), verify all three gates.
 
 1. Every Sessions replica and any standalone Environments writer has rolled to the
    Goose 36 writer or later and all previous processes have exited. Verify image revisions
@@ -205,10 +205,10 @@ may need intermediate binaries.
   Never infer retry authority from a count or an unrecognized annotation.
 - **Environment records.** [Goose 25 and 26](internal/recordstore/details.go) backfill and verify
   the reconstructed inventory against the original objects under lock. Repair gaps under those
-  locks in a new migration. Before [typed-only writes](migrations/00027_typed_writes.sql),
-  require compatible readers. Before [Goose 28](migrations/00028_drop_environment_object.sql),
+  locks in a new migration. Before [typed-only writes](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00027_typed_writes.sql),
+  require compatible readers. Before [Goose 28](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00028_drop_environment_object.sql),
   require every reader and writer to work without `sandbox_record.object`, including rollback images.
-- **Templates.** Before [Goose 42](migrations/00042_drop_environment_templates.sql) drops their tables and
+- **Templates.** Before [Goose 42](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00042_drop_environment_templates.sql) drops their tables and
   columns, require every replica, including rollback images, to work without them.
 
 Check Runtime observations separately. An old condition cannot establish current readiness.

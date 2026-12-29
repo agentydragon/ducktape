@@ -13,9 +13,6 @@ import (
 )
 
 func SetupIntegrationDatabase(ctx context.Context, db *sql.DB) error {
-	if err := postgres.EnsureElectricRole(ctx, db); err != nil {
-		return err
-	}
 	return migrations.Schema().Up(ctx, db)
 }
 

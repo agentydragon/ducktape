@@ -23,7 +23,7 @@ The separate `session_dispatcher_tls` pin remains `spiffe://agentplane/session-d
 The published API image runs Go. Python remains only for the settings schema consumed by cdk8s,
 test fixtures, and HTTP test clients; app integration tests start the real Go executable.
 The Go app runs embedded Goose migrations under its stable advisory lock before opening the
-HTTP listener. [Baseline 12](migrations/00012_baseline.sql) creates the schema on
+HTTP listener. [Baseline 12](migrations/00019_baseline.sql) creates the schema on
 an empty database. Goose skips it where version 12 is already applied, retaining operator sessions
 and Session metadata. Later migrations must support older replicas still serving during the roll.
 
@@ -361,7 +361,7 @@ draft until a live receipt matches the Session, command and original text. It ch
 when the Session opens, including after the browser relinquishes its outbox copy. Missing receipts
 and lookup failures leave the draft available. A closed browser can defer retirement until reopen.
 
-[Draft compaction](migrations/00012_baseline.sql) retires a UUIDv8 revision when a
+[Draft compaction](migrations/00019_baseline.sql) retires a UUIDv8 revision when a
 successor replaces it, the operator discards it, or the browser confirms submission. The database
 retains exact ranges of retired counters and fork decisions per operator, draft target and random composer
 writer. Holes allow out-of-order edits. A fresh composer always starts a new writer, even when
@@ -388,14 +388,14 @@ the original device before upgrading an old browser.
 Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy it
 only after all App replicas and rollback images use the migration 13 queries.
 
-[Migration 15](migrations/00015_compact_all_draft_retirements.sql) extends
+[Migration 15](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/app/migrations/00015_compact_all_draft_retirements.sql) extends
 compaction to all retired revisions in `draft_replay`, including
 rows retired after migration 11 that still have a null body. The 12-byte writer key
 and 4-byte ordinal preserve the entire ID even for an older random revision.
 Visible drafts keep their IDs for pending edits and submission receipts. Once
 retired, they follow the same compaction path as new drafts.
 
-[Migration 18](migrations/00018_draft_targets.sql) renames the shared tables to
+[Migration 18](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/app/migrations/00018_draft_targets.sql) renames the shared tables to
 `draft_revision` and `draft_replay`. Their `target_id` identifies a Session or
 authored Thread in the operator namespace. Older replicas can still insert,
 retire and replay revisions through updatable views over the same rows.

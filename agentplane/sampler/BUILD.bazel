@@ -470,7 +470,6 @@ py_library(
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:config_pb2",
         "//agentplane/testing:codex_fixtures",
-        "//agentplane/testing:electric_role",
         "//agentplane/testing:environment_fixtures",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",

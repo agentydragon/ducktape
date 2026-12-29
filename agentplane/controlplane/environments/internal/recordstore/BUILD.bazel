@@ -5,7 +5,6 @@ go_library(
     srcs = [
         "children.go",
         "details.go",
-        "environment_migration.go",
         "migrations.go",
         "ownership.go",
         "projection.go",
@@ -25,7 +24,6 @@ go_library(
         "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/createintent",
         "//agentplane/controlplane/environments/internal/recordstore/details:details_go_proto",
-        "//agentplane/controlplane/environments/internal/recordstore/legacy",
         "//agentplane/controlplane/environments/internal/sqlcdb",
         "//agentplane/controlplane/environments/migrations",
         "//agentplane/postgres",
@@ -46,7 +44,7 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
-        "environment_migration_test.go",
+        "baseline_integration_test.go",
         "integration_testmain_test.go",
         "published_integration_test.go",
         "reader_integration_test.go",
@@ -63,7 +61,6 @@ go_test(
         "//agentplane/controlplane/environments/internal/sqlcdb",
         "//agentplane/controlplane/session_dispatcher/migrations",
         "//agentplane/harness_host:harness_host_go_proto",
-        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/proto:volume_go_proto",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",

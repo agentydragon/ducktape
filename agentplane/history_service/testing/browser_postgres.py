@@ -9,7 +9,6 @@ from sqlalchemy import URL
 # SQLAlchemy loads the driver selected by the URL scheme at runtime.
 # gazelle:include_dep @pypi//psycopg
 from agentplane.history_service.testing.go_service import migrated_history_template
-from agentplane.testing.electric_role import ensure_electric_role
 from testing.postgres import PostgresDatabaseTemplate
 from testing.postgres_fixtures import start_postgres_container
 
@@ -35,7 +34,6 @@ def browser_postgres_server() -> Iterator[BrowserPostgres]:
             port=int(container.get_exposed_port(container.port)),
             database=container.dbname,
         ).render_as_string(hide_password=False)
-        ensure_electric_role(admin_url)
         with migrated_history_template(admin_url, "agentplane_browser_history_template") as template:
             yield BrowserPostgres(admin_url, template)
     finally:

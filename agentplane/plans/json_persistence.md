@@ -8,7 +8,7 @@ Trace each field from admission through storage, retry and readback. Test litera
 
 | Path                                                                                                                                  | Check                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [Action request and decision](../action_service/migrations/00025_baseline.sql)                                                        | Title, description, decision note and idempotency keys independently of the execution profile. |
+| [Action request and decision](../action_service/migrations/00039_baseline.sql)                                                        | Title, description, decision note and idempotency keys independently of the execution profile. |
 | [Policy receipts](../policy/internal/identitystore/policies.go) and [Identity create](../policy/internal/identitystore/identities.go) | Receipt keys and Identity description. Confirm keyed retry returns the original object.        |
 | [Environment template lookup](../controlplane/environments/internal/recordstore/templates.go)                                         | Test the template reference from Environment creation through UID lookup.                      |
 | [MCP enrollment](../mcp_edge/internal/authserver/authorize.go) and [Connection rename](../mcp_edge/internal/connections/service.go)   | Client name, OAuth state and trimmed display name independently of stored client metadata.     |

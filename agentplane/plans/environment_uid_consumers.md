@@ -40,7 +40,7 @@ changes generated accessors.
   [app console](../app/internal/environments/console.go). Existing workloads can outlive
   a rollout. The [Langfuse settings](../frontend/observability/langfuse_search.ts)
   instead select the acting Identity UID.
-- **Database.** The [Dispatcher baseline](../controlplane/session_dispatcher/migrations/00056_baseline.sql)
+- **Database.** The [Dispatcher baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)
   stores `sandbox_uid` in `session`, `dispatch`,
   `wake_attempt` and `service_wake_attempt`. Migrations 68 and 69 moved deletion and
   activity tracking to `deleted_environment.environment_uid` and
@@ -48,12 +48,12 @@ changes generated accessors.
   `mailbox_delivery.sender_environment_uid` and the `mailbox_item` view. Migrations 74 and 75 moved
   wake reservations, Sessions and dispatches to `environment_uid` on `identity_wake_reservation`,
   `service_wake_reservation`, `session_record` and `dispatch_record`.
-  Dispatcher migrations [76](../controlplane/session_dispatcher/migrations/00076_retire_wake_views.sql)
-  and [77](../controlplane/session_dispatcher/migrations/00077_retire_address_views.sql) removed the
+  Dispatcher migrations [76](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/session_dispatcher/migrations/00076_retire_wake_views.sql)
+  and [77](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/session_dispatcher/migrations/00077_retire_address_views.sql) removed the
   compatibility views. Rollback images must use the current tables.
 - **Environment storage.** Read the Environment UID from `environment_record.uid`,
   [environment_child_create.environment_uid](../controlplane/environments/internal/sqlcdb/children.sql)
   and [environment_volume.environment_uid](../controlplane/environments/internal/sqlcdb/volumes.sql).
-  Migrations [46](../controlplane/environments/migrations/00046_environment_storage_names.sql) and
-  [47](../controlplane/environments/migrations/00047_retire_record_view.sql) retired the child creation,
+  Migrations [46](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00046_environment_storage_names.sql) and
+  [47](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00047_retire_record_view.sql) retired the child creation,
   record and Volume attachment views.

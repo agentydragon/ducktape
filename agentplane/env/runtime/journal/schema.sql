@@ -1,6 +1,5 @@
 CREATE TABLE event_entry (
     cursor INTEGER NOT NULL PRIMARY KEY,
-    payload BLOB NOT NULL,
     kind INTEGER,
     timestamp_seconds INTEGER,
     timestamp_nanos INTEGER,
