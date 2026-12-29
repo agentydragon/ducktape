@@ -188,7 +188,7 @@ def _tool_steps(page: Page) -> Locator:
 
 
 async def _open_standalone_reasoning(page: Page) -> Locator:
-    """Open the reasoning step at thread anchor 20 and wait for its body to render."""
+    """Open the reasoning step at Session anchor 20 and wait for its body to render."""
     reasoning = page.locator('[data-session-anchor="20"] .transcript-step-details')
     summary = reasoning.locator(".ui-disclosure-summary").first
     await summary.click()

@@ -52,7 +52,7 @@ export function useDispatchWorkset(sessionId: string | null): WorksetView {
 }
 
 /** Mounted once for the selected Session, including while its History is loading. */
-export function useThreadDelivery(sessionId: string, worksetEnabled: boolean): SessionDeliveryState {
+export function useSessionDelivery(sessionId: string, worksetEnabled: boolean): SessionDeliveryState {
   const workset = useDispatchWorkset(worksetEnabled ? sessionId : null);
   const worksetStream = useOptionalStreamStatus("Session commands", workset.stream);
   const store = useMemo(() => new LocalCommands(sessionId), [sessionId]);

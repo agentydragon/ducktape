@@ -159,7 +159,7 @@ py_test(
     ],
 )
 
-# Sanitized GetExecution records: two new shards, merged work, and a build action.
+# Sanitized GetExecution records: two new shards, XML generation, merged work, and a build action.
 jq(
     name = "test_costs_fixture",
     srcs = ["testdata/test_executions.json"],

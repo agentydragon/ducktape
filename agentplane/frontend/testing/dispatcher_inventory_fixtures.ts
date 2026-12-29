@@ -184,7 +184,7 @@ export function setHistoricalSession(sessionId: string, archived: boolean): void
 }
 
 // Session creation has its own Dispatcher inventory until App and History publish the projected
-// Thread. The visual setup methods keep this state explicit.
+// Session. The visual setup methods keep this state explicit.
 const unrecordedSessions = new Map<string, Session>();
 let queueCreateResponses = false;
 let queuedSessionId: string | null = null;

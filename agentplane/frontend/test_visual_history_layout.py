@@ -175,7 +175,7 @@ async def test_expanded_command_stays_collapsible(
         await _select_command_line(page, command, "echo command line 20")
         if repeat == 0:  # review outputs are unique per name
             await view.capture(
-                f"thread-command-expanded-{viewport_name}{color_suffix}",
+                f"session-command-expanded-{viewport_name}{color_suffix}",
                 label=f"Expanded command on {viewport_name} ({color_scheme})",
             )
         # The heading the reader clicked hides with the block it collapses: the history leaves the run where it was.
@@ -278,19 +278,19 @@ async def test_expanded_command_stays_collapsible(
         await expect(call.locator(".ui-disclosure-summary").first).to_have_attribute("aria-expanded", "true")
         if repeat == 0:
             await view.capture(
-                f"thread-command-collapsed-{viewport_name}{color_suffix}",
+                f"session-command-collapsed-{viewport_name}{color_suffix}",
                 label=f"Collapsed command on {viewport_name} ({color_scheme})",
             )
 
 
-@pytest.mark.parametrize("following", [False, True], ids=["mid-thread", "following"])
+@pytest.mark.parametrize("following", [False, True], ids=["mid-session", "following"])
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "phone"])
 async def test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading(
     view: VisualPage, app: AgentplaneFixture, viewport: Viewport, following: bool
 ) -> None:
     """Opening a run or call preserves its row; a long output stays collapsible while the reader scrolls it."""
     page = view.page
-    await app.build(Scene.COLLAPSIBLE_COMMAND_HISTORY if following else Scene.MID_THREAD_COMMAND_HISTORY)
+    await app.build(Scene.COLLAPSIBLE_COMMAND_HISTORY if following else Scene.MID_SESSION_COMMAND_HISTORY)
     await app.mount_session(IDLE_SESSION)
     await expect(page.get_by_role("region", name="Session history", exact=True)).to_have_attribute(
         "data-layout-settled", "true"
@@ -380,7 +380,7 @@ async def test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading(
     await expect(collapse).to_be_in_viewport()
 
     # At the true tail, collapsing a long block can shorten the history below its current scrollTop.
-    # The browser must clamp to the new bottom; pixel-stable anchoring is asserted mid-thread, where
+    # The browser must clamp to the new bottom; pixel-stable anchoring is asserted mid-session, where
     # the history has room to preserve the clicked heading's position.
     if following:
         await collapse.click()

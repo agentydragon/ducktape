@@ -44,9 +44,9 @@ policy_controllers = workload_policy_controllers(SESSIONS_URI, HISTORY_SERVICE_U
 
 
 @pytest.fixture
-def remote(sandbox_control: EnvironmentControlClient, runner: RunningRunner) -> EnvironmentControlClient:
+def remote(environment_control: EnvironmentControlClient, runner: RunningRunner) -> EnvironmentControlClient:
     """The app-authenticated Runner client routed through the deployed Go Gateway."""
-    return sandbox_control
+    return environment_control
 
 
 async def inspect(runner: EnvironmentRunner, session_id: str) -> harness_host_pb2.Session:
@@ -72,7 +72,7 @@ async def test_dispatcher_get_session_requires_workload_certificate(gateway_serv
 
 
 async def test_workload_listener_requires_svid_and_refuses_bearer(
-    gateway_service: DispatcherProcess, sandbox: EnvironmentCluster, tmp_path: Path, api_server: KubernetesApiServer
+    gateway_service: DispatcherProcess, environment: EnvironmentCluster, tmp_path: Path, api_server: KubernetesApiServer
 ) -> None:
     # A valid legacy App bearer must not substitute for the workload certificate.
     bearer = await api_server.workload_token(
@@ -98,7 +98,7 @@ async def test_workload_listener_requires_svid_and_refuses_bearer(
         await list_sessions(token=bearer)
     assert bearer_rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
     workload_tls = gateway_service.environment_service.issue_workload_tls(
-        sandbox.environment_runtime_identity_uri, tmp_path / "mixed-workload-client"
+        environment.environment_runtime_identity_uri, tmp_path / "mixed-workload-client"
     )
     assert workload_tls.cert_file is not None
     assert workload_tls.key_file is not None
@@ -111,14 +111,14 @@ async def test_workload_listener_requires_svid_and_refuses_bearer(
 
 async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_receiver(
     gateway_service: DispatcherProcess,
-    sandbox_control: EnvironmentControlClient,
-    sandbox: EnvironmentCluster,
+    environment_control: EnvironmentControlClient,
+    environment: EnvironmentCluster,
     runner: RunningRunner,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     """The live Dispatcher and Environments endpoints work; the retired Gateway RPCs do not."""
-    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
-    assert await sandbox_control.list_sessions(sandbox.destination) == []
+    await gateway_service.environment_service.wait_for_runner(environment_control, environment)
+    assert await environment_control.list_sessions(environment.destination) == []
     await session_dispatcher.unary(session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest())
 
     async with grpc.aio.secure_channel(
@@ -261,7 +261,7 @@ async def wait_for_entries(
 async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     remote: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
@@ -277,12 +277,12 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
         f"while [ ! -e {shlex.quote(str(setup_release_marker))} ]; do sleep 0.01; done; "
         f"printf S >> {shlex.quote(str(setup_marker))}"
     )
-    destination = remote.runner(sandbox.destination)
+    destination = remote.runner(environment.destination)
     requested = uuid4()
     created = await create_session(
         session_dispatcher,
         destination,
-        identity=sandbox.execution_identity,
+        identity=environment.execution_identity,
         session_id=requested,
         spec=spec,
         setup_script=setup_script,
@@ -311,7 +311,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
         await create_session(
             session_dispatcher,
             destination,
-            identity=sandbox.execution_identity,
+            identity=environment.execution_identity,
             session_id=requested,
             spec=spec,
             setup_script=setup_script,
@@ -327,7 +327,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
         await create_session(
             session_dispatcher,
             destination,
-            identity=sandbox.execution_identity,
+            identity=environment.execution_identity,
             session_id=requested,
             spec=different_spec,
             setup_script=setup_script,
@@ -338,7 +338,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert not status.processes
     dormant = await inspect(destination, session)
     assert dormant.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
-    entries = await complete_turn(session_dispatcher, runner, sandbox.destination, model, session, "grpc-notice")
+    entries = await complete_turn(session_dispatcher, runner, environment.destination, model, session, "grpc-notice")
     (started,) = events.of_kind(entries, "harness_started")
     assert not started.event.harness_started.resumed
     active = await destination.status()
@@ -347,7 +347,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     active_session = await inspect(destination, session)
     assert active_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
     await runner.restart()
-    await gateway_service.environment_service.wait_for_runner(remote, sandbox)
+    await gateway_service.environment_service.wait_for_runner(remote, environment)
     stopped_entries = await wait_for_entries(
         runner, session, entries[-1].cursor, lambda tail: any(events.kind(entry) == "harness_exited" for entry in tail)
     )
@@ -359,9 +359,9 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert stopped_snapshot.spec == attached.spec
     assert stopped_snapshot.last_cursor >= stopped_entries[-1].cursor
     resumed_entries = await complete_turn(
-        session_dispatcher, runner, sandbox.destination, model, session, "grpc-resumed"
+        session_dispatcher, runner, environment.destination, model, session, "grpc-resumed"
     )
-    destination = remote.runner(sandbox.destination)
+    destination = remote.runner(environment.destination)
     resumed_starts = events.of_kind(resumed_entries, "harness_started")
     assert len(resumed_starts) == 1
     assert resumed_starts[0].event.harness_started.resumed
@@ -376,41 +376,41 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     invalid_spec = session_pb2.SessionSpec()
     invalid_spec.CopyFrom(spec)
     invalid_spec.model = ""
-    await rejected_opening(session_dispatcher, invalid_spec, identity=sandbox.execution_identity)
+    await rejected_opening(session_dispatcher, invalid_spec, identity=environment.execution_identity)
     assert [summary.session_id for summary in await destination.list_sessions()] == [session]
     assert setup_marker.read_text() == "S"
 
 
 async def test_direct_gateway_command_cannot_create_a_session(
-    gateway_service: DispatcherProcess, remote: EnvironmentControlClient, sandbox: EnvironmentCluster
+    gateway_service: DispatcherProcess, remote: EnvironmentControlClient, environment: EnvironmentCluster
 ) -> None:
     with pytest.raises(ServiceError) as commanded:
         await gateway_service.environment_runtime_client(APP_URI).harness_host_unary(
-            sandbox.destination,
+            environment.destination,
             lambda stub: stub.SubmitInput,
             harness_host_pb2.SubmitInputRequest(
-                guard=harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1),
+                guard=harness_host_pb2.DeliveryGuard(environment_uid=environment.uid, placement_generation=1),
                 session_id=str(uuid4()),
                 command_id="unknown-notice",
                 text="no creation",
             ),
         )
     assert commanded.value.code == grpc.StatusCode.PERMISSION_DENIED
-    assert not await remote.list_sessions(sandbox.destination)
+    assert not await remote.list_sessions(environment.destination)
 
 
 async def test_failed_setup_reports_command_failure(
     remote: EnvironmentControlClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     runner: RunningRunner,
     spec: session_pb2.SessionSpec,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
-    destination = remote.runner(sandbox.destination)
+    destination = remote.runner(environment.destination)
     created = await create_session(
         session_dispatcher,
         destination,
-        identity=sandbox.execution_identity,
+        identity=environment.execution_identity,
         session_id=uuid4(),
         spec=spec,
         setup_script="exit 42",
@@ -422,7 +422,7 @@ async def test_failed_setup_reports_command_failure(
     assert opened.environment_hosted.setup == session_pb2.SETUP_STATE_FAILED
     receipt = await submit_input(
         session_dispatcher,
-        sandbox.destination,
+        environment.destination,
         created.session_id,
         command_pb2.Command(command_id="after-failed-setup", submit_input=command_pb2.SubmitInput(text="not run")),
     )
@@ -439,9 +439,9 @@ async def test_failed_setup_reports_command_failure(
 
 
 async def test_invalid_launch_never_creates(
-    remote: EnvironmentControlClient, sandbox: EnvironmentCluster, session_dispatcher: SessionDispatcherClient
+    remote: EnvironmentControlClient, environment: EnvironmentCluster, session_dispatcher: SessionDispatcherClient
 ) -> None:
-    runner = remote.runner(sandbox.destination)
+    runner = remote.runner(environment.destination)
     invalid_specs = [
         session_pb2.SessionSpec(),
         session_pb2.SessionSpec(
@@ -456,7 +456,7 @@ async def test_invalid_launch_never_creates(
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(
-                    session_id=str(uuid4()), identity=sandbox.execution_identity, spec=invalid
+                    session_id=str(uuid4()), identity=environment.execution_identity, spec=invalid
                 ),
             )
         assert refused.value.code == grpc.StatusCode.INVALID_ARGUMENT

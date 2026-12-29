@@ -31,12 +31,12 @@ policy_controllers = workload_policy_controllers(SESSIONS_URI)
 
 
 @pytest.fixture
-async def sessions_url(gateway_service: DispatcherProcess, sandbox: EnvironmentCluster) -> AsyncIterator[str]:
+async def sessions_url(gateway_service: DispatcherProcess, environment: EnvironmentCluster) -> AsyncIterator[str]:
     service = gateway_service.environment_service
     async with workload_cli_origin(
         ca=service.ca,
         ca_file=service.ca_file,
-        workload_uri=sandbox.environment_runtime_identity_uri,
+        workload_uri=environment.environment_runtime_identity_uri,
         target=gateway_service.target,
         server_uri=SESSION_DISPATCHER_URI,
         service_prefix="/agentplane.runner_gateway.dispatcher.SessionDispatcherService/",
@@ -45,7 +45,7 @@ async def sessions_url(gateway_service: DispatcherProcess, sandbox: EnvironmentC
 
 
 async def test_workload_session_binding(
-    sessions_url: str, sandbox: EnvironmentCluster, dispatcher: SessionDispatcherClient, tmp_path: Path
+    sessions_url: str, environment: EnvironmentCluster, dispatcher: SessionDispatcherClient, tmp_path: Path
 ) -> None:
     binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/cli/cmd/agentplane_/agentplane"
 
@@ -64,7 +64,7 @@ async def test_workload_session_binding(
         assert isinstance(result, dict)
         return result
 
-    identity = sandbox.execution_identity
+    identity = environment.execution_identity
     spec = session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
             environment_hosted=session_pb2.EnvironmentHostedPlacement(harness=session_pb2.HARNESS_CODEX)
@@ -79,7 +79,7 @@ async def test_workload_session_binding(
         "create",
         session_id,
         "--sandbox-uid",
-        sandbox.uid,
+        environment.uid,
         "--identity-uid",
         identity.uid,
         "--spec",
@@ -89,7 +89,7 @@ async def test_workload_session_binding(
     assert refused["error"]["code"] == "PERMISSION_DENIED", refused
     assert refused["error"]["source"] == "grpc"
 
-    async with sandbox.policy_controller.client(POLICY_MANAGER_URI) as manager:
+    async with environment.policy_controller.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
             "bind",
             {
@@ -98,7 +98,7 @@ async def test_workload_session_binding(
                     {
                         "environment": {
                             "operations": ["OPERATION_BIND_SESSION"],
-                            "environments": [{"sandbox": {"uid": sandbox.uid}, "boundIdentity": {"self": True}}],
+                            "environments": [{"sandbox": {"uid": environment.uid}, "boundIdentity": {"self": True}}],
                         }
                     },
                 ]
@@ -112,7 +112,7 @@ async def test_workload_session_binding(
         assert created["sessionId"] == session_id
         retained = await dispatcher.get_session(session_id)
         assert retained.identity == identity
-        spec.placement.environment_hosted.environment_uid = sandbox.uid
+        spec.placement.environment_hosted.environment_uid = environment.uid
         assert retained.placement == spec.placement
         assert created["placement"] == MessageToDict(spec.placement)
         assert created["identity"] == MessageToDict(identity)

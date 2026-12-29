@@ -198,7 +198,7 @@ async def start_runner(
             command = launches.runner_command(
                 harness,
                 endpoint.origin,
-                sandbox=gateway.sandbox.identity,
+                environment_identity=gateway.environment.identity,
                 state_dir=tmp_path / "state",
                 control=gateway.endpoint,
                 ingress=ingress,
@@ -214,7 +214,7 @@ async def start_runner(
             await asyncio.to_thread(container.__enter__)
             runner = RunnerProcess(container)
             started.append(runner)
-            connected = asyncio.create_task(gateway.control.connect(gateway.endpoint, gateway.sandbox.uid))
+            connected = asyncio.create_task(gateway.control.connect(gateway.endpoint, gateway.environment.uid))
             exited = asyncio.create_task(runner.wait())
             try:
                 done, _ = await asyncio.wait((connected, exited), return_when=asyncio.FIRST_COMPLETED)

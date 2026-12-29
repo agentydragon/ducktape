@@ -59,23 +59,23 @@ def config(
     endpoint: ModelEndpoint,
     tmp_path: Path,
     executor_companion: ExecutorCompanion,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     executor_implementation: Literal["native", "codex"],
     executor_limits: config_pb2.ExecutionLimits | None,
 ) -> RunnerTestConfig:
     runner_config = launches.config(
         harness,
         endpoint.origin,
-        sandbox=sandbox.identity,
+        environment_identity=environment.identity,
         state_dir=tmp_path / "state",
         home=tmp_path / "home",
         executor_url=executor_companion.url,
         executor_socket=executor_companion.socket,
     )
-    environment = {**runner_config.harness_environment, "PATH": "/usr/bin:/bin"}
+    process_env = {**runner_config.harness_environment, "PATH": "/usr/bin:/bin"}
     return replace(
         runner_config,
-        harness_environment=environment,
+        harness_environment=process_env,
         executor_implementation=executor_implementation,
         executor_limits=executor_limits,
     )
@@ -368,7 +368,7 @@ async def test_process_output_resume_files_and_incarnation_fence(
 ) -> None:
     scope = executor_pb2.ExecutionScope(
         destination=identity_pb2.SandboxDestination(
-            target=identity_pb2.EnvironmentTarget(uid=runner.config.launch.sandbox.uid)
+            target=identity_pb2.EnvironmentTarget(uid=runner.config.launch.environment_identity.uid)
         ),
         expected_incarnation_uid=runner.gateway.control.incarnation_uid,
         session_id="test-execution-session",

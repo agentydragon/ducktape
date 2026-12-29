@@ -187,8 +187,11 @@ Keep three counts distinct: target verdicts, cached versus non-cached test runs,
 and unique physical RBE execution IDs. A non-cached run is not automatically a
 unique physical execution: action sharing or merging can link work across
 invocations. Match exact target labels and deduplicate the execution IDs returned
-by `bbapi execution`; leave physical exposure unknown when no matching execution
-row exists. A cached pass is a recorded result, not a fresh execution or a same-
+by `bbapi execution`. Check the command and primary output against the shard and
+attempt in the test-result event. Bazel can also schedule `test/generate-xml.sh`
+with the same `TestRunner` mnemonic and label. Exclude that helper from physical
+attempt and recovery counts. Leave physical exposure unknown when the matching
+test execution cannot be identified. A cached pass is a recorded result, not a fresh execution or a same-
 source recovery. Preserve the invocation ID, target, tested SHA, configuration,
 cache fields, and execution IDs with the evidence.
 

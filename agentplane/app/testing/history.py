@@ -14,29 +14,31 @@ from agentplane.proto import event_log_pb2
 # gazelle:include_dep //agentplane/history_service/api:history_service_pb2
 
 
-def fixture_session_id(sandbox: str, session_id: str) -> UUID:
+def fixture_session_id(environment: str, session_id: str) -> UUID:
     try:
         return UUID(session_id)
     except ValueError:
-        return uuid5(NAMESPACE_URL, sandbox + "/" + session_id)
+        return uuid5(NAMESPACE_URL, environment + "/" + session_id)
 
 
 class SessionHistory:
-    def __init__(self, history: History, *, sandbox_namespaces: dict[str, str] | None = None) -> None:
+    def __init__(self, history: History, *, environment_namespaces: dict[str, str] | None = None) -> None:
         self.history = history
         self.reader: HistoryServiceClient = history.service.reader
-        self.sandbox_namespaces = sandbox_namespaces or {}
+        self.environment_namespaces = environment_namespaces or {}
 
-    async def seed(self, sandbox: str, session_id: str) -> UUID:
-        public_id = fixture_session_id(sandbox, session_id)
-        await self.history.open(public_id, sandbox_name=sandbox, sandbox_namespace=self.sandbox_namespaces.get(sandbox))
+    async def seed(self, environment: str, session_id: str) -> UUID:
+        public_id = fixture_session_id(environment, session_id)
+        await self.history.open(
+            public_id, sandbox_name=environment, sandbox_namespace=self.environment_namespaces.get(environment)
+        )
         return public_id
 
-    async def events(self, thread_id: UUID, *, after_cursor: int = 0, limit: int) -> list[event_log_pb2.EventEntry]:
+    async def events(self, session_id: UUID, *, after_cursor: int = 0, limit: int) -> list[event_log_pb2.EventEntry]:
         entries: list[event_log_pb2.EventEntry] = []
         while len(entries) < limit:
             page = await self.reader.read_session_events(
-                str(thread_id), after_cursor=after_cursor, limit=min(1000, limit - len(entries))
+                str(session_id), after_cursor=after_cursor, limit=min(1000, limit - len(entries))
             )
             entries.extend(page.entries)
             if not page.entries or page.entries[-1].cursor >= page.last_cursor:
@@ -44,15 +46,15 @@ class SessionHistory:
             after_cursor = page.entries[-1].cursor
         return entries
 
-    async def last_cursor(self, thread_id: UUID) -> int:
-        return (await self.reader.get_session_summary(str(thread_id))).folded_through
+    async def last_cursor(self, session_id: UUID) -> int:
+        return (await self.reader.get_session_summary(str(session_id))).folded_through
 
-    async def read_watermark(self, thread_id: UUID) -> int:
-        return (await self.reader.get_session_summary(str(thread_id))).committed_cursor
+    async def read_watermark(self, session_id: UUID) -> int:
+        return (await self.reader.get_session_summary(str(session_id))).committed_cursor
 
-    async def session_summary(self, thread_id: UUID) -> history_service_pb2.SessionSummary | None:
+    async def session_summary(self, session_id: UUID) -> history_service_pb2.SessionSummary | None:
         try:
-            return await self.reader.get_session_summary(str(thread_id))
+            return await self.reader.get_session_summary(str(session_id))
         except ServiceError as error:
             if error.code != grpc.StatusCode.NOT_FOUND:
                 raise

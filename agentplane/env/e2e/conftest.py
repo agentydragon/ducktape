@@ -27,7 +27,7 @@ from agentplane.history_service.testing.fixtures import (
     service_database_template,
     service_history_db_url,
 )
-from agentplane.testing.environment_fixtures import sandbox
+from agentplane.testing.environment_fixtures import environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from testing.postgres_fixtures import (

@@ -161,7 +161,7 @@ it("loads evidence and raw frames lazily, retains failed pages, and preserves ui
       }),
     ])
   );
-  const { container } = await mountEvidence("test-thread");
+  const { container } = await mountEvidence("test-session");
   expect(requests).toHaveLength(0);
   await tap(container.querySelector<HTMLButtonElement>('button[aria-label="Evidence"]')!);
   await vi.waitFor(() =>
@@ -194,16 +194,16 @@ it("aborts an old session's read and ignores its late response after switching s
     rpcFetch([
       rpcRoute(method, ({ sessionId }, signal) => {
         signals.push(signal);
-        return sessionId === "old-thread"
+        return sessionId === "old-session"
           ? oldResponse.promise
           : create(method.output, { observations: [{ observationCursor: 22n }] });
       }),
     ])
   );
-  const { container, render } = await mountEvidence("old-thread");
+  const { container, render } = await mountEvidence("old-session");
   await tap(container.querySelector<HTMLButtonElement>('button[aria-label="Evidence"]')!);
   expect(signals).toHaveLength(1);
-  await render("new-thread");
+  await render("new-session");
   await vi.waitFor(() => expect(container.querySelector('[data-evidence-observation="22"]')).not.toBeNull());
   expect(signals[0]!.aborted).toBe(true);
   await act(async () => oldResponse.resolve(create(method.output, { observations: [{ observationCursor: 11n }] })));

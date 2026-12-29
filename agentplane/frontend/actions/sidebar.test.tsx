@@ -23,7 +23,7 @@ function CurrentPath(): JSX.Element {
 
 function ActionsTestApp({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <MemoryRouter initialEntries={["/sessions/test-thread"]}>
+    <MemoryRouter initialEntries={["/sessions/test-session"]}>
       <ActionRequestsProvider>{children}</ActionRequestsProvider>
     </MemoryRouter>
   );
@@ -35,7 +35,7 @@ function StripOutsideActionPages(): JSX.Element {
   return (
     <>
       <ActionsAttentionBar visible={!location.pathname.startsWith("/actions")} />
-      <Link to="/sessions/test-thread">test return link</Link>
+      <Link to="/sessions/test-session">test return link</Link>
     </>
   );
 }
@@ -98,7 +98,7 @@ it("keeps the Actions section available and suppresses auto-open until the pendi
   await sendActionRequests([]);
   await sendActionRequests([second]);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/sessions/test-thread");
+  expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/sessions/test-session");
 });
 
 it("expands a compact action preview and only offers a decision on the compact card to eligible actions", async () => {
@@ -144,7 +144,7 @@ it("expands a compact action preview and only offers a decision on the compact c
   );
   expect(container.querySelector<HTMLButtonElement>(`button[aria-label="Approve ${ssh.title}"]`)).toBeNull();
   expect(container.querySelector(`a[aria-label="View details for ${ssh.title}"]`)).not.toBeNull();
-  expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/sessions/test-thread");
+  expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/sessions/test-session");
   const podDetails = container.querySelector<HTMLAnchorElement>(`a[aria-label="View details for ${pod.title}"]`);
   if (!podDetails) throw new Error("missing separate action-details arrow");
   await act(async () => podDetails.click());
@@ -770,7 +770,7 @@ it("keeps the strip's expansion across a visit to a details page that decides on
   await act(async () => details.click());
   expect(container.querySelector(".agentplane-actions-attention")).toBeNull();
   await sendActionRequests(pending.filter((request) => request.id !== decided.id));
-  const back = container.querySelector<HTMLAnchorElement>('a[href="/sessions/test-thread"]');
+  const back = container.querySelector<HTMLAnchorElement>('a[href="/sessions/test-session"]');
   if (!back) throw new Error("missing return link");
   await act(async () => back.click());
 

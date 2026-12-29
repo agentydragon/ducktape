@@ -35,10 +35,12 @@ CODEX_RETRY_CONFIG = {
 PLATFORM_INSTRUCTIONS = "Test platform guidance."
 
 
-def write_launch(path: Path, sandbox: EnvironmentIdentity) -> None:
+def write_launch(path: Path, environment_identity: EnvironmentIdentity) -> None:
     """Write the Environment launch file the Environment controller would."""
     launch = config_pb2.Launch(
-        sandbox=config_pb2.Sandbox(control_uri=sandbox.control_uri, name=sandbox.name, uid=sandbox.uid)
+        sandbox=config_pb2.Sandbox(
+            control_uri=environment_identity.control_uri, name=environment_identity.name, uid=environment_identity.uid
+        )
     )
     path.write_bytes(launch.SerializeToString())
 
@@ -53,7 +55,7 @@ def _codex_retry_config() -> struct_pb2.Struct:
     return values
 
 
-def spec(harness: session_pb2.Harness, cwd: Path, sandbox: EnvironmentIdentity) -> session_pb2.SessionSpec:
+def spec(harness: session_pb2.Harness, cwd: Path, environment_identity: EnvironmentIdentity) -> session_pb2.SessionSpec:
     if harness == session_pb2.HARNESS_CLAUDE:
         model = claude_model.MODEL
     elif harness == session_pb2.HARNESS_CODEX:
@@ -62,7 +64,9 @@ def spec(harness: session_pb2.Harness, cwd: Path, sandbox: EnvironmentIdentity) 
         raise ValueError(f"unsupported {harness=}")
     return session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
-            environment_hosted=session_pb2.EnvironmentHostedPlacement(environment_uid=sandbox.uid, harness=harness)
+            environment_hosted=session_pb2.EnvironmentHostedPlacement(
+                environment_uid=environment_identity.uid, harness=harness
+            )
         ),
         cwd=str(cwd),
         model=model,
@@ -85,7 +89,7 @@ def config(
     harness: session_pb2.Harness,
     endpoint: str,
     *,
-    sandbox: EnvironmentIdentity,
+    environment_identity: EnvironmentIdentity,
     state_dir: Path,
     home: Path,
     executor_url: str | None = None,
@@ -93,7 +97,9 @@ def config(
 ) -> RunnerTestConfig:
     return RunnerTestConfig(
         state_dir=state_dir,
-        launch=EnvironmentLaunch(sandbox=sandbox, platform_instructions=PLATFORM_INSTRUCTIONS),
+        launch=EnvironmentLaunch(
+            environment_identity=environment_identity, platform_instructions=PLATFORM_INSTRUCTIONS
+        ),
         harness_environment=environment(home),
         claude=claude_launch(endpoint) if harness == session_pb2.HARNESS_CLAUDE else None,
         codex=codex_launch(endpoint) if harness == session_pb2.HARNESS_CODEX else None,
@@ -114,7 +120,7 @@ def runner_command(
     harness: session_pb2.Harness,
     endpoint: str,
     *,
-    sandbox: EnvironmentIdentity,
+    environment_identity: EnvironmentIdentity,
     state_dir: Path,
     control: config_pb2.EnvironmentRuntimeControl,
     ingress: config_pb2.Endpoint,
@@ -131,7 +137,7 @@ def runner_command(
     if harness not in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX):
         raise ValueError(f"unsupported {harness=}")
     launch_file = state_dir.parent / "launch.pb"
-    write_launch(launch_file, sandbox)
+    write_launch(launch_file, environment_identity)
     inherited: list[str] = ["HOME", "PATH", "NO_PROXY"]
     values: dict[str, str] = {}
     for entry in harness_env:
@@ -188,7 +194,7 @@ def command(
     """Serialize test launch values into a Runtime executable's CLI."""
     config.state_dir.parent.mkdir(parents=True, exist_ok=True)
     launch_file = config.state_dir.parent / f"{config.state_dir.name}-launch.pb"
-    write_launch(launch_file, config.launch.sandbox)
+    write_launch(launch_file, config.launch.environment_identity)
     file = config_pb2.Configuration(
         version=3,
         state_dir=str(config.state_dir),

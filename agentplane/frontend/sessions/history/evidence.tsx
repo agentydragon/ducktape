@@ -16,7 +16,7 @@ import {
   ReadNativeFramesRequestSchema,
   type SessionViewEntity,
 } from "../../../history_service/api/history_service_pb";
-import { threadEntityKey, sessionViewEntityKind } from "./entity";
+import { sessionViewEntityKey, sessionViewEntityKind } from "./entity";
 import "./evidence.css";
 
 /** The epoch of History's own fold, which evidence reads name: the Session summary's. The rows the
@@ -46,7 +46,7 @@ function EvidenceFramesPage({
   const projectionEpoch = useProjectionEpoch();
   const options = infiniteQueryOptions({
     queryKey: [
-      "thread-native-frames",
+      "session-native-frames",
       sessionId,
       projectionEpoch,
       sessionViewEntityKind(entity),
@@ -62,7 +62,7 @@ function EvidenceFramesPage({
         create(ReadNativeFramesRequestSchema, {
           sessionId,
           projectionEpoch,
-          entity: threadEntityKey(entity),
+          entity: sessionViewEntityKey(entity),
           observationCursor: BigInt(observationCursor),
           afterSequence: BigInt(pageParam),
           limit: 30,
@@ -139,7 +139,7 @@ function EvidencePageView({ sessionId, entity }: { sessionId: string; entity: Se
   const client = useQueryClient();
   const projectionEpoch = useProjectionEpoch();
   const options = infiniteQueryOptions({
-    queryKey: ["thread-evidence", sessionId, projectionEpoch, sessionViewEntityKind(entity), entity.entityId],
+    queryKey: ["session-evidence", sessionId, projectionEpoch, sessionViewEntityKind(entity), entity.entityId],
     initialPageParam: "0",
     gcTime: 0,
     staleTime: 0,
@@ -148,7 +148,7 @@ function EvidencePageView({ sessionId, entity }: { sessionId: string; entity: Se
         create(ReadEntityEvidenceRequestSchema, {
           sessionId,
           projectionEpoch,
-          entity: threadEntityKey(entity),
+          entity: sessionViewEntityKey(entity),
           afterCursor: BigInt(pageParam),
           limit: 30,
         }),

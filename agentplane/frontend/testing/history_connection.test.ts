@@ -27,7 +27,7 @@ declare global {
   }
 }
 
-visual("test_thread_waiting[mobile]", mobile, async (page, capture) => {
+visual("test_session_waiting[mobile]", mobile, async (page, capture) => {
   const history = await mountHistory(page, "running", "waiting");
   await page.getByRole("status", { name: "Waiting for Session", exact: true }).waitFor({ state: "attached" });
   await history.evaluate((h) => h.ageOutage(6000));

@@ -30,8 +30,8 @@ class Flag(StrEnum):
 
     ROUTE_GROUPS = "routeGroups"
     AUTHORED_THREADS = "authoredThreads"
-    CLOSED_THREAD_SESSION = "closedSession"
-    MANY_THREADS = "manySessions"
+    CLOSED_SESSION = "closedSession"
+    MANY_SESSIONS = "manySessions"
     READ_POSITION_OUTAGE = "readPositionOutage"
     READ_POSITION_DENIED = "readPositionDenied"
     CENTRAL_SAMPLER_ENABLED = "centralSamplerEnabled"
@@ -54,7 +54,7 @@ class Flag(StrEnum):
     VOLUME_STREAM_DROPPED = "volumeStreamDropped"
     # The health checks watch opens and sends nothing.
     HEALTH_CHECKS_WAITING = "healthChecksWaiting"
-    # The Thread metadata watch opens and sends nothing.
+    # The Session metadata watch opens and sends nothing.
     SESSIONS_WAITING = "sessionsWaiting"
     # The Environments inventory watch opens and sends nothing.
     INVENTORY_WAITING = "inventoryWaiting"
@@ -69,7 +69,7 @@ class Scene(StrEnum):
     DORMANT_SESSION = "dormantSession"
     DISPATCHER_ACTIVITY_HOST = "dispatcherActivityHost"
     INTERLEAVED_EVENTS = "interleavedEvents"
-    SHORT_THREAD_SWITCH_HISTORY = "shortSessionSwitchHistory"
+    SHORT_SESSION_SWITCH_HISTORY = "shortSessionSwitchHistory"
     LIFECYCLE_GROUP = "lifecycleGroup"
     SESSION_SETUP = "sessionSetup"
     SESSION_SETUP_RUNNING = "sessionSetupRunning"
@@ -79,7 +79,7 @@ class Scene(StrEnum):
     SHELL_CALLS = "shellCalls"
     WRAPPED_OUTPUT_HISTORY = "wrappedOutputHistory"
     COLLAPSIBLE_COMMAND_HISTORY = "collapsibleCommandHistory"
-    MID_THREAD_COMMAND_HISTORY = "midSessionCommandHistory"
+    MID_SESSION_COMMAND_HISTORY = "midSessionCommandHistory"
     STREAMING_INTERLEAVED = "streamingInterleaved"
     LONG_STANDALONE_REASONING = "longStandaloneReasoning"
     UNFINISHED_REASONING = "unfinishedReasoning"

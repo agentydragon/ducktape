@@ -84,7 +84,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   for (const [screen, size] of Object.entries({ desktop, mobile })) {
     const viewport = { ...size, colorScheme };
     for (const author of ["user", "assistant"] as const) {
-      visual(`test_thread_evidence_panel[${author}-${colorScheme}-${screen}]`, viewport, async (page, capture) => {
+      visual(`test_session_evidence_panel[${author}-${colorScheme}-${screen}]`, viewport, async (page, capture) => {
         const { row, frame, button, owner } = await evidence(page, author);
         await button.focus();
         await button.press("Enter");

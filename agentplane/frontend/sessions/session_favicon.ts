@@ -1,5 +1,5 @@
 import type { SessionTabStatus } from "../shell/tab_metadata";
-import { THREAD_STATUS_MARKS, type ThreadStatusMark } from "../ui/status_mark";
+import { SESSION_STATUS_MARKS, type SessionStatusMark } from "../ui/status_mark";
 
 const FAVICON_ID = "agentplane-favicon";
 const FAVICON_PATH = "/favicon.svg";
@@ -72,7 +72,7 @@ function statusArchive(color: string): string {
   return outlinedStroke(ARCHIVE_PATH, color, 3.6, 2);
 }
 
-function statusGlyph(mark: ThreadStatusMark): string {
+function statusGlyph(mark: SessionStatusMark): string {
   switch (mark.favicon) {
     case "dot":
       return statusDot(mark.color);
@@ -91,7 +91,7 @@ function statusGlyph(mark: ThreadStatusMark): string {
   }
 }
 
-function faviconUrl(mark: ThreadStatusMark, closed: boolean): string {
+function faviconUrl(mark: SessionStatusMark, closed: boolean): string {
   const box = closed
     ? `<path d="M2 4 7 1.5 12 4v7L7 13.5 2 11zM2 4l5 2.5L12 4M7 6.5v7" fill="#fff" stroke="${OUTLINE}" stroke-width="1.5" stroke-linejoin="round"/>`
     : "";
@@ -103,11 +103,13 @@ function faviconUrl(mark: ThreadStatusMark, closed: boolean): string {
  * Set the Session's status in the favicon, drawn from the same mark as the in-page indicator. It stays
  * still: a favicon is only seen in a background tab, where the browser throttles timers.
  */
-export function installThreadFavicon(kind: SessionTabStatus["kind"], closed = false, stale = false): () => void {
+export function installSessionFavicon(kind: SessionTabStatus["kind"], closed = false, stale = false): () => void {
   const icon = document.getElementById(FAVICON_ID);
   if (!(icon instanceof HTMLLinkElement)) return () => {};
   icon.href = faviconUrl(
-    stale ? { ...THREAD_STATUS_MARKS[kind], color: THREAD_STATUS_MARKS.unobserved.color } : THREAD_STATUS_MARKS[kind],
+    stale
+      ? { ...SESSION_STATUS_MARKS[kind], color: SESSION_STATUS_MARKS.unobserved.color }
+      : SESSION_STATUS_MARKS[kind],
     closed
   );
   return () => icon.setAttribute("href", FAVICON_PATH);

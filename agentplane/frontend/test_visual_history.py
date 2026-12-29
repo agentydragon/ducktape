@@ -27,12 +27,14 @@ from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, Vie
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
-@pytest.mark.parametrize("viewport", [Viewport(width=828, height=866, device_scale_factor=1.25)], ids=["thread-switch"])
-async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.SHORT_THREAD_SWITCH_HISTORY)
+@pytest.mark.parametrize(
+    "viewport", [Viewport(width=828, height=866, device_scale_factor=1.25)], ids=["session-switch"]
+)
+async def test_switching_to_short_session_keeps_history_compact(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.build(Scene.SHORT_SESSION_SWITCH_HISTORY)
     page = view.page
 
-    # Measure the exact same seven rows on a different Thread before seeding the target Thread.
+    # Measure the exact same seven rows on a different Session before seeding the target Session.
     await app.mount_session(UNNAMED_SESSION)
     warmup_history = page.get_by_role("region", name="Session history", exact=True)
     await expect(warmup_history.locator("[data-history-row-key]")).to_have_count(7)
@@ -57,18 +59,18 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
         await app.remember_history_row_height(IDLE_SESSION, narrow_width, key, height)
 
     await app.mount_session(RUNNING_SESSION)
-    thread_name = page.get_by_role("textbox", name="Session name", exact=True)
-    await expect(thread_name).to_have_value("Running session")
+    session_name = page.get_by_role("textbox", name="Session name", exact=True)
+    await expect(session_name).to_have_value("Running session")
     history = page.get_by_role("region", name="Session history", exact=True)
     await expect(history).to_have_attribute("data-layout-settled", "true")
     probe = await page.evaluate_handle("() => window.startSwitchProbe()")
 
-    target_thread = page.locator(".agentplane-sidebar-list-row[role='button']").filter(
+    target_session = page.locator(".agentplane-sidebar-list-row[role='button']").filter(
         has_text="Short session arriving"
     )
-    await expect(target_thread).to_be_visible()
-    await target_thread.click()
-    await expect(thread_name).to_have_value("Short session arriving")
+    await expect(target_session).to_be_visible()
+    await target_session.click()
+    await expect(session_name).to_have_value("Short session arriving")
     await expect(history.locator("[data-history-row-key]")).to_have_count(7)
     await expect(history).to_have_attribute("data-layout-settled", "true")
     await wait_for_stable(page)
@@ -77,12 +79,12 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
         "rows => rows.map(row => row.dataset.historyRowKey)"
     )
     assert set(row_keys) == set(heights), row_keys
-    await view.check(context="short thread after switch")
+    await view.check(context="short session after switch")
     await view.capture()
 
     samples = await probe.evaluate("stop => stop()")
     final = samples[-1]
-    assert any(sample["rowCount"] == 0 for sample in samples), "the switched-to Thread never mounted empty"
+    assert any(sample["rowCount"] == 0 for sample in samples), "the switched-to Session never mounted empty"
     assert final["contentHeight"] < final["clientHeight"], final
     assert final["contentHeight"] < 450, final
     transient_geometry = [
@@ -112,7 +114,7 @@ async def test_single_tool_expansion_reserves_height(view: VisualPage, app: Agen
     ).first
     await expect(control).to_contain_text("git branch -d stale")
     await control.scroll_into_view_if_needed()
-    # The running Thread overview already shows this collapsed tool on both viewports.
+    # The running Session overview already shows this collapsed tool on both viewports.
     await view.check(context="collapsed tool before expansion")
     before = await row.bounding_box()
     assert before is not None
@@ -532,9 +534,9 @@ async def test_lifecycle_group_expands_in_order(view: VisualPage, app: Agentplan
     await view.capture()
 
 
-async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_setup_progress(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.SESSION_SETUP_RUNNING)
-    await app.name_session(IDLE_SESSION, "Setting up thread")
+    await app.name_session(IDLE_SESSION, "Setting up session")
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
@@ -544,10 +546,10 @@ async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -
     await expect(setup.get_by_text("Updating files: 10%")).to_have_count(0)
     await expect(page.get_by_role("textbox", name="Message")).to_be_enabled()
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await view.capture(name="thread_setup_live_progress")
+    await view.capture(name="session_setup_live_progress")
 
 
-async def test_thread_setup_output(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_setup_output(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.SESSION_SETUP)
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")

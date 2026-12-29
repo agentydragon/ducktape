@@ -43,7 +43,7 @@ visual("test_settings_push_registration_follows_other_browser", desktop, async (
   await capture({ checkpoint: "settings_push_live_registration" });
 });
 
-visual("test_thread_notifications", desktop, async (page, capture) => {
+visual("test_session_notifications", desktop, async (page, capture) => {
   await openThreadDrawer(page);
   await expect(page.getByText("2 awaiting notice")).toBeVisible();
   await expect(page.getByRole("dialog").locator(".mantine-Badge-root")).toHaveCount(0);
@@ -59,7 +59,7 @@ visual("test_thread_notifications", desktop, async (page, capture) => {
   await capture();
   await diagnostics.click();
   await expect(cursors).toBeVisible();
-  await capture({ checkpoint: "thread_notifications_diagnostics" });
+  await capture({ checkpoint: "session_notifications_diagnostics" });
 });
 
 for (const { id, deleted, state, reason } of [
@@ -68,7 +68,7 @@ for (const { id, deleted, state, reason } of [
   { id: "failed", deleted: true, state: "FAILED", reason: "runner unreachable" },
   { id: "admitted", deleted: true, state: "RUNNER_ADMITTED" },
 ]) {
-  visual(`test_archived_thread_delivery_diagnostic[${id}]`, "both", async (page, capture) => {
+  visual(`test_archived_session_delivery_diagnostic[${id}]`, "both", async (page, capture) => {
     const thread = await page.evaluate(
       ({ state, reason }) => {
         const c = window.notificationControls;

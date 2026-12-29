@@ -147,7 +147,7 @@ function realisticRolloutRows(
   return [inSession(sessionId, viewState(entries.length, null)), ...rows];
 }
 
-/** Serves the idle Thread as a finished Codex run named `name`, whose history is `entries`. */
+/** Serves the idle Session as a finished Codex run named `name`, whose history is `entries`. */
 function serveRollout(name: string, entries: typeof rollout | typeof reportedRollout): void {
   sessionFixtures.mapSession = (session) =>
     session.metadata.sessionId === IDLE_SESSION

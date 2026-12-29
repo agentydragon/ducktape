@@ -7,7 +7,7 @@ import { entityRowKey, rowKey, type HistoryRow } from "./rows";
 import { HistoryRowView } from "./row_views";
 import { revealEvidenceOnTap } from "./evidence";
 import { sessionViewRecorder } from "./view_recorder";
-import { sessionViewEntityKind, threadEntityTurnId } from "./entity";
+import { sessionViewEntityKind, sessionViewEntityTurnId } from "./entity";
 import { Placeholder } from "../../ui/placeholder";
 
 const MemoizedHistoryRowView = memo(HistoryRowView);
@@ -39,7 +39,7 @@ export function VirtualizedHistory({
   history,
 }: VirtualizedHistoryProps): JSX.Element {
   const live = useCallback(
-    (entity: SessionViewEntity) => running && threadEntityTurnId(entity) === activeTurn,
+    (entity: SessionViewEntity) => running && sessionViewEntityTurnId(entity) === activeTurn,
     [running, activeTurn]
   );
   const boundary = history.leftAt;

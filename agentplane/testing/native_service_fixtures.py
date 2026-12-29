@@ -33,6 +33,7 @@ from agentplane.testing.native_gateway_fixtures import (
     database_clones,
     database_names,
     dispatcher,
+    environment,
     gateway_service,
     kubeconfig,
     policy_controllers,
@@ -40,7 +41,6 @@ from agentplane.testing.native_gateway_fixtures import (
     postgres_container,
     postgres_image,
     runtime_client,
-    sandbox,
 )
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -55,6 +55,7 @@ __all__ = [
     "database_names",
     "dispatcher",
     "endpoint",
+    "environment",
     "gateway_service",
     "history_certificate_crd",
     "history_service",
@@ -67,7 +68,6 @@ __all__ = [
     "postgres_image",
     "runtime_binary",
     "runtime_client",
-    "sandbox",
     "service_database_template",
     "service_history_db_url",
     "spec",
@@ -86,7 +86,7 @@ def runtime_binary() -> Path:
 async def history_service(
     service_history_db_url: str,
     api_server: KubernetesApiServer,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
     policy_controllers: PolicyControllers,
     history_certificate_crd: None,
@@ -98,7 +98,7 @@ async def history_service(
         policy_controller=gateway_service.policy_controller,
         policy_controllers=policy_controllers,
         directory=tmp_path,
-        writer_namespaces=(sandbox.namespace,),
+        writer_namespaces=(environment.namespace,),
         svid_ca=gateway_service.environment_service.ca,
     ) as service:
         yield service
@@ -116,11 +116,11 @@ async def start_runtime(
     control: config_pb2.EnvironmentRuntimeControl,
     ingress: config_pb2.Endpoint,
     gateway_service: DispatcherProcess,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     runtime_binary: Path,
     tmp_path: Path,
 ) -> AsyncIterator[Callable[[], Awaitable[RunnerProcess]]]:
-    environment = {**config.harness_environment, "ANTHROPIC_AUTH_TOKEN": launches.TOKEN, "OTEL_SDK_DISABLED": "true"}
+    process_env = {**config.harness_environment, "ANTHROPIC_AUTH_TOKEN": launches.TOKEN, "OTEL_SDK_DISABLED": "true"}
     remote = gateway_service.environment_runtime_client(request_timeout_s=2)
     controller_credentials = gateway_service.environment_service.channel_credentials(
         "spiffe://agentplane/sandbox-controller"
@@ -137,12 +137,12 @@ async def start_runtime(
                 await process.close()
 
         async def start() -> RunnerProcess:
-            container = await asyncio.to_thread(pid1_container, command, tmp_path, environment)
+            container = await asyncio.to_thread(pid1_container, command, tmp_path, process_env)
             await asyncio.to_thread(container.__enter__)
             process = RunnerProcess(container)
             processes.push_async_callback(stop, process)
-            await bind_incarnation(control, sandbox.uid, sandbox.pod_uid, controller_credentials)
-            await gateway_service.environment_service.wait_for_runner(remote, sandbox)
+            await bind_incarnation(control, environment.uid, environment.pod_uid, controller_credentials)
+            await gateway_service.environment_service.wait_for_runner(remote, environment)
             return process
 
         yield start

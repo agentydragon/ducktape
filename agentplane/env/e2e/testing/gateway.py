@@ -292,7 +292,7 @@ class Gateway:
 
     control: ControlListener
     target: str
-    sandbox: EnvironmentCluster
+    environment: EnvironmentCluster
     ca: CertificateAuthority
     execution_identity: identity_pb2.Identity
     runtime_tls: peertls_config_pb2.TLS
@@ -305,13 +305,13 @@ class Gateway:
 
 
 @asynccontextmanager
-async def serve_gateway(sandbox: EnvironmentCluster, directory: Path) -> AsyncIterator[Gateway]:
+async def serve_gateway(environment: EnvironmentCluster, directory: Path) -> AsyncIterator[Gateway]:
     """Prepare the test Gateway client and Runner listener with one Environment workload CA."""
     ca = make_ca("session-e2e-workloads")
     tls_directory = directory / "runner-control-tls"
     tls_directory.mkdir()
     ca_file, _ = write_ca(ca, tls_directory, "ca")
-    runtime_cert, runtime_key = issue_workload_leaf(ca, sandbox.environment_runtime_identity_uri, tls_directory)
+    runtime_cert, runtime_key = issue_workload_leaf(ca, environment.environment_runtime_identity_uri, tls_directory)
     runtime_tls = peertls_config_pb2.TLS(
         cert_file=str(runtime_cert), key_file=str(runtime_key), ca_file=str(ca_file), client_ca_file=str(ca_file)
     )
@@ -321,7 +321,7 @@ async def serve_gateway(sandbox: EnvironmentCluster, directory: Path) -> AsyncIt
     credentials = grpc.ssl_channel_credentials(
         root_certificates=ca.cert_pem, private_key=gateway_key.read_bytes(), certificate_chain=gateway_cert.read_bytes()
     )
-    address = _environment_loopback_address(sandbox.uid)
+    address = _environment_loopback_address(environment.uid)
     target = f"{address}:9090"
     controller_directory = directory / "controller-client-tls"
     controller_directory.mkdir()
@@ -335,7 +335,7 @@ async def serve_gateway(sandbox: EnvironmentCluster, directory: Path) -> AsyncIt
     )
     control = ControlListener(credentials, controller_credentials)
     try:
-        yield Gateway(control, target, sandbox, ca, sandbox.execution_identity, runtime_tls)
+        yield Gateway(control, target, environment, ca, environment.execution_identity, runtime_tls)
     finally:
         await control.disconnect()
 

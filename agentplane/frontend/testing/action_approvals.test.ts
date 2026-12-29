@@ -38,7 +38,7 @@ async function attention(page: Page) {
 }
 
 for (const state of ["collapsed", "expanded"]) {
-  visual(`test_actions_attention_strip_over_thread[${state}]`, "both", async (page, capture) => {
+  visual(`test_actions_attention_strip_over_session[${state}]`, "both", async (page, capture) => {
     const strip = await attention(page);
     for (const name of ["Approve inspect running demo pods", "Approve read the demo config"])
       await expect(strip.getByRole("button", { name })).toBeVisible();
