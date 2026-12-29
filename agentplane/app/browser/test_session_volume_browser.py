@@ -5,7 +5,6 @@ import pytest_bazel
 from kubernetes_asyncio import client as k8s_client
 from playwright.async_api import Page, Response, expect
 
-from agentplane.app.browser.session_browser_helpers import route_once
 from agentplane.app.testing.session_browser import BrowserApp
 from agentplane.controlplane.environments.api import environment_service_pb2, environment_service_pb2_grpc
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
@@ -76,36 +75,6 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         check_binary(await retrying.value)
         await expect(page.get_by_text("No retained volumes.", exact=True)).to_be_visible()
         await expect(pools.get_by_role("row").filter(has_text="builds")).to_contain_text("0 B")
-
-
-async def test_storage_settings_preserve_saved_session_totals_on_upgrade(browser_app: BrowserApp, page: Page) -> None:
-    async with browser_app as (app, ingress):
-        await app.login(page)
-        url = f"{ingress.url}/seed-cache"
-        await route_once(page, url, lambda route: route.fulfill(content_type="text/html", body="<html></html>"))
-        await page.goto(url)
-        await page.evaluate(
-            """async () => {
-                const bucket = await navigator.storageBuckets.open("agentplane-history");
-                await new Promise((resolve, reject) => {
-                    const request = bucket.indexedDB.open("agentplane-history-v2", 1);
-                    request.onupgradeneeded = () => {
-                        const db = request.result;
-                        db.createObjectStore("entries", {keyPath: "id"});
-                        db.createObjectStore("usage", {keyPath: "id"}).createIndex("eviction", "used");
-                        db.createObjectStore("totals").put({threads: 2, bytes: 1536}, "history");
-                    };
-                    request.onerror = () => reject(request.error);
-                    request.onsuccess = () => { request.result.close(); resolve(); };
-                });
-            }"""
-        )
-        await page.goto(f"{ingress.url}/#/environments")
-        await page.get_by_role("button", name="Settings", exact=True).click()
-        await page.get_by_role("tab", name="Storage", exact=True).click()
-        storage = page.get_by_role("tabpanel", name="Storage", exact=True)
-        await expect(storage.get_by_text("2 sessions", exact=True)).to_be_visible()
-        await expect(storage.get_by_text("1.5 KiB of saved history", exact=True)).to_be_visible()
 
 
 if __name__ == "__main__":

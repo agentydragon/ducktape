@@ -50,7 +50,6 @@ py_test(
     tags = ["visual"],
     deps = [
         ":conftest",
-        ":session_browser_helpers",
         "//:conftest",
         "//agentplane/app/testing:session_browser",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
