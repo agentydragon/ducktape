@@ -32,7 +32,7 @@ from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import browser_certificate
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.go_app import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
-from agentplane.app.testing.http2_proxy import http2_proxy
+from agentplane.app.testing.http2_proxy import BrowserFrontend, http2_proxy
 from agentplane.identity.auth import listener_pb2
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.mcp_edge import config_pb2
@@ -56,13 +56,19 @@ from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_execu
 from testing.postgres import DatabaseNames, create_temporary_database
 from util.net import listen_tcp
 
+# gazelle:include_dep //agentplane/app/testing:browser_frontend_fixtures
 # gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep @pypi//protobuf
 # gazelle:include_dep @pypi//types_grpcio
 # gazelle:include_dep @pypi//types_protobuf
 # gazelle:include_dep //util:playwright
-pytest_plugins = ("agentplane.testing.kubernetes_apiserver_fixtures", "testing.postgres_fixtures", "util.playwright")
+pytest_plugins = (
+    "agentplane.app.testing.browser_frontend_fixtures",
+    "agentplane.testing.kubernetes_apiserver_fixtures",
+    "testing.postgres_fixtures",
+    "util.playwright",
+)
 
 _ACTION_NAME = "echo"
 _ACTION_GROUP = "test-echo"
@@ -102,6 +108,7 @@ class ExternalMcp:
 
 @pytest.fixture
 async def external_mcp(
+    browser_frontend: BrowserFrontend,
     api_server: KubernetesApiServer,
     postgres_admin_url: str,
     database_names: DatabaseNames,
@@ -335,7 +342,7 @@ async def external_mcp(
                 listener=app_listener,
             )
         )
-        await resources.enter_async_context(http2_proxy(app.url, certificate))
+        await resources.enter_async_context(http2_proxy(app.url, certificate, browser_frontend))
         app.public_url = app_url
         app.login_ca = ssl.create_default_context(cafile=issuer_ca)
         app.login_ca.load_verify_locations(cafile=certificate.directory / "certificate.pem")

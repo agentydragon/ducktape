@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from agentplane.app.testing.app_fixtures import app_database_template, db_url, engine, http
+from agentplane.app.testing.browser_frontend_fixtures import browser_frontend
 from agentplane.app.testing.integration_fixtures import (
     app,
     app_config,

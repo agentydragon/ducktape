@@ -19,7 +19,7 @@ from agentplane.app.testing.browser_certificate import BrowserCertificate, brows
 from agentplane.app.testing.browser_diagnostics import before_deadline, record_diagnostic_error, startup_diagnostics
 from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.http2_proxy import Ingress, http2_proxy
+from agentplane.app.testing.http2_proxy import BrowserFrontend, Ingress, http2_proxy
 from agentplane.app.testing.replication_process import (
     EnvironmentsAccess,
     GatewayAccess,
@@ -179,6 +179,7 @@ type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
 
 @pytest.fixture
 def browser_app(
+    browser_frontend: BrowserFrontend,
     db_url: str,
     history_service: GoHistoryService,
     environment: EnvironmentSite,
@@ -204,7 +205,7 @@ def browser_app(
                 certificate=certificate,
                 replay_gate=replay_gate,
             ) as app,
-            http2_proxy(app.url, certificate) as ingress,
+            http2_proxy(app.url, certificate, browser_frontend) as ingress,
         ):
             yield app, ingress
 
