@@ -13,10 +13,7 @@ from python.runfiles import Runfiles
 
 from agentplane.app.testing.browser_certificate import BrowserCertificate
 from agentplane.app.testing.frontend_readiness import wait_for_frontend
-from agentplane.frontend.serving.testing.image import LAYOUT_RLOCATION
-from devinfra.oci.oci import load_oci_image
 from testing.container_logs import LoggedContainer
-from third_party.containers import nginx_unprivileged
 
 # HTTPX loads its optional HTTP/2 transport lazily.
 # gazelle:include_dep @pypi//h2
@@ -37,33 +34,30 @@ class Ingress:
         assert exit_code == 0, output
 
 
+@dataclass(frozen=True)
+class BrowserFrontend:
+    static_upstream: str
+    ingress_image: str
+
+
 @asynccontextmanager
-async def http2_proxy(upstream: str, certificate: BrowserCertificate) -> AsyncIterator[Ingress]:
-    # A suite starts several fixtures: preserve each instance instead of overwriting its logs.
+async def http2_proxy(
+    upstream: str, certificate: BrowserCertificate, frontend: BrowserFrontend
+) -> AsyncIterator[Ingress]:
+    await wait_for_frontend(frontend.static_upstream)
+    # Each case owns its TLS origin, App upstream and connection drops.
     log_id = f"{certificate.port}-{uuid4().hex}"
-    ingress_image = await asyncio.to_thread(load_oci_image, nginx_unprivileged.LAYOUT_RLOCATION)
-    static_image = await asyncio.to_thread(load_oci_image, LAYOUT_RLOCATION)
     async with AsyncExitStack() as stack:
-        # Docker start/stop and port lookups block for seconds on a busy daemon. Off the loop, so the
-        # mock OIDC provider and browser proxy that share it keep serving.
+        # Keep Docker start and stop off the event loop serving the mock OIDC provider and browser proxy.
         containers = ExitStack()
         stack.push_async_callback(asyncio.to_thread, containers.close)
-        static_container = await asyncio.to_thread(
-            containers.enter_context,
-            LoggedContainer(static_image, test_name=f"conversation-static-frontend-{log_id}").with_exposed_ports(8080),
-        )
-        host = await asyncio.to_thread(static_container.get_container_host_ip)
-        static_upstream = f"http://{host}:{await asyncio.to_thread(static_container.get_exposed_port, 8080)}"
-        await wait_for_frontend(static_upstream)
-        # A separate nginx serves the actual built frontend. The TLS ingress supplies the
-        # browser's single origin while API traffic still reaches the real app process.
         port = certificate.port
         template = (Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/testing/http2_proxy.conf.j2").read_text()
         (certificate.directory / "nginx.conf").write_text(
-            Template(template).render(port=port, upstream=upstream, static_upstream=static_upstream) + "\n"
+            Template(template).render(port=port, upstream=upstream, static_upstream=frontend.static_upstream) + "\n"
         )
         container = (
-            LoggedContainer(ingress_image, test_name=f"conversation-http2-ingress-{log_id}")
+            LoggedContainer(frontend.ingress_image, test_name=f"conversation-http2-ingress-{log_id}")
             .with_kwargs(network_mode="host")
             .with_volume_mapping(str(certificate.directory), "/test", mode="ro")
             .with_command("nginx -c /test/nginx.conf -g 'daemon off;'")

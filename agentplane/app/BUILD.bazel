@@ -137,6 +137,7 @@ py_test(
         "//agentplane/action_service/api:operator_action_service_pb2",
         "//agentplane/app:config_pb2",
         "//agentplane/app/testing:browser_certificate",
+        "//agentplane/app/testing:browser_frontend_fixtures",
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:go_app",
         "//agentplane/app/testing:http2_proxy",

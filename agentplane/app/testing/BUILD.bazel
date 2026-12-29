@@ -149,10 +149,7 @@ py_library(
     deps = [
         ":browser_certificate",
         ":frontend_readiness",
-        "//agentplane/frontend/serving/testing:image",
-        "//devinfra/oci",
         "//testing:container_logs",
-        "//third_party/containers:nginx_unprivileged",
         "@pypi//h2",
         "@pypi//httpx",
         "@pypi//jinja2",
@@ -503,5 +500,19 @@ py_test(
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "browser_frontend_fixtures",
+    srcs = ["browser_frontend_fixtures.py"],
+    deps = [
+        ":http2_proxy",
+        "//agentplane/frontend/serving/testing:image",
+        "//devinfra/oci",
+        "//testing:container_logs",
+        "//testing:ryuk",
+        "//third_party/containers:nginx_unprivileged",
+        "@pypi//pytest",
     ],
 )
