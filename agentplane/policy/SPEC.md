@@ -95,8 +95,8 @@ An approval does not grant access to resources checked by the receiving service.
 Roll out PolicyService and the relevant readers before writing these bindings.
 Older readers do not recognize the new subject and cannot grant it to an Identity.
 
-New operator grants use `GrantIdentityPolicyBinding`. The legacy `RevokeSandboxPolicyBinding`
-method remains available to revoke existing Sandbox-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;
+New operator grants use `GrantIdentityPolicyBinding`. Use `RevokeEnvironmentPolicyBinding`
+to revoke existing Environment-owned grants. Older browsers can still call `RevokeSandboxPolicyBinding`. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
 verify clients against `rpc.spiffe.ca_file`. Bearers, workload SVIDs and delegation envelopes
