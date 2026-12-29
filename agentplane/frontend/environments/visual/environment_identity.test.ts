@@ -93,16 +93,16 @@ visual("test_identity_action_policy", "both", async (page, capture) => {
 });
 
 visual("test_environment_heading_identity_labels", "both", async (page, capture) => {
-  await page.evaluate(() => window.identityControls.bindEnvironmentIdentity("ready-environment", "docs"));
-  await page.evaluate(() =>
-    window.identityControls.bindEnvironmentIdentity(
-      "pending-environment",
-      "documentation-and-release-automation-service-account"
-    )
-  );
-  await page.evaluate(() =>
-    window.identityControls.bindEnvironmentIdentity("suspended-environment", "suspended-environment")
-  );
+  await page.evaluate(() => {
+    for (const [environment, identity] of [
+      ["ready-environment", "docs"],
+      ["pending-environment", "documentation-and-release-automation-service-account"],
+      ["suspended-environment", "suspended-environment"],
+    ]) {
+      window.identityControls.addIdentity(identity);
+      window.identityControls.bindEnvironmentIdentity(environment, identity);
+    }
+  });
   await mount(page, "/");
   await expect(page.getByRole("link", { name: "Identity: docs", exact: true }).last()).toBeVisible();
   await capture();
@@ -217,10 +217,8 @@ visual("test_environment_egress_watch", "both", async (page, capture) => {
   await mount(page, "/environments/ready-environment?tab=egress_log");
   await expect(page.getByText("Requests made as Identity environment-policy-identity", { exact: false })).toBeVisible();
   if (page.viewportSize()!.width < 600) {
-    await expect(
-      page.getByRole("status", { name: "Waiting for Egress decisions of Identity environment-policy-identity" })
-    ).toBeVisible();
-    await expect(page.getByText(/^Waiting for Egress decisions of Identity .* · \d+ s$/)).toBeVisible();
+    await expect(page.getByRole("status", { name: "Waiting for Egress decisions" })).toBeVisible();
+    await expect(page.getByText(/^Waiting for Egress decisions · \d+ s$/)).toBeVisible();
   } else {
     await expect(page.getByText("example.invalid", { exact: false })).toBeVisible();
   }

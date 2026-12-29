@@ -99,8 +99,9 @@ visual("test_environment_delete_refuses_referenced_identity_cleanup", desktop, a
 });
 
 visual("test_environment_delete_reports_missing_identity", desktop, async (page, capture) => {
-  const { dialog, checkbox } = await deleteEnvironment(page, "removed-identity");
-  await expect(checkbox).toBeDisabled();
+  const { dialog } = await deleteEnvironment(page, "removed-identity");
+  // A missing Identity has no name to show.
+  await expect(dialog.getByRole("checkbox", { name: "Delete its identity too" })).toBeDisabled();
   await expect(dialog.getByText("The bound Identity incarnation is unavailable.")).toBeVisible();
   await capture({ target: dialog });
 });
