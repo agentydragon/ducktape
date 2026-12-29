@@ -28,7 +28,7 @@ or `reader_service_callers` grant is needed for this path.
 The service binary embeds Goose migrations and applies them during normal startup before serving
 or starting the fold. `history-service --migrate-only` initializes fixture databases using the same
 lifecycle. Its runner ingress and fold are the runtime writers.
-The `migration_timeout` setting defaults to 600s and includes advisory-lock waiting;
+The required `migration_timeout` setting (600s on staging) includes advisory-lock waiting;
 the startup probe must also cover connection retry and serving startup. Migration-only mode reads
 this setting from the same required settings file.
 Once serving, every replica runs the database's [background migrations](../postgres/background/README.md)

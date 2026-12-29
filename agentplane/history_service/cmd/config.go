@@ -86,19 +86,19 @@ func (c config) policyService() identitycache.Peer {
 }
 
 func (c config) requestTimeout() time.Duration {
-	return protosettings.DurationOr(c.settings.GetRequestTimeout(), 15*time.Second)
+	return c.settings.GetRequestTimeout().AsDuration()
 }
 
 func (c config) migrationTimeout() time.Duration {
-	return protosettings.DurationOr(c.settings.GetMigrationTimeout(), 600*time.Second)
+	return c.settings.GetMigrationTimeout().AsDuration()
 }
 
 func (c config) foldInterval() time.Duration {
-	return protosettings.DurationOr(c.settings.GetFoldInterval(), 2*time.Second)
+	return c.settings.GetFoldInterval().AsDuration()
 }
 
 func (c config) watchLease() time.Duration {
-	return protosettings.DurationOr(c.settings.GetWatchLease(), 300*time.Second)
+	return c.settings.GetWatchLease().AsDuration()
 }
 
 // eventBlockCodec names the eventblock codec for compression; absent means zstd.

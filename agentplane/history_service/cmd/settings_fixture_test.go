@@ -1,5 +1,10 @@
 package main
 
+import (
+	"strings"
+	"testing"
+)
+
 // requiredFile is a deployment's settings file with every setting that has no default.
 const requiredFile = requiredHead + policyServiceFile + requiredTail
 
@@ -30,9 +35,28 @@ const backgroundMigrationsFile = `background_migrations: {lease: 60s, lock_timeo
 
 const followLimitsFile = "follow_limits: {entries: 7, settlements: 2, max_bytes: 64}\n"
 
-const requiredTail = backgroundMigrationsFile + followLimitsFile + `ingress:
+const durationsFile = "request_timeout: 15s\nmigration_timeout: 600s\nfold_interval: 2s\nwatch_lease: 300s\n"
+
+const requiredTail = backgroundMigrationsFile + followLimitsFile + durationsFile + `ingress:
   writer_namespaces: [test-agentplane]
   commit_entry_limit: 512
   commit_byte_limit: 2097152
   frame_queue_limit: 8
 `
+
+// withDuration is requiredFile with durationsFile's line for setting's key replaced by setting; an empty value after
+// the key removes the line.
+func withDuration(t *testing.T, setting string) string {
+	t.Helper()
+	key, value, _ := strings.Cut(setting, ":")
+	for line := range strings.Lines(durationsFile) {
+		if strings.HasPrefix(line, key+":") {
+			if strings.TrimSpace(value) == "" {
+				setting = ""
+			}
+			return strings.Replace(requiredFile, line, setting, 1)
+		}
+	}
+	t.Fatalf("durationsFile has no %s", key)
+	return ""
+}

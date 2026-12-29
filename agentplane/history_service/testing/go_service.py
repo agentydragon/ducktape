@@ -111,6 +111,10 @@ def migrate_history_database(database_url: str) -> None:
                 ),
             ),
             rpc=_listener("127.0.0.1:8080", cert_file=cert_file, key_file=key_file, ca_file=ca_file),
+            request_timeout=Duration(seconds=10),
+            migration_timeout=Duration(seconds=60),
+            fold_interval=Duration(seconds=2),
+            watch_lease=Duration(seconds=300),
             ingress=config_pb2.Ingress(
                 writer_namespaces=[WRITER.namespace],
                 commit_entry_limit=128,
@@ -443,6 +447,7 @@ async def go_history_service(
             service_delegation=actions_delegation,
             policy_service=policy_service,
             request_timeout=Duration(seconds=10),
+            migration_timeout=Duration(seconds=60),
             rpc=_listener(f"fd:{reader_fd}", cert_file=server_cert, key_file=server_key, ca_file=ca_file),
             ingress=config_pb2.Ingress(
                 writer_namespaces=writer_namespaces,
@@ -455,6 +460,7 @@ async def go_history_service(
             ),
             # The fold also runs when a commit announces itself; the interval only bounds a missed notice.
             fold_interval=Duration(nanos=50_000_000),
+            watch_lease=Duration(seconds=300),
             background_migrations=_BACKGROUND_MIGRATIONS,
             follow_limits=_FOLLOW_LIMITS,
         )

@@ -149,7 +149,7 @@ class HistoryService(Construct):
         reader_service_callers = {APP_URI} | (
             {ACTIONS_URI} if "session_service_history" in actions.service_profile_peers(env) else set()
         )
-        # The defaults are written out so the ConfigMap states every value the service runs with.
+        # Settings with schema defaults are written out too, so the ConfigMap states every value the service runs with.
         settings = config_pb2.Settings(
             read_database_pool=database_pool_pb2.DatabasePool(max_open=6, max_idle=3),
             fold_database_pool=database_pool_pb2.DatabasePool(max_open=4, max_idle=2),

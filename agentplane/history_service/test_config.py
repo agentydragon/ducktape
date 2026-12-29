@@ -50,6 +50,10 @@ def _settings() -> config_pb2.Settings:
             status_interval=Duration(seconds=1),
         ),
         follow_limits=config_pb2.FollowLimits(entries=128, settlements=128, max_bytes=1 << 20),
+        request_timeout=Duration(seconds=15),
+        migration_timeout=Duration(seconds=600),
+        fold_interval=Duration(seconds=2),
+        watch_lease=Duration(seconds=300),
     )
 
 
@@ -96,12 +100,21 @@ def _lock_timeout_outlasting_lease(settings: config_pb2.Settings) -> None:
         pytest.param(_agent_reader, id="agent identity as reader service"),
         pytest.param(_listener_without_spiffe, id="listener without spiffe"),
         pytest.param(_lock_timeout_outlasting_lease, id="lock timeout outlasting lease"),
-        pytest.param(lambda settings: settings.ClearField("follow_limits"), id="no follow limits"),
     ],
 )
 def test_invalid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
     settings = _settings()
     change(settings)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+@pytest.mark.parametrize(
+    "field", ["follow_limits", "request_timeout", "migration_timeout", "fold_interval", "watch_lease"]
+)
+def test_required_settings(field: str) -> None:
+    settings = _settings()
+    settings.ClearField(field)
     with pytest.raises(protovalidate.ValidationError):
         protovalidate.validate(settings)
 
