@@ -59,7 +59,7 @@ func (NotMatched) isOutcome()    {}
 func (Indeterminate) isOutcome() {}
 
 // ParseRule reads an `autoApprove` grant. patternBudget bounds an argument_schema policy's regex matches, as
-// catalog.CompileSchema takes it.
+// argumentschema.Compile takes it.
 func ParseRule(rule *resourcepb.Grant, patternBudget time.Duration) (Policy, error) {
 	spec := rule.GetAutoApprove()
 	compiled, err := approval.Compile(spec, patternBudget)

@@ -9,7 +9,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 )
 
@@ -18,7 +18,7 @@ import (
 type ArgumentSchema struct {
 	// Schema is the JSON Schema as the rule writes it.
 	Schema   *structpb.Struct
-	compiled *catalog.CompiledSchema
+	compiled *argumentschema.Schema
 }
 
 func (ArgumentSchema) Type() store.PolicyKind { return store.PolicyArgumentSchema }
@@ -28,7 +28,7 @@ func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentit
 	if err == nil {
 		return Matched{Explanation: fmt.Sprintf("arguments of %s/%s satisfy the schema", action.Group, action.Name)}
 	}
-	if errors.Is(err, catalog.ErrPatternEvaluation) || ctx.Err() != nil {
+	if errors.Is(err, argumentschema.ErrPatternEvaluation) || ctx.Err() != nil {
 		return Indeterminate{Reason: err.Error()}
 	}
 	reason := err.Error()

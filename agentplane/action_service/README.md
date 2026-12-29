@@ -474,7 +474,7 @@ flowchart LR
     binding["Deployment constraints"] --> reflect
     reflect --> schema["Draft 2020-12 JSON Schema<br/>local reference graph"]
     schema --> advertise["Executor.Actions → catalog<br/>admission and discovery"]
-    schema --> compile["catalog.CompileSchema<br/>santhosh-tekuri/jsonschema"]
+    schema --> compile["argumentschema.Compile<br/>santhosh-tekuri/jsonschema"]
     compile --> decode["Input[T].Decode → typed handler"]
     names["JSON Schema Action-name enum"] --> gen["quicktype_codegen → quicktype-core<br/>Go and Python enum renderers"]
     gen --> go

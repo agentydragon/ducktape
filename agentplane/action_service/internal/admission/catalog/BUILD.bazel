@@ -14,8 +14,8 @@ go_library(
         "//agentplane/action_service:config_go_proto",
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/executionprofile",
+        "//agentplane/action_service/internal/argumentschema",
         "//agentplane/protosettings",
-        "@com_github_dlclark_regexp2_v2//:regexp2",
         "@com_github_google_uuid//:uuid",
         "@com_github_invopop_jsonschema//:jsonschema",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
@@ -36,6 +36,7 @@ go_test(
     deps = [
         "//agentplane/action_service:config_go_proto",
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/internal/argumentschema",
         "//agentplane/action_service/testing/settingstest",
         "//agentplane/protosettings/settingstest",
         "//agentplane/testing/jsonassert",

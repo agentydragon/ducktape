@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/sets"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
@@ -22,7 +22,7 @@ import (
 type Compiled struct {
 	Actions  map[string]sets.Set[string]
 	Entities map[string]sets.Set[string]
-	Schema   *catalog.CompiledSchema
+	Schema   *argumentschema.Schema
 }
 
 func Compile(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (*Compiled, error) {
@@ -83,7 +83,7 @@ var (
 	servicePattern  = regexp.MustCompile(`^[a-z0-9_]+$`)
 )
 
-func parseArgumentSchema(schema *structpb.Struct, patternBudget time.Duration) (*catalog.CompiledSchema, error) {
+func parseArgumentSchema(schema *structpb.Struct, patternBudget time.Duration) (*argumentschema.Schema, error) {
 	written, err := protojson.Marshal(schema)
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func parseArgumentSchema(schema *structpb.Struct, patternBudget time.Duration) (
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := catalog.CompileSchema(document, patternBudget)
+	compiled, err := argumentschema.Compile(document, patternBudget)
 	if err != nil {
 		return nil, fmt.Errorf("schema is not a valid JSON Schema: %w", err)
 	}
