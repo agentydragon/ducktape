@@ -45,8 +45,7 @@ func specFields(s *environmentapi.Environment) sqlcdb.ProjectSpecParams {
 
 // The parent row stays locked through the spec and dependent inserts.
 func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
-	uid := string(s.UID)
-	spec, status := s.Spec, s.Status
+	uid, status := string(s.UID), s.Status
 	l := sqlcdb.ProjectLifecycleParams{
 		EnvironmentUID: uid, IdleSuspendAt: instant(status.IdleSuspendAt), QuiescedIncarnationUID: status.QuiescedIncarnation,
 		StopAcknowledged: status.SuspendedBy != nil && *status.SuspendedBy == observedstate.SuspendedByRequested,
