@@ -1419,13 +1419,9 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch := func(ownerUID string, legacy bool) grpc.ServerStreamingClient[policypb.WatchEnvironmentWorkloadIdentityResponse] {
+	watch := func(ownerUID string) grpc.ServerStreamingClient[policypb.WatchEnvironmentWorkloadIdentityResponse] {
 		t.Helper()
-		open := client.WatchEnvironmentWorkloadIdentity
-		if legacy {
-			open = client.WatchSandboxWorkloadIdentity
-		}
-		stream, err := open(ctx, &policypb.WatchEnvironmentWorkloadIdentityRequest{
+		stream, err := client.WatchEnvironmentWorkloadIdentity(ctx, &policypb.WatchEnvironmentWorkloadIdentityRequest{
 			Owner: &policypb.WorkloadRegistrationOwner{Namespace: record.Namespace, Name: record.Name, EnvironmentUid: ownerUID},
 		})
 		if err != nil {
@@ -1440,7 +1436,7 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 			t.Fatalf("watch = %v, %v, want subject %q and ready %t", frame, err, wantSubject, ready)
 		}
 	}
-	stream := watch(uid, false)
+	stream := watch(uid)
 	check(stream, subject.UID, false)
 	if err := state.policies.ReportWorkloadRegistration(ctx, record, registration.Status{
 		ObservedGeneration: record.Generation, CredentialID: "0123456789abcdef0123456789abcdef", SecretName: "svid-worker",
@@ -1449,8 +1445,8 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(stream, subject.UID, true)
-	check(watch(uid, true), subject.UID, true)
-	check(watch("00000000-0000-0000-0000-000000000014", false), "", false)
+	check(watch(uid), subject.UID, true)
+	check(watch("00000000-0000-0000-0000-000000000014"), "", false)
 	// Rebinding leaves the previous generation's status in place.
 	bound, err := state.policies.WorkloadRegistration(ctx, record.Namespace, record.Name)
 	if err != nil {
