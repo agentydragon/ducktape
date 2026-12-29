@@ -129,6 +129,15 @@ function sessionActivityFromSnapshot(sessionItem: SessionListItem | undefined, f
   }
   const session = observedSession(sessionItem, fresh);
   if (!session) return unknown("no compatible host observation");
+  const retry = session.host.case === "centralSamplerV1" ? session.host.value.providerRetry : undefined;
+  if (retry?.notBefore) {
+    const at = new Date(Number(retry.notBefore.seconds) * 1000).toISOString().slice(11, 19);
+    return {
+      kind: "running",
+      label: `Provider attempt ${retry.failedAttempt} failed · retry from ${at} UTC · ${retry.reason}`,
+      tabLabel: "Retrying",
+    };
+  }
   if (session.activeTurnId) return { kind: "running", label: "Turn running", tabLabel: "Running" };
   if (session.pendingCommands > 0)
     return {
