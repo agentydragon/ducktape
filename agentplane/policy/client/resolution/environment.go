@@ -27,13 +27,13 @@ func CheckEnvironment(rule *resourcepb.EnvironmentAccess, allowNames bool) error
 		return errors.New("environments must name 1 to 256 selectors")
 	}
 	for i, selector := range rule.Environments {
-		if selector.Sandbox == nil && selector.BoundIdentity == nil {
+		if selector.Environment == nil && selector.BoundIdentity == nil {
 			return fmt.Errorf("environments[%d] must name an Environment or a bound Identity", i)
 		}
-		if slices.Contains(rule.Operations, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) && selector.Sandbox != nil && selector.BoundIdentity == nil {
+		if slices.Contains(rule.Operations, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) && selector.Environment != nil && selector.BoundIdentity == nil {
 			return fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
 		}
-		if selector.Sandbox != nil && !EnvironmentTargetPinned(selector.Sandbox) {
+		if selector.Environment != nil && !EnvironmentTargetPinned(selector.Environment) {
 			return fmt.Errorf("environments[%d].sandbox requires a UID", i)
 		}
 		if selector.BoundIdentity != nil {

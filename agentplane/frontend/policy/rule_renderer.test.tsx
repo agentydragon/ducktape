@@ -133,7 +133,7 @@ it("renders every supported rule family with its configured scope and restrictio
       permission: {
         case: "sendMessage",
         value: {
-          sandboxes: [{ name: "test-environment", uid: "00000000-0000-4000-8000-000000000001" }],
+          environments: [{ name: "test-environment", uid: "00000000-0000-4000-8000-000000000001" }],
           inboxTags: ["test-group"],
         },
       },
@@ -144,7 +144,7 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           operations: [EnvironmentAccess_Operation.RESUME, EnvironmentAccess_Operation.BIND_SESSION],
           environments: [
-            { sandbox: { name: "test-environment" } },
+            { environment: { name: "test-environment" } },
             { boundIdentity: { self: true } },
             { boundIdentity: { name: "worker", uid: "10000000-0000-4000-8000-000000000001" } },
           ],

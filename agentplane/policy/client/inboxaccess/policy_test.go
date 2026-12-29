@@ -45,7 +45,7 @@ func policyOf(rules ...*resourcepb.Grant) *reader.Index[Rule] {
 
 func TestASendIsPermittedOnlyToTheEnvironmentsARuleTargets(t *testing.T) {
 	named := func(target *resourcepb.EnvironmentTarget) *resourcepb.EnvironmentTargets {
-		return &resourcepb.EnvironmentTargets{Sandboxes: []*resourcepb.EnvironmentTarget{target}}
+		return &resourcepb.EnvironmentTargets{Environments: []*resourcepb.EnvironmentTarget{target}}
 	}
 	cases := []struct {
 		name        string
@@ -60,13 +60,13 @@ func TestASendIsPermittedOnlyToTheEnvironmentsARuleTargets(t *testing.T) {
 		{"named with its UID", named(&resourcepb.EnvironmentTarget{Name: "test-recipient", Uid: currentUID}), recipient(), true},
 		{"named with another incarnation's UID", named(&resourcepb.EnvironmentTarget{Name: "test-recipient", Uid: formerUID}), recipient(), false},
 		{"another Environment named", named(&resourcepb.EnvironmentTarget{Name: "test-elsewhere"}), recipient(), false},
-		{"every Environment", &resourcepb.EnvironmentTargets{AllSandboxes: true}, recipient(), true},
+		{"every Environment", &resourcepb.EnvironmentTargets{AllEnvironments: true}, recipient(), true},
 		{"a tag it holds", &resourcepb.EnvironmentTargets{InboxTags: []string{"test-other-group", "test-group"}}, recipient("test-group"), true},
 		{"a tag it does not hold", &resourcepb.EnvironmentTargets{InboxTags: []string{"test-other-group"}}, recipient("test-group"), false},
 		{"a tag, to an untagged Environment", &resourcepb.EnvironmentTargets{InboxTags: []string{"test-group"}}, recipient(), false},
 		{
 			"a tag it no longer holds beside its UID",
-			&resourcepb.EnvironmentTargets{InboxTags: []string{"test-group"}, Sandboxes: []*resourcepb.EnvironmentTarget{{Uid: currentUID}}},
+			&resourcepb.EnvironmentTargets{InboxTags: []string{"test-group"}, Environments: []*resourcepb.EnvironmentTarget{{Uid: currentUID}}},
 			recipient(), true,
 		},
 	}
@@ -80,7 +80,7 @@ func TestASendIsPermittedOnlyToTheEnvironmentsARuleTargets(t *testing.T) {
 }
 
 func TestOnlyTheBoundAccountMaySend(t *testing.T) {
-	policy := policyOf(sendRule(&resourcepb.EnvironmentTargets{AllSandboxes: true}))
+	policy := policyOf(sendRule(&resourcepb.EnvironmentTargets{AllEnvironments: true}))
 	if Permits(policy, other, recipient()) {
 		t.Error("an account no binding names may send")
 	}
@@ -116,7 +116,7 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 	policy := NewRules()
 	policy.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-set", Uid: "set-uid"},
-		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{sendRule(&resourcepb.EnvironmentTargets{AllSandboxes: true})}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{sendRule(&resourcepb.EnvironmentTargets{AllEnvironments: true})}},
 	})
 	policy.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-binding"},
