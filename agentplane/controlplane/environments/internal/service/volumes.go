@@ -92,7 +92,7 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unsupported volume layout")
 	}
-	v, err = s.records.CreatePoolVolume(ctx, v)
+	v, err = s.records.CreateVolume(ctx, v)
 	if errors.Is(err, recordstore.ErrVolumeConflict) {
 		return nil, status.Error(codes.AlreadyExists, "volume UID already used")
 	}
@@ -140,7 +140,7 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		State: pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PROVISIONING,
 	}
 	out := &pb.Volume{
-		Uid: id.String(), Purpose: v.Purpose, CapacityBytes: v.CapacityBytes,
+		Uid: id.String(), PoolUid: v.PoolUID.String(), Purpose: v.Purpose, CapacityBytes: v.CapacityBytes,
 		Backing: &pb.Volume_Kubernetes{Kubernetes: backing},
 	}
 	switch v.Layout.Type {
@@ -167,9 +167,6 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		backing.ClaimName = pin.Name
 		backing.ClaimUid = pin.UID
 		backing.State, _ = volumebacking.CheckClaim(ctx, s.objects, *pin)
-	}
-	if v.PoolUID != uuid.Nil {
-		out.PoolUid = new(v.PoolUID.String())
 	}
 	return out, nil
 }

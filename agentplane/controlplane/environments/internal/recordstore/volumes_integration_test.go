@@ -16,13 +16,14 @@ import (
 func TestVolumePurposeStorageCompatibility(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
+	pool := testPool(t, s, "fast")
 	for purpose, spelling := range map[volumepb.VolumePurpose]string{
 		volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE:     "Workspace",
 		volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE: "HarnessStore",
 	} {
 		v := Volume{
-			UID: uuid.New(), Purpose: purpose, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree},
-			Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
+			UID: uuid.New(), PoolUID: pool, Purpose: purpose, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree},
+			CapacityBytes: 1 << 30,
 		}
 		if _, err := s.CreateVolume(ctx, v); err != nil {
 			t.Fatal(err)
@@ -37,9 +38,10 @@ func TestVolumePurposeStorageCompatibility(t *testing.T) {
 func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
-	v := Volume{UID: uuid.New(), Kubernetes: KubernetesVolume{StorageClass: "piraeus-ssd-local"}, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.RawDiskImage, Filesystem: "ext4"}}
-	if _, err := s.CreateVolume(ctx, v); err != nil {
-		t.Fatal(err)
+	request := Volume{UID: uuid.New(), PoolUID: testPool(t, s, "piraeus-ssd-local"), CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.RawDiskImage, Filesystem: "ext4"}}
+	v, err := s.CreateVolume(ctx, request)
+	if err != nil || v.Kubernetes.StorageClass != "piraeus-ssd-local" {
+		t.Fatalf("create: %+v %v", v, err)
 	}
 	if got, pin, err := s.Volume(ctx, v.UID); err != nil || got != v || pin != nil {
 		t.Fatalf("before binding: %+v %+v %v", got, pin, err)
@@ -48,13 +50,13 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 	if err := s.PinClaim(ctx, v.UID, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateVolume(ctx, v); err != nil {
+	if _, err := s.CreateVolume(ctx, request); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PinClaim(ctx, v.UID, p); err != nil {
 		t.Fatal(err)
 	}
-	other := v
+	other := request
 	other.Purpose = volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE
 	if _, err := s.CreateVolume(ctx, other); !errors.Is(err, ErrVolumeConflict) {
 		t.Fatalf("changed purpose: %v", err)
@@ -64,18 +66,19 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 	if err := s.PinClaim(ctx, v.UID, replacement); !errors.Is(err, ErrVolumeConflict) {
 		t.Fatalf("replacement PVC: %v", err)
 	}
-	other = v
-	other.Kubernetes.StorageClass = "piraeus-hdd-local"
+	other = request
+	other.PoolUID = testPool(t, s, "piraeus-ssd-local")
 	if _, err := s.CreateVolume(ctx, other); !errors.Is(err, ErrVolumeConflict) {
-		t.Fatalf("changed class: %v", err)
+		t.Fatalf("changed pool with the same class: %v", err)
 	}
 	other.UID = uuid.New()
 	other.Purpose = volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE
 	other.CapacityBytes = 100 << 30
-	if _, err := s.CreateVolume(ctx, other); err != nil {
+	workspace, err := s.CreateVolume(ctx, other)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _, err := s.Volume(ctx, other.UID); err != nil || got != other {
+	if got, _, err := s.Volume(ctx, other.UID); err != nil || got != workspace {
 		t.Fatalf("workspace request: %+v %v", got, err)
 	}
 	if err := s.PinClaim(ctx, other.UID, p); !errors.Is(err, ErrVolumeConflict) {
@@ -91,8 +94,9 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 
 func TestVolumeRejectsInconsistentLayout(t *testing.T) {
 	s := openMigrated(t)
+	pool := testPool(t, s, "piraeus-ssd-local")
 	for _, layout := range []environmentapi.VolumeLayout{{Type: environmentapi.DirectoryTree, Filesystem: "ext4"}, {Type: environmentapi.BlockFilesystem}} {
-		if _, err := s.CreateVolume(t.Context(), Volume{UID: uuid.New(), Kubernetes: KubernetesVolume{StorageClass: "piraeus-ssd-local"}, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: layout}); err == nil {
+		if _, err := s.CreateVolume(t.Context(), Volume{UID: uuid.New(), PoolUID: pool, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: layout}); err == nil {
 			t.Fatalf("accepted %+v", layout)
 		}
 	}
@@ -179,7 +183,7 @@ func TestCreateRequiresABackendAndBothVolumes(t *testing.T) {
 func TestEnsureClaimRunsOutsideTransactionAndRecoversLostCreateReplyBeforeDeletion(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
-	v := Volume{UID: uuid.New(), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}
+	v := Volume{UID: uuid.New(), PoolUID: testPool(t, s, "fast"), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}, CapacityBytes: 1 << 30}
 	if _, err := s.CreateVolume(ctx, v); err != nil {
 		t.Fatal(err)
 	}
@@ -246,10 +250,11 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	pool := testPool(t, s, "fast")
 	newVolume := func() uuid.UUID {
 		t.Helper()
 		uid := uuid.New()
-		if _, err := s.CreateVolume(ctx, Volume{UID: uid, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}); err != nil {
+		if _, err := s.CreateVolume(ctx, Volume{UID: uid, PoolUID: pool, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}, CapacityBytes: 1 << 30}); err != nil {
 			t.Fatal(err)
 		}
 		return uid

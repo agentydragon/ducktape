@@ -167,6 +167,7 @@ const retainedVolumes = [
     environmentUid: requiredEnvironment("ready-environment").uid,
   },
   {
+    poolUid: "test-fast-pool-uid",
     backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-3", state: State.BOUND } },
     uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
     purpose: VolumePurpose.HARNESS_STORE,
@@ -175,7 +176,8 @@ const retainedVolumes = [
   },
   // Kept for the archived Session in dispatcher_inventory_fixtures.ts, so Delete unused leaves it out until chosen.
   {
-    backing: { case: "kubernetes" as const, value: { storageClass: "hdd", claimUid: "claim-4", state: State.BOUND } },
+    poolUid: "test-fast-pool-uid",
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-4", state: State.BOUND } },
     uid: "7b1d9e42-6c3a-4f15-9e8d-2a4b6c8d0e13",
     purpose: VolumePurpose.HARNESS_STORE,
     capacityBytes: 5368709120n,
@@ -183,6 +185,7 @@ const retainedVolumes = [
   },
   // Its claim is gone, so no launch can mount it.
   {
+    poolUid: "test-fast-pool-uid",
     backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-5", state: State.MISSING } },
     uid: "0a5e7c31-9d2b-4e6f-8a1c-3b5d7f9e1c25",
     purpose: VolumePurpose.HARNESS_STORE,

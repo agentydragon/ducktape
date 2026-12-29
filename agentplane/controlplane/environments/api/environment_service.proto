@@ -805,8 +805,7 @@ message Volume {
   int64 capacity_bytes = 14;
   string environment_uid = 6;
   bool deleting = 8;
-  // Absent for unpooled Volumes created before pools existed.
-  optional string pool_uid = 9;
+  string pool_uid = 9;
   oneof backing {
     KubernetesVolumeBacking kubernetes = 10;
   }

@@ -541,8 +541,7 @@ Choose whether a new Environment **Runs on** a Pod or a VM. A Pod needs CPU and 
 and limits, which a preset fills in; EnvironmentService checks the quantities. A VM has one fixed size.
 
 A launch always attaches a workspace and a harness store. For each, choose **Create new**
-in a storage pool or **Use existing**, which offers only volumes whose layout the Pod or VM can mount. Existing volumes without a pool remain
-available for reuse. Both start on **Create new**;
+in a storage pool or **Use existing**, which offers only volumes whose layout the Pod or VM can mount. Both start on **Create new**;
 a preset can fill the pool and capacity. A missing pool blocks that allocation;
 choose another pool or reuse an available volume. Whole GiB amounts appear in GiB;
 other capacities appear in bytes. Edits and retries preserve exact bytes.
@@ -565,8 +564,8 @@ class, requested capacity and ceiling. A missing ceiling means unlimited, shown 
 zero blocks allocations. Expand a pool for its UID and exact byte counts.
 The snapshot refreshes when watched pool membership changes or the operator
 clicks **Refresh pools**. A failed read removes the totals. Volume rows match
-the current pool by UID, with the full UID in the volume details. They
-distinguish unpooled volumes from unknown pool UIDs. Search includes pool
+the current pool by UID, with the full UID in the volume details. A pool UID
+missing from the snapshot reads as unknown. Search includes pool
 names and UIDs. Volume management works independently of the pool read.
 
 The page watches all retained volumes,

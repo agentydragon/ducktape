@@ -100,12 +100,23 @@ func testEnvironment(name string, uid types.UID, resourceVersion string) *enviro
 	}
 }
 
+// testPool records an unlimited storage pool of class.
+func testPool(t *testing.T, store *Store, class string) uuid.UUID {
+	t.Helper()
+	key := uuid.NewString()
+	pool, err := store.CreateStoragePool(t.Context(), StoragePool{Name: "test-pool-" + key, Kubernetes: KubernetesPool{StorageClass: class}}, "test-caller", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pool.UID
+}
+
 // attachable records a Volume whose claim is ready in testNamespace.
 func attachable(t *testing.T, store *Store, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) uuid.UUID {
 	t.Helper()
 	uid := uuid.New()
 	if _, err := store.CreateVolume(t.Context(), Volume{
-		UID: uid, Purpose: purpose, Layout: layout, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
+		UID: uid, PoolUID: testPool(t, store, "fast"), Purpose: purpose, Layout: layout, CapacityBytes: 1 << 30,
 	}); err != nil {
 		t.Fatal(err)
 	}

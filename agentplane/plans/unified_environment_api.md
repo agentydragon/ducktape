@@ -92,10 +92,6 @@ Image choice and placement come later as new fields.
    lost reply and check that the form retries with the original UIDs and
    incurs no second charge. The [service smoke check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
    exercises storage and reattachment but does not cover the form.
-2. **Retire unpooled Volumes.** New ones already require a pool. Follow the
-   [inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
-   before requiring pools on historical records that are still active. Preserve
-   their retries, reattachment and cleanup until then.
 
 ### Enable the builder workflow
 

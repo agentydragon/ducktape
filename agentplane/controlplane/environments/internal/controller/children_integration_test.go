@@ -312,11 +312,10 @@ func startController(t *testing.T, ns string) controllerFixture {
 func (f controllerFixture) create(t *testing.T, name string, backend *environmentapi.Backend, acting *environmentapi.IdentityRef) *environmentapi.Environment {
 	t.Helper()
 	volume := func(purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) string {
-		v := recordstore.Volume{
-			UID: uuid.New(), Purpose: purpose, Layout: layout,
-			Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
-		}
-		if _, err := f.rows.CreateVolume(f.ctx, v); err != nil {
+		v, err := f.rows.CreateVolume(f.ctx, recordstore.Volume{
+			UID: uuid.New(), PoolUID: recordstoretesting.Pool(t, f.rows, "fast"), Purpose: purpose, Layout: layout, CapacityBytes: 1 << 30,
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := volumebacking.Provision(f.ctx, f.rows, f.objects, f.objects, f.reconciler.Namespace, v); err != nil {

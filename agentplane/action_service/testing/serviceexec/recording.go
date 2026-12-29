@@ -132,7 +132,7 @@ func (b *RecordingBackend) CreateVolume(ctx context.Context, request *environmen
 	b.CreatedVolume = proto.CloneOf(request)
 	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{
 		Uid: request.Uid, Purpose: request.Purpose, Layout: request.Layout,
-		CapacityBytes: request.CapacityBytes, PoolUid: proto.String(request.PoolUid),
+		CapacityBytes: request.CapacityBytes, PoolUid: request.PoolUid,
 		Backing: &environmentpb.Volume_Kubernetes{Kubernetes: &environmentpb.KubernetesVolumeBacking{
 			ClaimUid: "pinned", State: environmentpb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PENDING,
 		}},
