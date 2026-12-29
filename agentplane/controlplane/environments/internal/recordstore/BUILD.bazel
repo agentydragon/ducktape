@@ -48,6 +48,7 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
+        "convert_templates_test.go",
         "environment_migration_test.go",
         "integration_testmain_test.go",
         "published_integration_test.go",

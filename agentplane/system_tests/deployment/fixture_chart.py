@@ -461,6 +461,7 @@ def environment(
         vm_console_autologin=True,
         # Idle-suspend scenarios wait out the idle duration they set.
         minimum_idle_suspend_after=duration_pb2.Duration(seconds=10),
+        accept_template_creates=True,
     )
 
 

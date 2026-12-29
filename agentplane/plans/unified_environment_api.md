@@ -263,10 +263,11 @@ and retained workspace. Scratch storage and Pods without a HarnessStore come lat
    Launch a Pod and a VM from the app. Each must match a template launch except for the choices made.
    Check that a new image arrives on suspend and resume. Later, the
    app could show that a restart would apply newer ones.
-2. **Convert remaining Environments.** Copy their template's choices into their records.
-3. **Delete templates:** the request field, RPCs, table, writer role, Crossplane kind, provider
+2. **Delete templates:** the request field and `accept_template_creates`, RPCs, table, writer role, Crossplane
+   kind, provider
    controller and [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto) lookup. Count
-   Environments that still use one first. Also finish the `CLEANUP` in
+   Environments without a spec first: one launched from a template during the rollout of the conversion can have
+   missed it. Move the system tests that launch from templates to specs. Also finish the `CLEANUP` in
    [`EnvironmentPreset`](../app/public_config.proto).
 
 Later: let callers choose a VM's size. Its Runtime's own limits are

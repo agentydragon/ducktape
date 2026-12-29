@@ -109,6 +109,39 @@ func TestKubernetesPodCombinesTheSetupWithTheSpec(t *testing.T) {
 	}
 }
 
+// Migration 40 gives an Environment on a template a spec while its Pod runs.
+func TestConvertingATemplateEnvironmentKeepsItsPodUntilTheNextStart(t *testing.T) {
+	t.Parallel()
+	r, c := typedReconciler(t, podBackend(), podSetupConfigMap("example.invalid/tools:setup"))
+	template := testTemplate("example.invalid/tools:template")
+	template.Spec.WorkspaceVolume = &templatespec.WorkspaceVolume{Name: "workspace", Layout: podBackend().WorkspaceLayout(), Claim: testClaim()}
+	runtime := &template.Spec.Pod.Spec.Containers[0]
+	runtime.VolumeMounts = append(runtime.VolumeMounts, corev1.VolumeMount{Name: "workspace", MountPath: "/workspace"})
+	r.Templates.(testTemplates)[template.Name] = *template
+	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
+		spec.Template, spec.TemplateUID, spec.Backend = template.Name, template.UID.String(), nil
+	})
+	reconcileOnce(t, r)
+	before := getPod(t, c)
+	if before == nil || before.Spec.Containers[0].Image != "example.invalid/tools:template" {
+		t.Fatalf("template Pod = %v, status %+v", before, getEnvironment(t, r).Status)
+	}
+
+	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Backend = podBackend() })
+	reconcileOnce(t, r)
+	if pod := getPod(t, c); pod == nil || pod.UID != before.UID || !pod.DeletionTimestamp.IsZero() {
+		t.Fatalf("conversion disturbed the running Pod: %v", pod)
+	}
+
+	if err := c.Delete(t.Context(), getPod(t, c)); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r)
+	if pod := getPod(t, c); pod == nil || pod.Spec.Containers[0].Image != "example.invalid/tools:setup" {
+		t.Fatalf("next Pod = %v, status %+v; want one from the setup", pod, getEnvironment(t, r).Status)
+	}
+}
+
 func TestKubernetesPodWaitsForAUsableSetup(t *testing.T) {
 	t.Parallel()
 	incomplete := podSetupConfigMap("")

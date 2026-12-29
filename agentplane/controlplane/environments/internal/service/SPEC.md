@@ -121,7 +121,9 @@ A replacement can attach the retained HarnessStore and continue its Sessions.
 
 ### Typed specs
 
-`CreateEnvironment` takes exactly one of `template` and `spec`. A spec states the choices itself:
+`CreateEnvironment` takes a `spec`. It accepts a `template` name instead only where
+`environment_service.accept_template_creates` is set, for system tests. An exact retry of an older template
+launch still returns its recorded result.
 
 ```yaml
 name: review-1
@@ -144,7 +146,7 @@ spec:
   `VOLUME_LAYOUT_BLOCK_FILESYSTEM`. Every other workspace, and every harness store, is a
   `VOLUME_LAYOUT_DIRECTORY_TREE`.
 - `configuration.spec` returns the stored spec, with quantities in canonical form. `configuration.template` is then
-  empty.
+  empty. Environments launched from a template were given the spec with the same choices.
 
 ### Storage pools
 

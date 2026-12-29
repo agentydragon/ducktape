@@ -337,6 +337,7 @@ def mount_settings(
         ),
         # Rendered only when set, like the other opt-in keys.
         independent_volume_defaults=env.independent_volume_defaults or None,
+        accept_template_creates=env.accept_template_creates or None,
         template_writers=sorted(template_writers),
         storage_pool_writers=sorted(env.storage_pool_writers),
     )

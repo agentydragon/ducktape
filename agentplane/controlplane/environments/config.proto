@@ -187,6 +187,10 @@ message EnvironmentService {
   // Require explicit UIDs for the template's independent Volume slots.
   // When disabled, omitted slots use template-owned claims.
   bool independent_volume_defaults = 13;
+  // Let CreateEnvironment take a template name instead of a spec.
+  // CLEANUP(added 2026-12-28): Delete with templates (agentplane/plans/unified_environment_api.md); only system tests
+  //   set it.
+  bool accept_template_creates = 26;
   // Exact service SVIDs that may read and write templates through the template RPCs.
   repeated string template_writers = 14 [(buf.validate.field).repeated = {
     unique: true

@@ -183,8 +183,8 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   absent, stale or belongs to another incarnation.
 - A wake that lands while a Pod or VM idle suspension is being recorded replaces the incarnation:
   that runner is already sealed to new work.
-- Each incarnation reads `spec.template` and the template as they are when it starts. Editing
-  either never changes a running Pod or VM, its kind included.
+- Each incarnation reads its setup as it is when it starts: Agentplane's ConfigMap for an Environment with a
+  spec, otherwise its template. Editing either never changes a running Pod or VM, its kind included.
 - Runtime control uses the Environment Runtime as an mTLS server. The Environments Runtime proxy is its command client;
   the Environment Controller has a dedicated SVID authorized only for passive state observation. The
   controller exposes no transport choice on a template and labels workloads only with the

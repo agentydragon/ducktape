@@ -133,7 +133,7 @@ func newAccess(t *testing.T, environments ...*environmentapi.Environment) (*Acce
 // accessOver is Access through records, as actor, with the Identity "agent" live.
 func accessOver(t *testing.T, rows environmentRows, records Records, actor Actor) *Access {
 	t.Helper()
-	access, err := New(namespace, records, agentView(t), environmentclaims.Disabled(), actor, time.Minute)
+	access, err := New(namespace, records, agentView(t), environmentclaims.Disabled(), actor, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	rows := newEnvironmentRows(t)
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
-	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
+	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 		}
 		return nil
 	}}
-	access, err := New(namespace, records, policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
+	access, err := New(namespace, records, policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -752,4 +752,26 @@ func setCreateIdentityUID(t *testing.T, access *Access, request *environmentpb.C
 
 func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
+}
+
+func TestATemplateCreateIsRefusedUnlessItRetriesARecordedOne(t *testing.T) {
+	access, rows := newAccess(t)
+	request := &environmentpb.CreateEnvironmentRequest{Name: "launched", Template: "pod"}
+	setCreateIdentityUID(t, access, request)
+	created, err := access.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	specsOnly, err := New(namespace, rows.records(), agentView(t), environmentclaims.Disabled(), access.actor, time.Minute, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry, err := specsOnly.Create(t.Context(), proto.CloneOf(request)); err != nil || !proto.Equal(retry, created) {
+		t.Errorf("exact retry = %v, %v, want %v", retry, err, created)
+	}
+	fresh := proto.CloneOf(request)
+	fresh.Name = "new"
+	if _, err := specsOnly.Create(t.Context(), fresh); !isInvalid(err) {
+		t.Errorf("new template create: got %v, want InvalidEnvironmentError", err)
+	}
 }
