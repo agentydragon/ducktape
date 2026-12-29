@@ -21,7 +21,7 @@ cat "$workdir/preview.yaml"
 ```
 
 Preview all Sessions with `--all` or specify repeated `--session UUID` values. Preview uses
-the read-only History credential. Only explicit, distinct `--range=UUID:after:through` values
+History's database login in read-only transactions. Only explicit, distinct `--range=UUID:after:through` values
 are valid with `--apply`. Apply uses workload mTLS for History protection and verification,
 without direct History SQL access. The minimum local tail is 4,096 entries.
 

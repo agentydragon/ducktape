@@ -107,15 +107,6 @@ py_library(
 )
 
 py_library(
-    name = "reader_tables",
-    srcs = ["reader_tables.py"],
-    deps = [
-        ":database_reader",
-        ":service_database",
-    ],
-)
-
-py_library(
     name = "database",
     srcs = ["database.py"],
     data = [
@@ -123,7 +114,6 @@ py_library(
         "wal_family.sql",
     ],
     deps = [
-        ":database_reader",
         ":environment",
         ":pg_squeeze",
         ":service_database",
@@ -150,48 +140,6 @@ py_library(
     deps = [
         "//cluster/cdk8s/gitlab:image_automation",
         "//cluster/cdk8s/providers/cnpg:cluster",
-    ],
-)
-
-py_library(
-    name = "database_reader",
-    srcs = ["database_reader.py"],
-    deps = [
-        ":service_database",
-        "//cluster/cdk8s:cilium",
-        "//cluster/cdk8s:container_resources",
-        "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s:secret_ref",
-        "//cluster/cdk8s/cnpg:cluster",
-        "//cluster/cdk8s/providers/cilium:network_policy",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
-    ],
-)
-
-py_test(
-    name = "test_database_reader",
-    size = "medium",
-    srcs = ["test_database_reader.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    requires_docker = True,
-    deps = [
-        ":conftest",
-        ":database_reader",
-        ":reader_tables",
-        ":service_database",
-        ":session_dispatcher",
-        "//:conftest",
-        "//cluster/cdk8s:conftest",
-        "//cluster/cdk8s/testing:manifests",
-        "//testing:postgres_fixtures",
-        "//util:db_url",
-        "@pypi//more_itertools",
-        "@pypi//psycopg",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1067,7 +1015,6 @@ py_library(
         ":command_sandbox",
         ":control_plane_workload",
         ":database",
-        ":database_reader",
         ":egress",
         ":egress_credentials",
         ":egress_staging_credentials",
@@ -1086,7 +1033,6 @@ py_library(
         ":namespaces",
         ":policy_controller",
         ":policy_controller_rbac",
-        ":reader_tables",
         ":sandbox_pod",
         ":service_database",
         ":staging_config",

@@ -12,6 +12,12 @@ from cluster.cdk8s.cnpg import cluster as cnpg
 from cluster.cdk8s.testing.manifests import find_resource
 
 
+def test_retired_reader_cannot_log_in(staging_manifests: list[dict[str, Any]]) -> None:
+    postgres = find_resource(staging_manifests, "Cluster", "postgres", namespace=staging.ENV.namespace)
+    [reader] = [role for role in postgres["spec"]["managed"]["roles"] if role["name"] == "agentplane_reader"]
+    assert (reader["ensure"], reader["login"]) == ("present", False)
+
+
 def test_staging_postgres_uses_lz4(staging_manifests: list[dict[str, Any]]) -> None:
     postgres = find_resource(staging_manifests, "Cluster", "postgres", namespace=staging.ENV.namespace)
     assert postgres["spec"]["postgresql"]["parameters"]["wal_compression"] == "lz4"
