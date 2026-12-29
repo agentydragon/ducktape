@@ -209,9 +209,8 @@ may need intermediate binaries.
   locks in a new migration. Before [typed-only writes](migrations/00027_typed_writes.sql),
   require compatible readers. Before [Goose 28](migrations/00028_drop_environment_object.sql),
   require every reader and writer to work without `sandbox_record.object`, including rollback images.
-- **Templates.** Require readers of `template_fields` before [Goose 30](migrations/00030_template_writes.sql).
-  Require typed writers before [Goose 31](migrations/00031_drop_template_spec.sql)
-  drops `environment_template.spec` and the import trigger.
+- **Templates.** Before [Goose 42](migrations/00042_drop_environment_templates.sql) drops their tables and
+  columns, require every replica, including rollback images, to work without them.
 
 Check Runtime observations separately. An old condition cannot establish current readiness.
 
