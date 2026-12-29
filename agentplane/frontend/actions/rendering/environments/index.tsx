@@ -15,12 +15,7 @@ import {
 } from "../../../../controlplane/environments/api/environment_service_pb";
 import { VolumeLayout } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
-import {
-  getEnvironmentRead,
-  getVolumeRead,
-  listEnvironmentsRead,
-  listVolumesRead,
-} from "../../schemas/environment_reads";
+import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../../reads/environments";
 import { enumLabel } from "../session_widgets";
 import { EnvironmentLink, IdentityLink } from "../../../references/links";
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
@@ -159,11 +154,6 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
   rpcPresentationGroup(EnvironmentService, [
     rpcRead(listEnvironmentsRead, {
       label: "List environments",
-      args: ({ args }) => (
-        <Text size="sm">
-          Up to {args.limit} environments{args.pageToken ? " · next page" : ""}
-        </Text>
-      ),
       result: ({ result }) => (
         <Stack gap="sm">
           {result.items.length ? (
@@ -191,7 +181,6 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcRead(listVolumesRead, {
       label: "List volumes",
-      args: () => <Text size="sm">All retained volumes</Text>,
       result: ({ result }) => (
         <Stack gap="sm">
           {result.volumes.length ? (
@@ -209,7 +198,6 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcRead(getVolumeRead, {
       label: "Inspect volume",
-      args: ({ args }) => <Text size="sm">Volume {args.uid}</Text>,
       result: ({ result }) => <VolumeResult volume={result.volume} />,
     }),
     rpcCall(methods.createVolume, {

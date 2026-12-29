@@ -65,7 +65,7 @@ export interface NativeRead<M extends UnaryMethod> {
   /** The decoded arguments when the compact views show every argument set; `undefined` sends the request to full
    * review. */
   decidable(args: unknown): MethodInput<M> | undefined;
-  /** What the read covers, for a notification's decision text. */
+  /** What the read covers: a notification's decision text, and the compact card's row unless its renderer draws one. */
   scope(args: MethodInput<M>): string;
 }
 

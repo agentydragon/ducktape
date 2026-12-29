@@ -78,7 +78,7 @@ presentations("sessions", [
   }),
   rpcExample(methods.listSessions, {
     scopedRead: true,
-    compact: ["Up to 20 Sessions"],
+    compact: ["All Sessions"],
     async checkReceipt(receipt) {
       const sessionLink = receipt.getByRole("link", { name: EXAMPLE_SESSION_LABEL, exact: true });
       await expect(sessionLink).toHaveAttribute("href", `/sessions/${EXAMPLE_SESSION}`);
@@ -160,7 +160,7 @@ presentations("sessions", [
   }),
   rpcExample(methods.getMailboxMessage, {
     scopedRead: true,
-    compact: ["Whether sent message announced-message was acknowledged."],
+    compact: ["Whether sent message announced-message was acknowledged"],
     arguments: { messageId: "announced-message" },
     result: {
       message: {

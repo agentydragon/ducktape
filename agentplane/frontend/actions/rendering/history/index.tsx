@@ -1,7 +1,7 @@
 import { Stack, Text } from "@mantine/core";
 import * as z from "zod";
 
-import { EventKindSchema, HistoryService } from "../../../../history_service/api/history_service_pb";
+import { HistoryService } from "../../../../history_service/api/history_service_pb";
 import { TurnStatusSchema } from "../../../../proto/event_pb";
 import { compactSessionRead, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { SessionLink } from "../../../references/links";
@@ -10,12 +10,12 @@ import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import type { ActionPresentation } from "../presentation";
 import {
-  eventSelection,
   getSessionSummaryRead,
   listSessionTurnsRead,
   readSessionEventsRead,
+  selectedEvents,
   waitForTurnArguments,
-} from "../../schemas/session_reads";
+} from "../../reads/history";
 
 const id = z.string().min(1);
 
@@ -48,11 +48,9 @@ const turnWaitResult = defineResultPreview(
 );
 
 const turnWaitArgs = definePreview(waitForTurnArguments, ({ args }) => (
-  <Stack gap={4}>
-    <SessionLink id={args.session_id} size="sm" />
-    <Text size="sm">Wait up to {args.wait_seconds} seconds</Text>
-    {args.after_cursor && <Text size="sm">After cursor {args.after_cursor}</Text>}
-  </Stack>
+  <Text size="sm">
+    Next turn of <SessionLink id={args.session_id} />
+  </Text>
 ));
 
 export const historyPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] =
@@ -62,30 +60,18 @@ export const historyPresentationGroup: readonly [string, ReadonlyMap<string, Act
       rpcRead(readSessionEventsRead, {
         label: "Read Session events",
         args: ({ args }) => (
-          <Stack gap={4}>
-            <SessionLink id={args.sessionId} size="sm" />
-            <Text size="sm">
-              Up to {args.limit} events {eventSelection(args)}
-            </Text>
-            {args.kinds.length ? (
-              <Text size="sm">
-                Only {args.kinds.map((kind) => enumLabel(EventKindSchema, kind) ?? "unknown").join(", ")}
-              </Text>
-            ) : null}
-            {args.view?.bodies.length ? <Text size="sm">Long bodies cut</Text> : null}
-          </Stack>
+          <Text size="sm">
+            {selectedEvents(args.select)} of <SessionLink id={args.sessionId} />
+          </Text>
         ),
         result: ({ result }) => <Text size="sm">Returned {result.entries.length} events</Text>,
       }),
       rpcRead(listSessionTurnsRead, {
         label: "List Session turns",
         args: ({ args }) => (
-          <Stack gap={4}>
-            <SessionLink id={args.sessionId} size="sm" />
-            <Text size="sm">
-              Up to {args.limit} turns{args.beforeTurnId ? ` before turn ${args.beforeTurnId}` : ""}
-            </Text>
-          </Stack>
+          <Text size="sm">
+            Turns of <SessionLink id={args.sessionId} />
+          </Text>
         ),
         result: ({ result }) =>
           result.turns.length ? (

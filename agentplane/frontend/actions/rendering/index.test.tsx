@@ -86,14 +86,14 @@ describe("Action presentation slots", () => {
     ).toEqual([]);
   });
 
-  it("shows the Environment page token without exposing its opaque cursor", async () => {
+  it("names the Environment list without its page or opaque cursor", async () => {
     const method = EnvironmentService.method.listEnvironments;
     const { group, name } = rpcAction(method);
     const action = identity(group, name);
     const preview = await mount(
       appActionRendering.renderPaneCollapsed(action, rpcArguments(method, { limit: 10, pageToken: "cursor-1" }))
     );
-    expect(preview.textContent).toContain("next page");
+    expect(preview.textContent).toContain("All eligible environments");
     expect(preview.textContent).not.toContain("cursor");
 
     const renderedResult = await mount(

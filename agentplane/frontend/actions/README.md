@@ -12,7 +12,7 @@ sidebar, detail, and history cards with that group's renderer map. Session Actio
 holds the widgets they share. They are keyed by the generated method descriptor (`rpc.ts`), so
 arguments and results type-check against the RPC's messages and decode with `fromJson`. A payload
 that does not decode renders as recorded data. Their notification formatters and safe read scopes
-stay React-free in `notifications/` and `schemas/{environment,session}_reads.ts`. Register new groups
+stay React-free in `notifications/` and `reads/{environments,sessions,history}.ts`. Register new groups
 in the App catalog in `rendering/index.tsx` and in `visual_groups.bzl`. The catalog test checks group
 coverage, and each browser suite checks that every registered Action has a named example.
 

@@ -436,13 +436,13 @@ describe("service worker notifications", () => {
       profile: "inventory",
       // Fields the request message does not have.
       change: { target: { name: "box", uid: "uid-1" } },
-      scope: "UID uid-1",
+      scope: "Environment uid-1",
     },
     {
       ...rpcInvocation(environments.listEnvironments, { limit: 25, pageToken }),
       profile: "inventory",
       change: { all_environments: true },
-      scope: "Up to 25 environments · next page",
+      scope: "All eligible environments",
     },
     {
       ...rpcInvocation(history.readSessionEvents, {
@@ -452,13 +452,13 @@ describe("service worker notifications", () => {
       }),
       profile: "action_service",
       change: { all_sessions: true },
-      scope: "Session session-1 · up to 30 events after cursor 9007199254740993",
+      scope: "Events of Session session-1",
     },
     {
       ...rpcInvocation(sessions.listSessions, { limit: 0, pageToken }),
       profile: "action_service",
       change: { all_sessions: true },
-      scope: "sessions/ListSessions · Sessions · up to 50 · next page",
+      scope: "All Sessions",
     },
   ])("rechecks the full scope of $group/$name on approval", async ({ group, name, args, profile, change, scope }) => {
     const pending = actionRequest({ action: { group, name }, title: "Check progress", arguments: args });
@@ -468,9 +468,7 @@ describe("service worker notifications", () => {
     });
     const worker = loadWorker({ pending: [pending] });
     const notice = await show(worker);
-    expect(notice.body).toContain(scope);
-    expect(notice.body).toContain(`${profile} · Agentplane Action Service workload`);
-    expect(notice.body).not.toContain(pageToken);
+    expect(notice.body).toBe(`${scope}\nRuns as Agentplane Action Service workload, under profile ${profile}`);
     expect(notice.actions).toHaveLength(2);
 
     const decisions = () => worker.requests.filter((request) => request.url === DECIDE_ACTION_REQUEST);

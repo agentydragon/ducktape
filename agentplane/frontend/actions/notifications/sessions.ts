@@ -8,7 +8,7 @@ import {
   listSessionsRead,
   listSubscriptionsRead,
   readMailboxRead,
-} from "../schemas/session_reads";
+} from "../reads/sessions";
 import { actionGroup } from "../rpc";
 import { readDecision, rpcNotification, sessionReference } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";

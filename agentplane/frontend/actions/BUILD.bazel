@@ -79,8 +79,8 @@ ts_library(
 )
 
 ts_library(
-    name = "environment_read_schemas",
-    srcs = ["schemas/environment_reads.ts"],
+    name = "environment_reads",
+    srcs = ["reads/environments.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":rpc",
@@ -89,13 +89,22 @@ ts_library(
 )
 
 ts_library(
-    name = "session_read_schemas",
-    srcs = ["schemas/session_reads.ts"],
+    name = "session_reads",
+    srcs = ["reads/sessions.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":rpc",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+    ],
+)
+
+ts_library(
+    name = "history_reads",
+    srcs = ["reads/history.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":rpc",
         "//:node_modules/zod",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/history_service/api:history_service_pb",
     ],
 )
@@ -479,17 +488,18 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
-        ":environment_read_schemas",
+        ":environment_reads",
         ":github_action_schemas",
         ":gmail_titles",
         ":grocy_titles",
+        ":history_reads",
         ":home_assistant_titles",
         ":integration_preview_schemas",
         ":kubernetes_action_schemas",
         ":presentation",
         ":rpc",
         ":sandbox_action_schemas",
-        ":session_read_schemas",
+        ":session_reads",
         ":ssh_action_schemas",
         ":tana_action_titles",
         "//:node_modules/zod",
