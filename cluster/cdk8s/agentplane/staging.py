@@ -1148,15 +1148,17 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
-    for name, rule in (
-        ("storage-pool-read", Rule.storage_pool_read()),
-        ("auto-approve-caller-identity", AutoApproveIf.caller_identity()),
+    for name, grants in (
+        ("storage-pool-read", [Rule.storage_pool_read()]),
+        ("auto-approve-caller-identity", [AutoApproveIf.caller_identity()]),
+        # Operator decision 2026-12-29: every Identity may start Sessions as itself without approval.
+        ("create-sessions-as-self", [Rule.create_sessions_as_self(), Rule.bind_sessions_in_own_environments()]),
     ):
         policy_set = PolicySet(
             chart,
             f"policy-set-{name}",
             metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[rule])),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=grants)),
         )
         PolicyBinding(
             chart,

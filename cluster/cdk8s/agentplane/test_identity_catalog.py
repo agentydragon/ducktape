@@ -87,10 +87,19 @@ def test_every_standing_registration_names_a_rendered_identity(staging_manifests
         assert (policy_namespace, identity) in identities, registration["metadata"]
 
 
-def test_only_pool_reads_and_caller_approval_apply_to_all_identities(staging_manifests: list[dict[str, Any]]) -> None:
+def test_only_reviewed_sets_apply_to_all_identities(staging_manifests: list[dict[str, Any]]) -> None:
     expected = {
-        "storage-pool-read": {"readStoragePoolInventory": {}},
-        "auto-approve-caller-identity": {"autoApprove": {"callerIdentity": {}}},
+        "storage-pool-read": [{"readStoragePoolInventory": {}}],
+        "auto-approve-caller-identity": [{"autoApprove": {"callerIdentity": {}}}],
+        "create-sessions-as-self": [
+            {"session": {"operations": ["OPERATION_CREATE"], "targetIdentity": {"self": True}}},
+            {
+                "environment": {
+                    "operations": ["OPERATION_BIND_SESSION"],
+                    "environments": [{"boundIdentity": {"self": True}}],
+                }
+            },
+        ],
     }
     shared = []
     identities = _names(staging_manifests, "Identity")
@@ -101,7 +110,7 @@ def test_only_pool_reads_and_caller_approval_apply_to_all_identities(staging_man
             name = one(binding["spec"]["forProvider"]["policySetRefs"])["name"]
             shared.append(name)
             policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
-            assert policy["spec"]["forProvider"]["grants"] == [expected[name]]
+            assert policy["spec"]["forProvider"]["grants"] == expected[name]
             continue
         assert set(subject) == {"identity"}, binding["metadata"]["name"]
         assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]
