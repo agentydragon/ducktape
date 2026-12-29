@@ -17,8 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import ConnectStreamError, results, rpc_stream
+from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.peer_tls import app_peer_tls
-from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, app_process
+from agentplane.app.testing.replication_process import EnvironmentsAccess, app_process
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.history_service.testing.fixtures import history_writer_namespaces
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService

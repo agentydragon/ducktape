@@ -31,6 +31,7 @@ from agentplane.app.testing.session_browser import (
     open_session_browser,
     page,
     replay_after,
+    replay_gate,
     session_browser,
     session_source,
     viewport,

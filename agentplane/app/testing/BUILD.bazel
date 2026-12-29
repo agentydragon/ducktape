@@ -57,27 +57,20 @@ py_library(
 )
 
 py_library(
-    name = "replication_process",
-    srcs = ["replication_process.py"],
+    name = "go_app",
+    srcs = ["go_app.py"],
     data = ["//agentplane/app/cmd:agentplane-app"],  # keep: subprocess runtime
     deps = [
         ":browser_certificate",
-        ":connect",
         ":model_test_data",
         ":peer_tls",
         "//agentplane/app:config_pb2",
         "//agentplane/app:oidc",
-        "//agentplane/controlplane/environments/testing:environment_service_process",
-        "//agentplane/history_service/api:history_service_pb2",
-        "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
-        "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
-        "//testing:asgi",
         "//testing:mock_oidc",
         "//util:net",
         "@pypi//httpx",
@@ -87,6 +80,31 @@ py_library(
         "@pypi//starlette",
         "@pypi//uvicorn",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "replication_process",
+    srcs = ["replication_process.py"],
+    deps = [
+        ":browser_certificate",
+        ":connect",
+        ":go_app",
+        "//agentplane/app:config_pb2",
+        "//agentplane/app:oidc",
+        "//agentplane/controlplane/environments/testing:environment_service_process",
+        "//agentplane/history_service/api:history_service_pb2",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing:asgi",
+        "//util:net",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+        "@pypi//starlette",
     ],
 )
 
@@ -175,6 +193,7 @@ py_library(
     deps = [
         ":browser_certificate",
         ":browser_diagnostics",
+        ":go_app",
         ":history",
         ":history_probe",
         ":http2_proxy",
@@ -374,7 +393,7 @@ py_library(
     srcs = ["app_fixtures.py"],
     data = ["//agentplane/app/cmd:agentplane-app"],  # keep: subprocess fixture migration
     deps = [
-        ":replication_process",
+        ":go_app",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
@@ -396,6 +415,7 @@ py_library(
     name = "integration_fixtures",
     srcs = ["integration_fixtures.py"],
     deps = [
+        ":go_app",
         ":history",
         ":replication_process",
         ":session_test_support",

@@ -13,14 +13,9 @@ from google.protobuf.json_format import MessageToDict
 
 from agentplane.app.testing.connect_stream import data_frames, frame
 from agentplane.app.testing.fake_action_service import action_federation_config
+from agentplane.app.testing.go_app import AppProcess, OIDCProviderOptions
 from agentplane.app.testing.peer_tls import app_peer_tls
-from agentplane.app.testing.replication_process import (
-    AppProcess,
-    EnvironmentsAccess,
-    GatewayAccess,
-    OIDCProviderOptions,
-    app_process,
-)
+from agentplane.app.testing.replication_process import EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.controlplane.environments.testing.controller_site import EnvironmentSite
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI

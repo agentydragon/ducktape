@@ -8,7 +8,7 @@ import pytest
 from python.runfiles import Runfiles
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from agentplane.app.testing.replication_process import AppProcess
+from agentplane.app.testing.go_app import AppProcess
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     history_on,
