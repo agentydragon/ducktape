@@ -95,6 +95,36 @@ async function openPhoneNavigation(page: Page) {
   }
 }
 
+visual("test_storage_settings_preserve_saved_session_totals_on_upgrade", desktop, async (page) => {
+  // Seed v1 thread totals before mounting the app triggers the database upgrade.
+  await page.evaluate(async () => {
+    const { storageBuckets } = navigator as Navigator & {
+      storageBuckets: { open(name: string): Promise<{ indexedDB: IDBFactory }> };
+    };
+    const bucket = await storageBuckets.open("agentplane-history");
+    await new Promise<void>((resolve, reject) => {
+      const request = bucket.indexedDB.open("agentplane-history-v2", 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        db.createObjectStore("entries", { keyPath: "id" });
+        db.createObjectStore("usage", { keyPath: "id" }).createIndex("eviction", "used");
+        db.createObjectStore("totals").put({ threads: 2, bytes: 1536 }, "history");
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+    });
+  });
+  await mount(page, "/environments");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Storage", exact: true }).click();
+  const storage = page.getByRole("tabpanel", { name: "Storage", exact: true });
+  await expect(storage.getByText("2 sessions", { exact: true })).toBeVisible();
+  await expect(storage.getByText("1.5 KiB of saved history", { exact: true })).toBeVisible();
+});
+
 visual("test_session_notice_badges", desktop, async (page, capture) => {
   await mount(page, "/");
   await expectNoticeBadges(page, false);

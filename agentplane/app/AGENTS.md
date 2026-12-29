@@ -7,11 +7,13 @@ persisted data or APIs used by other clients.
 
 # Session browser tests
 
-For a single case, pass `--test_sharding_strategy=disabled` with `--test_filter` so the other
-11 shards do not start just to deselect every case. Keep sharding for the full suite.
+Session browser cases live in the cache, delivery, drafts, navigation, observation, and volume
+targets, with 12 shards total. For a single case, filter its owning target and pass
+`--test_sharding_strategy=disabled` so sibling shards in that target do not start. Keep the
+configured shard counts for the full suite.
 
 ```bash
-bbr test //agentplane/app/browser:test_session_browser --test_sharding_strategy=disabled --test_filter=test_reload_shows_the_saved_session_and_follows_on_from_it
+bbr test //agentplane/app/browser:test_session_delivery_browser --test_sharding_strategy=disabled --test_filter=test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped
 ```
 
 The first visit to a seeded Session lists its turns and follows their Events before tail rows appear:

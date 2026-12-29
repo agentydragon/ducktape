@@ -1,4 +1,4 @@
-"""Exact-target ownership for Sandboxes created by system tests."""
+"""Exact-target ownership for Environments created by system tests."""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ type EnvironmentRelease = Callable[[EnvironmentTarget], Awaitable[None]]
 
 
 def remember_environment(owned: list[EnvironmentTarget], target: EnvironmentTarget) -> None:
-    """Snapshot the acknowledged Sandbox incarnation before any follow-on operation can fail."""
+    """Snapshot the acknowledged Environment incarnation before any follow-on operation can fail."""
     if not target.name or not target.uid:
         raise ValueError("an Environment name and UID are required")
     owned.append(EnvironmentTarget(name=target.name, uid=target.uid))
 
 
 async def release_owned_environments(owned: Sequence[EnvironmentTarget], release: EnvironmentRelease) -> None:
-    """Release every exact Sandbox target despite cancellation, preserving all cleanup failures."""
+    """Release every exact Environment target despite cancellation, preserving all cleanup failures."""
     if not owned:
         return
 
@@ -30,6 +30,6 @@ async def release_owned_environments(owned: Sequence[EnvironmentTarget], release
         if len(failures) == 1:
             raise failures[0]
         if failures:
-            raise BaseExceptionGroup("Sandbox cleanup failed", failures)
+            raise BaseExceptionGroup("Environment cleanup failed", failures)
 
     (await finish_cleanup(release_all())).raise_outcome()

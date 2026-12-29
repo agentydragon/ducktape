@@ -2,18 +2,26 @@
 import { OperatorActionService } from "../../../../action_service/api/operator_action_service_pb";
 import { rpcRoute } from "../../../testing/connect_fetch";
 import { create } from "@bufbuild/protobuf";
+import { type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActionIdentitySchema } from "../../../../action_service/api/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../../call_tool_result";
-import { installActionRpc, mount, shownCommand, toolResult } from "../../testing/harness";
-import { appActionRendering } from "../index";
+import { installActionRpc, mount as mountWithRendering, shownCommand, toolResult } from "../../testing/harness";
+import { ActionRendering } from "../dispatch";
+import { kubernetesAdminPresentationGroup } from "./index";
+
+const kubernetesAdminRendering = new ActionRendering(new Map([kubernetesAdminPresentationGroup]));
+
+function mount(node: ReactNode): Promise<HTMLDivElement> {
+  return mountWithRendering(node, kubernetesAdminRendering);
+}
 
 const PODS_EXEC = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_exec" });
 
 /** The Pod exec result as the host draws it: the Action's own view, else the generic envelope view. */
 async function drawDetailsResult(result: CallToolResult) {
-  const custom = appActionRendering.renderDetailsResult(PODS_EXEC, result);
+  const custom = kubernetesAdminRendering.renderDetailsResult(PODS_EXEC, result);
   return mount(custom === undefined ? <CallToolResultView result={result} /> : custom);
 }
 
@@ -83,7 +91,7 @@ describe("Pod exec command layout", () => {
         },
       })),
     ]);
-    const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
+    const view = await mount(kubernetesAdminRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
     await vi.waitFor(() => expect(shownCommand(view)).toEqual(["set -e", "printf example", "echo three", ""]));
     expect(view.textContent).toContain("Formatted preview · sh -c");
   });
@@ -101,7 +109,7 @@ describe("Pod exec command layout", () => {
       name: "alternate_exec",
       presentationContract: "shell.pods_exec",
     };
-    const view = await mount(appActionRendering.renderPaneCollapsed(alias, args, "request-1"));
+    const view = await mount(kubernetesAdminRendering.renderPaneCollapsed(alias, args, "request-1"));
     await vi.waitFor(() => expect(view.textContent).toContain("Formatted preview · sh -c"));
     expect([...view.querySelectorAll("code")].map((code) => code.textContent)).toEqual([
       "sh -c",
@@ -114,7 +122,7 @@ describe("Pod exec command layout", () => {
   it("shows the saved argv on one line when the service has no layout for the command", async () => {
     const preview = vi.fn(() => ({}));
     installActionRpc([rpcRoute(OperatorActionService.method.getShellCommandPreview, preview)]);
-    const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
+    const view = await mount(kubernetesAdminRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
     await vi.waitFor(() => expect(preview).toHaveBeenCalledOnce());
     expect(shownCommand(view)).toEqual([SAVED_ARGV]);
     expect(view.textContent).not.toContain("Formatted preview");

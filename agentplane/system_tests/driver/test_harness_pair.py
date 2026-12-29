@@ -60,7 +60,7 @@ async def test_a_claude_failure_names_its_harness_and_codex_does_not_run(client:
     assert failure.value.__notes__ == ["harness=HARNESS_CLAUDE"]
 
 
-async def test_nested_sandbox_cleanup_failure_preserves_body_error_and_stops_the_batch(
+async def test_nested_environment_cleanup_failure_preserves_body_error_and_stops_the_batch(
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     @asynccontextmanager
@@ -70,7 +70,7 @@ async def test_nested_sandbox_cleanup_failure_preserves_body_error_and_stops_the
         finally:
             raise RuntimeError("guest deletion failed")
 
-    async def run(harness: session_pb2.Harness, model: str, sandboxes: Environments) -> None:
+    async def run(harness: session_pb2.Harness, model: str, environments: Environments) -> None:
         assert harness == session_pb2.HARNESS_CLAUDE
         raise ValueError("scenario failed")
 

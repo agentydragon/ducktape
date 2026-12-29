@@ -422,10 +422,10 @@ func TestWorkloadWriterScopesAreIssuerNamespaces(t *testing.T) {
 		writers map[string]any
 		ok      bool
 	}{
-		"inside":             {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"tools"}}, true},
-		"actions outside":    {map[string]any{"sandbox_controller": []string{"agents"}, "actions": []string{"other"}}, false},
-		"standing outside":   {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"other"}}, false},
-		"no Sandbox writers": {map[string]any{"actions": []string{"agents"}}, false},
+		"inside":                 {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"tools"}}, true},
+		"actions outside":        {map[string]any{"sandbox_controller": []string{"agents"}, "actions": []string{"other"}}, false},
+		"standing outside":       {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"other"}}, false},
+		"no Environment writers": {map[string]any{"actions": []string{"agents"}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := issuing()

@@ -93,7 +93,7 @@ type workloadResolution struct {
 	environments []string
 }
 
-// serve serves PolicyService; environments, when not nil, answers its Sandbox checks.
+// serve serves PolicyService; environments, when not nil, answers its Environment checks.
 func serve(
 	t *testing.T, namespace string, records *identitystore.Store, environments policyrpc.EnvironmentReader,
 	writers []string, claimOwners map[string]policyrpc.ClaimOwnerKind, ca *peertesting.CA, lookup workloadResolution,

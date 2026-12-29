@@ -8,7 +8,7 @@ package(
 py_library(
     name = "dispatcher_process",
     srcs = ["dispatcher_process.py"],
-    data = ["//agentplane/controlplane/environments/testing/serving_fixture"],
+    data = ["//agentplane/controlplane/session_dispatcher/testing/serving_fixture:dispatcher_fixture"],
     deps = [
         "//agentplane/controlplane/environments/testing:environment_service_process",
         "//agentplane/controlplane/session_dispatcher:client",

@@ -73,9 +73,7 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 		t.Fatal(err)
 	}
 	g := f.newServer(t)
-	connection := grpcmethods.Serve(t, serverMethods(t, g), func(server *grpc.Server) {
-		executorpb.RegisterExecutorServer(server, &executorServer{})
-	})
+	connection := grpcmethods.Serve(t, serverMethods(t, g), registerStandIns)
 	stream, err := executorpb.NewExecutorClient(connection).OpenSession(bearing(t, ""), &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{

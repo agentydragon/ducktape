@@ -38,10 +38,10 @@ func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot 
 	server := grpc.NewServer(grpc.Creds(creds))
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &observedRuntime{environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: boot})
 	executorpb.RegisterExecutorServer(server, &echoForwardExecutor{})
-	destination.target = grpcserver.Serve(t, server)
+	destination.Target = grpcserver.Serve(t, server)
 	_, done, _ := runObserver(t, g, destination)
 	awaitConnection(t, g, string(f.environment.UID), boot, done)
-	host, portString, err := net.SplitHostPort(destination.target)
+	host, portString, err := net.SplitHostPort(destination.Target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot 
 	}
 	f.environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{
 		Generation: generation, Admission: environmentapi.RuntimeServing, AcceptedBootID: boot,
-		Host: host, Port: int32(port), ExpectedPeerURI: destination.peerURI, IncarnationUID: string(f.pod.UID),
+		Host: host, Port: int32(port), ExpectedPeerURI: destination.PeerURI, IncarnationUID: string(f.pod.UID),
 	}
 	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)

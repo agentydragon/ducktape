@@ -53,7 +53,7 @@ func TestHoldRegistersOnceAndMovesTheClaimWhenTheIdentityChanges(t *testing.T) {
 		}
 	}
 	if claims.registers != 1 {
-		t.Fatalf("registers = %d, want 1: a held Sandbox asks PolicyService nothing", claims.registers)
+		t.Fatalf("registers = %d, want 1: a held Environment asks PolicyService nothing", claims.registers)
 	}
 	if err := owner.Hold(t.Context(), s, second); err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestRegisterOnADeadIncarnationIsRefusedAndUnavailableFailsClosed(t *testing
 		t.Fatalf("register while unavailable = %v, want ErrUnavailable", err)
 	}
 	if err := owner.Hold(t.Context(), environment("s", "uid-1"), live); err == nil {
-		t.Fatal("a Sandbox was held while PolicyService was unavailable")
+		t.Fatal("an Environment was held while PolicyService was unavailable")
 	}
 	claims.SetUnavailable(false)
 	if got := claims.Claims(); len(got) != 0 {
@@ -131,7 +131,7 @@ func TestSyncRepairsACrashBetweenRegisterAndCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if claims.registers != registers {
-		t.Fatal("a Sandbox the sync restored was registered again")
+		t.Fatal("an Environment the sync restored was registered again")
 	}
 }
 
@@ -175,7 +175,7 @@ func TestADisabledOwnerSucceedsWithoutAnyClaim(t *testing.T) {
 		owner.Hold(t.Context(), environment("s", "uid-1"), identity),
 		owner.Drop(t.Context(), name),
 		owner.Sync(t.Context(), func(context.Context) ([]Binding, error) {
-			t.Fatal("a disabled owner listed Sandboxes")
+			t.Fatal("a disabled owner listed Environments")
 			return nil, nil
 		}),
 	} {

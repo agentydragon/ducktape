@@ -41,10 +41,20 @@ ts_library(
         "//agentplane/action_service/api:operator_action_service_pb",
         "//agentplane/frontend/actions:call_tool_result",
         "//agentplane/frontend/actions/rendering:dispatch",
-        "//agentplane/frontend/actions/rendering:index",
         "//agentplane/frontend/testing:connect_fetch",
         "//agentplane/frontend/testing:rpc_watch",
         "//agentplane/frontend/transport:query",
+    ],
+)
+
+ts_library(
+    name = "registry_harness",
+    srcs = ["registry_harness.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":harness",
+        "//:node_modules/@types/react",
+        "//agentplane/frontend/actions/rendering:index",
     ],
 )
 

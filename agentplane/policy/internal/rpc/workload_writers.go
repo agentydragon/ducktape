@@ -52,7 +52,7 @@ func (s *Service) workloadWriterRule() (auth.Rule, error) {
 	return auth.Services(serviceIDs)
 }
 
-// environmentWorkloadWriterRule admits only the Sandbox Controller: Actions revokes an exact box incarnation
+// environmentWorkloadWriterRule admits only the Environment Controller: Actions revokes an exact box incarnation
 // through RevokeActionBoxWorkloadRegistration, never by registration UID alone.
 func (s *Service) environmentWorkloadWriterRule() (auth.Rule, error) {
 	if len(s.workloadWriters.Environments) == 0 {
@@ -108,7 +108,7 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 	case peertls.ActionsURI:
 		if owner.GetEnvironmentUid() != "" || !canonicaluuid.Valid(owner.GetSubject().GetUid()) ||
 			(owner.GetSubject().GetName() != "" && len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0) {
-			return result, status.Error(codes.InvalidArgument, "an Action box must name a pinned Identity and no Sandbox owner")
+			return result, status.Error(codes.InvalidArgument, "an Action box must name a pinned Identity and no Environment owner")
 		}
 		result.Holder = registration.ActionBox{Caller: registration.Identity{Name: owner.GetSubject().GetName(), UID: types.UID(owner.GetSubject().GetUid())}}
 	default:
@@ -195,10 +195,10 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 		if environment.name != resolved.Name {
 			return nil, errEnvironmentNotFound
 		}
-		// A deleting Sandbox is still served: its Environment Runtime runs once more to seal its
+		// A deleting Environment is still served: its Environment Runtime runs once more to seal its
 		// Sessions, with the credential registered here. Its controller revokes after teardown.
 		if !environment.matchesIdentity(subject.Name, string(subject.UID)) {
-			return nil, status.Error(codes.FailedPrecondition, "Sandbox does not name that Identity")
+			return nil, status.Error(codes.FailedPrecondition, "Environment does not name that Identity")
 		}
 	}
 	binding, err := registrationBinding(caller, request)

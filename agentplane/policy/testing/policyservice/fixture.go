@@ -41,14 +41,14 @@ type Fixture struct {
 	// records holds the policy records of this fixture, in the database at databaseURL.
 	records     *identitystore.Store
 	databaseURL string
-	// environments answers the Sandbox checks.
+	// environments answers the Environment checks.
 	environments *environments
 
 	mu    sync.Mutex
 	views []*identitycache.Cache
 }
 
-// environments is the EnvironmentService the Sandbox checks read once a test names one. Until then they answer
+// environments is the EnvironmentService the Environment checks read once a test names one. Until then they answer
 // Unavailable, as a Policy Controller reading no EnvironmentService does.
 type environments struct {
 	mu     sync.Mutex
@@ -65,7 +65,7 @@ func (e *environments) GetEnvironment(ctx context.Context, request *environmentp
 	return reader.GetEnvironment(ctx, request, options...)
 }
 
-// ReadEnvironmentsFrom has the Sandbox checks (Sandbox grants and Sandbox workload registrations)
+// ReadEnvironmentsFrom has the Environment checks (Environment grants and Environment workload registrations)
 // read Environments from reader, a client of EnvironmentService as the Policy Controller.
 func (f *Fixture) ReadEnvironmentsFrom(reader environmentpb.EnvironmentServiceClient) {
 	f.environments.mu.Lock()

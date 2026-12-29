@@ -84,7 +84,7 @@ class Agent:
     ) -> Agent:
         """Create a Session, waiting out a runner that is up but not yet connected.
 
-        A Running Sandbox's runner may not answer yet. Retry that `503` with the same
+        A Running Environment's runner may not answer yet. Retry that `503` with the same
         Session ID; other HTTP errors fail immediately.
 
         `instructions` are the session's standing orders, in front of the model on every turn; empty
@@ -93,13 +93,13 @@ class Agent:
         # Keep the same placement and identity on every retry, even if the descriptor changes.
         name, environment_uid, identity_uid = environment.name, environment.uid, environment.identity_uid
         if not environment_uid:
-            raise ValueError("Sandbox UID must be nonempty")
+            raise ValueError("Environment UID must be nonempty")
         with tracer.start_as_current_span(
             "system_test.session.create",
-            attributes={"sandbox.name": name, "harness": session_pb2.Harness.Name(harness)},
+            attributes={"environment.name": name, "harness": session_pb2.Harness.Name(harness)},
         ):
             spec = environment_session_spec(
-                name, environment_uid, harness=harness, model=model, cwd=cwd, instructions=instructions
+                environment_uid, harness=harness, model=model, cwd=cwd, instructions=instructions
             )
             # Retry the same desired Session even if an earlier create reached the runner.
             session_id = uuid4()

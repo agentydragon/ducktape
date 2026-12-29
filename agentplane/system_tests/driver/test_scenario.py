@@ -23,7 +23,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 @dataclass(frozen=True)
 class LifecycleEvent:
     operation: Literal["diagnostics", "delete", "client-close"]
-    sandbox_name: str
+    environment_name: str
 
 
 @pytest.fixture

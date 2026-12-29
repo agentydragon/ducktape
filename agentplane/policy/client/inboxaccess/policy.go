@@ -1,4 +1,4 @@
-// Package inboxaccess enforces the `session_inbox_access` rules of PolicySets: which Sandboxes' Session inboxes a
+// Package inboxaccess enforces the `session_inbox_access` rules of PolicySets: which Environments' Session inboxes a
 // ServiceAccount or Identity may send messages to, by the PolicyBindings that grant it those rules.
 package inboxaccess
 
@@ -18,24 +18,24 @@ type Rule struct{ Targets *resourcepb.SandboxTargets }
 func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	targets := g.GetSendMessage()
 	if targets == nil || (len(targets.Sandboxes) == 0 && len(targets.InboxTags) == 0 && !targets.AllSandboxes) {
-		return Rule{}, errors.New("targets must name a Sandbox or an inbox tag, or set allSandboxes")
+		return Rule{}, errors.New("targets must name an Environment or an inbox tag, or set allSandboxes")
 	}
 	for _, target := range targets.Sandboxes {
 		if !resolution.EnvironmentTargetPinned(target) {
-			return Rule{}, errors.New("Sandbox target requires a UID")
+			return Rule{}, errors.New("Environment target requires a UID")
 		}
 	}
 	return Rule{Targets: targets}, nil
 }
 
-// Recipient is what a rule's targets match: the exact Sandbox and the inbox tags it holds now.
+// Recipient is what a rule's targets match: the exact Environment and the inbox tags it holds now.
 type Recipient struct {
 	Name      string
 	UID       string
 	InboxTags []string
 }
 
-// covers reports whether the rule targets the recipient as it is now: every Sandbox, this one by name with no UID
+// covers reports whether the rule targets the recipient as it is now: every Environment, this one by name with no UID
 // or with its UID, or an inbox tag it holds.
 func (r Rule) covers(recipient Recipient) bool {
 	if r.Targets.AllSandboxes {

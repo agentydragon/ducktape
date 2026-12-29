@@ -64,7 +64,7 @@ async def client(
             if request.node.get_closest_marker("vm_environments") is not None or (report is not None and report.failed):
                 for uid in opened.opened_environment_uids:
                     with phase_tracer.start_as_current_span(
-                        "system_test.diagnostics", attributes={"sandbox.uid": str(uid)}
+                        "system_test.diagnostics", attributes={"environment.uid": str(uid)}
                     ):
                         await native_artifacts.capture(opened, environment_uid=uid)
 

@@ -1,4 +1,4 @@
-"""Sandbox lifecycle helpers wait for authoritative state and bound cleanup."""
+"""Environment lifecycle helpers wait for authoritative state and bound cleanup."""
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -58,7 +58,7 @@ def test_launch_transitions_preserve_controller_nanoseconds_and_pod_events() -> 
     span = create_autospec(trace.Span, instance=True)
     app_environment.record_launch_transitions(span, view)
     assert span.add_event.call_args_list == [
-        call("sandbox.Ready", timestamp=1_800_000_000_000_000_001),
+        call("environment.Ready", timestamp=1_800_000_000_000_000_001),
         call("pod.Scheduled", timestamp=2_000_000_000),
     ]
 
@@ -118,7 +118,7 @@ def identity_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(app_environment, "delete_scenario_identity", fake_delete_identity)
 
 
-async def test_readiness_accepts_an_already_ready_sandbox_from_initial_inventory() -> None:
+async def test_readiness_accepts_an_already_ready_environment_from_initial_inventory() -> None:
     client = create_autospec(Client, instance=True)
     view = _environment("readiness-test", str(uuid4()), ready=True)
     closed = False
@@ -164,7 +164,7 @@ async def test_readiness_propagates_a_lost_inventory_source() -> None:
         await app_environment.wait_until_running(client, _target("readiness-test", str(uuid4())))
 
 
-async def test_readiness_rejects_a_replaced_sandbox_incarnation() -> None:
+async def test_readiness_rejects_a_replaced_environment_incarnation() -> None:
     client = create_autospec(Client, instance=True)
     expected_uid = str(uuid4())
     replacement = _environment("readiness-test", str(uuid4()), ready=True)
@@ -241,11 +241,11 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(
                 ("OPERATING_MODE_SUSPENDED", "Stopped"),
             ]:
                 client.delete_environment.assert_not_awaited()
-                view = _environment("owned-test-sandbox", uid, ready=False, operating_mode=mode)
+                view = _environment("owned-test-environment", uid, ready=False, operating_mode=mode)
                 view.observed_state.stop_stage = stage
                 yield [view]
             client.delete_environment.assert_awaited_once_with(
-                identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)
+                identity_pb2.EnvironmentTarget(name="owned-test-environment", uid=uid)
             )
             deletion_observed = True
             yield []
@@ -254,15 +254,15 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(
 
     client.environment_snapshots.return_value = snapshots()
     # The caller-scoped Environment watch can remove an item before the controller removes its record.
-    find_environment.side_effect = [_environment("owned-test-sandbox", uid, ready=False), None]
+    find_environment.side_effect = [_environment("owned-test-environment", uid, ready=False), None]
 
-    await suspend_and_delete(cluster, client, "owned-test-sandbox", uid)
-    assert find_environment.await_args_list == [call("owned-test-sandbox")] * 2
+    await suspend_and_delete(cluster, client, "owned-test-environment", uid)
+    assert find_environment.await_args_list == [call("owned-test-environment")] * 2
 
     assert client.mock_calls == [
-        call.suspend_environment(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
+        call.suspend_environment(identity_pb2.EnvironmentTarget(name="owned-test-environment", uid=uid)),
         call.environment_snapshots(),
-        call.delete_environment(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
+        call.delete_environment(identity_pb2.EnvironmentTarget(name="owned-test-environment", uid=uid)),
     ]
     assert closed
     assert deletion_observed
@@ -272,7 +272,7 @@ async def test_cleanup_repeats_uid_scoped_suspend_after_unavailable(
     cluster: Cluster, find_environment: AsyncMock
 ) -> None:
     client = create_autospec(Client, instance=True)
-    target = _target("owned-test-sandbox", str(uuid4()))
+    target = _target("owned-test-environment", str(uuid4()))
     request = httpx.Request("POST", "https://app.test.invalid/SuspendEnvironment")
     unavailable = httpx.HTTPStatusError("unavailable", request=request, response=httpx.Response(503, request=request))
     client.suspend_environment.side_effect = [unavailable, None]
@@ -287,7 +287,7 @@ async def test_cleanup_repeats_uid_scoped_suspend_after_unavailable(
 
 async def test_cleanup_propagates_suspend_refusal(cluster: Cluster) -> None:
     client = create_autospec(Client, instance=True)
-    target = _target("owned-test-sandbox", str(uuid4()))
+    target = _target("owned-test-environment", str(uuid4()))
     request = httpx.Request("POST", "https://app.test.invalid/SuspendEnvironment")
     client.suspend_environment.side_effect = httpx.HTTPStatusError(
         "forbidden", request=request, response=httpx.Response(403, request=request)
@@ -307,22 +307,22 @@ async def test_cleanup_fences_replacement_after_inventory_removal(
     uid = str(uuid4())
 
     client.environment_snapshots.return_value = _inventory(
-        [_environment("owned-test-sandbox", uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
+        [_environment("owned-test-environment", uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
     )
-    find_environment.return_value = _environment("owned-test-sandbox", str(uuid4()), ready=False)
+    find_environment.return_value = _environment("owned-test-environment", str(uuid4()), ready=False)
     with pytest.raises(EnvironmentNotReadyError, match="has been replaced"):
-        await suspend_and_delete(cluster, client, "owned-test-sandbox", uid)
-    client.delete_environment.assert_awaited_once_with(_target("owned-test-sandbox", uid))
+        await suspend_and_delete(cluster, client, "owned-test-environment", uid)
+    client.delete_environment.assert_awaited_once_with(_target("owned-test-environment", uid))
 
 
-async def test_cleanup_does_not_delete_a_replacement_sandbox(cluster: Cluster) -> None:
+async def test_cleanup_does_not_delete_a_replacement_environment(cluster: Cluster) -> None:
     client = create_autospec(Client, instance=True)
 
     client.environment_snapshots.return_value = _inventory(
-        [_environment("owned-test-sandbox", str(uuid4()), ready=False, operating_mode="OPERATING_MODE_SUSPENDED")]
+        [_environment("owned-test-environment", str(uuid4()), ready=False, operating_mode="OPERATING_MODE_SUSPENDED")]
     )
     with pytest.raises(EnvironmentNotReadyError, match="has been replaced"):
-        await suspend_and_delete(cluster, client, "owned-test-sandbox", str(uuid4()))
+        await suspend_and_delete(cluster, client, "owned-test-environment", str(uuid4()))
     client.delete_environment.assert_not_awaited()
 
 
@@ -343,14 +343,14 @@ async def test_cleanup_bounds_a_watch_that_stops_making_progress(
 
     client.environment_snapshots.return_value = snapshots()
     with pytest.raises(TimeoutError):
-        await suspend_and_delete(cluster, client, "owned-test-sandbox", str(uuid4()))
+        await suspend_and_delete(cluster, client, "owned-test-environment", str(uuid4()))
     client.delete_environment.assert_not_awaited()
     assert closed
 
 
 async def test_cleanup_does_not_retry_an_authorization_refusal_or_delete(cluster: Cluster) -> None:
     client = create_autospec(Client, instance=True)
-    request = httpx.Request("GET", "https://app.test.invalid/sandboxes/owned-test-sandbox")
+    request = httpx.Request("GET", "https://app.test.invalid/environments/owned-test-environment")
     refused = httpx.HTTPStatusError("read refused", request=request, response=httpx.Response(403, request=request))
 
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
@@ -360,7 +360,7 @@ async def test_cleanup_does_not_retry_an_authorization_refusal_or_delete(cluster
     client.environment_snapshots.return_value = snapshots()
 
     with pytest.raises(httpx.HTTPStatusError):
-        await suspend_and_delete(cluster, client, "owned-test-sandbox", str(uuid4()))
+        await suspend_and_delete(cluster, client, "owned-test-environment", str(uuid4()))
 
     client.environment_snapshots.assert_called_once()
     client.delete_environment.assert_not_awaited()
@@ -383,7 +383,7 @@ async def _release_ready_pair(cluster: Cluster, client: Client) -> None:
             await create(name)
 
 
-async def test_scope_releases_owned_sandboxes_concurrently(
+async def test_scope_releases_owned_environments_concurrently(
     cluster: Cluster, ready_pair_client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started: set[str] = set()
@@ -476,7 +476,7 @@ async def test_scope_preserves_multiple_cleanup_failures(
         raise
     assert not closing.done()
     release.set()
-    with pytest.raises(ExceptionGroup, match="Sandbox cleanup failed") as raised:
+    with pytest.raises(ExceptionGroup, match="Environment cleanup failed") as raised:
         await closing
     assert started == set(_OWNER_NAMES)
     assert len(raised.value.exceptions) == 2
@@ -487,7 +487,7 @@ async def test_scope_preserves_multiple_cleanup_failures(
     }
 
 
-async def test_scope_keeps_scenario_error_when_sandbox_and_identity_cleanup_fail(
+async def test_scope_keeps_scenario_error_when_environment_and_identity_cleanup_fail(
     cluster: Cluster, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = create_autospec(Client, instance=True)
@@ -496,17 +496,17 @@ async def test_scope_keeps_scenario_error_when_sandbox_and_identity_cleanup_fail
     scenario_error = AssertionError("scenario failure")
     events: list[str] = []
 
-    async def fail_sandbox_cleanup(_cluster: Cluster, _client: Client, name: str, uid: object) -> None:
+    async def fail_environment_cleanup(_cluster: Cluster, _client: Client, name: str, uid: object) -> None:
         assert (name, uid) == (created.name, created.uid)
-        events.append("sandbox cleanup")
-        raise RuntimeError("sandbox cleanup failure")
+        events.append("environment cleanup")
+        raise RuntimeError("environment cleanup failure")
 
     async def fail_identity_cleanup(_cluster: Cluster, identity: dict[str, str]) -> None:
         assert identity["name"] == "owned"
         events.append("identity cleanup")
         raise RuntimeError("identity cleanup failure")
 
-    monkeypatch.setattr(app_environment, "suspend_and_delete", fail_sandbox_cleanup)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", fail_environment_cleanup)
     monkeypatch.setattr(app_environment, "delete_scenario_identity", fail_identity_cleanup)
 
     async def failing_scenario() -> None:
@@ -519,10 +519,10 @@ async def test_scope_keeps_scenario_error_when_sandbox_and_identity_cleanup_fail
 
     assert raised.value is scenario_error
     assert raised.value.__notes__ == [
-        "Sandbox cleanup also failed (RuntimeError).",
+        "Environment cleanup also failed (RuntimeError).",
         "Scenario Identity cleanup also failed (RuntimeError).",
     ]
-    assert events == ["sandbox cleanup", "identity cleanup"]
+    assert events == ["environment cleanup", "identity cleanup"]
 
 
 async def test_scope_cleans_failed_boot_and_preserves_its_error(
@@ -728,7 +728,7 @@ async def test_scope_keeps_generic_diagnostics_when_failed_readiness_has_no_bind
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "unbound-failure")
     view = _environment(created.name, created.uid, ready=False, pod_uid="launcher-pod-uid")
-    readiness_error = EnvironmentNotReadyError("Sandbox did not reach Ready", last_view=view)
+    readiness_error = EnvironmentNotReadyError("Environment did not reach Ready", last_view=view)
     diagnostic_views: list[environment_service_pb2.EnvironmentDescriptor | None] = []
     captures: list[environment_service_pb2.EnvironmentDescriptor] = []
 

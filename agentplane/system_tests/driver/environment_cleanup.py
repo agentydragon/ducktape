@@ -1,4 +1,4 @@
-"""Suspend and delete an exact system-test Sandbox incarnation."""
+"""Suspend and delete an exact system-test Environment incarnation."""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ DELETE_SECONDS = 120
 
 
 async def delete_environment(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> None:
-    """Stop and delete only the acknowledged Sandbox UID, then wait until it is gone."""
+    """Stop and delete only the acknowledged Environment UID, then wait until it is gone."""
     with tracer.start_as_current_span(
-        "system_test.sandbox_cleanup", record_exception=False, set_status_on_exception=False
+        "system_test.environment_cleanup", record_exception=False, set_status_on_exception=False
     ):
         await environment.suspend_environment(target)
         await environment.wait_for_environment(target, is_stopped, timeout_s=STOP_SECONDS)

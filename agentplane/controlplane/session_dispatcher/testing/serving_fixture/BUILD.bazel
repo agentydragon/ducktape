@@ -1,0 +1,17 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "dispatcher_fixture",
+    testonly = True,
+    srcs = ["main.go"],
+    pure = "on",
+    visibility = ["//agentplane/controlplane/session_dispatcher/testing:__pkg__"],
+    deps = [
+        "//agentplane/controlplane",
+        "//agentplane/controlplane/environments/controlplane",
+        "//agentplane/controlplane/environments/testing/serving_fixture/environment_fixture",
+        "//agentplane/controlplane/session_dispatcher/component",
+        "//agentplane/controlplane/session_dispatcher/migrations",
+        "//agentplane/servicecmd",
+    ],
+)

@@ -76,7 +76,7 @@ async def vm_environment_turn(
                 )
     model = scripted.model(view.uid, harness)
     execution_identity = await environment_identity(cluster, view)
-    session = await session_setup_is_supervised(platform, view.name, view.uid, execution_identity, harness, model_id)
+    session = await session_setup_is_supervised(platform, view.uid, execution_identity, harness, model_id)
     with (
         tracer.start_as_current_span("system_test.turn"),
         observe_active_turn(undeclared_outputs_dir() / "vm-artifacts", view.name, view.uid),

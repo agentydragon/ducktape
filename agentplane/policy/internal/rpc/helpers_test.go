@@ -35,14 +35,14 @@ func refusalViolations(err error) []string {
 	return named
 }
 
-// environmentRecord is one Sandbox incarnation as EnvironmentService describes it to the Sandbox checks.
+// environmentRecord is one Environment incarnation as EnvironmentService describes it to the Environment checks.
 type environmentRecord struct {
 	namespace, name, uid string
-	// identity is the Identity the Sandbox acts as; empty when it names none.
+	// identity is the Identity the Environment acts as; empty when it names none.
 	identity, identityUID string
 }
 
-// testEnvironments is EnvironmentService's GetEnvironment over the Sandboxes a test records.
+// testEnvironments is EnvironmentService's GetEnvironment over the Environments a test records.
 type testEnvironments struct {
 	mu           sync.Mutex
 	environments map[types.NamespacedName]environmentRecord
@@ -57,7 +57,7 @@ func newTestEnvironments(environments ...*environmentRecord) *testEnvironments {
 	return e
 }
 
-// record makes sandbox the incarnation of its name.
+// record makes environment the incarnation of its name.
 func (e *testEnvironments) record(environment *environmentRecord) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -66,7 +66,7 @@ func (e *testEnvironments) record(environment *environmentRecord) {
 	delete(e.deleting, key)
 }
 
-// requestDeletion marks sandbox deleting, as EnvironmentService describes a Sandbox until its teardown ends.
+// requestDeletion marks environment deleting, as EnvironmentService describes an Environment until its teardown ends.
 func (e *testEnvironments) requestDeletion(environment *environmentRecord) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

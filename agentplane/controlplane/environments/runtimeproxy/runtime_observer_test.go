@@ -15,8 +15,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
@@ -31,13 +31,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
@@ -130,7 +128,7 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	destinationB.target = destinationA.target
+	destinationB.Target = destinationA.Target
 
 	cancelA, doneA, _ := runObserver(t, serverA, destinationA)
 	cancelB, doneB, resultB := runObserver(t, serverB, destinationB)
@@ -167,11 +165,11 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 		t.Fatalf("shared Runtime received %d calls after observer restart, want 4", got)
 	}
 
-	credentials, err := f.serverTLS.ClientCredentials(destinationA.peerURI)
+	credentials, err := f.serverTLS.ClientCredentials(destinationA.PeerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	directConn := grpcserver.NewClient(t, destinationA.target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
+	directConn := grpcserver.NewClient(t, destinationA.Target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
 	directClient := environmentruntimepb.NewEnvironmentRuntimeClient(directConn)
 	staleWatch, err := directClient.WatchState(t.Context(), &environmentruntimepb.WatchStateRequest{
 		EnvironmentUid: string(f.environment.UID), IncarnationUid: "replaced-incarnation",
@@ -220,7 +218,7 @@ func (r *statusOnlyRuntime) GetStatus(context.Context, *sessionpb.GetStatusReque
 	return &sessionpb.GetStatusResponse{}, nil
 }
 
-func startProductionRuntime(t *testing.T, f *environmentFixture, g *Server) (runtimeDestination, *statusOnlyRuntime) {
+func startProductionRuntime(t *testing.T, f *environmentFixture, g *Server) (forwarding.Destination, *statusOnlyRuntime) {
 	t.Helper()
 	destination, err := g.runtimeDestination(t.Context(), f.environment)
 	if err != nil {
@@ -234,7 +232,7 @@ func startProductionRuntime(t *testing.T, f *environmentFixture, g *Server) (run
 	backend := &statusOnlyRuntime{}
 	changes := make(chan struct{})
 	runtimeServer := runtimecontrol.New(runtimecontrol.Config{
-		EnvironmentUID: destination.identity.Uid, BootID: "shared-runtime-boot", ListenAddress: "127.0.0.1:0",
+		EnvironmentUID: destination.Identity.Uid, BootID: "shared-runtime-boot", ListenAddress: "127.0.0.1:0",
 		Security: opened, IsClosing: func() bool { return false }, AdoptIncarnation: func(context.Context, string) error { return nil },
 		Facts: func() (*environmentruntimestatepb.EnvironmentRuntimeFacts, error) {
 			return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil
@@ -247,18 +245,18 @@ func startProductionRuntime(t *testing.T, f *environmentFixture, g *Server) (run
 	}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	destination.target = listener.Addr().String()
+	destination.Target = listener.Addr().String()
 
 	controllerTLS := f.ca.Issue(t, peertls.SandboxControllerURI)
-	controllerCredentials, err := controllerTLS.ClientCredentials(destination.peerURI)
+	controllerCredentials, err := controllerTLS.ClientCredentials(destination.PeerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	controllerConn := grpcserver.NewClient(t, destination.target, grpc.WithTransportCredentials(controllerCredentials), grpc.WithNoProxy())
+	controllerConn := grpcserver.NewClient(t, destination.Target, grpc.WithTransportCredentials(controllerCredentials), grpc.WithNoProxy())
 	controllerCtx, stopController := context.WithCancel(t.Context())
 	t.Cleanup(stopController)
 	controllerWatch, err := environmentruntimepb.NewEnvironmentRuntimeClient(controllerConn).WatchState(controllerCtx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: destination.identity.Uid, IncarnationUid: destination.podUID, ObserveOnly: true,
+		EnvironmentUid: destination.Identity.Uid, IncarnationUid: destination.PodUID, ObserveOnly: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +265,7 @@ func startProductionRuntime(t *testing.T, f *environmentFixture, g *Server) (run
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bound.GetEnvironmentUid() != destination.identity.Uid || bound.GetIncarnationUid() != destination.podUID || bound.GetEnvironmentRuntimeBootId() != "shared-runtime-boot" {
+	if bound.GetEnvironmentUid() != destination.Identity.Uid || bound.GetIncarnationUid() != destination.PodUID || bound.GetEnvironmentRuntimeBootId() != "shared-runtime-boot" {
 		t.Fatalf("Runtime did not bind its Controller-observed identity: %v", bound)
 	}
 	return destination, backend
@@ -306,16 +304,30 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	}
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, runtime)
 	executorpb.RegisterExecutorServer(server, &echoForwardExecutor{})
-	destination.target = grpcserver.Serve(t, server)
+	destination.Target = grpcserver.Serve(t, server)
 	cancel, done, _ := runObserver(t, g, destination)
 	connection := awaitConnection(t, g, string(f.environment.UID), "test-runner-boot", done)
-	if _, err := connection.runtime.GetStatus(t.Context(), &sessionpb.GetStatusRequest{}); err != nil {
+	if _, err := connection.Runtime.GetStatus(t.Context(), &sessionpb.GetStatusRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.calls.Load() != 1 {
 		t.Fatal("Runtime call did not reach server")
 	}
-	publicConn := serveServer(t, g, assignedGateway(t, connection).RegisterGateway)
+	if mode == peertls.MutualTLS {
+		testGatewayExecution(t, f, g, destination)
+	}
+	cancel()
+	waitObserver(t, done)
+	if _, err := g.connections.holder(string(f.environment.UID)); status.Code(err) != codes.Unavailable {
+		t.Fatal("closed Runtime connection remained callable: ", err)
+	}
+}
+
+// The standalone Gateway authenticates its own Runtime connection using mTLS.
+func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destination forwarding.Destination) {
+	t.Helper()
+	gateway, _ := assignedGateway(t, f, destination, "test-runner-boot")
+	publicConn := serveServer(t, g, gateway.RegisterGateway)
 	execCtx, stopExec := context.WithTimeout(grpcmethods.Caller(t.Context(), peertls.CentralSamplerURI), 5*time.Second)
 	defer stopExec()
 	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{
@@ -374,147 +386,16 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 		t.Fatalf("existing-session unary call during quiescing = %v, %v", started, err)
 	}
 	stopExec()
-	cancel()
-	waitObserver(t, done)
-	if _, err := g.connections.holder(string(f.environment.UID)); status.Code(err) != codes.Unavailable {
-		t.Fatalf("closed Runtime connection remained callable: %v", err)
-	}
-}
-
-func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) {
-	f := newEnvironmentFixture(t)
-	identity := &environmentreader.Identity{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}
-	c := &runtimeConnection{identity: identity, podUID: string(f.pod.UID), bootID: "boot", ended: make(chan struct{}), destination: runtimeDestination{identity: identity, podUID: string(f.pod.UID), peerURI: "spiffe://agentplane/" + f.namespace + "/" + f.environment.Name + "/test-peer", target: "localhost:9090"}}
-	gateway := assignedGateway(t, c)
-	routeCalls := 0
-	server := &executorServer{route: func(ctx context.Context, scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
-		routeCalls++
-		return gateway.executionRoute(ctx, scope, newSession)
-	}, timeout: gateway.timeout}
-	scope := &executorpb.ExecutionScope{
-		Destination: &identitypb.SandboxDestination{
-			Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
-		},
-		ExpectedIncarnationUid: "previous-incarnation", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
-	}
-	c.bootID = "previous-boot"
-
-	_, _, _, err := server.executionConnection(t.Context(), scope, false)
-	if status.Code(err) != codes.Unavailable {
-		t.Fatalf("stale execution scope = %v, want Unavailable", err)
-	}
-	for _, detail := range status.Convert(err).Details() {
-		if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
-			t.Fatalf("stale Server holder carried a rebind detail: %v", detail)
-		}
-	}
-	unbound := proto.CloneOf(scope)
-	unbound.ExpectedIncarnationUid = ""
-	if _, _, _, err := server.executionConnection(t.Context(), unbound, true); status.Code(err) != codes.Unavailable {
-		t.Fatalf("unbound open used stale Runtime holder: %v", err)
-	}
-	c.bootID = "boot"
-	if _, err := checkedExecutor(&executorpb.ExecutionScope{
-		Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-sandbox"}},
-		ExpectedIncarnationUid: "previous-incarnation",
-	}, c); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("wrong assignment UID = %v, want InvalidArgument before incarnation details", err)
-	}
-	foreign := proto.CloneOf(scope)
-	foreign.ExpectedIncarnationUid = c.podUID
-	foreign.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
-	if _, _, _, err := server.executionConnection(t.Context(), foreign, false); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("gateway admitted Identity attribution: %v", err)
-	}
-	for _, destination := range []*identitypb.SandboxDestination{
-		scope.Destination,
-		{Target: &identitypb.EnvironmentTarget{Uid: identity.Uid}},
-	} {
-		unbound.Destination = destination
-		_, connection, stop, err := server.executionConnection(t.Context(), unbound, true)
-		if err != nil {
-			t.Fatalf("unbound open for %v did not resolve current Runtime: %v", destination, err)
-		}
-		stop()
-		if connection != c {
-			t.Fatalf("bound wrong Runtime for %v", destination)
-		}
-	}
-	_, _, _, err = server.executionConnection(t.Context(), scope, false)
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("stale execution scope with current holder = %v, want FailedPrecondition", err)
-	}
-	var changed *executorpb.SandboxIncarnationChanged
-	for _, detail := range status.Convert(err).Details() {
-		if candidate, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
-			changed = candidate
-		}
-	}
-	if changed == nil || changed.GetSandboxUid() != string(f.environment.UID) || changed.GetIncarnationUid() != string(f.pod.UID) {
-		t.Fatalf("stale execution details = %v, want verified Sandbox %q and incarnation %q", status.Convert(err).Details(), f.environment.UID, f.pod.UID)
-	}
-
-	for _, test := range []struct {
-		name     string
-		scope    *executorpb.ExecutionScope
-		withdraw bool
-		noRoute  bool
-		code     codes.Code
-	}{
-		{name: "invalid scope", scope: &executorpb.ExecutionScope{Destination: scope.Destination, Attribution: scope.Attribution}, code: codes.InvalidArgument},
-		{name: "wrong name", scope: &executorpb.ExecutionScope{
-			Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "another", Uid: identity.Uid}},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
-		}, code: codes.InvalidArgument},
-		{name: "wrong legacy namespace", scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
-				Target: &identitypb.EnvironmentTarget{Namespace: "other", Name: identity.Name, Uid: identity.Uid},
-				Owner:  &identitypb.ServiceAccount{Namespace: "other", Name: identity.Name},
-			},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
-		}, noRoute: true, code: codes.InvalidArgument},
-		{name: "foreign Sandbox", scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: "another-sandbox"},
-			},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
-		}, code: codes.Unavailable},
-		{name: "withdrawn assignment", scope: scope, withdraw: true, code: codes.Unavailable},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			routeCallsBefore := routeCalls
-			if test.withdraw {
-				delete(gateway.observer.assignments, identity.Uid)
-			}
-			_, _, _, err := server.executionConnection(t.Context(), test.scope, false)
-			if status.Code(err) != test.code {
-				t.Fatalf("execution scope = %v, want %s", err, test.code)
-			}
-			if test.noRoute && routeCalls != routeCallsBefore {
-				t.Fatalf("invalid legacy request reached routing %d times", routeCalls-routeCallsBefore)
-			}
-			for _, detail := range status.Convert(err).Details() {
-				if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
-					t.Fatalf("rejected request carried a rebind detail: %v", detail)
-				}
-				if test.name == "invalid scope" {
-					if _, ok := detail.(*executorpb.ExecutionEnvironmentFailure); ok {
-						t.Fatalf("unverified destination carried environment state: %v", detail)
-					}
-				}
-			}
-		})
-	}
 }
 
 func TestRemovingOldConnectionKeepsItsSuccessor(t *testing.T) {
-	identity := &environmentreader.Identity{Namespace: "test", Name: "box", Uid: "sandbox-uid"}
+	identity := &identitypb.EnvironmentTarget{Namespace: "test", Name: "box", Uid: "sandbox-uid"}
 	connections := newConnections()
-	old := &runtimeConnection{identity: identity, ended: make(chan struct{})}
-	successor := &runtimeConnection{identity: identity, ended: make(chan struct{})}
+	old := &forwarding.Connection{Destination: forwarding.Destination{Identity: identity}, Ended: make(chan struct{})}
+	successor := &forwarding.Connection{Destination: forwarding.Destination{Identity: identity}, Ended: make(chan struct{})}
 	connections.accept(old)
 	connections.accept(successor)
-	connections.remove(old, errSupersededConnection)
+	connections.remove(old, forwarding.ErrSuperseded)
 	if current, err := connections.holder(identity.Uid); err != nil || current != successor {
 		t.Fatalf("removing an old observer removed its successor: %v, %+v", err, current)
 	}
@@ -578,7 +459,7 @@ func TestRuntimeCertificateCannotFollowReplacementCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	destination.peerURI = newURI
+	destination.PeerURI = newURI
 	if err := g.validateRuntimeDestination(t.Context(), destination); err != nil {
 		t.Fatalf("current credential was rejected: %v", err)
 	}
@@ -665,15 +546,19 @@ func TestRuntimeObserverReconnectsBeforeNextDiscoveryAndFencesOldBoot(t *testing
 	first := awaitConnection(t, g, string(f.environment.UID), "boot-1", ctx.Done())
 	close(runtime.disconnect)
 	second := awaitConnection(t, g, string(f.environment.UID), "boot-2", ctx.Done())
-	if second.podUID != first.podUID {
+	if second.PodUID != first.PodUID {
 		t.Fatalf("reconnect changed incarnation: first=%+v second=%+v", first, second)
 	}
-	g.connections.remove(first, errSupersededConnection)
-	if _, err := second.runtime.GetStatus(ctx, &sessionpb.GetStatusRequest{}); err != nil {
+	g.connections.remove(first, forwarding.ErrSuperseded)
+	if _, err := second.Runtime.GetStatus(ctx, &sessionpb.GetStatusRequest{}); err != nil {
 		t.Fatalf("replacement Runtime did not serve calls: %v", err)
 	}
-	stale := &fencedRuntimeConn{conn: second.direct.conn, identity: first.direct.identity, connection: first}
-	if _, err := environmentruntimepb.NewEnvironmentRuntimeClient(stale).GetStatus(ctx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
+	stale := grpcserver.NewClient(t, second.Target, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithNoProxy())
+	oldCtx := metadata.NewOutgoingContext(ctx, metadata.Pairs(
+		"agentplane-sandbox-uid", first.Identity.Uid, "agentplane-incarnation-uid", first.PodUID,
+		"agentplane-environment-runtime-boot-id", first.BootID,
+	))
+	if _, err := environmentruntimepb.NewEnvironmentRuntimeClient(stale).GetStatus(oldCtx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("old boot remained usable after reconnect: %v", err)
 	}
 }
@@ -756,7 +641,7 @@ func TestReconcileWaitsForCanceledObserverBeforeStartingSuccessor(t *testing.T) 
 	case <-time.After(time.Second):
 		t.Fatal("reconcile did not start a successor after the old observer stopped")
 	}
-	if active[f.environment.Name].destination.target == oldDestination.target {
+	if active[f.environment.Name].destination.Target == oldDestination.Target {
 		t.Fatal("successor kept the old Runtime destination")
 	}
 }
@@ -887,26 +772,6 @@ func TestRuntimeHeartbeatsMakeNoAPIServerRequests(t *testing.T) {
 	awaitHeartbeats(runtime.heartbeats.Load() + 50)
 	if added := requests.Load() - baseline; added != 0 {
 		t.Fatalf("50 runtime heartbeats made %d API server requests", added)
-	}
-}
-
-// A proxied call can take a connection from holder just before its observer ends it and closes the
-// ClientConn; gRPC then fails the call Canceled ("the client connection is closing"), which callers
-// do not retry.
-func TestCallOnEndedConnectionReportsTheEnd(t *testing.T) {
-	conn, err := grpc.NewClient("passthrough:///test-runner.invalid:1", grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection := &runtimeConnection{ended: make(chan struct{})}
-	connection.direct = &fencedRuntimeConn{conn: conn, identity: metadata.MD{}, connection: connection}
-	connection.runtime = environmentruntimepb.NewEnvironmentRuntimeClient(connection.direct)
-	connection.end(errSupersededConnection)
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := connection.runtime.GetStatus(t.Context(), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Aborted {
-		t.Fatalf("call on an ended connection = %v, want the connection's end (Aborted)", err)
 	}
 }
 
