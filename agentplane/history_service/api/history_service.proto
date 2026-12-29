@@ -527,7 +527,7 @@ message SessionSummary {
   // The name of the execution environment; the authenticated producer may be a central sampler.
   // Absent until recorded.
   optional string environment_name = 16;
-  // The environment's immutable UID. Absent for legacy writers that recorded only a name.
+  // The environment's immutable UID, recorded with any name. Absent until recorded.
   optional string environment_uid = 17;
 }
 
@@ -542,7 +542,7 @@ message FindSessionsRequest {
     // The exact environment incarnation.
     string environment_uid = 6;
   }
-  // Request 1-200 results. Zero preserves legacy all-or-error behavior up to 200.
+  // Request 1-200 results.
   uint32 limit = 7;
   // Exclusive Session ID from the previous page. Repeat the original environment filter.
   string after_session_id = 8;
@@ -559,7 +559,6 @@ message SessionEnvironment {
   reserved 2;
   reserved "sandbox";
   string environment_name = 3;
-  // Absent for legacy writers that recorded only a name.
   optional string environment_uid = 4;
 }
 

@@ -181,8 +181,8 @@ func (s *Service) messageCaller(ctx context.Context) (store.Caller, error) {
 // appendServiceMessage appends for a Dispatcher service that names its already verified sender.
 func (s *Service) appendServiceMessage(ctx context.Context, caller store.Caller, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
-	if message.GetSender().GetUid() == "" || (message.GetSenderEnvironmentUid() == "" && message.GetSenderEnvironmentName() == "") {
-		return nil, status.Error(codes.InvalidArgument, "sender Identity UID and Environment required")
+	if message.GetSender().GetUid() == "" || message.GetSenderEnvironmentUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "sender Identity UID and Environment UID required")
 	}
 	return s.Store.AppendMailboxMessageWithLookup(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
@@ -208,10 +208,6 @@ func (s *Service) senderLabels(message *dispatcherpb.MailboxMessage) (string, st
 		return "", "", status.Error(codes.FailedPrecondition, "sender Identity does not match")
 	}
 	uid, name := message.GetSenderEnvironmentUid(), message.GetSenderEnvironmentName()
-	if uid == "" {
-		// Older services supplied only this historical label. Never turn it into a UID.
-		return id.Name, name, nil
-	}
 	if s.LookupSenderEnvironment == nil {
 		return "", "", status.Error(codes.Unavailable, "sender Environment view unavailable")
 	}

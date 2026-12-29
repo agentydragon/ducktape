@@ -210,8 +210,10 @@ func TestASingleSummaryNeedsAnExistingSession(t *testing.T) {
 	}
 }
 
+// findIDs reads one full page.
 func findIDs(t *testing.T, f fixture, request *historypb.FindSessionsRequest) []string {
 	t.Helper()
+	request.Limit = maxSummaries
 	response, err := f.reader.FindSessions(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -301,7 +303,7 @@ func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
 	}
 	reader := f.reader.WithReadScope(storage.OwnedByIdentity(owner))
 	req := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: name}}
-	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, ErrSearchNeedsLimit) {
+	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("unpaged search: %v", err)
 	}
 	req.Limit = maxSummaries + 1

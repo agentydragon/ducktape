@@ -107,9 +107,8 @@ Pod replacement, and wake with deployed services.
   taken from its credential. A Session takes messages from its own Identity without a grant; any other Identity
   needs a [Session grant](../../../policy/client/sessionaccess/README.md) with `send_inbox_message` on the Session's execution
   Identity. Revoking a grant never withdraws an accepted message.
-  A configured Dispatcher service supplies the verified sender Identity UID and, when available,
-  the Environment UID. New entries resolve labels from the local Identity and Environment views
-  and check supplied names. A legacy Environment name without a UID stays a label only.
+  A configured Dispatcher service supplies the verified sender Identity and Environment UIDs.
+  New entries resolve labels from the local Identity and Environment views and check supplied names.
   Under the mailbox lock, a retry by sender UID and key returns the original attribution even
   from another Environment. No live lookup is needed to recover the receipt.
 - **Inbox notices**: after `mailbox_notice_quiet` without a new entry, or at most
