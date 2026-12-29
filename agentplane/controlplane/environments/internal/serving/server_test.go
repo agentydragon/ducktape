@@ -89,7 +89,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 
 	scheme := testscheme.New(t)
-	policyFixture := policyservice.New(t, servingTestNamespace, peertls.SandboxControllerURI)
+	policyFixture := policyservice.New(t, servingTestNamespace, peertls.EnvironmentControllerURI)
 	identityName := "delegated-owner"
 	created := policyFixture.CreateIdentityAndWait(t, identityName)
 	policyIdentity := created
@@ -139,7 +139,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 
 	ca := peertlstesting.NewCA(t)
-	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
+	serverCertificate := ca.Issue(t, peertls.EnvironmentControllerURI)
 	runtimeProxyCertificate := ca.Issue(t, peertls.RuntimeProxyURI)
 	c := &environmentsconfig.EnvironmentService{
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
@@ -155,7 +155,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
 			RunnerSecurity:    mutualTLS(runtimeProxyCertificate),
 			Readers:           []string{peertls.AppURI},
-			ControllerCallers: []string{peertls.SandboxControllerURI},
+			ControllerCallers: []string{peertls.EnvironmentControllerURI},
 		},
 	}
 	startReplica := func(records *recordstore.Store) *replica {
@@ -210,7 +210,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	security, err := (&peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SandboxControllerURI}).Credentials()
+	security, err := (&peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.EnvironmentControllerURI}).Credentials()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 
 	scheme := testscheme.New(t)
 	policyFixture := policyservice.NewWithWorkloadReader(
-		t, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
+		t, servingTestNamespace, peertls.EnvironmentControllerURI, peertls.EnvironmentControllerURI, []string{servingTestNamespace},
 	)
 	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
@@ -489,7 +489,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	})
 
 	ca := peertlstesting.NewCA(t)
-	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
+	serverCertificate := ca.Issue(t, peertls.EnvironmentControllerURI)
 	server, err := New(&environmentsconfig.EnvironmentService{
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
@@ -641,7 +641,7 @@ func clientFor(t *testing.T, ca *peertlstesting.CA, address string, serviceID st
 func clientConnection(t *testing.T, ca *peertlstesting.CA, address string, serviceID string) *grpc.ClientConn {
 	t.Helper()
 	files := ca.Issue(t, serviceID)
-	tlsConfig, err := files.ClientTLSConfig(peertls.SandboxControllerURI)
+	tlsConfig, err := files.ClientTLSConfig(peertls.EnvironmentControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -658,7 +658,7 @@ func assertRuntimeProxyAuthorization(t *testing.T, ca *peertlstesting.CA, server
 		t.Fatalf("EnvironmentService is not ready without a connected Runtime: %v", err)
 	}
 	callers := []string{
-		peertls.AppURI, peertls.SessionsURI, peertls.SandboxControllerURI,
+		peertls.AppURI, peertls.SessionsURI, peertls.EnvironmentControllerURI,
 		peertls.CentralSamplerURI, peertls.ActionsURI,
 	}
 	connections := make(map[string]*grpc.ClientConn, len(callers))
@@ -690,7 +690,7 @@ func runtimeProxyEnvironmentCaller(method string) string {
 	case environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:
 		return peertls.AppURI
 	case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:
-		return peertls.SandboxControllerURI
+		return peertls.EnvironmentControllerURI
 	case environmentruntimepb.EnvironmentRuntime_WatchState_FullMethodName:
 		return ""
 	default:
@@ -705,7 +705,7 @@ func delegatedEnvironmentClient(
 	identity auth.Identity,
 ) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
-	transport := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SandboxControllerURI)
+	transport := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.EnvironmentControllerURI)
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}},
 		Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{
@@ -787,7 +787,7 @@ func callContext(t *testing.T) (context.Context, context.CancelFunc) {
 
 func TestRuntimeProxyRejectsBindingObserverCredentials(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	for _, uri := range []string{peertls.RuntimeProxyURI, peertls.SandboxControllerURI} {
+	for _, uri := range []string{peertls.RuntimeProxyURI, peertls.EnvironmentControllerURI} {
 		t.Run(uri, func(t *testing.T) {
 			leaf := ca.Issue(t, uri)
 			err := validateRuntimeProxyCredentials(peertls.SecurityFromConfig(mutualTLS(leaf)))
@@ -803,7 +803,7 @@ func TestRuntimeProxyRejectsBindingObserverCredentials(t *testing.T) {
 func serveAPI(t *testing.T, server *Server, certificate peertls.Config, root string) string {
 	t.Helper()
 	files := peertls.Config{CertFile: certificate.CertFile, KeyFile: certificate.KeyFile, CAFile: root}
-	tlsConfig, err := files.WorkloadServerTLSConfigWithServices(peertls.SandboxControllerURI, true)
+	tlsConfig, err := files.WorkloadServerTLSConfigWithServices(peertls.EnvironmentControllerURI, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -841,7 +841,7 @@ func TestSharedAPIRejectsOverlappingAdmissionRules(t *testing.T) {
 
 func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 	kube := kubeapiserver.StartForTest(t)
-	policy := policyservice.New(t, servingTestNamespace, peertls.SandboxControllerURI)
+	policy := policyservice.New(t, servingTestNamespace, peertls.EnvironmentControllerURI)
 	rows, _ := recordstoretesting.Listening(t)
 	server, err := New(&environmentsconfig.EnvironmentService{
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
@@ -851,7 +851,7 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
 			RunnerSecurity:    mutualTLS(peertlstesting.NewCA(t).Issue(t, peertls.RuntimeProxyURI)),
 			Readers:           []string{peertls.AppURI},
-			ControllerCallers: []string{peertls.SandboxControllerURI},
+			ControllerCallers: []string{peertls.EnvironmentControllerURI},
 		},
 	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), environmentclaims.Disabled(), nil, rows, nil)
 	if err != nil {
@@ -867,8 +867,8 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 	if err := api.AddMethods(methods); err != nil {
 		t.Fatal(err)
 	}
-	shared := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, api.Register, peertls.AppURI, peertls.SandboxControllerURI)
-	for _, caller := range []string{peertls.AppURI, peertls.SandboxControllerURI} {
+	shared := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, api.Register, peertls.AppURI, peertls.EnvironmentControllerURI)
+	for _, caller := range []string{peertls.AppURI, peertls.EnvironmentControllerURI} {
 		conn := grpcmethods.AsCaller(shared, caller)
 		for _, method := range grpcmethods.Of(environmentruntimepb.EnvironmentRuntime_ServiceDesc) {
 			want := codes.PermissionDenied

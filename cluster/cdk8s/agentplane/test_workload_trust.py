@@ -20,13 +20,13 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     SESSIONS_URI,
     THREADS_URI,
@@ -195,7 +195,7 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
         ("actions", mounted_settings.actions, ACTIONS_URI),
         # The Session Dispatcher calls out only as the gateway Sessions SVID.
         (session_dispatcher.NAME, mounted_settings.sessions, SESSIONS_URI),
-        (session_dispatcher.NAME, mounted_settings.environments, SANDBOX_CONTROLLER_URI),
+        (session_dispatcher.NAME, mounted_settings.environments, ENVIRONMENT_CONTROLLER_URI),
     ],
 )
 def test_service_reaches_policy_service_as_itself(
@@ -235,7 +235,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
         HISTORY_SERVICE_URI,
         LLM_INGRESS_URI,
         MCP_EDGE_URI,
-        SANDBOX_CONTROLLER_URI,
+        ENVIRONMENT_CONTROLLER_URI,
         THREADS_URI,
     }
     assert settings["writer_services"] == [APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
@@ -333,7 +333,7 @@ def test_every_egress_sidecar_verifies_server_svids_against_the_workload_ca_alon
         settings = yaml.safe_load(one(config_maps[settings_volume["configMap"]["name"]]["data"].values()))
         ca_file = settings["proxy"]["transport"]["ca_file"]
         if PurePosixPath(ca_file).parent == PurePosixPath(sidecar_config.RUNNER_TLS_MOUNT_PATH):
-            # The Sandbox Controller projects this directory; its workload-CA file is the only one it
+            # The Environment Controller projects this directory; its workload-CA file is the only one it
             # fills from the workload bundle.
             sidecars[name] = ca_file
         else:
@@ -378,7 +378,7 @@ def test_service_svids_are_mounted_with_client_and_server_usage(staging_manifest
         MCP_EDGE_URI,
         GITHUB_OBSERVER_URI,
         POLICY_CONTROLLER_URI,
-        SANDBOX_CONTROLLER_URI,
+        ENVIRONMENT_CONTROLLER_URI,
         SESSION_DISPATCHER_URI,
     }
     certificates = [

@@ -52,7 +52,7 @@ func LoadControlPlaneConfig(sessions string) (Config, error) {
 	}
 	settings := &environmentsconfig.Settings{}
 	if err := protosettings.Load(path, settings); err != nil {
-		return Config{}, fmt.Errorf("decode Sandbox Controller settings file: %w", err)
+		return Config{}, fmt.Errorf("decode Environment Controller settings file: %w", err)
 	}
 	if settings.MetricsBindAddress == nil {
 		settings.MetricsBindAddress = proto.String(":8080")
@@ -83,20 +83,20 @@ func validateConfig(c Config) error {
 	if err := serving.Validate(s.GetEnvironmentService()); err != nil {
 		return fmt.Errorf("environment_service: %w", err)
 	}
-	if err := identitycache.PeerFromConfig(s.GetPolicyService()).Validate(peertls.SandboxControllerURI); err != nil {
+	if err := identitycache.PeerFromConfig(s.GetPolicyService()).Validate(peertls.EnvironmentControllerURI); err != nil {
 		return err
 	}
 	if err := peertls.SecurityFromConfig(s.GetRunnerSecurity()).Validate(); err != nil {
 		return fmt.Errorf("runner_security: %w", err)
 	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
-	if err := gatewayTLS.ValidateCaller(peertls.SandboxControllerURI); err != nil {
+	if err := gatewayTLS.ValidateCaller(peertls.EnvironmentControllerURI); err != nil {
 		return fmt.Errorf("runner_gateway caller authentication: %w", err)
 	}
 	return nil
 }
 
-// identityClaimsOwner is the Sandbox Controller's claim owner: disabled without ever calling dial, otherwise over the
+// identityClaimsOwner is the Environment Controller's claim owner: disabled without ever calling dial, otherwise over the
 // connection dial returns.
 func identityClaimsOwner(
 	settings *environmentsconfig.IdentityClaims, dial func() (identityclaims.Claims, error),

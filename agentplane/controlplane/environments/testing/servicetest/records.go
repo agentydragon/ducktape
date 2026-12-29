@@ -23,7 +23,7 @@ func RunTests(run func() int) int {
 }
 
 // Records are the Sandbox records of the EnvironmentServices a test serves: rows in a database of the test's own, as
-// Environments keeps them. Tests stand in for the Sandbox Controller through them.
+// Environments keeps them. Tests stand in for the Environment Controller through them.
 type Records struct {
 	store *recordstore.Store
 	db    *sql.DB
@@ -59,7 +59,7 @@ type SeedSpec struct {
 	IdleWakeGeneration *int64
 }
 
-// Seed writes an Environment for a test standing in for the Sandbox Controller.
+// Seed writes an Environment for a test standing in for the Environment Controller.
 func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *identitypb.EnvironmentTarget {
 	t.Helper()
 	environment := &environmentapi.Environment{
@@ -112,7 +112,7 @@ func (r Records) get(t *testing.T, name types.NamespacedName) *environmentapi.En
 	return environment
 }
 
-// Remove deletes the named Sandbox's record, as the Sandbox Controller does once a deleted Sandbox's teardown ends.
+// Remove deletes the named Sandbox's record, as the Environment Controller does once a deleted Sandbox's teardown ends.
 func (r Records) Remove(t *testing.T, name types.NamespacedName) {
 	t.Helper()
 	recordstoretesting.Forget(t, r.db, name)

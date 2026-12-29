@@ -10,7 +10,7 @@ from kubernetes_asyncio import client
 
 from agentplane import environment_labels
 from agentplane.controlplane.environments.api import environment_service_pb2 as pb, environment_service_pb2_grpc as rpc
-from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import ENVIRONMENT_CONTROLLER_URI
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.policy.testing.workload_registrations import issue_certificates
@@ -26,7 +26,7 @@ class EnvironmentSite:
 
 @dataclass(frozen=True)
 class ControllerSite(EnvironmentSite):
-    """A namespace of Environments, reconciled by the Sandbox Controller."""
+    """A namespace of Environments, reconciled by the Environment Controller."""
 
     policy: PolicyController
     service: rpc.EnvironmentServiceStub
@@ -64,7 +64,7 @@ class ControllerSite(EnvironmentSite):
     async def run_pod(self, target: pb.CreateEnvironmentResponse, *, previous_uid: str = "") -> tuple[str, str]:
         """Supply cert-manager and kubelet observations for the controller's Pod."""
         core = client.CoreV1Api(self.server.api)
-        async with asyncio.timeout(60), self.policy.client(SANDBOX_CONTROLLER_URI) as registrations:
+        async with asyncio.timeout(60), self.policy.client(ENVIRONMENT_CONTROLLER_URI) as registrations:
             while True:
                 await issue_certificates(self.server, self.ca, self.namespace)
                 pods = await core.list_namespaced_pod(
@@ -115,7 +115,7 @@ class ControllerSite(EnvironmentSite):
     async def wait_removed(self, target: pb.CreateEnvironmentResponse) -> None:
         core = client.CoreV1Api(self.server.api)
         query = pb.GetEnvironmentRequest(environment_uid=target.uid)
-        async with asyncio.timeout(60), self.policy.client(SANDBOX_CONTROLLER_URI) as registrations:
+        async with asyncio.timeout(60), self.policy.client(ENVIRONMENT_CONTROLLER_URI) as registrations:
             while True:
                 pods = await core.list_namespaced_pod(
                     self.namespace, label_selector=f"{environment_labels.ENVIRONMENT_UID_LABEL}={target.uid}"

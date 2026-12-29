@@ -193,7 +193,7 @@ func (f *environmentFixture) newServerReading(t *testing.T, objects client.Reade
 		Namespace:          f.namespace,
 		RunnerSecurity:     peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
 		RuntimeReaders:     []string{peertls.AppURI},
-		ControllerServices: []string{peertls.SandboxControllerURI},
+		ControllerServices: []string{peertls.EnvironmentControllerURI},
 		ControlTiming:      ControlTiming{LivenessTimeout: 10 * time.Second},
 	}, objects, f.rows, health, f.identities(t))
 	if err != nil {
@@ -215,7 +215,7 @@ func (f *environmentFixture) callerContext(service string) context.Context {
 
 var proxyCallers = []string{
 	peertls.AppURI, peertls.GitHubObserverURI, peertls.SessionsURI,
-	peertls.SandboxControllerURI, peertls.CentralSamplerURI, peertls.SessionDispatcherURI,
+	peertls.EnvironmentControllerURI, peertls.CentralSamplerURI, peertls.SessionDispatcherURI,
 }
 
 func serveServer(t *testing.T, g *Server, register func(*grpc.Server)) *grpcmethods.TLSServer {

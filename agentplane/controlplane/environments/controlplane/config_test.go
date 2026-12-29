@@ -65,7 +65,7 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 			ServerUri: proto.String(peertls.SessionDispatcherURI),
 			CertFile:  proto.String("/run/agentplane/sandbox-controller-client-tls/tls.crt"),
 			KeyFile:   proto.String("/run/agentplane/sandbox-controller-client-tls/tls.key"),
-			ClientUri: proto.String(peertls.SandboxControllerURI),
+			ClientUri: proto.String(peertls.EnvironmentControllerURI),
 		},
 		RecordStore: &environmentsconfig.RecordStore{DatabaseMaxConnections: proto.Int32(4)},
 		RunnerSecurity: &peertlsconfig.Security{Transport: &peertlsconfig.Security_Mtls{Mtls: &peertlsconfig.TLS{
@@ -310,7 +310,7 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 		c, err := LoadControlPlaneConfig(testDatabaseURL)
 		return c.settings.GetPolicyService().GetTarget(), err
 	}
-	configtest.CheckPolicyService(t, peertls.SandboxControllerURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
+	configtest.CheckPolicyService(t, peertls.EnvironmentControllerURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
 		return load(t, environmentServiceSettings+block)
 	})
 	if target, err := load(t, environmentServiceSettings+policyServiceSettings+"  future: true\n"); err != nil || target != "policy-controller:8443" {

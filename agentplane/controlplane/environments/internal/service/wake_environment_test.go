@@ -45,7 +45,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 	if err != nil {
 		t.Fatal(err)
 	}
-	return environmentpb.NewEnvironmentServiceClient(grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
+	return environmentpb.NewEnvironmentServiceClient(grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, apiService)
 	}, peertls.SessionsURI, peertls.AppURI))
 }

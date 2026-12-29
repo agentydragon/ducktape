@@ -232,7 +232,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 		t.Fatal(err)
 	}
-	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.EnvironmentControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
 	environment.Spec.Identity.UID = identity.UID
 	recordstoretesting.Record(t, db, environment)
@@ -270,7 +270,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
+	connection := grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	}, peertls.ActionsURI, peertls.CentralSamplerURI)
 	return watchFixture{

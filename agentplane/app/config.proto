@@ -118,7 +118,7 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
-  // Sandbox Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics.
+  // Environment Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics.
   ThreadServicePeer thread_service = 49;
   EnvironmentServicePeer environment_service = 19 [(buf.validate.field).required = true];
   string policy_service_target = 20 [
@@ -273,7 +273,7 @@ message EnvironmentServicePeer {
     expression: "has(this.request_timeout)"
   };
 
-  // Sandbox Controller gRPC host:port for EnvironmentService.
+  // Environment Controller gRPC host:port for EnvironmentService.
   string target = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"

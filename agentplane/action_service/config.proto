@@ -142,7 +142,7 @@ message Settings {
   ServicePeer session_service_dispatcher = 20;
   // History peer called with the Actions SVID for action_service profiles.
   ServicePeer session_service_history = 21;
-  // The Sandbox Controller's EnvironmentService; absent, Environment calls go through the Dispatcher peer.
+  // The Environment Controller's EnvironmentService; absent, Environment calls go through the Dispatcher peer.
   ServicePeer environment_service = 22;
   // History peer carrying a forwarded caller Identity, for the history group.
   ServicePeer session_delegation_history = 23;

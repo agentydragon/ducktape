@@ -1,4 +1,4 @@
-"""Workload registrations requested through PolicyService as the Sandbox Controller and the Crossplane provider
+"""Workload registrations requested through PolicyService as the Environment Controller and the Crossplane provider
 request them.
 
 The Policy Controller issues each registration a credential ID and requests its Certificate from the API server;
@@ -16,7 +16,7 @@ from typing import Any, cast
 
 from kubernetes_asyncio import client as k8s_client
 
-from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, ENVIRONMENT_CONTROLLER_URI
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.testing.kubernetes import CustomObjectsClient
@@ -45,9 +45,9 @@ async def request_registration(
     api: KubernetesApiServer,
     request: policy_service_pb2.EnsureWorkloadRegistrationRequest,
 ) -> Registration:
-    """Request `request` as the Sandbox Controller until the controller issues it, accepting its binding if any."""
+    """Request `request` as the Environment Controller until the controller issues it, accepting its binding if any."""
     ca = make_ca("cert-manager test issuer")
-    async with controller.client(SANDBOX_CONTROLLER_URI) as policy, asyncio.timeout(_ISSUANCE_TIMEOUT_SECONDS):
+    async with controller.client(ENVIRONMENT_CONTROLLER_URI) as policy, asyncio.timeout(_ISSUANCE_TIMEOUT_SECONDS):
         credential: tuple[str, str] | None = None
         async for attempt in assertion_attempts(timeout=_ISSUANCE_TIMEOUT_SECONDS, interval=0.05, reraise=True):
             with attempt:

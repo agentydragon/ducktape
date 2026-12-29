@@ -20,9 +20,9 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     SESSIONS_URI,
 )
@@ -105,7 +105,7 @@ def test_controller_uses_its_mounted_service_certificate(
     assert controller_settings.HasField("runner_gateway_tls")
     client = controller_settings.runner_gateway_tls
     assert client.server_uri == SESSION_DISPATCHER_URI
-    assert client.client_uri == SANDBOX_CONTROLLER_URI
+    assert client.client_uri == ENVIRONMENT_CONTROLLER_URI
     assert certificate["spec"]["uris"] == [client.client_uri]
     assert set(certificate["spec"]["usages"]) == {"digital signature", "client auth", "server auth"}
     volume = one(
@@ -350,7 +350,7 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert controller_settings.environment_service.HasField("runtime_proxy")
     proxy = controller_settings.environment_service.runtime_proxy
     assert not proxy.readers
-    assert set(proxy.controller_callers) == {SANDBOX_CONTROLLER_URI}
+    assert set(proxy.controller_callers) == {ENVIRONMENT_CONTROLLER_URI}
     assert proxy.runner_security.HasField("mtls")
     assert controller_settings.runner_security.HasField("mtls")
     assert proxy.runner_security.mtls.cert_file != controller_settings.runner_security.mtls.cert_file

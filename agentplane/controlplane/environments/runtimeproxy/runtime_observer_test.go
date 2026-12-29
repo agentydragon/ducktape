@@ -247,7 +247,7 @@ func startProductionRuntime(t *testing.T, f *environmentFixture, g *Server) (for
 	t.Cleanup(server.Stop)
 	destination.Target = listener.Addr().String()
 
-	controllerTLS := f.ca.Issue(t, peertls.SandboxControllerURI)
+	controllerTLS := f.ca.Issue(t, peertls.EnvironmentControllerURI)
 	controllerCredentials, err := controllerTLS.ClientCredentials(destination.PeerURI)
 	if err != nil {
 		t.Fatal(err)

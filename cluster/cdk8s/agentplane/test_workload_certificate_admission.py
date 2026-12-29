@@ -156,10 +156,10 @@ async def test_only_named_requesters_get_workload_certificates(scratch_chart: Ch
         assert await admitted(_username(CERT_MANAGER), _certificate_request(ISSUER_REF))
 
         refused = {
-            # The Sandbox Controller requests records now; the Runtime URI form is gone.
-            "a Runtime URI from the Sandbox Controller": (controller, runner),
+            # The Environment Controller requests records now; the Runtime URI form is gone.
+            "a Runtime URI from the Environment Controller": (controller, runner),
             "a Runtime URI from another account": (OTHER_ACCOUNT, runner),
-            "a service URI from the Sandbox Controller": (controller, service),
+            "a service URI from the Environment Controller": (controller, service),
             "a service URI from another account": (OTHER_ACCOUNT, service),
             "a record URI without a group from another account": (
                 OTHER_ACCOUNT,
@@ -176,7 +176,7 @@ async def test_only_named_requesters_get_workload_certificates(scratch_chart: Ch
             ),
             "a CA": (record_issuer, _with_spec(record, isCA=True)),
             "a certificate-signing usage": (APPLIER, _with_spec(service, usages=["digital signature", "cert sign"])),
-            "a record URI from the Sandbox Controller": (controller, record),
+            "a record URI from the Environment Controller": (controller, record),
             "a record URI from the applier": (APPLIER, record),
             "a record URI from another account": (OTHER_ACCOUNT, record),
             "another namespace's record URI": (record_issuer, _with_spec(record, uris=[_record_uri(OTHER_NAMESPACE)])),
@@ -249,7 +249,7 @@ async def test_only_named_requesters_get_workload_certificates(scratch_chart: Ch
 
 async def test_staging_requesters_get_the_certificates_staging_renders(staging_manifests: list[Body]) -> None:
     """Flux's applier may write every workload Certificate staging renders and the Policy Controller a
-    record's; neither may write the other's, and the Sandbox Controller writes none."""
+    record's; neither may write the other's, and the Environment Controller writes none."""
     workload = [
         doc
         for doc in staging_manifests

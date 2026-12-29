@@ -21,9 +21,9 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSIONS_URI,
 )
 from agentplane.subjects import ServiceAccountRef
@@ -158,7 +158,7 @@ class ControllerResources(Construct):
             env,
             name="environments-client-workload",
             secret_name="environments-client-workload-tls",
-            uri=SANDBOX_CONTROLLER_URI,
+            uri=ENVIRONMENT_CONTROLLER_URI,
         )
         workload_tls.certificate(
             prerequisites,
@@ -319,7 +319,7 @@ def mount_settings(
         runtime_proxy=config_pb2.RuntimeProxy(
             runner_security=proxy_client.mtls(),
             readers=sorted(runtime_proxy_readers),
-            controller_callers=[SANDBOX_CONTROLLER_URI],
+            controller_callers=[ENVIRONMENT_CONTROLLER_URI],
         ),
         runtime_catalog=env.runtime_catalog,
         sandbox_ownership_duration=env.sandbox_ownership.duration,
@@ -345,9 +345,9 @@ def mount_settings(
         environment_service=serving,
         policy_service=peertls_config_pb2.PolicyServicePeer(
             target=policy_controller.tls_service(namespace).authority,
-            tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
+            tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=ENVIRONMENT_CONTROLLER_URI),
         ),
-        runner_gateway_tls=client.client_tls(environment_service.server_uri(), client_uri=SANDBOX_CONTROLLER_URI),
+        runner_gateway_tls=client.client_tls(environment_service.server_uri(), client_uri=ENVIRONMENT_CONTROLLER_URI),
         runner_security=client.mtls(),
         # The Environment controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
         identity_claims=config_pb2.IdentityClaims(

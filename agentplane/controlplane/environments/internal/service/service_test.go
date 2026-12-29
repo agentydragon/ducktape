@@ -137,7 +137,7 @@ func (o testObjects) reading(objects client.WithWatch) testObjects {
 // newPolicy serves the Identities the test creates and the service reads.
 func newPolicy(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
-	return policyservicetesting.New(t, discoveryNamespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, discoveryNamespace, peertls.EnvironmentControllerURI)
 }
 
 func discoveryLifecycle(t *testing.T, policy *policyservicetesting.Fixture, objects testObjects, wakeServiceCallers []string) *resume.Manager {
@@ -193,7 +193,7 @@ func fixtureMethods(t *testing.T) auth.Methods {
 }
 
 func serveFixture(t *testing.T, methods auth.Methods, register func(*grpc.Server)) grpc.ClientConnInterface {
-	return grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, register,
+	return grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, register,
 		peertls.ActionsURI, peertls.RuntimeProxyURI, peertls.GitHubObserverURI, peertls.AppURI)
 }
 
@@ -834,7 +834,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleEnvironmentAttachments(t *tes
 			if err != nil {
 				t.Fatal(err)
 			}
-			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
+			connection := grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, func(server *grpc.Server) {
 				environmentpb.RegisterEnvironmentServiceServer(server, service)
 			}, uri)
 			rpc := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, uri))

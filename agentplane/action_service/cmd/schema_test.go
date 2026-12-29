@@ -96,7 +96,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 			"  test-file: {server_id: test-file, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\", client_id_file: /test/client_id}\n",
 		"shared CIMD with its metadata": testServer + ", use_shared_cimd: true}\n" + testMetadata,
 		"combined control plane":        svidPeer("environment_service", peertls.SessionDispatcherURI, peertls.ActionsURI),
-		"pinned SVID peers": svidPeer("environment_service", peertls.SandboxControllerURI, peertls.ActionsURI) +
+		"pinned SVID peers": svidPeer("environment_service", peertls.EnvironmentControllerURI, peertls.ActionsURI) +
 			svidPeer("session_service_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
 			svidPeer("subscription_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
 			svidPeer("session_service_history", peertls.HistoryIngressURI, peertls.ActionsURI) +

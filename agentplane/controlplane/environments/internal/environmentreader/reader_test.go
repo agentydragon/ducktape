@@ -41,7 +41,7 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := fixture{t: t, namespace: fmt.Sprintf("test-%d", namespaces.Add(1))}
-	f.policy = policyservicetesting.New(t, f.namespace, peertls.SandboxControllerURI)
+	f.policy = policyservicetesting.New(t, f.namespace, peertls.EnvironmentControllerURI)
 	f.rows, f.db = recordstoretesting.Listening(t)
 	return f
 }

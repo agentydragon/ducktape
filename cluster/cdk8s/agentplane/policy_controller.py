@@ -16,11 +16,11 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSIONS_URI,
     THREADS_URI,
 )
@@ -130,7 +130,7 @@ class PolicyController(Construct):
                     *([THREADS_URI] if THREADS_URI in workload_reader_namespaces else []),
                     LLM_INGRESS_URI,
                     MCP_EDGE_URI,
-                    SANDBOX_CONTROLLER_URI,
+                    ENVIRONMENT_CONTROLLER_URI,
                 }
             ),
             # The app uses the ordinary grant and Identity RPCs. PolicyService
@@ -139,7 +139,7 @@ class PolicyController(Construct):
             policy_manager_services=sorted(policy_manager_services),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={
-                SANDBOX_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_SANDBOX,
+                ENVIRONMENT_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_SANDBOX,
                 SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION,
                 MCP_EDGE_URI: config_pb2.CLAIM_OWNER_KIND_CONNECTION,
             },

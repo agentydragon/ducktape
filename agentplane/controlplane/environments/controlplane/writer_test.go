@@ -54,7 +54,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	stores, db := recordstoretesting.Replicas(t, 2)
 	key := types.NamespacedName{Namespace: "test", Name: "workspace"}
 	req := reconcile.Request{NamespacedName: key}
-	policy := policyservicetesting.New(t, key.Namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, key.Namespace, peertls.EnvironmentControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "worker")
 	environment := &environmentapi.Environment{
 		Namespace: key.Namespace, Name: key.Name, Generation: 1,

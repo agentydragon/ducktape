@@ -382,5 +382,5 @@ func (f *Fixture) waitAll(t *testing.T, observation identitycache.Observation) {
 
 // NewWithEnvironmentWriter allows the controller to inspect registrations in its test namespace.
 func NewWithEnvironmentWriter(t *testing.T, namespace string) *Fixture {
-	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.SandboxControllerURI}, nil, peertesting.NewCA(t), workloadResolution{environments: []string{namespace}})
+	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.EnvironmentControllerURI}, nil, peertesting.NewCA(t), workloadResolution{environments: []string{namespace}})
 }

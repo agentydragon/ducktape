@@ -1,4 +1,4 @@
-// Package environmentclaims is the Sandbox Controller's side of the Identity delete rule: a Sandbox claims the Identity
+// Package environmentclaims is the Environment Controller's side of the Identity delete rule: a Sandbox claims the Identity
 // incarnation its `spec.identity` names for as long as it names it, so PolicyService refuses to delete the Identity
 // meanwhile (agentplane/policy/SPEC.md, "Identity claims").
 //
@@ -25,7 +25,7 @@ import (
 // slots is how many binds may run beside each other. A sync takes all of them: no bind overlaps one.
 const slots = 1 << 10
 
-// Owner is the Sandbox Controller's claims on Identities, or nothing at all when `identity_claims` is disabled: a
+// Owner is the Environment Controller's claims on Identities, or nothing at all when `identity_claims` is disabled: a
 // disabled Owner makes no call to PolicyService and its methods succeed.
 type Owner struct {
 	// claims is nil when disabled.

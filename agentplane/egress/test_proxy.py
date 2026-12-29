@@ -50,7 +50,7 @@ from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, ENVIRONMENT_CONTROLLER_URI
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
 from agentplane.policy.testing.workload_registrations import (
@@ -478,7 +478,7 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
         return await seed_vmi(server, policy, identity_uid)
     sandbox = await site.create(ENVIRONMENT_A, identity_uid)
     pod_uid, credential_id = await site.run_pod(sandbox)
-    async with policy.client(SANDBOX_CONTROLLER_URI) as registrations:
+    async with policy.client(ENVIRONMENT_CONTROLLER_URI) as registrations:
         current = await registrations.inspect_workload_registration(site.owner(sandbox))
         assert current is not None
         assert current.credential_id == credential_id
@@ -548,7 +548,7 @@ async def register_runner(
     owner: policy_service_pb2.WorkloadRegistrationOwner,
     pod_uid: str,
 ) -> Registration:
-    """Register a fresh credential for `owner`'s runner and bind it to Pod `pod_uid`, as the Sandbox Controller does
+    """Register a fresh credential for `owner`'s runner and bind it to Pod `pod_uid`, as the Environment Controller does
     for each Pod it starts."""
     unbound = await request_registration(
         policy, server, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)

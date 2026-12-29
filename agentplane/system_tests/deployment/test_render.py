@@ -19,12 +19,12 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
     EGRESS_PROXY_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
     RUNTIME_PROXY_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     SESSIONS_URI,
 )
@@ -92,7 +92,7 @@ def test_fixture_exposes_environments(full_fixture: rendered_fixture.RenderedFix
     assert certificate["uris"] == [SESSION_DISPATCHER_URI]
     assert not any(d["kind"] in {"Service", "Deployment"} and d["metadata"]["name"] == "environments" for d in docs)
     environments = mounted_settings.environments(docs)
-    assert environments["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
+    assert environments["policy_service"]["tls"]["client_uri"] == ENVIRONMENT_CONTROLLER_URI
 
 
 def _host_port(address: str) -> tuple[str, int]:
@@ -623,7 +623,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
         HISTORY_SERVICE_URI: {"namespaces": [NAMESPACE]},
         LLM_INGRESS_URI: {"namespaces": [NAMESPACE]},
         GITHUB_OBSERVER_URI: {"namespaces": [NAMESPACE]},
-        SANDBOX_CONTROLLER_URI: {"namespaces": [NAMESPACE]},
+        ENVIRONMENT_CONTROLLER_URI: {"namespaces": [NAMESPACE]},
     }
 
 

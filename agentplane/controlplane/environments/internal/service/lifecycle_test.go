@@ -128,7 +128,7 @@ type lifecycleHarness struct {
 
 func newPolicy(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
-	return policyservicetesting.New(t, testNamespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, testNamespace, peertls.EnvironmentControllerURI)
 }
 
 func newHarness(t *testing.T, objects lifecycleObjects, operatorServiceCallers []string) lifecycleHarness {
@@ -201,7 +201,7 @@ func serveEnvironmentService(
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
+	connection := grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, apiService)
 	}, peertls.AppURI, peertls.ActionsURI, peertls.GitHubObserverURI)
 	return connection

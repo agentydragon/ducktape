@@ -77,7 +77,7 @@ func (g *lostReplyGateway) Quiesce(ctx context.Context, req *environmentruntimep
 
 func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	credentials, err := ca.Issue(t, peertls.RuntimeProxyURI).ServerCredentials(peertls.SandboxControllerURI)
+	credentials, err := ca.Issue(t, peertls.RuntimeProxyURI).ServerCredentials(peertls.EnvironmentControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 	const timeout = 7 * time.Second
 	g := &lostReplyGateway{deadline: make(chan time.Time, 1)}
 	environmentruntimepb.RegisterGatewayLifecycleServiceServer(server, g)
-	client, err := NewLifecycleGateway(grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner", timeout)
+	client, err := NewLifecycleGateway(grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.EnvironmentControllerURI, peertls.EnvironmentControllerURI), "owner", timeout)
 	if err != nil {
 		t.Fatal(err)
 	}

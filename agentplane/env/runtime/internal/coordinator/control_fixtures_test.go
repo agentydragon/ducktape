@@ -84,10 +84,10 @@ func (p controlPeers) dial(t *testing.T, identity string, options ...grpc.DialOp
 	return dialControl(t, p.address, security, p.runtimeURI, options...)
 }
 
-// bind has the Sandbox Controller bind the Runtime to incarnation, as production does before a Gateway can watch.
+// bind has the Environment Controller bind the Runtime to incarnation, as production does before a Gateway can watch.
 func (p controlPeers) bind(t *testing.T, environmentUID, incarnation string) {
 	t.Helper()
-	controller := environmentruntimepb.NewEnvironmentRuntimeClient(p.dial(t, environmentruntimetransport.SandboxControllerURI))
+	controller := environmentruntimepb.NewEnvironmentRuntimeClient(p.dial(t, environmentruntimetransport.EnvironmentControllerURI))
 	bindTestIncarnation(t, controller, environmentUID, incarnation)
 }
 

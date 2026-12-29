@@ -54,7 +54,7 @@ func requiredSettings() map[string]any {
 		"history_service_tls":       appSVIDTLS(peertls.HistoryIngressURI),
 		"environment_service": map[string]any{
 			"target": "sandbox-controller.test.invalid:8082", "request_timeout": "12s",
-			"tls": appSVIDTLS(peertls.SandboxControllerURI),
+			"tls": appSVIDTLS(peertls.EnvironmentControllerURI),
 		},
 		"egress_admin_tls": appSVIDTLS(peertls.EgressProxyURI),
 	}

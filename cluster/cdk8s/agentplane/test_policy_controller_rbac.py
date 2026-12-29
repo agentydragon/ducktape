@@ -12,9 +12,9 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSIONS_URI,
     THREADS_URI,
 )
@@ -119,7 +119,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
         THREADS_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
-        SANDBOX_CONTROLLER_URI: {STAGING_NAMESPACE},
+        ENVIRONMENT_CONTROLLER_URI: {STAGING_NAMESPACE},
     }
     rbac = Rbac(staging_manifests)
     egress_permissions = rbac.identity("ServiceAccount", "egress", STAGING_NAMESPACE)
@@ -146,7 +146,7 @@ def test_staging_scopes_every_registration_writer(
     # Every other namespace the issuer serves holds standing declarations.
     assert set(writers.standing) == set(settings.kubernetes.workload_issuance.namespaces) - {STAGING_NAMESPACE}
     config = mounted_settings.environments(staging_manifests)
-    assert config["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
+    assert config["policy_service"]["tls"]["client_uri"] == ENVIRONMENT_CONTROLLER_URI
 
 
 def test_actions_uses_the_scoped_policy_service_reader(
@@ -202,7 +202,7 @@ def test_github_observer_has_no_policy_peer_or_direct_reads(staging_manifests: l
 @pytest.mark.parametrize(
     ("read_settings", "section", "client_uri"),
     [
-        (mounted_settings.environments, "environment_service", SANDBOX_CONTROLLER_URI),
+        (mounted_settings.environments, "environment_service", ENVIRONMENT_CONTROLLER_URI),
         (mounted_settings.sessions, None, SESSIONS_URI),
     ],
 )
