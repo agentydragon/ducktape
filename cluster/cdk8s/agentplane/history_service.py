@@ -200,11 +200,6 @@ class HistoryService(Construct):
                 *(pods.admit(endpoint.pod_port) for pods in self.callers.values()),
                 proxy.pods.admit(endpoint.pod_port),
                 *(
-                    [session_dispatcher.sessions_service(env.namespace).pods.admit(endpoint.pod_port)]
-                    if env.native_session_handoff
-                    else []
-                ),
-                *(
                     [central_sampler.pods(env.namespace).admit(endpoint.pod_port)]
                     if env.central_sampler is not None
                     else []

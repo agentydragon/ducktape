@@ -3,10 +3,8 @@ package coordinator
 import (
 	"context"
 
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/metadata"
 )
 
 // harnessHost translates the new RPC surface to Runtime's shared admission behavior.
@@ -52,14 +50,12 @@ func (h *harnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSes
 	if err != nil {
 		return nil, err
 	}
-	if err := grpc.SetHeader(ctx, metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
-		return nil, err
-	}
 	return &harnesshostpb.ListSessionsResponse{Sessions: sessions}, err
 }
 
 func (h *harnessHost) WatchSessions(request *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
-	if err := stream.SendHeader(metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
+	// Callers bound their wait for the response headers with a deadline.
+	if err := stream.SendHeader(nil); err != nil {
 		return err
 	}
 	return h.runtime.watchSessions(stream.Context(), request.GetIncludeContinuation(), stream.Send)

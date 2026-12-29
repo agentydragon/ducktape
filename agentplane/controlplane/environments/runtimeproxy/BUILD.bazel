@@ -79,7 +79,6 @@ go_test(
         "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/control",
-        "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/testing",

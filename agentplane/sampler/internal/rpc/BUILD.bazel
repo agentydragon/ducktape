@@ -15,7 +15,6 @@ go_library(
     deps = [
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/streaming",
-        "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
@@ -35,7 +34,6 @@ go_library(
         "//agentplane/sampler/providers/responses",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
-        "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
     ],
@@ -82,7 +80,6 @@ go_test(
     race = "on",
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

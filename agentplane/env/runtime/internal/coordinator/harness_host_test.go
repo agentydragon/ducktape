@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -24,7 +23,6 @@ type harnessHostWatchStream struct {
 	grpc.ServerStream
 	ctx       context.Context
 	responses chan *harnesshostpb.WatchSessionsResponse
-	header    metadata.MD
 }
 
 func newHarnessHostWatchStream(ctx context.Context) *harnessHostWatchStream {
@@ -33,23 +31,7 @@ func newHarnessHostWatchStream(ctx context.Context) *harnessHostWatchStream {
 
 func (s *harnessHostWatchStream) Context() context.Context { return s.ctx }
 
-func (s *harnessHostWatchStream) SendHeader(header metadata.MD) error {
-	s.header = header.Copy()
-	return nil
-}
-
-type harnessHostTransport struct{ header metadata.MD }
-
-func (*harnessHostTransport) Method() string {
-	return harnesshostpb.HarnessHost_ListSessions_FullMethodName
-}
-
-func (s *harnessHostTransport) SetHeader(header metadata.MD) error {
-	s.header = metadata.Join(s.header, header)
-	return nil
-}
-func (s *harnessHostTransport) SendHeader(header metadata.MD) error { return s.SetHeader(header) }
-func (*harnessHostTransport) SetTrailer(metadata.MD) error          { return nil }
+func (*harnessHostWatchStream) SendHeader(metadata.MD) error { return nil }
 
 func (s *harnessHostWatchStream) Send(response *harnesshostpb.WatchSessionsResponse) error {
 	select {
@@ -94,8 +76,7 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	host := &harnessHost{runtime: r}
 	callCtx, cancelCall := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	defer cancelCall()
-	transport := &harnessHostTransport{}
-	ctx := grpc.NewContextWithServerTransportStream(sessionCallContext(r, callCtx), transport)
+	ctx := sessionCallContext(r, callCtx)
 
 	request := openLifecycleSession("harness-host", filepath.Join(workspace, "project"))
 	if _, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
@@ -123,9 +104,6 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	if err != nil || len(listed.GetSessions()) != 1 || listed.GetSessions()[0].GetSessionId() != request.SessionId {
 		t.Fatalf("HarnessHost ListSessions = %v, %v", listed, err)
 	}
-	if got := transport.header.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
-		t.Fatalf("ListSessions version header = %q", got)
-	}
 	if _, err := host.ListSessions(context.Background(), &harnesshostpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("unauthorized ListSessions = %v, want Unauthenticated", err)
 	}
@@ -144,9 +122,6 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	initial := nextHarnessHostUpdate(t, stream)
 	if initial.GetUpsert().GetSessionId() != request.SessionId {
 		t.Fatalf("initial HarnessHost watch update = %v, want the created Session", initial)
-	}
-	if got := stream.header.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
-		t.Fatalf("WatchSessions version header = %q", got)
 	}
 	if caughtUp := nextHarnessHostUpdate(t, stream); caughtUp.GetCaughtUp() == nil {
 		t.Fatalf("initial HarnessHost watch boundary = %v, want CaughtUp", caughtUp)

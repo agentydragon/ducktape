@@ -5,10 +5,8 @@ import (
 	"io"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/metadata"
 )
 
 type harnessHostProxy struct {
@@ -68,9 +66,6 @@ func (p *harnessHostProxy) ListSessions(ctx context.Context, request *harnesshos
 	if err != nil {
 		return nil, err
 	}
-	if err := grpc.SetHeader(ctx, metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
-		return nil, err
-	}
 	return response, nil
 }
 
@@ -97,7 +92,7 @@ func (p *harnessHostProxy) WatchSessions(request *harnesshostpb.WatchSessionsReq
 	if err != nil {
 		return err
 	}
-	if err := stream.SendHeader(metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
+	if err := stream.SendHeader(nil); err != nil {
 		return err
 	}
 	for {

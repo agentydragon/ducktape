@@ -29,7 +29,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/session_instructions"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -502,9 +501,7 @@ func TestStartupFailureSettlesAdmissionAndReturnsToIdle(t *testing.T) {
 		case <-changed:
 		}
 	}
-	transport := &harnessHostTransport{}
-	listContext := grpc.NewContextWithServerTransportStream(sessionCallContext(r, ctx), transport)
-	hostSessions, err := (&harnessHost{runtime: r}).ListSessions(listContext, &harnesshostpb.ListSessionsRequest{})
+	hostSessions, err := (&harnessHost{runtime: r}).ListSessions(sessionCallContext(r, ctx), &harnesshostpb.ListSessionsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

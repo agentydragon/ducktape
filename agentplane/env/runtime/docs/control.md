@@ -13,9 +13,6 @@ HarnessHost carries `agentplane.harness_host.Session`: active turn, pending
 command count, setup and per-Session harness attachment. EnvironmentRuntime serves no Session
 creation, command or inventory RPCs. Its diagnostic response has no per-Session rows.
 
-Both HarnessHost inventory RPCs still send `x-agentplane-harness-host-session-version: 1` in initial
-metadata for readers that required it; current readers ignore it.
-
 `HarnessHost.WatchSessions` sends snapshot upserts followed by `CaughtUp`, then changed Session
 upserts with a `CaughtUp` checkpoint. Runtime change notifications trigger fresh inventory reads;
 it never polls. Intermediate states may coalesce. Every reconnect starts a complete snapshot

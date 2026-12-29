@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -30,17 +29,14 @@ type observedHarnessHost struct {
 	watchStarted chan struct{}
 }
 
-func (h *observedHarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
+func (h *observedHarnessHost) ListSessions(context.Context, *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
 	h.listCalls.Add(1)
-	if err := grpc.SetHeader(ctx, metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
-		return nil, err
-	}
 	return &harnesshostpb.ListSessionsResponse{}, nil
 }
 
 func (h *observedHarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream harnesshostpb.HarnessHost_WatchSessionsServer) error {
 	h.watchCalls.Add(1)
-	if err := stream.SendHeader(metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
+	if err := stream.SendHeader(nil); err != nil {
 		return err
 	}
 	if h.blockWatch.Load() {
@@ -83,12 +79,8 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 		t.Fatal("authorized app call did not reach the direct Runtime server")
 	}
 	hostClient := harnesshostpb.NewHarnessHostClient(proxy)
-	var hostHeader metadata.MD
-	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{}, grpc.Header(&hostHeader)); err != nil {
+	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{}); err != nil {
 		t.Fatalf("authorized Sessions HarnessHost call did not reach Runtime: %v", err)
-	}
-	if got := hostHeader.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
-		t.Fatalf("proxy ListSessions version header = %v", got)
 	}
 	if host.listCalls.Load() != 1 {
 		t.Fatalf("authorized HarnessHost calls reached Runtime %d times, want 1", host.listCalls.Load())
@@ -97,12 +89,8 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authorized HarnessHost watch did not reach Runtime: %v", err)
 	}
-	watchHeader, err := hostWatch.Header()
-	if err != nil {
+	if _, err := hostWatch.Header(); err != nil {
 		t.Fatal(err)
-	}
-	if got := watchHeader.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
-		t.Fatalf("proxy WatchSessions version header = %v", got)
 	}
 	watchFrame, err := hostWatch.Recv()
 	if err != nil || watchFrame.GetCaughtUp() == nil {

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -60,8 +59,7 @@ func hostCreateRequest() *harnesshostpb.CreateSessionRequest {
 
 func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	h, _ := newHostFixture(t)
-	transport := &hostTransport{}
-	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), transport)
+	ctx := serviceContext(t, peertls.SessionsURI)
 	request := hostCreateRequest()
 	if _, err := h.CreateSession(ctx, request); err != nil {
 		t.Fatal(err)
@@ -129,10 +127,7 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	if err != nil || len(listed.GetSessions()) != 1 || listed.Sessions[0].GetActiveTurnId() != "input" || listed.Sessions[0].GetPendingCommands() != 3 {
 		t.Fatalf("list=%v err=%v", listed, err)
 	}
-	if got := transport.header.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
-		t.Fatalf("ListSessions version header = %q", got)
-	}
-	hidden, err := h.ListSessions(grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.ActionsURI), &hostTransport{}), &harnesshostpb.ListSessionsRequest{})
+	hidden, err := h.ListSessions(serviceContext(t, peertls.ActionsURI), &harnesshostpb.ListSessionsRequest{})
 	if err != nil || len(hidden.GetSessions()) != 0 {
 		t.Fatalf("cross-owner list=%v err=%v", hidden, err)
 	}
@@ -227,10 +222,9 @@ type hostWatchStream struct {
 	grpc.ServerStream
 	ctx      context.Context
 	messages chan *harnesshostpb.WatchSessionsResponse
-	header   metadata.MD
 }
 
-func (s *hostWatchStream) SendHeader(header metadata.MD) error { s.header = header.Copy(); return nil }
+func (*hostWatchStream) SendHeader(metadata.MD) error { return nil }
 
 func (s *hostWatchStream) Context() context.Context { return s.ctx }
 func (s *hostWatchStream) Send(r *harnesshostpb.WatchSessionsResponse) error {
@@ -251,9 +245,6 @@ func hostWatchBatch(t *testing.T, stream *hostWatchStream) []*harnesshostpb.Sess
 		select {
 		case frame := <-stream.messages:
 			if frame.GetCaughtUp() != nil {
-				if got := stream.header.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
-					t.Fatalf("WatchSessions version header = %q", got)
-				}
 				return sessions
 			}
 			if frame.GetUpsert() == nil {
@@ -411,20 +402,9 @@ func TestHarnessHostWatchEndsOnWakeupConnectionLoss(t *testing.T) {
 	}
 }
 
-type hostTransport struct{ header metadata.MD }
-
-func (s *hostTransport) Method() string { return "/agentplane.harness_host.HarnessHost/ListSessions" }
-
-func (s *hostTransport) SetHeader(header metadata.MD) error {
-	s.header = metadata.Join(s.header, header)
-	return nil
-}
-func (s *hostTransport) SendHeader(header metadata.MD) error { return s.SetHeader(header) }
-func (s *hostTransport) SetTrailer(metadata.MD) error        { return nil }
-
 func TestModelChangeExplainsRejectedResponsesSession(t *testing.T) {
 	h, _ := newHostFixture(t)
-	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
+	ctx := serviceContext(t, peertls.SessionsURI)
 	request := hostCreateRequest()
 	if _, err := h.CreateSession(ctx, request); err != nil {
 		t.Fatal(err)
@@ -453,7 +433,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			h, _ := newHostFixture(t)
 			settings, store := &h.Settings, h.Store
-			ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
+			ctx := serviceContext(t, peertls.SessionsURI)
 			const oldModel = "chatgpt-sub/oai-responses/fixture-old"
 			const newModel = "chatgpt-sub/oai-responses/fixture-new"
 			connection := &samplerconfig.Connection{
@@ -669,7 +649,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 func TestModelChangeBehindWorkWaitsForIt(t *testing.T) {
 	h, _ := newHostFixture(t)
 	settings, store := &h.Settings, h.Store
-	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
+	ctx := serviceContext(t, peertls.SessionsURI)
 	settings.Connections["fixture-ingress"] = &samplerconfig.Connection{
 		BaseUrl: proto.String("https://ingress.example.test"),
 		Auth:    testsupport.AgentplaneIngressAuth(),
@@ -761,7 +741,7 @@ func TestRemovedChatRouteSwitchFollowsContextCompatibilityGroups(t *testing.T) {
 			if scenario != "ungrouped" {
 				h.Settings.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{"fixture": {Routes: []string{"renamed-chat", "new-chat"}}}
 			}
-			ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
+			ctx := serviceContext(t, peertls.SessionsURI)
 			request := hostCreateRequest()
 			request.Spec.Model = "old-chat"
 			if _, err := h.CreateSession(ctx, request); err != nil {

@@ -167,14 +167,12 @@ class Runner(harness_host_pb2_grpc.HarnessHostServicer):
     async def ListSessions(
         self, request: harness_host_pb2.ListSessionsRequest, context: grpc.aio.ServicerContext
     ) -> harness_host_pb2.ListSessionsResponse:
-        await context.send_initial_metadata((("x-agentplane-harness-host-session-version", "1"),))
         return harness_host_pb2.ListSessionsResponse(sessions=[self.session()])
 
     @override
     async def WatchSessions(
         self, request: harness_host_pb2.WatchSessionsRequest, context: grpc.aio.ServicerContext
     ) -> AsyncIterator[harness_host_pb2.WatchSessionsResponse]:
-        await context.send_initial_metadata((("x-agentplane-harness-host-session-version", "1"),))
         update = asyncio.Event()
         self.source.activity_updates.add(update)
         try:

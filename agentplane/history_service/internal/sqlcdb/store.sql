@@ -38,10 +38,6 @@ SELECT missing.cursor::bigint FROM unnest($2::bigint[]) AS missing(cursor)
             SELECT 1 FROM session_event_removed_range WHERE session_event_removed_range.session_id = $1 AND session_event_removed_range.first_cursor <= missing.cursor AND session_event_removed_range.last_cursor >= missing.cursor
         );
 
--- name: TransferNative :exec
-UPDATE session_history SET environment_name=NULL,
-            environment_uid=$2, feed_state=$3 WHERE id=$1;
-
 -- name: RecordFeedState :exec
 UPDATE session_history SET feed_state = $2 WHERE id = $1;
 
