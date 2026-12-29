@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
@@ -158,7 +159,7 @@ func TestCompactionRefreshesEnvironmentInNativeOrder(t *testing.T) {
 			store.now = func() time.Time { return today }
 			session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 				SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-			}, "fixture-account", tc.api)
+			}, peertls.SessionsURI, tc.api)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -351,7 +352,7 @@ func TestEnvironmentBaselinePreservesCallerCwd(t *testing.T) {
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec:      &sessionpb.SessionSpec{Cwd: cwd, Model: "fixture-model"},
-	}, "fixture-account", protocol.APIStyleResponses)
+	}, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}

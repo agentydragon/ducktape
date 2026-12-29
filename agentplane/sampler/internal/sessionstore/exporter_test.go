@@ -167,7 +167,7 @@ func exportFixtureSession(t *testing.T, store *Store) *Session {
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "test-model"},
 		Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: uuid.NewString()}}, ExpectedIncarnationUid: uuid.NewString(),
-	}, "test-account-uid", protocol.APIStyleResponses)
+	}, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func exportFixtureSession(t *testing.T, store *Store) *Session {
 }
 
 func admitExportEvent(ctx context.Context, store *Store, id string, index int) error {
-	_, err := store.Admit(ctx, id, &commandpb.Command{CommandId: fmt.Sprintf("command-%d", index), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test input"}}}, "test-account-uid", nil)
+	_, err := store.Admit(ctx, id, &commandpb.Command{CommandId: fmt.Sprintf("command-%d", index), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test input"}}}, peertls.SessionsURI, nil)
 	return err
 }
 

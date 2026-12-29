@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
@@ -582,7 +583,7 @@ func TestAbandonedWriteStdinIsARecoverableToolError(t *testing.T) {
 	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("executor disconnected")); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	recovered, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil || recovered.Blocked {
 		t.Fatalf("automatic recovery after executor disconnect: session=%+v err=%v", recovered, err)
 	}

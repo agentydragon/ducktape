@@ -187,7 +187,7 @@ JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)
 JOIN sampler_model_step step ON step.step_id = a.step_id
 JOIN sampler_session s ON s.conversation_id = step.conversation_id
-WHERE s.id = sqlc.arg(session_id) AND COALESCE(s.service_spiffe_id, s.account_uid) = sqlc.arg(owner_key)::text
+WHERE s.id = sqlc.arg(session_id) AND s.service_spiffe_id = sqlc.arg(owner_key)::text
     AND a.intent_id = sqlc.arg(intent_id);
 
 -- name: PreviousProjection :one
