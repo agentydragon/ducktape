@@ -7,12 +7,12 @@ from playwright.async_api import Page
 
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_source import ENVIRONMENT
+from agentplane.controlplane.environments.testing.controller_site import EnvironmentSite
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import (
     EnvironmentCluster,
     environment_cluster,
 )
 from agentplane.history_service.testing.browser_postgres import BrowserPostgres
-from agentplane.history_service.testing.go_service import WRITER
 from agentplane.history_service.testing.history import History
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -34,9 +34,9 @@ def service_history_db_url(session_browser_postgres: BrowserPostgres, database_c
 
 
 @pytest.fixture
-def history_writer_namespaces(environment: EnvironmentCluster) -> tuple[str, ...]:
-    """Authorize the scripted Environment and the History fixture's own writer."""
-    return (environment.namespace, WRITER.namespace)
+def history_writer_namespaces(environment: EnvironmentSite) -> tuple[str, ...]:
+    """The scripted Runner writes in the Environment namespace unique to this case."""
+    return (environment.namespace,)
 
 
 @pytest.fixture
