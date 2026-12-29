@@ -152,9 +152,11 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
     ? placeholderEnvironmentName(environmentName, takenNames)
     : environmentName;
   // A preset that names an Identity launches into whichever Identity has that name, until the operator picks another.
+  const presetIdentityChoice = presets.find((candidate) => candidate.name === selectedPreset)?.identity;
   const presetIdentity =
-    (identityOverride === null && presets.find((candidate) => candidate.name === selectedPreset)?.identity) ||
-    undefined;
+    identityOverride === null && presetIdentityChoice?.case === "existingIdentity"
+      ? presetIdentityChoice.value
+      : undefined;
   const identityInput = identityOverride?.name ?? presetIdentity ?? suggestedIdentity;
   const identityName = identityInput || suggestedIdentity;
   const currentIdentity = identities?.find((item) => item.identity?.name === identityName)?.identity;
@@ -179,12 +181,12 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   const pickPreset = useCallback(
     (preset: EnvironmentPreset | null) => {
       setSelectedPreset(preset?.name ?? null);
-      if (preset?.identity) setIdentityOverride(null);
+      if (preset?.identity.case === "existingIdentity") setIdentityOverride(null);
       resetStorage(preset?.workspace, preset?.harnessStore);
       setForm((current) => ({
         ...current,
         backend: backendDraft(preset?.backend),
-        policy_sets: preset?.policySets ?? [],
+        policy_sets: preset?.identity.case === "newIdentity" ? preset.identity.value.policySets : [],
       }));
     },
     [resetStorage]

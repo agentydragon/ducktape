@@ -43,20 +43,22 @@ message VolumeDefaults {
 }
 
 message EnvironmentPreset {
-  option (buf.validate.message).cel = {
-    id: "environment_preset.identity_or_policy_sets"
-    message: "an Environment preset names an existing Identity or the policy sets of a new one, not both"
-    expression: "!has(this.identity) || this.policy_sets.size() == 0"
-  };
   // What the launch form shows and an Environment records; Settings requires it non-empty and unique.
   string name = 1;
-  reserved 2, 3, 5;
-  reserved title, template, inbox_tags;
-  // PolicySet names a launch's new Identity is prefilled with.
-  repeated string policy_sets = 4;
-  // The name of the existing Identity every launch is prefilled to act as. The launch then creates no Identity and
-  // binds no policy sets; without it, each launch creates its own Identity.
-  string identity = 12 [(buf.validate.field).string.min_len = 1];
+  reserved 2, 3, 4, 5;
+  reserved title, template, policy_sets, inbox_tags;
+  // The Identity each launch is prefilled to act as.
+  oneof identity {
+    option (buf.validate.oneof).required = true;
+    // The name of an existing Identity. The launch creates no Identity and binds no policy sets.
+    string existing_identity = 12 [(buf.validate.field).string.min_len = 1];
+    // Each launch creates its own Identity.
+    IdentityToCreate new_identity = 13;
+  }
+  message IdentityToCreate {
+    // PolicySet names the new Identity is prefilled with.
+    repeated string policy_sets = 1;
+  }
   string session_preset = 6 [(buf.validate.field).required = true];
   reserved 7;
   reserved bootstrap;

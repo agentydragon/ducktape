@@ -29,21 +29,27 @@ def test_gitlab_git_writers_have_distinct_project_tokens() -> None:
         ("finance-agent-haku", {"haku"}),
         ("health-insurance-finance-agent", {"finance-agent"}),
     ):
-        assert {preset.name for preset in app.config.environment_preset_list if policy in preset.policy_sets} == owners
+        assert {
+            preset.name for preset in app.config.environment_preset_list if policy in preset.new_identity.policy_sets
+        } == owners
 
 
 def test_no_launch_preset_grants_public_internet() -> None:
     env = staging.ENV
     assert env.app is not None
     for preset in env.app.config.environment_preset_list:
-        assert PUBLIC_INTERNET_POLICY not in preset.policy_sets, preset.name
+        assert PUBLIC_INTERNET_POLICY not in preset.new_identity.policy_sets, preset.name
 
 
 def test_financial_api_grants_are_limited_to_finance_and_haku() -> None:
     env = staging.ENV
     assert env.app is not None
     for policy in ("aiquota-read", "coinbase", "ovh-billing"):
-        holders = {preset.name for preset in env.app.config.environment_preset_list if policy in preset.policy_sets}
+        holders = {
+            preset.name
+            for preset in env.app.config.environment_preset_list
+            if policy in preset.new_identity.policy_sets
+        }
         assert holders == {"finance-agent", "haku"}, policy
 
 
@@ -52,7 +58,7 @@ def test_policy_requires_an_explicit_grant(staging_manifests: list[dict[str, Any
     find_resource(staging_manifests, "PolicySet", policy)
     assert staging.ENV.app is not None
     for preset in staging.ENV.app.config.environment_preset_list:
-        assert policy not in preset.policy_sets, preset.name
+        assert policy not in preset.new_identity.policy_sets, preset.name
     for doc in staging_manifests:
         if doc["kind"] == "PolicyBinding":
             assert policy not in doc["spec"]["forProvider"].get("policySets", []), doc["metadata"]["name"]
@@ -62,7 +68,9 @@ def test_plaid_postgres_is_granted_only_to_finance_and_haku_presets() -> None:
     config = staging.ENV.app
     assert config is not None
     assert {
-        preset.name for preset in config.config.environment_preset_list if "plaid-postgres-read" in preset.policy_sets
+        preset.name
+        for preset in config.config.environment_preset_list
+        if "plaid-postgres-read" in preset.new_identity.policy_sets
     } == {"finance-agent", "haku"}
 
 
@@ -70,7 +78,9 @@ def test_public_coder_presets_can_read_gaffer_archives() -> None:
     env = staging.ENV
     assert env.app is not None
     holders = {
-        preset.name for preset in env.app.config.environment_preset_list if gaffer_archive.NAME in preset.policy_sets
+        preset.name
+        for preset in env.app.config.environment_preset_list
+        if gaffer_archive.NAME in preset.new_identity.policy_sets
     }
     assert holders == {"public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"}
 
@@ -81,7 +91,7 @@ def test_gaffer_write_policies_are_finance_agent_only() -> None:
     assert {
         preset.name
         for preset in cfg.environment_preset_list
-        if GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET in preset.policy_sets
+        if GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET in preset.new_identity.policy_sets
     } == {"finance-agent"}
 
 
@@ -91,7 +101,7 @@ def test_haku_preset_binds_what_its_account_binding_names(staging_manifests: lis
     preset spells out what that Environment receives."""
     binding = find_resource(staging_manifests, "PolicyBinding", "haku-agent")
     assert staging.ENV.app is not None
-    preset = environment_preset_named(staging.ENV.app.config, "haku").policy_sets
+    preset = environment_preset_named(staging.ENV.app.config, "haku").new_identity.policy_sets
     assert len(preset) == len(set(preset))
     action_sets = {
         doc["metadata"]["name"]
@@ -109,7 +119,7 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract() -> None:
     expected_policies = {GITHUB_AGENTYDRAGON_AGENT_POLICY, GITHUB_CLONE_POLICY, BUILDBUDDY_POLICY}
     for name in ("public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"):
         preset = environment_preset_named(cfg, name)
-        assert expected_policies <= set(preset.policy_sets), name
+        assert expected_policies <= set(preset.new_identity.policy_sets), name
         session = cfg.session_presets[preset.session_preset]
         assert "agent-fork" in session.setup_script, name
         assert "remote.pushDefault" in session.setup_script, name
@@ -163,7 +173,7 @@ def test_postscanmail_is_granted_to_haku_accounts(staging_manifests: list[dict[s
     assert {
         preset.name
         for preset in staging.ENV.app.config.environment_preset_list
-        if "postscanmail-read" in preset.policy_sets
+        if "postscanmail-read" in preset.new_identity.policy_sets
     } == {"haku"}
 
 

@@ -227,7 +227,7 @@ def config(
         )
     )
     for preset in ("public-coder", "finance-agent"):
-        environment_preset_named(cfg, preset).policy_sets.append(DUCKTAPE_PR_FAILED_JOBS_SET)
+        environment_preset_named(cfg, preset).new_identity.policy_sets.append(DUCKTAPE_PR_FAILED_JOBS_SET)
     public_coder = environment_preset_named(cfg, "public-coder")
     ducktape_session = cfg.session_presets["public-coder-ducktape-codex"]
     ducktape_session.CopyFrom(cfg.session_presets[public_coder.session_preset])
@@ -256,7 +256,7 @@ def config(
     # baseline sets and the shared diagnostics account (operator, 2026-11-12).
     defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
     for launch in cfg.environment_preset_list:
-        launch.policy_sets[:] = list(dict.fromkeys([*defaults, *launch.policy_sets]))
+        launch.new_identity.policy_sets[:] = list(dict.fromkeys([*defaults, *launch.new_identity.policy_sets]))
     # A new staging Environment suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
     cfg.new_environment_defaults.CopyFrom(
         public_config_pb2.NewEnvironmentDefaults(wake_on_send=True, idle_suspend_after=Duration(seconds=15 * 60))

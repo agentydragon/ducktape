@@ -47,7 +47,7 @@ async def a_preset_launches_an_initialized_editable_codex_session(
         "systest-test-preset",
         backend=backend,
         preset=launch_preset.ENVIRONMENT_PRESET,
-        policies=list(preset.policy_sets),
+        policies=list(preset.new_identity.policy_sets),
     )
     assert view.configuration.preset == launch_preset.ENVIRONMENT_PRESET
 

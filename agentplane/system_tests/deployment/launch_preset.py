@@ -36,6 +36,6 @@ def environment_preset(*, policy_sets: list[str]) -> public_config_pb2.Environme
                 limits=environment_service_pb2.KubernetesResources(cpu="2", memory="1Gi"),
             )
         ),
-        policy_sets=policy_sets,
+        new_identity=public_config_pb2.EnvironmentPreset.IdentityToCreate(policy_sets=policy_sets),
         session_preset=SESSION_PRESET,
     )
