@@ -44,6 +44,7 @@ let
     pkgs.nixfmt
     pkgs.statix
     ruffLatest
+    pkgs.shellcheck
     pkgs.shfmt
     pkgs.buildifier
     pkgs.keep-sorted
