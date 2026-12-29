@@ -450,8 +450,13 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 	preset := func(name string) map[string]any {
 		return map[string]any{"name": name, "session_preset": "default-session"}
 	}
+	grouped := func(name string) map[string]any {
+		entry := preset(name)
+		entry["identity"] = "test-group"
+		return entry
+	}
 	settings := requiredSettings()
-	settings["environment_preset_list"] = []any{preset("zeta"), preset("alpha")}
+	settings["environment_preset_list"] = []any{preset("zeta"), grouped("alpha")}
 	writeSettings(t, settings)
 	c, err := Load()
 	if err != nil {
@@ -459,10 +464,10 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 	}
 	var got []string
 	for _, preset := range c.Settings.GetEnvironmentPresetList() {
-		got = append(got, preset.GetName())
+		got = append(got, preset.GetName()+"/"+preset.GetIdentity())
 	}
-	if !slices.Equal(got, []string{"zeta", "alpha"}) {
-		t.Fatalf("list order = %v", got)
+	if !slices.Equal(got, []string{"zeta/", "alpha/test-group"}) {
+		t.Fatalf("list order and Identities = %v", got)
 	}
 
 	for name, test := range map[string]struct {
@@ -485,6 +490,22 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 		"unnamed entry": {
 			func(s map[string]any) { s["environment_preset_list"] = []any{preset("")} },
 			"settings.environment_preset_names",
+		},
+		"Identity and policy sets": {
+			func(s map[string]any) {
+				entry := grouped("both")
+				entry["policy_sets"] = []string{"test-set"}
+				s["environment_preset_list"] = []any{entry}
+			},
+			"environment_preset.identity_or_policy_sets",
+		},
+		"empty Identity": {
+			func(s map[string]any) {
+				entry := preset("blank")
+				entry["identity"] = ""
+				s["environment_preset_list"] = []any{entry}
+			},
+			"identity",
 		},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })

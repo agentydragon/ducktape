@@ -147,9 +147,15 @@ async function render(
     policySets: ["test-basic"],
     sessionPreset: "test-session-preset",
   });
+  const groupPreset = create(EnvironmentPresetSchema, {
+    ...preset,
+    name: "test-group-preset",
+    policySets: [],
+    identity: "test-group",
+  });
   vi.spyOn(appConfigClient, "listEnvironmentPresets").mockResolvedValue(
     create(ListEnvironmentPresetsResponseSchema, {
-      presets: [preset],
+      presets: [preset, groupPreset],
       sessionPresets: {
         "test-session-preset": { harness: Harness.CODEX, model: "test-codex-b", cwd: "/state/workspaces/test" },
       },
@@ -407,6 +413,30 @@ it("allows explicitly choosing a retained identity with its current grants", asy
       actingIdentityUid: "test-preset-1",
     })
   );
+});
+
+it("launches a preset that names an Identity into that Identity, binding no policy sets", async () => {
+  const { container } = await render(UNSET_DEFAULTS, ["test-group"]);
+  await choose(container, "Launch preset", "test-group-preset");
+  expect(input(container, "Identity name").value).toBe("test-group");
+  expect(container.textContent).toContain("Uses this existing identity and its current grants.");
+  expect(() => input(container, "Policy sets")).toThrow();
+  const launch = vi.spyOn(environmentClient, "launchEnvironment");
+  const create = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED as never);
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment")!;
+  await act(async () => button.click());
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ actingIdentityUid: "test-group", preset: "test-group-preset" })
+  );
+  expect(launch).not.toHaveBeenCalled();
+});
+
+it("refuses to launch a preset whose Identity does not exist instead of creating one", async () => {
+  const { container } = await render(UNSET_DEFAULTS, []);
+  await choose(container, "Launch preset", "test-group-preset");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment")!;
+  expect(button.disabled).toBe(true);
+  expect(container.textContent).toContain("The preset's Identity test-group does not exist.");
 });
 
 it("requires choosing an existing Identity again after its name is reused", async () => {

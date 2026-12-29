@@ -127,7 +127,9 @@ visual("test_environment_form_test_coder_preset_layout", "both", async (page, ca
   await expect(workspace.getByLabel("Capacity (GiB)")).toHaveValue("20");
   await expect(page.getByRole("textbox", { name: "Memory limit" })).toHaveValue("8Gi");
   await expect(
-    page.getByText("Fills the Pod or VM, storage and policy sets. Session defaults stay in app configuration.")
+    page.getByText(
+      "Fills the Pod or VM, storage, and the Identity or its policy sets. Session defaults stay in app configuration."
+    )
   ).toBeVisible();
   await expect(page.locator('.mantine-Pill-root:has-text("test-pr-failed-jobs")').first()).toBeAttached();
   await expect(page.locator(".mantine-Pill-root")).toHaveCount(14);

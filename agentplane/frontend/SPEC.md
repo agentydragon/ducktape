@@ -376,7 +376,8 @@ The Identity field suggests the Environment name, adding a numeric suffix if a m
 already an Identity. Choosing an existing Identity in that field creates only the Environment and leaves
 that Identity and its grants unchanged, including when the launch fails. Show its current bindings,
 referenced policy sets, expirations and other Environments using that UID read-only. Preset grants
-apply only to a new Identity. Launch and rebind requests
+apply only to a new Identity. A preset that names an Identity prefills that Identity instead, and its launch
+is refused while no Identity has that name; the form never creates one in its place. Launch and rebind requests
 carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the
 replacement explicitly. Launching with a newly created Identity uses the UID PolicyService returns.
 
