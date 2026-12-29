@@ -85,7 +85,7 @@ class Scene(StrEnum):
     """A fixture builder taking no arguments; the value is its name on `window.agentplaneVisual`."""
 
     ADD_PROVISIONING_ENVIRONMENT = "addProvisioningEnvironment"
-    ADD_SUSPENDED_ENVIRONMENTES = "addSuspendedEnvironments"
+    ADD_SUSPENDED_ENVIRONMENTS = "addSuspendedEnvironments"
     LONG_PENDING_ACTION = "longPendingAction"
     HIDDEN_CODEPOINTS = "hiddenCodepoints"
     DORMANT_SESSION = "dormantSession"
