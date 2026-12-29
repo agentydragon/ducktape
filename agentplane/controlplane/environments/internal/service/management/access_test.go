@@ -151,7 +151,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	access, rows := newAccess(t)
 	preset := "selected-preset"
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "created-sandbox", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
+		Name: "created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
 		Preset: &preset, WakeOnSend: true,
 		IdleSuspendAfter: durationpb.New(time.Minute), InboxTags: []string{"team-b", "team-a", "team-b"},
 	}
@@ -191,7 +191,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "created-sandbox", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), ActingIdentityUid: identity.UID,
+		Name: "created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), ActingIdentityUid: identity.UID,
 	}
 	created, err := access.Create(t.Context(), request)
 	if err != nil {
@@ -220,7 +220,7 @@ func TestCreateRejectsAMissingIdentityAndInvalidRequests(t *testing.T) {
 		}
 	}
 	if _, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "missing-uid", Spec: spec}); !isInvalid(err) {
-		t.Fatalf("Create without the selected Identity UID = %v, want InvalidSandboxError", err)
+		t.Fatalf("Create without the selected Identity UID = %v, want InvalidEnvironmentError", err)
 	}
 	emptyPreset := ""
 	nonASCIIPreset := "ašb"
@@ -556,7 +556,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "unicode-sandbox", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), InboxTags: []string{"<b>&amp;</b> snowman ☃ 😀"},
+		Name: "unicode-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), InboxTags: []string{"<b>&amp;</b> snowman ☃ 😀"},
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), request)

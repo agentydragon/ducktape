@@ -59,7 +59,7 @@ type Options struct {
 // Records reads and writes the Environments, as the Environments record store's Records does.
 type Records interface {
 	environmentreader.Records
-	// WriteSpec applies change to the spec of sandbox as read and writes it over that record, failing with Conflict
+	// WriteSpec applies change to the spec of environment as read and writes it over that record, failing with Conflict
 	// when the record changed since.
 	WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error
 }

@@ -55,7 +55,7 @@ func ValidOwnership(record Ownership) bool {
 // bindings. A matching Identity label does not authorize a retired grant.
 func ValidGrantOwnership(record Ownership) bool {
 	return ValidOwnership(record) && !slices.ContainsFunc(record.GetOwnerReferences(), func(ref *kubernetespb.OwnerReference) bool {
-		return ref.GetKind() == reference.SandboxKind
+		return ref.GetKind() == reference.RetiredSandboxKind
 	})
 }
 
