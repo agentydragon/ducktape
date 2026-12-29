@@ -154,19 +154,17 @@ func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		active, recent         int32
-		accept                 bool
 		wantActive, wantRecent int
 	}{
-		{3, 2, true, 3, 2},
-		{1025, 21, true, 1025, 21},
-		{1025, 21, false, 1024, 20},
+		{3, 2, 3, 2},
+		{1025, 21, 1025, 21},
 	} {
 		other := appDispatcherClient(t, &Service{
 			Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
 			DispatchLimits: &dispatcherconfig.DispatchLimits{Active: &tc.active, RecentPerCategory: &tc.recent},
 		})
 		reopened, err := other.WatchDispatches(ctx, &dispatcherpb.WatchDispatchesRequest{
-			WorksetSessionId: sessionID, ResumeToken: frame.GetResumeToken(), AcceptDispatchLimits: tc.accept,
+			WorksetSessionId: sessionID, ResumeToken: frame.GetResumeToken(),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -210,7 +208,7 @@ func TestDispatchFilterLimitOnReconnect(t *testing.T) {
 		})
 	}
 	filter := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: "test-session"}, CommandIds: []string{"a", "b"}}
-	request := &dispatcherpb.WatchDispatchesRequest{Filter: filter, AcceptDispatchLimits: true}
+	request := &dispatcherpb.WatchDispatchesRequest{Filter: filter}
 	first := func(c dispatcherpb.SessionDispatcherServiceClient) (*dispatcherpb.WatchDispatchesResponse, error) {
 		stream, err := c.WatchDispatches(ctx, request)
 		if err != nil {
@@ -227,10 +225,6 @@ func TestDispatchFilterLimitOnReconnect(t *testing.T) {
 	hint, err := first(smaller)
 	if err != nil || hint.GetFilterLimit() != 1 || hint.GetResumeToken() != "" {
 		t.Fatalf("hint: %v %v", hint, err)
-	}
-	request.AcceptDispatchLimits = false
-	if _, err := first(smaller); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("legacy watch: %v", err)
 	}
 	if _, err := smaller.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{Filter: filter}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("list: %v", err)

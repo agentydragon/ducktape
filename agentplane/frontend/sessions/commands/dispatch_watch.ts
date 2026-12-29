@@ -6,9 +6,6 @@ import type { StreamConnection } from "../../transport/stream_reader";
 import { sessionDispatcherClient } from "../../transport/session_dispatcher_client";
 import { canonicalDispatchCommandIds, type LocalCommands } from "./local_commands";
 
-// Older Dispatchers cannot suggest a smaller filter. Keep every initial request compatible with them.
-const LEGACY_FILTER_LIMIT = 1000;
-
 const INITIAL_CATCH_UP_TIMEOUT_MS = 60_000;
 
 async function saveCursor(
@@ -64,7 +61,8 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
       )
     );
   }
-  start(LEGACY_FILTER_LIMIT);
+  // One filter until the Dispatcher answers with its limit.
+  start(Math.max(1, ids.length));
   return stop;
 }
 
@@ -94,7 +92,6 @@ function watchBatch(
     (options) =>
       sessionDispatcherClient.watchDispatches(
         {
-          acceptDispatchLimits: true,
           filter: { scope: { case: "sessionId", value: sessionId }, commandIds: asked },
           resumeToken: resumeToken ?? "",
         },

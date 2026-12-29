@@ -101,6 +101,9 @@ import { SessionHistorySyncContext, type SessionHistoryState, type SessionHistor
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import { sessionListWatchRoutes } from "./testing/session_list_watch_routes";
 
+// The Dispatcher's default bounds, which it states in every workset.
+const WORKSET_LIMITS = { activeLimit: 1024, recentPerCategoryLimit: 20 };
+
 const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
 function dispatchFixture(fields: MessageInitShape<typeof DispatchSchema>): Dispatch {
@@ -316,7 +319,7 @@ beforeEach(async () => {
     const worksetSession = watch.request.worksetSessionId;
     if (worksetSession && sendWorksetOnOpen)
       watch.send({
-        frame: { case: "workset", value: { sessionId: worksetSession } },
+        frame: { case: "workset", value: { sessionId: worksetSession, ...WORKSET_LIMITS } },
         resumeToken: "test-workset",
       });
   });
@@ -1727,7 +1730,7 @@ function worksetFrame({
   resumeToken: string;
 }) {
   return create(SessionDispatcherService.method.watchDispatches.output, {
-    frame: { case: "workset", value: workset },
+    frame: { case: "workset", value: { ...WORKSET_LIMITS, ...workset } },
     resumeToken,
   });
 }

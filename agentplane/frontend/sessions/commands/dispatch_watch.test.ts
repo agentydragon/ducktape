@@ -359,18 +359,22 @@ async function restoredStore(session: string) {
   return store;
 }
 
-it("keeps the tail past 1000 live through reconnect and restores both exact cursors", async () => {
+it("splits at the Dispatcher's filter limit, keeps the tail live through reconnect and restores both exact cursors", async () => {
   const store = await restoredStore(SESSION);
   const prefix = Array.from({ length: 1000 }, (_, i) => String(i).padStart(4, "0"));
   await queued(store, "tail");
-  // An old tab persisted only the truncated filter.
-  await store.saveDispatchWatchResumeToken(SESSION, prefix, "legacy");
+  // An earlier connection persisted the prefix filter's cursor.
+  await store.saveDispatchWatchResumeToken(SESSION, prefix, "earlier");
   const ids = ["tail", ...prefix, "tail"];
   stop = watchDispatches(store, SESSION, ids);
   await settle();
-  const [head, tail] = fetchMock.served;
+  const [whole] = fetchMock.served;
+  expect(whole.request.filter?.commandIds).toEqual([...prefix, "tail"]);
+  whole.send({ frame: { case: "filterLimit", value: 1000 } });
+  await settle();
+  const [, head, tail] = fetchMock.served;
   expect(head.request.filter?.commandIds).toEqual(prefix);
-  expect(head.request.resumeToken).toBe("legacy");
+  expect(head.request.resumeToken).toBe("earlier");
   expect(tail.request.filter?.commandIds).toEqual(["tail"]);
   expect(tail.request.resumeToken).toBe("");
   head.send(caughtUp("head-current"));
@@ -383,7 +387,7 @@ it("keeps the tail past 1000 live through reconnect and restores both exact curs
   await settle();
   expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("reconnecting");
   await vi.advanceTimersByTimeAsync(1000);
-  const resumed = fetchMock.served[2];
+  const resumed = fetchMock.served[3];
   expect(resumed.request.resumeToken).toBe("tail-current");
   resumed.send(dispatchFrame("tail", DeliveryState.RUNNER_ADMITTED, "changed"));
   await vi.waitFor(() => expect(stateOf(store, "tail")).toBe(DeliveryState.RUNNER_ADMITTED));
@@ -410,7 +414,6 @@ it("repartitions on a smaller replica without reusing the old filter checkpoint"
   await vi.advanceTimersByTimeAsync(1000);
   const retry = fetchMock.served[1];
   expect(retry.request.resumeToken).toBe("all");
-  expect(retry.request.acceptDispatchLimits).toBe(true);
   retry.send({ frame: { case: "filterLimit", value: 2 } });
   await settle();
   const [, , pair, last] = fetchMock.served;
@@ -429,12 +432,11 @@ it("repartitions on a smaller replica without reusing the old filter checkpoint"
   expect(stateOf(store, "c")).toBe(DeliveryState.FAILED);
 });
 
-it("uses each replacement's bounds and falls back to legacy bounds on reconnect", async () => {
+it("checks each replacement against its own bounds", async () => {
   const views: WorksetView[] = [];
   stop = watchDispatchWorkset(SESSION, (view) => views.push(view));
   await settle();
   const [first] = fetchMock.served;
-  expect(first.request.acceptDispatchLimits).toBe(true);
   const recentIssues = Array.from({ length: 21 }, (_, i) => ({ commandId: String(i), state: DeliveryState.FAILED }));
   first.send({
     frame: { case: "workset", value: { sessionId: SESSION, recentIssues, activeLimit: 1, recentPerCategoryLimit: 21 } },
@@ -442,24 +444,14 @@ it("uses each replacement's bounds and falls back to legacy bounds on reconnect"
   });
   await settle();
   expect(views.at(-1)?.snapshot?.recentIssues).toHaveLength(21);
-  first.end();
-  await vi.advanceTimersByTimeAsync(1000);
-  const legacy = fetchMock.served[1];
-  expect(legacy.request.resumeToken).toBe("large");
-  legacy.send({
-    frame: { case: "workset", value: { sessionId: SESSION, recentIssues: recentIssues.slice(0, 20) } },
-    resumeToken: "legacy",
-  });
-  await settle();
-  expect(views.at(-1)?.snapshot?.recentIssues).toHaveLength(20);
-  legacy.send({
+  first.send({
     frame: {
       case: "workset",
-      value: { sessionId: SESSION, recentIssues: recentIssues.slice(0, 2), recentPerCategoryLimit: 1 },
+      value: { sessionId: SESSION, recentIssues: recentIssues.slice(0, 2), activeLimit: 1, recentPerCategoryLimit: 1 },
     },
     resumeToken: "invalid",
   });
   await settle();
   expect(views.at(-1)?.stale).toBe(true);
-  expect(views.at(-1)?.snapshot?.recentIssues).toHaveLength(20);
+  expect(views.at(-1)?.snapshot?.recentIssues).toHaveLength(21);
 });

@@ -414,9 +414,8 @@ message WatchDispatchesRequest {
   // Watch a bounded replacement snapshot for this whole Session. Omit filter
   // in this mode. Reconnect returns a replacement.
   string workset_session_id = 3;
-  // Accept worksets above the legacy bounds and a filter_limit response
-  // instead of INVALID_ARGUMENT for an oversized command filter.
-  bool accept_dispatch_limits = 4;
+  reserved 4;
+  reserved "accept_dispatch_limits";
 }
 
 // All changes through the response resume_token have been sent. May repeat as the watch advances.
@@ -443,9 +442,9 @@ message DispatchWorkset {
   bool more_active_available = 5;
   bool more_recent_issues_available = 6;
   bool more_recent_admitted_or_cancelled_available = 7;
-  // Effective bounds for this snapshot. Older Dispatchers omit these (1024 and 20).
-  optional int32 active_limit = 8;
-  optional int32 recent_per_category_limit = 9;
+  // Effective bounds for this snapshot.
+  int32 active_limit = 8;
+  int32 recent_per_category_limit = 9;
 }
 
 message DispatchWorksetItem {
@@ -470,7 +469,7 @@ message WatchDispatchesResponse {
     Dispatch dispatch = 1;
     CaughtUp caught_up = 2;
     DispatchWorkset workset = 5;
-    // Only for accept_dispatch_limits. The sole frame, without a resume
+    // The command filter exceeds this limit. The sole frame, without a resume
     // token: retry with smaller filters and a separate cursor for each.
     int32 filter_limit = 6;
   }

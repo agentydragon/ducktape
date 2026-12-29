@@ -86,9 +86,9 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 		if request.GetFilter() != nil {
 			return status.Error(codes.InvalidArgument, "dispatch workset cannot be combined with a filter")
 		}
-		return s.watchDispatchWorkset(ctx, caller, sessionID, request.GetResumeToken(), request.GetAcceptDispatchLimits(), stream)
+		return s.watchDispatchWorkset(ctx, caller, sessionID, request.GetResumeToken(), stream)
 	}
-	if limit := s.DispatchLimits.GetFilterCommands(); request.GetAcceptDispatchLimits() && len(request.GetFilter().GetCommandIds()) > int(limit) {
+	if limit := s.DispatchLimits.GetFilterCommands(); len(request.GetFilter().GetCommandIds()) > int(limit) {
 		return s.sendWatchDispatch(ctx, stream, &dispatcherpb.WatchDispatchesResponse{
 			Frame: &dispatcherpb.WatchDispatchesResponse_FilterLimit{FilterLimit: limit},
 		})
