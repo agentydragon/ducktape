@@ -16,6 +16,9 @@ import { mount } from "./testing/registry_harness";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { OperatorActionService } from "../../action_service/api/operator_action_service_pb";
 import { rpcRoute } from "../testing/connect_fetch";
+import { EnvironmentService } from "../../controlplane/environments/api/environment_service_pb";
+import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { rpcInvocation } from "./testing/rpc_fixtures";
 
 function CurrentPath(): JSX.Element {
   const location = useLocation();
@@ -182,10 +185,13 @@ it("offers a reload above compact cards whose decision buttons did not load", as
 });
 
 it.each([
-  ["sessions", "GetSession", { session_id: "test-session" }, "test-session"],
-  ["environments", "GetEnvironment", { environment_uid: "uid-1" }, "UID uid-1"],
-  ["environments", "ListEnvironments", { limit: 25 }, "Up to 25 environments"],
-] as const)("shows the principal and decisions on a profiled %s/%s read", async (group, name, args, scope) => {
+  {
+    ...rpcInvocation(SessionDispatcherService.method.getSession, { sessionId: "test-session" }),
+    scope: "test-session",
+  },
+  { ...rpcInvocation(EnvironmentService.method.getEnvironment, { environmentUid: "uid-1" }), scope: "UID uid-1" },
+  { ...rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 25 }), scope: "Up to 25 environments" },
+])("shows the principal and decisions on a profiled $group/$name read", async ({ group, name, args, scope }) => {
   const container = await mount(
     <ActionsTestApp>
       <ActionsSidebarSection />
@@ -212,8 +218,12 @@ it("requires full details before deciding on a profiled Action", async () => {
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const profiled = actionRequest(ActionState.DECISION_PENDING, 22, "sessions", "ChangeModel", {
-    arguments: { session_id: "test-session", model: "test-model" },
+  const changeModel = rpcInvocation(SessionDispatcherService.method.changeModel, {
+    sessionId: "test-session",
+    model: "test-model",
+  });
+  const profiled = actionRequest(ActionState.DECISION_PENDING, 22, changeModel.group, changeModel.name, {
+    arguments: changeModel.args,
     executionProfile: create(ExecutionProfileSchema, {
       id: "action_service",
       description: "Use the Action Service workload authority.",

@@ -64,7 +64,15 @@ def gallery_test(suite, bundle, deps, shards = 1, tags = []):
         test_rule = agentplane_vitest_test,
     )
 
+# Spec dependencies beyond the shared gallery runner: native groups build their examples from these messages.
+_SPEC_DEPS = {
+    "environments": ["//agentplane/controlplane/environments/api:environment_service_pb"],
+    "history": ["//agentplane/history_service/api:history_service_pb", "//agentplane/proto:event_pb"],
+    "home_assistant": [":manage_updates"],
+    "sessions": ["//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb", "//agentplane/proto:session_pb"],
+}
+
 def visual_group_tests():
     """Each renderer group owns its browser bundle and examples."""
     for group, _, _, _, shards in _GROUPS:
-        gallery_test(group, group, [":presentation_cases"] + ([":manage_updates"] if group == "home_assistant" else []), shards)
+        gallery_test(group, group, [":presentation_cases"] + _SPEC_DEPS.get(group, []), shards)

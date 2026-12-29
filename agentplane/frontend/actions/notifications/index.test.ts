@@ -4,6 +4,16 @@ import type { JsonValue } from "@bufbuild/protobuf";
 
 import { actionRequest } from "../testing/proto_fixtures";
 import { formatActionNotification } from "./index";
+import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
+import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { HistoryService } from "../../../history_service/api/history_service_pb";
+import { rpcInvocation } from "../testing/rpc_fixtures";
+
+const environments = EnvironmentService.method;
+const sessions = SessionDispatcherService.method;
+const history = HistoryService.method;
+const TEST_SESSION = "test-session";
+const TEST_COMMAND = "test-command";
 
 // [Action name, arguments, notification's Action title, notification text when it is not the description]
 const kubernetesNotificationCases: [string, { [key: string]: JsonValue }, string, string?][] = [
@@ -130,35 +140,67 @@ describe("action notification formatting", () => {
   });
 
   it.each([
-    ["environments", "ListEnvironments", "List environments"],
-    ["environments", "GetEnvironment", "Inspect environment target-1"],
-    ["environments", "ResumeEnvironment", "Resume environment target-1"],
-    ["sessions", "CreateSession", "Create Session"],
-    ["sessions", "GetSession", "Read Dispatcher Session"],
-    ["sessions", "ListSessions", "List Sessions"],
-    ["sessions", "GetDispatch", "Read command delivery"],
-    ["sessions", "SubmitInput", "Submit Session input"],
-    ["sessions", "CancelDispatch", "Cancel Session command"],
-    ["sessions", "InterruptTurn", "Interrupt Session turn"],
-    ["sessions", "ChangeModel", "Change Session model"],
-    ["sessions", "ChangeReasoningEffort", "Change Session reasoning effort"],
-    ["history", "GetSessionSummary", "Read Session summary"],
-    ["history", "ReadSessionEvents", "Read Session events"],
-    ["history", "ListSessionTurns", "List Session turns"],
-    ["history", "wait_for_turn", "Wait for a Session turn"],
-  ])("formats %s / %s", (group, name, title) => {
+    { ...rpcInvocation(environments.listEnvironments, { limit: 10 }), title: "List environments" },
+    {
+      ...rpcInvocation(environments.getEnvironment, { environmentUid: "target-1" }),
+      title: "Inspect environment target-1",
+    },
+    {
+      ...rpcInvocation(environments.resumeEnvironment, {
+        environmentUid: "target-1",
+        resumeToken: "test-resume-token",
+      }),
+      title: "Resume environment target-1",
+    },
+    { ...rpcInvocation(sessions.createSession, { sessionId: TEST_SESSION }), title: "Create Session" },
+    { ...rpcInvocation(sessions.getSession, { sessionId: TEST_SESSION }), title: "Read Dispatcher Session" },
+    { ...rpcInvocation(sessions.listSessions, { limit: 20 }), title: "List Sessions" },
+    { ...rpcInvocation(sessions.getDispatch, { commandId: TEST_COMMAND }), title: "Read command delivery" },
+    {
+      ...rpcInvocation(sessions.submitInput, {
+        sessionId: TEST_SESSION,
+        commandId: TEST_COMMAND,
+        text: "Private draft text",
+      }),
+      title: "Submit Session input",
+    },
+    { ...rpcInvocation(sessions.cancelDispatch, { commandId: TEST_COMMAND }), title: "Cancel Session command" },
+    {
+      ...rpcInvocation(sessions.interruptTurn, { sessionId: TEST_SESSION, commandId: TEST_COMMAND, turnId: "turn-1" }),
+      title: "Interrupt Session turn",
+    },
+    {
+      ...rpcInvocation(sessions.changeModel, { sessionId: TEST_SESSION, commandId: TEST_COMMAND, model: "test-model" }),
+      title: "Change Session model",
+    },
+    {
+      ...rpcInvocation(sessions.changeReasoningEffort, {
+        sessionId: TEST_SESSION,
+        commandId: TEST_COMMAND,
+        effort: "high",
+      }),
+      title: "Change Session reasoning effort",
+    },
+    { ...rpcInvocation(history.getSessionSummary, { sessionId: TEST_SESSION }), title: "Read Session summary" },
+    {
+      ...rpcInvocation(history.readSessionEvents, {
+        sessionId: TEST_SESSION,
+        select: { case: "afterCursor", value: 12n },
+      }),
+      title: "Read Session events",
+    },
+    { ...rpcInvocation(history.listSessionTurns, { sessionId: TEST_SESSION, limit: 20 }), title: "List Session turns" },
+    // A handwritten Action with no proto messages.
+    {
+      group: "history",
+      name: "wait_for_turn",
+      args: { session_id: TEST_SESSION, after_cursor: "12", wait_seconds: 15 },
+      title: "Wait for a Session turn",
+    },
+  ])("formats $group / $name", ({ group, name, args, title }) => {
     expect(
       formatActionNotification(
-        actionRequest({
-          action: { group, name },
-          arguments: {
-            environment_uid: "target-1",
-            target: { name: "review-box", uid: "target-1" },
-            text: "Private draft text",
-          },
-          title: "",
-          description: "Requested from a Session.",
-        })
+        actionRequest({ action: { group, name }, arguments: args, title: "", description: "Requested from a Session." })
       )
     ).toEqual({ title, text: "Requested from a Session." });
   });

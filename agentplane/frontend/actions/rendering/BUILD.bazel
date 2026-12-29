@@ -560,12 +560,16 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/action_service/api:action_service_pb",
         "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/actions:call_tool_result",
         "//agentplane/frontend/actions:notifications",
         "//agentplane/frontend/actions:presentation",
         "//agentplane/frontend/actions/testing:harness",
         "//agentplane/frontend/actions/testing:registry_harness",
+        "//agentplane/frontend/actions/testing:rpc_fixtures",
         "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 

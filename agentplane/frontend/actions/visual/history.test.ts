@@ -1,52 +1,51 @@
-import { presentations } from "./presentation_cases";
+import { HistoryService } from "../../../history_service/api/history_service_pb";
+import { TurnStatus } from "../../../proto/event_pb";
+import { presentations, rpcExample } from "./presentation_cases";
+
+const EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001";
+const methods = HistoryService.method;
 
 presentations("history", [
-  {
-    name: "ReadSessionEvents",
-    arguments: { session_id: "81000000-0000-4000-8000-000000000001", after_cursor: "12", limit: 50 },
-    result: { entries: [], last_cursor: "12" },
+  rpcExample(methods.readSessionEvents, {
+    arguments: { sessionId: EXAMPLE_SESSION, select: { case: "afterCursor", value: 12n }, limit: 50 },
+    result: { entries: [], lastCursor: 12n },
     resultText: "Returned 0 events",
     compactCardExpands: false,
-  },
-  {
-    name: "ListSessionTurns",
+  }),
+  rpcExample(methods.listSessionTurns, {
     scopedRead: true,
-    compact: ["81000000-0000-4000-8000-000000000001", "Up to 20 turns before turn turn-9"],
-    arguments: { session_id: "81000000-0000-4000-8000-000000000001", limit: 20, before_turn_id: "turn-9" },
+    compact: [EXAMPLE_SESSION, "Up to 20 turns before turn turn-9"],
+    arguments: { sessionId: EXAMPLE_SESSION, limit: 20, beforeTurnId: "turn-9" },
     result: {
       turns: [
-        { turn_id: "turn-8", first_cursor: "40", completed_cursor: "47", status: "TURN_STATUS_COMPLETED" },
-        { turn_id: "turn-7", first_cursor: "31" },
+        { turnId: "turn-8", firstCursor: 40n, completedCursor: 47n, status: TurnStatus.COMPLETED },
+        { turnId: "turn-7", firstCursor: 31n },
       ],
-      through_cursor: "52",
+      throughCursor: 52n,
     },
     resultText: "Completed · turn turn-8",
     compactCardExpands: false,
-  },
+  }),
+  // A handwritten Action with no proto messages: its arguments and result are the Action Service's own JSON.
   {
     name: "wait_for_turn",
     scopedRead: true,
-    compact: ["81000000-0000-4000-8000-000000000001", "Wait up to 15 seconds", "After cursor 12"],
-    arguments: { session_id: "81000000-0000-4000-8000-000000000001", after_cursor: "12", wait_seconds: 15 },
+    compact: [EXAMPLE_SESSION, "Wait up to 15 seconds", "After cursor 12"],
+    arguments: { session_id: EXAMPLE_SESSION, after_cursor: "12", wait_seconds: 15 },
     result: {
       completed: true,
-      turn: { turn_id: "turn-5", status: "TURN_STATUS_SUCCEEDED" },
+      turn: { turn_id: "turn-5", status: "TURN_STATUS_COMPLETED" },
       resume_after_cursor: "47",
     },
-    resultText: "Succeeded · turn turn-5",
+    resultText: "Completed · turn turn-5",
     compactCardExpands: false,
   },
-  {
-    name: "GetSessionSummary",
-    arguments: { session_id: "81000000-0000-4000-8000-000000000001" },
+  rpcExample(methods.getSessionSummary, {
+    arguments: { sessionId: EXAMPLE_SESSION },
     result: {
-      summary: {
-        session_id: "81000000-0000-4000-8000-000000000001",
-        committed_cursor: "47",
-        last_turn_status: "TURN_STATUS_COMPLETED",
-      },
+      summary: { sessionId: EXAMPLE_SESSION, committedCursor: 47n, lastTurnStatus: TurnStatus.COMPLETED },
     },
     resultText: "Last turn Completed",
     compactCardExpands: false,
-  },
+  }),
 ]);

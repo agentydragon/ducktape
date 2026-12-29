@@ -22,6 +22,16 @@ ts_library(
 )
 
 ts_library(
+    name = "rpc_fixtures",
+    srcs = ["rpc_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/frontend/actions:rpc",
+    ],
+)
+
+ts_library(
     name = "harness",
     srcs = ["harness.tsx"],
     tsconfig = TSCONFIG,

@@ -17,7 +17,14 @@ import { ExecutionProfileMode } from "../../../../action_service/api/execution_p
 import { OperatorActionService } from "../../../../action_service/api/operator_action_service_pb";
 import { rpcFetch, rpcRoute } from "../../../testing/connect_fetch";
 import { actionRequest } from "../../testing/proto_fixtures";
+import { rpcInvocation } from "../../testing/rpc_fixtures";
+import { EnvironmentService } from "../../../../controlplane/environments/api/environment_service_pb";
+import { SessionDispatcherService } from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { HistoryService } from "../../../../history_service/api/history_service_pb";
 
+const environments = EnvironmentService.method;
+const sessions = SessionDispatcherService.method;
+const history = HistoryService.method;
 const ACTION_SERVICE = "/upstream/actions/agentplane.action_service.ActionService/";
 const OPERATOR_ACTION_SERVICE = "/upstream/actions/agentplane.action_service.OperatorActionService/";
 const LIST_ACTION_REQUESTS = `${ACTION_SERVICE}ListActionRequests`;
@@ -369,49 +376,38 @@ describe("service worker notifications", () => {
   });
 
   const pageToken = "opaque-token";
-  const target = { name: "box", uid: "uid-1" };
-  it.each<{
-    group: string;
-    name: string;
-    profile: string;
-    input: JsonObject;
-    change: JsonObject;
-    scope: string;
-  }>([
+  it.each<{ group: string; name: string; args: JsonObject; profile: string; change: JsonObject; scope: string }>([
     {
-      group: "environments",
-      name: "GetEnvironment",
+      ...rpcInvocation(environments.getEnvironment, { environmentUid: "uid-1" }),
       profile: "inventory",
-      input: { environment_uid: target.uid },
-      change: { target },
+      // Fields the request message does not have.
+      change: { target: { name: "box", uid: "uid-1" } },
       scope: "UID uid-1",
     },
     {
-      group: "environments",
-      name: "ListEnvironments",
+      ...rpcInvocation(environments.listEnvironments, { limit: 25, pageToken }),
       profile: "inventory",
-      input: { limit: 25, page_token: pageToken },
       change: { all_environments: true },
       scope: "Up to 25 environments · next page",
     },
     {
-      group: "history",
-      name: "ReadSessionEvents",
+      ...rpcInvocation(history.readSessionEvents, {
+        sessionId: "session-1",
+        limit: 30,
+        select: { case: "afterCursor", value: 9007199254740993n },
+      }),
       profile: "action_service",
-      input: { session_id: "session-1", limit: 30, after_cursor: "9007199254740993" },
       change: { all_sessions: true },
       scope: "Session session-1 · up to 30 events after cursor 9007199254740993",
     },
     {
-      group: "sessions",
-      name: "ListSessions",
+      ...rpcInvocation(sessions.listSessions, { limit: 0, pageToken }),
       profile: "action_service",
-      input: { limit: 0, page_token: pageToken },
       change: { all_sessions: true },
       scope: "sessions/ListSessions · Sessions · up to 50 · next page",
     },
-  ])("rechecks the full scope of $group/$name on approval", async ({ group, name, profile, input, change, scope }) => {
-    const pending = actionRequest({ action: { group, name }, title: "Check progress", arguments: input });
+  ])("rechecks the full scope of $group/$name on approval", async ({ group, name, args, profile, change, scope }) => {
+    const pending = actionRequest({ action: { group, name }, title: "Check progress", arguments: args });
     pending.executionProfile = create(ExecutionProfileSchema, {
       id: profile,
       mode: ExecutionProfileMode.ACTION_SERVICE,
@@ -428,7 +424,7 @@ describe("service worker notifications", () => {
     expect(decisions()).toHaveLength(1);
     expect(worker.windows).toEqual([]);
 
-    pending.arguments = { ...input, ...change };
+    pending.arguments = { ...args, ...change };
     expect((await show(worker)).actions).toBeUndefined();
     await click(worker, notice.data, "approve");
     expect(decisions()).toHaveLength(1);
@@ -436,22 +432,27 @@ describe("service worker notifications", () => {
   });
 
   it("requires full review for a resume even without a profile", async () => {
+    const { group, name, args } = rpcInvocation(environments.resumeEnvironment, {
+      environmentUid: "uid-1",
+      resumeToken: "wake",
+    });
     const pending = actionRequest({
-      action: { group: "environments", name: "ResumeEnvironment" },
+      action: { group, name },
       title: "Resume",
       description: "Wake the environment",
-      arguments: { environment_uid: target.uid, resume_token: "wake" },
+      arguments: args,
     });
     const worker = loadWorker({ pending: [pending] });
     expect((await show(worker)).actions).toBeUndefined();
   });
 
   function profiledModelChange(): ActionRequest {
+    const { group, name, args } = rpcInvocation(sessions.changeModel, { sessionId: "session-1", model: "model-1" });
     const pending = actionRequest({
-      action: { group: "sessions", name: "ChangeModel" },
+      action: { group, name },
       title: "Use the operator model",
       description: "Set the Session model for the next turns.",
-      arguments: { session_id: "session-1", model: "model-1" },
+      arguments: args,
     });
     pending.executionProfile = create(ExecutionProfileSchema, {
       id: "action_service",
@@ -475,19 +476,19 @@ describe("service worker notifications", () => {
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
+  const setting = {
+    sessionId: "81000000-0000-4000-8000-000000000001",
+    commandId: "81000000-0000-4000-8000-000000000002",
+  };
   it.each([
-    ["ChangeModel", { model: "model-1" }],
-    ["ChangeReasoningEffort", { effort: "high" }],
-  ])("keeps unprofiled sessions/%s writes on the full review path", async (name, change) => {
+    rpcInvocation(sessions.changeModel, { ...setting, model: "model-1" }),
+    rpcInvocation(sessions.changeReasoningEffort, { ...setting, effort: "high" }),
+  ])("keeps unprofiled $group/$name writes on the full review path", async ({ group, name, args }) => {
     const pending = actionRequest({
-      action: { group: "sessions", name },
+      action: { group, name },
       title: "Change a Session setting",
       description: "Apply a setting to future turns.",
-      arguments: {
-        session_id: "81000000-0000-4000-8000-000000000001",
-        command_id: "81000000-0000-4000-8000-000000000002",
-        ...change,
-      },
+      arguments: args,
     });
     const worker = loadWorker({ pending: [pending] });
 
