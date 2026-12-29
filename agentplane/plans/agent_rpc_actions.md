@@ -7,7 +7,7 @@ identify what changed, check the source, act and acknowledge the handled entries
 
 ## Starting point
 
-Inventory at `6dda5063` (2026-12-28). The [registered groups](../action_service/internal/services/services.go)
+At `30a6b959`, the [registered groups](../action_service/internal/services/services.go)
 already cover these workflows:
 
 - [Sessions](../controlplane/session_dispatcher/api/session_dispatcher.proto): create, attach,
@@ -18,24 +18,25 @@ already cover these workflows:
 - [Environments](../controlplane/environments/api/environment_service.proto): create, list, get,
   resume and delete, plus pool reads and volume operations. Check the offered profiles before use.
 
-[Mailbox PR #28753](https://github.com/agentydragon/ducktape/pull/28753) covers `ReadMailbox`,
-`GetMailboxStatus` and `AcknowledgeMailbox`. Check the deployed catalog before relying on them.
-The priorities below rank additional capabilities by the cost of having to use the CLI.
+The [mailbox Actions](https://github.com/agentydragon/ducktape/pull/28753) cover `ReadMailbox`,
+`GetMailboxStatus` and `AcknowledgeMailbox`. The [subscription reads](https://github.com/agentydragon/ducktape/pull/28771)
+and [writes](https://github.com/agentydragon/ducktape/pull/28817) cover `ListSubscriptions`,
+`GetSubscription`, `CreateSubscription`, `RenewSubscription` and `CancelSubscription`.
+Check the deployed catalog and follow the [watch guide](../subscriptions/docs/agents/subscriptions.md)
+to recover an uncertain create, check acceptance or renew using the current version.
+
+Use the inbox owner's caller Identity for all five calls. The [Dispatcher](../controlplane/session_dispatcher/dispatcher/subscriptions.go)
+and providers check source access. The Action Service profile can list other inboxes without
+creation keys but cannot fetch or mutate individual watches. These checks are independent of
+the [deferred approval policy](task_dag.md#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
 
 ## Proposed order
 
 ### P0: resolve a notice without a shell
 
-**Inspect a subscription.** Start with `ListSubscriptions` and `GetSubscription` on the
-[Dispatcher](../controlplane/session_dispatcher/dispatcher/subscriptions.go). A Session can
-receive events from several watches. Use the subscription IDs in the entry to find the source,
-expiry and provider decision. Page by `after_version`. An absent `accepted` means the
-decision is pending. Use `decision_cursor` to find the provider's explanation in the inbox.
-Test with two providers and a foreign Session. This can ship before any new write authority.
-
 **Provider health.** A watch can be accepted and later stop delivering. Despite the
 `include_provider_status` field on `ListSubscriptionsRequest`, only the streaming
-`WatchSubscriptions` returns diagnostics today. Consider an optional snapshot on
+`WatchSubscriptions` returns diagnostics today. Add an optional snapshot on
 `GetSubscription` for one watch. Report the last successful check and current error
 separately from the subscription version so an agent can distinguish silence from failure.
 
@@ -55,12 +56,11 @@ when the original request is still pending.
 
 ### P1: keep work moving between Sessions
 
-The first six rows use existing groups. Egress needs a new binding, and Action Service calls
+The first five rows use existing groups. Egress needs a new binding, and Action Service calls
 depend on the receipt decision above.
 
 | Service and candidate RPCs                                                          | Agent task and first check                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dispatcher: `CreateSubscription`, `RenewSubscription`, `CancelSubscription`         | Follow a worker, PR, Action or Thread without the CLI. Check the provider decision after creation.                                                                                            |
 | Dispatcher: `GetMailboxMessage`                                                     | Check the sender's receipt after a handoff. Distinguish notice coverage from acknowledgement. Neither proves task completion.                                                                 |
 | Threads: `ListThreads`                                                              | Recover a missing Thread ID. Page only through the caller's memberships and recheck after revocation. A listed Thread need not belong to the current Session.                                 |
 | Dispatcher: `ListSessionDispatches`, `BatchGetDispatches`                           | Reconcile several worker commands without resubmitting. Page one Session, then fetch exact receipts. Prefer these over the unpaged `ListDispatches`.                                          |
@@ -68,19 +68,6 @@ depend on the receipt decision above.
 | Environments: `GetEnvironmentByName`                                                | Resolve a known name once and use the returned UID. Reject a stale UID after replacement.                                                                                                     |
 | [Egress](../egress/api/egress_rules.proto): `GetRules`                              | Check the caller's permitted routes and credential placeholders before an external call. Requires a verified caller path to this service. Never return credentials or the bridge's own rules. |
 | Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Explain a pending request, inspect progress, withdraw before the execution cutoff. Reuse the P0 receipt decision. Test a cancellation racing execution.                                       |
-
-**Manage watches.** The [CLI](../cli/internal/notifications/notifications.go) sends these RPCs
-without an authorization preflight. Use caller Identity for all five Code Mode tools.
-The Dispatcher checks inbox ownership for these calls. With the Action Service profile,
-only `ListSubscriptions` can read other inboxes, and it omits idempotency keys. Keep the
-existing source checks in the Dispatcher and providers. These calls can ship independently of the
-[deferred approval policy](task_dag.md#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
-
-Check the [source union](../subscriptions/api/notifications.proto) against the Action schema
-generator. Retry an uncertain create with the same key and input, use `GetSubscription` to
-obtain the current version for renewal, and cancel only the selected watch. Verify denial
-and revocation even when the caller owns the destination. Keep the operator's
-`SetupThreadSubscription` shortcut private.
 
 #### Send a message
 

@@ -805,8 +805,7 @@ flowchart LR
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
-    AGENT_RPC_SUBSCRIPTIONS[Candidate: inspect Session subscriptions]
-    AGENT_RPC_SUBSCRIPTIONS --> AGENT_RPC_WATCHES[Candidate: manage watches from Code Mode]
+    AGENT_RPC_WATCH_HEALTH[Candidate: inspect provider health for one watch]
     AGENT_RPC_RECEIPTS[Decision: recover Action results without a shell]
     AGENT_RPC_SENDER[Decision: attribute messages sent through Actions]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
@@ -980,15 +979,12 @@ database and the role is dropped.
 Start with the [prioritized RPC inventory](agent_rpc_actions.md). Existing delegated groups can
 proceed independently of the bridge refactor. Priorities below are proposed.
 
-- **`AGENT_RPC_SUBSCRIPTIONS` · P0 candidate.** Publish Dispatcher list and get. From a notice,
-  identify the watch and its current state, including expiry or provider refusal. Check pagination
-  and isolation between Identities.
+- **`AGENT_RPC_WATCH_HEALTH` · P0 candidate.** Let the inbox owner request provider diagnostics
+  for one watch via `GetSubscription`. Distinguish missing status, a current error and recovery
+  without changing the renewal version. Verify isolation between Identities.
 - **`AGENT_RPC_RECEIPTS` · P0 decision.** How should Code Mode recover a pending Action?
   Prefer a direct caller-scoped receipt lookup over submitting a second Action to inspect the
   first. Review approval and recursion behavior with [a lost reply](agent_rpc_actions.md#recover-an-action-result).
-- **`AGENT_RPC_WATCHES` · P1 candidate.** Use subscription reads to recover an uncertain create
-  and get the current version for renewal. Expose create, renew and cancel for existing sources
-  under the caller's Identity. Verify that source denial stops delivery.
 - **`AGENT_RPC_SENDER` · P1 decision.** Can an agent send a mailbox message without an Environment?
   Review [sender attribution](agent_rpc_actions.md#send-a-message) before exposing the write.
   Sender receipt reads can proceed independently.
