@@ -38,15 +38,15 @@ func TestCustomWakeBudgetAcrossReplicas(t *testing.T) {
 		t.Fatal("two generations and a duplicate should fit the shared budget")
 	}
 	// Older than the pre-roll window but still charged against the configured one.
-	if _, err := first.DB.ExecContext(ctx, `UPDATE wake_attempt SET attempted_at = clock_timestamp() - interval '100 seconds'
-		WHERE sandbox_uid = $1 AND wake_generation = 1`, target); err != nil {
+	if _, err := first.DB.ExecContext(ctx, `UPDATE identity_wake_reservation SET attempted_at = clock_timestamp() - interval '100 seconds'
+		WHERE environment_uid = $1 AND wake_generation = 1`, target); err != nil {
 		t.Fatal(err)
 	}
 	if wait := reserve(second, 3); wait < 75*time.Second || wait > 80*time.Second {
 		t.Fatalf("retry delay = %v, want about 80s from the oldest reservation", wait)
 	}
-	if _, err := first.DB.ExecContext(ctx, `UPDATE wake_attempt SET attempted_at = clock_timestamp() - interval '181 seconds'
-		WHERE sandbox_uid = $1 AND wake_generation = 1`, target); err != nil {
+	if _, err := first.DB.ExecContext(ctx, `UPDATE identity_wake_reservation SET attempted_at = clock_timestamp() - interval '181 seconds'
+		WHERE environment_uid = $1 AND wake_generation = 1`, target); err != nil {
 		t.Fatal(err)
 	}
 	if wait := reserve(first, 3); wait != 0 {
@@ -60,8 +60,8 @@ func TestWakeBudgetRejectsMissingUID(t *testing.T) {
 		"00000000-0000-4000-8000-000000000093", 1); err == nil {
 		t.Fatal("wake reservation accepted an identity without a UID")
 	}
-	if _, err := store.DB.ExecContext(t.Context(), `INSERT INTO wake_attempt
-		(caller_namespace, caller_name, caller_uid, sandbox_uid, wake_generation, attempted_at)
+	if _, err := store.DB.ExecContext(t.Context(), `INSERT INTO identity_wake_reservation
+		(caller_namespace, caller_name, caller_uid, environment_uid, wake_generation, attempted_at)
 		VALUES ('test', 'caller', '', gen_random_uuid(), 1, now())`); err == nil {
 		t.Fatal("database accepted a wake attempt without a caller UID")
 	}
@@ -88,9 +88,9 @@ func TestServiceWakeBudgetDoesNotSpendIdentityOrOtherServiceBudget(t *testing.T)
 	if wait, err := store.ReserveWakeAttempt(t.Context(), identityWakeKey("test-wake-namespace", "test-wake-identity", "test-wake-identity-uid"), target, 1); err != nil || wait != 0 {
 		t.Fatalf("Identity budget: %s %v", wait, err)
 	}
-	if _, err := store.DB.ExecContext(t.Context(), `UPDATE service_wake_attempt
+	if _, err := store.DB.ExecContext(t.Context(), `UPDATE service_wake_reservation
 		SET attempted_at=clock_timestamp() - make_interval(secs => $3)
-		WHERE service_spiffe_id=$1 AND sandbox_uid=$2 AND wake_generation=1`,
+		WHERE service_spiffe_id=$1 AND environment_uid=$2 AND wake_generation=1`,
 		key.ServiceSPIFFEID, target, 2*WakeWindow.Seconds()); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
 		t.Fatalf("reservation after teardown: %v", err)
 	}
 	var n int
-	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM wake_attempt WHERE sandbox_uid=$1", uid).Scan(&n); err != nil || n != 1 {
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM identity_wake_reservation WHERE environment_uid=$1", uid).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("attempts=%d: %v", n, err)
 	}
 }

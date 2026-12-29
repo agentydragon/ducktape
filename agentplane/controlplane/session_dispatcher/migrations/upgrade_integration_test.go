@@ -324,3 +324,35 @@ func TestSessionActivityLeaseRollout(t *testing.T) {
 		t.Fatalf("old replica did not observe lease expiration: %v", err)
 	}
 }
+
+func TestWakeReservationRollout(t *testing.T) {
+	db := openMigrationDatabase(t)
+	ctx := t.Context()
+	migratetest.UpTo(t, db, schema, 71)
+	const uid = "00000000-0000-4000-8000-000000000001"
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, uid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const identity = "INSERT INTO wake_attempt VALUES ('ns', 'caller', $1, 1, now(), 'uid')"
+	exec(identity)
+	exec("INSERT INTO service_wake_attempt VALUES ('service', $1, 1, now())")
+	if err := schema.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"identity_wake_reservation", "service_wake_reservation"} {
+		var generation int
+		if err := db.QueryRowContext(ctx, "SELECT wake_generation FROM "+table+" WHERE environment_uid=$1", uid).Scan(&generation); err != nil || generation != 1 {
+			t.Fatalf("%s lost reservation: generation %d, err %v", table, generation, err)
+		}
+	}
+	exec("DELETE FROM wake_attempt WHERE sandbox_uid=$1")
+	exec(identity)
+	exec("INSERT INTO service_wake_reservation VALUES ('service', $1, 2, now())")
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM service_wake_attempt WHERE sandbox_uid=$1", uid).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("old Dispatcher sees %d service reservations: %v", count, err)
+	}
+}

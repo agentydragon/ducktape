@@ -78,7 +78,7 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 			return 0, err
 		}
 		row, err := q.ServiceWakeBudget(ctx, sqlcdb.ServiceWakeBudgetParams{
-			WindowStart: windowStart, SandboxUID: environmentUID, WakeGeneration: generation, ServiceSpiffeID: caller.ServiceSPIFFEID,
+			WindowStart: windowStart, EnvironmentUID: environmentUID, WakeGeneration: generation, ServiceSpiffeID: caller.ServiceSPIFFEID,
 		})
 		if err != nil {
 			return 0, err
@@ -89,7 +89,7 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 			return 0, err
 		}
 		row, err := q.IdentityWakeBudget(ctx, sqlcdb.IdentityWakeBudgetParams{
-			WindowStart: windowStart, SandboxUID: environmentUID, WakeGeneration: generation,
+			WindowStart: windowStart, EnvironmentUID: environmentUID, WakeGeneration: generation,
 			CallerUID: caller.UID,
 		})
 		if err != nil {
@@ -105,11 +105,11 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 	}
 	if caller.ServiceSPIFFEID != "" {
 		return 0, q.InsertServiceWakeAttempt(ctx, sqlcdb.InsertServiceWakeAttemptParams{
-			SandboxUID: environmentUID, WakeGeneration: generation, AttemptedAt: now, ServiceSpiffeID: caller.ServiceSPIFFEID,
+			EnvironmentUID: environmentUID, WakeGeneration: generation, AttemptedAt: now, ServiceSpiffeID: caller.ServiceSPIFFEID,
 		})
 	}
 	return 0, q.InsertWakeAttempt(ctx, sqlcdb.InsertWakeAttemptParams{
-		SandboxUID: environmentUID, WakeGeneration: generation, AttemptedAt: now,
+		EnvironmentUID: environmentUID, WakeGeneration: generation, AttemptedAt: now,
 		CallerNamespace: caller.Namespace, CallerName: caller.Name, CallerUID: caller.UID,
 	})
 }
