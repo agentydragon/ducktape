@@ -102,6 +102,21 @@ func violations(t *testing.T, settings map[string]any) []string {
 	return rules
 }
 
+func TestRequiredDurationsAreRefusedWhenMissing(t *testing.T) {
+	for _, field := range []string{
+		"session_dispatcher_request_timeout", "history_service_request_timeout", "system_status_timeout",
+		"http_read_header_timeout", "egress_admin_request_timeout", "shutdown_drain_timeout",
+	} {
+		t.Run(field, func(t *testing.T) {
+			settings := requiredSettings()
+			delete(settings, field)
+			if got := violations(t, settings); !slices.Contains(got, "required") {
+				t.Fatalf("without %s violated %v, want required", field, got)
+			}
+		})
+	}
+}
+
 func TestDurationFieldsRefuseOutOfRangeValues(t *testing.T) {
 	for _, f := range durationFields {
 		t.Run(f.field, func(t *testing.T) {

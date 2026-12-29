@@ -55,7 +55,10 @@ func requiredSettings() map[string]any {
 			"target": "environment-controller.test.invalid:8082", "request_timeout": "12s",
 			"tls": appSVIDTLS(peertls.EnvironmentControllerURI),
 		},
-		"egress_admin_tls": appSVIDTLS(peertls.EgressProxyURI),
+		"egress_admin_tls":                   appSVIDTLS(peertls.EgressProxyURI),
+		"session_dispatcher_request_timeout": "20s", "history_service_request_timeout": "20s",
+		"system_status_timeout": "5s", "http_read_header_timeout": "10s",
+		"egress_admin_request_timeout": "5s", "shutdown_drain_timeout": "5s",
 	}
 }
 
@@ -97,11 +100,7 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 		c.EnvironmentServiceRequestTimeout() != 12*time.Second || s.GetHistoryServiceTarget() != "history.test.invalid:9090" {
 		t.Fatalf("settings were not read: %v", s)
 	}
-	if s.GetSessionPageSize() != 200 || s.GetNoticePageSize() != 100 ||
-		s.GetListenAddress() != "127.0.0.1:8080" || c.SystemStatusTimeout() != 5*time.Second ||
-		c.HTTPReadHeaderTimeout() != 10*time.Second ||
-		c.SessionDispatcherRequestTimeout() != 20*time.Second || c.HistoryServiceRequestTimeout() != 20*time.Second ||
-		c.EgressAdminRequestTimeout() != 5*time.Second || c.ShutdownDrainTimeout() != 5*time.Second {
+	if s.GetSessionPageSize() != 200 || s.GetNoticePageSize() != 100 || s.GetListenAddress() != "127.0.0.1:8080" {
 		t.Fatalf("omitted defaults changed: %v", s)
 	}
 	if thread := s.GetSessionPresets()["default-session"]; thread.GetCwd() != "/state/workspaces/{session_id}" {

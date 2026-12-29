@@ -1,19 +1,15 @@
 package settings
 
-import (
-	"time"
+import "time"
 
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
-)
-
-// The settings' durations; config.proto states each default.
+// The settings' durations.
 
 func (c Config) SessionDispatcherRequestTimeout() time.Duration {
-	return protosettings.DurationOr(c.Settings.GetSessionDispatcherRequestTimeout(), 20*time.Second)
+	return c.Settings.GetSessionDispatcherRequestTimeout().AsDuration()
 }
 
 func (c Config) HistoryServiceRequestTimeout() time.Duration {
-	return protosettings.DurationOr(c.Settings.GetHistoryServiceRequestTimeout(), 20*time.Second)
+	return c.Settings.GetHistoryServiceRequestTimeout().AsDuration()
 }
 
 // EnvironmentServiceRequestTimeout is required whenever environment_service is set.
@@ -22,19 +18,19 @@ func (c Config) EnvironmentServiceRequestTimeout() time.Duration {
 }
 
 func (c Config) SystemStatusTimeout() time.Duration {
-	return protosettings.DurationOr(c.Settings.GetSystemStatusTimeout(), 5*time.Second)
+	return c.Settings.GetSystemStatusTimeout().AsDuration()
 }
 
 func (c Config) HTTPReadHeaderTimeout() time.Duration {
-	return protosettings.DurationOr(c.Settings.GetHttpReadHeaderTimeout(), 10*time.Second)
+	return c.Settings.GetHttpReadHeaderTimeout().AsDuration()
 }
 
 func (c Config) EgressAdminRequestTimeout() time.Duration {
-	return protosettings.DurationOr(c.Settings.GetEgressAdminRequestTimeout(), 5*time.Second)
+	return c.Settings.GetEgressAdminRequestTimeout().AsDuration()
 }
 
 func (c Config) ShutdownDrainTimeout() time.Duration {
-	return protosettings.DurationOr(c.Settings.GetShutdownDrainTimeout(), 5*time.Second)
+	return c.Settings.GetShutdownDrainTimeout().AsDuration()
 }
 
 // IdleSuspendAfter is the Environment form's initial idle suspension time; false starts it at never.

@@ -128,20 +128,32 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
-  // Absent means 20s.
-  google.protobuf.Duration session_dispatcher_request_timeout = 42 [(buf.validate.field).duration.gt = {}];
-  // Absent means 20s.
-  google.protobuf.Duration history_service_request_timeout = 43 [(buf.validate.field).duration.gt = {}];
-  // Bounds status probes. Absent means 5s.
-  google.protobuf.Duration system_status_timeout = 44 [(buf.validate.field).duration = {
-    gte: {seconds: 1}
-    lte: {seconds: 60}
-  }];
-  // Bounds reading an incoming request's headers, not a streaming response. Absent means 10s.
-  google.protobuf.Duration http_read_header_timeout = 45 [(buf.validate.field).duration = {
-    gte: {seconds: 1}
-    lte: {seconds: 60}
-  }];
+  // Bounds each unary call to the Session Dispatcher, the App's own and the browser's proxied ones.
+  google.protobuf.Duration session_dispatcher_request_timeout = 42 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds each unary call to History, the App's own and the browser's proxied ones.
+  google.protobuf.Duration history_service_request_timeout = 43 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds status probes.
+  google.protobuf.Duration system_status_timeout = 44 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 60}
+    }
+  ];
+  // Bounds reading an incoming request's headers, not a streaming response.
+  google.protobuf.Duration http_read_header_timeout = 45 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 60}
+    }
+  ];
   // Absent means INFO.
   agentplane.proto.LogLevel log_level = 48 [(buf.validate.field).enum = {
     defined_only: true
@@ -154,11 +166,17 @@ message Settings {
   ];
   // Kubeconfig to use; omit for in-cluster.
   string kubeconfig = 34;
-  // How long to wait for the proxy's initial decision snapshot. Absent means 5s.
-  google.protobuf.Duration egress_admin_request_timeout = 46 [(buf.validate.field).duration.gt = {}];
+  // Bounds each unary call the browser makes to the Egress admin API through the App.
+  google.protobuf.Duration egress_admin_request_timeout = 46 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // How long the HTTP server waits after SIGTERM for open requests and streams before cancelling them; the rest of the
-  // Deployment's grace period stops Session creation and closes the database. Absent means 5s.
-  google.protobuf.Duration shutdown_drain_timeout = 47 [(buf.validate.field).duration.gte = {}];
+  // Deployment's grace period stops Session creation and closes the database.
+  google.protobuf.Duration shutdown_drain_timeout = 47 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {}
+  ];
   // Static OIDC relying-party settings; credentials arrive through Secret inputs.
   Oidc oidc = 39;
 
