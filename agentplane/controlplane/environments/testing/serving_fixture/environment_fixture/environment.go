@@ -101,12 +101,12 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		}
 	}
 	settings := &environmentsconfig.EnvironmentService{
-		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
-		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
-		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
-		AcceptTemplateCreates:    proto.Bool(true),
-		PolicyNamespace:          proto.String(namespace),
-		ServiceReaders:           split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
+		EnvironmentOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
+		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
+		AcceptTemplateCreates:        proto.Bool(true),
+		PolicyNamespace:              proto.String(namespace),
+		ServiceReaders:               split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:      runtimeProxy,
 		ServiceDelegation: delegation,
@@ -177,7 +177,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 	r := &controller.Reconciler{
 		Kube:      controller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, records),
 		Namespace: namespace, Rows: records, Templates: records, PodSetup: "test-pod-setup", Now: time.Now,
-		Ownership: controller.Ownership{Holder: owner, Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
+		Ownership: controller.Ownership{Holder: owner, Duration: settings.GetEnvironmentOwnershipDuration().AsDuration()},
 		Claims:    environmentclaims.Disabled(), Identities: identities, Credentials: registrations,
 		RepairInterval: 2 * time.Second, States: states, Quiescer: observedQuiescer{states: states},
 	}

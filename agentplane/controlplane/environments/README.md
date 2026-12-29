@@ -314,7 +314,7 @@ cannot prove historical template identity. An unresolved or deleted UID yields `
 
 ## Reconciliation and handoff
 
-Each [controller](internal/controller/ownership.go) claims Environments individually in [PostgreSQL](internal/recordstore/ownership.go). Successful passes schedule renewal within one third of `sandbox_ownership_duration`. A clean drain expires the process's claims and wakes peers. After a crash a peer can take over at expiry, advancing the Environment version. Adding replicas leaves live claims in place. Check owner, Environment UID, Runtime incarnation, create, suspend and wake on handoff. [Mixed-version checks](../README.md#rollout-with-active-sessions).
+Each [controller](internal/controller/ownership.go) claims Environments individually in [PostgreSQL](internal/recordstore/ownership.go). Successful passes schedule renewal within one third of `environment_ownership_duration`. A clean drain expires the process's claims and wakes peers. After a crash a peer can take over at expiry, advancing the Environment version. Adding replicas leaves live claims in place. Check owner, Environment UID, Runtime incarnation, create, suspend and wake on handoff. [Mixed-version checks](../README.md#rollout-with-active-sessions).
 
 Each replica uses half the record
 pool limit (at least one worker) and a separate pool of that size plus one for

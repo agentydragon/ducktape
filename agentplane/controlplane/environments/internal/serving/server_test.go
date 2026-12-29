@@ -142,12 +142,12 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	serverCertificate := ca.Issue(t, peertls.EnvironmentControllerURI)
 	runtimeProxyCertificate := ca.Issue(t, peertls.RuntimeProxyURI)
 	c := &environmentsconfig.EnvironmentService{
-		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
-		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
-		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
-		PolicyNamespace:          proto.String(servingTestNamespace),
-		ServiceReaders:           []string{peertls.CentralSamplerURI},
-		ServiceOperators:         []string{peertls.ActionsURI},
+		EnvironmentOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
+		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
+		PolicyNamespace:              proto.String(servingTestNamespace),
+		ServiceReaders:               []string{peertls.CentralSamplerURI},
+		ServiceOperators:             []string{peertls.ActionsURI},
 		ServiceDelegation: &delegationconfig.ServiceDelegation{
 			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
@@ -491,10 +491,10 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	serverCertificate := ca.Issue(t, peertls.EnvironmentControllerURI)
 	server, err := New(&environmentsconfig.EnvironmentService{
-		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
-		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
-		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
-		PolicyNamespace:          proto.String(servingTestNamespace),
+		EnvironmentOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
+		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
+		PolicyNamespace:              proto.String(servingTestNamespace),
 	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, environmentclaims.Disabled(), nil, rows, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -844,10 +844,10 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 	policy := policyservice.New(t, servingTestNamespace, peertls.EnvironmentControllerURI)
 	rows, _ := recordstoretesting.Listening(t)
 	server, err := New(&environmentsconfig.EnvironmentService{
-		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
-		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
-		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
-		PolicyNamespace:          proto.String(servingTestNamespace),
+		EnvironmentOwnershipDuration: &durationpb.Duration{Seconds: 120},
+		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
+		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
+		PolicyNamespace:              proto.String(servingTestNamespace),
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
 			RunnerSecurity:    mutualTLS(peertlstesting.NewCA(t).Issue(t, peertls.RuntimeProxyURI)),
 			Readers:           []string{peertls.AppURI},
