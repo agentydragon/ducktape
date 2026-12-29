@@ -13,7 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
@@ -21,9 +21,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/go-logr/logr"
+	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -190,7 +192,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
 		Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute},
 		Claims:    environmentclaims.Disabled(),
 		Kube:      NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows), Identities: policyservicetesting.New(t, ns, peertls.EnvironmentControllerURI).View(),
-		States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: ns, Templates: testTemplates{},
+		States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: ns,
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)
@@ -213,7 +215,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
 }
 
 // controllerFixture is a running Environment Controller on a real API server without KubeVirt, with an Identity view, a
-// credential issuer, a certificate signer and one Pod template in its namespace.
+// credential issuer, a certificate signer and the Pod setup in its namespace.
 type controllerFixture struct {
 	ctx        context.Context
 	mgr        ctrl.Manager
@@ -221,9 +223,7 @@ type controllerFixture struct {
 	// objects reaches the API server.
 	objects client.Client
 	policy  *policyservicetesting.Fixture
-	// rows holds the Environment records and template, the one the tests' Environments start from.
-	rows     *recordstore.Store
-	template recordstore.Template
+	rows    *recordstore.Store
 }
 
 // startController runs the controller on ns.
@@ -260,16 +260,11 @@ func startController(t *testing.T, ns string) controllerFixture {
 	ctx, cancel := context.WithCancel(context.Background())
 	policy := policyservicetesting.New(t, ns, peertls.EnvironmentControllerURI)
 	rows, _ := recordstoretesting.Listening(t)
-	claim := corev1.PersistentVolumeClaimSpec{
-		AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-		Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}},
-	}
-	template, err := rows.CreateTemplate(ctx, "environment-runtime", &templatespec.EnvironmentTemplateSpec{
-		Pod:         &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer, Image: "example.invalid/runner:v1"}}}},
-		StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: claim},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
+	setup := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "test-pod-setup"},
+		Data: map[string]string{"runner": "example.invalid/runner:v1", "pod.json": `{"spec": {"containers": [
+			{"name": "environment-runtime", "image": "runner"},
+			{"name": "codex-executor", "image": "runner", "volumeMounts": [{"name": "workspace", "mountPath": "/workspace"}]}]}}`},
 	}
 	r := &Reconciler{
 		Ownership:      Ownership{Holder: "first", Duration: 3 * time.Minute},
@@ -279,7 +274,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 		Quiescer:       noSessions{},
 		Identities:     policy.View(),
 		States:         NewRuntimeStates(nil, time.Now), Now: time.Now,
-		Rows: rows, Namespace: ns, Templates: rows,
+		Rows: rows, Namespace: ns, PodSetup: setup.Name,
 	}
 	r.Credentials = policy.WorkloadLifecycle(t)
 	if err := r.SetupWithManager(mgr); err != nil {
@@ -289,8 +284,10 @@ func startController(t *testing.T, ns string) controllerFixture {
 	if err := mgr.Add(policy.WorkloadProvisioner(t, mgr.GetClient(), mgr.GetAPIReader(), ns)); err != nil {
 		t.Fatal(err)
 	}
-	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
-		t.Fatal(err)
+	for _, object := range []client.Object{&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, setup} {
+		if err := objects.Create(ctx, object); err != nil {
+			t.Fatal(err)
+		}
 	}
 	done := make(chan error, 1)
 	go func() { done <- mgr.Start(ctx) }()
@@ -308,24 +305,51 @@ func startController(t *testing.T, ns string) controllerFixture {
 			t.Error(err)
 		}
 	})
-	return controllerFixture{ctx: ctx, mgr: mgr, reconciler: r, objects: objects, policy: policy, rows: rows, template: template}
+	return controllerFixture{ctx: ctx, mgr: mgr, reconciler: r, objects: objects, policy: policy, rows: rows}
+}
+
+// create records an Environment with new Volumes, their claims provisioned as EnvironmentService does.
+func (f controllerFixture) create(t *testing.T, name string, backend *environmentapi.Backend, acting *environmentapi.IdentityRef) *environmentapi.Environment {
+	t.Helper()
+	volume := func(purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) string {
+		v := recordstore.Volume{
+			UID: uuid.New(), Purpose: purpose, Layout: layout,
+			Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
+		}
+		if _, err := f.rows.CreateVolume(f.ctx, v); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := volumebacking.Provision(f.ctx, f.rows, f.objects, f.objects, f.reconciler.Namespace, v); err != nil {
+			t.Fatal(err)
+		}
+		return v.UID.String()
+	}
+	environment := &environmentapi.Environment{Name: name, Namespace: f.reconciler.Namespace, Spec: environmentapi.EnvironmentSpec{
+		Running: true, Identity: acting, Backend: backend,
+		HarnessStoreUID:    volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, backend.StateLayout()),
+		WorkspaceVolumeUID: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, backend.WorkspaceLayout()),
+	}}
+	if err := f.rows.Create(f.ctx, environment); err != nil {
+		t.Fatal(err)
+	}
+	return environment
+}
+
+func smallPod() *environmentapi.Backend {
+	resources := corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("64Mi")}
+	return &environmentapi.Backend{KubernetesPod: &environmentapi.KubernetesPod{Resources: corev1.ResourceRequirements{Requests: resources, Limits: resources}}}
 }
 
 // Exercise a real API server without KubeVirt and real SSA field ownership and manager watches.
 func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	const ns = "child-ssa"
 	f := startController(t, ns)
-	ctx, mgr, r, objects, policy, rows, template := f.ctx, f.mgr, f.reconciler, f.objects, f.policy, f.rows, f.template
-	key := types.NamespacedName{Namespace: ns, Name: "environment"}
+	ctx, mgr, r, objects, policy, rows := f.ctx, f.mgr, f.reconciler, f.objects, f.policy, f.rows
+	key := types.NamespacedName{Namespace: ns, Name: "sandbox"}
 	// The helper returns once the view holds the Identity, so the Environment below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
 	acting := &environmentapi.IdentityRef{Name: agent.Name, UID: agent.UID}
-	environment := &environmentapi.Environment{Name: key.Name, Namespace: ns, Spec: environmentapi.EnvironmentSpec{
-		Template: template.Name, Running: true, Identity: acting,
-	}}
-	if err := rows.Create(ctx, environment); err != nil {
-		t.Fatal(err)
-	}
+	environment := f.create(t, key.Name, smallPod(), acting)
 	var pod corev1.Pod
 	eventually.Eventually(t, "the Environment to bind its Pod's credential", func() bool {
 		current, err := rows.Get(ctx, key)
@@ -382,11 +406,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			if err := objects.Create(ctx, test.foreign); err != nil {
 				t.Fatal(err)
 			}
-			other := &environmentapi.Environment{Name: test.name, Namespace: ns, Spec: environmentapi.EnvironmentSpec{Template: template.Name, Running: true, Identity: acting}}
-			if err := rows.Create(ctx, other); err != nil {
-				t.Fatal(err)
-			}
-			otherKey := other.Key()
+			otherKey := f.create(t, test.name, smallPod(), acting).Key()
 			eventually.Eventually(t, "the Running reason "+test.reason, func() bool { return runningReasonIs(ctx, rows, otherKey, test.reason) })
 			if err := objects.Get(ctx, otherKey, &corev1.Pod{}); !apierrors.IsNotFound(err) {
 				t.Fatalf("foreign child allowed a Pod: %v", err)
@@ -398,25 +418,6 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			eventually.Eventually(t, "repair after unlabelled conflict clears", func() bool { return objects.Get(ctx, otherKey, &corev1.Pod{}) == nil })
 		})
 	}
-	t.Run("template-change-enqueues-environment", func(t *testing.T) {
-		spec := template.Spec.DeepCopy()
-		spec.Pod.Spec.Containers[0].Name = "missing-runner"
-		changed, err := rows.CreateTemplate(ctx, "repaired-template", spec, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		other := &environmentapi.Environment{Name: "template-watch", Namespace: ns, Spec: environmentapi.EnvironmentSpec{Template: changed.Name, Running: true, Identity: acting}}
-		if err := rows.Create(ctx, other); err != nil {
-			t.Fatal(err)
-		}
-		otherKey := other.Key()
-		eventually.Eventually(t, "the Running reason TemplateInvalid", func() bool { return runningReasonIs(ctx, rows, otherKey, "TemplateInvalid") })
-		spec.Pod.Spec.Containers[0].Name = EnvironmentRuntimeContainer
-		if _, err := rows.UpdateTemplate(ctx, changed.Name, changed.UID, spec); err != nil {
-			t.Fatal(err)
-		}
-		eventually.Eventually(t, "the Pod of the repaired template", func() bool { return objects.Get(ctx, otherKey, &corev1.Pod{}) == nil })
-	})
 	t.Run("cache-holds-only-labeled-objects", func(t *testing.T) {
 		for _, test := range []struct {
 			kind      string
@@ -447,21 +448,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			})
 		}
 	})
-	vmSpec := template.Spec.DeepCopy()
-	vmSpec.Pod = nil
-	vmSpec.VM = &kubevirtv1.VirtualMachineSpec{Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{}}
-	vmTemplate, err := rows.CreateTemplate(ctx, "vm-runner", vmSpec, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	vmEnvironment := &environmentapi.Environment{
-		Name: "vm-without-api", Namespace: ns,
-		Spec: environmentapi.EnvironmentSpec{Template: vmTemplate.Name, Running: true, Identity: acting},
-	}
-	if err := rows.Create(ctx, vmEnvironment); err != nil {
-		t.Fatal(err)
-	}
-	vmKey := vmEnvironment.Key()
+	vmKey := f.create(t, "vm-without-api", &environmentapi.Backend{KubernetesVM: &environmentapi.KubernetesVM{}}, acting).Key()
 	eventually.Eventually(t, "the Running reason KubeVirtMissing", func() bool { return runningReasonIs(ctx, rows, vmKey, "KubeVirtMissing") })
 }
 

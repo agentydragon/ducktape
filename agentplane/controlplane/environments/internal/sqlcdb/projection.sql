@@ -1,16 +1,16 @@
 -- name: ProjectSpec :exec
 INSERT INTO environment_spec (
     environment_uid, created_at, delete_requested_at,
-    spec_generation, template_name, preset,
+    spec_generation, preset,
     claim_id, desired_running, wake_on_send,
     allow_service_account_resume, wake_generation, idle_suspend_after_ns,
     scope_runtime_state
 ) VALUES (
     $1, $2, $3,
-    $4, $5, $6,
-    $7, $8, $9,
-    $10, $11, $12,
-    $13
+    $4, $5,
+    $6, $7, $8,
+    $9, $10, $11,
+    $12
 );
 
 -- name: ProjectCreateReceipt :exec

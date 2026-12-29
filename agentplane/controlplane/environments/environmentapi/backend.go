@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -35,16 +34,16 @@ func (b *Backend) Message() *environmentpb.EnvironmentSpec {
 }
 
 // StateLayout is the layout every backend needs of its harness store.
-func (b *Backend) StateLayout() templatespec.VolumeLayout {
-	return templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+func (b *Backend) StateLayout() VolumeLayout {
+	return VolumeLayout{Type: DirectoryTree}
 }
 
 // WorkspaceLayout is the layout the backend needs of its workspace. A VM mounts it as a disk of its own.
-func (b *Backend) WorkspaceLayout() templatespec.VolumeLayout {
+func (b *Backend) WorkspaceLayout() VolumeLayout {
 	if b.KubernetesVM != nil {
-		return templatespec.VolumeLayout{Type: templatespec.BlockFilesystem, Filesystem: "ext4"}
+		return VolumeLayout{Type: BlockFilesystem, Filesystem: "ext4"}
 	}
-	return templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+	return VolumeLayout{Type: DirectoryTree}
 }
 
 func parseKubernetesPod(message *environmentpb.KubernetesPod) (*KubernetesPod, error) {

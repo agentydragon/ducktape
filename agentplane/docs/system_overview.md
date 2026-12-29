@@ -164,9 +164,9 @@ flowchart LR
     policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
     policy -->|EnvironmentService GetEnvironment for Environment grants and registrations: Policy Controller SVID mTLS via sessions:8080| environmentService
     policy -->|policy, Identities, claims and workload registrations| policydb
-    k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
+    k8s -->|declared Identities, policy records and StoragePools| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
-    xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via sessions:8080| environmentService
+    xprovider -->|EnvironmentService storage pool RPCs: provider SVID mTLS via sessions:8080| environmentService
     environmentService -->|optional Prometheus instant queries for Environment resources| resource_metrics[Prometheus-compatible metrics endpoint]
     environmentService --> k8s
     environmentService -->|Environment records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
@@ -284,9 +284,7 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 Each service owns a database on one shared CNPG cluster: `app`, `sandbox_service`
 (Session history, owned by the History Service), `actions`, `egress`, `notifications` and
 `session_dispatcher` (including the Sessions queue), `policy` (Identity, PolicySet, PolicyBinding
-and claim records) and `environments` (the templates Environments start from, which crossplane-provider-agentplane
-writes from `EnvironmentTemplate` declarations, and a copy of each Environment record; the `Environment` resources stay the
-authority). The optional central sampler owns its separate continuation database and uses
+and claim records) and `environments` (Environment, Volume and storage pool records). The optional central sampler owns its separate continuation database and uses
 PostgreSQL notifications for resident Session work and History export wakeups.
 
 ### Environment lifecycle and runner control

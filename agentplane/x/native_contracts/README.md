@@ -7,7 +7,6 @@ Runtime in its PID1 container, PostgreSQL, and the existing envtest Kubernetes A
 bbr test //agentplane/x/native_contracts:test_recovery --nocache_test_results
 bbr test //agentplane/x/native_contracts:test_admission_reply_loss --nocache_test_results
 bbr test //agentplane/x/native_contracts:test_quiesce_cutoff --nocache_test_results
-bbr test //agentplane/x/native_contracts:test_runtime_volume_upgrade --nocache_test_results
 ```
 
 The four `test_recovery` cases exercise:
@@ -28,14 +27,6 @@ The four `test_recovery` cases exercise:
   History through the real Controller Quiesce path, then release the command and verify it is refused
   without changing the sealed journal. A new Pod incarnation adopts the retained Session and completes
   the next input.
-
-The Runtime volume upgrade case starts the current runner with the old three-claim Pod
-layout and `runtime_dir`. It seals a Claude Session, suspends the Sandbox, updates the template
-and resumes through the Environment API. A directory per envtest PVC UID backs each rendered
-mount in Docker. The successor must continue the conversation and workspace without access to
-the retired volume. The [VM controller test](../../controlplane/environments/internal/controller/vm_test.go)
-separately exercises a persisted legacy binding and a halted VM. Neither case boots an old
-binary or a KubeVirt guest.
 
 These complement owner tests, including Runtime journal/admission, the native adapter restart
 matrix, Gateway incarnation fencing, History ingress ordering and service authorization. Direct

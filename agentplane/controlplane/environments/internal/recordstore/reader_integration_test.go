@@ -15,14 +15,14 @@ import (
 func TestRecordPagesAndExactReadsAreNamespaceScoped(t *testing.T) {
 	store := openMigrated(t)
 	for _, environment := range []*environmentapi.Environment{
-		testEnvironment("test-box-c", firstUID, "test-template", "5"),
-		testEnvironment("test-box-a", secondUID, "test-template", "6"),
-		testEnvironment("test-box-b", thirdUID, "test-template", "7"),
+		testEnvironment("test-box-c", firstUID, "5"),
+		testEnvironment("test-box-a", secondUID, "6"),
+		testEnvironment("test-box-b", thirdUID, "7"),
 	} {
 		put(t, store, environment)
 	}
-	elsewhere := testEnvironment("test-box-elsewhere", "00000000-0000-0000-0000-000000000004", "test-template", "8")
-	elsewhere.Namespace = "test-other-environments"
+	elsewhere := testEnvironment("test-box-elsewhere", "00000000-0000-0000-0000-000000000004", "8")
+	elsewhere.Namespace = "test-other-sandboxes"
 	put(t, store, elsewhere)
 	var names []string
 	var after string
@@ -47,7 +47,7 @@ func TestRecordPagesAndExactReadsAreNamespaceScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if environment.UID != thirdUID || environment.Revision != "7" || environment.Spec.Template != "test-template" {
+	if environment.UID != thirdUID || environment.Revision != "7" {
 		t.Fatalf("got %+v", environment)
 	}
 	byUID, err := store.GetByUID(t.Context(), testNamespace, string(environment.UID))
@@ -93,7 +93,7 @@ func TestRowChangesWakeTheirSubscribers(t *testing.T) {
 	}
 	defer stopNames()
 
-	created := testEnvironment("test-box", "", "test-template", "")
+	created := launchable(t, store, "test-box")
 	if err := store.Create(ctx, created); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRowChangesWakeTheirSubscribers(t *testing.T) {
 	if got := channeltest.Receive(t, ctx, names, "create"); got != followed {
 		t.Fatalf("create named %v", got)
 	}
-	if err := store.Create(ctx, testEnvironment("test-box-other", "", "test-template", "")); err != nil {
+	if err := store.Create(ctx, launchable(t, store, "test-box-other")); err != nil {
 		t.Fatal(err)
 	}
 	if got := channeltest.Receive(t, ctx, names, "second create"); got.Name != "test-box-other" {

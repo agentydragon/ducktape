@@ -73,7 +73,7 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         async with page.expect_response(prefix + "DeleteVolume") as retrying:
             await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
         check_binary(await retrying.value)
-        await expect(page.get_by_text("No retained volumes.", exact=True)).to_be_visible()
+        await expect(row).to_have_count(0)
         await expect(pools.get_by_role("row").filter(has_text="builds")).to_contain_text("0 B")
 
 

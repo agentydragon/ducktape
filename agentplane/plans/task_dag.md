@@ -22,8 +22,7 @@ intra-Environment hardening reminder here.
 
 **An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
 ([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
-First [replace templates with a typed spec](unified_environment_api.md#split-up-templates), which
-needs no execution work. Keep `sandbox/*` working for `claude-ai` until it has moved.
+Keep `sandbox/*` working for `claude-ai` until it has moved.
 Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
@@ -553,7 +552,7 @@ that Identity into every Environment acting as it.
 **Undecided, deferred** (operator, 2026-12-28). Named launch configurations live in the app's presets.
 Decide whether agents and the CLI also get a list they can read. If so, choose its owner and how it is
 published. Callers would copy a configuration into a full spec; `CreateEnvironment` never takes its
-name. [Splitting up templates](unified_environment_api.md#split-up-templates) does not wait for this.
+name.
 
 ### `ENVIRONMENT_MANAGEMENT` — dedicated environment tools and creation
 
@@ -732,7 +731,7 @@ Scratch checkouts filled the 20 GiB `/tmp` on the kubelet partition.
 Use one layout across Pod and KubeVirt. Keep harness state on its own
 claim, agent files in visible workspace directories, and ordinary temporary files in
 `/tmp`. No nested mounts or mounts at `/home`. Share only what each container needs.
-See [current paths](../controlplane/environments/docs/environment_storage.md#agent-paths-in-the-templates).
+See [current paths](../controlplane/environments/docs/environment_storage.md#agent-paths).
 
 ```mermaid
 flowchart LR
@@ -2776,8 +2775,7 @@ in one ADR for `ENVIRONMENT_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` an
 
 **Unscheduled.** Git declares no [Environments](../controlplane/environments/README.md)
 today. The operator, 2026-12-05: "The move of those templates - and probably environments too - should come with xplane
-CRs that configure them in DB, that's how the current ones should be managed". Templates have their
-kind until they are [split up](unified_environment_api.md#split-up-templates). Add an Environment kind to `crossplane-provider-agentplane` that writes through the
+CRs that configure them in DB, that's how the current ones should be managed". Templates are gone. Add an Environment kind to `crossplane-provider-agentplane` that writes through the
 EnvironmentService API, beside API-created Environments. Preserve existing Environment UIDs:
 Dispatcher placement, queued work and History use them. Whether the declaration carries run state is
 [open](session_lifecycle.md#stop-and-start-versus-crossplane-reconciliation).

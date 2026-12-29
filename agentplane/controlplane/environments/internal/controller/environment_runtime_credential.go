@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -28,10 +27,10 @@ const (
 	EnvironmentRuntimeWorkloadTrustFile       = "workload-ca.crt"
 )
 
-func withEnvironmentRuntimeTLS(template *recordstore.Template, spec *corev1.PodSpec, secretName string) *unready {
+func withEnvironmentRuntimeTLS(spec *corev1.PodSpec, secretName string) *unready {
 	i := slices.IndexFunc(spec.Containers, func(container corev1.Container) bool { return container.Name == EnvironmentRuntimeContainer })
 	if i < 0 {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s has no %s container", template.Name, EnvironmentRuntimeContainer)}
+		return setupInvalid(fmt.Sprintf("the Pod setup has no %s container", EnvironmentRuntimeContainer))
 	}
 	proxy := slices.IndexFunc(spec.InitContainers, func(container corev1.Container) bool { return container.Name == EnvironmentRuntimeEgressSidecar })
 	proxyIsInit := proxy >= 0
@@ -43,11 +42,11 @@ func withEnvironmentRuntimeTLS(template *recordstore.Template, spec *corev1.PodS
 			return mount.Name == EnvironmentRuntimeTLSVolumeName || mount.MountPath == EnvironmentRuntimeTLSMountPath
 		})
 	}
-	// A template can claim the injected Secret by mounting its reserved volume name
+	// A setup can claim the injected Secret by mounting its reserved volume name
 	// without declaring the volume itself, so check every container before injection.
 	if slices.ContainsFunc(spec.Volumes, func(volume corev1.Volume) bool { return volume.Name == EnvironmentRuntimeTLSVolumeName }) ||
 		slices.ContainsFunc(spec.Containers, reservedMount) || slices.ContainsFunc(spec.InitContainers, reservedMount) {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the reserved Environment Runtime TLS volume or mount", template.Name)}
+		return setupInvalid("the setup defines the reserved Environment Runtime TLS volume or mount")
 	}
 	mode := int32(0440)
 	spec.Volumes = append(spec.Volumes, corev1.Volume{
@@ -86,14 +85,14 @@ func withEnvironmentRuntimeTLS(template *recordstore.Template, spec *corev1.PodS
 	return nil
 }
 
-func withEnvironmentRuntimeTLSDisk(template *recordstore.Template, instance *kubevirtv1.VirtualMachineInstanceSpec, secretName string) *unready {
+func withEnvironmentRuntimeTLSDisk(instance *kubevirtv1.VirtualMachineInstanceSpec, secretName string) *unready {
 	reserved := []string{EnvironmentRuntimeTLSVolumeName, EnvironmentRuntimeTrustVolumeName, EnvironmentRuntimeWorkloadTrustVolumeName}
 	if slices.ContainsFunc(instance.Volumes, func(volume kubevirtv1.Volume) bool {
 		return slices.Contains(reserved, volume.Name)
 	}) || slices.ContainsFunc(instance.Domain.Devices.Filesystems, func(filesystem kubevirtv1.Filesystem) bool {
 		return slices.Contains(reserved, filesystem.Name)
 	}) {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the reserved Environment Runtime TLS volume", template.Name)}
+		return setupInvalid("the setup defines the reserved Environment Runtime TLS volume")
 	}
 	instance.Volumes = append(instance.Volumes, kubevirtv1.Volume{
 		Name: EnvironmentRuntimeTLSVolumeName,

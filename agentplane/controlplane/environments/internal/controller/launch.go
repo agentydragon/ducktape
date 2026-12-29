@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -17,7 +16,7 @@ import (
 )
 
 const (
-	// EnvironmentRuntimeContainer is the template container that gets the launch file.
+	// EnvironmentRuntimeContainer is the setup container that gets the launch file.
 	EnvironmentRuntimeContainer = "environment-runtime"
 	// LaunchMountPath is where the Environment Runtime container finds LaunchFile. It must equal
 	// the Environment Runtime's --launch-file directory in cluster/cdk8s/agentplane/environment_pod.py.
@@ -60,14 +59,14 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *envir
 			WithBinaryData(map[string][]byte{LaunchFile: binary}), "ConfigMapConflict")
 }
 
-// withLaunch mounts the Environment's launch ConfigMap into the template's Environment Runtime container.
-func withLaunch(environment *environmentapi.Environment, template *recordstore.Template, spec *corev1.PodSpec) *unready {
+// withLaunch mounts the Environment's launch ConfigMap into the setup's Environment Runtime container.
+func withLaunch(environment *environmentapi.Environment, spec *corev1.PodSpec) *unready {
 	i := slices.IndexFunc(spec.Containers, func(c corev1.Container) bool { return c.Name == EnvironmentRuntimeContainer })
 	if i < 0 {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s has no %s container", template.Name, EnvironmentRuntimeContainer)}
+		return setupInvalid(fmt.Sprintf("the Pod setup has no %s container", EnvironmentRuntimeContainer))
 	}
 	if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == launchVolume }) {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the launch volume %s itself", template.Name, launchVolume)}
+		return setupInvalid(fmt.Sprintf("the setup defines the launch volume %s itself", launchVolume))
 	}
 	spec.Volumes = append(spec.Volumes, corev1.Volume{
 		Name: launchVolume,
@@ -83,10 +82,10 @@ func withLaunch(environment *environmentapi.Environment, template *recordstore.T
 
 // withLaunchDisk attaches the Environment's launch ConfigMap to the VM as a disk the guest finds by
 // serial.
-func withLaunchDisk(environment *environmentapi.Environment, template *recordstore.Template, instance *kubevirtv1.VirtualMachineInstanceSpec) *unready {
+func withLaunchDisk(environment *environmentapi.Environment, instance *kubevirtv1.VirtualMachineInstanceSpec) *unready {
 	if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == launchVolume }) ||
 		slices.ContainsFunc(instance.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == launchVolume || d.Serial == LaunchDiskSerial }) {
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the launch volume %s itself", template.Name, launchVolume)}
+		return setupInvalid(fmt.Sprintf("the setup defines the launch volume %s itself", launchVolume))
 	}
 	instance.Volumes = append(instance.Volumes, kubevirtv1.Volume{
 		Name: launchVolume,

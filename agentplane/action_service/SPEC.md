@@ -497,7 +497,7 @@ Actions operate on existing Environments under existing grants.
 
 `environments/create` and `environments/delete` forward one Environment Service RPC each.
 Create names an existing acting Identity and a
-[typed spec](../controlplane/environments/internal/service/SPEC.md#typed-specs) with its Volumes. It does not create an Identity, assign policies or grant the caller
+[typed spec](../controlplane/environments/internal/service/SPEC.md#environment-specs) with its Volumes. It does not create an Identity, assign policies or grant the caller
 access. The app's preset label is not an Action argument.
 Review the exact Identity, spec and Volume UIDs before authorizing a service profile.
 Delete requires the exact Environment UID and requests teardown after suspension.

@@ -113,9 +113,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	identity := &identitypb.Identity{Name: created.Name, Uid: created.UID}
 	environmentName := types.NamespacedName{Namespace: namespace, Name: "test-delivery"}
 	records := servicetest.NewRecords(t)
-	records.SeedTemplate(t, "test-template")
 	environment := records.Seed(t, environmentName,
-		servicetest.SeedSpec{Template: "test-template", Identity: identity, Running: true})
+		servicetest.SeedSpec{Identity: identity, Running: true})
 	records.SetReadiness(t, environmentName, metav1.Condition{Status: metav1.ConditionTrue, Reason: "TestReady"})
 	plane := servicetest.NewControlPlane(t, namespace, objects, policy, records, nil)
 	catalog, err := NewSource(plane.Sessions, policy.View())
@@ -374,7 +373,7 @@ func TestEnvironmentDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 	})
 	scans := f.catalog.scans.Load()
 	f.records.Remove(t, name)
-	f.records.Seed(t, name, servicetest.SeedSpec{Template: "test-template", Identity: f.identity, Running: true})
+	f.records.Seed(t, name, servicetest.SeedSpec{Identity: f.identity, Running: true})
 	f.until(t, func(ctx context.Context) (bool, error) {
 		row, err := f.queueStore.GetDispatch(ctx, command)
 		return err == nil && row.State == store.FailedState && row.Reason == "sandbox_deleted" && row.EnvironmentUID == f.environment.GetUid(), err
@@ -456,6 +455,6 @@ func TestInventoryReconnectReplacesSameNameAcrossTransports(t *testing.T) {
 	}
 	check(f.environment.GetUid())
 	f.records.Remove(t, name)
-	replacement := f.records.Seed(t, name, servicetest.SeedSpec{Template: "test-template", Identity: f.identity, Running: true})
+	replacement := f.records.Seed(t, name, servicetest.SeedSpec{Identity: f.identity, Running: true})
 	check(replacement.GetUid())
 }

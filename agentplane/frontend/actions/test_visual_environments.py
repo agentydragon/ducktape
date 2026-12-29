@@ -13,7 +13,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 ENVIRONMENT_VIEW = {
     **EXAMPLE_ENVIRONMENT,
-    "configuration": {"template": "python"},
+    "configuration": {"spec": {"kubernetes_pod": {}}},
     "observed_state": {"operating_mode": "OPERATING_MODE_RUNNING", "readiness": {"state": "READINESS_STATE_READY"}},
 }
 
@@ -21,19 +21,14 @@ ENVIRONMENT_VIEW = {
 class TestActionPresentations(ActionPresentationCases):
     examples = (
         ActionExample(
-            "environments",
-            "list",
-            {"limit": 12},
-            {"items": [ENVIRONMENT_VIEW]},
-            "Template python",
-            compact_card_expands=False,
+            "environments", "list", {"limit": 12}, {"items": [ENVIRONMENT_VIEW]}, "Pod", compact_card_expands=False
         ),
         ActionExample(
             "environments",
             "get",
             {"environment_uid": EXAMPLE_ENVIRONMENT["uid"]},
             {"environment": ENVIRONMENT_VIEW},
-            "Template python",
+            "Pod",
             compact_card_expands=False,
         ),
         ActionExample(

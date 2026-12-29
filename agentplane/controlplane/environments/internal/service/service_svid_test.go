@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
@@ -92,7 +93,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatalf("direct creator acquired manager authority: %v", err)
 	}
 	createRequest := &environmentpb.CreateEnvironmentRequest{
-		Name: "service-created", Template: "runner-vm", ActingIdentityUid: agent.UID,
+		Name: "service-created", Spec: recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace), ActingIdentityUid: agent.UID,
 	}
 	created, err := creator.CreateEnvironment(t.Context(), createRequest)
 	createdEnvironment := objects.environment(t, "service-created")

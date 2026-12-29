@@ -32,8 +32,8 @@ func (k *KubernetesBackend) deleteUnscheduled(ctx context.Context, pod *corev1.P
 	return client.IgnoreNotFound(k.client.Delete(ctx, pod, client.Preconditions{UID: &uid, ResourceVersion: &version}))
 }
 
-func (k *KubernetesBackend) createPod(ctx context.Context, environment *environmentapi.Environment, template *recordstore.Template, credential requester.Issued) (*corev1.Pod, *unready, error) {
-	pod, blocked := render(environment, template, credential)
+func (k *KubernetesBackend) createPod(ctx context.Context, environment *environmentapi.Environment, setup *corev1.PodTemplateSpec, credential requester.Issued) (*corev1.Pod, *unready, error) {
+	pod, blocked := render(environment, setup, credential)
 	if blocked != nil {
 		return nil, blocked, nil
 	}

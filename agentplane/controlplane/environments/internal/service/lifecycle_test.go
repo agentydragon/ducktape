@@ -210,7 +210,7 @@ func serveEnvironmentService(
 func suspendedEnvironment(policy *environmentapi.ResumePolicy, running bool, by observedstate.SuspendedBy, generation int64) *environmentapi.Environment {
 	environment := &environmentapi.Environment{
 		Namespace: testNamespace, Name: testEnvironment, UID: types.UID(testEnvironmentUID),
-		Spec: environmentapi.EnvironmentSpec{Template: "runner", Running: running, WakeOnSend: true, ResumePolicy: policy, WakeGeneration: generation},
+		Spec: environmentapi.EnvironmentSpec{Running: running, WakeOnSend: true, ResumePolicy: policy, WakeGeneration: generation},
 		Status: environmentapi.EnvironmentStatus{
 			OperatingMode: environmentapi.OperatingModeSuspended,
 			StopStage:     observedstate.StopStageStopped,

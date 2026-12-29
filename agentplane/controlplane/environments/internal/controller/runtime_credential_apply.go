@@ -46,20 +46,14 @@ func credentialGate(gate *runtimecredentials.Gate) *unready {
 }
 
 func (r *Reconciler) ensureRuntimeCredential(ctx context.Context, environment *environmentapi.Environment, w workload, needsRuntime bool) (workload, *unready, error) {
-	var template *recordstore.Template
-	if w.pod == nil && w.vm == nil && w.vmi == nil && needsRuntime {
-		var blocked *unready
-		var err error
-		template, blocked, err = r.template(ctx, environment)
-		if err != nil || blocked != nil {
-			return w, blocked, err
-		}
+	if needsRuntime && w.pod == nil && w.vm == nil && w.vmi == nil && environment.Spec.Backend == nil {
+		return w, specMissing(), nil
 	}
 	requests, err := r.runtimeCredentialRequests(ctx, environment)
 	if err != nil {
 		return w, nil, err
 	}
-	outcome, err := requests.Decide(ctx, environment, runtimecredentials.Workload{Pod: w.pod, VM: w.vm, VMI: w.vmi, Launcher: w.launcher}, needsRuntime, template)
+	outcome, err := requests.Decide(ctx, environment, runtimecredentials.Workload{Pod: w.pod, VM: w.vm, VMI: w.vmi, Launcher: w.launcher}, needsRuntime)
 	if err != nil {
 		return w, nil, err
 	}

@@ -102,12 +102,9 @@ func newEnvironmentFixture(t *testing.T) *environmentFixture {
 	}
 	f.rows, f.db = recordstoretesting.Listening(t)
 	f.environment = &environmentapi.Environment{
-		Name: testEnvironment, Namespace: f.namespace,
-		Spec: environmentapi.EnvironmentSpec{Template: "test-template"},
+		Name: testEnvironment, Namespace: f.namespace, Generation: 1, CreationTimestamp: metav1.Now(),
 	}
-	if err := f.rows.Create(ctx, f.environment); err != nil {
-		t.Fatal(err)
-	}
+	recordstoretesting.Record(t, f.db, f.environment)
 	f.createReadyPod(t, testPod)
 	f.environment.Status = environmentapi.EnvironmentStatus{
 		OperatingMode: environmentapi.OperatingModeRunning,

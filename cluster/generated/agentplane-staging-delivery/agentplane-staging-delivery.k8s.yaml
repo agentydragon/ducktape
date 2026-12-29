@@ -645,8 +645,6 @@ data:
           workspace_provenance: DEPLOYMENT_CONFIG
           workspace_root_enforced: true
           creates_missing_cwd: true
-      template_writers:
-        - spiffe://agentplane/crossplane-provider-agentplane
       sandbox_ownership_duration: 120s
       sandbox_writer_timeout: 45s
       minimum_idle_suspend_after: 60s

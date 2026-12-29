@@ -18,8 +18,7 @@ It replaces the `sandbox/*` Actions ([Action boxes](../action_service/sandbox/RE
 `claude-ai` caller uses to run commands on the cluster. **Keep those working for `claude-ai` until it
 has moved.**
 
-[Splitting up templates](#split-up-templates) comes first and needs none of the steps below. After it,
-these arrive in order: launch with scratch storage and run commands with manual approval, then
+These arrive in order: launch with scratch storage and run commands with manual approval, then
 automatic approval within limits for the caller's own Environments. Every PR must do something usable
 once deployed (operator, 2026-12-28).
 
@@ -31,7 +30,7 @@ CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {
     limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}}}}} → {uid: E}
 ```
 
-Field names are illustrative. This adds scratch storage to the Pod spec from the template work.
+Field names are illustrative. This adds scratch storage to today's Pod spec.
 Image choice and placement come later as new fields.
 
 1. **Choose workspace storage for agents.** Undecided. Proposal: scratch first, then retained Volumes,
@@ -97,9 +96,6 @@ Image choice and placement come later as new fields.
    [inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
    before requiring pools on historical records that are still active. Preserve
    their retries, reattachment and cleanup until then.
-3. **Retire implicit allocation.** Staging already refuses a launch that omits a
-   required slot. Nothing launches that way now. Remove the template claim lifecycle that applies with
-   `independent_volume_defaults` off. Leave omitted optional slots empty.
 
 ### Enable the builder workflow
 
@@ -206,7 +202,7 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
   Volumes. The service checks that the chosen backend can attach each Volume's pool and layout.
 
 **Proposed.** Give each field a caller can set an
-explicit message field instead of embedding a [Pod or VM spec](../controlplane/environments/templatespec/types.go).
+explicit message field instead of embedding a Pod or VM spec.
 
 App presets and guide recipes supply editable starting values. Show resolved settings,
 acting Identity and requested grants for review. Persist the checked spec
@@ -237,38 +233,17 @@ Action with direct service authority on that exact UID. Neither launching nor
 being bound grants those rights. Test both callers directly and via Actions.
 Stopping preserves attachments; deletion releases them after teardown.
 
-### Split up templates
+### Launch configurations
 
-An [`EnvironmentTemplate`](../controlplane/environments/templatespec/types.go) mixes the caller's
-choices, Agentplane's own Pod setup and a name for both. The
-controller [rereads it at each start](../controlplane/environments/SPEC.md). Split it
-(operator approved, 2026-12-28):
-
-| Part                                                 | Stored in                      | Used by                        |
-| ---------------------------------------------------- | ------------------------------ | ------------------------------ |
-| Choices: resources, workspace                        | Each Environment's record      | EnvironmentService, controller |
-| Agentplane's setup: images, sidecar, trust, security | Environments deployment config | Controller, at each start      |
-| Named launch configurations that fill in the choices | App launch presets             | App                            |
-
-**Named configurations live in the app (operator, 2026-12-28).** Whether agents can also read them is
+Named launch configurations live in the app's presets (operator, 2026-12-28). `CreateEnvironment`, the
+controller, Session Dispatcher and policy see only the full
+[spec](../controlplane/environments/internal/service/SPEC.md#environment-specs), never a configuration's name. Whether agents
+can also read them is
 [undecided](task_dag.md#environment_template_catalogue_design--whether-agents-can-read-named-launch-configurations).
-Either way, `CreateEnvironment`, the controller, Session Dispatcher and policy see only the full spec,
-never a configuration's name.
 
-This can finish on its own, before any [execution work](#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
-(operator, 2026-12-28). It covers only what the app launches today: Pods and VMs with a HarnessStore
-and retained workspace. Scratch storage and Pods without a HarnessStore come later.
-
-1. **Check [typed specs](../controlplane/environments/internal/service/SPEC.md#typed-specs) in staging.**
-   Launch a Pod and a VM from the app. Each must match a template launch except for the choices made.
-   Check that a new image arrives on suspend and resume. Later, the
-   app could show that a restart would apply newer ones.
-2. **Delete templates:** the request field and `accept_template_creates`, RPCs, table, writer role, Crossplane
-   kind, provider
-   controller and [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto) lookup. Count
-   Environments without a spec first: one launched from a template during the rollout of the conversion can have
-   missed it. Move the system tests that launch from templates to specs. Also finish the `CLEANUP` in
-   [`EnvironmentPreset`](../app/public_config.proto).
+- **Drop the unused columns and table.** Once no running Environments replica reads them, a migration drops what
+  templates left in the database.
+- Later, the app could show that a restart would apply newer images.
 
 Later: let callers choose a VM's size. Its Runtime's own limits are
 [configured separately](../env/config.proto) (`GuestResources`), so they must first follow from the VM's size.

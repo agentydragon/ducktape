@@ -11,8 +11,8 @@ go_library(
     visibility = ["//agentplane/controlplane/environments:__subpackages__"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/recordstore",
-        "//agentplane/controlplane/environments/templatespec",
         "@com_github_google_uuid//:uuid",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/api/errors",
@@ -30,9 +30,9 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/recordstore/testing",
-        "//agentplane/controlplane/environments/templatespec",
         "//agentplane/proto:volume_go_proto",
         "@com_github_google_uuid//:uuid",
         "@io_k8s_api//core/v1:core",
@@ -47,7 +47,7 @@ go_test(
     srcs = ["claim_test.go"],
     embed = [":volumebacking"],
     deps = [
-        "//agentplane/controlplane/environments/templatespec",
+        "//agentplane/controlplane/environments/environmentapi",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_sigs_controller_runtime//pkg/client/fake",

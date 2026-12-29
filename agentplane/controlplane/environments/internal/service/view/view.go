@@ -28,8 +28,6 @@ func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*en
 		spec.Workspace = &environmentpb.WorkspaceSource{Source: &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: resource.Spec.WorkspaceVolumeUID}}
 		spec.HarnessStoreUid = resource.Spec.HarnessStoreUID
 		configuration.Spec = spec
-	} else {
-		configuration.Template = resource.Spec.Template
 	}
 	observedState := &environmentpb.EnvironmentObservedState{
 		Phase: environmentPhase(resource), StopStage: string(resource.Status.StopStage),

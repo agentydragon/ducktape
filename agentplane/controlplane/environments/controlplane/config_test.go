@@ -371,11 +371,6 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	if c.settings.GetRecordStore().GetDatabaseMaxConnections() != 4 || c.databaseURL != url {
 		t.Fatalf("record store = %v with URL %q", c.settings.GetRecordStore(), c.databaseURL)
 	}
-	writers := environmentServiceSettings + "  template_writers: [spiffe://agentplane/app]\n"
-	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+writers+block))
-	if c, err := LoadControlPlaneConfig(url); err != nil || len(c.settings.GetEnvironmentService().GetTemplateWriters()) != 1 {
-		t.Fatalf("template writers: %v, %v", c.settings.GetEnvironmentService(), err)
-	}
 
 	for name, settings := range map[string]struct {
 		content, url string

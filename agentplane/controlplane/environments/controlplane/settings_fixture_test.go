@@ -62,10 +62,9 @@ const catalogSettings = `environment_service:
           reasoning_efforts: [high]
       harnesses:
         HARNESS_CLAUDE: [model-a]
-    templates:
-      runner-vm:
-        workspace_root: /state/workspaces
-        workspace_provenance: DEPLOYMENT_CONFIG
-        workspace_root_enforced: false
-        creates_missing_cwd: true
+    typed_specs:
+      workspace_root: /state/workspaces
+      workspace_provenance: DEPLOYMENT_CONFIG
+      workspace_root_enforced: false
+      creates_missing_cwd: true
 `

@@ -103,8 +103,8 @@ Missing:
   permissions.
 - **The orchestrator's identity on the API.** Haku creates and suspends sandboxes under
   its own Identity. What it may create is a permission on that identity, held wherever the app
-  keeps policy; an EnvironmentTemplate is a Pod or VM shape and carries no permission, because editing a
-  template never changes a running Pod, while a permission on the identity can (Rai).
+  keeps policy; a launch configuration carries no permission, because editing one never changes a running Pod,
+  while a permission on the identity can (Rai).
 - **Delivery and safeguards for cross-tier messaging** remain open in the
   [communication design space](multiagent_communication.md).
 - **Environment lifecycle events.** An agent can already [follow a Session's status](../controlplane/session_dispatcher/README.md#session-status-subscriptions),

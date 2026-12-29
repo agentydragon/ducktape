@@ -21,22 +21,21 @@ INSERT INTO environment_spec (
     scope_runtime_state, bootstrap_utf8
 ) VALUES (
     $1, $2, $3,
-    $4, $5, $6,
-    $7, $8, $9,
-    $10, $11, $12,
-    $13, ''::bytea
+    $4, '', $5,
+    $6, $7, $8,
+    $9, $10, $11,
+    $12, ''::bytea
 );
 
 -- name: ReadEnvironment :one
 -- ReadEnvironments as it was at Goose 25-26, with a NULL for each column added since.
 SELECT s.uid, s.namespace, s.name, s.resource_version::text AS resource_version,
-    COALESCE(s.template_uid::text, '')::text AS template_uid,
     COALESCE(s.acting_identity_name, '')::text AS acting_identity_name,
     COALESCE(s.acting_identity_uid::text, '')::text AS acting_identity_uid,
     ra.generation, ra.incarnation_uid, ra.host, ra.port, ra.expected_peer_uri,
     ra.admission, ra.accepted_boot_id,
     d.details_proto, NULL::bytea AS backend_proto,
-    e.created_at, e.delete_requested_at, e.spec_generation, e.template_name, e.preset,
+    e.created_at, e.delete_requested_at, e.spec_generation, e.preset,
     e.claim_id, e.desired_running, e.wake_on_send, e.allow_service_account_resume,
     e.wake_generation, e.idle_suspend_after_ns, e.scope_runtime_state,
     l.idle_hold_generation, l.idle_suspend_at, l.incarnation_name,

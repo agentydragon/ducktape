@@ -47,7 +47,7 @@ type Service struct {
 	objects    client.WithWatch
 	identities auth.IdentityUIDReader
 	claims     *environmentclaims.Owner
-	// records holds the Environment records and the templates.
+	// records holds the Environment records.
 	records            *recordstore.Store
 	watchWriteTimeout  time.Duration
 	assignmentInterval time.Duration
@@ -62,7 +62,6 @@ type Service struct {
 	directCreators         sets.Set[string]
 	deleters               sets.Set[string]
 	wakeExecutors          sets.Set[string]
-	templateWriters        sets.Set[string]
 	storagePoolWriters     sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
@@ -71,7 +70,6 @@ type Service struct {
 	workloadInspector      requester.Inspector
 	registrationWatch      policypb.PolicyServiceClient
 	minimumIdleSuspend     time.Duration
-	acceptTemplateCreates  bool
 }
 
 // New serves namespace's Environments; identities resolves the live incarnation of Identities in namespace.
@@ -94,7 +92,7 @@ func New(
 		assignmentInterval: options.assignmentInterval,
 		watchWriteTimeout:  options.WatchWriteTimeout,
 		namespace:          namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
-		writes:       recordstore.Records{Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
+		writes:       recordstore.Records{Store: options.Records},
 		environments: environments, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
@@ -103,14 +101,12 @@ func New(
 		workloadInspector:      options.WorkloadInspector,
 		registrationWatch:      options.RegistrationWatch,
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
-		acceptTemplateCreates:  options.AcceptTemplateCreates,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		volumeManagers:         options.VolumeManagers,
 		directCreators:         options.DirectCreators,
 		deleters:               options.Deleters,
 		wakeExecutors:          options.WakeExecutors,
-		templateWriters:        options.TemplateWriters,
 		storagePoolWriters:     options.StoragePoolWriters,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
@@ -121,7 +117,7 @@ type Options struct {
 	WatchWriteTimeout time.Duration
 	// Claims holds the Identity claims of the Environments the service binds; required.
 	Claims *environmentclaims.Owner
-	// Records holds the Environment records and the templates; required, and listening.
+	// Records holds the Environment records; required, and listening.
 	Records            *recordstore.Store
 	assignmentInterval time.Duration
 	RuntimeDiagnostics RuntimeDiagnostics
@@ -137,15 +133,10 @@ type Options struct {
 	DirectCreators    sets.Set[string]
 	Deleters          sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
-	WakeExecutors             sets.Set[string]
-	IndependentVolumeDefaults bool
-	// TemplateWriters may read and write templates.
-	TemplateWriters    sets.Set[string]
+	WakeExecutors      sets.Set[string]
 	StoragePoolWriters sets.Set[string]
 	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
 	MinimumIdleSuspendAfter time.Duration
-	// AcceptTemplateCreates lets CreateEnvironment take a template name instead of a spec.
-	AcceptTemplateCreates bool
 }
 
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.
@@ -607,21 +598,18 @@ func (s *Service) describe(
 	descriptor.Configuration.Workspace = &environmentpb.WorkspaceGuidance{Availability: environmentpb.Availability_AVAILABILITY_UNAVAILABLE}
 	descriptor.Configuration.Instructions = &environmentpb.TextFact{Availability: environmentpb.Availability_AVAILABILITY_ABSENT}
 	descriptor.Configuration.ConfigurationsAvailability = environmentpb.Availability_AVAILABILITY_UNAVAILABLE
-	template, known := s.runtime.Templates[object.Spec.Template]
-	if object.Spec.Backend != nil && s.runtime.TypedSpecs != nil {
-		template, known = *s.runtime.TypedSpecs, true
-	}
-	if !known {
+	guidance := s.runtime.TypedSpecs
+	if guidance == nil {
 		return descriptor, nil
 	}
-	if template.WorkspaceRoot == "" {
+	if guidance.WorkspaceRoot == "" {
 		descriptor.Configuration.Workspace.Availability = environmentpb.Availability_AVAILABILITY_ABSENT
-	} else if template.WorkspaceProvenance == runtimeconfig.ProvenanceDeploymentConfig {
+	} else if guidance.WorkspaceProvenance == runtimeconfig.ProvenanceDeploymentConfig {
 		descriptor.Configuration.Workspace.Availability = environmentpb.Availability_AVAILABILITY_CONFIGURED
-		descriptor.Configuration.Workspace.Root = template.WorkspaceRoot
+		descriptor.Configuration.Workspace.Root = guidance.WorkspaceRoot
 		descriptor.Configuration.Workspace.Provenance = environmentpb.Provenance_PROVENANCE_DEPLOYMENT_CONFIG
-		descriptor.Configuration.Workspace.RootEnforced = template.WorkspaceRootEnforced
-		descriptor.Configuration.Workspace.CreatesMissingCwd = template.CreatesMissingCWD
+		descriptor.Configuration.Workspace.RootEnforced = guidance.WorkspaceRootEnforced
+		descriptor.Configuration.Workspace.CreatesMissingCwd = guidance.CreatesMissingCWD
 	}
 	descriptor.Configuration.Configurations = configuredChoices(s.runtime.Models)
 	if len(descriptor.Configuration.Configurations) == 0 {

@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import httpx
 import pytest_bazel
-from google.protobuf.json_format import ParseDict
+from google.protobuf.json_format import MessageToDict, ParseDict
 
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.replication_process import GatewayAccess
@@ -25,7 +25,11 @@ async def test_go_app_creates_an_environment_and_rejects_invalid_create_requests
         http,
         "environments",
         "CreateEnvironment",
-        {"name": "created", "template": environment.template, "actingIdentityUid": record.identity.uid},
+        {
+            "name": "created",
+            "spec": MessageToDict(await environment.pod_spec()),
+            "actingIdentityUid": record.identity.uid,
+        },
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "created"

@@ -49,7 +49,7 @@ func seedNamespaceLaunch(t *testing.T, c client.Client) {
 
 func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	r, c := newReconciler(t, true, podSetupConfigMap("test-image:v1"))
 	reconcileOnce(t, r)
 
 	configMap, parsed := getLaunch(t, c)
@@ -79,7 +79,7 @@ func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 
 func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
+	r, c := newReconciler(t, true, vmSetupConfigMap("test-guest:v1"))
 	reconcileOnce(t, r)
 
 	vm := getVM(t, c)
@@ -105,7 +105,7 @@ func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
 
 func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	r, c := newReconciler(t, true, podSetupConfigMap("test-image:v1"))
 	box := getEnvironment(t, r)
 	box.Spec.HarnessStoreUID = "00000000-0000-4000-8000-000000000001"
 	if waiting, err := r.Kube.ensureLaunch(t.Context(), box, requestIssued(t, r, box, nil)); err != nil || waiting != nil {
@@ -130,7 +130,7 @@ func checkLaunchPin(t *testing.T, launch *envconfig.Launch, id string) {
 
 func TestLaunchRejectsConflictingCredential(t *testing.T) {
 	t.Parallel()
-	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	r, c := newReconciler(t, true, podSetupConfigMap("test-image:v1"))
 	box := getEnvironment(t, r)
 	issued := requestIssued(t, r, box, nil)
 	issued.URI += "a"

@@ -650,11 +650,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         "role-claude-ai-sandbox-reader",
         metadata=ApiObjectMetadata(name="claude-ai-sandbox-reader", namespace=_NAMESPACE),
         rules=[
-            # Whether the provider wrote each declared template record, and the record's UID.
-            RolePolicyRule(
-                resources=[custom_resource("agentplane.m.allegedly.works", "environmenttemplates")],
-                verbs=["get", "list"],
-            ),
             # A `kind: vm` Sandbox's guest: state, and `virtctl console` for a runner that never connected.
             RolePolicyRule(
                 resources=[
