@@ -242,10 +242,10 @@ func (g *Server) identityExecutionRoute(ctx context.Context, scope *executorpb.E
 func checkedExecutor(scope *executorpb.ExecutionScope, c *runtimeConnection) (*runtimeConnection, error) {
 	target := scope.GetDestination().GetTarget()
 	uid := target.GetUid()
+	// Check the assignment before revealing a replacement incarnation.
 	if c.identity.GetUid() != uid {
 		return nil, status.Error(codes.InvalidArgument, "executor does not match the Runtime assignment")
 	}
-	// Check the assignment before revealing a replacement incarnation.
 	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != c.podUID {
 		return nil, incarnationChanged(uid, c.podUID)
 	}

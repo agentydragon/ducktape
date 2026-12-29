@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot string) {
@@ -136,6 +137,12 @@ func TestIdentityExecutor(t *testing.T) {
 	command.Scope.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: a.Identity.UID}
 	start(delegated, command, codes.InvalidArgument)
 	command.Scope.Attribution = nil
+	legacy := proto.CloneOf(command)
+	legacy.Scope.Destination = &identitypb.SandboxDestination{
+		Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)},
+		Owner:  &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
+	}
+	start(direct, legacy, codes.InvalidArgument)
 	queued := open(delegated)
 	start(delegated, queued, codes.OK)
 	start(grpcmethods.Caller(ctx, b.URI), command, codes.PermissionDenied)
