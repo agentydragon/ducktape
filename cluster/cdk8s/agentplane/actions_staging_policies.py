@@ -680,6 +680,31 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             for index, subject in enumerate(access.profile_subjects("agentplane-sandbox-read"))
         )
     )
+    # Shared-diagnostics read of the staging PolicySet declarations themselves. The managed
+    # accounts get this Role through bind_accounts; the static Haku identities get it here so
+    # they keep parity with the managed Haku launch (test_agent_rbac.py).
+    policysets_reader = Role(
+        scope,
+        "role-agentplane-policysets-reader",
+        metadata=ApiObjectMetadata(name="agentplane-policysets-reader", namespace=_NAMESPACE),
+        rules=[
+            RolePolicyRule(
+                resources=[custom_resource("agentplane.m.allegedly.works", "policysets")],
+                verbs=["get", "list", "watch"],
+            )
+        ],
+    )
+    RoleBinding(
+        scope,
+        "rolebinding-agentplane-policysets-reader",
+        metadata=ApiObjectMetadata(name="agentplane-policysets-reader", namespace=_NAMESPACE),
+        role=policysets_reader,
+    ).add_subjects(
+        *(
+            subject.imported(scope, f"policysets-reader-subject-{index}")
+            for index, subject in enumerate(access.profile_subjects("agentplane-policysets-read"))
+        )
+    )
     # GitHub downloads with nothing substituted: a release asset or a tag archive, which is what a
     # Bazel `http_archive` fetches, without the write-capable PAT `github-agentydragon-agent` carries.
     PolicySet(

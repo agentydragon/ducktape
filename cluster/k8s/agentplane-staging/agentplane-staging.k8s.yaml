@@ -15316,6 +15316,29 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agentplane-policysets-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-policysets-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: agentplane-accounts-public-coder-agent-node-reader
@@ -17240,6 +17263,42 @@ subjects:
     kind: ServiceAccount
     name: claude-ai
     namespace: agentplane-staging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-policysets-reader
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - policysets
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-policysets-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-policysets-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: oidc-ksbx-groups:haku
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: haku:access-profile:haku
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: haku
+    namespace: haku-sandbox
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
