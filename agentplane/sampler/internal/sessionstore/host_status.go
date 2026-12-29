@@ -11,7 +11,7 @@ import (
 )
 
 // HostSessions reads the caller's current Session status from one database snapshot.
-// It does not take ownership leases or infer executor/Sandbox liveness. The active
+// It does not take ownership leases or infer executor/Environment liveness. The active
 // command has already been applied to the loop even while its run outcome remains accepted.
 func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnesshostpb.Session, error) {
 	return s.HostSessionsByID(ctx, ownerKey, nil)

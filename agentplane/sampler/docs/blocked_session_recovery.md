@@ -132,7 +132,7 @@ and leaves the Session and JavaScript host available. The failed command was not
 native session ID was retained, a later explicit tool call may open a new empty native session; an
 uncertain first open can leave an empty session until Codex's normal 30-second detached-session
 expiry. Within one incarnation, a retained ID must be resumed exactly. A structured, authenticated
-incarnation-change response for the same Sandbox UID permits automatic rebinding at initialization:
+incarnation-change response for the same Environment UID permits automatic rebinding at initialization:
 the sampler records the new fence, abandons old process handles while retaining observed output,
 and queues a model-visible notice before opening a fresh session. Central JavaScript state survives;
 prior mutations are never replayed. A failed or ambiguous resume never silently clears the binding or substitutes a
@@ -235,13 +235,13 @@ known rejected result is preserved, and the missing model output reports that no
 was dispatched for that call. Other live handles are still abandoned under the same operator review.
 Compaction and required one-shot setup failures remain blocked and require a new Session.
 
-If the Sandbox's Pod was replaced, the operator may also provide
-`replacement_incarnation_uid` after verifying the new Pod belongs to the same Sandbox and retains
-its workspace. This changes only the stored incarnation fence, never the Sandbox destination.
+If the Environment's Pod was replaced, the operator may also provide
+`replacement_incarnation_uid` after verifying the new Pod belongs to the same Environment and retains
+its workspace. This changes only the stored incarnation fence, never the Environment destination.
 Recovery abandons the old execution handles, clears the retained native session, and records both
 UIDs. Subsequent calls must authenticate the supplied incarnation; a stale or wrong UID is refused.
 Omitting the field preserves the existing fence during this recovery. Ordinary execution initialization
-can automatically adopt a verified new incarnation of the same Sandbox UID without this operator step.
+can automatically adopt a verified new incarnation of the same Environment UID without this operator step.
 
 Recovery preserves every request and boundary record, writes an `abandoned` result with
 `remote_outcome: unknown` and `automatic_replay: false`, and completes unanswered model calls with
