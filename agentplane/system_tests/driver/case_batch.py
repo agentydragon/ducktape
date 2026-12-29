@@ -19,6 +19,7 @@ import pytest
 from opentelemetry.context import Context
 from opentelemetry.trace import Status, StatusCode
 
+from agentplane.system_tests.driver.case_timing import CASE_SECONDS
 from agentplane.system_tests.driver.cleanup import CleanupError
 from agentplane.system_tests.driver.tracing import tracer
 
@@ -48,9 +49,6 @@ class Result:
     seconds: float
 
 
-CASE_RESULT = pytest.StashKey[Result]()
-
-
 class CaseBatch:
     def __init__(self, names: Iterable[str]) -> None:
         loop = asyncio.get_running_loop()
@@ -66,7 +64,7 @@ class CaseBatch:
 
     async def report(self, request: pytest.FixtureRequest) -> None:
         result = await self.result(request.node.nodeid)
-        request.node.stash[CASE_RESULT] = result
+        request.node.stash[CASE_SECONDS] = result.seconds
         if result.error is not None:
             raise result.error
 

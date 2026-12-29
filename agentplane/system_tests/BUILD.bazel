@@ -12,7 +12,7 @@ py_library(
     testonly = True,
     srcs = ["conftest.py"],
     deps = [
-        "//agentplane/system_tests/driver:case_batch",
+        "//agentplane/system_tests/driver:case_timing",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/k3s:pytest_plugin",
         "//devinfra/testing:undeclared_outputs",
