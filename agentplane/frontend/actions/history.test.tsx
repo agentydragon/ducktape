@@ -35,12 +35,12 @@ import {
   DECISION_NOTE,
   installActionRpc,
   actionRequest,
-  renderLive,
   request,
   sendActionRequests,
   sshExec,
   unmountLast,
 } from "./testing/harness";
+import { renderLive } from "./testing/registry_harness";
 
 async function showNextPage(container: HTMLElement): Promise<void> {
   const sentinel = container.querySelector('[data-testid="action-history-sentinel"]');
