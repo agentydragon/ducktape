@@ -5,17 +5,24 @@ import {
   type EnvironmentDescriptor,
   EnvironmentPhaseSchema,
   EnvironmentService,
+  type KubernetesResources,
   KubernetesVolumeStateSchema,
   OperatingModeSchema,
   ReadinessStateSchema,
   ResumeOutcome,
   type Volume,
 } from "../../../../controlplane/environments/api/environment_service_pb";
-import { VolumePurposeSchema } from "../../../../proto/volume_pb";
+import { VolumeLayoutSchema, VolumePurposeSchema } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
-import { getEnvironmentRead, listEnvironmentsRead, listVolumesRead } from "../../schemas/environment_reads";
+import {
+  getEnvironmentRead,
+  getVolumeRead,
+  listEnvironmentsRead,
+  listVolumesRead,
+} from "../../schemas/environment_reads";
 import { EnvironmentName, enumLabel } from "../session_widgets";
 import { formatBytes } from "../../../ui/format_bytes";
+import { durationLabel } from "../../../ui/format_time";
 import type { ActionPresentation } from "../presentation";
 
 function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
@@ -62,6 +69,16 @@ function VolumeEntry({ value }: { value: Volume }): ReactNode {
     </Stack>
   );
 }
+
+function resourceText({ cpu, memory, ephemeralStorage }: KubernetesResources): string {
+  return `${cpu} CPU, ${memory} memory${ephemeralStorage ? `, ${ephemeralStorage} ephemeral storage` : ""}`;
+}
+
+function VolumeResult({ volume }: { volume: Volume | undefined }): ReactNode {
+  return volume ? <VolumeEntry value={volume} /> : <Text size="sm">No volume returned.</Text>;
+}
+
+const methods = EnvironmentService.method;
 
 const resumeLabels: ReadonlyMap<ResumeOutcome, string> = new Map([
   [ResumeOutcome.REQUESTED, "Resume requested"],
@@ -121,7 +138,87 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
         </Stack>
       ),
     }),
-    rpcCall(EnvironmentService.method.resumeEnvironment, {
+    rpcRead(getVolumeRead, {
+      label: "Inspect volume",
+      args: ({ args }) => <Text size="sm">Volume {args.uid}</Text>,
+      result: ({ result }) => <VolumeResult volume={result.volume} />,
+    }),
+    rpcCall(methods.createVolume, {
+      label: "Create volume",
+      args: ({ args }) => (
+        <Stack gap={4}>
+          <Text size="sm" fw={600}>
+            {[
+              formatBytes(args.capacityBytes),
+              enumLabel(VolumePurposeSchema, args.purpose),
+              enumLabel(VolumeLayoutSchema, args.layout),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+          <Text size="sm">Volume UID {args.uid}</Text>
+          <Text size="sm">Storage pool UID {args.poolUid}</Text>
+        </Stack>
+      ),
+      result: ({ result }) => <VolumeResult volume={result.volume} />,
+    }),
+    rpcCall(methods.deleteVolume, {
+      label: "Delete volume",
+      args: ({ args }) => (
+        <Stack gap={4}>
+          <Text size="sm" fw={600}>
+            Volume {args.uid}
+          </Text>
+          <Text size="sm">Permanently deletes the volume and its data.</Text>
+        </Stack>
+      ),
+      result: () => <Text size="sm">Volume deleted.</Text>,
+    }),
+    rpcCall(methods.createEnvironment, {
+      label: "Create environment",
+      args: ({ args }) => {
+        const backend = args.spec?.backend;
+        const resources = backend?.case === "kubernetesPod" ? backend.value.resources : undefined;
+        const workspace = args.spec?.workspace?.source;
+        return (
+          <Stack gap={4}>
+            <Text size="sm" fw={600}>
+              {args.name}
+            </Text>
+            {backend?.case === "kubernetesVm" && <Text size="sm">VM</Text>}
+            {backend?.case === "kubernetesPod" && (
+              <Text size="sm">
+                Pod
+                {resources?.requests && ` · requests ${resourceText(resources.requests)}`}
+                {resources?.limits && ` · limits ${resourceText(resources.limits)}`}
+              </Text>
+            )}
+            <Text size="sm">Acting Identity UID {args.actingIdentityUid}</Text>
+            {workspace?.case === "volumeUid" && <Text size="sm">Workspace volume {workspace.value}</Text>}
+            {args.spec?.harnessStoreUid && <Text size="sm">Harness store volume {args.spec.harnessStoreUid}</Text>}
+            <Text size="sm">
+              {args.idleSuspendAfter
+                ? `Suspends after ${durationLabel(Number(args.idleSuspendAfter.seconds))} idle`
+                : "Never suspends when idle"}
+              {args.wakeOnSend && " · wakes on new messages"}
+            </Text>
+            {args.inboxTags.length > 0 && <Text size="sm">Inbox tags {args.inboxTags.join(", ")}</Text>}
+          </Stack>
+        );
+      },
+      result: ({ result }) => <EnvironmentName value={result} />,
+    }),
+    rpcCall(methods.deleteEnvironment, {
+      label: "Delete environment",
+      args: ({ args }) => (
+        <Stack gap={4}>
+          <EnvironmentName value={{ uid: args.environmentUid }} />
+          <Text size="sm">Begins teardown. Its retained volumes become available afterwards.</Text>
+        </Stack>
+      ),
+      result: () => <Text size="sm">Teardown started.</Text>,
+    }),
+    rpcCall(methods.resumeEnvironment, {
       label: "Resume environment",
       args: ({ args }) => <EnvironmentName value={{ uid: args.environmentUid }} />,
       result: ({ result }) => (

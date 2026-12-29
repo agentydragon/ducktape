@@ -18,3 +18,9 @@ export const listVolumesRead: NativeRead<typeof EnvironmentService.method.listVo
   { afterUid: true },
   ({ afterUid }) => `Retained volumes${afterUid ? ` · after UID ${afterUid}` : ""}`
 );
+
+export const getVolumeRead: NativeRead<typeof EnvironmentService.method.getVolume> = nativeRead(
+  EnvironmentService.method.getVolume,
+  { uid: true },
+  ({ uid }) => `Volume ${uid}`
+);

@@ -66,6 +66,92 @@ presentations("environments", [
     resultText: "Attached to environment UID environment-1",
     compactCardExpands: false,
   }),
+  rpcExample(methods.getVolume, {
+    scopedRead: true,
+    compact: ["Volume attached-workspace"],
+    arguments: { uid: "attached-workspace" },
+    result: {
+      volume: {
+        uid: "attached-workspace",
+        purpose: VolumePurpose.WORKSPACE,
+        layout: VolumeLayout.DIRECTORY_TREE,
+        capacityBytes: 53687091200n,
+        environmentUid: "environment-1",
+        poolUid: "test-pool",
+        backing: {
+          case: "kubernetes",
+          value: { storageClass: "test-storage", claimUid: "claim-1", state: KubernetesVolumeState.BOUND },
+        },
+      },
+    },
+    resultText: "Attached to environment UID environment-1",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.createVolume, {
+    arguments: {
+      uid: "new-workspace",
+      capacityBytes: 21474836480n,
+      poolUid: "test-pool",
+      purpose: VolumePurpose.WORKSPACE,
+      layout: VolumeLayout.DIRECTORY_TREE,
+    },
+    pendingText: ["20.0 GiB · Workspace · Directory tree", "Storage pool UID test-pool"],
+    result: {
+      volume: {
+        uid: "new-workspace",
+        purpose: VolumePurpose.WORKSPACE,
+        layout: VolumeLayout.DIRECTORY_TREE,
+        capacityBytes: 21474836480n,
+        poolUid: "test-pool",
+        backing: {
+          case: "kubernetes",
+          value: { storageClass: "test-storage", state: KubernetesVolumeState.PROVISIONING },
+        },
+      },
+    },
+    resultText: "Provisioning",
+  }),
+  rpcExample(methods.deleteVolume, {
+    arguments: { uid: "unattached-workspace" },
+    pendingText: ["Volume unattached-workspace", "Permanently deletes the volume and its data."],
+    result: {},
+    resultText: "Volume deleted.",
+  }),
+  rpcExample(methods.createEnvironment, {
+    arguments: {
+      name: "new-review-box",
+      spec: {
+        workspace: { source: { case: "volumeUid", value: "new-workspace" } },
+        harnessStoreUid: "new-harness-store",
+        backend: {
+          case: "kubernetesPod",
+          value: {
+            resources: {
+              requests: { cpu: "2", memory: "8Gi" },
+              limits: { cpu: "4", memory: "16Gi", ephemeralStorage: "20Gi" },
+            },
+          },
+        },
+      },
+      actingIdentityUid: "example-identity",
+      wakeOnSend: true,
+      idleSuspendAfter: { seconds: 1800n },
+      inboxTags: ["review"],
+    },
+    pendingText: [
+      "Pod · requests 2 CPU, 8Gi memory · limits 4 CPU, 16Gi memory, 20Gi ephemeral storage",
+      "Workspace volume new-workspace",
+      "Suspends after 30 minutes idle · wakes on new messages",
+    ],
+    result: { name: "new-review-box", uid: "environment-2" },
+    resultText: "new-review-box",
+  }),
+  rpcExample(methods.deleteEnvironment, {
+    arguments: { environmentUid: "suspended-environment" },
+    pendingText: ["UID suspended-environment"],
+    result: {},
+    resultText: "Teardown started.",
+  }),
   rpcExample(methods.resumeEnvironment, {
     arguments: { environmentUid: "environment-1", resumeToken: "recorded-token" },
     result: { environmentUid: "environment-1", outcome: ResumeOutcome.REQUESTED },
