@@ -58,7 +58,7 @@ command to a replacement.
 
 For new launches, propose separate bindings for Identity access and placement. Keep
 `session_read`, `session_control`, the Identity part of `session_create` and explicitly
-requested `send_message` grants until revoked, expired or either Identity is deleted. Keep
+requested `send_inbox_message` grants until revoked, expired or either Identity is deleted. Keep
 Environment read and `bind_session` tied to the exact Environment. Make the split idempotent
 across launch retries and expose the scope in the approval. Verify that losing an Environment
 removes its placement grants while access to retained Sessions continues, and that recreating

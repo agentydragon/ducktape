@@ -8,7 +8,7 @@ Use the service contracts for current behavior.
 
 - [Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go) checks the sender against
   the Session's recorded execution Identity. Another Identity needs a
-  [Session grant](../policy/client/sessionaccess/README.md) with `send_message` on that Identity.
+  [Session grant](../policy/client/sessionaccess/README.md) with `send_inbox_message` on that Identity.
   [Mailbox admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
   is separate from command submission.
 - [Session access](../policy/client/sessionaccess/README.md) scopes read, control and creation to the

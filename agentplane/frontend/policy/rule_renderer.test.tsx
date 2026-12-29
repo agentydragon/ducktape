@@ -133,7 +133,7 @@ it("renders every supported rule family with its configured scope and restrictio
       permission: {
         case: "session",
         value: {
-          operations: [SessionAccess_Operation.SEND_MESSAGE],
+          operations: [SessionAccess_Operation.SEND_INBOX_MESSAGE],
           targetIdentity: { name: "test-message-recipient", uid: "00000000-0000-4000-8000-000000000002" },
         },
       },

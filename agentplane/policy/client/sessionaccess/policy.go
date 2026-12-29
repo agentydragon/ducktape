@@ -13,10 +13,10 @@ type (
 )
 
 const (
-	Read        = sessionrule.Read
-	Control     = sessionrule.Control
-	Create      = sessionrule.Create
-	SendMessage = sessionrule.SendMessage
+	Read             = sessionrule.Read
+	Control          = sessionrule.Control
+	Create           = sessionrule.Create
+	SendInboxMessage = sessionrule.SendInboxMessage
 )
 
 func NewIndex() *reader.Index[Rule] {
@@ -32,7 +32,7 @@ func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
 	if caller.UID == "" {
 		return nil
 	}
-	scope := Scope{caller: Read | Control | SendMessage}
+	scope := Scope{caller: Read | Control | SendInboxMessage}
 	if index != nil {
 		for _, grant := range index.Grants(caller) {
 			for _, set := range grant.Sets {

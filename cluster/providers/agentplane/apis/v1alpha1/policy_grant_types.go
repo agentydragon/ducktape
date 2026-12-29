@@ -74,7 +74,7 @@ type SessionAccess struct {
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=4
-	// +kubebuilder:validation:items:Enum=OPERATION_READ;OPERATION_CONTROL;OPERATION_CREATE;OPERATION_SEND_MESSAGE
+	// +kubebuilder:validation:items:Enum=OPERATION_READ;OPERATION_CONTROL;OPERATION_CREATE;OPERATION_SEND_INBOX_MESSAGE
 	Operations     []string        `json:"operations"`
 	TargetIdentity SessionIdentity `json:"targetIdentity"`
 }

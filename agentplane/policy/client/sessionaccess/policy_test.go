@@ -19,7 +19,7 @@ func TestIdentityGrants(t *testing.T) {
 	check := func(want Permission) {
 		t.Helper()
 		scope := Resolve(index, caller)
-		if scope[caller] != Read|Control|SendMessage || scope[worker] != want ||
+		if scope[caller] != Read|Control|SendInboxMessage || scope[worker] != want ||
 			scope[reader.Identity{UID: "replacement"}] != 0 {
 			t.Fatalf("scope = %v, want worker permissions %d and only implicit self access", scope, want)
 		}
@@ -29,7 +29,7 @@ func TestIdentityGrants(t *testing.T) {
 		index.PutPolicySet(&policypb.PolicySet{
 			Identity: identity,
 			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-				{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{map[string]resourcepb.SessionAccess_Operation{"read": resourcepb.SessionAccess_OPERATION_READ, "control": resourcepb.SessionAccess_OPERATION_CONTROL, "create": resourcepb.SessionAccess_OPERATION_CREATE, "send_message": resourcepb.SessionAccess_OPERATION_SEND_MESSAGE}[op]}, TargetIdentity: &resourcepb.SessionIdentity{Name: name, Uid: worker.UID}}}},
+				{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{map[string]resourcepb.SessionAccess_Operation{"read": resourcepb.SessionAccess_OPERATION_READ, "control": resourcepb.SessionAccess_OPERATION_CONTROL, "create": resourcepb.SessionAccess_OPERATION_CREATE, "send_inbox_message": resourcepb.SessionAccess_OPERATION_SEND_INBOX_MESSAGE}[op]}, TargetIdentity: &resourcepb.SessionIdentity{Name: name, Uid: worker.UID}}}},
 			}},
 		})
 		index.PutBinding(&policypb.PolicyBinding{
@@ -48,11 +48,11 @@ func TestIdentityGrants(t *testing.T) {
 	check(Control | Read)
 	bind("create", "")
 	check(Create | Control | Read)
-	bind("send_message", "")
-	check(Create | Control | Read | SendMessage)
+	bind("send_inbox_message", "")
+	check(Create | Control | Read | SendInboxMessage)
 	bind("read", "")
 	index.DeleteBinding("control")
-	check(Create | Read | SendMessage)
+	check(Create | Read | SendInboxMessage)
 	index.DeleteIdentity(worker.UID)
 	index.PutIdentity("replacement")
 	check(0)
@@ -80,7 +80,7 @@ func TestSelfTargetGrantsCreateOnEachSubjectOnly(t *testing.T) {
 	})
 	for _, caller := range []reader.Identity{first, second} {
 		scope := Resolve(index, caller)
-		if len(scope) != 1 || scope[caller] != Read|Control|SendMessage|Create {
+		if len(scope) != 1 || scope[caller] != Read|Control|SendInboxMessage|Create {
 			t.Errorf("Resolve(%v) = %v, want only create, read, control and send on itself", caller, scope)
 		}
 	}
@@ -104,7 +104,7 @@ func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
 		"self with name":      {create, &resourcepb.SessionIdentity{Self: true, Name: "worker"}},
 		"self read":           {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_READ}, &resourcepb.SessionIdentity{Self: true}},
 		"self create+control": {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CREATE, resourcepb.SessionAccess_OPERATION_CONTROL}, &resourcepb.SessionIdentity{Self: true}},
-		"self send":           {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_SEND_MESSAGE}, &resourcepb.SessionIdentity{Self: true}},
+		"self send":           {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_SEND_INBOX_MESSAGE}, &resourcepb.SessionIdentity{Self: true}},
 	} {
 		if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: tc.operations, TargetIdentity: tc.target}}}); err == nil {
 			t.Errorf("accepted %s", name)

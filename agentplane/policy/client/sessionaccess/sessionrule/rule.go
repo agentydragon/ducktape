@@ -17,8 +17,8 @@ const (
 	Read Permission = 1 << iota
 	Control
 	Create
-	// SendMessage appends messages to the target Identity's Session inboxes.
-	SendMessage
+	// SendInboxMessage appends messages to the target Identity's Session inboxes.
+	SendInboxMessage
 )
 
 type Rule struct {
@@ -49,8 +49,8 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 			bit = Control
 		case resourcepb.SessionAccess_OPERATION_CREATE:
 			bit = Create
-		case resourcepb.SessionAccess_OPERATION_SEND_MESSAGE:
-			bit = SendMessage
+		case resourcepb.SessionAccess_OPERATION_SEND_INBOX_MESSAGE:
+			bit = SendInboxMessage
 		default:
 			return Rule{}, fmt.Errorf("unknown session_access operation %q", op)
 		}

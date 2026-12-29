@@ -350,7 +350,7 @@ refuses a message without an Environment, and the
   original provenance. Changing the body or label conflicts. An Identity caller retrieves
   a receipt by message ID and sender Identity UID, independent of the sending Environment.
 - **Recipient.** The Session's execution Identity can send to itself without a grant.
-  Other senders need a Session grant with `send_message` on the recipient's Identity.
+  Other senders need a Session grant with `send_inbox_message` on the recipient's Identity.
   Removing the sender owner check would expand admission even for self-mail. Decide who may
   send to an unattached Session before changing these rules.
 - **Optional provenance rollout.** After the sender policy decision, relax the storage check

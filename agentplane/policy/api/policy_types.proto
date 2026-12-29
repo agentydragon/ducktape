@@ -252,7 +252,7 @@ message SessionAccess {
     OPERATION_CONTROL = 2;
     OPERATION_CREATE = 3;
     // Append messages to the target Identity's Session inboxes.
-    OPERATION_SEND_MESSAGE = 4;
+    OPERATION_SEND_INBOX_MESSAGE = 4;
   }
   repeated Operation operations = 1;
   SessionIdentity target_identity = 2;

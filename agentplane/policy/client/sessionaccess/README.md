@@ -19,10 +19,10 @@ operations: [control]
   Placement and setup authorization still apply. A creation receipt grants no subsequent access.
   With `targetIdentity: {self: true}`, one set bound to all Identities lets each create Sessions
   as itself and as no other. Self takes only create.
-- **send_message** permits appending messages to the target's Session inboxes, independently of the others.
+- **send_inbox_message** permits appending messages to the target's Session inboxes, independently of the others.
   A message is content for the recipient to weigh, not a command it must run.
 
-An authenticated Identity has read, control and send_message over its own Sessions. Explicit operations union
+An authenticated Identity has read, control and send_inbox_message over its own Sessions. Explicit operations union
 across active bindings. No grant follows a target name through Identity replacement. History uses
 the recorded execution Identity even after closure or Environment removal. The number of attached
 Environments does not affect the decision. A command can still fail because execution is unavailable.

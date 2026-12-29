@@ -286,9 +286,9 @@ func checkGrants(t *testing.T, a admission) {
 	}
 	create := []any{"OPERATION_CREATE"}
 	check("session-self-create", true, sessionTarget(create, object{"self": true}))
-	check("session-send", true, sessionTarget([]any{"OPERATION_SEND_MESSAGE"}, object{"uid": uid}))
-	check("session-every-operation", true, sessionTarget([]any{"OPERATION_READ", "OPERATION_CONTROL", "OPERATION_CREATE", "OPERATION_SEND_MESSAGE"}, object{"uid": uid}))
-	check("session-self-send", false, sessionTarget([]any{"OPERATION_SEND_MESSAGE"}, object{"self": true}))
+	check("session-send", true, sessionTarget([]any{"OPERATION_SEND_INBOX_MESSAGE"}, object{"uid": uid}))
+	check("session-every-operation", true, sessionTarget([]any{"OPERATION_READ", "OPERATION_CONTROL", "OPERATION_CREATE", "OPERATION_SEND_INBOX_MESSAGE"}, object{"uid": uid}))
+	check("session-self-send", false, sessionTarget([]any{"OPERATION_SEND_INBOX_MESSAGE"}, object{"self": true}))
 	check("session-self-read", false, sessionTarget([]any{"OPERATION_CREATE", "OPERATION_READ"}, object{"self": true}))
 	check("session-self-uid", false, sessionTarget(create, object{"self": true, "uid": uid}))
 	check("session-self-name", false, sessionTarget(create, object{"self": true, "name": "worker"}))

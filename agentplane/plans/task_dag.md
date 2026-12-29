@@ -598,7 +598,7 @@ co-resident Sessions. Opening a Session as part of launch adds `THREAD_CREATE_AU
 
 Review the operator's October 2026 questions.
 
-- Should requested messaging become the default? Compare an explicit `send_message` grant on the
+- Should requested messaging become the default? Compare an explicit `send_inbox_message` grant on the
   new worker's Identity with no default. Preserve the current opt-in until review.
 - Which templates, PolicySets and tags may a launcher assign, to how many workers?
   Compare per-launch approval with explicit `bind`-like rights. Could an orchestrator without
@@ -2386,7 +2386,7 @@ binding and recovery. Preserve presets and show the scope of shared grants.
 
 **Direct target selected (operator, 2026-12-19).** Use recorded execution
 Identity for [Session access](../policy/client/sessionaccess/README.md), mailbox sends included
-(its `send_message` operation; inbox tags removed, operator 2026-12-29). Decide launcher lifetime
+(its `send_inbox_message` operation; inbox tags removed, operator 2026-12-29). Decide launcher lifetime
 independently.
 
 Choose what to group, who owns membership and grants, and whether to reshape

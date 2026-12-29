@@ -37,7 +37,7 @@ External names such as DNS hosts are not Agentplane UIDs.
 ```yaml
 type: session_access
 targetIdentityUid: 10000000-0000-4000-8000-000000000001
-operations: [send_message, read]
+operations: [send_inbox_message, read]
 ```
 
 This grants the subject two independent permissions across current and future
@@ -46,7 +46,7 @@ The Dispatcher and History use its recorded execution Identity, regardless of wh
 the Session runs. The example lets the caller message the worker and read its History.
 It cannot direct the worker to run a command.
 
-- `send_message` permits delivery to a Session inbox. It implies no read, acknowledgement,
+- `send_inbox_message` permits delivery to a Session inbox. It implies no read, acknowledgement,
   control or wake permission.
 - `read` covers Session records, command receipts and History.
 - `control` includes read and can direct the worker to use its privileges. It does
@@ -117,5 +117,5 @@ Session's execution Identity, generation and exact destination.
    attribution, accepted receipts and idempotency keys.
 
 **Review question:** adopt the finite variants above? Direct mail is already under
-`session_access` (`send_message`, operator 2026-12-29). This proposal adds neither an
+`session_access` (`send_inbox_message`, operator 2026-12-29). This proposal adds neither an
 all-Identities wildcard nor editable Identity tags.

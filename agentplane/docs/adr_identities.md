@@ -67,7 +67,7 @@ Environment, open Session or Connection names it (2026-11-30;
 An Identity is the isolation boundary (2026-11-10). A Session has one Identity; Sessions sharing an
 Identity have the same access, so isolation means different Identities. Several environments may be
 bound to one Identity. Sessions of the same Identity may message each other without a grant; a
-cross-Identity send needs a Session grant with `send_message` on the recipient's Identity. Acting
+cross-Identity send needs a Session grant with `send_inbox_message` on the recipient's Identity. Acting
 in a workload is implied for its bound Identity; explicit lifecycle control needs a grant
 ([environment rules](adr_environment_rules.md)).
 

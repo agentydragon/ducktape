@@ -274,7 +274,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if err := s.PolicyReady(); err != nil {
 		return rpcerror.Fail(ctx, codes.Unavailable, "message grants are unavailable", err)
 	}
-	if !sessionaccess.Resolve(s.SessionRules, identityKey(sender)).Allows(identityKey(session.ExecutionIdentity), sessionaccess.SendMessage) {
+	if !sessionaccess.Resolve(s.SessionRules, identityKey(sender)).Allows(identityKey(session.ExecutionIdentity), sessionaccess.SendInboxMessage) {
 		return status.Error(codes.PermissionDenied, "caller may not message this Session")
 	}
 	return nil

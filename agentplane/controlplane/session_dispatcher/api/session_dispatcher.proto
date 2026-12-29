@@ -279,7 +279,7 @@ service SessionDispatcherService {
   // A delegated Action sends as the authenticated Identity without Environment attribution.
   // An Identity workload sends as itself: its credential names the sender and its Environment, and the
   // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
-  // Identity without a grant; any other Identity needs a Session grant with `OPERATION_SEND_MESSAGE` on the
+  // Identity without a grant; any other Identity needs a Session grant with `OPERATION_SEND_INBOX_MESSAGE` on the
   // Session's execution Identity, else `PERMISSION_DENIED`. A Dispatcher service caller
   // supplies an already verified sender UID. Names, when supplied with UIDs,
   // are checked labels. A retry retains the first message's attribution.

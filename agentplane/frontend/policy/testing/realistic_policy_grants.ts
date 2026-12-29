@@ -247,7 +247,7 @@ const definitions: [string, JsonValue[]][] = [
     [
       {
         session: {
-          operations: ["OPERATION_SEND_MESSAGE"],
+          operations: ["OPERATION_SEND_INBOX_MESSAGE"],
           targetIdentity: { name: "public-coder", uid: "30000000-0000-4000-8000-000000000001" },
         },
       },
