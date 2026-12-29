@@ -127,10 +127,8 @@ ts_library(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "command_delivery_controls.ts",
-        "command_delivery_entry.ts",
-    ],
+    srcs = ["command_delivery_controls.ts"],
+    expose = "deliveryControls",
     suite = "command_delivery",
     title = "history",
     deps = [
@@ -147,10 +145,8 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "history_connection_controls.ts",
-        "history_connection_entry.ts",
-    ],
+    srcs = ["history_connection_controls.ts"],
+    expose = "historyControls",
     suite = "history_connection",
     title = "history",
     deps = [
@@ -174,10 +170,8 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "session_archive_controls.ts",
-        "session_archive_entry.ts",
-    ],
+    srcs = ["session_archive_controls.ts"],
+    expose = "archiveControls",
     suite = "session_archive",
     title = "session archive",
     deps = [
@@ -187,10 +181,8 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "session_inventory_controls.ts",
-        "session_inventory_entry.ts",
-    ],
+    srcs = ["session_inventory_controls.ts"],
+    expose = "inventory",
     suite = "session_inventory",
     title = "session inventory",
     deps = [
@@ -202,10 +194,8 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "session_dispatcher_controls.ts",
-        "session_dispatcher_entry.ts",
-    ],
+    srcs = ["session_dispatcher_controls.ts"],
+    expose = "dispatcher",
     suite = "session_dispatcher",
     title = "session dispatcher",
     deps = [

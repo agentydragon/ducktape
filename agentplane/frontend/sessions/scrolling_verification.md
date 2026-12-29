@@ -9,7 +9,7 @@ plan. It alone writes scroll positions. A stable scrollbar gutter prevents overf
 
 Inspect the **Session history** region. `data-scroll-mode` is `following` at the tail or `reading`
 away from it. For a line's resting position, use
-[`holding_still`](testing/history_interactions.py). By default it waits for
+[`holdingStill`](visual/history_gestures.ts). By default it waits for
 `data-layout-settled=true` before measuring drift. That covers mounted rows, their scroll correction
 and their busy content. Off-screen rows and undrawn lines in wrapped CodeMirror blocks can still
 change height. See the [scrolling review scenes](../AGENTS.md#scrolling-review-scenes).

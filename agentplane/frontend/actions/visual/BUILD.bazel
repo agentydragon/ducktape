@@ -99,20 +99,16 @@ agentplane_visual_bundle(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "action_presentation_controls.ts",
-        "action_presentation_entry.ts",
-    ],
+    srcs = ["action_presentation_controls.ts"],
+    expose = "presentation",
     suite = "action_presentation",
     title = "action presentation",
     deps = ["//agentplane/frontend/testing:visual_app"],
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "action_approvals_controls.ts",
-        "action_approvals_entry.ts",
-    ],
+    srcs = ["action_approvals_controls.ts"],
+    expose = "approvals",
     suite = "action_approvals",
     title = "action approvals",
     deps = [
@@ -122,10 +118,8 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "action_audit_controls.ts",
-        "action_audit_entry.ts",
-    ],
+    srcs = ["action_audit_controls.ts"],
+    expose = "audit",
     suite = "action_audit",
     title = "action audit",
     deps = [
@@ -135,10 +129,8 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "mcp_servers_controls.ts",
-        "mcp_servers_entry.ts",
-    ],
+    srcs = ["mcp_servers_controls.ts"],
+    expose = "mcp",
     suite = "mcp_servers",
     title = "mcp servers",
     deps = ["//agentplane/frontend/testing:visual_app"],

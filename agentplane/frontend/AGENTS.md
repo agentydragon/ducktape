@@ -19,7 +19,9 @@ visual tests disable animations).
 
 Put production-facing Playwright specs, browser entries and Bazel test targets in the feature's `visual/` package.
 Reserve `testing/` for shared fixtures, helpers and tests of that infrastructure. Use
-`agentplane_ts_visual_test` for a dedicated bundle. For Action renderer examples, add a case
+`agentplane_ts_visual_test` for a dedicated bundle. If the entry only exposes controls, pass `expose = "mcp"`
+for `window.mcp` and supply just `mcp_servers_controls.ts` in `srcs`. Keep a handwritten
+entry for custom initialization. For Action renderer examples, add a case
 to the provider's existing spec. Run a single target or use `--test_tag_filters=visual` on
 `//agentplane/frontend/...`.
 

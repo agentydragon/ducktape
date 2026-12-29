@@ -40,10 +40,8 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "environment_identity_controls.ts",
-        "environment_identity_entry.ts",
-    ],
+    srcs = ["environment_identity_controls.ts"],
+    expose = "identityControls",
     suite = "environment_identity",
     title = "environment identity",
     deps = [
@@ -53,30 +51,24 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "volumes_controls.ts",
-        "volumes_entry.ts",
-    ],
+    srcs = ["volumes_controls.ts"],
+    expose = "volumes",
     suite = "volumes",
     title = "volumes",
     deps = ["//agentplane/frontend/testing:visual_app"],
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "environment_resources_controls.ts",
-        "environment_resources_entry.ts",
-    ],
+    srcs = ["environment_resources_controls.ts"],
+    expose = "resourcesControls",
     suite = "environment_resources",
     title = "environment resources",
     deps = ["//agentplane/frontend/testing:visual_app"],
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "environment_inventory_controls.ts",
-        "environment_inventory_entry.ts",
-    ],
+    srcs = ["environment_inventory_controls.ts"],
+    expose = "environments",
     suite = "environment_inventory",
     title = "environment inventory",
     deps = [
@@ -86,10 +78,8 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = [
-        "environment_launch_controls.ts",
-        "environment_launch_entry.ts",
-    ],
+    srcs = ["environment_launch_controls.ts"],
+    expose = "launch",
     suite = "environment_launch",
     title = "environment launch",
     deps = [

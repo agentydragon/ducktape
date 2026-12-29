@@ -1,6 +1,7 @@
 """Agentplane browser harnesses for Playwright visual tests."""
 
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
@@ -24,19 +25,35 @@ def agentplane_visual_bundle(name, entry_point, output_dir, deps):
     native.filegroup(name = name + "_js", testonly = True, srcs = [script])
     native.filegroup(name = name + "_css", testonly = True, srcs = [stylesheet])
 
-def agentplane_ts_visual_test(suite, title, srcs, deps):
-    """Pair a Vitest spec with its own browser entry and the common HTML shell."""
+def agentplane_ts_visual_test(suite, title, srcs, deps, expose = None):
+    """Pair a Vitest spec with a browser entry and the common HTML shell.
+
+    With expose, publish the suite's controls module as window[expose].
+    Otherwise the suite provides its own entry for custom initialization.
+    """
     ts_library(
         name = suite + "_entry",
         srcs = srcs,
         tsconfig = "//agentplane/frontend:tsconfig",
         deps = deps,
     )
+    entry = suite + "_entry.js"
+    bundle_deps = [":" + suite + "_entry"]
+    if expose:
+        write_file(
+            name = suite + "_bootstrap",
+            out = entry,
+            content = [
+                'import * as controls from "./%s_controls";' % suite,
+                'window["%s"] = controls;' % expose,
+            ],
+        )
+        bundle_deps.append(entry)
     agentplane_visual_bundle(
         name = suite + "_bundle",
-        entry_point = suite + "_entry.js",
+        entry_point = entry,
         output_dir = suite,
-        deps = [":" + suite + "_entry"],
+        deps = bundle_deps,
     )
     copy_file(
         name = suite + "_index",
