@@ -255,6 +255,7 @@ def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: s
         environments=ServiceActionGroupProps(action_profiles={action: frozenset(profiles)}),
         sessions=None,
         history=None,
+        history_wait=None,
     )
     isolated = replace(
         env, actions=configured, volume_managers=frozenset(), direct_creators=frozenset(), service_deleters=frozenset()
