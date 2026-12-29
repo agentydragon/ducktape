@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 // TestOwnerAgainstThePolicyServiceDatabaseBackend runs the Owner over the real PolicyService on PostgreSQL: the
 // delete rule, the incarnation fence and the sync repair are the server's, not a fake's.
 func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
-	peer := policyservice.ServeClaimOwner(t, policyNamespace, peertls.EnvironmentControllerURI, "sandbox")
+	peer := policyservice.ServeClaimOwner(t, policyNamespace, peertls.EnvironmentControllerURI, "environment")
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
