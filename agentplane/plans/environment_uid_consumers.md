@@ -5,22 +5,11 @@ and tags. Inventory both `sandbox_uid` and `sandboxUid` in retained JSON and
 external clients before changing a spelling. A binary-compatible rename still
 changes generated accessors.
 
-## Runtime status detail
-
-- **[EnvironmentIncarnationChanged](../env/api/executor.proto), tag 1.**
-  [Runtime](../env/runtime/internal/coordinator/forward.go) and
-  [Runtime Gateway](../controlplane/environments/runtimeproxy/forwarding/executor.go) attach this status
-  detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
-  checks the destination UID before rebinding. Retain its reader for the old
-  `SandboxIncarnationChanged` type URL until no running Runtime sends it.
-
 ## Check independently before changing names
 
 - **Runtime and app.** Keep the [watch UID tags](../env/api/environment_runtime.proto)
   and [direct-call metadata](../env/runtime/control/server.go) separate.
-  The proxy sends `agentplane-environment-uid` and `agentplane-sandbox-uid` until older
-  Runtimes drain. Current Runtimes require the Environment header. If both are present,
-  each must contain the same single nonempty UID.
+  The proxy sends `agentplane-environment-uid`, which Runtimes require.
   [App `CreateSessionRequest.environment_uid`](../app/api/app_service.proto)
   is binary tag 3 (`environmentUid` in JSON), outside the nested SessionSpec Struct.
 - **CLI and Actions.** [Session creation](../cli/internal/session_dispatcher/session_dispatcher.go)
@@ -35,12 +24,6 @@ changes generated accessors.
   [executor intent](../sampler/internal/executor/transport/session.go) and
   `environment_uid` in [recovery evidence](../sampler/internal/sessionstore/recovery.go).
   Older evidence can still contain `sandbox_uid`. Check both spellings when inspecting retained rows.
-- **Workload labels.** The [controller label](../controlplane/environments/client/reference/environment.go)
-  `agentplane.allegedly.works/sandbox-uid` is read by the
-  [launcher relay](../../cluster/cdk8s/agentplane/launcher_relay.py) and
-  [app console](../app/internal/environments/console.go). Existing workloads can outlive
-  a rollout. The [Langfuse settings](../frontend/observability/langfuse_search.ts)
-  instead select the acting Identity UID.
 - **Database.** The [Dispatcher baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)
   stores `sandbox_uid` in `session`, `dispatch`,
   `wake_attempt` and `service_wake_attempt`. Migrations 68 and 69 moved deletion and

@@ -303,7 +303,7 @@ another transport. No per-Environment control Service is created.
   compute, including a recovery start to seal Sessions. Its binary `launch.pb` carries the exact
   Environment name and UID, the issued control URI, Session storage scope and optional HarnessStore
   Volume UID. Pending issuance leaves the previous file intact. A Pod mounts it read-only
-  in the `environment-runtime` container. A KubeVirt VM
+  at `/run/agentplane/launch` in the `environment-runtime` container. A KubeVirt VM
   gets a virtio disk with serial `agentplane-launch`. A Pod setup missing that container or
   defining the launch volume itself cannot start.
 - A ConfigMap of that name that the Environment does not own starts nothing.

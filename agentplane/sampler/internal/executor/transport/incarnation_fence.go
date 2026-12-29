@@ -122,13 +122,8 @@ func environmentIncarnationChanged(err error, scope *executorpb.ExecutionScope) 
 			continue
 		}
 		for _, detail := range statusValue.Details() {
-			var changed *executorpb.EnvironmentIncarnationChanged
-			switch value := detail.(type) {
-			case *executorpb.EnvironmentIncarnationChanged:
-				changed = value
-			case *executorpb.SandboxIncarnationChanged:
-				changed = &executorpb.EnvironmentIncarnationChanged{EnvironmentUid: value.GetSandboxUid(), IncarnationUid: value.GetIncarnationUid()}
-			default:
+			changed, ok := detail.(*executorpb.EnvironmentIncarnationChanged)
+			if !ok {
 				continue
 			}
 			if changed.GetEnvironmentUid() != scope.GetDestination().GetTarget().GetUid() || changed.GetIncarnationUid() == "" || changed.GetIncarnationUid() == scope.GetExpectedIncarnationUid() {

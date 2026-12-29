@@ -355,7 +355,7 @@ flowchart LR
 ```
 
 Managed Pod and guest callers receive `AGENTPLANE_SESSIONS_URL` at
-`sessions.<namespace>.svc.cluster.local:8080`. The egress sidecar or launcher relay maps that
+`controlplane.<namespace>.svc.cluster.local:8080`. The egress sidecar or launcher relay maps that
 origin through central CONNECT and presents its Runner SVID to the Sessions listener. The central
 proxy carries the destination TLS bytes opaquely. In staging, Sessions uses its outbound service SVID
 to resolve the live workload credential through PolicyService in `agentplane-staging`, which holds the

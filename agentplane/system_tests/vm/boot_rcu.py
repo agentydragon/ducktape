@@ -33,7 +33,7 @@ FULL_SUITE_MAX_LAUNCHERS = 8
 FULL_SUITE_SUMMARY_BYTES = 16 * 1024
 FULL_SUITE_MAX_SERIAL_FILES = 16
 FULL_SUITE_MAX_SERIAL_BYTES = 32 * 1024 * 1024
-ENVIRONMENT_UID_LABEL = "agentplane.allegedly.works/sandbox-uid"
+ENVIRONMENT_UID_LABEL = "agentplane.allegedly.works/environment-uid"
 
 
 def _launcher_pod(kubectl: Callable[..., str], namespace: str, vmi_uid: str) -> tuple[str, str] | None:

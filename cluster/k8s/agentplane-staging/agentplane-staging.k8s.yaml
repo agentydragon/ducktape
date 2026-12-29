@@ -3533,17 +3533,6 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: sandbox-tool-config
-  namespace: agentplane-staging
-data:
-  bazel.bazelrc: |
-    startup --host_jvm_args=-Djavax.net.ssl.trustStore=/run/agentplane/trust/ca-certificates.p12
-    common --test_env=HTTP_PROXY --test_env=HTTPS_PROXY --test_env=http_proxy --test_env=https_proxy --test_env=NO_PROXY --test_env=no_proxy --test_env=SSL_CERT_FILE --test_env=NODE_EXTRA_CA_CERTS --test_env=CURL_CA_BUNDLE --test_env=GIT_SSL_CAINFO --test_env=REQUESTS_CA_BUNDLE
-immutable: false
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: environment-tool-config
   namespace: agentplane-staging
 data:
@@ -3903,20 +3892,6 @@ metadata:
   labels:
     app.kubernetes.io/name: controlplane
   name: controlplane
-  namespace: agentplane-staging
-spec:
-  ports:
-    - name: grpc
-      port: 8080
-      protocol: TCP
-      targetPort: 8080
-  selector:
-    app.kubernetes.io/name: controlplane
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: sessions
   namespace: agentplane-staging
 spec:
   ports:
@@ -9441,7 +9416,7 @@ spec:
       name: vmOwner
     - expression: resource.Get('kubevirt.io/v1', 'virtualmachines', request.namespace, variables.vmOwner.name)
       name: vm
-    - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox-uid']
+    - expression: variables.vm.metadata.labels['agentplane.allegedly.works/environment-uid']
       name: environmentUID
     - expression: "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])"
       name: vmiVolumes
@@ -9511,7 +9486,7 @@ spec:
       name: vmOwner
     - expression: resource.Get('kubevirt.io/v1', 'virtualmachines', request.namespace, variables.vmOwner.name)
       name: vm
-    - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox-uid']
+    - expression: variables.vm.metadata.labels['agentplane.allegedly.works/environment-uid']
       name: environmentUID
     - expression: "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])"
       name: vmiVolumes

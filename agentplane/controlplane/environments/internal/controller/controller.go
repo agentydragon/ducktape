@@ -555,11 +555,7 @@ func render(environment *environmentapi.Environment, setup *corev1.PodTemplateSp
 
 // Children belong to one Environment UID, even when the name is reused.
 func environmentLabels(environment *environmentapi.Environment) map[string]string {
-	return map[string]string{
-		reference.EnvironmentOwnerUIDLabel: string(environment.UID),
-
-		reference.EnvironmentUIDLabel: string(environment.UID),
-	}
+	return map[string]string{reference.EnvironmentUIDLabel: string(environment.UID)}
 }
 
 // ownedBy reports whether obj is the Environment's: it carries the Environment's UID label.

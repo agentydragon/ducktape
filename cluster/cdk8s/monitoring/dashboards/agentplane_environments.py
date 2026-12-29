@@ -5,15 +5,14 @@ from grafana_foundation_sdk.models import dashboard
 from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
 
 # The environments controller labels every environment Pod with the
-# controller-assigned Environment UID (agentplane.allegedly.works/sandbox-uid); the
-# app calls these workloads Environments, and this dashboard uses that name
-# while the wire label keeps its Sandbox spelling. kube-state-metrics exports
+# controller-assigned Environment UID (agentplane.allegedly.works/environment-uid).
+# kube-state-metrics exports
 # the allowlisted label on kube_pod_labels. cAdvisor series carry no pod
 # labels, so this join is what attributes container usage to an environment:
 # it collapses duplicate kube-state-metrics scrapes and carries the
 # environment name across. The label value is one per Pod, so the join adds
 # no series cardinality.
-_ENVIRONMENT_LABEL = "label_agentplane_allegedly_works_sandbox_uid"
+_ENVIRONMENT_LABEL = "label_agentplane_allegedly_works_environment_uid"
 _ENVIRONMENT_JOIN = (
     f"on (namespace, pod) group_left({_ENVIRONMENT_LABEL}) "
     f"max by (namespace, pod, {_ENVIRONMENT_LABEL}) "
@@ -36,7 +35,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "CPU and memory used by agentplane environments. Each environment runs as a Pod "
         "(KubeVirt environments through their launcher Pods, where the host-side "
         "process footprint stands in for guest usage), and cAdvisor container usage is "
-        "joined to the controller-set agentplane.allegedly.works/sandbox-uid label on "
+        "joined to the controller-set agentplane.allegedly.works/environment-uid label on "
         "kube_pod_labels. An environment leaves the panels when its Pod stops reporting.",
         "environments",
         crosshair=True,

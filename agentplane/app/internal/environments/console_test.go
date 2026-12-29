@@ -36,7 +36,7 @@ func withInstance(t *testing.T, attach http.HandlerFunc, metadata func(int32) (s
 		}
 		uid, owner := metadata(reads.Add(1))
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"apiVersion":"kubevirt.io/v1","kind":"VirtualMachineInstance","metadata":{"name":"environment-vmi","namespace":"environment-ns","uid":%q,"labels":{"agentplane.allegedly.works/sandbox-uid":%q}}}`, uid, owner)
+		fmt.Fprintf(w, `{"apiVersion":"kubevirt.io/v1","kind":"VirtualMachineInstance","metadata":{"name":"environment-vmi","namespace":"environment-ns","uid":%q,"labels":{"agentplane.allegedly.works/environment-uid":%q}}}`, uid, owner)
 	})
 	t.Helper()
 	server := httptest.NewServer(handler)

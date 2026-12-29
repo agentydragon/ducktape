@@ -157,8 +157,8 @@ func TestOpenSessionTransportFailurePreservesFailurePhase(t *testing.T) {
 func TestEnsureSessionPreservesIncarnationFenceAndJournalFailure(t *testing.T) {
 	journalFailure := errors.New("fake incarnation-fence journal failure")
 	journal := &memoryJournal{finishErr: journalFailure}
-	changed, err := status.New(codes.FailedPrecondition, "fake Environment incarnation changed").WithDetails(&executorpb.SandboxIncarnationChanged{
-		SandboxUid: "fake-environment", IncarnationUid: "fake-replacement",
+	changed, err := status.New(codes.FailedPrecondition, "fake Environment incarnation changed").WithDetails(&executorpb.EnvironmentIncarnationChanged{
+		EnvironmentUid: "fake-environment", IncarnationUid: "fake-replacement",
 	})
 	if err != nil {
 		t.Fatal(err)

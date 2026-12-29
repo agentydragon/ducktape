@@ -25,12 +25,6 @@ message EnvironmentIncarnationChanged {
   string incarnation_uid = 2;
 }
 
-// Keep the original gRPC status type URL for running Runtimes.
-message SandboxIncarnationChanged {
-  string sandbox_uid = 1;
-  string incarnation_uid = 2;
-}
-
 // A verified, scoped execution request was refused before native dispatch.
 // Gateway attaches route/lifecycle states after caller authorization and exact Environment UID
 // resolution; a scoped Runtime may attach a local readiness state before native dispatch. It

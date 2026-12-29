@@ -18,9 +18,7 @@ import (
 const (
 	// EnvironmentRuntimeContainer is the setup container that gets the launch file.
 	EnvironmentRuntimeContainer = "environment-runtime"
-	// Persisted Pod setups can still request the previous mount.
-	legacyLaunchMountPath = "/run/agentplane/sandbox"
-	LaunchMountPath       = "/run/agentplane/launch"
+	LaunchMountPath             = "/run/agentplane/launch"
 	// LaunchFile is the key of the Environment's launch ConfigMap that the Environment Runtime reads.
 	// A VM guest finds the same file on the disk of serial
 	// LaunchDiskSerial, mounted at the same LaunchMountPath by agentplane/env/images/vm.nix.
@@ -74,19 +72,8 @@ func withLaunch(environment *environmentapi.Environment, spec *corev1.PodSpec) *
 			LocalObjectReference: corev1.LocalObjectReference{Name: LaunchConfigMapName(environment.Name)},
 		}},
 	})
-	// Persisted Pod setups carry the Runtime arguments. Only switch mounts for
-	// the new launch file; never let a setup choose an arbitrary mount path.
-	mountPath := legacyLaunchMountPath
-	args := spec.Containers[i].Args
-	const file = LaunchMountPath + "/" + LaunchFile
-	for j, arg := range args {
-		if arg == "--launch-file="+file || (arg == "--launch-file" && j+1 < len(args) && args[j+1] == file) {
-			mountPath = LaunchMountPath
-			break
-		}
-	}
 	spec.Containers[i].VolumeMounts = append(spec.Containers[i].VolumeMounts, corev1.VolumeMount{
-		Name: launchVolume, MountPath: mountPath, ReadOnly: true,
+		Name: launchVolume, MountPath: LaunchMountPath, ReadOnly: true,
 	})
 	return nil
 }

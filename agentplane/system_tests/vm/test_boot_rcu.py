@@ -116,7 +116,7 @@ def _launcher_pod_json(*, pod_uid: str = "pod-uid", vmi_uid: str = "vmi-uid") ->
             "name": "virt-launcher-test",
             "uid": pod_uid,
             "labels": {
-                "agentplane.allegedly.works/sandbox-uid": "environment-a",
+                "agentplane.allegedly.works/environment-uid": "environment-a",
                 "kubevirt.io/created-by": vmi_uid,
                 "vmi.kubevirt.io/id": "test-vmi",
             },

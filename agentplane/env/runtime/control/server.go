@@ -30,10 +30,9 @@ import (
 )
 
 const (
-	EnvironmentMetadata       = "agentplane-environment-uid"
-	legacyEnvironmentMetadata = "agentplane-sandbox-uid"
-	IncarnationMetadata       = "agentplane-incarnation-uid"
-	BootMetadata              = "agentplane-environment-runtime-boot-id"
+	EnvironmentMetadata = "agentplane-environment-uid"
+	IncarnationMetadata = "agentplane-incarnation-uid"
+	BootMetadata        = "agentplane-environment-runtime-boot-id"
 
 	forwardHeartbeatInterval = 10 * time.Second
 	forwardWriteTimeout      = 10 * time.Second
@@ -165,7 +164,7 @@ func (s *Server) Authorize(ctx context.Context) (*Authorization, error) {
 	value := func(name string) (string, bool) {
 		return oneMetadataValue(values.Get(name))
 	}
-	environmentUID, environmentOK := environmentMetadataValue(values)
+	environmentUID, environmentOK := value(EnvironmentMetadata)
 	incarnationUID, incarnationOK := value(IncarnationMetadata)
 	bootID, bootOK := value(BootMetadata)
 	if !environmentOK || !incarnationOK || !bootOK {
@@ -223,18 +222,6 @@ func (s *Server) authorizeProxyPeer(ctx context.Context) error {
 		return status.Error(codes.Unauthenticated, "Runtime control peer is not an admitted Runtime proxy")
 	}
 	return nil
-}
-
-// Require the Environment UID. Proxies still sending both headers for older
-// Runtimes must never supply ambiguous fencing metadata.
-func environmentMetadataValue(md metadata.MD) (string, bool) {
-	uid, ok := oneMetadataValue(md[EnvironmentMetadata])
-	legacy, old := md[legacyEnvironmentMetadata]
-	if !old {
-		return uid, ok
-	}
-	previous, valid := oneMetadataValue(legacy)
-	return uid, ok && valid && uid == previous
 }
 
 func oneMetadataValue(values []string) (string, bool) {

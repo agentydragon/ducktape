@@ -63,10 +63,10 @@ func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 	checkLaunchPin(t, parsed, pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
 	var mounted bool
 	for _, mount := range pod.Spec.Containers[0].VolumeMounts {
-		mounted = mounted || mount.MountPath == legacyLaunchMountPath && mount.ReadOnly
+		mounted = mounted || mount.MountPath == LaunchMountPath && mount.ReadOnly
 	}
 	if !mounted {
-		t.Errorf("Environment Runtime container mounts = %v, want the launch ConfigMap at %s", pod.Spec.Containers[0].VolumeMounts, legacyLaunchMountPath)
+		t.Errorf("Environment Runtime container mounts = %v, want the launch ConfigMap at %s", pod.Spec.Containers[0].VolumeMounts, LaunchMountPath)
 	}
 	var found bool
 	for _, volume := range pod.Spec.Volumes {
@@ -139,26 +139,5 @@ func TestLaunchRejectsConflictingCredential(t *testing.T) {
 	}
 	if cm, _ := getLaunch(t, c); cm != nil {
 		t.Fatal("created a launch before checking the credential")
-	}
-}
-
-func TestLaunchMountFollowsStoredRuntimeArgs(t *testing.T) {
-	for _, tc := range []struct {
-		args  []string
-		mount string
-	}{
-		{[]string{"--launch-file", "/run/agentplane/sandbox/launch.pb"}, "/run/agentplane/sandbox"},
-		{[]string{"--launch-file", "/run/agentplane/launch/launch.pb"}, "/run/agentplane/launch"},
-		{[]string{"--launch-file=/run/agentplane/launch/launch.pb"}, "/run/agentplane/launch"},
-		{[]string{"--launch-file", "/state/launch.pb"}, "/run/agentplane/sandbox"},
-	} {
-		spec := corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer, Args: tc.args}}}
-		if problem := withLaunch(&environmentapi.Environment{}, &spec); problem != nil {
-			t.Fatal(problem)
-		}
-		mounts := spec.Containers[0].VolumeMounts
-		if len(mounts) != 1 || !mounts[0].ReadOnly || mounts[0].MountPath != tc.mount {
-			t.Fatalf("launch mounts for %v = %v, want read-only %s", tc.args, mounts, tc.mount)
-		}
 	}
 }
