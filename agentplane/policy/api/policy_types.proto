@@ -16,35 +16,35 @@ message Condition {
 
 // IdentitySpec remains a PolicyService resource payload, not a Kubernetes API type.
 message IdentitySpec {
-  string description = 1 [json_name = "description"];
+  string description = 1;
 }
 
 message EnvironmentTargets {
-  repeated EnvironmentTarget environments = 1 [json_name = "environments"];
-  bool all_environments = 2 [json_name = "allEnvironments"];
-  repeated string inbox_tags = 3 [json_name = "inboxTags"];
+  repeated EnvironmentTarget environments = 1;
+  bool all_environments = 2;
+  repeated string inbox_tags = 3;
 }
 
 message EnvironmentTarget {
-  string name = 1 [json_name = "name"];
-  string uid = 2 [json_name = "uid"];
+  string name = 1;
+  string uid = 2;
 }
 
 message EnvironmentSelector {
-  EnvironmentTarget environment = 1 [json_name = "environment"];
-  BoundIdentitySelector bound_identity = 2 [json_name = "boundIdentity"];
+  EnvironmentTarget environment = 1;
+  BoundIdentitySelector bound_identity = 2;
 }
 
 message BoundIdentitySelector {
-  string name = 1 [json_name = "name"];
-  bool self = 2 [json_name = "self"];
-  string uid = 3 [json_name = "uid"];
+  string name = 1;
+  bool self = 2;
+  string uid = 3;
 }
 
 message CredentialRef {
   reserved 1;
   reserved "name";
-  string uid = 2 [json_name = "uid"];
+  string uid = 2;
 }
 
 message ActionPolicy {
@@ -73,7 +73,7 @@ message ActionPolicy {
     map<string, EntityServices> entities = 2;
   }
 
-  optional string execution_profile_id = 7 [json_name = "executionProfileId"];
+  optional string execution_profile_id = 7;
   map<string, ActionNames> actions = 14;
 }
 
@@ -92,41 +92,41 @@ message PolicySetSpec {
 }
 
 message MissingRole {
-  string namespace = 1 [json_name = "namespace"];
-  string kind = 2 [json_name = "kind"];
-  string name = 3 [json_name = "name"];
+  string namespace = 1;
+  string kind = 2;
+  string name = 3;
 }
 
 message Status {
-  repeated Condition conditions = 1 [json_name = "conditions"];
-  repeated MissingRole missing_roles = 2 [json_name = "missingRoles"];
+  repeated Condition conditions = 1;
+  repeated MissingRole missing_roles = 2;
 }
 
 message IdentityRef {
-  string name = 1 [json_name = "name"];
-  string uid = 2 [json_name = "uid"];
+  string name = 1;
+  string uid = 2;
 }
 
 message Subject {
   reserved 1, 2;
   reserved "namespace", "name";
   oneof selector {
-    IdentityRef identity = 3 [json_name = "identity"];
+    IdentityRef identity = 3;
     // Privileged PolicyBinding authors only. Only true is valid.
     // Matches every live Identity, including future ones.
-    bool all_identities = 4 [json_name = "allIdentities"];
+    bool all_identities = 4;
   }
 }
 
 message SetReference {
-  string name = 1 [json_name = "name"];
-  string uid = 2 [json_name = "uid"];
+  string name = 1;
+  string uid = 2;
 }
 
 message PolicyBindingSpec {
-  Subject subject = 1 [json_name = "subject"];
-  google.protobuf.Timestamp expires_at = 3 [json_name = "expiresAt"];
-  repeated SetReference policy_set_refs = 5 [json_name = "policySetRefs"];
+  Subject subject = 1;
+  google.protobuf.Timestamp expires_at = 3;
+  repeated SetReference policy_set_refs = 5;
   reserved 2;
   reserved "policy_sets";
   reserved 4;
@@ -134,13 +134,13 @@ message PolicyBindingSpec {
 }
 
 message GitSmartHTTPRule {
-  string repository_url = 1 [json_name = "repositoryUrl"];
-  bool fetch = 2 [json_name = "fetch"];
-  repeated GitPushRule push = 3 [json_name = "push"];
+  string repository_url = 1;
+  bool fetch = 2;
+  repeated GitPushRule push = 3;
 }
 
 message GitPushRule {
-  string refs = 1 [json_name = "refs"];
+  string refs = 1;
   reserved 2;
   enum Operation {
     OPERATION_UNSPECIFIED = 0;
@@ -152,16 +152,16 @@ message GitPushRule {
 }
 
 message GitHubAPIRule {
-  string api_base_url = 1 [json_name = "apiBaseUrl"];
-  string repository = 2 [json_name = "repository"];
-  GitHubPullRequestRule pull_requests = 3 [json_name = "pullRequests"];
-  string credential_principal_id = 4 [json_name = "credentialPrincipalId"];
-  GitHubStackRule stacks = 5 [json_name = "stacks"];
+  string api_base_url = 1;
+  string repository = 2;
+  GitHubPullRequestRule pull_requests = 3;
+  string credential_principal_id = 4;
+  GitHubStackRule stacks = 5;
 }
 
 message GitHubPullRequestRule {
-  bool read = 1 [json_name = "read"];
-  GitHubPRCreate create = 2 [json_name = "create"];
+  bool read = 1;
+  GitHubPRCreate create = 2;
   reserved 3, 4;
   reserved "edit", "close";
   // Own means the PR author must be the credential principal.
@@ -170,14 +170,14 @@ message GitHubPullRequestRule {
 }
 
 message GitHubPRCreate {
-  repeated string head_refs = 1 [json_name = "headRefs"];
+  repeated string head_refs = 1;
 }
 
 message GitHubStackRule {
-  bool unstack = 6 [json_name = "unstack"];
-  bool read = 1 [json_name = "read"];
-  bool create = 2 [json_name = "create"];
-  bool append = 3 [json_name = "append"];
+  bool unstack = 6;
+  bool read = 1;
+  bool create = 2;
+  bool append = 3;
   reserved 5;
   reserved "member_pull_requests";
   // Every member touched by a write must be authored by the credential
@@ -186,20 +186,20 @@ message GitHubStackRule {
 }
 
 message PostgresRule {
-  string host = 1 [json_name = "host"];
-  int32 port = 2 [json_name = "port"];
-  repeated string databases = 3 [json_name = "databases"];
-  string username = 4 [json_name = "username"];
-  bool cluster_internal = 5 [json_name = "clusterInternal"];
+  string host = 1;
+  int32 port = 2;
+  repeated string databases = 3;
+  string username = 4;
+  bool cluster_internal = 5;
 }
 
 // Exactly one of uid or self.
 message SessionIdentity {
-  string name = 1 [json_name = "name"];
-  string uid = 2 [json_name = "uid"];
+  string name = 1;
+  string uid = 2;
   // Self names the binding's subject, resolved for each lookup. It takes only create,
   // since an Identity already reads and controls its own Sessions.
-  bool self = 3 [json_name = "self"];
+  bool self = 3;
 }
 
 // Each entry occupies exactly one position for grant provenance and diagnostics.
