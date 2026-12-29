@@ -20,7 +20,7 @@ For every PR you open or take over, immediately follow `agentplane guide /notifi
 
 ## Checkout and worker handoff
 
-Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
 Standalone workers must reproduce the fork settings before committing, pushing or building
 from a clean commit:
 

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
-# and its uncommitted changes alone when a Thread is resumed or an operator supplied one.
+# Setup runs once per Session, from its dedicated workspace. Leave an existing checkout
+# and its uncommitted changes alone when a Session is resumed or an operator supplied one.
 set -eu
 if [ ! -d .git ]; then
   if [ -n "$(ls -A)" ]; then
@@ -10,7 +10,7 @@ if [ ! -d .git ]; then
   git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
 fi
 if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
-  echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
+  echo 'ducktape setup: expected a checkout rooted in the Session workspace' >&2
   exit 1
 fi
 

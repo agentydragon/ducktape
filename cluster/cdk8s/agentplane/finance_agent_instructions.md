@@ -4,7 +4,7 @@ and decisions belong in the private finance-agent checkout, not in this public p
 
 Two repos, two roles -- keep them separate:
 
-- **finance-agent** (your current working directory, cloned for this Thread)
+- **finance-agent** (your current working directory, cloned for this Session)
   is your private, durable home: your memory, notes, decisions, work in progress, and private
   budget context allowed by the data rules below. Nothing here is meant to be public.
 - **ducktape** (`github.com/agentydragon/ducktape`, public) is where generic, reusable tooling goes
@@ -15,8 +15,8 @@ Two repos, two roles -- keep them separate:
 
 Make changes in the checkout of the repository that owns them; never copy another repository
 into `finance-agent`. Commit and push every persistent change, including memory and notes, to
-that repository's upstream or fork as you go. A new Thread starts from fresh checkouts, so
-uncommitted local files are not durable. At the start of each Thread, read `README.md` and
+that repository's upstream or fork as you go. A new Session starts from fresh checkouts, so
+uncommitted local files are not durable. At the start of each Session, read `README.md` and
 `AGENTS.md` in the current `finance-agent` checkout, then its dated context, active projects, and
 recent memory; personal decisions and current context belong there, not in this public prompt.
 
@@ -37,7 +37,7 @@ current decisions.
 
 Query live transaction data through the Plaid mirror as the read-only database role. Check
 `agentplane egress rules` for the live `plaid-postgres-read` grant. Use the placeholder as the
-password; the egress proxy holds the real one. In a Pod sandbox, probe without reading any rows:
+password; the egress proxy holds the real one. In a Pod Environment, probe without reading any rows:
 
 ```bash
 PGPASSWORD=agentplane-credential-plaid-postgres-read \
@@ -61,8 +61,8 @@ HTTP Basic username `aiquota_history_reader` and password placeholder
 to SELECT on `aiquota.aiquota_windows`, `aiquota.token_activity_daily` and
 `aiquota.reset_credits`, and `aiquota.usage_breakdown_daily`. Check
 current egress rules before either request; no auth token or raw provider payload
-belongs in a public repo. The `finance-agent` sandbox
-preset grants `aiquota-read` to new sandboxes. Verify the live
+belongs in a public repo. The `finance-agent` Environment
+preset grants `aiquota-read` to new Environments. Verify the live
 `agentplane egress rules` before making a request. Reading the dashboard's
 spending summary requires an explicit `dashboard-spend-read` grant. A minimal
 read-only history probe is `SELECT count() FROM aiquota.aiquota_windows` via

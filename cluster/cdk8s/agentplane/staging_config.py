@@ -60,15 +60,15 @@ _SESSION_PRESET_FINANCE_AGENT_CODEX = "finance-agent-codex"
 _SESSION_PRESET_HAKU_CODEX = "haku-codex"
 # The Environment preset whose new Volumes go on SSD.
 SSD_PRESET = "public-coder-ducktape-ssd"
-_HAKU_THREAD_SETUP = Path(__file__).with_name("haku_thread_setup.sh").read_text(encoding="utf-8")
-_DUCKTAPE_THREAD_SETUP = Path(__file__).with_name("ducktape_thread_setup.sh").read_text(encoding="utf-8")
+_HAKU_SESSION_SETUP = Path(__file__).with_name("haku_session_setup.sh").read_text(encoding="utf-8")
+_DUCKTAPE_SESSION_SETUP = Path(__file__).with_name("ducktape_session_setup.sh").read_text(encoding="utf-8")
 _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
     [
         Path(__file__).with_name("finance_agent_instructions.md").read_text(encoding="utf-8").strip(),
         DUCKTAPE_PR_INSTRUCTIONS,
     ]
 )
-_FINANCE_AGENT_THREAD_SETUP = Path(__file__).with_name("finance_agent_thread_setup.sh").read_text(encoding="utf-8")
+_FINANCE_AGENT_SESSION_SETUP = Path(__file__).with_name("finance_agent_session_setup.sh").read_text(encoding="utf-8")
 
 # Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Environmentes carry
 # its inbox tag and hold its `send_to` PolicySet, so they may message one another.
@@ -145,8 +145,8 @@ def config(
     #
     # Haku uses Basalt Muse through central Chat Completions.
     # TODO(#9121): consider switching Haku back to a Claude default after validating the
-    # Antigravity routes and their quotas in Agentplane. Existing Haku Threads retain
-    # their existing harness; this preset affects new sessions only.
+    # Antigravity routes and their quotas in Agentplane. Existing Haku Sessions retain
+    # their existing harness; this preset affects new Sessions only.
     cfg.session_presets[_SESSION_PRESET_HAKU_CODEX].CopyFrom(
         session_preset(
             title="Haku",
@@ -155,7 +155,7 @@ def config(
             cwd="/state/workspaces/{session_id}/haku-state",
             reasoning_effort="high",
             # Keep Haku's identity and run-procedure pointer aligned with its other runtimes.
-            # Add the hosted Thread's repository layout and durability rule.
+            # Add the hosted Session's repository layout and durability rule.
             instructions=(
                 "You are Haku, the operator's tireless background executive "
                 "assistant. Your current directory is your haku-state checkout: "
@@ -164,7 +164,7 @@ def config(
                 "of the repository that owns them; never copy another repository "
                 "into haku-state. Commit and push every persistent change to the "
                 "owning repository's upstream or authorized fork as you go. A new "
-                "Thread starts from fresh checkouts. Git auth is already in place. "
+                "Session starts from fresh checkouts. Git auth is already in place. "
                 "For finance-agent, use GitLab even if older notes point to Forgejo. Clone "
                 "https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git "
                 "beside haku-state when needed. "
@@ -177,7 +177,7 @@ def config(
             ),
             # The haku-gitlab egress policy substitutes the inert password placeholder in the
             # setup script with haku-agent's GitLab token.
-            setup_script=_HAKU_THREAD_SETUP,
+            setup_script=_HAKU_SESSION_SETUP,
         )
     )
     cfg.environment_preset_list.append(
@@ -196,7 +196,7 @@ def config(
                 *_launch_sets("haku", namespace=namespace),
             ],
             session_preset=_SESSION_PRESET_HAKU_CODEX,
-            # Each new Thread gets its own haku-state and ducktape checkout.
+            # Each new Session gets its own haku-state and ducktape checkout.
         )
     )
     cfg.session_presets[_SESSION_PRESET_FINANCE_AGENT_CODEX].CopyFrom(
@@ -208,7 +208,7 @@ def config(
             reasoning_effort="medium",
             instructions=_FINANCE_AGENT_INSTRUCTIONS,
             # The egress policy substitutes the inert GitLab password placeholder in this script.
-            setup_script=_FINANCE_AGENT_THREAD_SETUP,
+            setup_script=_FINANCE_AGENT_SESSION_SETUP,
         )
     )
     cfg.environment_preset_list.append(
@@ -240,11 +240,13 @@ def config(
     for preset in ("public-coder", "finance-agent"):
         environment_preset_named(cfg, preset).policy_sets.append(DUCKTAPE_PR_FAILED_JOBS_SET)
     public_coder = environment_preset_named(cfg, "public-coder")
-    thread = cfg.session_presets["public-coder-ducktape-codex"]
-    thread.CopyFrom(cfg.session_presets[public_coder.session_preset])
-    thread.title = "Public coder / ducktape / Codex"
-    thread.setup_script = _DUCKTAPE_THREAD_SETUP
-    thread.instructions += "\n\n" + Path(__file__).with_name("ducktape_container_instructions.md").read_text().strip()
+    ducktape_session = cfg.session_presets["public-coder-ducktape-codex"]
+    ducktape_session.CopyFrom(cfg.session_presets[public_coder.session_preset])
+    ducktape_session.title = "Public coder / ducktape / Codex"
+    ducktape_session.setup_script = _DUCKTAPE_SESSION_SETUP
+    ducktape_session.instructions += (
+        "\n\n" + Path(__file__).with_name("ducktape_container_instructions.md").read_text().strip()
+    )
     ducktape_preset = cfg.environment_preset_list.add()
     ducktape_preset.CopyFrom(public_coder)
     ducktape_preset.name = "public-coder-ducktape"
@@ -257,7 +259,7 @@ def config(
     threads.name = "public-coder-threads"
     threads.session_preset = "public-coder-threads"
     messenger = cfg.session_presets[threads.session_preset]
-    messenger.CopyFrom(thread)
+    messenger.CopyFrom(ducktape_session)
     messenger.title = "Public coder / Threads / Central sampler"
     messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
     messenger.instructions += "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()

@@ -88,7 +88,7 @@ def test_gaffer_write_policies_are_finance_agent_only() -> None:
 def test_haku_preset_binds_what_its_account_binding_names(staging_manifests: list[dict[str, Any]]) -> None:
     """The Haku preset covers every Action set the `haku-agent` binding names, plus Haku's one
     write. The binding is the reviewed bundle; a launch's Identity has its own binding, so the
-    preset spells out what that Sandbox receives."""
+    preset spells out what that Environment receives."""
     binding = find_resource(staging_manifests, "PolicyBinding", "haku-agent")
     assert staging.ENV.app is not None
     preset = environment_preset_named(staging.ENV.app.config, "haku").policy_sets
@@ -110,10 +110,10 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract() -> None:
     for name in ("public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"):
         preset = environment_preset_named(cfg, name)
         assert expected_policies <= set(preset.policy_sets), name
-        thread = cfg.session_presets[preset.session_preset]
-        assert "agent-fork" in thread.setup_script, name
-        assert "remote.pushDefault" in thread.setup_script, name
-        assert "buildbuddy.remote-bazel-remote-name" in thread.setup_script, name
+        session = cfg.session_presets[preset.session_preset]
+        assert "agent-fork" in session.setup_script, name
+        assert "remote.pushDefault" in session.setup_script, name
+        assert "buildbuddy.remote-bazel-remote-name" in session.setup_script, name
     assert environment_preset_named(cfg, "public-coder-ducktape").workspace.pool_name == "hdd-local"
     ssd = environment_preset_named(cfg, "public-coder-ducktape-ssd")
     assert ssd.workspace.pool_name == ssd.harness_store.pool_name == "ssd-local"

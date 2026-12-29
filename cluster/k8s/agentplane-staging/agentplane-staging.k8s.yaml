@@ -5514,7 +5514,7 @@ data:
 
           Two repos, two roles -- keep them separate:
 
-          - **finance-agent** (your current working directory, cloned for this Thread)
+          - **finance-agent** (your current working directory, cloned for this Session)
             is your private, durable home: your memory, notes, decisions, work in progress, and private
             budget context allowed by the data rules below. Nothing here is meant to be public.
           - **ducktape** (`github.com/agentydragon/ducktape`, public) is where generic, reusable tooling goes
@@ -5525,8 +5525,8 @@ data:
 
           Make changes in the checkout of the repository that owns them; never copy another repository
           into `finance-agent`. Commit and push every persistent change, including memory and notes, to
-          that repository's upstream or fork as you go. A new Thread starts from fresh checkouts, so
-          uncommitted local files are not durable. At the start of each Thread, read `README.md` and
+          that repository's upstream or fork as you go. A new Session starts from fresh checkouts, so
+          uncommitted local files are not durable. At the start of each Session, read `README.md` and
           `AGENTS.md` in the current `finance-agent` checkout, then its dated context, active projects, and
           recent memory; personal decisions and current context belong there, not in this public prompt.
 
@@ -5547,7 +5547,7 @@ data:
 
           Query live transaction data through the Plaid mirror as the read-only database role. Check
           `agentplane egress rules` for the live `plaid-postgres-read` grant. Use the placeholder as the
-          password; the egress proxy holds the real one. In a Pod sandbox, probe without reading any rows:
+          password; the egress proxy holds the real one. In a Pod Environment, probe without reading any rows:
 
           ```bash
           PGPASSWORD=agentplane-credential-plaid-postgres-read \
@@ -5571,8 +5571,8 @@ data:
           to SELECT on `aiquota.aiquota_windows`, `aiquota.token_activity_daily` and
           `aiquota.reset_credits`, and `aiquota.usage_breakdown_daily`. Check
           current egress rules before either request; no auth token or raw provider payload
-          belongs in a public repo. The `finance-agent` sandbox
-          preset grants `aiquota-read` to new sandboxes. Verify the live
+          belongs in a public repo. The `finance-agent` Environment
+          preset grants `aiquota-read` to new Environments. Verify the live
           `agentplane egress rules` before making a request. Reading the dashboard's
           spending summary requires an explicit `dashboard-spend-read` grant. A minimal
           read-only history probe is `SELECT count() FROM aiquota.aiquota_windows` via
@@ -5643,7 +5643,7 @@ data:
 
           ## Checkout and worker handoff
 
-          Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+          Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
           Standalone workers must reproduce the fork settings before committing, pushing or building
           from a clean commit:
 
@@ -5677,7 +5677,7 @@ data:
         model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
         cwd: /state/workspaces/{session_id}/haku-state
         reasoning_effort: high
-        instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. For your GitLab account, glab is configured; before scripts that need HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
+        instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Session starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. For your GitLab account, glab is configured; before scripts that need HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
         setup_script: |
           #!/bin/sh
           # The image ships no git identity and the Pod inherits none, so the first `git commit` fails with
@@ -5741,7 +5741,7 @@ data:
 
           ## Checkout and worker handoff
 
-          Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+          Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
           Standalone workers must reproduce the fork settings before committing, pushing or building
           from a clean commit:
 
@@ -5804,7 +5804,7 @@ data:
 
           ## Checkout and worker handoff
 
-          Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+          Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
           Standalone workers must reproduce the fork settings before committing, pushing or building
           from a clean commit:
 
@@ -5835,7 +5835,7 @@ data:
           Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
           Use these installed tools; do not install standalone substitutes or bypass repository hooks.
           Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
-          The Thread setup clones `devel` into its own workspace and installs the repo's Git hooks.
+          The Session setup clones `devel` into its own workspace and installs the repo's Git hooks.
           The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
 
           Outbound access still follows Agentplane egress policy. Check the current rules for credentials
@@ -5847,8 +5847,8 @@ data:
           Prefer remote execution and target only processes you created when cleaning up.
         setup_script: |
           #!/bin/sh
-          # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
-          # and its uncommitted changes alone when a Thread is resumed or an operator supplied one.
+          # Setup runs once per Session, from its dedicated workspace. Leave an existing checkout
+          # and its uncommitted changes alone when a Session is resumed or an operator supplied one.
           set -eu
           if [ ! -d .git ]; then
             if [ -n "$(ls -A)" ]; then
@@ -5858,7 +5858,7 @@ data:
             git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
           fi
           if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
-            echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
+            echo 'ducktape setup: expected a checkout rooted in the Session workspace' >&2
             exit 1
           fi
 
@@ -5920,7 +5920,7 @@ data:
 
           ## Checkout and worker handoff
 
-          Ducktape Threads already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+          Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
           Standalone workers must reproduce the fork settings before committing, pushing or building
           from a clean commit:
 
@@ -5951,7 +5951,7 @@ data:
           Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
           Use these installed tools; do not install standalone substitutes or bypass repository hooks.
           Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
-          The Thread setup clones `devel` into its own workspace and installs the repo's Git hooks.
+          The Session setup clones `devel` into its own workspace and installs the repo's Git hooks.
           The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
 
           Outbound access still follows Agentplane egress policy. Check the current rules for credentials
@@ -6000,8 +6000,8 @@ data:
           to avoid duplicate replies.
         setup_script: |
           #!/bin/sh
-          # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
-          # and its uncommitted changes alone when a Thread is resumed or an operator supplied one.
+          # Setup runs once per Session, from its dedicated workspace. Leave an existing checkout
+          # and its uncommitted changes alone when a Session is resumed or an operator supplied one.
           set -eu
           if [ ! -d .git ]; then
             if [ -n "$(ls -A)" ]; then
@@ -6011,7 +6011,7 @@ data:
             git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
           fi
           if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
-            echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
+            echo 'ducktape setup: expected a checkout rooted in the Session workspace' >&2
             exit 1
           fi
 

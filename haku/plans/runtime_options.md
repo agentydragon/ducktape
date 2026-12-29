@@ -5,13 +5,13 @@ and [Agentplane staging preset](../../cluster/cdk8s/agentplane/staging_config.py
 Keep the web routine as the reference for scheduled work until a replacement
 shows enough benefit to cover operation and recovery.
 
-| Path                                                                                   | Who runs the loop                    | Where tools run                                       | Decision                                                                             |
-| -------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| A · Claude Code web                                                                    | Anthropic                            | Web container, cluster via `kubeapi`                  | Keep hosted scheduling, harness and session UI if one provider suffices              |
-| [Agentplane](../../cluster/cdk8s/agentplane/haku_thread_setup.sh)                      | Central sampler for new Haku Threads | Sandbox with per-Thread checkouts                     | Check source and trigger coverage before building another loop                       |
-| [Agent SDK](../docs/agent_sdk_runtime.md) · retired                                    | Local Claude CLI                     | Worker                                                | Revisit for local control if Claude request semantics and credential isolation fit   |
-| [B · Managed Agents](managed_agents.md) · parked                                       | Anthropic                            | Self-hosted worker, vault-backed MCP on provider side | Weigh hosted sessions and vaults against fleet cost, pricing and provider dependence |
-| [C · neutral framework](#runtime-c--provider-agnostic-self-hosted-loop) · experimental | Operator                             | Worker                                                | Prefer if model choice and trace attribution justify running the loop                |
+| Path                                                                                   | Who runs the loop                     | Where tools run                                       | Decision                                                                             |
+| -------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| A · Claude Code web                                                                    | Anthropic                             | Web container, cluster via `kubeapi`                  | Keep hosted scheduling, harness and session UI if one provider suffices              |
+| [Agentplane](../../cluster/cdk8s/agentplane/haku_session_setup.sh)                     | Central sampler for new Haku Sessions | Environment with per-Session checkouts                | Check source and trigger coverage before building another loop                       |
+| [Agent SDK](../docs/agent_sdk_runtime.md) · retired                                    | Local Claude CLI                      | Worker                                                | Revisit for local control if Claude request semantics and credential isolation fit   |
+| [B · Managed Agents](managed_agents.md) · parked                                       | Anthropic                             | Self-hosted worker, vault-backed MCP on provider side | Weigh hosted sessions and vaults against fleet cost, pricing and provider dependence |
+| [C · neutral framework](#runtime-c--provider-agnostic-self-hosted-loop) · experimental | Operator                              | Worker                                                | Prefer if model choice and trace attribution justify running the loop                |
 
 ## Compare on one representative wake
 

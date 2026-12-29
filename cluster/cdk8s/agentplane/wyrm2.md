@@ -1,12 +1,12 @@
 # Wyrm2 models in Agentplane staging and OpenCode
 
-Choose **Central sampler → Basalt** for Wyrm2. New Haku threads start on
+Choose **Central sampler → Basalt** for Wyrm2. New Haku Sessions start on
 **Muse Glimmer at high effort**. Choose a different model when starting a
 session. The three routes have separate histories and no shared context
 compatibility group. OpenCode offers the same models under
 [Atlas inference](../../../nix/home/modules/atlas-inference.nix). Start a new
-thread or reselect a model if your session still references a 128K or
-32K alias or stock Basalt Qwen4. No session silently changes checkpoints.
+Session or reselect a model if your Session still references a 128K or
+32K alias or stock Basalt Qwen4. No Session silently changes checkpoints.
 
 | Model                 |     Input + output | Compact at | Effort                         |
 | --------------------- | -----------------: | ---------: | ------------------------------ |
