@@ -10,7 +10,7 @@ the test process on the node through `/etc/hosts` (`stack.py`).
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -102,7 +102,6 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     OperatorTokenIssuer,
     PublicLiteLLM,
 )
-from agentplane.system_tests.driver.environment import CODEX_WEBSOCKETS_TEMPLATE
 from agentplane.system_tests.driver.native_auth import (
     NATIVE_CLIENT_NAME,
     RUNTIME_PROXY_TEST_READER_CERTIFICATE,
@@ -140,7 +139,6 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.chart import RUNNER_TRUST_BUNDLE, RUNNER_TRUST_BUNDLE_KEY, Namespace
-from cluster.cdk8s.agentplane.codex_config import CodexConfigValue
 from cluster.cdk8s.agentplane.egress_credentials import EgressCredentials
 from cluster.cdk8s.agentplane.environment import (
     ActionsProps,
@@ -179,9 +177,6 @@ class AppFixture:
         return BrowserService(name=self.service.name, host=self.service.host, fqdn=self.service.fqdn)
 
 
-# The fixture's one Pod execution environment. Nothing outside the fixture names it -- no live Sandbox
-# or preset does -- so unlike staging's it is the fixture's own to rename.
-POD_TEMPLATE = "environment-tools"
 NATIVE_TEST_CLIENT = NATIVE_CLIENT_NAME
 _NATIVE_TEST_CLIENT_LABELS = {"app.kubernetes.io/name": NATIVE_TEST_CLIENT}
 # Runner environments use this image; the idle identity Pod reuses PostgreSQL instead.
@@ -263,9 +258,9 @@ def operator_oidc() -> operator_config_pb2.OperatorOidc:
 
 
 def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
-    """Publish the recipe's actual route selections and fixture Pod template."""
+    """Publish the recipe's actual route selections."""
     catalog = app_settings.runtime_catalog(
-        routes, templates=(POD_TEMPLATE,), central_sampler_enabled=bool(routes.central_sampler)
+        routes, templates=(environment_pod.NAME,), central_sampler_enabled=bool(routes.central_sampler)
     )
     if routes.central_sampler:
         # This fixture exercises the pinned Lite host with its official model.
@@ -461,7 +456,6 @@ def environment(
         vm_console_autologin=True,
         # Idle-suspend scenarios wait out the idle duration they set.
         minimum_idle_suspend_after=duration_pb2.Duration(seconds=10),
-        accept_template_creates=True,
     )
 
 
@@ -836,40 +830,19 @@ _CODEX_CONFIG = {
 }
 
 
-def add_runner_templates(chart: Chart, env: Environment) -> environment_pod.RunnerPodTemplate:
+def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.RunnerPodTemplate:
     sandbox_pod.add_tool_config(chart, env)
-    scope = Construct(chart, "environment-sandbox")
-    _runner_template(
-        scope,
-        "codex-websockets-template",
-        env,
-        name=CODEX_WEBSOCKETS_TEMPLATE,
-        codex_config_values={**_CODEX_CONFIG, "model_providers.agentplane.supports_websockets": True},
-    )
-    runner = _runner_template(scope, "runner-template", env, name=POD_TEMPLATE, codex_config_values=_CODEX_CONFIG)
-    runner.add_pod_setup()
-    return runner
-
-
-def _runner_template(
-    scope: Construct,
-    construct_id: str,
-    env: Environment,
-    *,
-    name: str,
-    codex_config_values: Mapping[str, CodexConfigValue],
-) -> environment_pod.RunnerPodTemplate:
     sandbox_sidecar_resources = k8s.ResourceRequirements(
         requests={
             "cpu": k8s.Quantity.from_string(Cpu.millis(10).amount),
             "memory": k8s.Quantity.from_string(Size.mebibytes(32).as_string()),
         }
     )
-    return environment_pod.RunnerPodTemplate(
-        scope,
-        construct_id,
+    runner = environment_pod.RunnerPodTemplate(
+        Construct(chart, "environment-sandbox"),
+        "runner-template",
         env,
-        name=name,
+        name=environment_pod.NAME,
         image=ENVIRONMENT_TOOLS_IMAGE,
         storage_class="local-path",
         # Sized so the pod suites' concurrent Sandboxes fit the nested node; the limits make an
@@ -895,8 +868,10 @@ def _runner_template(
         sidecar_resources=sandbox_sidecar_resources,
         image_pull_secret_names=(),
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
-        codex_config_values=codex_config_values,
+        codex_config_values=_CODEX_CONFIG,
     )
+    runner.add_pod_setup()
+    return runner
 
 
 def _fixture_vm_firmware(kernel_args: str) -> VirtualMachineSpecTemplateSpecDomainFirmware:
@@ -913,10 +888,10 @@ def _fixture_vm_firmware(kernel_args: str) -> VirtualMachineSpecTemplateSpecDoma
     )
 
 
-def add_vm_templates(
+def add_vm_setup(
     chart: Chart, env: Environment, runner_template: environment_pod.RunnerPodTemplate, *, guest_root_host_disk: bool
 ) -> None:
-    """Compose the ordinary and test-only VM templates from the fixture's runner Pod.
+    """Compose the VM setup from the fixture's runner Pod.
 
     `guest_root_host_disk` attaches the guest root as a read-only host disk at `guest_root.HOST_PATH`
     instead of a containerDisk the stack must import (issue #20575)."""
@@ -931,16 +906,14 @@ def add_vm_templates(
         settings_config_map=relay_settings,
     )
     state_storage_class = env.vm_storage_class or runner_template.storage_class
-    config_data = environment_guest.guest_config_data(
-        env, codex_readiness=_VM_CODEX_READINESS, codex_config_values=_CODEX_CONFIG
-    )
     config = ConfigMap(
         scope,
         "environment-vm-config",
         metadata=ApiObjectMetadata(name=f"{environment_vm.NAME}-config", namespace=env.namespace),
-        data=config_data,
+        data=environment_guest.guest_config_data(
+            env, codex_readiness=_VM_CODEX_READINESS, codex_config_values=_CODEX_CONFIG
+        ),
     )
-    labels = environment_pod.ENVIRONMENT_RUNTIME_LABELS
     environment_vm.EnvironmentVmTemplate(
         scope,
         "environment-vm-template",
@@ -950,42 +923,10 @@ def add_vm_templates(
         root_disk_serial=_VM_GUEST_ROOT_SERIAL,
         firmware=_fixture_vm_firmware(_VM_GUEST_KERNEL_ARGS),
         config_map=config,
-        labels=labels,
+        labels=environment_pod.ENVIRONMENT_RUNTIME_LABELS,
         state_storage_class=state_storage_class,
         workspace_storage_class=block_storage.STORAGE_CLASS,
     ).add_vm_setup()
-    oom_config = ConfigMap(
-        scope,
-        "oom-vm-config",
-        metadata=ApiObjectMetadata(name=f"{vm_configuration.OOM_TEMPLATE}-config", namespace=env.namespace),
-        data=config_data,
-    )
-    environment_vm.EnvironmentVmTemplate(
-        scope,
-        "oom-vm-template",
-        env,
-        template_name=vm_configuration.OOM_TEMPLATE,
-        root_image=root_disk,
-        root_disk_serial=_VM_GUEST_ROOT_SERIAL,
-        firmware=_fixture_vm_firmware(f"{_VM_GUEST_KERNEL_ARGS} agentplane.cgroup-observer=1"),
-        config_map=oom_config,
-        labels=labels,
-        state_storage_class=state_storage_class,
-        workspace_storage_class=block_storage.STORAGE_CLASS,
-    )
-    environment_vm.EnvironmentVmTemplate(
-        scope,
-        "supervision-vm-template",
-        env,
-        template_name=vm_configuration.SUPERVISION_TEMPLATE,
-        root_image=root_disk,
-        root_disk_serial=_VM_GUEST_ROOT_SERIAL,
-        firmware=_fixture_vm_firmware(f"{_VM_GUEST_KERNEL_ARGS} {vm_configuration.SUPERVISION_KERNEL_ARG}"),
-        config_map=config,
-        labels=labels,
-        state_storage_class=state_storage_class,
-        workspace_storage_class=block_storage.STORAGE_CLASS,
-    )
 
 
 def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.CommandSandbox:

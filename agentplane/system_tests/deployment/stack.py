@@ -39,7 +39,6 @@ from agentplane.system_tests.deployment.virtualization import (
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_records import records_command
 from agentplane.system_tests.driver.fixture_database import POSTGRES, POSTGRES_NAME
-from agentplane.system_tests.driver.native_platform import template_writer_client
 from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s import baseline, pki_infrastructure
@@ -239,13 +238,6 @@ async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> Non
         for obj in objects:
             if obj["kind"] == "PolicyBinding":
                 await client.create_policy_binding(obj["metadata"]["name"], obj["spec"]["forProvider"])
-
-
-async def _seed_templates(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
-    """Write each rendered template where Environments reads it, as staging's Crossplane provider does."""
-    async with template_writer_client(cluster) as environment:
-        for obj in objects:
-            await environment.create_template(obj["metadata"]["name"], obj["spec"]["forProvider"])
 
 
 def _ready_fixture_postgres_pod(
@@ -709,8 +701,9 @@ def running_stack(
             # Records the Crossplane provider would write; the fixture seeds them through the services.
             policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
             policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
-            templates = [d for d in fixture.objects if d["kind"] == "EnvironmentTemplate"]
             bundles = [d for d in fixture.objects if d["kind"] == "Bundle"]
+            # CLEANUP(added 2026-12-29): Drop EnvironmentTemplate here once cluster/cdk8s/agentplane stops
+            #   rendering it. No test launches from one, and the fixture has no such CRD.
             rest = [
                 d
                 for d in fixture.objects
@@ -859,7 +852,6 @@ def running_stack(
                         raise
                 setup.add_event("Deployments Available")
                 asyncio.run(_seed_policies(cluster, policies))
-                asyncio.run(_seed_templates(cluster, templates))
                 if deferred_import is not None:
                     deferred_import.result()
                     setup.add_event("images imported")

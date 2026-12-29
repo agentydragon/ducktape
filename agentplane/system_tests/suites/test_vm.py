@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import nullcontext
-from dataclasses import dataclass
 from functools import partial
 from typing import cast
 
@@ -21,7 +20,6 @@ from agentplane.system_tests.driver.native_environment import native_environment
 from agentplane.system_tests.driver.native_platform import native_platform_clients
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios import vm_environment
-from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
 from agentplane.system_tests.vm.trace_contract import assert_vm_process_trace_contract
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener
@@ -41,18 +39,7 @@ pytestmark = [
 ]
 
 
-@dataclass(frozen=True)
-class VmCase:
-    harness: session_pb2.Harness
-    # None launches from a spec.
-    template: str | None
-
-
-CASES = (
-    # Only Claude selects the private supervisor checks; both use the ordinary guest image.
-    pytest.param(VmCase(session_pb2.HARNESS_CLAUDE, SUPERVISION_TEMPLATE), id="claude"),
-    pytest.param(VmCase(session_pb2.HARNESS_CODEX, None), id="codex"),
-)
+HARNESSES = (pytest.param(session_pb2.HARNESS_CLAUDE, id="claude"), pytest.param(session_pb2.HARNESS_CODEX, id="codex"))
 
 
 async def _wait_for_vm_process_trace_contract(environment_uids: set[str], *, require_codex: bool) -> None:
@@ -88,28 +75,26 @@ async def vm_cases(
     if selected_model_ids is None:
         raise ValueError("VM fixture is missing its selected model IDs")
 
-    async def turn(case: VmCase, _worker: None) -> None:
+    async def turn(harness: session_pb2.Harness, _worker: None) -> None:
         async with (
             scripted.case_scope(),
             native_platform_clients(cluster) as platform,
             native_environment_scope(cluster, platform) as sandboxes,
         ):
-            match case.harness:
+            match harness:
                 case session_pb2.HARNESS_CLAUDE:
                     model_id = selected_model_ids.claude
                 case session_pb2.HARNESS_CODEX:
                     model_id = selected_model_ids.codex
                 case _:
-                    raise ValueError(f"unsupported VM harness: {case.harness}")
-            uid = await vm_environment.vm_environment_turn(
-                cluster, platform, sandboxes, case.harness, model_id, scripted, case.template
-            )
+                    raise ValueError(f"unsupported VM harness: {harness}")
+            uid = await vm_environment.vm_environment_turn(cluster, platform, sandboxes, harness, model_id, scripted)
         # Assert only this case's identities, so harness selection and a failed peer do
         # not force the other case to wait for evidence it cannot produce.
-        await _wait_for_vm_process_trace_contract({uid}, require_codex=case.harness == session_pb2.HARNESS_CODEX)
+        await _wait_for_vm_process_trace_contract({uid}, require_codex=harness == session_pb2.HARNESS_CODEX)
 
     cases = {
-        item.nodeid: Case.for_item(item, partial(turn, cast(VmCase, item.callspec.params["case"])))
+        item.nodeid: Case.for_item(item, partial(turn, cast(session_pb2.Harness, item.callspec.params["harness"])))
         for item in selected_items(request)
     }
     async with (
@@ -119,8 +104,8 @@ async def vm_cases(
         yield batch
 
 
-@pytest.mark.parametrize("case", CASES)
-async def test_vm_scenarios(case: VmCase, vm_cases: CaseBatch, request: pytest.FixtureRequest) -> None:
+@pytest.mark.parametrize("harness", HARNESSES)
+async def test_vm_scenarios(harness: session_pb2.Harness, vm_cases: CaseBatch, request: pytest.FixtureRequest) -> None:
     await vm_cases.report(request)
 
 

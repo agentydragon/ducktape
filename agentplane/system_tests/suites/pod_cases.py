@@ -6,7 +6,7 @@ import pytest
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
-from agentplane.system_tests.driver.environment import POD_TEMPLATE
+from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.harness_pair import run_harness_pair
 from agentplane.system_tests.driver.native_platform import environment_harness_host
@@ -72,7 +72,7 @@ async def an_identity_drives_a_session_it_was_granted(worker: Worker) -> None:
 async def a_preset_launches_an_initialized_editable_codex_session(worker: Worker) -> None:
     async with worker.fresh_environments() as case:
         await launch_presets.a_preset_launches_an_initialized_editable_codex_session(
-            worker.cluster, case.client, worker.dispatcher, case.environments, worker.scripted
+            case.client, worker.dispatcher, case.environments, worker.scripted
         )
 
 
@@ -85,7 +85,7 @@ async def two_harness_sessions_keep_their_context_after_environment_suspend_resu
             control,
             case.environments,
             worker.scripted,
-            Executor(template=POD_TEMPLATE, cwd="/state/workspaces/work"),
+            Executor(backend=POD, cwd="/state/workspaces/work"),
         )
 
 
@@ -99,7 +99,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
 async def codex_continues_both_turns_on_one_attributed_socket(worker: Worker) -> None:
     async with worker.fresh_environments() as case:
         await codex_websockets.codex_continues_both_turns_on_one_attributed_socket(
-            case.client, worker.dispatcher, case.environments, worker.scripted
+            worker.cluster, case.client, worker.dispatcher, case.environments, worker.scripted
         )
 
 
@@ -107,6 +107,11 @@ SCENARIOS = (
     # Exclusive: the roll replaces the Dispatcher Pod that every other case's Sessions use.
     pytest.param(
         a_live_session_continues_through_a_dispatcher_roll,
+        marks=[pytest.mark.scripted_model, pytest.mark.exclusive_case, pytest.mark.case_timeout(600)],
+    ),
+    # Exclusive: every Pod that starts meanwhile gets this case's Codex configuration.
+    pytest.param(
+        codex_continues_both_turns_on_one_attributed_socket,
         marks=[pytest.mark.scripted_model, pytest.mark.exclusive_case, pytest.mark.case_timeout(600)],
     ),
     pytest.param(
@@ -121,5 +126,4 @@ SCENARIOS = (
     pytest.param(
         two_harness_sessions_keep_their_context_after_environment_suspend_resume, marks=pytest.mark.scripted_model
     ),
-    pytest.param(codex_continues_both_turns_on_one_attributed_socket, marks=pytest.mark.scripted_model),
 )

@@ -75,6 +75,7 @@ def vm_test(
         data = fixture.data + (["//agentplane/system_tests/k3s:recycling_data_disk"] if recycle else []) + guest_root_data,
         env = fixture.env | VM_DIAGNOSTICS_OFF | {
             "AGENTPLANE_K3S_REQUIRE_KVM": "1" if pool else "0",
+            "AGENTPLANE_VM_SUPERVISION_CHECKS": "1",
         } | recycling_environment | guest_root_environment,
         exec_properties = properties,
         main = suite,

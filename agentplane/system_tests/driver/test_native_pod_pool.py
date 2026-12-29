@@ -50,8 +50,7 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> _Pool:
     async def scope(_cluster: Cluster, _platform: NativeEnvironmentClients) -> AsyncIterator[Environments]:
         owned: list[str] = []
 
-        async def create(name: str, *, template: str) -> environment_service_pb2.EnvironmentDescriptor:
-            del template
+        async def create(name: str) -> environment_service_pb2.EnvironmentDescriptor:
             view = _view(name, f"environment-{len(pool.created)}", f"pod-{len(pool.created)}")
             pool.created.append(view)
             owned.append(view.uid)

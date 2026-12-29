@@ -1,13 +1,19 @@
 """The shared guest configuration used by the VM fixture and its assertions."""
 
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.env import config_pb2
+from agentplane.system_tests.driver.environment import Backend
+from agentplane.system_tests.vm import block_storage
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
 
-SUPERVISION_TEMPLATE = "environment-vm-supervision"
-SUPERVISION_KERNEL_ARG = "agentplane.supervision-checks=1"
-OOM_TEMPLATE = "environment-vm-codex-oom"
+VM = Backend(
+    name="vm",
+    spec=environment_service_pb2.EnvironmentSpec(kubernetes_vm=environment_service_pb2.KubernetesVm()),
+    workspace_storage_class=block_storage.STORAGE_CLASS,
+    workspace_bytes=block_storage.CLAIM_CAPACITY_BYTES,
+)
 
 _MIB = 1024 * 1024
 CPU_QUOTA_PERIOD_MICROS = 100_000

@@ -35,10 +35,10 @@ from agentplane.system_tests.deployment.rendered_fixture import LocalModel, Runt
 from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from agentplane.system_tests.vm import environments as vm_environments, guest_root, infrastructure as vm_infrastructure
-from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
-from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_KERNEL_ARG, SUPERVISION_TEMPLATE
 from cluster.cdk8s.agentplane import (
     central_sampler,
+    environment_pod,
+    environment_vm,
     history_service,
     llm_ingress,
     mcp_edge,
@@ -52,17 +52,21 @@ from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, moun
 _TEST_LOCAL_MODEL = LocalModel(url="http://scripted-model.k3s-fixture.invalid:4000")
 
 
-def _template(docs: list[dict[str, Any]], name: str) -> dict[str, Any]:
-    """The named template as Environments stores it: its EnvironmentTemplate declaration's `forProvider`."""
-    return cast(dict[str, Any], find_resource(docs, "EnvironmentTemplate", name)["spec"]["forProvider"])
+def _pod_setup(docs: list[dict[str, Any]]) -> dict[str, Any]:
+    """The Pod spec every Environment Pod starts from."""
+    data = find_resource(docs, "ConfigMap", environment_pod.POD_SETUP_NAME)["data"]
+    return cast(dict[str, Any], json.loads(data["pod.json"])["spec"])
 
 
-def _is_vm_template(doc: dict[str, Any]) -> bool:
-    return doc["kind"] == "EnvironmentTemplate" and "vm" in doc["spec"]["forProvider"]
+def _vm_setup(docs: list[dict[str, Any]]) -> dict[str, Any]:
+    """The VM instance spec every Environment VM starts from."""
+    data = find_resource(docs, "ConfigMap", environment_vm.SETUP_NAME)["data"]
+    return cast(dict[str, Any], json.loads(data["vm.json"])["template"]["spec"])
 
 
-def _is_vm_setup(doc: dict[str, Any]) -> bool:
-    return doc["kind"] == "ConfigMap" and "vm.json" in doc.get("data", {})
+def _renders_vm(doc: dict[str, Any]) -> bool:
+    # CLEANUP(added 2026-12-29): Drop the EnvironmentTemplate half once cluster/cdk8s/agentplane stops rendering it.
+    return (doc["kind"] == "ConfigMap" and "vm.json" in doc.get("data", {})) or doc["kind"] == "EnvironmentTemplate"
 
 
 def test_fixture_policy_sets_only_grant_identity_rules(full_fixture: rendered_fixture.RenderedFixture) -> None:
@@ -133,39 +137,26 @@ def vm_fixture(_vm_fixture_template: rendered_fixture.RenderedFixture) -> render
     return _vm_fixture_template.model_copy(deep=True)
 
 
-def _vm_templates(fixture: rendered_fixture.RenderedFixture) -> dict[str, dict[str, Any]]:
-    return {
-        doc["metadata"]["name"]: doc["spec"]["forProvider"]["vm"]["template"]["spec"]
-        for doc in fixture.objects
-        if _is_vm_template(doc)
-    }
-
-
 def test_host_root_fixture_attaches_only_the_guest_root_as_a_read_only_host_disk(runfiles: Runfiles) -> None:
     container = _read_fixture(runfiles, "K3S_VM_NATIVE_FIXTURE_RLOCATION")
     host = _read_fixture(runfiles, "K3S_VM_NATIVE_HOST_ROOT_FIXTURE_RLOCATION")
     assert not guest_root.referenced_by(container.objects)
     assert guest_root.referenced_by(host.objects)
-    container_templates, host_templates = _vm_templates(container), _vm_templates(host)
-    assert container_templates.keys() == host_templates.keys()
-    for name, host_spec in host_templates.items():
-        root_disk = one(disk for disk in host_spec["domain"]["devices"]["disks"] if "bootOrder" in disk)
-        root_volume = one(volume for volume in host_spec["volumes"] if volume["name"] == root_disk["name"])
-        assert root_volume == {
-            "name": root_disk["name"],
-            "hostDisk": {"path": str(guest_root.HOST_PATH), "type": "Disk"},
-        }
-        assert root_disk["disk"]["readonly"] is True
-        # Apart from that disk and volume, the template is the one production's construct renders.
-        expected = json.loads(json.dumps(container_templates[name]))
-        expected_root = one(disk for disk in expected["domain"]["devices"]["disks"] if "bootOrder" in disk)
-        expected_root["disk"]["readonly"] = True
-        expected["volumes"] = [
-            root_volume if volume["name"] == root_disk["name"] else volume for volume in expected["volumes"]
-        ]
-        assert host_spec == expected, name
-    container_objects = [doc for doc in container.objects if not (_is_vm_template(doc) or _is_vm_setup(doc))]
-    host_objects = [doc for doc in host.objects if not (_is_vm_template(doc) or _is_vm_setup(doc))]
+    host_spec = _vm_setup(host.objects)
+    root_disk = one(disk for disk in host_spec["domain"]["devices"]["disks"] if "bootOrder" in disk)
+    root_volume = one(volume for volume in host_spec["volumes"] if volume["name"] == root_disk["name"])
+    assert root_volume == {"name": root_disk["name"], "hostDisk": {"path": str(guest_root.HOST_PATH), "type": "Disk"}}
+    assert root_disk["disk"]["readonly"] is True
+    # Apart from that disk and volume, the setup is the one production's construct renders.
+    expected = _vm_setup(container.objects)
+    expected_root = one(disk for disk in expected["domain"]["devices"]["disks"] if "bootOrder" in disk)
+    expected_root["disk"]["readonly"] = True
+    expected["volumes"] = [
+        root_volume if volume["name"] == root_disk["name"] else volume for volume in expected["volumes"]
+    ]
+    assert host_spec == expected
+    container_objects = [doc for doc in container.objects if not _renders_vm(doc)]
+    host_objects = [doc for doc in host.objects if not _renders_vm(doc)]
     assert host_objects == container_objects
 
 
@@ -223,7 +214,7 @@ def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfil
 
     # The CLI and the trust probes still use the ordinary workload's Pod, certificate and control route.
     for kind, name in (
-        ("EnvironmentTemplate", fixture_chart.POD_TEMPLATE),
+        ("ConfigMap", environment_pod.POD_SETUP_NAME),
         ("Certificate", "sessions-client-workload"),
         ("Certificate", "environments-client-workload"),
     ):
@@ -272,7 +263,7 @@ def test_mcp_edge_profiles_keep_real_connection_service(runfiles: Runfiles, loca
     find_resource(fixture.objects, "ConfigMap", "mcp-edge-settings")
 
 
-def test_native_vm_fixture_runs_both_guest_templates_without_app(runfiles: Runfiles) -> None:
+def test_native_vm_fixture_runs_guests_without_app(runfiles: Runfiles) -> None:
     fixture = _read_fixture(runfiles, "K3S_VM_NATIVE_FIXTURE_RLOCATION")
     assert fixture.runtime is rendered_fixture.EnvironmentRuntime.KUBEVIRT
     assert fixture.selected_model_ids is not None
@@ -282,8 +273,7 @@ def test_native_vm_fixture_runs_both_guest_templates_without_app(runfiles: Runfi
     deployments = {doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == "Deployment"}
     assert "app" not in deployments
     assert fixture_chart.NATIVE_TEST_CLIENT in deployments
-    for template in ("environment-vm", SUPERVISION_TEMPLATE):
-        assert "vm" in _template(fixture.objects, template)
+    find_resource(fixture.objects, "ConfigMap", environment_vm.SETUP_NAME)
 
 
 def test_native_central_sampler_fixture_exposes_its_selected_model(runfiles: Runfiles) -> None:
@@ -541,14 +531,12 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert "resolve_workloads_via_policy_service" not in sessions_config
     policy_config = mounted_settings.policy_controller(docs)
     assert policy_config["workload_reader_scopes"][SESSIONS_URI] == {"namespaces": [NAMESPACE]}
-    # The fixture's one Pod execution environment, on its local-path storage.
-    template = _template(docs, fixture_chart.POD_TEMPLATE)
-    assert template["stateVolume"]["claim"]["storageClassName"] == "local-path"
-    runner_sidecar = template["pod"]["spec"]["initContainers"]
+    pod_setup = _pod_setup(docs)
+    runner_sidecar = pod_setup["initContainers"]
     assert len(runner_sidecar) == 1
     assert runner_sidecar[0]["name"] == "egress-sidecar"
     assert runner_sidecar[0]["restartPolicy"] == "Always"
-    sidecar_settings = config_map_yaml(docs, f"{fixture_chart.POD_TEMPLATE}-egress-sidecar-postgres", "settings.yaml")
+    sidecar_settings = config_map_yaml(docs, f"{environment_pod.NAME}-egress-sidecar-postgres", "settings.yaml")
     platform_routes = sidecar_settings["platform_routes"]
     routes = platform_routes["routes"]
     telemetry_route = routes["telemetry"]
@@ -556,7 +544,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert pod_listener[0] == "127.0.0.1"
     assert len(routes["telemetry"]["service_prefixes"]) == 3
     runner_config = json.loads(
-        find_resource(docs, "ConfigMap", f"{fixture_chart.POD_TEMPLATE}-config")["data"]["environment-runtime.json"]
+        find_resource(docs, "ConfigMap", f"{environment_pod.NAME}-config")["data"]["environment-runtime.json"]
     )
     assert _host_port(runner_config["model_config_target"]) == pod_listener
     history = history_service.service(fixture.namespace)
@@ -565,9 +553,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
         "server_uri": HISTORY_SERVICE_URI,
         "proxy_address": sidecar_settings["listen_address"],
     }
-    runtime = next(
-        container for container in template["pod"]["spec"]["containers"] if container["name"] == "environment-runtime"
-    )
+    runtime = next(container for container in pod_setup["containers"] if container["name"] == "environment-runtime")
     runtime_env = {entry["name"]: entry["value"] for entry in runtime["env"] if "value" in entry}
     assert _host_port(runtime_env["OTEL_EXPORTER_OTLP_ENDPOINT"]) == pod_listener
     assert runtime_env.get("OTEL_SDK_DISABLED") != "true"
@@ -627,35 +613,22 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     }
 
 
-def test_vm_native_profile_uses_single_manual_root_and_oom_only_sampling(
-    vm_fixture: rendered_fixture.RenderedFixture,
+def _kernel_args(fixture: rendered_fixture.RenderedFixture) -> str:
+    args = _vm_setup(fixture.objects)["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
+    assert isinstance(args, str)
+    return args
+
+
+@pytest.mark.parametrize("sampled", [True, False])
+def test_vm_native_profile_uses_the_manual_root_and_opt_in_sampling(
+    vm_fixture: rendered_fixture.RenderedFixture, sampled: bool
 ) -> None:
-    control = vm_fixture.model_copy(deep=True)
-    selected = _template(vm_fixture.objects, OOM_TEMPLATE)
-    other = _template(vm_fixture.objects, "environment-vm")
-    original_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    original_other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    vm_environments.select_native_profile(vm_fixture.objects, enabled=True, profile_root=True)
-    selected_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    assert other_args == original_other_args
-    assert selected_args == original_args + " agentplane.env.native-profile=1"
-    assert "agentplane.env.native-profile=1" not in other_args
-    selected_volumes = selected["vm"]["template"]["spec"]["volumes"]
-    other_volumes = other["vm"]["template"]["spec"]["volumes"]
-    assert next(volume for volume in selected_volumes if volume["name"] == "rootdisk")["containerDisk"][
-        "image"
-    ].endswith("/agentplane-vm-guest-root-profile:unset")
-    assert next(volume for volume in other_volumes if volume["name"] == "rootdisk")["containerDisk"]["image"].endswith(
-        "/agentplane-vm-guest-root-profile:unset"
-    )
-    vm_environments.select_native_profile(control.objects, enabled=False, profile_root=True)
-    control_oom = _template(control.objects, OOM_TEMPLATE)
-    control_spec = control_oom["vm"]["template"]["spec"]
-    assert "agentplane.env.native-profile=1" not in control_spec["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    assert next(volume for volume in control_spec["volumes"] if volume["name"] == "rootdisk")["containerDisk"][
-        "image"
-    ].endswith("/agentplane-vm-guest-root-profile:unset")
+    original_args = _kernel_args(vm_fixture)
+    vm_environments.select_native_profile(vm_fixture.objects, enabled=sampled, profile_root=True)
+    assert _kernel_args(vm_fixture) == original_args + (" agentplane.env.native-profile=1" if sampled else "")
+    setup = find_resource(vm_fixture.objects, "ConfigMap", environment_vm.SETUP_NAME)["data"]
+    root = one(volume for volume in _vm_setup(vm_fixture.objects)["volumes"] if volume["name"] == "rootdisk")
+    assert setup[root["containerDisk"]["image"]].endswith("/agentplane-vm-guest-root-profile:unset")
 
 
 def test_kubevirt_baseline_selects_emulation_from_the_explicit_kvm_mode(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -668,19 +641,6 @@ def test_kubevirt_baseline_selects_emulation_from_the_explicit_kvm_mode(monkeypa
     assert kvm["useEmulation"] is False
 
 
-def test_vm_boot_evidence_selects_only_oom_guest_at_runtime(vm_fixture: rendered_fixture.RenderedFixture) -> None:
-    selected = _template(vm_fixture.objects, OOM_TEMPLATE)
-    other = _template(vm_fixture.objects, "environment-vm")
-    original_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    original_other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    vm_environments.select_boot_evidence(vm_fixture.objects, enabled=True)
-    selected_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
-    assert other_args == original_other_args
-    assert selected_args == original_args + " agentplane.boot-evidence=1"
-    assert "agentplane.boot-evidence=1" not in other_args
-
-
 def test_libvirt_monitor_debug_is_opt_in_and_confined_to_test_vms(vm_fixture: rendered_fixture.RenderedFixture) -> None:
     objects = vm_fixture.objects
     original = json.loads(json.dumps(objects))
@@ -689,15 +649,11 @@ def test_libvirt_monitor_debug_is_opt_in_and_confined_to_test_vms(vm_fixture: re
 
     vm_environments.select_libvirt_monitor_debug(objects, enabled=True)
     for before, after in zip(original, objects, strict=True):
-        if _is_vm_setup(before):
-            labels = json.loads(after["data"]["vm.json"])["template"]["metadata"]["labels"]
-            assert labels["debugLogs"] == "true"
-            continue
-        if not _is_vm_template(before):
+        if "vm.json" not in before.get("data", {}):
             assert after == before
             continue
-        before_meta = before["spec"]["forProvider"]["vm"]["template"].get("metadata", {})
-        after_meta = after["spec"]["forProvider"]["vm"]["template"]["metadata"]
+        before_meta = json.loads(before["data"]["vm.json"])["template"].get("metadata", {})
+        after_meta = json.loads(after["data"]["vm.json"])["template"]["metadata"]
         assert after_meta["labels"] == {**before_meta.get("labels", {}), "debugLogs": "true"}
         assert after_meta["annotations"] == {
             **before_meta.get("annotations", {}),
@@ -705,37 +661,12 @@ def test_libvirt_monitor_debug_is_opt_in_and_confined_to_test_vms(vm_fixture: re
         }
 
 
-def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: rendered_fixture.RenderedFixture) -> None:
-    template = _template(vm_fixture.objects, "environment-vm")
-    state = template["stateVolume"]
-    workspace = template["workspaceVolume"]
-
-    assert state["claim"]["storageClassName"] == "local-path"
-    assert state["claim"].get("volumeMode", "Filesystem") == "Filesystem"
-    assert workspace["layout"] == {"type": "BlockFilesystem", "filesystem": "ext4"}
-    assert workspace["claim"]["storageClassName"] == STORAGE_CLASS
-    assert workspace["claim"]["volumeMode"] == "Block"
-
-    vm_template = _template(vm_fixture.objects, "environment-vm")
-    vm_spec = vm_template["vm"]["template"]["spec"]
+def test_vm_fixture_guest_reaches_its_services_through_the_launcher_relay(
+    vm_fixture: rendered_fixture.RenderedFixture,
+) -> None:
+    vm_spec = _vm_setup(vm_fixture.objects)
     runner_disk = next(disk for disk in vm_spec["domain"]["devices"]["disks"] if disk["name"] == "runner")
     assert runner_disk["serial"] == "agentplane-runner"  # vm.nix mounts virtio-agentplane-runner from fstab.
-    supervision = _template(vm_fixture.objects, SUPERVISION_TEMPLATE)["vm"]["template"]["spec"]
-    oom_template = _template(vm_fixture.objects, OOM_TEMPLATE)["vm"]["template"]["spec"]
-    assert supervision["volumes"] == vm_spec["volumes"]
-    ordinary_config_volume = next(
-        volume for volume in vm_spec["volumes"] if volume.get("configMap", {}).get("name") == "environment-vm-config"
-    )
-    oom_config_volume = next(
-        volume for volume in oom_template["volumes"] if volume["name"] == ordinary_config_volume["name"]
-    )
-    assert oom_config_volume["configMap"]["name"] != ordinary_config_volume["configMap"]["name"]
-    assert oom_template["domain"]["resources"] == vm_spec["domain"]["resources"]
-    ordinary_boot = vm_spec["domain"]["firmware"]["kernelBoot"]
-    assert supervision["domain"]["firmware"]["kernelBoot"] == {
-        **ordinary_boot,
-        "kernelArgs": ordinary_boot["kernelArgs"] + " " + SUPERVISION_KERNEL_ARG,
-    }
     interface = next(item for item in vm_spec["domain"]["devices"]["interfaces"] if item["name"] == "default")
     config_map = find_resource(vm_fixture.objects, "ConfigMap", "environment-vm-config")
     config = json.loads(config_map["data"]["environment-runtime.json"])
@@ -767,11 +698,6 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     vm_runtime_env = dict(line.split("=", 1) for line in config_map["data"]["environment-runtime.env"].splitlines())
     assert _host_port(vm_runtime_env["OTEL_EXPORTER_OTLP_ENDPOINT"].strip('"')) == guest_listener
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in config["harness_environment"]["values"]
-    oom_config_map = find_resource(vm_fixture.objects, "ConfigMap", oom_config_volume["configMap"]["name"])
-    oom_config = json.loads(oom_config_map["data"]["environment-runtime.json"])
-    oom_resources = oom_config["environment"]["resources"]
-    ordinary_resources = config["environment"]["resources"]
-    assert oom_resources == ordinary_resources
     control = config["control"]
     assert {"port": int(control["listen_address"].rsplit(":", 1)[1])} in interface["ports"]
     assert control["security"] == {

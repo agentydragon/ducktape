@@ -1,10 +1,9 @@
-"""Storage fixtures with separate templates, identities and claims. File probes use no model turns."""
+"""Storage fixtures with separate Environments, identities and Volumes. File probes use no model turns."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
-import copy
 import json
 import shlex
 from collections.abc import Callable
@@ -24,7 +23,7 @@ from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2, volume_pb2
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER
+from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, POD
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
@@ -32,7 +31,6 @@ from agentplane.system_tests.driver.native_platform import (
     NativePlatformClients,
     native_environment_client,
     native_platform_clients,
-    template_writer_client,
 )
 from agentplane.system_tests.driver.session import run_session_setup_script
 from agentplane.system_tests.driver.tracing import tracer
@@ -43,8 +41,7 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 BOUND_SECONDS = 300
 DELETE_SECONDS = 120
-RECORD = "agentplane.allegedly.works/workspace-record"
-# The template's workspace claim mount, also Runtime's workspace root.
+# The workspace claim mount, also Runtime's workspace root.
 WORKSPACE_DIR = "/state/workspaces"
 # Runtime requires a child of its workspace root; the mount root itself is forbidden.
 CWD = f"{WORKSPACE_DIR}/storage-systest-cwd"
@@ -249,10 +246,11 @@ async def _cleanup(
     cluster: Cluster,
     environment: EnvironmentServiceClient,
     target: identity_pb2.EnvironmentTarget,
-    claims: list[str],
+    volumes: list[environment_service_pb2.Volume],
     *,
     case: str,
 ) -> None:
+    """Delete the Environment, then `volumes`, which outlive it."""
     stage = partial(_stage, case=case, name=target.name)
     errors: list[Exception] = []
     try:
@@ -267,7 +265,9 @@ async def _cleanup(
             await environment.delete_environment(target)
             await environment.wait_for_environment_removal(target, timeout_s=DELETE_SECONDS)
         with stage("cleanup_delete_claims"):
-            for claim in claims:
+            for volume in volumes:
+                await _delete_volume(environment, volume.uid)
+                claim = volume.kubernetes.claim_name
                 await cluster.kubectl("wait", f"pvc/{claim}", "--for=delete", "--timeout=120s")
     except Exception as error:
         errors.append(error)
@@ -275,41 +275,48 @@ async def _cleanup(
         raise ExceptionGroup("storage fixture cleanup failed", errors)
 
 
+async def _delete_volume(environment: EnvironmentServiceClient, uid: str) -> None:
+    async with asyncio.timeout(DELETE_SECONDS):
+        while True:
+            try:
+                await environment.unary(
+                    environment.stub.DeleteVolume, environment_service_pb2.DeleteVolumeRequest(uid=uid)
+                )
+                return
+            except ServiceError as error:
+                if error.code.name != "UNAVAILABLE":
+                    raise
+                await asyncio.sleep(1)
+
+
+async def _claim(cluster: Cluster, volume: environment_service_pb2.Volume) -> dict:
+    claim = await cluster.get_object("pvc", volume.kubernetes.claim_name)
+    assert claim["metadata"]["uid"] == volume.kubernetes.claim_uid
+    assert claim["status"]["phase"] == "Bound"
+    return {
+        "name": claim["metadata"]["name"],
+        "uid": claim["metadata"]["uid"],
+        "pv": claim["spec"]["volumeName"],
+        "storage_class": claim["spec"]["storageClassName"],
+        "volume_mode": claim["spec"].get("volumeMode", "Filesystem"),
+    }
+
+
 async def _volumes(
     cluster: Cluster, environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget
 ) -> dict:
-    name, uid = target.name, target.uid
-    state = await cluster.get_object("pvc", f"{name}-state")
-    assert not await cluster.kubectl("get", "pvc", f"{name}-runtime", "--ignore-not-found", "-o", "name")
-    workspace = await cluster.get_object("pvc", f"{name}-workspace")
-    assert state["status"]["phase"] == workspace["status"]["phase"] == "Bound"
-    assert state["metadata"]["labels"][ENVIRONMENT_UID_LABEL] == uid
-    record = workspace["metadata"].get("annotations", {}).get(RECORD)
-    assert workspace["metadata"]["labels"][ENVIRONMENT_UID_LABEL] == uid
-    assert record is not None
+    volumes = await environment.attached_volumes(target)
+    # Every claim comes from a Volume; the Environment has none of its own.
+    assert not await cluster.kubectl("get", "pvc", "-l", f"{ENVIRONMENT_UID_LABEL}={target.uid}", "-o", "name")
     binding = (await environment.get_environment(target)).observed_state.workspace_binding
-    assert binding.name == workspace["metadata"]["name"]
-    assert binding.uid == workspace["metadata"]["uid"]
+    assert binding.name == volumes.workspace.kubernetes.claim_name
+    assert binding.uid == volumes.workspace.kubernetes.claim_uid
     layout = {"type": binding.layout_type}
     if binding.filesystem:
         layout["filesystem"] = binding.filesystem
-    assert layout == json.loads(record)["layout"]
     return {
-        "state": {
-            "name": state["metadata"]["name"],
-            "uid": state["metadata"]["uid"],
-            "pv": state["spec"]["volumeName"],
-            "storage_class": state["spec"]["storageClassName"],
-            "volume_mode": state["spec"].get("volumeMode", "Filesystem"),
-        },
-        "workspace": {
-            "name": workspace["metadata"]["name"],
-            "uid": workspace["metadata"]["uid"],
-            "pv": workspace["spec"]["volumeName"],
-            "storage_class": workspace["spec"]["storageClassName"],
-            "volume_mode": workspace["spec"].get("volumeMode", "Filesystem"),
-            "record": record,
-        },
+        "state": await _claim(cluster, volumes.harness_store),
+        "workspace": await _claim(cluster, volumes.workspace) | {"layout": layout},
     }
 
 
@@ -385,19 +392,15 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
     vm = vm_storage is not None
     check_boot = vm_storage.check_boot if vm_storage is not None else None
     case = storage.case
-    async with template_writer_client(cluster) as templates:
-        base = MessageToDict(await templates.get_template(executor.template))
     name = f"systest-storage-{case}-{uuid4().hex[:8]}"
     stage = partial(_stage, case=case, name=name)
-    template = name
-    spec = copy.deepcopy(base["spec"])
     marker = f"storage-test-{uuid4().hex}"
     policies = list(LAUNCH_DEFAULT_POLICY_SETS)
     evidence: dict = {
         "case": case,
         "namespace": cluster.namespace,
         "controller_image": storage.controller_image,
-        "base_template": base,
+        "backend": MessageToDict(executor.backend.spec),
         "sandbox": name,
         "passed": False,
         "cleanup_complete": False,
@@ -408,36 +411,24 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
         path.write_text(json.dumps(evidence, indent=2) + "\n")
 
     save()
-    async with (
-        native_platform_clients(cluster) as platform,
-        template_writer_client(cluster) as templates,
-        AsyncExitStack() as stack,
-    ):
-        with stage("create_template"):
-            created_template = await templates.create_template(template, spec)
-
-        async def delete_template() -> None:
-            with stage("delete_template"):
-                await templates.delete_template(created_template)
-
-        stack.push_async_callback(delete_template)
+    async with native_platform_clients(cluster) as platform, AsyncExitStack() as stack:
         identity = await stack.enter_async_context(scenario_identity(cluster, name, policies))
         environment = platform.environment
         with stage("create_sandbox"):
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
-                    name=name, template=template, acting_identity_uid=identity["uid"]
+                    name=name, spec=await environment.create_spec(executor.backend), acting_identity_uid=identity["uid"]
                 )
             )
+        workspace_volume = (await environment.attached_volumes(target)).workspace
         uid = target.uid
         sandbox_uid = uid
         evidence["sandbox_uid"] = uid
 
         async def cleanup_sandbox() -> None:
             with stage("cleanup_sandbox"):
-                await _cleanup(
-                    cluster, environment, target, [f"{name}-{claim}" for claim in ("state", "workspace")], case=case
-                )
+                # The probe's Session keeps the HarnessStore for the cluster's life.
+                await _cleanup(cluster, environment, target, [workspace_volume], case=case)
 
         stack.push_async_callback(cleanup_sandbox)
         save()
@@ -473,16 +464,15 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
             assert before["workspace"]["storage_class"] == vm_storage.storage_class
             assert before["workspace"]["volume_mode"] == workspace_pv["spec"]["volumeMode"] == "Block"
             assert workspace_pv["spec"]["local"]["path"].startswith("/dev/loop")
-            assert json.loads(before["workspace"]["record"])["layout"] == {
-                "type": "BlockFilesystem",
-                "filesystem": "ext4",
-            }
+            assert before["workspace"]["layout"] == {"type": "BlockFilesystem", "filesystem": "ext4"}
             evidence["raw_block_pv"] = {
                 "name": workspace_pv["metadata"]["name"],
                 "path": workspace_pv["spec"]["local"]["path"],
                 "capacity": workspace_pv["spec"]["capacity"]["storage"],
                 "volume_mode": workspace_pv["spec"]["volumeMode"],
             }
+        else:
+            assert before["workspace"]["layout"] == {"type": "DirectoryTree"}
         workload = await cluster.get_object("virtualmachine" if vm else "pod", name)
         workload_uid = workload["metadata"]["uid"]
         workload_spec = workload["spec"]["template"]["spec"] if vm else workload["spec"]
@@ -599,19 +589,12 @@ async def _check_managed_launch(
     assert launch.harness_store_uid == store.uid
 
 
-async def retained_volumes_survive_environment_deletion(storage: StorageStack, template: str) -> None:
+async def retained_volumes_survive_environment_deletion(storage: StorageStack) -> None:
     cluster = storage.cluster
     name = f"systest-retained-{uuid4().hex[:8]}"
     marker = uuid4().hex
-    async with (
-        native_platform_clients(cluster) as platform,
-        template_writer_client(cluster) as templates,
-        AsyncExitStack() as stack,
-    ):
+    async with native_platform_clients(cluster) as platform, AsyncExitStack() as stack:
         environment = platform.environment
-        spec = MessageToDict(await templates.get_template(template))["spec"]
-        created = await templates.create_template(name, spec)
-        stack.push_async_callback(templates.delete_template, created)
         identity = await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         # Exercise two real class names on the fixture's single local-path provisioner.
         base = await cluster.get_object("storageclass", "local-path")
@@ -629,19 +612,6 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
             },
         )
         stack.push_async_callback(cluster.kubectl, "delete", "storageclass", name)
-
-        async def delete_volume(uid: str) -> None:
-            async with asyncio.timeout(DELETE_SECONDS):
-                while True:
-                    try:
-                        await environment.unary(
-                            environment.stub.DeleteVolume, environment_service_pb2.DeleteVolumeRequest(uid=uid)
-                        )
-                        return
-                    except ServiceError as error:
-                        if error.code.name != "UNAVAILABLE":
-                            raise
-                        await asyncio.sleep(1)
 
         async def allocate(purpose: volume_pb2.VolumePurpose, storage_class: str) -> environment_service_pb2.Volume:
             request = environment_service_pb2.CreateVolumeRequest(
@@ -665,7 +635,7 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
 
         state = await allocate(volume_pb2.VOLUME_PURPOSE_HARNESS_STORE, "local-path")
         workspace = await allocate(volume_pb2.VOLUME_PURPOSE_WORKSPACE, name)
-        stack.push_async_callback(delete_volume, workspace.uid)
+        stack.push_async_callback(_delete_volume, environment, workspace.uid)
 
         async def check_reservation(uid: str) -> None:
             for volume in (state, workspace):
@@ -685,27 +655,13 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 assert pvc["spec"]["storageClassName"] == volume.kubernetes.storage_class
 
         first_uid = ""
-        launches = {
-            "original": environment_service_pb2.CreateEnvironmentRequest(
-                template=name, harness_store_uid=state.uid, workspace_volume_uid=workspace.uid
-            ),
-            # The Volumes outlive the template: an Environment that names none takes them over.
-            "replacement": environment_service_pb2.CreateEnvironmentRequest(
-                spec=environment_service_pb2.EnvironmentSpec(
-                    workspace=environment_service_pb2.WorkspaceSource(volume_uid=workspace.uid),
-                    harness_store_uid=state.uid,
-                    kubernetes_pod=environment_service_pb2.KubernetesPod(
-                        resources=environment_service_pb2.KubernetesResourceRequirements(
-                            requests=environment_service_pb2.KubernetesResources(cpu="250m", memory="128Mi"),
-                            limits=environment_service_pb2.KubernetesResources(cpu="2", memory="1Gi"),
-                        )
-                    ),
-                )
-            ),
-        }
-        for suffix, request in launches.items():
-            request.name = f"{name}-{suffix}"
-            request.acting_identity_uid = identity["uid"]
+        spec = environment_service_pb2.EnvironmentSpec()
+        spec.CopyFrom(POD.spec)
+        spec.workspace.volume_uid, spec.harness_store_uid = workspace.uid, state.uid
+        for suffix in ("original", "replacement"):
+            request = environment_service_pb2.CreateEnvironmentRequest(
+                name=f"{name}-{suffix}", spec=spec, acting_identity_uid=identity["uid"]
+            )
             target = await environment.create_environment(request)
             try:
                 assert target.uid != first_uid
@@ -737,5 +693,5 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
 
         # The probes created durable Sessions. Even detached Sessions must keep their HarnessStore.
         with pytest.raises(RefusedError, match="a retained Session requires this HarnessStore"):
-            await delete_volume(state.uid)
+            await _delete_volume(environment, state.uid)
         await check_reservation("")
