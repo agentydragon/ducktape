@@ -29,7 +29,7 @@ func (s *Store) ClaimController(ctx context.Context, environment *environmentapi
 // ReleaseController expires only this process's claims after a clean drain.
 // Expiry preserves the distinction between a released and a never-claimed row.
 func (s *Store) ReleaseController(ctx context.Context, holder string) error {
-	return s.queries.ReleaseController(ctx, Channel, holder)
+	return s.queries.ReleaseController(ctx, recordChannels, holder)
 }
 
 // CheckController checks the holder and revision at the same database instant.

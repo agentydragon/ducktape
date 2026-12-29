@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -260,37 +261,56 @@ func TestWritesNotifyTheirName(t *testing.T) {
 	}
 	defer stop()
 
-	environment := create(t, store, "test-box")
-	if got := channeltest.Receive(t, ctx, names, "create"); got.Name != "test-box" {
-		t.Fatalf("create named %v", got)
+	hub, err := wakeups.Listen(ctx, store.databaseURL, environmentChannel)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer hub.Close()
+	payloads := make(chan string, 8)
+	_, unsubscribe, err := hub.SubscribePayload(environmentChannel, func(payload string) { payloads <- payload })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	check := func(action, want string) {
+		t.Helper()
+		got := channeltest.Receive(t, ctx, names, action)
+		if got.Name != want {
+			t.Fatalf("%s named %v, want %s", action, got, want)
+		}
+		if payload := channeltest.Receive(t, ctx, payloads, action); payload != key(got.Namespace, got.Name) {
+			t.Fatalf("%s notified %q, want %v", action, payload, got)
+		}
+	}
+
+	environment := create(t, store, "test-box")
+	check("create", "test-box")
 	environment.Status.OperatingMode = environmentapi.OperatingModeRunning
 	if err := store.WriteStatus(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
-	if got := channeltest.Receive(t, ctx, names, "status write"); got.Name != "test-box" {
-		t.Fatalf("status write named %v", got)
-	}
+	check("status write", "test-box")
 	// A write that changes nothing writes nothing, so the next name is the next write's.
 	if err := store.WriteSpec(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
-	create(t, store, "test-box-other")
-	if got := channeltest.Receive(t, ctx, names, "second create"); got.Name != "test-box-other" {
-		t.Fatalf("after a write that changed nothing, the next change named %v", got)
-	}
+	other := create(t, store, "test-box-other")
+	check("second create", "test-box-other")
 	if err := store.RequestDeletion(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
-	if got := channeltest.Receive(t, ctx, names, "deletion request"); got.Name != "test-box" {
-		t.Fatalf("deletion request named %v", got)
-	}
+	check("deletion request", "test-box")
 	if err := store.Remove(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
-	if got := channeltest.Receive(t, ctx, names, "removal"); got.Name != "test-box" {
-		t.Fatalf("removal named %v", got)
+	check("removal", "test-box")
+	if ok, err := store.ClaimController(ctx, other, "controller", time.Minute); err != nil || !ok {
+		t.Fatalf("claim controller: ok=%v err=%v", ok, err)
 	}
+	if err := store.ReleaseController(ctx, "controller"); err != nil {
+		t.Fatal(err)
+	}
+	check("controller release", "test-box-other")
 }
 
 func TestSpecWritesRequireExactActingIdentity(t *testing.T) {

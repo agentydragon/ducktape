@@ -46,13 +46,18 @@ WITH locked AS (
  (d.controller_owner IS NULL OR d.controller_owner=sqlc.arg(holder)::text OR d.controller_until<=d.instant)
  RETURNING s.resource_version::text;
 
+-- name: NotifyEnvironment :exec
+SELECT pg_notify(ch.name, sqlc.arg(payload)::text)
+FROM unnest(sqlc.arg(channels)::text[]) AS ch(name);
+
 -- name: ReleaseController :exec
 WITH released AS (
     UPDATE environment_record SET controller_until=clock_timestamp()
     WHERE controller_owner=sqlc.arg(holder)::text AND controller_until>clock_timestamp()
     RETURNING namespace,name
 )
-SELECT pg_notify(sqlc.arg(channel)::text, namespace || '/' || name) FROM released;
+SELECT pg_notify(ch.name, released.namespace || '/' || released.name)
+FROM released CROSS JOIN unnest(sqlc.arg(channels)::text[]) AS ch(name);
 
 -- name: CheckController :one
 SELECT EXISTS (
