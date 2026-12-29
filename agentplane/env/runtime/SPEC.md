@@ -14,7 +14,7 @@ and move to another one. The [workspace](docs/config.md#shared-layout) has its o
 at `/state/workspaces`.
 
 Before preparing native supervision, Runtime exclusively locks `StateDir/session-resources.db`
-or, when the launch sets `scope_runtime_state`, `StateDir/environments/<sandbox-uid>/session-resources.db`.
+or, when the launch sets `scope_runtime_state`, `StateDir/environments/<environment-uid>/session-resources.db`.
 Runtime holds the lock through native cleanup, worker joins and journal closure. Prior process exit
 or lock acquisition alone does not prove that an abnormal container's native descendants were fenced.
 The COSI store accepts only these protobuf resources, including their metadata, versions and finalizers.
@@ -91,7 +91,7 @@ can return its original receipt afterward. A failed settlement or seal leaves th
 The live gate reopens only after a successor journal reopen and its acknowledgement and seal
 publication succeed for the current Running incarnation; same-incarnation re-entry stays closed.
 
-External authentication and Sandbox/incarnation/boot authorization remain in `runtime/control`.
+External authentication and Environment/incarnation/boot authorization remain in `runtime/control`.
 The Environment Controller's authenticated `observe_only` state watch is the source of the Runtime's
 workload incarnation UID. It must name the current Pod or virt-launcher Pod;
 the Runtime reserves that UID and completes its ordinary lifecycle adoption before sending the
@@ -243,7 +243,7 @@ last `HarnessStarted`; setup failures remain in setup state. The failure survive
 
 `WatchSessions` begins with snapshot upserts and `CaughtUp`, then emits changed Sessions and
 checkpoints from Runtime change notifications. Intermediate states may coalesce; there is no
-polling or historical replay. A reconnect rebuilds the small per-Sandbox inventory from a fresh
+polling or historical replay. A reconnect rebuilds the small per-Environment inventory from a fresh
 snapshot, without a resume token. Harness process diagnostics remain in `EnvironmentRuntime.GetStatus`.
 
 Both status RPCs send `x-agentplane-harness-host-session-version: 1` in initial metadata. Readers

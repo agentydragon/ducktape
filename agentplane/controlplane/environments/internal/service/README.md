@@ -38,7 +38,7 @@ and reconnect to observe again. Waiting for readiness is a client operation over
 neither get nor watch requests resume. CLI and Action/MCP wait adapters are separate work.
 
 List requires a limit from 1..100. Identity
-callers page through their visible Environments with a lexical Sandbox-name cursor; it only skips
+callers page through their visible Environments with a lexical Environment-name cursor; it only skips
 entries and cannot widen access. Broad direct readers may page over the namespace using a Kubernetes
 continuation token.
 

@@ -72,8 +72,8 @@ merely because the desired layout changes.
 
 Conversion is an accepted option for much later, tracked separately.
 It does not gate workspace ownership; incompatible changes are rejected until
-a converter exists. A fresh Sandbox can use new matching claims without converting an existing
-Sandbox's data. Resetting an existing Sandbox requires the operator to accept its exact data loss;
+a converter exists. A fresh Environment can use new matching claims without converting an existing
+Environment's data. Resetting an existing Environment requires the operator to accept its exact data loss;
 the controller never deletes mismatched retained data automatically. A future conversion must:
 
 - Require a suspended Environment, with every old writer terminated before mounting either volume.

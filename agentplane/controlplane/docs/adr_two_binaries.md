@@ -7,8 +7,8 @@ lifecycle calls. The following records the original decision.
 The operator adopted two binaries in place of `runner-gateway` and `sandbox-controller` on
 2026-11-14 (05:29 UTC, card "Adopt it"); the Runner Gateway disappears.
 
-- **Environments** ([`environments/`](../environments/README.md)): the Sandbox Controller,
-  EnvironmentService, the Runtime proxy and the Executor. It owns Sandboxes and every call into an
+- **Environments** ([`environments/`](../environments/README.md)): the Environment Controller,
+  EnvironmentService, the Runtime proxy and the Executor. It owns Environments and every call into an
   Environment Runtime, explicit resume, and keep-alive holds once they exist.
 - **Sessions** ([`session_dispatcher/`](../session_dispatcher/README.md)): the Dispatcher. It owns
   Session admission, the durable command queue and routing, to the central sampler or through

@@ -28,7 +28,7 @@ with the guarded generation write on the shared database. Environments applies
 Action-attributed rows request as the Actions service while keeping the effective Identity in
 attribution. Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with
 read-through `GetIdentity`); the Dispatcher does not read Identity objects from the Kubernetes API.
-Delivery uses per-Session PostgreSQL leases. The Controller owns `Sandbox.status`; per-Sandbox ownership and Runtime observation
+Delivery uses per-Session PostgreSQL leases. The Controller owns Environment status; per-Environment ownership and Runtime observation
 are independent of Dispatcher scheduling ownership. See the
 [Dispatcher contract](dispatcher/SPEC.md) and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md).
 
@@ -37,7 +37,7 @@ The required `rpc` block configures listener TLS and SPIFFE trust. `gateway_tls`
 ## Replica ownership decision
 
 Runtime routing works on any gateway replica: no connection Lease, epoch
-or per-Sandbox control EndpointSlice; every proxy replica may call the Controller-bound Environment UID
+or per-Environment control EndpointSlice; every proxy replica may call the Controller-bound Environment UID
 and workload Pod UID with the observed Runtime boot ID. Watch loss closes only that replica's route;
 Runtime restart or same-name replacement invalidates stale fences. Uncertain mutations are never
 automatically replayed. The [proxy specification](../environments/runtimeproxy/SPEC.md) owns this
