@@ -73,10 +73,13 @@ accepts the stable hard ceilings (3600 seconds and 1,000,000 bytes), then clips 
 deployment maxima. This lets an already-admitted request execute across a settings change that
 lowers those maxima. Both profiles derive from the same typed input contract.
 
-Reflected service Actions use their exact protobuf RPC method names as canonical discovery and
-policy names. A former annotation name or derived snake-case name remains an accepted alias during
-the compatibility rollout. Go and Python Sandbox Action names are generated from a shared JSON Schema enum. Externally
-supplied MCP schemas and policy-authored argument schemas retain their own JSON Schema contracts.
+Reflected service Actions use exact protobuf RPC method names for discovery, submission, policy
+matching and execution. The separate Action annotation name has been retired. Historical request
+receipts retain their stored Action name and RPC method pin and remain readable; frontend renderers
+continue to recognize names recorded before the cutover. Deploy alias retirement only after the
+[drain gate](docs/action_name_alias_retirement.md) is verified. Go and Python Sandbox Action names
+are generated from a shared JSON Schema enum. Externally supplied MCP schemas and policy-authored
+argument schemas retain their own JSON Schema contracts.
 The Action Service compiles `pattern` and `patternProperties` in Unicode-aware ECMAScript mode.
 An MCP tool whose input schema is a JSON object but cannot be compiled remains available with an
 input schema warning: Agentplane forwards object arguments without checking that tool schema at

@@ -44,7 +44,7 @@ func TestRetryAsOriginalCaller(t *testing.T) {
 			t.Fatalf("invalid authority for %s", action)
 		}
 	}
-	req := test.RequestForGroup("threads", "post_message", map[string]any{"thread_id": uuid.NewString(), "body": "hello", "idempotency_key": "post-key"})
+	req := test.RequestForGroup("threads", "PostThreadMessage", map[string]any{"thread_id": uuid.NewString(), "body": "hello", "idempotency_key": "post-key"})
 	for range 2 {
 		req.ExecutionID = uuid.New()
 		out, err := executor.Attempt(t.Context(), req)
@@ -70,7 +70,7 @@ func TestUnconfirmedWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := test.RequestForGroup("threads", "post_message", map[string]any{"thread_id": uuid.NewString(), "body": "hello", "idempotency_key": "k"})
+	req := test.RequestForGroup("threads", "PostThreadMessage", map[string]any{"thread_id": uuid.NewString(), "body": "hello", "idempotency_key": "k"})
 	if _, err := ex.Attempt(t.Context(), req); !errors.Is(err, worker.ErrOutcomeUnknown) {
 		t.Fatalf("unexpected outcome: %v", err)
 	}

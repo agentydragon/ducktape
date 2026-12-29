@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
-	"strings"
 	"time"
 
 	"buf.build/go/protovalidate"
@@ -22,8 +20,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
-
-var boundary = regexp.MustCompile("([a-z0-9])([A-Z])")
 
 // Local resolves a linked descriptor for offline validation and bootstrap.
 func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
@@ -51,13 +47,6 @@ func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, budget time.
 			return fmt.Errorf("%s: expected unary READ or WRITE", string(m.Name()))
 		}
 		name := string(m.Name())
-		alias := a.GetName()
-		if alias == "" {
-			alias = strings.ToLower(boundary.ReplaceAllString(name, "${1}_${2}"))
-		}
-		if alias == name {
-			alias = ""
-		}
 		description := a.GetDescription()
 		if description == "" {
 			return fmt.Errorf("%s: missing action.description", m.FullName())
@@ -70,14 +59,14 @@ func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, budget time.
 		if err != nil {
 			return err
 		}
-		if err := g.bind(name, alias, m, a, document, validator, budget); err != nil {
+		if err := g.bind(name, m, a, document, validator, budget); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (g *Group) bind(name, alias string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
+func (g *Group) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
 	title := string(m.Name())
 	read := a.GetEffect() == actionpb.Action_EFFECT_READ
 	method := "/" + string(m.Parent().FullName()) + "/" + title
@@ -98,9 +87,6 @@ func (g *Group) bind(name, alias string, m protoreflect.MethodDescriptor, a *act
 		return err
 	}
 	def.RPCMethod = method
-	if alias != "" {
-		def.Aliases = []string{alias}
-	}
 	run := func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
 		req := dynamicpb.NewMessage(m.Input())
 		if protojson.Unmarshal(raw, req) != nil {
@@ -120,11 +106,5 @@ func (g *Group) bind(name, alias string, m protoreflect.MethodDescriptor, a *act
 		}
 		return nil, worker.ErrOutcomeUnknown
 	}
-	if err := g.Register(name, def, run); err != nil {
-		return err
-	}
-	if alias != "" {
-		return g.RegisterAlias(alias, name)
-	}
-	return nil
+	return g.Register(name, def, run)
 }

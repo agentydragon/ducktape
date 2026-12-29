@@ -68,12 +68,14 @@ func TestPatternTimeoutStopsLaterAutoApproval(t *testing.T) {
 	}
 }
 
-func TestProviderMatchesPolicyAcrossActionAliases(t *testing.T) {
+func TestProviderMatchesOnlyTheExactActionName(t *testing.T) {
 	for _, tc := range []struct {
 		name, requestName, listedName string
+		wantAllow                     bool
 	}{
-		{"legacy request and exact RPC policy", "read_mailbox", "ReadMailbox"},
-		{"exact RPC request and legacy policy", "ReadMailbox", "read_mailbox"},
+		{"exact RPC name", "ReadMailbox", "ReadMailbox", true},
+		{"legacy request name", "read_mailbox", "ReadMailbox", false},
+		{"legacy policy name", "ReadMailbox", "read_mailbox", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			action := store.ActionIdentity{Group: "sessions", Name: tc.requestName}
@@ -82,9 +84,10 @@ func TestProviderMatchesPolicyAcrossActionAliases(t *testing.T) {
 				Kind:    ExactActions{},
 			}
 			bindings := []Binding{{PolicySets: []PolicySet{{Policies: []reader.NumberedRule[Policy]{{Number: 0, Rule: policy}}}}}}
-			decision := NewProvider(nil).Decide(t.Context(), bindings, action, nil, nil, "read_mailbox", "ReadMailbox")
-			if _, ok := decision.(Allow); !ok {
-				t.Fatalf("policy for alias %q did not allow request %q: %#v", tc.listedName, tc.requestName, decision)
+			decision := NewProvider(nil).Decide(t.Context(), bindings, action, nil, nil)
+			_, allowed := decision.(Allow)
+			if allowed != tc.wantAllow {
+				t.Fatalf("policy for %q against request %q = %#v; allowed = %t", tc.listedName, tc.requestName, decision, allowed)
 			}
 		})
 	}
