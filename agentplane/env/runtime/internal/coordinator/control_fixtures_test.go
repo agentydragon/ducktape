@@ -61,7 +61,7 @@ func startControl(t *testing.T, config runtimeTestConfig, mode environmentruntim
 	if mode == environmentruntimetransport.MutualTLS {
 		var err error
 		peers.ca = environmentruntimetransporttesting.NewCA(t)
-		peers.runtimeURI, err = workloadid.ID{Namespace: "test", Name: "sandbox", CredentialID: "credential-id"}.URI()
+		peers.runtimeURI, err = workloadid.ID{Namespace: "test", Name: "environment", CredentialID: "credential-id"}.URI()
 		if err != nil {
 			t.Fatal(err)
 		}

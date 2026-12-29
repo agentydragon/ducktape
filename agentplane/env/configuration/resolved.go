@@ -44,7 +44,7 @@ type Resolved struct {
 	DebugCheckpoint            *session.DebugCheckpointConfig
 }
 
-func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, environment *envconfig.Sandbox) error {
+func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, environment *envconfig.EnvironmentIdentity) error {
 	security := environmentruntimetransport.SecurityFromConfig(control.GetSecurity())
 	if err := security.Validate(); err != nil {
 		return fmt.Errorf("Environment Runtime control security: %w", err)
@@ -65,7 +65,7 @@ func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, envir
 }
 
 // launchControlID validates the pin even when a test uses plaintext control.
-func launchControlID(environment *envconfig.Sandbox) (workloadid.ID, error) {
+func launchControlID(environment *envconfig.EnvironmentIdentity) (workloadid.ID, error) {
 	id, err := workloadid.Parse(environment.GetControlUri())
 	if err != nil {
 		return workloadid.ID{}, fmt.Errorf("invalid launch control_uri: %w", err)
@@ -78,7 +78,7 @@ func launchControlID(environment *envconfig.Sandbox) (workloadid.ID, error) {
 
 // ValidateControlURI binds both file-based and Workload API identities to the
 // complete launch pin, including the credential ID.
-func ValidateControlURI(environment *envconfig.Sandbox, identity string) error {
+func ValidateControlURI(environment *envconfig.EnvironmentIdentity, identity string) error {
 	if _, err := launchControlID(environment); err != nil {
 		return err
 	}

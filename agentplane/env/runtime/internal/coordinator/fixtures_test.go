@@ -60,7 +60,7 @@ type runtimeTestConfig struct {
 func lifecycleConfig(t *testing.T, workspace string, binary string) runtimeTestConfig {
 	t.Helper()
 	root := t.TempDir()
-	launch := &envconfig.Launch{Sandbox: &envconfig.Sandbox{ControlUri: proto.String("spiffe://agentplane/test/sandbox/credential-id"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}}
+	launch := &envconfig.Launch{Environment: &envconfig.EnvironmentIdentity{ControlUri: proto.String("spiffe://agentplane/test/environment/credential-id"), Name: proto.String("environment"), Uid: proto.String("environment-uid")}}
 	config := Config{
 		StateDir: root, Launch: launch, Supervision: "pid1", Control: insecureControl(),
 		WorkspaceRoot:     workspace,
@@ -187,13 +187,13 @@ func waitRuntime(t *testing.T, r *Runtime, ready func() bool, want string) {
 }
 
 func initialGuard() *harnesshostpb.DeliveryGuard {
-	return &harnesshostpb.DeliveryGuard{EnvironmentUid: "sandbox-uid", PlacementGeneration: 1}
+	return &harnesshostpb.DeliveryGuard{EnvironmentUid: "environment-uid", PlacementGeneration: 1}
 }
 
 func openLifecycleSession(id, cwd string) *harnesshostpb.CreateSessionRequest {
 	return &harnesshostpb.CreateSessionRequest{Guard: initialGuard(), SessionId: id, Spec: &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			EnvironmentUid: "sandbox-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE,
+			EnvironmentUid: "environment-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE,
 		}}}, Cwd: cwd, Model: "test-model",
 	}, ExecutionIdentity: &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}}
 }

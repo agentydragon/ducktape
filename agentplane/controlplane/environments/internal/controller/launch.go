@@ -42,7 +42,7 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *envir
 		return nil, fmt.Errorf("issued control credential does not match Environment %q", environment.Name)
 	}
 	file := &envconfig.Launch{
-		Sandbox: &envconfig.Sandbox{ControlUri: proto.String(issued.URI), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
+		Environment: &envconfig.EnvironmentIdentity{ControlUri: proto.String(issued.URI), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
 	}
 	if environment.Spec.ScopeRuntimeState {
 		file.ScopeRuntimeState = proto.Bool(true)

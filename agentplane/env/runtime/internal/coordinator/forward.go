@@ -40,7 +40,7 @@ func (r *Runtime) admitExecutionCall(ctx context.Context, scope *executorpb.Exec
 		if found && progress.Generation == r.desired.Generation && progress.NativeStopped {
 			return status.Error(codes.FailedPrecondition, "environment native work has stopped")
 		}
-		if err := validateExecutionScope(scope, r.config.Launch.GetSandbox(), authorization.EnvironmentUID(), authorization.IncarnationUID()); err != nil {
+		if err := validateExecutionScope(scope, r.config.Launch.GetEnvironment(), authorization.EnvironmentUID(), authorization.IncarnationUID()); err != nil {
 			return err
 		}
 		client = r.executionOwner.executor(scope.ExpectedIncarnationUid)
@@ -85,12 +85,12 @@ func (r *Runtime) registerExecutionCallLocked(cancel context.CancelFunc, release
 	}
 }
 
-func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envconfig.Sandbox, environmentUID, incarnationUID string) error {
+func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envconfig.EnvironmentIdentity, environmentUID, incarnationUID string) error {
 	if scope.GetDestination().GetTarget() == nil || (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") || scope.GetExpectedIncarnationUid() == "" {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
 	if environmentUID != environment.GetUid() {
-		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
+		return status.Error(codes.PermissionDenied, "execution destination names another Environment")
 	}
 	err := service.ValidateScopeBinding(scope, environment.GetUid(), incarnationUID)
 	if status.Code(err) != codes.FailedPrecondition || incarnationUID == "" {
@@ -124,7 +124,7 @@ func (p *executionProxy) OpenSession(request *executorpb.OpenSessionRequest, str
 		if r.executionOwner.recovering() || !r.acceptingLocked() {
 			return status.Error(codes.Unavailable, "execution admission is closed")
 		}
-		if err := validateExecutionScope(request.GetScope(), r.config.Launch.GetSandbox(), authorization.EnvironmentUID(), authorization.IncarnationUID()); err != nil {
+		if err := validateExecutionScope(request.GetScope(), r.config.Launch.GetEnvironment(), authorization.EnvironmentUID(), authorization.IncarnationUID()); err != nil {
 			return err
 		}
 		client = r.executionOwner.executor(request.GetScope().ExpectedIncarnationUid)

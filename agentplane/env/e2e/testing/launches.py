@@ -38,7 +38,7 @@ PLATFORM_INSTRUCTIONS = "Test platform guidance."
 def write_launch(path: Path, environment_identity: EnvironmentIdentity) -> None:
     """Write the Environment launch file the Environment controller would."""
     launch = config_pb2.Launch(
-        sandbox=config_pb2.Sandbox(
+        environment=config_pb2.EnvironmentIdentity(
             control_uri=environment_identity.control_uri, name=environment_identity.name, uid=environment_identity.uid
         )
     )
