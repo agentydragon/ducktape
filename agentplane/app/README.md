@@ -106,7 +106,7 @@ service ([principles](../docs/principles.md#composable-services-not-a-platform-y
 The current bridge's session-scoped runner attachment is implementation state, not
 the desired product model. [Sessions, authored Threads and execution](../docs/session_layering.md) is
 the authoritative design for Dispatcher submission receipts, runner admission, native effects,
-multi-session Thread history, and folded/Raw projections.
+authored Thread messages, and folded/Raw Session views.
 
 ```sh
 bbr test //agentplane/app/...

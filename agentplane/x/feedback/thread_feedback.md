@@ -67,7 +67,7 @@ With multiple links in either direction, let the user follow each one explicitly
 
 ## 2026-12-22 · Open bug: a follow-up went unnoticed after Session closure
 
-[Inspect Session `d8a517aa-0575-4985-b776-415ed6a9886d`](https://agentplane-staging.allegedly.works/#/threads/d8a517aa-0575-4985-b776-415ed6a9886d)
+[Inspect Session `d8a517aa-0575-4985-b776-415ed6a9886d`](https://agentplane-staging.allegedly.works/#/sessions/d8a517aa-0575-4985-b776-415ed6a9886d)
 
 The operator expected to continue in the same Thread. Close cancelled the subscription.
 The agent checked through change 76 and acknowledged cancellation without resubscribing.

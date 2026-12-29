@@ -315,5 +315,5 @@ native events once the ordering is defined. Never delete it as a side effect.
 After an interrupted or killed turn, Claude Code adds messages the operator never typed to the next
 model request: `Continue from where you left off.` and `No response requested.` after a kill,
 `[Request interrupted by user]` and `No response requested.` after a graceful interrupt. Whether the
-thread view shows them is unchecked, and the project has not decided whether it should: surface them
+Session view shows them is unchecked, and the project has not decided whether it should: surface them
 as lifecycle rows, hide them, or treat them as part of the model's context.

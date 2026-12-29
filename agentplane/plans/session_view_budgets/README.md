@@ -1,4 +1,4 @@
-# Thread view budgets
+# Session view budgets
 
 Measure staging open and reload cost on a phone for GPT (reasoning summaries)
 and Qwen (full reasoning). Compare with the [observed body sizes and estimates](../../docs/session_view_sync.md#reads).

@@ -51,7 +51,7 @@ successor inherits none of them. None of them blocks `DeleteIdentity`.
 | Dispatcher Session `creator_identity_*` and `execution_identity_*`; mailbox `sender_identity_*`                                                | Dispatcher database | Dispatch refuses (`Environment execution identity changed`); retained reads still work.                                                                                                                                                                 |
 | Dispatcher mailbox (`session_mailbox`, keyed by the Session)                                                                                   | Dispatcher database | Mailbox stays; nothing retires it (`SESSION_AND_INBOX_LIFETIME`).                                                                                                                                                                                       |
 | History writer and execution Identity                                                                                                          | History database    | Retained by design.                                                                                                                                                                                                                                     |
-| App Thread                                                                                                                                     | App database        | Holds no Identity (`id`, `name`, `created_at`). Archive state is owned by Dispatcher.                                                                                                                                                                   |
+| App Session metadata                                                                                                                           | App database        | Holds no Identity (`id`, `name`, `created_at`). Archive state is owned by Dispatcher.                                                                                                                                                                   |
 
 ### Three delete checks that disagree
 
@@ -329,7 +329,7 @@ Steps are independent operations, each idempotent and resumable from any partial
 (Flux) Identity skips 3. A Session-managed Identity (`SESSION_IDENTITY_PROVISIONING_DESIGN`) runs 1 and
 3 only.
 
-Example: keep a paused Environment, its workspace and its Thread history, but retire the agent's grants:
+Example: keep a paused Environment, its workspace and its Session history, but retire the agent's grants:
 unbind the suspended Environment, then delete the Identity. Binding it to another Identity later gives it
 that Identity's grants.
 

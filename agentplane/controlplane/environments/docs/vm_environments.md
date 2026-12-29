@@ -126,7 +126,7 @@ app-server. Claude, local Codex mode, and app-server-owned helpers share their n
 **Observed failure:** on 2026-10-19, Nix work in staging `public-coder-1` exhausted the 1536 MiB
 guest and the guest kernel killed its Codex harness. The guest console recorded
 `Out of memory: Killed process 880 (codex)` at `07:30:08.730 UTC`; that PID matches the
-[`b46e0a6c-20d3-425a-83cd-f1d70568d2eb` Session](https://agentplane-staging.allegedly.works/#/threads/b46e0a6c-20d3-425a-83cd-f1d70568d2eb),
+[`b46e0a6c-20d3-425a-83cd-f1d70568d2eb` Session](https://agentplane-staging.allegedly.works/#/sessions/b46e0a6c-20d3-425a-83cd-f1d70568d2eb),
 whose journal recorded exit `137`, `stopped_by_runner=false`, then `PROCESS_LOST`. Three Nix
 processes killed in the same episode held about 981 MiB combined anonymous RSS. The deployed image
 `35879dd` allowed 3 GiB per harness and 4 GiB aggregate agent memory, both above guest RAM, so those
