@@ -34,7 +34,7 @@ func openStore(t *testing.T) (*Store, *sql.DB, string) {
 
 func TestOpenRenameAndNotifications(t *testing.T) {
 	store, db, url := openStore(t)
-	observe := wakeups.Observe(t, db, url, SessionMetadataChannel, LegacyMetadataChannel)
+	observe := wakeups.Observe(t, db, url, SessionMetadataChannel)
 
 	createdAt := time.Date(2026, 10, 23, 18, 0, 0, 0, time.UTC)
 	store.now = func() time.Time { return createdAt }
@@ -44,10 +44,10 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if changes := observe(open); !changes[SessionMetadataChannel] || !changes[LegacyMetadataChannel] {
+	if changes := observe(open); !changes[SessionMetadataChannel] {
 		t.Fatal("opening new Session metadata did not notify subscribers")
 	}
-	if changes := observe(open); changes[SessionMetadataChannel] || changes[LegacyMetadataChannel] {
+	if changes := observe(open); changes[SessionMetadataChannel] {
 		t.Fatal("reopening Session metadata notified subscribers")
 	}
 
@@ -73,7 +73,7 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 			t.Fatalf("unexpected renamed metadata: %+v", renamed)
 		}
 	})
-	if !changes[SessionMetadataChannel] || !changes[LegacyMetadataChannel] {
+	if !changes[SessionMetadataChannel] {
 		t.Fatal("renaming the Session did not notify subscribers")
 	}
 }
