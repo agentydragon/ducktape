@@ -30,5 +30,5 @@ class EnvironmentNamespace:
         return cls(name=name, site=await controller_site(server, policy), core_v1=core_v1, kubeconfig=server.kubeconfig)
 
     def account(self, name: str) -> ServiceAccountRef:
-        """The ServiceAccount of this name here, which a Sandbox of the name runs as."""
+        """The ServiceAccount of this name here, which an Environment of the name runs as."""
         return ServiceAccountRef(namespace=self.name, name=name)

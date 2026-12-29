@@ -1,4 +1,4 @@
-"""Exact Sandbox identity shared by integration test helpers."""
+"""Exact Environment identity shared by integration test helpers."""
 
 from __future__ import annotations
 

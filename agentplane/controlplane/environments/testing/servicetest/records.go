@@ -22,14 +22,14 @@ func RunTests(run func() int) int {
 	return recordstoretesting.RunTests(run)
 }
 
-// Records are the Sandbox records of the EnvironmentServices a test serves: rows in a database of the test's own, as
+// Records are the Environment records of the EnvironmentServices a test serves: rows in a database of the test's own, as
 // Environments keeps them. Tests stand in for the Environment Controller through them.
 type Records struct {
 	store *recordstore.Store
 	db    *sql.DB
 }
 
-// NewRecords holds the test's Sandbox records. Its test binary calls RunTests from TestMain.
+// NewRecords holds the test's Environment records. Its test binary calls RunTests from TestMain.
 func NewRecords(t *testing.T) Records {
 	t.Helper()
 	store, db := recordstoretesting.Listening(t)
@@ -112,7 +112,7 @@ func (r Records) get(t *testing.T, name types.NamespacedName) *environmentapi.En
 	return environment
 }
 
-// Remove deletes the named Sandbox's record, as the Environment Controller does once a deleted Sandbox's teardown ends.
+// Remove deletes the named Environment's record, as the Environment Controller does once a deleted Environment's teardown ends.
 func (r Records) Remove(t *testing.T, name types.NamespacedName) {
 	t.Helper()
 	recordstoretesting.Forget(t, r.db, name)
