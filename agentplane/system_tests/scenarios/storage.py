@@ -63,7 +63,7 @@ def _stage(label: str, *, case: str, name: str) -> AbstractContextManager[Span]:
 
 
 async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
-    """Wait for the storage precondition and retain startup failures before Sandbox creation."""
+    """Wait for the storage precondition and retain startup failures before Environment creation."""
     evidence: dict = {}
     try:
         with tracer.start_as_current_span("system_test.storage.controller_ready", attributes={"storage.case": case}):
@@ -156,7 +156,7 @@ async def _readiness_snapshot(
     try:
         view = await environment.get_environment(target)
         state = view.observed_state
-        snapshot["sandbox"] = {
+        snapshot["environment"] = {
             "uid": view.uid,
             "conditions": [MessageToDict(condition) for condition in state.conditions],
             "incarnation": {"name": state.runtime_incarnation_name, "uid": state.runtime_incarnation_uid}
@@ -164,7 +164,7 @@ async def _readiness_snapshot(
             else None,
         }
     except Exception as error:
-        snapshot["sandbox"] = {"read_error": str(error)}
+        snapshot["environment"] = {"read_error": str(error)}
     for kind in ("virtualmachine", "virtualmachineinstance"):
         try:
             obj = await cluster.get_object(kind, name)
@@ -263,7 +263,7 @@ async def _cleanup(
     # Delete is still attempted when suspension failed. It follows the controller's ordinary
     # seal policy; the fixture never removes a finalizer or forces shared state.
     try:
-        with stage("cleanup_delete_sandbox"):
+        with stage("cleanup_delete_environment"):
             await environment.delete_environment(target)
             await environment.wait_for_environment_removal(target, timeout_s=DELETE_SECONDS)
         with stage("cleanup_delete_claims"):
@@ -316,7 +316,7 @@ async def _volumes(
 async def _probe(
     platform: NativePlatformClients,
     name: str,
-    sandbox_uid: str,
+    environment_uid: str,
     identity: identity_pb2.Identity,
     marker: str,
     *,
@@ -346,7 +346,7 @@ async def _probe(
     stdout, _ = await run_session_setup_script(
         platform.dispatcher,
         platform.history,
-        environment_uid=sandbox_uid,
+        environment_uid=environment_uid,
         identity=identity,
         session_id=session,
         harness=session_pb2.HARNESS_CODEX,
@@ -375,7 +375,7 @@ async def prepare_storage(cluster: Cluster, *, vm_storage: VmStorage | None = No
         native_environment_client(cluster) as environment,
         aclosing(environment.environment_snapshots()) as snapshots,
     ):
-        assert not await anext(snapshots), "storage scenarios require a stack with no other Sandbox users"
+        assert not await anext(snapshots), "storage scenarios require a stack with no other Environment users"
     return StorageStack(cluster, controller["spec"]["template"]["spec"]["containers"][0]["image"], vm_storage, case)
 
 
@@ -398,7 +398,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
         "namespace": cluster.namespace,
         "controller_image": storage.controller_image,
         "base_template": base,
-        "sandbox": name,
+        "environment": name,
         "passed": False,
         "cleanup_complete": False,
     }
@@ -423,23 +423,23 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
         stack.push_async_callback(delete_template)
         identity = await stack.enter_async_context(scenario_identity(cluster, name, policies))
         environment = platform.environment
-        with stage("create_sandbox"):
+        with stage("create_environment"):
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
                     name=name, template=template, acting_identity_uid=identity["uid"]
                 )
             )
         uid = target.uid
-        sandbox_uid = uid
-        evidence["sandbox_uid"] = uid
+        environment_uid = uid
+        evidence["environment_uid"] = uid
 
-        async def cleanup_sandbox() -> None:
-            with stage("cleanup_sandbox"):
+        async def cleanup_environment() -> None:
+            with stage("cleanup_environment"):
                 await _cleanup(
                     cluster, environment, target, [f"{name}-{claim}" for claim in ("state", "workspace")], case=case
                 )
 
-        stack.push_async_callback(cleanup_sandbox)
+        stack.push_async_callback(cleanup_environment)
         save()
         try:
             with stage("ready"):
@@ -451,7 +451,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
             except Exception as diagnostic_error:
                 evidence["readiness_snapshot_error"] = str(diagnostic_error)
             try:
-                evidence["sandbox_controller_logs"] = await cluster.kubectl(
+                evidence["environment_controller_logs"] = await cluster.kubectl(
                     "logs",
                     "deployment/sessions",
                     "--all-pods=true",
@@ -460,7 +460,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
                     "--since=10m",
                 )
             except Exception as diagnostic_error:
-                evidence["sandbox_controller_logs_error"] = str(diagnostic_error)
+                evidence["environment_controller_logs_error"] = str(diagnostic_error)
             save()
             raise
         old_incarnation = await _incarnation(environment, target)
@@ -496,7 +496,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
         )
         with stage("first_probe"):
             evidence["first_probe"] = await _probe(
-                platform, name, sandbox_uid, identity_ref(identity), marker, vm=vm, initialize=True
+                platform, name, environment_uid, identity_ref(identity), marker, vm=vm, initialize=True
             )
         if vm:
             assert "\next4 " in evidence["first_probe"]["stdout"]
@@ -525,7 +525,9 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
             assert (await cluster.get_object("virtualmachine", name))["metadata"]["uid"] == workload_uid
         evidence.update(after=after, new_incarnation=new_incarnation)
         with stage("resumed_probe"):
-            evidence["resumed_probe"] = await _probe(platform, name, sandbox_uid, identity_ref(identity), marker, vm=vm)
+            evidence["resumed_probe"] = await _probe(
+                platform, name, environment_uid, identity_ref(identity), marker, vm=vm
+            )
         save()
         if vm:
             await _suspend(environment, target)
@@ -535,7 +537,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
             assert halted["metadata"]["uid"] == workload_uid
             assert halted["spec"]["runStrategy"] == "Halted"
             assert halted["metadata"]["labels"][ENVIRONMENT_UID_LABEL] == uid
-            # Delete only this recorded, fully stopped fixture VM. The Sandbox-owned workspace
+            # Delete only this recorded, fully stopped fixture VM. The Environment-owned workspace
             # claim survives replacement of its VM.
             await _delete(cluster, "virtualmachines", name, workload_uid, group="kubevirt.io", version="v1")
             assert await _volumes(cluster, environment, target) == before
@@ -552,7 +554,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
                 "workload_uid": replacement["metadata"]["uid"],
                 "incarnation": replacement_incarnation,
                 "volumes": replacement_volumes,
-                "probe": await _probe(platform, name, sandbox_uid, identity_ref(identity), marker, vm=vm),
+                "probe": await _probe(platform, name, environment_uid, identity_ref(identity), marker, vm=vm),
             }
         evidence["passed"] = True
         save()
