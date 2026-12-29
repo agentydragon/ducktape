@@ -74,7 +74,7 @@ func startTestCentralProxy(t *testing.T) *testCentralProxy {
 		t.Fatal(err)
 	}
 	security.Certificates = []tls.Certificate{certificate}
-	peer, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	peer, err := workloadid.ID{Namespace: "agent-ns", Name: "environment-uid", CredentialID: "credential-id"}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +438,7 @@ func TestMTLSHopRemovesCallerCredentials(t *testing.T) {
 
 func TestMTLSFailureRefusesWithoutSendingTheRequest(t *testing.T) {
 	ca := environmentruntimetransporttesting.NewCA(t)
-	runtimeURI, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	runtimeURI, err := workloadid.ID{Namespace: "agent-ns", Name: "environment-uid", CredentialID: "credential-id"}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}

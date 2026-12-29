@@ -20,7 +20,7 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
         decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
         rules_namespace="test-rules",
         credentials_namespace="test-credentials",
-        allowed_service_account_namespaces=["test-sandboxes"],
+        allowed_service_account_namespaces=["test-environments"],
         forward=listener_pb2.Listener(
             listen_address="127.0.0.1:8888",
             tls=listener_pb2.TLS(cert_file="/svid/tls.crt", key_file="/svid/tls.key"),
