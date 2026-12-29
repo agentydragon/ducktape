@@ -613,7 +613,6 @@ class Egress(Construct):
             ca_cert="/etc/agentplane-egress/ca/tls.crt",
             ca_key="/etc/agentplane-egress/ca/tls.key",
             upstream_ca_file=f"{_UPSTREAM_CA_DIR}/{CA_BUNDLE_KEY}",
-            # The proxy's own defaults, kept explicit so the rendered file stays as it was.
             decision_history_size=200,
             decision_retention=duration_pb2.Duration(seconds=7 * 24 * 3600),
             watch_write_timeout=duration_pb2.Duration(seconds=5),
