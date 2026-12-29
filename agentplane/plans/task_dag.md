@@ -418,6 +418,7 @@ flowchart TD
     THREAD_READ_POLICY_DESIGN --> THREAD_READ_POLICY
     SESSION_READ_SCOPES[Unscheduled: read grants on one Session, one Thread or all Sessions]
     THREAD_READ_POLICY_DESIGN -. shared grant scope .-> SESSION_READ_SCOPES
+    SESSION_OPEN_LIMITS[Unscheduled: open-Session limit per Identity]
     SESSION_ACCESS_GROUPING_DESIGN --> HISTORY_ENVIRONMENT_RECORD
     SESSION_ACCESS_GROUPING_DESIGN --> THREAD_READ_POLICY
     ENVIRONMENT_SHARED_IDENTITY --> ENVIRONMENT_MANAGEMENT
@@ -469,6 +470,16 @@ lists, reads and streams), apply scope before filtering or paging, recheck on st
 overlaps `THREAD_READ_POLICY_DESIGN`'s ServiceAccount proposal; settle one scope model for both.
 **Exit:** a one-Session grant reads that Session and nothing else of its Identity; revocation ends
 open streams; an all-Sessions grant lists Sessions of every Identity.
+
+### `SESSION_OPEN_LIMITS` — open-Session limit per Identity
+
+**Unscheduled.** Operator, 2026-12-29: "let not do session limits at this point, just leave it as a
+to-do for possibly later". A limit record per Identity, or an all-Identities default that a
+per-Identity record replaces, caps its Sessions that are not closed, whoever created them. The
+Dispatcher counts; `CreateSession` and reopen past the cap fail `RESOURCE_EXHAUSTED` naming the
+record. Raising it patches only the cap. Sessions record only their execution Identity, so this
+counts per Identity, not per creating grant.
+**Exit:** create and reopen past the cap fail; closing a Session frees a slot.
 
 ### `HISTORY_ENVIRONMENT_RECORD` — History's Environment record and history tags
 
