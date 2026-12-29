@@ -131,6 +131,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
+		AcceptTemplateCreates:    proto.Bool(true),
 		PolicyNamespace:          proto.String(namespace),
 		ServiceReaders:           split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),

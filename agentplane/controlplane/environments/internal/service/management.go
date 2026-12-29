@@ -29,7 +29,7 @@ func managementCaller(ctx context.Context) (string, error) {
 }
 
 func (s *Service) managementAccess(caller string) (*management.Access, error) {
-	return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: caller}, s.minimumIdleSuspend)
+	return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: caller}, s.minimumIdleSuspend, s.acceptTemplateCreates)
 }
 
 func (s *Service) authorizeCreate(caller string) error {

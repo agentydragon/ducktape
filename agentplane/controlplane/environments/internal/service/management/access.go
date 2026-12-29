@@ -42,6 +42,8 @@ type Access struct {
 	actor      Actor
 	// minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 	minimumIdleSuspend time.Duration
+	// acceptTemplates lets a create name a template instead of giving a spec.
+	acceptTemplates bool
 }
 
 // Records reads and writes the Sandboxes, as recordstore.Records does.
@@ -59,10 +61,11 @@ type Actor struct{ ServiceSPIFFEID string }
 
 // New creates access for a directly admitted service principal. records reads and writes the Sandboxes and lists the
 // templates; identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
-// the Sandboxes it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set.
+// the Sandboxes it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set;
+// acceptTemplates lets a create name a template instead of giving a spec.
 func New(
 	namespace string, records Records, identities auth.IdentityUIDReader, claims *environmentclaims.Owner, actor Actor,
-	minimumIdleSuspend time.Duration,
+	minimumIdleSuspend time.Duration, acceptTemplates bool,
 ) (*Access, error) {
 	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" || minimumIdleSuspend <= 0 {
 		return nil, errors.New("Sandbox namespace, Sandbox records, Identity reader, Identity claims, service actor and a positive minimum idle suspend duration are required")
@@ -76,7 +79,7 @@ func New(
 	}
 	return &Access{
 		namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor,
-		minimumIdleSuspend: minimumIdleSuspend,
+		minimumIdleSuspend: minimumIdleSuspend, acceptTemplates: acceptTemplates,
 	}, nil
 }
 
@@ -96,6 +99,9 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	// receipt above, but never acknowledge a new launch we cannot perform.
 	if len(request.ProtoReflect().GetUnknown()) != 0 {
 		return nil, &InvalidEnvironmentError{Reason: "unsupported Environment creation fields"}
+	}
+	if request.GetSpec() == nil && !a.acceptTemplates {
+		return nil, &InvalidEnvironmentError{Reason: "a spec is required; templates no longer start new Environments"}
 	}
 
 	workspace, harness := volumeUIDs(request)

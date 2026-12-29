@@ -28,7 +28,7 @@ service EnvironmentService {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "create"
-      description: "Create an Environment with an existing acting Identity. Supply either spec or template. A spec names its Volumes itself. With a template, independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
+      description: "Create an Environment with an existing acting Identity. Supply spec, which names its Volumes itself; a template is refused unless the deployment still accepts them. With a template, independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -184,7 +184,7 @@ service EnvironmentService {
 message CreateEnvironmentRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
   // Exactly one of template and spec.
-  string template = 2 [(agentplane.proto.agent_field_description) = "Name of a template. Omit when supplying spec."];
+  string template = 2 [(agentplane.proto.agent_field_description) = "Retired: refused unless the deployment still accepts templates. Supply spec."];
   EnvironmentSpec spec = 20 [(agentplane.proto.agent_field_description) = "What to run and which Volumes to attach. Omit template, workspace_volume_uid and harness_store_uid when supplying this."];
   reserved 7, 13;
   reserved "bootstrap", "launch_origin";
@@ -605,7 +605,7 @@ message EnvironmentConfiguration {
   bool running = 11;
   // Independently managed state Volume, when configured.
   string harness_store_uid = 12;
-  // Set when the Environment was created from a spec; template is then empty.
+  // What the Environment runs on; template is then empty.
   EnvironmentSpec spec = 13;
 }
 

@@ -20,6 +20,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+// beforeSpecs is the last version before migration 40 needs each Environment's template, which legacy rows here lack.
+const beforeSpecs = 39
+
 func legacyJSON(s *environmentapi.Environment) ([]byte, error) {
 	return json.Marshal(struct {
 		Metadata metav1.ObjectMeta                `json:"metadata"`
@@ -70,9 +73,7 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	migratetest.UpTo(t, db, schema, 19)
 	first := seedLegacyInventory(t, db, 400)
 	start := time.Now()
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, beforeSpecs)
 	t.Logf("400 environments: %v", time.Since(start))
 	if got := postgres.Count(t, db, `SELECT count(*) FROM environment_spec e JOIN environment_lifecycle l USING(environment_uid)
  JOIN environment_create_receipt r USING(environment_uid)`); got != 400 {
@@ -86,11 +87,7 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	if err := proto.Unmarshal(data, &req); err != nil || req.GetName() != first.Name || !req.GetWakeOnSend() || string(req.ProtoReflect().GetUnknown()) != "\x3a\x01:" {
 		t.Fatalf("receipt: %v %v", &req, err)
 	}
-	store, err := Open(ctx, url, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := &Store{db: db, queries: sqlcdb.New(db)}
 	next := get(t, store, first)
 	next.Spec.Running = false
 	next.Spec.InboxTags = nil
@@ -146,9 +143,7 @@ func TestEnvironmentSpecWriterCutover(t *testing.T) {
 	if postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE NOT desired_running AND bootstrap_utf8=''::bytea") != 1 {
 		t.Fatal("current writer did not use the empty default")
 	}
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, beforeSpecs)
 	if postgres.Count(t, db, `SELECT count(*) FROM pg_attribute WHERE attrelid='environment_spec'::regclass AND attname='bootstrap_utf8' AND NOT attisdropped`) != 0 {
 		t.Fatal("retired script column still present")
 	}
@@ -230,9 +225,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT resource_version::text FROM sandbox_record WHERE uid=$1", mixed.UID).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, beforeSpecs)
 	after := get(t, store, mixed)
 	if _, ok := after.Annotations[environmentapi.CreateIntentAnnotation]; ok || before == after.Revision {
 		t.Fatal("annotation retirement did not advance the record")

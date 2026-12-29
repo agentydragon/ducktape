@@ -104,7 +104,7 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 		VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::bigint, nextval('sandbox_record_version')),
 			NULLIF($5, '')::uuid, NULLIF($6, ''), NULLIF($7, '')::uuid, $8)
 		ON CONFLICT (namespace, name)
-		DO UPDATE SET resource_version = EXCLUDED.resource_version,
+		DO UPDATE SET resource_version = EXCLUDED.resource_version, template_uid = EXCLUDED.template_uid,
 			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid,
 			backend_proto = EXCLUDED.backend_proto
 		WHERE sandbox_record.uid = EXCLUDED.uid
