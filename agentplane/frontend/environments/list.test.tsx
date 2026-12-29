@@ -291,16 +291,16 @@ it("launches a VM with a block workspace, whose picker offers only block volumes
     [],
     [workspace("tree", VolumeLayout.DIRECTORY_TREE), workspace("disk", VolumeLayout.BLOCK_FILESYSTEM)]
   );
-  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeSource(container, "Workspace volume", "existing").click());
   await act(async () => volumeButton(container, "Select tree").click());
   expect(launchButton(container).disabled).toBe(false);
   await act(async () => container.querySelector<HTMLInputElement>('input[type="radio"][value="vm"]')!.click());
   // A Pod's workspace does not fit a VM.
   expect(launchButton(container).disabled).toBe(true);
-  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeButton(container, "Change Workspace volume").click());
   expect(container.querySelector('button[aria-label="Select tree"]')).toBeNull();
   expect(container.querySelector('button[aria-label="Select disk"]')).not.toBeNull();
-  await act(async () => launchButton(container, "Create new").click());
+  await act(async () => volumeSource(container, "Workspace volume", "new").click());
 
   const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
@@ -736,6 +736,16 @@ function volumeButton(container: HTMLElement, label: string): HTMLButtonElement 
   return button;
 }
 
+function volumeSource(
+  container: HTMLElement,
+  slot: "Workspace volume" | "Harness store",
+  source: "new" | "existing"
+): HTMLInputElement {
+  const option = container.querySelector<HTMLInputElement>(`[aria-label="${slot} source"] input[value="${source}"]`);
+  if (!option) throw new Error(`${slot} ${source}`);
+  return option;
+}
+
 function backing(claimUid: string, state: State = State.BOUND, storageClass = "test") {
   return {
     case: "kubernetes" as const,
@@ -1072,7 +1082,7 @@ it("blocks an unavailable selection but lets the operator create a new volume wh
     layout: VolumeLayout.DIRECTORY_TREE,
     backing: backing("owned"),
   });
-  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeSource(container, "Workspace volume", "existing").click());
   await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: disk } }));
   await act(async () => volumeButton(container, "Select external").click());
   await type(input(container, "Name"), "picked");
@@ -1085,8 +1095,8 @@ it("blocks an unavailable selection but lets the operator create a new volume wh
   expect(launch.disabled).toBe(false);
   await act(async () => volumes[0]!.drop());
   expect(launch.disabled).toBe(true);
-  expect(volumeButton(container, "Choose Harness store").disabled).toBe(true);
-  await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Create new")!.click());
+  expect(volumeSource(container, "Harness store", "existing").disabled).toBe(true);
+  await act(async () => volumeSource(container, "Workspace volume", "new").click());
   expect(launch.disabled).toBe(false);
 });
 
@@ -1125,9 +1135,9 @@ it("passes only available retained slots to the launch request", async () => {
     await act(async () => button.click());
   };
 
-  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeSource(container, "Workspace volume", "existing").click());
   await act(async () => volumeButton(container, "Select tree").click());
-  await act(async () => volumeButton(container, "Choose Harness store").click());
+  await act(async () => volumeSource(container, "Harness store", "existing").click());
   expect(container.querySelector('button[aria-label="Select busy"]')).toBeNull();
   await act(async () => volumeButton(container, "Select store").click());
   await type(input(container, "Name"), "picked");
@@ -1243,7 +1253,7 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
     const launch = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
     const workspace = purpose === VolumePurpose.WORKSPACE;
     await act(async () =>
-      volumeButton(container, workspace ? "Choose Workspace volume" : "Choose Harness store").click()
+      volumeSource(container, workspace ? "Workspace volume" : "Harness store", "existing").click()
     );
     await act(async () => volumeButton(container, "Select retained").click());
     await act(async () => launchButton(container).click());
@@ -1255,6 +1265,35 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
     );
   }
 );
+
+it("creates a slot's volume only while Create new is chosen, and reuses only a picked one", async () => {
+  const { container } = await pooledForm([
+    create(VolumeSchema, {
+      uid: "retained",
+      purpose: VolumePurpose.WORKSPACE,
+      layout: VolumeLayout.DIRECTORY_TREE,
+      backing: backing("claim"),
+    }),
+  ]);
+  const workspace = container.querySelector('[role="group"][aria-label="Workspace volume"]')!;
+  expect(volumeSource(container, "Workspace volume", "new").checked).toBe(true);
+  expect(workspace.textContent).toContain("Storage pool");
+  await act(async () => volumeSource(container, "Workspace volume", "existing").click());
+  expect(workspace.textContent).not.toContain("Storage pool");
+  expect(launchButton(container).disabled).toBe(true);
+  await act(async () => volumeButton(container, "Select retained").click());
+  expect(launchButton(container).disabled).toBe(false);
+  await act(async () => volumeSource(container, "Workspace volume", "new").click());
+  expect(workspace.textContent).toContain("Storage pool");
+  const allocate = vi
+    .spyOn(environmentClient, "createVolume")
+    .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
+  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+  await act(async () => launchButton(container).click());
+  const [created, store] = allocate.mock.calls.map(([request]) => request);
+  expect(created!.purpose).toBe(VolumePurpose.WORKSPACE);
+  expect(launch.mock.calls[0]![0]).toMatchObject(specMatching(created!.uid, store!.uid));
+});
 
 it("requires both preset slots to reuse available volumes when no pools exist", async () => {
   const layout = VolumeLayout.DIRECTORY_TREE;
@@ -1269,10 +1308,10 @@ it("requires both preset slots to reuse available volumes when no pools exist", 
   );
   await vi.waitFor(() => expect(container.textContent).toContain("No storage pools configured"));
   expect(launchButton(container).disabled).toBe(true);
-  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeSource(container, "Workspace volume", "existing").click());
   await act(async () => volumeButton(container, "Select tree").click());
   expect(launchButton(container).disabled).toBe(true);
-  await act(async () => volumeButton(container, "Choose Harness store").click());
+  await act(async () => volumeSource(container, "Harness store", "existing").click());
   await act(async () => volumeButton(container, "Select store").click());
   const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());

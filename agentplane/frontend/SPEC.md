@@ -541,6 +541,8 @@ available for reuse. Both start on **Create new**;
 a preset can fill the pool and capacity. A missing pool blocks that allocation;
 choose another pool or reuse an available volume. Whole GiB amounts appear in GiB;
 other capacities appear in bytes. Edits and retries preserve exact bytes.
+The selected option is what the launch does. **Use existing** blocks launch until a volume is picked;
+each option keeps its input while the other is selected.
 
 **New Environment** allocates fresh slots in order, then launches with the resulting
 and reused IDs. A failure shows each requested ID and whether creation was
