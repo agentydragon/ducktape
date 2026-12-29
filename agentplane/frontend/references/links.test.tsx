@@ -67,9 +67,9 @@ it.each([
   },
   { node: <IdentityLink uid="uid-found-identity" />, text: "found-identity", href: "/identities/found-identity" },
   { node: <SessionLink id="uid-named-session" />, text: "Named session", href: "/sessions/uid-named-session" },
-  { node: <SessionLink id="uid-untitled-session" />, text: "Session uid-unti", href: "/sessions/uid-untitled-session" },
+  { node: <SessionLink id="uid-untitled-session" />, text: "uid-unti", href: "/sessions/uid-untitled-session" },
   // A Session the metadata watch does not list has no title, but still exists.
-  { node: <SessionLink id="uid-unlisted-session" />, text: "Session uid-unli", href: "/sessions/uid-unlisted-session" },
+  { node: <SessionLink id="uid-unlisted-session" />, text: "uid-unli", href: "/sessions/uid-unlisted-session" },
 ])("links a resolved reference by its current name", async ({ node, text, href }) => {
   seed();
   expect(link(await render(node))).toEqual({ text, href });
@@ -80,7 +80,7 @@ it.each([
     node: <EnvironmentLink uid="uid-gone-environment" recordedName="recorded-environment" />,
     text: "recorded-environment",
   },
-  { node: <IdentityLink uid="uid-gone-identity" />, text: "Identity uid-gone" },
+  { node: <IdentityLink uid="uid-gone-identity" />, text: "uid-gone" },
 ])("strikes through a reference its complete set no longer holds, unlinked", async ({ node, text }) => {
   seed();
   const container = await render(node);
@@ -107,8 +107,8 @@ it.each([
     text: "recorded-environment",
     href: null,
   },
-  { node: <IdentityLink uid="uid-identity" />, text: "Identity uid-iden", href: null },
-  { node: <SessionLink id="uid-session" />, text: "Session uid-sess", href: "/sessions/uid-session" },
+  { node: <IdentityLink uid="uid-identity" />, text: "uid-iden", href: null },
+  { node: <SessionLink id="uid-session" />, text: "uid-sess", href: "/sessions/uid-session" },
 ])("shows what the record holds where no directory is mounted", async ({ node, text, href }) => {
   const container = await render(node, false);
   expect(container.querySelector(".mantine-Text-root")?.textContent).toBe(text);

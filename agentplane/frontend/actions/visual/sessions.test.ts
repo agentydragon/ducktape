@@ -10,7 +10,7 @@ import { type Example, presentations, rpcExample } from "./presentation_cases";
 const EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001";
 const EXAMPLE_COMMAND = "81000000-0000-4000-8000-000000000002";
 // The gallery mounts no directory, so a Session is named by its short ID.
-const EXAMPLE_SESSION_LABEL = "Session 81000000";
+const EXAMPLE_SESSION_LABEL = "81000000";
 const methods = SessionDispatcherService.method;
 const dispatch = (state: DeliveryState) => ({ dispatch: { sessionId: EXAMPLE_SESSION, state } });
 const changeSettings = {

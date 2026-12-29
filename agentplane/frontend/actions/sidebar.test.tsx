@@ -187,11 +187,11 @@ it("offers a reload above compact cards whose decision buttons did not load", as
 it.each([
   {
     ...rpcInvocation(SessionDispatcherService.method.getSession, { sessionId: "test-session" }),
-    scope: "Session test-ses",
+    scope: "test-ses",
   },
   {
     ...rpcInvocation(EnvironmentService.method.getEnvironment, { environmentUid: "uid-1" }),
-    scope: "Environment uid-1",
+    scope: "uid-1",
   },
   { ...rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 25 }), scope: "Up to 25 environments" },
 ])("shows the principal and decisions on a profiled $group/$name read", async ({ group, name, args, scope }) => {

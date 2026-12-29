@@ -48,13 +48,13 @@ function Reference({
 }): JSX.Element {
   const icon = <KindIcon aria-hidden="true" style={ICON_STYLE} />;
   const text = { size, inherit: size === undefined, style: NOWRAP };
-  // Proto JSON leaves an unset name empty.
-  const fallback = recordedName || `${kind} ${uid.slice(0, 8)}`;
+  // The icon names the kind, so a nameless reference is its short UID. Proto JSON leaves an unset name empty.
+  const fallback = recordedName || uid.slice(0, 8);
   switch (resolution.kind) {
     case "found": {
       const label = resolution.name ?? fallback;
       return (
-        <Anchor component={Link} to={path(label)} {...text}>
+        <Anchor component={Link} to={path(label)} {...text} title={resolution.name ? undefined : `${kind} ${uid}`}>
           {icon}
           {label}
         </Anchor>
