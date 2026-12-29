@@ -1,7 +1,0 @@
-# gazelle:ignore
-load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
-
-sqlc_go_library(
-    name = "sqlcdb",
-    schema = "//agentplane/sampler/cmd/retained_census:schema.sql",
-)

@@ -95,15 +95,8 @@ Staging retired the source database and both legacy roles after the [record move
 `//agentplane/controlplane/session_dispatcher/migrations:test_migrations` covers fresh schema creation,
 idempotent application and concurrent migrations.
 
-### Session placement
-
-The runner and the App-only `MigrationService.WatchMigrations` share a separate pool of
+The background migration runner and the App-only `MigrationService.WatchMigrations` share a separate pool of
 up to two connections per replica.
-
-The [placement census](../../plans/migration_census.md#retained-executor-addresses-and-session-placements)
-should find no nested current specs or mismatched placements. The backfill only changed
-`session.spec`. Keep the nested reader for old retries and `creation_spec` receipts, which
-can name the original target even after a handoff. Never infer a UID from a name.
 
 ### Dispatch retention
 

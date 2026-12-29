@@ -38,8 +38,7 @@ reports them and the Goose schema version to the App.
 Goose 51 retires the block metadata, response summary and placement backfills.
 For databases that predate them, follow the [upgrade instructions](../postgres/background/README.md#squashes).
 Each snapshot keeps its own Environment UID, even if the Session summary predates
-a handoff. Use the [placement census](../plans/migration_census.md#retained-executor-addresses-and-session-placements)
-to check both copies after a rollback. Never infer a UID from a name.
+a handoff. Never infer a UID from a name.
 
 ## While the History Service is down or rolling
 

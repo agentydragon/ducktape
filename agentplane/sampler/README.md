@@ -74,45 +74,8 @@ it serves.
 Once serving, every replica runs the database's [background migrations](../postgres/background/README.md)
 (`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
 reports them and the Goose schema version to the App only.
-
-The [baseline](migrations/00085_baseline.sql) creates an empty executor selection
-and registers the initial pass for App status reporting. It also registers
-`session_executor_uids_historical` for Sessions outside that selection.
-It skips live owners and checks any local History pin before rewriting the executor.
-On a restored database, finish the upgrade with a compatible reader before starting a
-UID-only Sampler. Check both jobs and repeat the [census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).
-**Before selecting Sessions**, drain writers of named executors and their open execution
-streams. Runtime compares the full scope of a live connection when resuming it.
-Verify UID-only executor support (#28425 or
-equivalent) in serving, restart and rollback copies of the sampler, History ingress, gateway
-and Runtime, including suspended Environments and restore images. Check retained names and
-namespaces against the authoritative Environment and credential for each UID, and compare
-existing History journal pins by Session and source. Hold the upgrade on discrepancies or
-unverifiable addresses. For a missing Environment, follow the
-[deleted executor checks](../plans/migration_census.md#deleted-executor-checks).
-Never resolve an old name to a new UID.
-
-Use a separate reviewed batch for current and deleted Environments. Insert only
-the verified Session ID, source ID, execution Identity name and UID, and executor
-UID, name and namespace into `sampler_executor_selection` in one transaction.
-Use an empty namespace for a named executor without an owner. Never populate
-the table from an unchecked scan. Each insert starts or restarts
-`session_executor_uids` at the beginning, even after a completed pass.
-
-The job checks each selected executor against the UID placement and any local History protection
-binding without taking row locks. Only legacy addresses need a second read under
-Conversation, Session and protection row locks. The job revisits busy candidates and
-live owners on later passes. It removes the legacy routing fields from both copies in
-one transaction, consuming the matching selection and preserving the incarnation, execution Identity, source, destination,
-writer, store and cursors. History already checks UID-only requests against the same
-journal. Its data stays intact. If a proof crosses the commit, retry from the last locally
-verified cursor. An invalid configuration, conflicting pin or selection mismatch rolls
-back the batch. Recheck the evidence before withdrawing or replacing a stale selection.
-
-A rollback must tolerate already converted rows. Completion covers only the selected batch. Check for leftover selections
-(including already-current rows), then repeat the census for `namespace_owner`
-and `named_executor`. Both counts must be zero before serving, including on a restored copy.
-Recheck and select any later repairs separately.
+Goose 86 retires both executor UID passes. On a database with Sessions it requires both to have finished;
+see the [upgrade instructions](../postgres/background/README.md#squashes).
 
 Migration 0050 requires the original admission source ID and timestamp on every command.
 Before upgrading a restored database, check for missing values with the following query.

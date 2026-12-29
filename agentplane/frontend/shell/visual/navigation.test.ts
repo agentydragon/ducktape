@@ -219,7 +219,7 @@ visual("test_system_status_page", "both", async (page, capture, viewport) => {
   const sampler = page.getByRole("region", { name: "Sampler" });
   await expect(sampler).toContainText("1.5 KiB on disk");
   await expect(sampler.getByRole("table", { name: "Sampler background migrations" })).toContainText("running_rewrite");
-  await expect(sampler.getByText("Selected batch finished")).toBeVisible();
+  await expect(sampler.getByRole("table", { name: "Sampler background migrations" })).toContainText("Finished");
   const history = page.getByRole("region", { name: "History Service" });
   await expect(history.getByRole("table", { name: "History background migrations" })).toContainText("running_backfill");
   await expect(history.getByText("Last seen 10 s ago")).toBeVisible();

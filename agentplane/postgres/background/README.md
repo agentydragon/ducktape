@@ -90,8 +90,8 @@ A service can squash its startup migrations once each of its background migratio
 release that requires it is deployed. The squash removes those migrations' registrations and
 `RequireFinished` calls. To remove the corresponding progress rows from System, add a new transactional
 Goose migration using `Set.Retire(sourceTables, names...)`. List every table the jobs backfilled.
-Retirement requires a completion record for each named job, except on an empty bootstrap with no
-records and no source data. It preserves Goose history and other jobs' progress.
+Retirement requires a completion record for each named job unless every source table is empty, as on
+a fresh database whose baseline registered the jobs. It preserves Goose history and other jobs' progress.
 
 Before upgrading a populated database across the first retirement, run the
 [previous release](https://github.com/agentydragon/ducktape/tree/f8735fb8/agentplane)
