@@ -15,19 +15,18 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/durations"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
-
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"   // Shared fake API server; avoids colliding with Go testing.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/migrations"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -37,7 +36,7 @@ import (
 var database *postgres.Database
 
 // testFailureRetry is the production default: a fixed minute.
-var testFailureRetry = protosettings.Fixed(time.Minute)
+var testFailureRetry = backoff.Fixed(time.Minute)
 
 func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))

@@ -6,20 +6,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
-
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
@@ -42,11 +39,11 @@ type Provider struct {
 	closedPRRepairInterval time.Duration
 	prRequestSpacing       time.Duration
 	prRequestBurst         int
-	apiRetry               protosettings.Backoff
-	failureRetry           protosettings.Backoff
+	apiRetry               backoff.Backoff
+	failureRetry           backoff.Backoff
 }
 
-func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *observerconfig.GitHubApp, failureRetry protosettings.Backoff) (*Provider, error) {
+func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *observerconfig.GitHubApp, failureRetry backoff.Backoff) (*Provider, error) {
 	metrics, err := newDefaultReconciliationMetrics()
 	if err != nil {
 		return nil, fmt.Errorf("create GitHub reconciliation metrics: %w", err)

@@ -7,14 +7,12 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore/internal/watchrow"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore/internal/watchrow"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 )
@@ -176,7 +174,7 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 // SourceFailed records that the subscription's source could not be processed, and defers its next attempt by
 // retry's delay for how long it has failed this way. The failure's start moves only when its kind changes. A
 // subscription that expired since it was read as source keeps its state.
-func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retry protosettings.Backoff) error {
+func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retry backoff.Backoff) error {
 	var updated bool
 	var retryAfter time.Duration
 	err := s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {

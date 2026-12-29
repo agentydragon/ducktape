@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/loglevel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -85,5 +85,5 @@ func loggerFor(settings *llmingressconfig.Settings) *slog.Logger {
 
 // logLevel is the configured log_level; absent is INFO.
 func logLevel(settings *llmingressconfig.Settings) slog.Level {
-	return protosettings.SlogLevel(settings.GetLogLevel())
+	return loglevel.Slog(settings.GetLogLevel())
 }

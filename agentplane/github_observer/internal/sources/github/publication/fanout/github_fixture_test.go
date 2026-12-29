@@ -10,20 +10,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	githubtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
 
@@ -36,7 +35,7 @@ const (
 )
 
 var (
-	testMergeability = protosettings.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 3, MaxAttempts: 8}
+	testMergeability = backoff.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 3, MaxAttempts: 8}
 	// The delays testMergeability gives one UNKNOWN result.
 	testMergeabilityDelays = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
 	commitA                = strings.Repeat("a", 40)

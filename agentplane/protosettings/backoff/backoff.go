@@ -1,4 +1,4 @@
-package protosettings
+package backoff
 
 import (
 	"math"
@@ -22,8 +22,8 @@ func Fixed(d time.Duration) Backoff {
 	return Backoff{Initial: d, Max: d, Multiplier: 1, MaxAttempts: math.MaxInt}
 }
 
-// BackoffOr is setting, or fallback when the setting is absent.
-func BackoffOr(setting *backoffpb.ExponentialBackoff, fallback Backoff) Backoff {
+// Or returns setting, or fallback when the setting is absent.
+func Or(setting *backoffpb.ExponentialBackoff, fallback Backoff) Backoff {
 	if setting == nil {
 		return fallback
 	}

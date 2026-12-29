@@ -12,7 +12,7 @@ import (
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -30,7 +30,7 @@ func (policy ProviderAttemptPolicy) validate() error {
 // window has elapsed since the step's first transient failure, and while backoff allows another
 // attempt; a zero window disables them.
 type providerRetryPolicy struct {
-	backoff protosettings.Backoff
+	backoff backoff.Backoff
 	window  time.Duration
 }
 

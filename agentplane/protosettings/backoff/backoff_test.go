@@ -1,4 +1,4 @@
-package protosettings
+package backoff
 
 import (
 	"math"
@@ -11,7 +11,7 @@ import (
 
 func TestBackoffAttemptGrowsToMaxAndStopsAtMaxAttempts(t *testing.T) {
 	attempts := int32(5)
-	b := BackoffOr(&backoffpb.ExponentialBackoff{
+	b := Or(&backoffpb.ExponentialBackoff{
 		Initial: durationpb.New(5 * time.Second), Max: durationpb.New(time.Minute),
 		Multiplier: new(float32(3)), MaxAttempts: &attempts,
 	}, Backoff{})
@@ -27,7 +27,7 @@ func TestBackoffAttemptGrowsToMaxAndStopsAtMaxAttempts(t *testing.T) {
 }
 
 func TestBackoffAbsentMaxAttemptsIsUnlimitedAndAbsentSettingIsFallback(t *testing.T) {
-	b := BackoffOr(&backoffpb.ExponentialBackoff{Initial: durationpb.New(time.Second), Max: durationpb.New(time.Second)}, Backoff{})
+	b := Or(&backoffpb.ExponentialBackoff{Initial: durationpb.New(time.Second), Max: durationpb.New(time.Second)}, Backoff{})
 	if _, ok := b.Attempt(1_000_000); !ok || b.MaxAttempts != math.MaxInt {
 		t.Fatalf("absent max_attempts limited retries: %+v", b)
 	}
@@ -35,8 +35,8 @@ func TestBackoffAbsentMaxAttemptsIsUnlimitedAndAbsentSettingIsFallback(t *testin
 		t.Fatalf("multiplier = %v, want the proto default 2", b.Multiplier)
 	}
 	fallback := Backoff{Initial: time.Second, Max: time.Minute, Multiplier: 2, MaxAttempts: 3}
-	if got := BackoffOr(nil, fallback); got != fallback {
-		t.Fatalf("BackoffOr(nil) = %+v, want %+v", got, fallback)
+	if got := Or(nil, fallback); got != fallback {
+		t.Fatalf("Or(nil) = %+v, want %+v", got, fallback)
 	}
 }
 

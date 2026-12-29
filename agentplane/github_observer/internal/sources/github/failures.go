@@ -8,7 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	model "github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
@@ -30,7 +30,7 @@ func (p *Provider) refreshFailed(ctx context.Context, lease githubstate.RefreshL
 	}
 	retry := p.failureRetry
 	if failure.retry > 0 {
-		retry = protosettings.Fixed(failure.retry)
+		retry = backoff.Fixed(failure.retry)
 	}
 	until, err := p.state.Fail(ctx, lease, failure.kind, failure.message, retry)
 	if err != nil {

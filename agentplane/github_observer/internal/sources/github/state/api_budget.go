@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
+	"github.com/google/uuid"
 )
 
 // APIRequestDecision separates local pacing from a block signalled by GitHub.
@@ -84,7 +82,7 @@ type apiWaits struct {
 // of it rather than of a retry loop. Repeated denials keep
 // the first timestamp, even across replicas. During a rolling upgrade an older writer can complete a refresh
 // without clearing it.
-func (g *State) ReleaseDeferred(ctx context.Context, held RefreshLease, deferred *RefreshDeferredError, retry protosettings.Backoff) (*RefreshDeferredError, error) {
+func (g *State) ReleaseDeferred(ctx context.Context, held RefreshLease, deferred *RefreshDeferredError, retry backoff.Backoff) (*RefreshDeferredError, error) {
 	if deferred.budgetInstallation == nil {
 		table, _ := held.Key.refresh()
 		return deferred, table.Release(ctx, g.db, held.held)
