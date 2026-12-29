@@ -73,7 +73,7 @@ func (r *observedRuntime) WatchState(request *environmentruntimepb.WatchStateReq
 func (r *observedRuntime) validateFence(ctx context.Context) error {
 	md, _ := metadata.FromIncomingContext(ctx)
 	for key, want := range map[string]string{
-		"agentplane-sandbox-uid":                 r.environmentUID,
+		"agentplane-environment-uid":             r.environmentUID,
 		"agentplane-incarnation-uid":             r.incarnationUID,
 		"agentplane-environment-runtime-boot-id": r.bootID,
 	} {
@@ -182,7 +182,7 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	}
 	staleBoot := metadata.AppendToOutgoingContext(
 		t.Context(),
-		"agentplane-sandbox-uid", string(f.environment.UID),
+		"agentplane-environment-uid", string(f.environment.UID),
 		"agentplane-incarnation-uid", string(f.pod.UID),
 		"agentplane-environment-runtime-boot-id", "retired-runtime-boot",
 	)
@@ -191,7 +191,7 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	}
 	staleIncarnation := metadata.AppendToOutgoingContext(
 		t.Context(),
-		"agentplane-sandbox-uid", string(f.environment.UID),
+		"agentplane-environment-uid", string(f.environment.UID),
 		"agentplane-incarnation-uid", "replaced-incarnation",
 		"agentplane-environment-runtime-boot-id", "shared-runtime-boot",
 	)
@@ -407,7 +407,7 @@ type echoForwardExecutor struct {
 
 func (*echoForwardExecutor) OpenSession(request *executorpb.OpenSessionRequest, stream grpc.ServerStreamingServer[executorpb.OpenSessionResponse]) error {
 	md, _ := metadata.FromIncomingContext(stream.Context())
-	if len(md.Get("agentplane-environment-runtime-boot-id")) != 1 || len(md.Get("agentplane-sandbox-uid")) != 1 ||
+	if len(md.Get("agentplane-environment-runtime-boot-id")) != 1 || len(md.Get("agentplane-environment-uid")) != 1 ||
 		len(md.Get("agentplane-incarnation-uid")) != 1 {
 		return status.Error(codes.PermissionDenied, "missing executor fence")
 	}
@@ -427,7 +427,7 @@ func (*echoForwardExecutor) OpenSession(request *executorpb.OpenSessionRequest, 
 
 func (*echoForwardExecutor) StartProcess(ctx context.Context, request *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
-	if len(md.Get("agentplane-environment-runtime-boot-id")) != 1 || len(md.Get("agentplane-sandbox-uid")) != 1 ||
+	if len(md.Get("agentplane-environment-runtime-boot-id")) != 1 || len(md.Get("agentplane-environment-uid")) != 1 ||
 		len(md.Get("agentplane-incarnation-uid")) != 1 {
 		return nil, status.Error(codes.PermissionDenied, "missing executor fence")
 	}
@@ -501,7 +501,7 @@ func (r *reconnectingRuntime) WatchState(request *environmentruntimepb.WatchStat
 
 func (r *reconnectingRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
-	if got := md.Get("agentplane-sandbox-uid"); len(got) != 1 || got[0] != r.environmentUID {
+	if got := md.Get("agentplane-environment-uid"); len(got) != 1 || got[0] != r.environmentUID {
 		return nil, status.Error(codes.FailedPrecondition, "stale Runtime Environment")
 	}
 	if got := md.Get("agentplane-incarnation-uid"); len(got) != 1 || got[0] != r.incarnationUID {
@@ -555,7 +555,7 @@ func TestRuntimeObserverReconnectsBeforeNextDiscoveryAndFencesOldBoot(t *testing
 	}
 	stale := grpcserver.NewClient(t, second.Target, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithNoProxy())
 	oldCtx := metadata.NewOutgoingContext(ctx, metadata.Pairs(
-		"agentplane-sandbox-uid", first.Identity.Uid, "agentplane-incarnation-uid", first.PodUID,
+		"agentplane-environment-uid", first.Identity.Uid, "agentplane-incarnation-uid", first.PodUID,
 		"agentplane-environment-runtime-boot-id", first.BootID,
 	))
 	if _, err := environmentruntimepb.NewEnvironmentRuntimeClient(stale).GetStatus(oldCtx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {

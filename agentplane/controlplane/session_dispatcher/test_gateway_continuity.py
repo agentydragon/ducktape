@@ -309,12 +309,17 @@ class TestGatewayContinuity:
                 await asyncio.wait_for(runtime_channel.channel_ready(), timeout=10)
                 direct_executor = executor_pb2_grpc.ExecutorStub(runtime_channel)
                 current_runtime_metadata = {
-                    "agentplane-sandbox-uid": environment.uid,
+                    "agentplane-environment-uid": environment.uid,
                     "agentplane-incarnation-uid": environment.pod_uid,
                     "agentplane-environment-runtime-boot-id": boot_id,
                 }
                 stale_runtime_cases = (
-                    ("sandbox UID", "agentplane-sandbox-uid", "stale-sandbox-uid", grpc.StatusCode.PERMISSION_DENIED),
+                    (
+                        "Environment UID",
+                        "agentplane-environment-uid",
+                        "stale-environment-uid",
+                        grpc.StatusCode.PERMISSION_DENIED,
+                    ),
                     ("incarnation UID", "agentplane-incarnation-uid", "stale-incarnation", grpc.StatusCode.UNAVAILABLE),
                     (
                         "Runtime boot ID",
