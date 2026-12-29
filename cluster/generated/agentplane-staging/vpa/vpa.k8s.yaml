@@ -249,12 +249,12 @@ spec:
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:
-  name: sessions
+  name: controlplane
   namespace: agentplane-staging
 spec:
   resourcePolicy:
     containerPolicies:
-      - containerName: sessions
+      - containerName: controlplane
         controlledResources:
           - cpu
           - memory
@@ -268,7 +268,7 @@ spec:
   targetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: sessions
+    name: controlplane
   updatePolicy:
     updateMode: Recreate
 ---

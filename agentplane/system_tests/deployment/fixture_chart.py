@@ -541,7 +541,7 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
     names_by_certificate = {
         "agentplane-egress-proxy": f"egress-admin.{NAMESPACE}.svc.cluster.local",
         "runtime-gateway-workload": runtime_gateway.service(NAMESPACE).fqdn,
-        "sessions-workload": session_dispatcher.sessions_service(NAMESPACE).fqdn,
+        "controlplane-workload": session_dispatcher.sessions_service(NAMESPACE).fqdn,
         "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,
     }
     certificates = {
@@ -553,7 +553,7 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
         certificates[certificate_name]["dnsNames"] = [dns_name]
     if history := certificates.get("history-service-workload"):
         history["dnsNames"] = [f"history-service.{NAMESPACE}.svc.cluster.local"]
-    certificates["sessions-workload"]["ipAddresses"] = ["127.0.0.1"]
+    certificates["controlplane-workload"]["ipAddresses"] = ["127.0.0.1"]
     if sampler := certificates.get("central-sampler-workload"):
         sampler["dnsNames"] = [f"central-sampler.{NAMESPACE}.svc.cluster.local"]
 
@@ -682,7 +682,7 @@ def add_backend_services(
     control_plane_workload.add_service(chart, env)
     control_plane_workload.ControlPlane(
         chart,
-        "sessions",
+        "controlplane",
         env,
         dispatcher_callers=gateway_callers | actions.subscription_callers(env),
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,

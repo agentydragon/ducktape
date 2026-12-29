@@ -76,12 +76,20 @@ _DEFAULT_MEMORY_LIMIT = Size.gibibytes(1)
 
 
 def add_service(scope: Construct, env: Environment) -> None:
-    """Keep Sessions in the root Flux owner."""
+    """Keep the control plane in the root Flux owner."""
     sessions = session_dispatcher.sessions_service(env.namespace)
     k8s.KubeService(
         scope,
-        "sessions-service",
+        "controlplane-service",
         metadata=k8s.ObjectMeta(name=sessions.name, namespace=env.namespace, labels=sessions.labels),
+        spec=k8s.ServiceSpec(selector=sessions.pods.selector, ports=[sessions.k8s_service_port()]),
+    )
+
+    # Existing Environment images may still have the former Service DNS address.
+    k8s.KubeService(
+        scope,
+        "legacy-dispatcher-address",
+        metadata=k8s.ObjectMeta(name="sessions", namespace=env.namespace),
         spec=k8s.ServiceSpec(selector=sessions.pods.selector, ports=[sessions.k8s_service_port()]),
     )
 
@@ -171,7 +179,7 @@ class ControlPlane(Construct):
         self.env = env
         self.dispatcher_callers = dispatcher_callers
         endpoint = session_dispatcher.sessions_service(namespace)
-        prerequisites = Construct(self, "sessions-prerequisites")
+        prerequisites = Construct(self, "controlplane-prerequisites")
         account = ServiceAccount(
             prerequisites,
             "account",
@@ -182,20 +190,20 @@ class ControlPlane(Construct):
             prerequisites,
             "serving",
             env,
-            name="sessions-workload",
-            secret_name="sessions-workload-tls",
+            name="controlplane-workload",
+            secret_name="controlplane-workload-tls",
             uri=SESSION_DISPATCHER_URI,
         )
         workload_tls.certificate(
             prerequisites,
             "client",
             env,
-            name="sessions-client-workload",
-            secret_name="sessions-client-workload-tls",
+            name="controlplane-client-workload",
+            secret_name="controlplane-client-workload-tls",
             uri=SESSIONS_URI,
         )
 
-        sessions = Construct(self, "sessions")
+        sessions = Construct(self, "controlplane")
         sessions_workload = _add_dispatcher_workload(
             sessions,
             env,
@@ -211,14 +219,16 @@ class ControlPlane(Construct):
             service_account=account,
         )
         api = Construct(sessions, "environment-api")
-        environment_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
+        environment_controller.add_rbac(api, account, namespace, role_name="controlplane-controller")
         environment_controller.mount_settings(
             api, env, sessions_workload, environment_controller.platform_authority(env), runtime_proxy_readers
         )
         serving_tls = workload_tls.mount_service_certificate(
-            sessions, container=sessions_workload.container, name="sessions"
+            sessions, container=sessions_workload.container, name="controlplane"
         )
-        client = workload_tls.mount_client_certificate(sessions, container=sessions_workload.container, name="sessions")
+        client = workload_tls.mount_client_certificate(
+            sessions, container=sessions_workload.container, name="controlplane"
+        )
         central_sampler_target = (
             config_pb2.CentralSampler(
                 target=central_sampler.service(namespace).authority,
@@ -303,7 +313,7 @@ class ControlPlane(Construct):
         SettingsFile(
             sessions,
             "settings",
-            metadata=ApiObjectMetadata(name="sessions-settings", namespace=namespace),
+            metadata=ApiObjectMetadata(name="controlplane-settings", namespace=namespace),
             content=yaml_config(sessions_settings),
             path="/etc/agentplane-sessions/settings/settings.yaml",
         ).mount_into(sessions_workload.container, env=CONFIG_FILE_ENV)
@@ -333,7 +343,7 @@ class ControlPlane(Construct):
             outbound.append(mimir.GATEWAY.egress())
         NetworkPolicy(
             self,
-            "sessions-network-policy",
+            "controlplane-network-policy",
             metadata=ApiObjectMetadata(name=sessions.name, namespace=namespace),
             endpoint_selector=sessions.pods.selector,
             ingress=ingress,
@@ -343,9 +353,9 @@ class ControlPlane(Construct):
         for caller in callers:
             NetworkPolicy(
                 self,
-                f"sessions-client-{caller.selector['app.kubernetes.io/name']}",
+                f"controlplane-client-{caller.selector['app.kubernetes.io/name']}",
                 metadata=ApiObjectMetadata(
-                    name=f"sessions-client-{caller.selector['app.kubernetes.io/name']}", namespace=namespace
+                    name=f"controlplane-client-{caller.selector['app.kubernetes.io/name']}", namespace=namespace
                 ),
                 endpoint_selector=caller.selector,
                 egress=[sessions.egress()],
@@ -354,8 +364,8 @@ class ControlPlane(Construct):
             sampler = central_sampler.service(namespace)
             NetworkPolicy(
                 self,
-                "sessions-sampler",
-                metadata=ApiObjectMetadata(name="sessions-sampler", namespace=namespace),
+                "controlplane-sampler",
+                metadata=ApiObjectMetadata(name="controlplane-sampler", namespace=namespace),
                 endpoint_selector=sampler.pods.selector,
                 ingress=[sessions.pods.admit(sampler.pod_port)],
             )

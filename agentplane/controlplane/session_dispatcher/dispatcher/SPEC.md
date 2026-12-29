@@ -12,7 +12,7 @@ The database URL comes from the explicit runtime Secret input
 
 ## Caller proof
 
-- The TLS listener at `sessions:8080` serves Dispatcher and gRPC health. Dispatcher admits
+- The TLS listener at `controlplane:8080` serves Dispatcher and gRPC health. Dispatcher admits
   live workload Identity SVIDs, configured exact service SVIDs and configured typed service
   delegation. Environments serves EnvironmentService, Runtime proxy, HarnessHost and Executor
   on its own listener.

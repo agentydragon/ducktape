@@ -88,10 +88,10 @@ def test_fixture_grants_no_tokenreviews(full_fixture: rendered_fixture.RenderedF
 
 def test_fixture_exposes_environments(full_fixture: rendered_fixture.RenderedFixture) -> None:
     docs = full_fixture.objects
-    deployment = find_resource(docs, "Deployment", "sessions")
+    deployment = find_resource(docs, "Deployment", "controlplane")
     assert deployment["spec"]["replicas"] == 1
-    certificate = find_resource(docs, "Certificate", "sessions-workload")["spec"]
-    assert certificate["dnsNames"] == [f"sessions.{NAMESPACE}.svc.cluster.local"]
+    certificate = find_resource(docs, "Certificate", "controlplane-workload")["spec"]
+    assert certificate["dnsNames"] == [f"controlplane.{NAMESPACE}.svc.cluster.local"]
     assert certificate["uris"] == [SESSION_DISPATCHER_URI]
     assert not any(d["kind"] in {"Service", "Deployment"} and d["metadata"]["name"] == "environments" for d in docs)
     environments = mounted_settings.environments(docs)
@@ -214,13 +214,13 @@ def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfil
     # The CLI and the trust probes still use the ordinary workload's Pod, certificate and control route.
     for kind, name in (
         ("ConfigMap", environment_pod.POD_SETUP_NAME),
-        ("Certificate", "sessions-client-workload"),
+        ("Certificate", "controlplane-client-workload"),
         ("Certificate", "environments-client-workload"),
     ):
         assert find_resource(fixture.objects, kind, name) == find_resource(full.objects, kind, name)
     egress_settings = mounted_settings.egress(fixture.objects)
     passthrough = {target.rsplit(":", 1)[0].split(".", 1)[0] for target in egress_settings["tls_passthrough_targets"]}
-    assert passthrough == {"egress-admin", "actions", "sessions", "llm-ingress", "docs"}
+    assert passthrough == {"egress-admin", "actions", "controlplane", "llm-ingress", "docs"}
 
 
 @pytest.mark.parametrize(
@@ -352,8 +352,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
         }
         for doc in docs
     )
-    dispatcher_certificate = find_resource(docs, "Certificate", "sessions-workload")
-    assert dispatcher_certificate["spec"]["dnsNames"] == [f"sessions.{NAMESPACE}.svc.cluster.local"]
+    dispatcher_certificate = find_resource(docs, "Certificate", "controlplane-workload")
+    assert dispatcher_certificate["spec"]["dnsNames"] == [f"controlplane.{NAMESPACE}.svc.cluster.local"]
     workload_issuer = find_resource(docs, "ClusterIssuer", "agentplane-workload")
     workload_ca = one(
         doc
@@ -377,7 +377,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     actions_settings = mounted_settings.actions(docs)
     assert actions_settings["connection_delegation_service"] == MCP_EDGE_URI
     assert actions_settings["rpc"]["spiffe"]["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
-    for workload in ("actions", "github-observer", "history-service", "sessions", "llm-ingress"):
+    for workload in ("actions", "github-observer", "history-service", "controlplane", "llm-ingress"):
         pod = find_resource(docs, "Deployment", workload)["spec"]["template"]["spec"]
         container = pod["containers"][0]
         probes = (
@@ -455,7 +455,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
             sslmode = {entry["name"]: entry.get("value") for entry in container.get("env", [])}.get("PGSSLMODE")
             assert sslmode == "disable", (workload, container["name"])
 
-    sessions = find_resource(docs, "Deployment", "sessions")
+    sessions = find_resource(docs, "Deployment", "controlplane")
     pod = sessions["spec"]["template"]["spec"]
     container = pod["containers"][0]
     database_env = next(
@@ -468,7 +468,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert sessions_config["identity_claims"] == "enabled"
     assert sessions_config["identity_claim_sync_interval"] == sessions_config["identity_claim_timeout"] == "5s"
     sessions_tls_mount = one(
-        mount for mount in container["volumeMounts"] if mount["name"] == "sessions-client-workload-tls"
+        mount for mount in container["volumeMounts"] if mount["name"] == "controlplane-client-workload-tls"
     )
     sessions_tls_path = PurePosixPath(sessions_tls_mount["mountPath"])
     assert sessions_config["gateway_tls"] == {
@@ -493,7 +493,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     sessions_pod_labels = sessions["spec"]["template"]["metadata"]["labels"]
     sessions_listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
     assert sessions_listener_ports["grpc"] == 8080
-    dispatcher = find_resource(docs, "Service", "sessions")
+    dispatcher = find_resource(docs, "Service", "controlplane")
     assert dispatcher["spec"]["selector"]
     assert dispatcher["spec"]["selector"].items() <= sessions_pod_labels.items()
     assert all(port["targetPort"] == sessions_listener_ports[port["name"]] for port in dispatcher["spec"]["ports"])
@@ -837,7 +837,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert fixture.browser_services == []
     docs = fixture.objects
     deployments = {doc["metadata"]["name"] for doc in docs if doc["kind"] == "Deployment"}
-    assert {"sessions", "history-service"} <= deployments
+    assert {"controlplane", "history-service"} <= deployments
     assert "github-observer" not in deployments
     assert ("central-sampler" in deployments) is central_enabled
     assert not {"app", "dex", "mcp-edge"} & deployments

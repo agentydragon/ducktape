@@ -1,14 +1,14 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: sessions
+  name: controlplane
   namespace: agentplane-staging
 automountServiceAccountToken: false
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: sessions-workload
+  name: controlplane-workload
   namespace: agentplane-staging
 spec:
   duration: 24h
@@ -20,7 +20,7 @@ spec:
     rotationPolicy: Always
     size: 256
   renewBefore: 8h
-  secretName: sessions-workload-tls
+  secretName: controlplane-workload-tls
   uris:
     - spiffe://agentplane/session-dispatcher
   usages:
@@ -31,7 +31,7 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: sessions-client-workload
+  name: controlplane-client-workload
   namespace: agentplane-staging
 spec:
   duration: 24h
@@ -43,7 +43,7 @@ spec:
     rotationPolicy: Always
     size: 256
   renewBefore: 8h
-  secretName: sessions-client-workload-tls
+  secretName: controlplane-client-workload-tls
   uris:
     - spiffe://agentplane/sessions
   usages:
@@ -55,8 +55,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    app.kubernetes.io/name: sessions
-  name: sessions
+    app.kubernetes.io/name: controlplane
+  name: controlplane
   namespace: agentplane-staging
 spec:
   minReadySeconds: 5
@@ -65,7 +65,7 @@ spec:
   revisionHistoryLimit: 10
   selector:
     matchLabels:
-      cdk8s.io/metadata.addr: agentplane-runner-gateway-sessions-deployment-c8f786e6
+      cdk8s.io/metadata.addr: agentplane-runner-gateway-controlplane-deployment-c87ad4b7
   strategy:
     rollingUpdate:
       maxSurge: 1
@@ -76,8 +76,8 @@ spec:
       labels:
         agentplane.io/otel-class: service
         agentplane.io/otel-emitter: "true"
-        app.kubernetes.io/name: sessions
-        cdk8s.io/metadata.addr: agentplane-runner-gateway-sessions-deployment-c8f786e6
+        app.kubernetes.io/name: controlplane
+        cdk8s.io/metadata.addr: agentplane-runner-gateway-controlplane-deployment-c87ad4b7
     spec:
       automountServiceAccountToken: true
       containers:
@@ -125,7 +125,7 @@ spec:
             initialDelaySeconds: 20
             periodSeconds: 30
             timeoutSeconds: 5
-          name: sessions
+          name: controlplane
           ports:
             - containerPort: 8080
               name: grpc
@@ -180,7 +180,7 @@ spec:
               name: environments-runtime-proxy-client-workload-tls
               readOnly: true
             - mountPath: /etc/agentplane-environments
-              name: configmap-sessions-environments-settings
+              name: configmap-controlplane-environments-settings
               readOnly: true
             - mountPath: /run/agentplane/workload-tls
               name: workload-tls
@@ -188,11 +188,11 @@ spec:
             - mountPath: /run/agentplane/workload-trust
               name: workload-trust
               readOnly: true
-            - mountPath: /run/agentplane/sessions-client-tls
-              name: sessions-client-workload-tls
+            - mountPath: /run/agentplane/controlplane-client-tls
+              name: controlplane-client-workload-tls
               readOnly: true
             - mountPath: /etc/agentplane-sessions/settings
-              name: configmap-sessions-settings
+              name: configmap-controlplane-settings
               readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
@@ -209,14 +209,14 @@ spec:
         runAsUser: 1000
         seccompProfile:
           type: RuntimeDefault
-      serviceAccountName: sessions
+      serviceAccountName: controlplane
       setHostnameAsFQDN: false
       shareProcessNamespace: false
       terminationGracePeriodSeconds: 60
       topologySpreadConstraints:
         - labelSelector:
             matchLabels:
-              app.kubernetes.io/name: sessions
+              app.kubernetes.io/name: controlplane
           matchLabelKeys:
             - pod-template-hash
           maxSkew: 1
@@ -232,36 +232,36 @@ spec:
           secret:
             secretName: environments-runtime-proxy-client-workload-tls
         - configMap:
-            name: sessions-environments-settings
-          name: configmap-sessions-environments-settings
+            name: controlplane-environments-settings
+          name: configmap-controlplane-environments-settings
         - name: workload-tls
           secret:
-            secretName: sessions-workload-tls
+            secretName: controlplane-workload-tls
         - configMap:
             name: agentplane-workload-ca-bundle
           name: workload-trust
-        - name: sessions-client-workload-tls
+        - name: controlplane-client-workload-tls
           secret:
-            secretName: sessions-client-workload-tls
+            secretName: controlplane-client-workload-tls
         - configMap:
-            name: sessions-settings
-          name: configmap-sessions-settings
+            name: controlplane-settings
+          name: configmap-controlplane-settings
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: sessions
+  name: controlplane
   namespace: agentplane-staging
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: sessions
+      app.kubernetes.io/name: controlplane
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: sessions-controller
+  name: controlplane-controller
   namespace: agentplane-staging
 rules:
   - apiGroups:
@@ -345,22 +345,22 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: sessions-controller
+  name: controlplane-controller
   namespace: agentplane-staging
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: sessions-controller
+  name: controlplane-controller
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
-    name: sessions
+    name: controlplane
     namespace: agentplane-staging
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: sessions-environments-settings
+  name: controlplane-environments-settings
   namespace: agentplane-staging
 data:
   config.yaml: |
@@ -684,7 +684,7 @@ immutable: false
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: sessions-settings
+  name: controlplane-settings
   namespace: agentplane-staging
 data:
   settings.yaml: |
@@ -695,8 +695,8 @@ data:
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/policy-controller
-        cert_file: /run/agentplane/sessions-client-tls/tls.crt
-        key_file: /run/agentplane/sessions-client-tls/tls.key
+        cert_file: /run/agentplane/controlplane-client-tls/tls.crt
+        key_file: /run/agentplane/controlplane-client-tls/tls.key
         client_uri: spiffe://agentplane/sessions
     rpc:
       listen_address: 0.0.0.0:8080
@@ -708,8 +708,8 @@ data:
     gateway_tls:
       ca_file: /run/agentplane/workload-trust/ca-certificates.crt
       server_uri: spiffe://agentplane/runtime-proxy
-      cert_file: /run/agentplane/sessions-client-tls/tls.crt
-      key_file: /run/agentplane/sessions-client-tls/tls.key
+      cert_file: /run/agentplane/controlplane-client-tls/tls.crt
+      key_file: /run/agentplane/controlplane-client-tls/tls.key
       client_uri: spiffe://agentplane/sessions
     gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
     dispatcher_service_delegation:
@@ -753,16 +753,16 @@ data:
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/central-sampler
-        cert_file: /run/agentplane/sessions-client-tls/tls.crt
-        key_file: /run/agentplane/sessions-client-tls/tls.key
+        cert_file: /run/agentplane/controlplane-client-tls/tls.crt
+        key_file: /run/agentplane/controlplane-client-tls/tls.key
         client_uri: spiffe://agentplane/sessions
     handoff_history:
       target: history-service.agentplane-staging.svc.cluster.local:8080
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/history-ingress
-        cert_file: /run/agentplane/sessions-client-tls/tls.crt
-        key_file: /run/agentplane/sessions-client-tls/tls.key
+        cert_file: /run/agentplane/controlplane-client-tls/tls.crt
+        key_file: /run/agentplane/controlplane-client-tls/tls.key
         client_uri: spiffe://agentplane/sessions
     identity_claim_sync_interval: 60s
     identity_claim_timeout: 5s
@@ -795,7 +795,7 @@ immutable: false
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions
+  name: controlplane
   namespace: agentplane-staging
 spec:
   egress:
@@ -855,7 +855,7 @@ spec:
               protocol: TCP
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: sessions
+      app.kubernetes.io/name: controlplane
   ingress:
     - fromEndpoints:
         - matchLabels:
@@ -909,13 +909,13 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions-client-egress
+  name: controlplane-client-egress
   namespace: agentplane-staging
 spec:
   egress:
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: sessions
+            app.kubernetes.io/name: controlplane
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -928,13 +928,13 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions-client-app
+  name: controlplane-client-app
   namespace: agentplane-staging
 spec:
   egress:
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: sessions
+            app.kubernetes.io/name: controlplane
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -947,13 +947,13 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions-client-github-observer
+  name: controlplane-client-github-observer
   namespace: agentplane-staging
 spec:
   egress:
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: sessions
+            app.kubernetes.io/name: controlplane
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -966,13 +966,13 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions-client-threads
+  name: controlplane-client-threads
   namespace: agentplane-staging
 spec:
   egress:
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: sessions
+            app.kubernetes.io/name: controlplane
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -985,13 +985,13 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions-client-actions
+  name: controlplane-client-actions
   namespace: agentplane-staging
 spec:
   egress:
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: sessions
+            app.kubernetes.io/name: controlplane
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -1004,7 +1004,7 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: sessions-sampler
+  name: controlplane-sampler
   namespace: agentplane-staging
 spec:
   endpointSelector:
@@ -1013,7 +1013,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: sessions
+            app.kubernetes.io/name: controlplane
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:

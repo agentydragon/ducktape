@@ -176,7 +176,7 @@ async def _retain_quiesced_pod(cluster: Cluster, name: str, uid: str, artifact: 
             assert not checked.get("status", {}).get("typeChecking", {}).get("expressionWarnings", [])
             # An evaluation error must not turn the test's UID-specific hold into a blanket denial.
             (unrelated,) = (
-                await pods.list_namespaced_pod(cluster.namespace, label_selector="app.kubernetes.io/name=sessions")
+                await pods.list_namespaced_pod(cluster.namespace, label_selector="app.kubernetes.io/name=controlplane")
             ).items
             await pods.delete_namespaced_pod(
                 unrelated.metadata.name,
@@ -235,7 +235,7 @@ async def deployed_session_command_cannot_cross_deletion(
     artifact = undeclared_outputs_dir() / "session-deletion"
     artifact.mkdir()
     app, _, _ = await service_caller(cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET)
-    gateway, _, _ = await service_caller(cluster, "sessions", certificate_secret="sessions-client-workload-tls")
+    gateway, _, _ = await service_caller(cluster, "sessions", certificate_secret="controlplane-client-workload-tls")
     name = f"systest-deletion-{uuid4().hex[:8]}"
     session, positive, delayed, observed, probe_session = (str(uuid4()) for _ in range(5))
     evidence: dict[str, object] = {"environment": name, "session": session, "delayed_command": delayed, "passed": False}
@@ -278,7 +278,7 @@ async def deployed_session_command_cannot_cross_deletion(
             dial(
                 target,
                 channel_credentials=app.channel_credentials,
-                server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
+                server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
             )
         )
         runtime_target = await stack.enter_async_context(forward(cluster, "service/runtime-gateway", remote_port=8082))

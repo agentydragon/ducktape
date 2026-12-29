@@ -1,8 +1,8 @@
-"""Sessions Service address."""
+"""Shared control plane address."""
 
 from cluster.cdk8s.service_ref import Port, ServiceRef
 
-NAME = "sessions"
+NAME = "controlplane"
 
 
 def sessions_service(namespace: str) -> ServiceRef:

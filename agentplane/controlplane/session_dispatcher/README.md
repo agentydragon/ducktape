@@ -1,6 +1,6 @@
 # Session Dispatcher
 
-The [Control Plane](../README.md) serves Dispatcher, EnvironmentService and gRPC health at `sessions:8080` for durable Session admission,
+The [Control Plane](../README.md) serves Dispatcher, EnvironmentService and gRPC health at `controlplane:8080` for durable Session admission,
 watches, automatic wake and delivery. The TLS listener presents
 `spiffe://agentplane/session-dispatcher` and admits live workload Identity SVIDs, exact service
 SVIDs and explicitly scoped typed service delegation. Its health reports NOT_SERVING until the
@@ -73,7 +73,7 @@ consumer tests continue using lightweight gRPC peers.
 
 ## Deployment
 
-The environment root owns the `sessions` Service, Dispatcher database and Secret. Its dependent
+The environment root owns the `controlplane` Service, Dispatcher database and Secret. Its dependent
 delivery Kustomization owns the serving workload and waits for the environment root to become
 Ready. Each Sessions process initializes its schema before serving. The binary and migrations
 share one image; schema changes remain compatible with old replicas during rolling updates.

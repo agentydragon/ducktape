@@ -176,7 +176,7 @@ async def _diagnostics(cluster: Cluster) -> None:
                             except ApiException as error:
                                 log = f"Previous container logs unavailable: {error}"
                             (pod_output / f"{container_name}.previous.log").write_text(log)
-        for component in ("sessions", "history-service"):
+        for component in ("controlplane", "history-service"):
             (output / f"central-{component}.log").write_text(
                 await cluster.kubectl("logs", f"deployment/{component}", "--all-containers")
             )
@@ -242,9 +242,9 @@ async def central_stack(cluster: Cluster, *, backend: Backend) -> AsyncIterator[
             sampler_target = await _address(cluster, core, SERVICE, 8083)
             stack.push_async_callback(capture_sampler_diagnostics, cluster, core)
             # Call through the stable Service so Kubernetes can send every request to any replica.
-            gateway_target = await _address(cluster, core, "sessions", 8080)
+            gateway_target = await _address(cluster, core, "controlplane", 8080)
             # Read HarnessHost status as the Sessions principal that owns the sampler Session.
-            sampler_client = await core.read_namespaced_secret("sessions-client-workload-tls", cluster.namespace)
+            sampler_client = await core.read_namespaced_secret("controlplane-client-workload-tls", cluster.namespace)
             sampler_trust = await core.read_namespaced_config_map("agentplane-workload-ca-bundle", cluster.namespace)
             sampler_credentials = grpc.ssl_channel_credentials(
                 root_certificates=sampler_trust.data["ca-certificates.crt"].encode(),
@@ -259,7 +259,7 @@ async def central_stack(cluster: Cluster, *, backend: Backend) -> AsyncIterator[
                 control_target=gateway_target,
                 request_timeout_s=2,
                 channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
-                server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
+                server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
             )
             host = EnvironmentControlClient(
                 control_target=await _address(cluster, core, "runtime-gateway", 8082),
@@ -277,9 +277,9 @@ async def central_stack(cluster: Cluster, *, backend: Backend) -> AsyncIterator[
             )
             dispatcher_channel = await stack.enter_async_context(
                 dial(
-                    await _address(cluster, core, "sessions", 8080),
+                    await _address(cluster, core, "controlplane", 8080),
                     channel_credentials=caller_credentials,
-                    server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
+                    server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
                 )
             )
             await asyncio.wait_for(dispatcher_channel.channel_ready(), timeout=30)

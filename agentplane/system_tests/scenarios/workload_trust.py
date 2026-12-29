@@ -233,7 +233,7 @@ async def _put_tls_secret(cluster: Cluster, name: str, crt: bytes, key: bytes) -
 async def _proxy_handshake_failures(cluster: Cluster, environment_name: str) -> list[str]:
     """The errors of the control plane's failed attempts to observe `environment_name`'s runner."""
     logs = await cluster.kubectl(
-        "logs", "-l", "app.kubernetes.io/name=sessions", "--tail=-1", "--since=10m", "--prefix=false"
+        "logs", "-l", "app.kubernetes.io/name=controlplane", "--tail=-1", "--since=10m", "--prefix=false"
     )
     failures = []
     for line in logs.splitlines():

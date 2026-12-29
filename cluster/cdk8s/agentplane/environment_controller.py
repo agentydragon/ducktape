@@ -231,7 +231,7 @@ class ControllerResources(Construct):
         ServiceMonitor(
             self,
             "service-monitor",
-            metadata=ApiObjectMetadata(name="environment-controller", namespace=namespace),
+            metadata=ApiObjectMetadata(name="controlplane", namespace=namespace),
             spec=replace(environments, port=_METRICS_PORT).service_monitor_spec(),
         )
 
@@ -359,7 +359,7 @@ def mount_settings(
     SettingsFile(
         scope,
         "settings",
-        metadata=ApiObjectMetadata(name="sessions-environments-settings", namespace=namespace),
+        metadata=ApiObjectMetadata(name="controlplane-environments-settings", namespace=namespace),
         content=yaml_config(environments_settings),
         path="/etc/agentplane-environments/config.yaml",
     ).mount_into(workload.container, env=CONFIG_FILE_ENV)

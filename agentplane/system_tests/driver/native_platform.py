@@ -130,7 +130,7 @@ async def native_environment_clients(
             host_control=EnvironmentControlClient(
                 control_target=await cluster.service_target("runtime-gateway", 8082),
                 request_timeout_s=REQUEST_TIMEOUT_SECONDS,
-                channel_credentials=await service_svid_credentials(cluster, "sessions-client-workload-tls"),
+                channel_credentials=await service_svid_credentials(cluster, "controlplane-client-workload-tls"),
                 server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
             ),
         )
@@ -157,7 +157,7 @@ async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatf
 @asynccontextmanager
 async def environment_harness_host(cluster: Cluster) -> AsyncIterator[EnvironmentControlClient]:
     """Open the session reader's authenticated HarnessHost route for exact Environment status."""
-    credentials = await service_svid_credentials(cluster, "sessions-client-workload-tls")
+    credentials = await service_svid_credentials(cluster, "controlplane-client-workload-tls")
     async with forward(cluster, "service/runtime-gateway", remote_port=8082) as target:
         yield EnvironmentControlClient(
             control_target=target,

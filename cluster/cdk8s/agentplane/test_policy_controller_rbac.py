@@ -84,7 +84,7 @@ def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: lis
         assert "forProvider" in obj["spec"]
 
     rbac = Rbac(staging_manifests)
-    for name in ("actions", "app", "egress", "environments", "policy-controller", "sessions"):
+    for name in ("actions", "app", "egress", "environments", "policy-controller", "controlplane"):
         permissions = rbac.identity("ServiceAccount", name, STAGING_NAMESPACE)
         assert not {
             (grant.resource, grant.verb)

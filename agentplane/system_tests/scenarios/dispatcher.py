@@ -42,7 +42,7 @@ from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
-WORKLOAD = "sessions"
+WORKLOAD = "controlplane"
 DATABASE = "session_dispatcher"
 BOUND_SECONDS = 300
 WAKE_SECONDS = 120
@@ -377,7 +377,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
             dial(
                 target,
                 channel_credentials=server_credentials,
-                server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
+                server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
             )
         )
         stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
@@ -388,7 +388,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
         async with dial(
             target,
             channel_credentials=await service_credentials(cluster),
-            server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
+            server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
         ) as anonymous_channel:
             with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
                 await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(anonymous_channel).ListDispatches(
@@ -468,7 +468,7 @@ SELECT pg_notify('environment_record_changes', namespace || '/' || name) FROM re
             dial(
                 peer_target,
                 channel_credentials=server_credentials,
-                server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
+                server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
             )
         )
         stub = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(peer_channel)
@@ -721,7 +721,7 @@ async def _wakes_only_opted_in_environment(
                     watch.cancel()
 
         await snapshot(original, 0)
-        await cluster.kubectl("scale", "deployment/sessions", "--replicas=2")
+        await cluster.kubectl("scale", "deployment/controlplane", "--replicas=2")
         replicas = await _wait_for_dispatcher_replicas(cluster, 2)
         (peer,) = [p for p in replicas if p["metadata"]["uid"] != original["metadata"]["uid"]]
         evidence["initial_incarnation"] = initial_incarnation
@@ -739,14 +739,14 @@ async def _wakes_only_opted_in_environment(
             channel = dial(
                 target,
                 channel_credentials=server_credentials,
-                server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
+                server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
             )
             try:
                 stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
                 observer_channel = dial(
                     target,
                     channel_credentials=observer_authentication.channel_credentials,
-                    server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
+                    server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
                 )
                 observer_stub = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(observer_channel)
                 created = await stub.CreateSession(
@@ -827,7 +827,7 @@ async def _wakes_only_opted_in_environment(
         try:
             await cleanup_without_masking(failure, lambda: cleanup(failure))
         finally:
-            await cluster.kubectl("scale", "deployment/sessions", "--replicas=1")
+            await cluster.kubectl("scale", "deployment/controlplane", "--replicas=1")
             await _wait_for_dispatcher_replicas(cluster, 1)
     evidence["cleanup_complete"] = True
     path.write_text(json.dumps(evidence, indent=2) + "\n")

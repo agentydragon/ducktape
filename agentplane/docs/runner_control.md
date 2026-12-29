@@ -175,7 +175,7 @@ HTTP origins. Runtime opens its own authenticated History stream through CONNECT
 
 ## Environments receiver
 
-- [Control plane](../controlplane/README.md) at `sessions:8080`. Verify
+- [Control plane](../controlplane/README.md) at `controlplane:8080`. Verify
   `spiffe://agentplane/session-dispatcher`. Each replica serves Dispatcher and
   EnvironmentService independently of Environment ownership. App, Actions and managed
   CLIs use EnvironmentService. Dispatcher uses its local API for inventory and automatic wake.

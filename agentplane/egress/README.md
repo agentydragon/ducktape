@@ -310,7 +310,7 @@ sidecar verifies the destination's exact service URI. Each service authorizes it
 - [Local gRPC](../../cluster/cdk8s/agentplane/platform_routes.py) on port 3130 selects
   Rules, model configuration, History and EnvironmentService by service prefix.
   [EnvironmentService](../../cluster/cdk8s/agentplane/environment_service.py) shares
-  `sessions:8080` and the Dispatcher SVID. Managed CLIs receive `AGENTPLANE_ENVIRONMENTS_URL`
+  `controlplane:8080` and the Dispatcher SVID. Managed CLIs receive `AGENTPLANE_ENVIRONMENTS_URL`
   separately from the Sessions URL. Alloy telemetry uses a direct plaintext route.
   See [RPC forwarding](SPEC.md#sidecar-platform-routes).
 

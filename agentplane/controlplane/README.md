@@ -5,7 +5,7 @@ Build `//agentplane/controlplane/cmd:control-plane`. The Sessions deployment run
 `agentplane-control-plane`. Staging and the system tests use the same topology.
 
 [The process](process.go) validates both configurations before opening the shared
-listener on `sessions:8080`. It owns the database connection, policy feeds, API
+listener on `controlplane:8080`. It owns the database connection, policy feeds, API
 handoff, and shutdown. Both components must be ready. If either fails, the process
 cancels and joins its sibling before releasing the shared resources.
 
