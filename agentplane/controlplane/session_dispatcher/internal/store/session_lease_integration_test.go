@@ -24,7 +24,7 @@ func TestCleanupLocksMissingSessionLease(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	store, databaseURL := testStoreWithURL(t, 3)
-	row, err := enqueueWithSession(t, store, ctx, "test-cleanup-no-lease-session", "test-cleanup-sandbox", environmentUID, input("test-cleanup-command", "test input"))
+	row, err := enqueueWithSession(t, store, ctx, "test-cleanup-no-lease-session", "test-cleanup-environment", environmentUID, input("test-cleanup-command", "test input"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestCleanupLocksMissingSessionLease(t *testing.T) {
 func TestSessionLeaseExpiryFencesAttemptsSettlementAndRecovery(t *testing.T) {
 	store := testStore(t, 3)
 	ctx := t.Context()
-	row, err := enqueueWithSession(t, store, ctx, "test-lease-session", "test-lease-sandbox", environmentUID, input("test-lease-command", "test input"))
+	row, err := enqueueWithSession(t, store, ctx, "test-lease-session", "test-lease-environment", environmentUID, input("test-lease-command", "test input"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestSessionLeaseHandoffRecoversOnlyOwnedSession(t *testing.T) {
 	const recoveringID, siblingID = "test-recover-session", "test-live-session"
 	var stale SessionOwner
 	for _, id := range []string{recoveringID, siblingID} {
-		if _, err := createSession(store, ctx, id, "test-shared-sandbox", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(store, ctx, id, "test-shared-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		owner := claimSessionOwner(t, store, id)
@@ -216,10 +216,10 @@ func TestPendingScanRecoversStrandedWorkWithoutLeaseRows(t *testing.T) {
 	store := testStore(t, 3)
 	ctx := t.Context()
 	const openingID, commandSessionID = "test-stranded-opening", "test-stranded-command-session"
-	if _, err := createSession(store, ctx, openingID, "test-stranded-sandbox", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, openingID, "test-stranded-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	row, err := enqueueWithSession(t, store, ctx, commandSessionID, "test-stranded-sandbox", environmentUID, input("test-stranded-command", "test input"))
+	row, err := enqueueWithSession(t, store, ctx, commandSessionID, "test-stranded-environment", environmentUID, input("test-stranded-command", "test input"))
 	if err != nil {
 		t.Fatal(err)
 	}

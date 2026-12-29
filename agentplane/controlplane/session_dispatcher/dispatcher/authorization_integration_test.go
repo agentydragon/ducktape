@@ -335,7 +335,7 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 
 	foreignClient := authority.client(t, foreign.URI, authority.ca.Issue(t, foreign.URI))
 	if _, err := foreignClient.GetSession(authoritySVIDContext(t), &dispatcherpb.GetSessionRequest{SessionId: sessionID}); status.Code(err) != codes.NotFound {
-		t.Fatalf("foreign Sandbox SVID GetSession = %v, want NotFound", err)
+		t.Fatalf("foreign Environment SVID GetSession = %v, want NotFound", err)
 	}
 }
 
@@ -356,7 +356,7 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 	}
 	opened, err := client.CreateSession(authoritySVIDContext(t), request)
 	if err != nil || !proto.Equal(opened.GetSession().GetIdentity(), ownerIdentity) {
-		t.Fatalf("configured service component CreateSession = %v, %v; want the exact Sandbox Identity", opened, err)
+		t.Fatalf("configured service component CreateSession = %v, %v; want the exact Environment Identity", opened, err)
 	}
 	if _, err := peers.sameNamedIdentity.GetSession(authoritySVIDContext(t), &dispatcherpb.GetSessionRequest{SessionId: request.GetSessionId()}); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-named workload Identity read Session ownership: %v, want NotFound", err)
@@ -504,7 +504,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		{queuedID, sessionpb.Harness_HARNESS_CODEX},
 	} {
 		spec := sessionSpecFor(row.harness, uid)
-		if _, err := createSession(queueStore, t.Context(), row.id, "discovery-sandbox", uid, spec, nil); err != nil {
+		if _, err := createSession(queueStore, t.Context(), row.id, "discovery-environment", uid, spec, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -512,7 +512,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 	if row, err := queueStore.SettleSession(t.Context(), failedID, deliveryOwner, []dispatcherpb.SessionStatus_Materialization{store.SessionWaitingState}, store.SessionFailedState, "runner_rejected"); err != nil || row == nil {
 		t.Fatalf("reject opening: %+v %v", row, err)
 	}
-	inventory := &authorityInventory{snapshotErr: errors.New("sandbox inventory unavailable")}
+	inventory := &authorityInventory{snapshotErr: errors.New("environment inventory unavailable")}
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component
 	first, err := client.ListSessions(authoritySVIDContext(t), &dispatcherpb.ListSessionsRequest{Limit: 1})

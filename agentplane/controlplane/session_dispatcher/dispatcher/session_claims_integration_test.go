@@ -47,7 +47,7 @@ type claimsFixture struct {
 	observed    *observingClaims
 }
 
-// newClaimsFixture serves a Service whose Sandbox runs as identity, with claims over client.
+// newClaimsFixture serves a Service whose Environment runs as identity, with claims over client.
 func newClaimsFixture(t *testing.T, client identityclaims.Claims, identity auth.Identity) *claimsFixture {
 	t.Helper()
 	queueStore := testStore(t, 3)
@@ -125,7 +125,7 @@ func TestCreateSessionReleasesTheClaimWhenTheCommitFails(t *testing.T) {
 	fake := claimstesting.New()
 	identity := fake.CreateIdentity("claimed-identity")
 	f := newClaimsFixture(t, fake, identity)
-	// The Sandbox changes Identity after the claim is registered, so the commit's own check refuses the Session.
+	// The Environment changes Identity after the claim is registered, so the commit's own check refuses the Session.
 	f.observed.onRegister = func() {
 		f.inventory.mu.Lock()
 		defer f.inventory.mu.Unlock()
@@ -275,7 +275,7 @@ func TestEndingTheEnvironmentReleasesItsSessionsClaims(t *testing.T) {
 	}
 	requireClaimKeys(t, fake)
 	if err := fake.DeleteIdentity(identity); err != nil {
-		t.Fatalf("DeleteIdentity after the Sandbox ended its Sessions = %v", err)
+		t.Fatalf("DeleteIdentity after the Environment ended its Sessions = %v", err)
 	}
 	// The ended Session is no longer open: a sync lists nothing.
 	if open, err := f.store.ListOpenSessionClaims(t.Context()); err != nil || len(open) != 0 {
@@ -284,7 +284,7 @@ func TestEndingTheEnvironmentReleasesItsSessionsClaims(t *testing.T) {
 }
 
 // TestSessionClaimsAgainstThePolicyServiceDatabase holds the logic above to the real backend: a claim made through
-// CreateSession blocks DeleteIdentity until the Sandbox's Sessions end.
+// CreateSession blocks DeleteIdentity until the Environment's Sessions end.
 func TestSessionClaimsAgainstThePolicyServiceDatabase(t *testing.T) {
 	const namespace = "claims-policy"
 	peer := policyservice.ServeClaimOwner(t, namespace, peertls.SessionsURI, "session")

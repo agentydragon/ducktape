@@ -82,7 +82,7 @@ func newSVIDFixture(t *testing.T) (workloadauthtesting.Workload, auth.Methods, *
 	namespaces := []string{workloadTestNamespace}
 	policy := policyservicetesting.NewWithWorkloadReader(t, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
 	peer := policy.Peer()
-	workload := workloadauthtesting.NewWorkload(t, api, policy, workloadTestNamespace, "sandbox-a")
+	workload := workloadauthtesting.NewWorkload(t, api, policy, workloadTestNamespace, "environment-a")
 	policyConnection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -160,10 +160,10 @@ func TestMethodsResolveEnvironmentSVIDAndRevalidateStream(t *testing.T) {
 
 	workload.Revoke(t)
 	if _, err := client.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("deleted Sandbox SVID status = %v, want Unauthenticated", err)
+		t.Fatalf("deleted Environment SVID status = %v, want Unauthenticated", err)
 	}
 	if probe.calls != 2 {
-		t.Fatalf("deleted Sandbox reached handler; calls = %d", probe.calls)
+		t.Fatalf("deleted Environment reached handler; calls = %d", probe.calls)
 	}
 }
 
@@ -194,7 +194,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	validClientConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(validClientTLS)), grpc.WithNoProxy())
 	client := dispatcherpb.NewSessionDispatcherServiceClient(validClientConn)
 	if _, err := client.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); err != nil {
-		t.Fatalf("Sandbox SVID call = %v", err)
+		t.Fatalf("Environment SVID call = %v", err)
 	}
 
 	noCertificateTLS := validClientTLS.Clone()
@@ -213,7 +213,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	if _, err := client.ListSessions(delegationContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("certificate and delegation call = %v, want Unauthenticated", err)
 	}
-	invalidRuntimeURI := "spiffe://agentplane/" + workloadTestNamespace + "/missing-sandbox/credential"
+	invalidRuntimeURI := "spiffe://agentplane/" + workloadTestNamespace + "/missing-environment/credential"
 	invalidClient := ca.Issue(t, invalidRuntimeURI)
 	invalidClientTLS, err := invalidClient.ClientTLSConfig(peertls.SessionDispatcherURI)
 	if err != nil {

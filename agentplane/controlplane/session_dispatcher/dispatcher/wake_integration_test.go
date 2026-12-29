@@ -70,7 +70,7 @@ func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRe
 	t.Helper()
 	ctx := context.Background()
 	queueStore := testStore(t, 3)
-	environmentName, environmentUID := "sandbox-"+uuid.NewString()[:8], uuid.NewString()
+	environmentName, environmentUID := "environment-"+uuid.NewString()[:8], uuid.NewString()
 	if spec.GetPlacement().GetCentralSamplerV1() != nil {
 		spec.GetPlacement().GetCentralSamplerV1().ExecutorEnvironmentUid = environmentUID
 	}
@@ -131,7 +131,7 @@ func TestWorkerKeepsWakeBlockedWorkQueuedAndObservable(t *testing.T) {
 			assessment: &environmentlifecyclepb.WakeAssessment{
 				State:  environmentlifecyclepb.WakeState_WAKE_STATE_FAILED,
 				Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
-				Error:  status.New(codes.Unavailable, "Sandbox API is unavailable").Proto(),
+				Error:  status.New(codes.Unavailable, "Environment API is unavailable").Proto(),
 			},
 			wantState:  environmentlifecyclepb.WakeState_WAKE_STATE_FAILED,
 			wantReason: environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
@@ -530,7 +530,7 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
 	const uid = "00000000-0000-4000-8000-000000000092"
-	row, err := enqueueWithSession(t, queueStore, ctx, "historical-wake-session", "historical-wake-sandbox", uid,
+	row, err := enqueueWithSession(t, queueStore, ctx, "historical-wake-session", "historical-wake-environment", uid,
 		input("historical-wake-command", "hello"))
 	if err != nil {
 		t.Fatal("enqueue attributed row:", err)
@@ -552,7 +552,7 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	worker.init()
 	defer worker.queue.ShutDown()
 	_, err = worker.prepareDispatch(ctx, row, EnvironmentSnapshot{
-		Name: "historical-wake-sandbox", UID: uid,
+		Name: "historical-wake-environment", UID: uid,
 		Incarnation: "old-pod", Blocker: "sandbox_suspended", WakeOnSend: true,
 	}, deliveryOwner)
 	if err != nil {
@@ -570,13 +570,13 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	}
 }
 
-// Queued input from an Identity's own workload wakes the suspended recipient Sandbox as that
+// Queued input from an Identity's own workload wakes the suspended recipient Environment as that
 // Identity: Environments is asked for the Identity.
 func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
 	ctx := t.Context()
 	identity := &identitypb.Identity{Name: "identity-sender", Uid: uuid.NewString()}
 	queueStore := testStore(t, 3)
-	sessionID, environmentName, environmentUID := "identity-wake-session-"+uuid.NewString()[:8], "identity-wake-sandbox", uuid.NewString()
+	sessionID, environmentName, environmentUID := "identity-wake-session-"+uuid.NewString()[:8], "identity-wake-environment", uuid.NewString()
 	// Only the Identity's own workload opens the Session here (a seed: in production a privileged
 	// caller does); the sender under test then queues input to it.
 	if _, err := createSessionForCaller(queueStore, ctx, sessionID, environmentName, environmentUID, &sessionpb.SessionSpec{}, nil,

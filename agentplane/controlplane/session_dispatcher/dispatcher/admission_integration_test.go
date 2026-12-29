@@ -149,7 +149,7 @@ func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *tes
 			defer cancel()
 			queueStore, databaseURL := testStoreWithURL(t, 3)
 			const sessionID, commandID = "close-delivering-session", "close-delivering-command"
-			environment := EnvironmentSnapshot{Name: "sandbox-m", UID: environmentUID}
+			environment := EnvironmentSnapshot{Name: "environment-m", UID: environmentUID}
 			head, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, environment.UID, input(commandID, "hello"))
 			if err != nil {
 				t.Fatal(err)
@@ -257,7 +257,7 @@ func TestCloseDuringFinalIdentityLookupHoldsMaterializationUntilReopen(t *testin
 	defer cancel()
 	const sessionID = "closing-materialization-session"
 	queueStore := testStore(t, 3)
-	environment := EnvironmentSnapshot{Name: "sandbox-materialization", UID: environmentUID}
+	environment := EnvironmentSnapshot{Name: "environment-materialization", UID: environmentUID}
 	if _, err := createSession(queueStore, ctx, sessionID, environment.Name, environment.UID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestClosedSessionTurnIsInterruptedOnceEnvironmentIsReady(t *testing.T) {
 		want        []string
 	}{
 		{"running turn", session, EnvironmentSnapshot{}, nil, []string{"turn-7"}},
-		{"Sandbox not ready, no wake", session, EnvironmentSnapshot{Blocker: "suspended"}, nil, nil},
+		{"Environment not ready, no wake", session, EnvironmentSnapshot{Blocker: "suspended"}, nil, nil},
 		{"no activity", &store.Session{SessionID: sessionID, Placement: placement.EnvironmentHosted}, EnvironmentSnapshot{}, nil, nil},
 		{"delivery fails and retries", session, EnvironmentSnapshot{}, errors.New("runner down"), []string{"turn-7"}},
 	} {
