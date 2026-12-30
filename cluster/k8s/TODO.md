@@ -26,7 +26,7 @@
       `clickhouse-public-coder-credentials`. Public Coder OpenClaw, the only known consumer,
       is retired. References are `PUBLIC_CODER_USER` in `cluster/cdk8s/clickhouse/client.py`,
       the users block in `cluster/cdk8s/clickhouse/installation.py`,
-      `cluster/k8s/clickhouse/cluster/public-coder-credentials.sops.yaml`, and
+      `cluster/cdk8s/clickhouse/public-coder-credentials.sops.yaml`, and
       `cluster/cdk8s/clickhouse/test_public_coder_clickhouse_reader_contract.py`.
 
 ## Secret layout
