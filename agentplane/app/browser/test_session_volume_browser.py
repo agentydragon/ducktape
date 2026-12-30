@@ -1,5 +1,7 @@
 """Real-browser coverage of Session behavior through the built SPA and app service."""
 
+import re
+
 import grpc
 import pytest_bazel
 from kubernetes_asyncio import client as k8s_client
@@ -39,6 +41,9 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         async with page.expect_response(prefix + "WatchVolumes") as watching:
             await page.goto(f"{ingress.url}/#/environments")
         check_binary(await watching.value, "application/connect+proto")
+        # The launch form starts with its Volumes section, which holds Create volume, collapsed.
+        form = page.get_by_role("group", name="Environment", exact=True)
+        await form.get_by_role("button", name=re.compile(r"^Volumes")).click()
         allocation = page.locator("details").filter(has=page.locator('summary:text-is("Create volume")'))
         await allocation.locator("summary").click()
         await allocation.get_by_role("combobox", name="Storage pool", exact=True).click()
