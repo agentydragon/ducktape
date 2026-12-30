@@ -102,6 +102,8 @@ for (const environment of ["suspended-environment", "pending-environment"] as co
     await expect(page.getByRole("button", { name: "Resume Environment", exact: true })).toHaveCount(0);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill("Continue the conversation");
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    // The Drafts button is marked until the typed text has synced.
+    await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();
     await capture();
     await page.getByRole("button", { name: "More", exact: true }).click();
     await expect(page.getByRole("menu").getByText(`Environment: ${environment}`, { exact: true })).toBeVisible();

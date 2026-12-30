@@ -207,7 +207,11 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       await body(
         page,
         async ({ checkpoint, label, target, include, clearHover } = {}) => {
-          if (clearHover) await page.mouse.move(0, 0);
+          if (clearHover) {
+            // Chromium ignores a move to where the pointer already is, which leaves a tapped control hovered.
+            await page.mouse.move(1, 1);
+            await page.mouse.move(0, 0);
+          }
           await waitForStable(page);
           // Match testing/frontend_visual/page_capture.py: repaint after scrolling so
           // composited layers aren't captured at their previous pixel alignment.
