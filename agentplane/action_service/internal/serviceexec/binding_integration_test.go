@@ -3,6 +3,7 @@ package serviceexec_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,6 +144,7 @@ func TestReflectedActions(t *testing.T) {
 			}
 		}
 		for _, args := range []map[string]any{
+			{},
 			{"item_id": 0},
 			{"item_id": "01"},
 			{"itemId": "1"},
@@ -242,8 +244,8 @@ func (q *queries) QueryActionRequests(_ context.Context, req *action_servicepb.Q
 	return &action_servicepb.QueryActionRequestsResponse{}, nil
 }
 
-// A google.protobuf.Timestamp argument is the RFC 3339 string ProtoJSON reads, not the message's fields.
-func TestATimestampArgumentIsAnRFC3339String(t *testing.T) {
+// Well-known types arrive as the strings ProtoJSON reads, not as their messages' fields.
+func TestWellKnownTypeArgumentsAreProtoJSONStrings(t *testing.T) {
 	backend := new(queries)
 	server := grpc.NewServer()
 	action_servicepb.RegisterActionServiceServer(server, backend)
@@ -255,20 +257,44 @@ func TestATimestampArgumentIsAnRFC3339String(t *testing.T) {
 	if !offered {
 		t.Fatalf("the Action Service offers %v, want QueryActionRequests", ex.Actions())
 	}
-	since := map[string]any{"created_since": "2026-01-02T03:04:05Z"}
-	if err := query.CheckArguments(t.Context(), since); err != nil {
-		t.Fatalf("an RFC 3339 time: %v", err)
-	}
-	for _, refused := range []any{"yesterday", map[string]any{"seconds": 1}} {
-		if err := query.CheckArguments(t.Context(), map[string]any{"created_since": refused}); !errors.Is(err, catalog.ErrInvalidArguments) {
-			t.Errorf("created_since %v: %v, want invalid arguments", refused, err)
-		}
-	}
-	out, err := ex.Attempt(t.Context(), test.RequestForGroup("actions", "QueryActionRequests", since))
-	if err != nil || out.State != store.ExecutionSucceeded {
-		t.Fatalf("execution: %+v, %v", out, err)
-	}
-	if got := backend.got.GetCreatedSince().AsTime(); !got.Equal(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) {
-		t.Errorf("the backend read created_since %v", got)
+	for name, tc := range map[string]struct {
+		field    string
+		accepted any
+		refused  []any
+		read     func(*action_servicepb.QueryActionRequestsRequest) bool
+	}{
+		"a Timestamp in RFC 3339": {
+			"created_since", "2026-01-02T03:04:05Z",
+			[]any{"yesterday", map[string]any{"seconds": 1}},
+			func(got *action_servicepb.QueryActionRequestsRequest) bool {
+				return got.GetCreatedSince().AsTime().Equal(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+			},
+		},
+		"a FieldMask of lowerCamelCase paths": {
+			"field_mask", "state,callerIdentity",
+			[]any{"caller_identity", map[string]any{"paths": []any{"state"}}},
+			func(got *action_servicepb.QueryActionRequestsRequest) bool {
+				return slices.Equal(got.GetFieldMask().GetPaths(), []string{"state", "caller_identity"})
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			args := map[string]any{tc.field: tc.accepted}
+			if err := query.CheckArguments(t.Context(), args); err != nil {
+				t.Fatalf("%v: %v", tc.accepted, err)
+			}
+			for _, refused := range tc.refused {
+				if err := query.CheckArguments(t.Context(), map[string]any{tc.field: refused}); !errors.Is(err, catalog.ErrInvalidArguments) {
+					t.Errorf("%v: %v, want invalid arguments", refused, err)
+				}
+			}
+			out, err := ex.Attempt(t.Context(), test.RequestForGroup("actions", "QueryActionRequests", args))
+			if err != nil || out.State != store.ExecutionSucceeded {
+				t.Fatalf("execution: %+v, %v", out, err)
+			}
+			if !tc.read(backend.got) {
+				t.Errorf("the backend read %v", backend.got)
+			}
+		})
 	}
 }

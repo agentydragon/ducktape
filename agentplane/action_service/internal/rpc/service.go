@@ -129,31 +129,48 @@ func (s *Service) QueryActionRequests(ctx context.Context, request *action_servi
 	} else if err != nil {
 		return nil, err
 	}
+	mask, err := fieldMask(request.GetFieldMask(), &action_servicepb.ActionRequest{}, "id")
+	if err != nil {
+		return nil, err
+	}
 	states, err := requestedStates(request.GetStates())
 	if err != nil {
 		return nil, err
 	}
-	query := store.Query{
-		States: states, Group: request.Group, Name: request.Name, Limit: defaultListLimit, Cursor: request.Cursor,
-		CallerIdentityUIDs: request.CallerIdentityUids,
+	filter := store.ListFilter{
+		States: states, IdempotencyKey: request.IdempotencyKey, CallerIdentityUIDs: request.CallerIdentityUids,
+		Group: request.Group, Name: request.Name, Limit: defaultListLimit,
 	}
 	if request.Limit != nil {
-		query.Limit = int(*request.Limit)
+		filter.Limit = int(*request.Limit)
 	}
-	if query.CreatedSince, err = instant("created_since", request.CreatedSince); err != nil {
+	switch page := request.Page.(type) {
+	case *action_servicepb.QueryActionRequestsRequest_Cursor:
+		filter.Cursor = &page.Cursor
+	case *action_servicepb.QueryActionRequestsRequest_AfterId:
+		after, err := canonicaluuid.Parse(page.AfterId)
+		if err != nil {
+			return nil, invalidRequest("after_id: %v", err)
+		}
+		filter.AfterID = &after
+	}
+	if filter.CreatedSince, err = instant("created_since", request.CreatedSince); err != nil {
 		return nil, err
 	}
-	if query.CreatedBefore, err = instant("created_before", request.CreatedBefore); err != nil {
+	if filter.CreatedBefore, err = instant("created_before", request.CreatedBefore); err != nil {
 		return nil, err
 	}
-	summaries, next, err := s.store.Query(ctx, grpcgate.Admitted(ctx).Principal, query)
+	requests, next, err := s.store.List(ctx, grpcgate.Admitted(ctx).Principal, filter)
 	if err != nil {
 		return nil, err
 	}
-	views := make([]*action_servicepb.ActionRequestSummary, len(summaries))
-	for i, summary := range summaries {
-		if views[i], err = summaryView(summary); err != nil {
-			return nil, err
+	views, err := requestViews(requests)
+	if err != nil {
+		return nil, err
+	}
+	if mask != nil {
+		for _, view := range views {
+			mask.Filter(view)
 		}
 	}
 	return &action_servicepb.QueryActionRequestsResponse{ActionRequests: views, NextCursor: next}, nil

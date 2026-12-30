@@ -55,19 +55,6 @@ WHERE (sqlc.arg(unrestricted)::boolean
     OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
 AND (cardinality(sqlc.arg(states)::text[]) = 0 OR state = ANY(sqlc.arg(states)::text[]))
 AND (sqlc.narg(key_filter)::text IS NULL OR idempotency_key = sqlc.narg(key_filter)::text)
-AND (sqlc.narg(cursor_at)::timestamptz IS NULL OR (created_at, id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
-ORDER BY created_at DESC, id DESC
-LIMIT sqlc.arg(page_size)::bigint;
-
--- name: QueryRequests :many
--- What QueryActionRequests shows of each request: no arguments, which can be large.
-SELECT id, action_group, action_name, title, description, state, created_at, updated_at, execution_profile_proto,
-    caller_identity_uid
-FROM action_request
-WHERE (sqlc.arg(unrestricted)::boolean
-    OR (caller_namespace = sqlc.narg(namespace)::text AND caller_name = sqlc.narg(account)::text)
-    OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
-AND (cardinality(sqlc.arg(states)::text[]) = 0 OR state = ANY(sqlc.arg(states)::text[]))
 AND (cardinality(sqlc.arg(caller_identity_uids)::text[]) = 0
     OR caller_identity_uid = ANY(sqlc.arg(caller_identity_uids)::text[]))
 AND (sqlc.narg(action_group)::text IS NULL OR action_group = sqlc.narg(action_group)::text)

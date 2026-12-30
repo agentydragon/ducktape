@@ -361,11 +361,11 @@ wait cancellation only releases the wait and never cancels or resubmits the Acti
 notification channel fails waiting explicitly; immediate reads remain available and there is no
 periodic state-query fallback.
 
-`QueryActionRequests` returns summaries of the requests the caller may read, newest first: Action, title,
-description, state, times, profile ID and submitting Identity UID, without arguments, Decision or Execution.
-It filters by submitting Identity, state, group, Action name (with group), and a creation window that
-includes `created_since` and excludes `created_before`; `limit` and `cursor` page it as `ListActionRequests`
-does. A caller confined to its own requests that names another Identity fails `PERMISSION_DENIED`. It is the
+`QueryActionRequests` returns the requests the caller may read as `ListActionRequests` does, newest first with
+arguments, Decision and Execution, and takes the same state, idempotency key, `limit`, `cursor` and `after_id`.
+It also filters by submitting Identity, group, Action name (with group), and a creation window that includes
+`created_since` and excludes `created_before`. A `field_mask` of `ActionRequest` paths keeps only those fields of
+each request, and always `id`; a path `ActionRequest` lacks fails `INVALID_ARGUMENT`. A caller confined to its own requests that names another Identity fails `PERMISSION_DENIED`. It is the
 Action Service's only Action. Mounted as a `grpc` group, it reads under the caller profile what that caller
 reads, and under the service profile every request, so the service profile's Action policy decides who may.
 

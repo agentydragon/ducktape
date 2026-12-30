@@ -344,10 +344,11 @@ of two continuations: `cursor`, the previous page's `next_cursor` (absent on the
 newest-first order, whatever `state` or `idempotency_key` filter applies. An `after_id` the caller
 does not own fails `NOT_FOUND`.
 
-`QueryActionRequests` is the summary read: no arguments, Decision or Execution, so its results stay
-small when it runs as an Action. It filters by `caller_identity_uids`, `states`, `group`, `name` (needs
-`group`), `created_since` (inclusive) and `created_before` (exclusive), with the same `cursor`. An Identity
-naming another Identity's UID fails `PERMISSION_DENIED`. It is the one RPC of this API annotated as an
+`QueryActionRequests` reads whole requests, as `ListActionRequests` does, and takes its `idempotency_key`,
+`limit` and one of `cursor` or `after_id`. It also filters by `caller_identity_uids`, `states`, `group`, `name`
+(needs `group`), `created_since` (inclusive) and `created_before` (exclusive). `field_mask` keeps only the
+named `ActionRequest` paths of each request, and always `id`. An Identity naming another Identity's UID fails
+`PERMISSION_DENIED`. It is the one RPC of this API annotated as an
 Action, and its handler checks the request's protovalidate rules. A `grpc` group mounting this service on a
 `grpc_endpoints` peer that dials the Action Service itself offers it to agents.
 

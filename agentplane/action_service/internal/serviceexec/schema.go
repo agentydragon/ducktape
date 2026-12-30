@@ -52,6 +52,9 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			case "google.protobuf.Timestamp":
 				// ProtoJSON encodes Timestamp as an RFC 3339 string, not an object.
 				prop["type"], prop["format"] = "string", "date-time"
+			case "google.protobuf.FieldMask":
+				// ProtoJSON encodes FieldMask as one string of comma-separated lowerCamelCase paths.
+				prop["type"] = "string"
 			default:
 				nested, err := inputSchema(f.Message(), depth+1)
 				if err != nil {
@@ -137,7 +140,10 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			}
 			if r.GetMinBytes() > 0 || r.GetUuid() {
 				prop["minLength"] = 1
-				required = append(required, name)
+				// Protovalidate checks a field with presence only when it is set; a required oneof is below.
+				if !f.HasPresence() {
+					required = append(required, name)
+				}
 			}
 			if r != nil {
 				r.ClearUuid()
@@ -226,12 +232,21 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 		}
 
 	}
-	if len(required) > 0 {
-		schema["required"] = required
-	}
 	var exclusions []object
 	for j := 0; j < input.Oneofs().Len(); j++ {
-		fields := input.Oneofs().Get(j).Fields()
+		oneof := input.Oneofs().Get(j)
+		fields := oneof.Fields()
+		if proto.GetExtension(oneof.Options(), validate.E_Oneof).(*validate.OneofRules).GetRequired() {
+			var choices []object
+			for i := 0; i < fields.Len(); i++ {
+				choices = append(choices, object{"required": []string{string(fields.Get(i).Name())}})
+			}
+			if len(choices) == 1 {
+				required = append(required, string(fields.Get(0).Name()))
+			} else {
+				exclusions = append(exclusions, object{"anyOf": choices})
+			}
+		}
 		for i := 0; i < fields.Len(); i++ {
 			f := fields.Get(i)
 			for k := 0; k < i; k++ {
@@ -239,6 +254,9 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 				exclusions = append(exclusions, object{"not": object{"required": []string{string(f.Name()), string(other.Name())}}})
 			}
 		}
+	}
+	if len(required) > 0 {
+		schema["required"] = required
 	}
 	if len(exclusions) > 0 {
 		schema["allOf"] = exclusions
