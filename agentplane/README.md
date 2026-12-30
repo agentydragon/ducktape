@@ -59,6 +59,18 @@ flowchart LR
     dispatcher -->|Sessions SVID mTLS; commands + HarnessHost WatchSessions| sampler[Central sampler]
 ```
 
+## Compatibility
+
+- **Runs:** one instance, `agentplane-staging` in the ducktape cluster.
+- **Cut:** `fast`, per service.
+- **Outside:**
+  - Environments keep the Runtime and sidecar images they started with. Check running and stopped ones, and
+    their volumes' SQLite journals.
+  - RPCs the frontend calls follow [rollout order](AGENTS.md#rollout-order).
+  - The `agentplane` CLI on other machines follows the [machines' section](../nix/README.md#compatibility).
+- **Keep:** whatever an operator hold in the [task DAG](plans/task_dag.md) covers. A background migration's code
+  stays until its row has `finished_at` ([squashes](postgres/background/README.md#squashes)).
+
 ## Go service images
 
 Go service images build with `pure = "on"` on the pinned

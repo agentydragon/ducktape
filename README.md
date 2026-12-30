@@ -32,6 +32,24 @@ GitHub Actions run `bazel {build,test}` (including lint) via `bb remote` on a Bu
 
 Before deleting a finished plan or resolved investigation, move any workaround that still applies or any fragility warning beside the affected code. Link to an upstream issue or commit when useful. When retiring an obsolete workaround, leave at most a one-line warning where the code remains fragile.
 
+### Compatibility
+
+The repo describes what runs now. A deployed app's README has a `## Compatibility` section that says when code
+for older versions can go. The nearest section up the tree applies; `rg '^## Compatibility' -g README.md` lists them.
+
+- **Runs:** every place it runs.
+- **Cut:** when old readers, writers, columns, protocols and migrations may be deleted.
+  - `on rollout`: every live replica, and the latest run of every job, is on the new version.
+  - `fast`: `on rollout`, then about two hours of real use. Health probes don't count.
+  - Otherwise a duration and what starts it, such as `on rollout + 4 days`.
+- **Outside:** anything else holding an old form: other deployables, browsers, OAuth registrations, exported files.
+- **Keep:** what stays after the cut.
+
+After the cut, older images and backups are unsupported. To restore an old backup, first upgrade it with the last
+commit that could read it. Code installed from `nix/artifact-pins.json` follows
+[the machines' section](nix/README.md#compatibility). No section: ask the owner and record the answer, don't guess.
+The [`current_state` skill](devinfra/skills/current_state/SKILL.md) does the deleting.
+
 ### `plans/`
 
 `<dir>/plans/`, or `<dir>/PLAN.md` for one central plan, holds active work only: outstanding implementation, open decisions and acceptance criteria. Plans are not historical records or stable references.

@@ -119,3 +119,11 @@ Files use `session_<x>` names; the API returns the same id as `cse_<x>`.
 - Reasoning is mostly absent: the API stores a signature, not the text, for most `thinking` blocks.
 - Transcripts contain whatever the session saw, including secrets in tool output and, if you ever pasted it into a
   session, your cookie. Treat the archive as sensitive.
+
+## Compatibility
+
+- **Runs:** one instance, namespace `claude-session-sync` in the ducktape cluster: the web and `control` Deployments.
+- **Cut:** `fast`.
+- **Outside:** archives written by `export` on your machines, which `verify` and a resumed `export` read. No cut is
+  set for these; ask.
+- **Keep:** synced sessions; the API may no longer serve them.

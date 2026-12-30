@@ -74,6 +74,10 @@
       "target": "//devinfra/skills/github_stacks:github_stacks_skill"
     },
     {
+      "name": "current_state",
+      "target": "//devinfra/skills/current_state:current_state_skill"
+    },
+    {
       "name": "forensic_surgeon",
       "target": "//skills/forensic_surgeon:forensic_surgeon_skill"
     },

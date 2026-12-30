@@ -1,0 +1,153 @@
+---
+name: current_state
+description: >
+  Remove legacy leftovers from Ducktape so the repo describes only what runs now: rollback and
+  compatibility code, old protocols and formats, retired columns, finished migrations (squashed
+  into baselines), met CLEANUP tombstones, and docs about past states. Decides what is safe from
+  each app's Compatibility section plus live cluster evidence, and opens PRs tagged #current-state.
+  Use when asked to drop legacy, squash migrations, clean up after a rollout, or sweep an app.
+---
+
+# Reduce the repo to its current state
+
+Delete whatever exists only for a past version. An app's `## Compatibility` section says when that is allowed;
+live evidence says whether it has happened. Open PRs without asking. Never merge them.
+
+The section format and the `on rollout` and `fast` cuts are defined in the
+[root README](https://github.com/agentydragon/ducktape/blob/devel/README.md#compatibility).
+For work that is only about size or duplication, use `trimcode` instead.
+
+## 1. Scope and existing PRs
+
+Take the apps the user named, or list all sections with `rg '^## Compatibility' -g README.md`. An app without a
+section: ask the user where it runs, when its cut is and what must stay, and add the section in your PR.
+
+Then look at what is already in flight, before searching for candidates:
+
+- **Our open PRs** (`is:pr is:open label:current-state`). Finish these first: rebase, fix CI, refresh evidence.
+- **Our PRs closed without merging.** Read why. Don't propose the same thing again unless the reason is gone.
+- **Any other open PR** touching the same files or migration directory, whoever wrote it. Don't duplicate its
+  removals. If it adds a migration or still needs the old form, wait for it and say so.
+
+GitHub search ignores `#`, so search PRs by label. Find merged work with `git log --grep='#current-state'`.
+
+## 2. Find candidates
+
+- `CLEANUP(` tombstones whose gate is now met.
+- Words such as `legacy`, `compat`, `deprecated`, `older`, `previous image`, `rollback`, `fallback`, `for one release`.
+- Shapes no word marks: readers that accept two forms, dual writes, optional fields always set, enum values nothing
+  writes, unused proto fields, aliases and redirects, settings or flags with one value everywhere,
+  compatibility views and triggers, upgrade tests for migrations that already ran.
+- Migrations after the baseline, and finished background migrations.
+- Docs, comments, plans and dashboards that describe any of the above.
+
+"Legacy" is not always ours to remove. Leave upstream protocols' own legacy modes, formats in files or archives that
+outlive a deployment, `third_party/`, `archive/` and `props/specimens/`. Check callers in `agentydragon/gaffer-private`
+too; if you can't read it, say so in the PR.
+
+## 3. Prove the cut has passed
+
+For each candidate, name the commit after which nothing needs the old form. That is usually the one that moved the
+last reader or writer, not the one that added the new form. Then check every place under **Runs** and **Outside**.
+
+**Images.** Tags end in the commit they were built from:
+
+```bash
+kubectl get pods -A -o json | jq -r '.items[] | .metadata as $m
+  | .status.containerStatuses[]? | select(.image | test("/ducktape/"))
+  | [$m.namespace, $m.name, (.image | sub(".*/"; "")),
+     (.state.running.startedAt // .state.terminated.finishedAt // "waiting")] | @tsv'
+git merge-base --is-ancestor <commit> <image-commit>   # run `git fetch --unshallow` first in a shallow clone
+```
+
+- Check Pods, not Deployment specs: a stuck rollout leaves old replicas serving. For CronJobs, check both the
+  current template and the last successful Job.
+- An app's images differ in age. An image is rebuilt only when its contents change, so an older tag may still be
+  current. If it fails the ancestor check, read the code at its commit to see whether it needs the old form.
+- `startedAt` is when this container started. A restart makes the rollout look newer than it is, never older.
+
+**Use.** For `fast`, find real requests or job runs on the new version over about two hours, in logs, metrics or
+stored rows. Uptime and `/healthz` are not use.
+
+**Database version.** If the service migrates at startup, or refuses to start on the wrong schema, a Ready Pod proves
+its image's migrations ran. Otherwise read the ledger or the migration Job's result. Background migrations also need
+`finished_at`.
+
+**Stored data.** Before removing a reader, count rows still in the old form with a read-only query. A column that is
+no longer written can still hold data; say what is lost by dropping it.
+
+**Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`.
+
+If you can't get the evidence, the cut has not passed. Ask the user for it, or report the candidate as waiting.
+Never infer it from the merge date.
+
+## 4. Remove
+
+Delete the whole path: reader, writer, field, setting, manifest, metric, test, fixture, tombstone and docs. Keep a
+test only if it still covers current behavior. Reserve retired proto numbers and names.
+
+**Order.** Old and new replicas overlap during a rollout, so a removal can itself need two releases. Stop using a
+column in one PR; drop it in a new migration once that PR is `on rollout`. The same goes for an RPC or setting:
+callers first, then the server. Follow the app's own rollout rules where they need more steps; Haku Console's ORM
+columns take [three releases](https://github.com/agentydragon/ducktape/blob/devel/cluster/k8s/haku/console/README.md#rolling-release-compatibility).
+Open only the PR that is safe now. Leave a `CLEANUP` tombstone for the next step
+only if it can't go out yet.
+
+**Data.** Dropping an old form is fine once its data is converted or named as expendable. Anything under **Keep**, or
+user-authored and not recoverable, stays.
+
+### Squash migrations
+
+Squash when at least three migrations follow the baseline, or when any of them keeps old code or tests alive. Include
+only migrations already applied everywhere the app runs. Leave newer ones as separate files.
+
+1. Keep the version the database is already at, so it skips the baseline:
+   - **Goose:** `000NN_baseline.sql`, where `NN` is the last squashed version.
+   - **Alembic:** one file with the last squashed `revision` and `down_revision = None`.
+   - Keep the history table and lock. Never edit or stamp a live ledger.
+2. Generate the baseline from a fresh database built by the old chain, not by hand. Include what a schema dump
+   leaves out: rows the migrations inserted, grants, publications and extensions.
+3. Build one fresh database from the old chain and one from the new. Compare their dumps, ignoring random keys, and
+   compare the seeded rows. They must match.
+4. Test a fresh install, and a database at version `NN` that already has rows: startup must change nothing.
+   An older populated database must fail with a clear error.
+5. Delete migration helpers, upgrade tests and finished background jobs the chain needed. Update baseline tables and
+   any prose naming old versions. For Agentplane, follow its
+   [baseline](https://github.com/agentydragon/ducktape/blob/devel/agentplane/postgres/migrate/README.md#schema-changes-and-baselines) and
+   [background migration](https://github.com/agentydragon/ducktape/blob/devel/agentplane/postgres/background/README.md#squashes) rules.
+6. Name the last commit with the old chain in the PR. Restoring an older backup needs it.
+
+Recheck open PRs for new migrations just before pushing.
+
+### Docs
+
+Rewrite docs, comments and runbooks to describe the present. Delete finished rollout steps, rollback notes for
+versions past the cut, "used to" and "no longer" prose, completed plans and resolved investigations. First move any
+constraint or warning that still applies next to the code it protects. Operator holds in plans stay until the
+operator lifts them.
+
+## 5. Open PRs
+
+One app per PR. Put squashes and data drops in their own PRs; group small removals as separate commits.
+
+Mark every PR in both places, because this repo's squash merges copy the PR description and not the commit messages:
+
+- **Commits:** trailer `Goal: #current-state`.
+- **PR:** `#current-state` on its own line in the description, and the label `current-state`. Create the label if it
+  is missing.
+
+The description states:
+
+- what went, and which cut applies;
+- the evidence, with the time you checked it: images, use, database version, row counts;
+- data lost, if any, and the last commit that could read the old form;
+- how to recover if it goes wrong, which may be a forward fix rather than a revert;
+- what you left out and why, including anything you could not check.
+
+Put `[Data drop]` or `[Ordered rollout]` in the title when it applies. Refresh the evidence if the PR waits longer
+than a day or something is rolled back.
+
+## 6. Report
+
+Per app, list the PRs opened or updated, candidates still waiting with the condition and earliest time each could
+pass, and questions for the user. Record answers about an app's cut in its `## Compatibility` section.
