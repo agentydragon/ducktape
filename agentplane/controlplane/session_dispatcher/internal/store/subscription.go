@@ -31,6 +31,7 @@ type SubscriptionSpec struct {
 }
 
 type Subscription struct {
+	Diagnostics    []byte // Only populated by GetSubscription for an active watch.
 	ID             uuid.UUID
 	SessionID      string
 	Source         []byte
@@ -147,7 +148,12 @@ func (s *Store) GetSubscription(ctx context.Context, session string, id uuid.UUI
 	row, err := s.q.GetSubscriptionForCaller(ctx, sqlcdb.GetSubscriptionForCallerParams{
 		SessionID: session, SubscriptionID: id.String(), Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 	})
-	return subscriptionResult(row.MailboxSubscription, err)
+	sub, err := subscriptionResult(row.MailboxSubscription, err)
+	if err != nil {
+		return nil, err
+	}
+	sub.Diagnostics = row.Diagnostics
+	return sub, nil
 }
 
 func (s *Store) ListSubscriptions(ctx context.Context, session string, after int64, caller Caller) ([]*Subscription, error) {

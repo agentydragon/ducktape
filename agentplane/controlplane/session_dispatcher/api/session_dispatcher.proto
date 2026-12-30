@@ -47,7 +47,7 @@ service SessionDispatcherService {
   rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Inspect one subscription using the inbox owner's caller Identity. The Action Service profile cannot fetch individual subscriptions. Use a subscription_id from an inbox event to check the source, expiry and provider decision. An absent accepted field means the decision is pending."
+      description: "Inspect one subscription using the inbox owner's caller Identity. The Action Service profile cannot fetch individual subscriptions. An absent accepted field means the decision is pending. Check provider_status for the last successful check and current error. Missing diagnostics mean health is unknown."
     };
   }
   rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {
@@ -1074,6 +1074,8 @@ message GetSubscriptionRequest {
 
 message GetSubscriptionResponse {
   MailboxSubscription subscription = 1;
+  // Latest report for an active watch, if any. Independent of subscription.version.
+  agentplane.notification_service.Subscription provider_status = 2;
 }
 
 message CancelSubscriptionRequest {

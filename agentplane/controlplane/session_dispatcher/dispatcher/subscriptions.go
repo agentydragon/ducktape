@@ -180,11 +180,19 @@ func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscr
 	if err != nil {
 		return nil, err
 	}
-	sub, err := subscriptionResult(s.Store.GetSubscription(ctx, r.SessionId, id, owner))
+	row, err := s.Store.GetSubscription(ctx, r.SessionId, id, owner)
+	sub, err := subscriptionResult(row, err)
 	if err != nil {
 		return nil, err
 	}
-	return &dispatcherpb.GetSubscriptionResponse{Subscription: sub}, nil
+	response := &dispatcherpb.GetSubscriptionResponse{Subscription: sub}
+	if row.Diagnostics != nil {
+		response.ProviderStatus = new(notificationspb.Subscription)
+		if err := proto.Unmarshal(row.Diagnostics, response.ProviderStatus); err != nil {
+			return nil, rpcerror.Fail(ctx, codes.DataLoss, "invalid provider status", err)
+		}
+	}
+	return response, nil
 }
 
 func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.CancelSubscriptionResponse, error) {
