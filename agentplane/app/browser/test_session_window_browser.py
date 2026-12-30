@@ -128,7 +128,6 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
             anchor = await capture_reading_anchor(history)
         await gesture.dispose()
         await expect(loading).to_be_visible()
-        await page.screenshot(path=undeclared_outputs_dir() / "session-window-loading-earlier.png")
         held.release.set()
         # The page lands above the reader, whose row stays where it was.
         await expect(loading).to_have_count(0)
@@ -174,7 +173,6 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
     after = [following.after_cursor for following in _follows(requests)]
     assert after == sorted(after)
     assert [request for request in requests if older_page_bound(request) is not None]
-    await page.screenshot(path=undeclared_outputs_dir() / "session-window-retained-reader.png")
 
 
 async def test_a_session_shorter_than_the_eager_load_shows_in_full_without_a_scroll(
@@ -197,10 +195,6 @@ async def test_a_session_shorter_than_the_eager_load_shows_in_full_without_a_scr
     history = page.get_by_role("region", name="Session history", exact=True)
     await expect(history.get_by_role("status")).to_have_count(0)
     assert await history.evaluate("area => area.scrollHeight <= area.clientHeight")
-    await page.screenshot(
-        path=undeclared_outputs_dir() / "session-window-short-loaded-in-full.png",
-        clip={"x": 0, "y": 0, "width": 1280, "height": 1000},
-    )
 
     requests = _recording_requests(page)
     await history.hover()
@@ -245,7 +239,6 @@ async def test_a_long_offline_gap_resumes_the_same_stream_without_losing_the_dra
         # The gap is followed from the cursor the reader had reached, without opening the window again.
         assert {read.after_cursor for read in _follows(requests)} == {reached}
         assert not _openings(requests)
-        await page.screenshot(path=undeclared_outputs_dir() / "session-long-offline-recovery.png")
     finally:
         await page.context.set_offline(False)
         await document.dispose()

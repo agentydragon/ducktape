@@ -24,7 +24,6 @@ from agentplane.controlplane.session_dispatcher.testing.dispatcher_process impor
 from agentplane.frontend.sessions.testing.history_interactions import expect_history_bottom, expect_projected_cursor
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2
 from agentplane.testing.retry import assertion_attempts
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import MOBILE
 
@@ -73,9 +72,7 @@ async def review_session_browser(
 
 
 @pytest.mark.parametrize("viewport", [MOBILE], ids=["phone-raw"])
-async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
-    session_browser: SessionBrowser, request: pytest.FixtureRequest
-) -> None:
+async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(session_browser: SessionBrowser) -> None:
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
@@ -121,7 +118,6 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
     await expect(composer).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     await expect(page.locator('img[src="x"]')).to_have_count(0)
-    await page.screenshot(path=undeclared_outputs_dir() / f"{request.node.name}-failed.png")
 
     await page.reload()
     await expect(error_text).to_be_in_viewport()
@@ -228,7 +224,6 @@ async def test_settled_command_reason_survives_leaving_the_tail_and_reload(sessi
     await expect(details_button).to_be_focused()
     await page.reload()
     await open_retained_reason()
-    await page.screenshot(path=undeclared_outputs_dir() / "command-failed-retained.png")
     await page.keyboard.press("Escape")
     await expect(details).to_have_count(0)
     await expect(details_button).to_be_focused()

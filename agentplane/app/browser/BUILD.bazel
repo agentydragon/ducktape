@@ -152,7 +152,6 @@ py_test(
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/frontend/sessions/testing:history_interactions",
         "//agentplane/proto:event_pb2",
-        "//devinfra/testing:undeclared_outputs",
         "@pypi//playwright",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf stubs
         "@pypi//pytest_bazel",
@@ -190,7 +189,6 @@ py_test(
         "//agentplane/history_service/testing:history",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
-        "//devinfra/testing:undeclared_outputs",
         "//testing/frontend_visual:capture",
         "@pypi//playwright",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf stubs
@@ -228,7 +226,6 @@ py_test(
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/testing:retry",
-        "//devinfra/testing:undeclared_outputs",
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:viewports",
         "@pypi//grpcio",

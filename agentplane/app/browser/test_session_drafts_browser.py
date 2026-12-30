@@ -16,7 +16,6 @@ from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.frontend.sessions.testing.history_interactions import expect_projected_cursor
 from agentplane.proto import event_pb2
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
 async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_browser: SessionBrowser) -> None:
@@ -148,7 +147,6 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     await expect(archived_switch).not_to_be_checked()
     await filters.click()
     await expect(page).to_have_url(f"{session_browser.ingress.url}/#/sessions/{session.id}")
-    await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
 
 
 async def test_archive_closes_session_and_historical_sessions_keep_archive_state(
