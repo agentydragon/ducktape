@@ -120,9 +120,8 @@ from these optional votes.
 
 ## Execution profiles
 
-An execution profile is a service-configured authority context referenced by stable ID. Set a
-nonempty `allowed_profiles` list on an Action that accepts profiles; omit it to preserve the Action's
-existing executor behavior when it is unprofiled. A one-profile Action selects that profile implicitly. An
+An execution profile is a service-configured authority context referenced by stable ID. Configure profiles
+on the group with `caller_profile_id` and `service_profile_id`. A one-profile Action selects that profile implicitly. An
 Action with multiple profiles requires the caller to send `execution_profile_id` in the request
 envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
 falls back to another profile. It stores the resolved profile snapshot with the request so a pending
@@ -361,16 +360,12 @@ group descriptions, or hidden schemas through nested payloads.
 A reflected gRPC group with `caller_profile_id` exposes every annotated unary Action that allows
 that profile as a direct tool pinned to the caller. The hand-written `history_wait` group offers its
 `wait_for_turn` handler the same way. A `grpc` group also sets `service_profile_id`.
-Use `request_action` with that profile to request service authority. In a `history_wait` group,
-per-Action `allowed_profiles` replace the defaults: a service-only Action has no direct tool. Hidden
+Use `request_action` with that profile to request service authority. Hidden
 Actions stay hidden.
 Adding an annotation to a delegated RPC opts it into caller-mode discovery and policy.
 
-Other groups retain explicit direct tools. For a direct tool with multiple allowed profiles, set `direct_tool_profile_id` on its Action
-definition to one of those IDs and include the Action in the group's `direct_tools`. The tool
-description names the profile, and the flat tool arguments stay the Action's own arguments.
-A direct call submits that exact ID with `decided_only`. The generic `request_action` tool can
-submit any allowed profile and wait for an operator when needed.
+Other groups retain explicit direct tools. A direct call submits with `decided_only`.
+The generic `request_action` tool can submit any allowed profile and wait for an operator when needed.
 
 A group's `direct_tools` names Actions an external Connection also gets as MCP tools of their own
 ([implementation](../mcp_edge/internal/mcpserver/direct.go)), named `<group>__<action>` with the Action's

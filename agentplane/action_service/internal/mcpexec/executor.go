@@ -398,15 +398,7 @@ func (e *Executor) offer(tools map[string]tool) {
 	for name, tool := range tools {
 		offered[name] = binding.WithPresentation(name, tool.definition)
 	}
-	actions, err := catalog.ApplyActionProfileOverrides(group, offered)
-	if err == nil {
-		for name, action := range actions {
-			if action.AllowedProfiles != nil {
-				err = fmt.Errorf("MCP Action %s cannot be configured with execution profiles", name)
-				break
-			}
-		}
-	}
+	actions, err := catalog.NormalizeActionNames(group, offered)
 	if err != nil {
 		e.retryAt, e.discovered = time.Time{}, now
 		e.withdraw(action_servicepb.McpUnavailableReason_MCP_UNAVAILABLE_REASON_INVALID_CATALOG.Enum(), err.Error())

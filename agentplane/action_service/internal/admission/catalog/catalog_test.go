@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -83,12 +82,10 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 		"OtherAction": {RPCMethod: "/agentplane.sessions.Dispatcher/OtherAction"},
 	}
 	group := &Group{
-		ActionProfileOverrides: map[string][]string{"ReadMailbox": {"caller"}},
-		HiddenActions:          map[string]struct{}{"OtherAction": {}},
-		DirectTools:            map[string]*string{"ReadMailbox": nil},
-		DirectToolProfilePins:  map[string]*string{"ReadMailbox": nil},
+		CallerProfileID: "caller",
+		HiddenActions:   map[string]struct{}{"OtherAction": {}},
 	}
-	offered, err := ApplyActionProfileOverrides(group, actions)
+	offered, err := ApplyGroupProfiles(group, actions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +99,8 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 	if _, hidden := group.HiddenActions["OtherAction"]; !hidden || len(group.HiddenActions) != 1 {
 		t.Fatalf("hidden action changed: %v", group.HiddenActions)
 	}
+	group.Actions = offered
+	group.ResolveDirectTools()
 	if profile := group.DirectTools["ReadMailbox"]; profile == nil || *profile != "caller" || len(group.DirectTools) != 1 {
 		t.Fatalf("direct tool profile = %v", group.DirectTools)
 	}
@@ -113,52 +112,9 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 		t.Fatalf("legacy alias remained submittable: %v", err)
 	}
 
-	legacyProfile := &Group{ActionProfileOverrides: map[string][]string{"read_mailbox": {"caller"}}}
-	if _, err := ApplyActionProfileOverrides(legacyProfile, actions); err == nil {
-		t.Fatal("accepted a profile override under a legacy alias")
-	}
 	legacyDirect := &Group{DirectTools: map[string]*string{"read_mailbox": nil}}
-	if _, err := ApplyActionProfileOverrides(legacyDirect, actions); err == nil {
+	if _, err := ApplyGroupProfiles(legacyDirect, actions); err == nil {
 		t.Fatal("accepted a direct tool under a legacy alias")
-	}
-}
-
-func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
-	profiles := map[string]*actionconfig.ExecutionProfile{
-		"user":     {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
-		"operator": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
-	}
-	for _, tc := range []struct {
-		allowed, pin string
-		want         *string
-	}{
-		{allowed: "[user]", want: new("user")},
-		{allowed: "[user, operator]"},
-		{allowed: "[user, operator]", pin: "user", want: new("user")},
-		{allowed: "[operator]", pin: "user"},
-	} {
-		pin := ""
-		if tc.pin != "" {
-			pin = ", direct_tool_profile_id: " + tc.pin
-		}
-		c, err := parseWith(fmt.Sprintf(`
-sessions:
-  title: Sessions
-  description: Control a Session
-  executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
-  actions: {change_model: {allowed_profiles: %s%s}}
-  direct_tools: [change_model]
-`, tc.allowed, pin), profiles)
-		if (err == nil) != (tc.want != nil) {
-			t.Errorf("direct tool with profiles %s pinned to %q: err = %v", tc.allowed, tc.pin, err)
-			continue
-		}
-		if err != nil {
-			continue
-		}
-		if group, _ := c.Group("sessions"); *group.DirectTools["change_model"] != *tc.want {
-			t.Errorf("direct tool with profiles %s pinned to %q uses %q", tc.allowed, tc.pin, *group.DirectTools["change_model"])
-		}
 	}
 }
 

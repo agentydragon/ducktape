@@ -182,8 +182,8 @@ sessions:
   description: Queued Session changes
   executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
   actions:
-    change: {description: Choose an authority, allowed_profiles: [caller, service]}
-    single: {description: Use the configured authority, allowed_profiles: [caller]}
+    change: {description: Choose an authority}
+    single: {description: Use the configured authority}
 `, map[string]*actionconfig.ExecutionProfile{
 		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use the submitting Identity.")},
 		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new(serviceDescription)},
@@ -195,6 +195,14 @@ sessions:
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Simulate an executor offering both a selectable and an implicit profile.
+	configured.Update("sessions", func(group *catalog.Group) {
+		for name, ids := range map[string][]string{"change": {"caller", "service"}, "single": {"caller"}} {
+			action := group.Actions[name]
+			action.AllowedProfiles = ids
+			group.Actions[name] = action
+		}
+	})
 	s := serveWith(t, configured)
 	callerRule := exactActions("sessions", "change", "single")
 	callerRule.GetAutoApprove().ExecutionProfileId = new("caller")
