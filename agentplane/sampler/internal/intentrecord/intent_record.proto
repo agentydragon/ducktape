@@ -1,12 +1,55 @@
 syntax = "proto3";
 // Requests and results of Sampler intents, stored in sampler_intent.request_proto and result_proto by effect_kind
-// and recorded as binary payloads of the intent's History boundary records. Executor intents use executorintent;
-// sampling and compaction requests stay JSON. TurnInterruptResult is stored in sampler_interrupt.result_proto.
-// Model, provider and tool content stays the JSON its producer wrote.
+// and recorded as binary payloads of the intent's History boundary records. Executor intents use executorintent.
+// A sampling or compaction intent's ProviderRequest is stored in sampler_request_recipe.request_proto.
+// TurnInterruptResult is stored in sampler_interrupt.result_proto. Model, provider and tool content stays the JSON
+// its producer wrote.
 package agentplane.sampler.internal.intentrecord;
 
+import "agentplane/sampler/internal/conversationstate/conversation_state.proto";
 import "agentplane/sampler/internal/executorintent/executor_intent.proto";
 import "google/protobuf/timestamp.proto";
+
+// ProviderRequest is a provider call, recorded before dispatch. Authentication is deliberately absent. Marshalled
+// deterministically, so that SQL can find an identical recipe by its bytes.
+message ProviderRequest {
+  // A protocol.APIStyle.
+  string api = 1;
+  string connection = 2;
+  string provider_model = 3;
+  string method = 4;
+  string url = 5;
+  map<string, string> headers = 6;
+  // Optional headers, kept apart so that recovery can verify the adapter's protocol headers and replay the original
+  // options across a settings change.
+  map<string, string> extra_headers = 7;
+  string context_id = 8;
+  string profile_id = 9;
+  string source_context_id = 10;
+  // The conversation head before request projection.
+  string source_native_context_id = 11;
+  // The model-visible control state beside the source head, for a durable retry: only its pending_effort and
+  // execution_snapshot are set.
+  agentplane.sampler.internal.conversationstate.ContextControl source_control = 12;
+  string projection_key = 13;
+  repeated string prefix_ids = 14;
+  repeated string suffix_ids = 15;
+  // The local policy used to apply a frozen compaction summary.
+  CompactionControl compaction_control = 16;
+}
+
+message CompactionControl {
+  int32 keep_recent_turns = 1;
+  int32 keep_recent_tokens = 2;
+  bool chat_user_messages_only = 3;
+  bool per_message_effort = 4;
+  string replacement_role = 5;
+  string replacement_template = 6;
+}
+
+// NoProviderRequest is the own request of a sampling or compaction intent begun without a provider request, which
+// therefore has no recipe.
+message NoProviderRequest {}
 
 // ToolCall is a model tool call.
 message ToolCall {

@@ -3,7 +3,7 @@
 import gzip
 import json
 from compression import zstd
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import batched
 from typing import Any
 
@@ -32,7 +32,9 @@ class CommandSnapshot:
 @dataclass(frozen=True)
 class IntentSnapshot:
     id: str
-    request: dict[str, Any]
+    kind: str
+    # None for an intent begun without a provider request.
+    request: intent_record_pb2.ProviderRequest | None
     result: intent_record_pb2.ProviderResult | None
     body: dict[str, Any] | None = None
 
@@ -83,14 +85,6 @@ def _loads(value: str | bytes | bytearray | memoryview | None) -> Any:
     if isinstance(value, memoryview):
         value = value.tobytes()
     return json.loads(value)
-
-
-def _json(value: str | bytes | bytearray | memoryview | None) -> dict[str, Any] | None:
-    decoded = _loads(value)
-    if decoded is None:
-        return None
-    assert isinstance(decoded, dict)
-    return decoded
 
 
 def _content_references(kind: str, payload: dict[str, Any]) -> list[str]:
@@ -216,11 +210,9 @@ class Store:
         assert api == "anthropic_messages", f"unsupported sampler API {api}"
         return self._restore_anthropic_record(content_id)
 
-    def _restore_request(self, request: dict[str, Any], record_ids: list[str]) -> dict[str, Any] | None:
-        profile_id = request.get("profile_id")
-        api = request.get("api")
-        if not profile_id or not api:
-            return None
+    def _restore_request(self, request: intent_record_pb2.ProviderRequest, record_ids: list[str]) -> dict[str, Any]:
+        profile_id = request.profile_id
+        api = request.api
         if api == "chat_completions":
             profile = self._content(profile_id, "chat_completions_request")
             return {**profile, "messages": [self._restore_record(api, key) for key in record_ids]}
@@ -360,7 +352,7 @@ class Store:
                     {"command_id": command_id},
                 )
             ).all()
-        attempts = [intent for intent in intents if intent.request.get("kind") == kind]
+        attempts = [intent for intent in intents if intent.kind == kind]
         assert len(rows) == len(attempts) == count
         assert {row.id for row in rows} == {intent.id for intent in attempts}
         assert all(intent.result is not None and intent.result.HasField("abandoned") for intent in attempts)
@@ -388,48 +380,57 @@ class Store:
             return set(kinds)
 
     async def intents(self) -> list[IntentSnapshot]:
-        """Sampling and compaction intents, whose requests are JSON or provider recipes; other kinds are in
-        `executor_intents`, `tool_intents` and `cell_intents`."""
+        """Sampling and compaction intents with their provider recipes; other kinds are in `executor_intents`,
+        `tool_intents` and `cell_intents`."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
                     text(
-                        "SELECT i.id::text, COALESCE(i.request_json,r.request_json)::text AS request, "
-                        "i.result_proto AS result FROM sampler_intent i "
+                        "SELECT i.id::text, i.effect_kind, r.request_proto AS request, i.result_proto AS result "
+                        "FROM sampler_intent i "
                         "LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id "
                         "LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id) "
-                        "WHERE i.request_proto IS NULL ORDER BY i.id"
+                        "WHERE i.effect_kind IN ('sampling','compaction') ORDER BY i.id"
                     )
                 )
             ).all()
-        parsed: list[tuple[str, dict[str, Any], intent_record_pb2.ProviderResult | None]] = []
-        context_heads: list[str] = []
-        content_roots: list[str] = []
-        for row in rows:
-            request = _json(row.request)
-            assert request is not None
-            result = None if row.result is None else intent_record_pb2.ProviderResult.FromString(row.result)
-            parsed.append((row[0], request, result))
-            if request.get("context_id"):
-                context_heads.append(request["context_id"])
-            if request.get("profile_id"):
-                content_roots.append(request["profile_id"])
-                content_roots.extend(request.get("prefix_ids", []))
-                content_roots.extend(request.get("suffix_ids", []))
-        contexts = await self._context_record_ids(context_heads)
-        for ids in contexts.values():
-            content_roots.extend(ids)
-        await self._prefetch_content(content_roots)
-        intents = []
-        for intent_id, request, result in parsed:
-            record_ids = [
-                *request.get("prefix_ids", []),
-                *contexts.get(request.get("context_id", ""), []),
-                *request.get("suffix_ids", []),
+        intents = [
+            IntentSnapshot(
+                id=row[0],
+                kind=row.effect_kind,
+                request=None if row.request is None else intent_record_pb2.ProviderRequest.FromString(row.request),
+                result=None if row.result is None else intent_record_pb2.ProviderResult.FromString(row.result),
+            )
+            for row in rows
+        ]
+        requests = [intent.request for intent in intents if intent.request is not None]
+        contexts = await self._context_record_ids([request.context_id for request in requests if request.context_id])
+        await self._prefetch_content(
+            [
+                *(
+                    root
+                    for request in requests
+                    for root in (request.profile_id, *request.prefix_ids, *request.suffix_ids)
+                ),
+                *(record for ids in contexts.values() for record in ids),
             ]
-            body = self._restore_request(request, record_ids)
-            intents.append(IntentSnapshot(id=intent_id, request=request, result=result, body=body))
-        return intents
+        )
+        return [
+            intent
+            if intent.request is None
+            else replace(
+                intent,
+                body=self._restore_request(
+                    intent.request,
+                    [
+                        *intent.request.prefix_ids,
+                        *contexts.get(intent.request.context_id, []),
+                        *intent.request.suffix_ids,
+                    ],
+                ),
+            )
+            for intent in intents
+        ]
 
     async def executor_intents(self) -> list[ExecutorIntentSnapshot]:
         async with self.engine.connect() as connection:

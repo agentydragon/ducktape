@@ -298,14 +298,16 @@ type Session struct {
 }
 
 // IntentPayload is the input of a pending intent: a cell's call, stored as a CellRequest, or a sampling or
-// compaction request, stored as JSON. Nested effects store their own request protos.
+// compaction request, whose recipe stores its ProviderRequest. Nested effects store their own request protos. The
+// JSON tags read requests written before requests were protos.
 type IntentPayload struct {
 	Kind PendingIntentKind `json:"kind"`
 	// Call is set for cell intents.
 	Call *protocol.ToolInvocation `json:"-"`
 	// Dispatched is false for a cell intent recorded only to answer its call without running it.
 	Dispatched *bool `json:"-"`
-	// ProviderRequest is set for sampling and compaction intents; its fields are inlined.
+	// ProviderRequest is set for sampling and compaction intents that make a provider call; its JSON fields are
+	// inlined.
 	*ProviderRequest
 }
 
@@ -324,15 +326,14 @@ type ProviderRequest struct {
 	ContextID       string            `json:"context_id,omitempty"`
 	ProfileID       content.ContentID `json:"profile_id"`
 	SourceContextID string            `json:"source_context_id,omitempty"`
-	// SourceNativeContextID pins the conversation head before request projection. The persisted JSON
-	// key predates source references on context entries.
+	// SourceNativeContextID pins the conversation head before request projection.
 	SourceNativeContextID string `json:"source_native_context_id,omitempty"`
 	// SourceControl pins model-visible control state (execution handles and, for Anthropic,
 	// pending effort) alongside the native record head for a durable provider retry.
-	SourceControl json.RawMessage               `json:"source_control,omitempty"`
-	ProjectionKey providerrequest.ProjectionKey `json:"projection_key,omitempty"`
-	PrefixIDs     []content.ContentID           `json:"prefix_ids,omitempty"`
-	SuffixIDs     []content.ContentID           `json:"suffix_ids,omitempty"`
+	SourceControl *conversationstate.ContextControl `json:"-"`
+	ProjectionKey providerrequest.ProjectionKey     `json:"projection_key,omitempty"`
+	PrefixIDs     []content.ContentID               `json:"prefix_ids,omitempty"`
+	SuffixIDs     []content.ContentID               `json:"suffix_ids,omitempty"`
 	// CompactionControl pins the local policy used to apply a frozen summary.
 	CompactionControl *providerrequest.CompactionControl `json:"compaction_control,omitempty"`
 }

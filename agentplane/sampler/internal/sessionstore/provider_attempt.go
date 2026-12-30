@@ -69,7 +69,7 @@ func validateProviderFailure(failure ProviderAttemptFailure) error {
 	return nil
 }
 
-func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire string, request *ProviderRequest, session *Session,
+func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire []byte, request *ProviderRequest, session *Session,
 	policy ProviderAttemptPolicy, previous *ProviderAttempt,
 ) error {
 	stepID, number := id, 1
@@ -214,8 +214,8 @@ func providerAttemptResult(row sqlcdb.CurrentProviderAttemptRow, err error) (*Pr
 		RetryIn: time.Duration(row.RetryInSeconds * float64(time.Second)), Retryable: row.Retryable, Ready: row.Ready,
 		RetrySuppressed: ProviderRetrySuppression(row.RetrySuppression),
 	}
-	var request IntentPayload
-	if err := json.Unmarshal(row.Request, &request); err != nil {
+	request, err := decodeProviderIntentRequest(attempt.Kind, row.Request, row.RecipeProto)
+	if err != nil {
 		return nil, IntentPayload{}, err
 	}
 	if attempt.FailureClass != "" || attempt.RetrySuppressed != "" {
@@ -508,11 +508,11 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			return err
 		}
 		stepID, attemptNo, budget, commandID := locked.StepID, int(locked.AttemptNo), int(locked.Budget), locked.CommandID
-		var request IntentPayload
-		if err := json.Unmarshal(locked.Request, &request); err != nil {
+		request, err := decodeProviderIntentRequest(PendingIntentKind(locked.Kind), locked.Request, locked.RecipeProto)
+		if err != nil {
 			return err
 		}
-		frozenRequest := request.ProviderRequest != nil && request.SourceNativeContextID != "" && len(request.SourceControl) != 0
+		frozenRequest := request.ProviderRequest != nil && request.SourceNativeContextID != "" && request.SourceControl != nil
 		abandoned := &intentrecord.ProviderAbandoned{FailureClass: failureClasses[failure.Class], FailureReason: failure.Reason}
 		// Pin one deadline for all transient failures across replica changes. Grant only
 		// the next attempt, so expiry stops retries even when the old attempt budget was larger.
@@ -645,12 +645,8 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if request.Kind != kind || request.ProviderRequest == nil || request.API != conversation.API {
 			return protocol.ErrPrecondition
 		}
-		currentControl, err := sourceControlPin(conversation.contextControl(conversation.Context()))
-		if err != nil {
-			return err
-		}
-		if request.SourceNativeContextID == "" || len(request.SourceControl) == 0 ||
-			!sameJSONValue(request.SourceControl, currentControl) {
+		if request.SourceNativeContextID == "" || request.SourceControl == nil ||
+			!proto.Equal(request.SourceControl, conversation.contextControl(conversation.Context())) {
 			return fmt.Errorf("provider retry source context changed: %w", protocol.ErrPrecondition)
 		}
 		if current := conversation.nativeContextID(); request.SourceNativeContextID != current {
@@ -665,7 +661,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 				return fmt.Errorf("sampling retry native context changed: %w", protocol.ErrPrecondition)
 			}
 		}
-		retryRequestWire, err := marshal(request)
+		retryRequestWire, err := encodeProviderIntentRequest(request)
 		if err != nil {
 			return err
 		}

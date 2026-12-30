@@ -107,8 +107,6 @@ def anthropic_settings(
 def body_of(intent: IntentSnapshot) -> dict[str, Any]:
     body = intent.body
     assert isinstance(body, dict), "provider request was not reconstructed from stored content"
-    assert "body" not in intent.request
-    assert "wire_request" not in intent.request
     return body
 
 
@@ -131,7 +129,7 @@ async def stream_events(store: Store, session_id: str, intent: IntentSnapshot) -
 
 
 def sampling_intents(intents: list[IntentSnapshot]) -> list[IntentSnapshot]:
-    return [intent for intent in intents if intent.request.get("kind") == "sampling"]
+    return [intent for intent in intents if intent.kind == "sampling"]
 
 
 def request_for_user_marker(intents: list[IntentSnapshot], marker: str) -> IntentSnapshot:
@@ -320,7 +318,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         )
         await wait_applied(store, request.session_id, "anthropic-compact")
         compacted_intents = await store.unblocked_intents(request.session_id)
-        compact_intents = [intent for intent in compacted_intents if intent.request.get("kind") == "compaction"]
+        compact_intents = [intent for intent in compacted_intents if intent.kind == "compaction"]
         assert compact_intents, "manual compaction did not retain its provider request/result"
         compact_intent = compact_intents[-1]
         compact_body = body_of(compact_intent)
@@ -516,7 +514,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
         intents = await store.unblocked_intents(request.session_id)
 
     first_request = request_for_user_marker(intents, initial_marker)
-    compaction_intents = [intent for intent in intents if intent.request.get("kind") == "compaction"]
+    compaction_intents = [intent for intent in intents if intent.kind == "compaction"]
     assert compaction_intents, "low Anthropic token threshold did not trigger automatic compaction"
     compaction_intent = compaction_intents[-1]
     compaction_body = body_of(compaction_intent)

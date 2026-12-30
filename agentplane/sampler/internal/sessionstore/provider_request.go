@@ -4,14 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conversation, metadata ProviderRequest, preparation providerrequest.Preparation) (ProviderRequest, error) {
@@ -124,4 +129,121 @@ func ProviderRequestIntent(kind PendingIntentKind, connection *samplerconfig.Con
 		request.CompactionControl = dispatch.CompactionControl
 	}
 	return request
+}
+
+// encodeProviderIntentRequest is the stored request of a sampling or compaction intent: the ProviderRequest its
+// recipe stores, or the NoProviderRequest an intent without one stores itself.
+func encodeProviderIntentRequest(request IntentPayload) ([]byte, error) {
+	if request.ProviderRequest == nil {
+		return proto.Marshal(&intentrecord.NoProviderRequest{})
+	}
+	return proto.MarshalOptions{Deterministic: true}.Marshal(request.ProviderRequest.proto())
+}
+
+// decodeProviderIntentRequest reads a sampling or compaction intent's request from its recipe's binary request or,
+// for one written before requests were protos, from its JSON. An intent with neither stores a NoProviderRequest.
+func decodeProviderIntentRequest(kind PendingIntentKind, requestJSON, recipeProto []byte) (IntentPayload, error) {
+	switch {
+	case recipeProto != nil:
+		stored := &intentrecord.ProviderRequest{}
+		if err := proto.Unmarshal(recipeProto, stored); err != nil {
+			return IntentPayload{}, fmt.Errorf("decode stored provider request: %w", err)
+		}
+		return IntentPayload{Kind: kind, ProviderRequest: providerRequestFrom(stored)}, nil
+	case requestJSON != nil:
+		var request IntentPayload
+		if err := json.Unmarshal(requestJSON, &request); err != nil {
+			return IntentPayload{}, err
+		}
+		if request.ProviderRequest != nil {
+			var pin struct {
+				SourceControl *legacySourceControl `json:"source_control"`
+			}
+			if err := json.Unmarshal(requestJSON, &pin); err != nil {
+				return IntentPayload{}, err
+			}
+			request.SourceControl = pin.SourceControl.proto()
+		}
+		return request, nil
+	default:
+		return IntentPayload{Kind: kind}, nil
+	}
+}
+
+func (r *ProviderRequest) proto() *intentrecord.ProviderRequest {
+	stored := &intentrecord.ProviderRequest{
+		Api: string(r.API), Connection: r.Connection, ProviderModel: r.ProviderModel, Method: r.Method, Url: r.URL,
+		Headers: r.Headers, ExtraHeaders: r.ExtraHeaders, ContextId: r.ContextID, ProfileId: string(r.ProfileID),
+		SourceContextId: r.SourceContextID, SourceNativeContextId: r.SourceNativeContextID, SourceControl: r.SourceControl,
+		ProjectionKey: string(r.ProjectionKey), PrefixIds: contentIDArray(r.PrefixIDs), SuffixIds: contentIDArray(r.SuffixIDs),
+	}
+	if control := r.CompactionControl; control != nil {
+		stored.CompactionControl = &intentrecord.CompactionControl{
+			KeepRecentTurns: int32(control.KeepRecentTurns), KeepRecentTokens: int32(control.KeepRecentTokens),
+			ChatUserMessagesOnly: control.ChatUserMessagesOnly, PerMessageEffort: control.PerMessageEffort,
+			ReplacementRole: control.ReplacementRole, ReplacementTemplate: control.ReplacementTemplate,
+		}
+	}
+	return stored
+}
+
+func providerRequestFrom(stored *intentrecord.ProviderRequest) *ProviderRequest {
+	request := &ProviderRequest{
+		API: protocol.APIStyle(stored.GetApi()), Connection: stored.GetConnection(), ProviderModel: stored.GetProviderModel(),
+		Method: stored.GetMethod(), URL: stored.GetUrl(), Headers: stored.GetHeaders(), ExtraHeaders: stored.GetExtraHeaders(),
+		ContextID: stored.GetContextId(), ProfileID: content.ContentID(stored.GetProfileId()), SourceContextID: stored.GetSourceContextId(),
+		SourceNativeContextID: stored.GetSourceNativeContextId(), SourceControl: stored.GetSourceControl(),
+		ProjectionKey: providerrequest.ProjectionKey(stored.GetProjectionKey()), PrefixIDs: contentIDsFrom(stored.GetPrefixIds()),
+		SuffixIDs: contentIDsFrom(stored.GetSuffixIds()),
+	}
+	if control := stored.GetCompactionControl(); control != nil {
+		request.CompactionControl = &providerrequest.CompactionControl{
+			KeepRecentTurns: int(control.GetKeepRecentTurns()), KeepRecentTokens: int(control.GetKeepRecentTokens()),
+			ChatUserMessagesOnly: control.GetChatUserMessagesOnly(), PerMessageEffort: control.GetPerMessageEffort(),
+			ReplacementRole: control.GetReplacementRole(), ReplacementTemplate: control.GetReplacementTemplate(),
+		}
+	}
+	return request
+}
+
+// contentIDsFrom is nil for no IDs, as a JSON request without them decoded.
+func contentIDsFrom(values []string) []content.ContentID {
+	if len(values) == 0 {
+		return nil
+	}
+	ids := make([]content.ContentID, 0, len(values))
+	for _, value := range values {
+		ids = append(ids, content.ContentID(value))
+	}
+	return ids
+}
+
+// legacySourceControl is ProviderRequest.SourceControl in a JSON request.
+type legacySourceControl struct {
+	PendingEffort     *string                 `json:"pending_effort,omitempty"`
+	ExecutionSnapshot *modelExecutionSnapshot `json:"execution_snapshot,omitempty"`
+}
+
+func (pin *legacySourceControl) proto() *conversationstate.ContextControl {
+	if pin == nil {
+		return nil
+	}
+	control := &conversationstate.ContextControl{PendingEffort: pin.PendingEffort}
+	if snapshot := pin.ExecutionSnapshot; snapshot != nil {
+		control.ExecutionSnapshot = &conversationstate.ExecutionSnapshot{}
+		for _, cell := range snapshot.Cells {
+			control.ExecutionSnapshot.Cells = append(control.ExecutionSnapshot.Cells,
+				&conversationstate.ExecutionSnapshot_Cell{CellId: cell.CellID, Status: string(cell.Status)})
+		}
+		for _, process := range snapshot.Processes {
+			stored := &conversationstate.ExecutionSnapshot_Process{
+				SessionId: int64(process.SessionID), Status: string(process.Status), Tty: process.TTY,
+			}
+			if process.ExitCode != nil {
+				stored.ExitCode = new(int32(*process.ExitCode))
+			}
+			control.ExecutionSnapshot.Processes = append(control.ExecutionSnapshot.Processes, stored)
+		}
+	}
+	return control
 }

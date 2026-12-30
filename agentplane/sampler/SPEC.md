@@ -1144,8 +1144,11 @@ settlement and the journal links used for partial-stream recovery. Attempts on t
 the recipe on ordinary retries. A host reset can require a fresh recipe under the same step and budget.
 Request inspection verifies Session ownership and resolves the attempt ID to its recipe.
 
-[Intent reads](internal/sessionstore/intents.go) prefer the intent's own input when present.
-This preserves distinct historical inputs and attempts without recipes. Otherwise the linked
+A recipe's request is a binary `ProviderRequest`
+([`intent_record.proto`](internal/intentrecord/intent_record.proto)), marshalled deterministically so
+that a retry finds an identical recipe by its bytes.
+[Intent reads](internal/sessionstore/intents.go) prefer the intent's own input when present: JSON an
+earlier release recorded, or `NoProviderRequest` for an attempt without a recipe. Otherwise the linked
 recipe supplies the input. A retry saves the superseded attempt's budget in `budget_at_retry`.
 The frontier uses the step's current budget. Generic intent settlement distinguishes SQL NULL
 from a JSON null result.

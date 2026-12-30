@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 	"strings"
@@ -41,12 +40,11 @@ func beginWorkingSetFixture(t *testing.T, ctx context.Context, store *Store, ses
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := intent.Request
-	var recipe ProviderRequest
-	if err := json.Unmarshal(raw, &recipe); err != nil {
-		t.Fatal(err)
+	stored, err := decodeProviderIntentRequest(PendingIntentSampling, intent.Request, intent.RecipeProto)
+	if err != nil || stored.ProviderRequest == nil {
+		t.Fatalf("stored request=%+v err=%v", stored, err)
 	}
-	return id, wire, &recipe
+	return id, wire, stored.ProviderRequest
 }
 
 func finishWorkingSetFixture(t *testing.T, ctx context.Context, store *Store, owner Owner, id string) {

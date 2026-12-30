@@ -9,7 +9,7 @@ SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS pre
     COALESCE(COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before <= clock_timestamp() AND a.attempt_no < step.budget,
         FALSE)::bool AS ready,
     GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before - clock_timestamp())), 0), 0)::double precision AS retry_in_seconds,
-    COALESCE(i.request_json, r.request_json) AS request, i.result_json, i.result_proto
+    COALESCE(i.request_json, r.request_json) AS request, r.request_proto AS recipe_proto, i.result_json, i.result_proto
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
@@ -26,7 +26,7 @@ SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS pre
     COALESCE(COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before <= clock_timestamp() AND a.attempt_no < step.budget,
         FALSE)::bool AS ready,
     GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before - clock_timestamp())), 0), 0)::double precision AS retry_in_seconds,
-    COALESCE(i.request_json, r.request_json) AS request, i.result_json, i.result_proto
+    COALESCE(i.request_json, r.request_json) AS request, r.request_proto AS recipe_proto, i.result_json, i.result_proto
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
@@ -52,7 +52,7 @@ SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS pre
     COALESCE(COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before <= clock_timestamp() AND a.attempt_no < step.budget,
         FALSE)::bool AS ready,
     GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before - clock_timestamp())), 0), 0)::double precision AS retry_in_seconds,
-    COALESCE(i.request_json, r.request_json) AS request, i.result_json, i.result_proto
+    COALESCE(i.request_json, r.request_json) AS request, r.request_proto AS recipe_proto, i.result_json, i.result_proto
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
@@ -77,7 +77,7 @@ FOR UPDATE OF i;
 -- name: BeginProviderAttempt :exec
 SELECT sampler_begin_provider_attempt(
     sqlc.arg(intent_id)::uuid, sqlc.arg(conversation_id)::uuid, sqlc.arg(generation)::integer, sqlc.arg(kind)::text,
-    sqlc.arg(input)::text::json, sqlc.arg(step_id)::uuid, sqlc.arg(attempt)::smallint, sqlc.arg(budget)::smallint,
+    sqlc.arg(input)::bytea, sqlc.arg(step_id)::uuid, sqlc.arg(attempt)::smallint, sqlc.arg(budget)::smallint,
     sqlc.arg(lease_seconds)::double precision, sqlc.narg(predecessor)::text::uuid, sqlc.narg(command_id)::text,
     sqlc.narg(context_id)::text, sqlc.narg(profile_id)::text, sqlc.narg(source_context_id)::text, sqlc.narg(projection_key)::text,
     sqlc.narg(prefix_ids)::text[], sqlc.narg(suffix_ids)::text[], sqlc.narg(route_api)::text, sqlc.narg(route_connection)::text,
@@ -121,7 +121,8 @@ SELECT
 SELECT step_id, attempt_no FROM sampler_provider_attempt WHERE intent_id = sqlc.arg(intent_id);
 
 -- name: LockAbandonableProviderAttempt :one
-SELECT a.step_id, a.attempt_no, step.budget, step.command_id, COALESCE(i.request_json, r.request_json) AS request
+SELECT a.step_id, a.attempt_no, step.budget, step.command_id, step.kind, COALESCE(i.request_json, r.request_json) AS request,
+    r.request_proto AS recipe_proto
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
@@ -182,7 +183,7 @@ SELECT EXISTS (
 
 -- Authorization is rooted in Session ownership; content hashes are never public read handles.
 -- name: OwnedProviderRequest :one
-SELECT COALESCE(i.request_json, r.request_json) AS request
+SELECT step.kind, COALESCE(i.request_json, r.request_json) AS request, r.request_proto AS recipe_proto
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)

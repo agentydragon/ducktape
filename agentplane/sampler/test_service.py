@@ -252,8 +252,8 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
         for entry in events
     )
     intents = await store.intents()
-    assert any(intent.request.get("kind") == "sampling" for intent in intents)
-    assert sum(intent.request.get("kind") == "compaction" for intent in intents) == 1
+    assert any(intent.kind == "sampling" for intent in intents)
+    assert sum(intent.kind == "compaction" for intent in intents) == 1
     assert all(intent.result is not None for intent in intents)
 
 
@@ -1102,7 +1102,7 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
         assert not [
             intent
             for intent in await store.intents()
-            if file_base64 in f"{intent.request}"
+            if (intent.request is not None and file_base64.encode() in intent.request.SerializeToString())
             or (intent.result is not None and file_base64.encode() in intent.result.SerializeToString())
         ]
         assert not [

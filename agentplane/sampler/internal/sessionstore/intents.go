@@ -81,25 +81,22 @@ func checkIntentStart(ctx context.Context, tx *sql.Tx, owner Owner, conversation
 // original source.
 func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, conversation *Conversation,
 	preparation *providerrequest.Preparation, policy *ProviderAttemptPolicy,
-) (string, error) {
+) ([]byte, error) {
 	if request.ProviderRequest != nil {
 		if preparation == nil || request.API != conversation.API {
-			return "", protocol.ErrInvalid
+			return nil, protocol.ErrInvalid
 		}
 		prepared, err := prepareProviderRequest(ctx, tx, conversation, *request.ProviderRequest, *preparation)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if policy != nil {
 			prepared.SourceNativeContextID = conversation.nativeContextID()
-			prepared.SourceControl, err = sourceControlPin(conversation.contextControl(conversation.Context()))
-			if err != nil {
-				return "", err
-			}
+			prepared.SourceControl = conversation.contextControl(conversation.Context())
 		}
 		request.ProviderRequest = &prepared
 	}
-	return marshal(*request)
+	return encodeProviderIntentRequest(*request)
 }
 
 // beginIntent inserts a sampling intent under policy, or a cell intent without one.
@@ -729,7 +726,7 @@ func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 	if err != nil {
 		return nil, err
 	}
-	decoded, err := decodeIntentPayload(row.EffectKind, row.Request, row.RequestProto)
+	decoded, err := decodeIntentPayload(row.EffectKind, row.Request, row.RequestProto, row.RecipeProto)
 	if err != nil {
 		return nil, err
 	}
@@ -748,14 +745,27 @@ type storedIntentPayload struct {
 	CallID string
 }
 
-// decodeIntentPayload reads an intent's binary request or, for one written before its kind stored protos, its JSON
-// request. Unrecognized diagnostic fields in an opaque JSON request cannot prevent abandoning a lost effect.
-func decodeIntentPayload(effectKind *string, requestJSON, requestProto []byte) (storedIntentPayload, error) {
+// decodeIntentPayload reads an intent's binary request, its recipe's, or, for one written before its kind stored
+// protos, its JSON request. Unrecognized diagnostic fields in an opaque JSON request cannot prevent abandoning a lost effect.
+func decodeIntentPayload(effectKind *string, requestJSON, requestProto, recipeProto []byte) (storedIntentPayload, error) {
 	if effectKind == nil || !IntentKind(*effectKind).valid() {
 		return storedIntentPayload{}, fmt.Errorf("stored intent has unknown kind %v", effectKind)
 	}
 	decoded := storedIntentPayload{Kind: IntentKind(*effectKind)}
-	if requestProto != nil {
+	if decoded.Kind == IntentSampling || decoded.Kind == IntentCompaction {
+		switch {
+		case recipeProto != nil:
+			request := &intentrecord.ProviderRequest{}
+			if err := proto.Unmarshal(recipeProto, request); err != nil {
+				return decoded, fmt.Errorf("decode stored provider request: %w", err)
+			}
+			decoded.Operation = request.GetMethod()
+			return decoded, nil
+		case requestJSON == nil:
+			// The intent stores a NoProviderRequest.
+			return decoded, nil
+		}
+	} else if requestProto != nil {
 		switch decoded.Kind {
 		case IntentExecutor:
 			request := &executorintent.Request{}

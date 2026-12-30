@@ -1009,9 +1009,7 @@ func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing
 	// pending marker pointing to an effect of the wrong kind.
 	if _, err := store.DB().ExecContext(t.Context(), `WITH changed AS (
 		UPDATE sampler_model_step SET kind='compaction' WHERE step_id=$1 RETURNING step_id
-	) UPDATE sampler_intent SET effect_kind='compaction',
-		request_json=jsonb_set(request_json::jsonb,'{kind}','"compaction"')::json
-		FROM changed WHERE id=changed.step_id`, intentID); err != nil {
+	) UPDATE sampler_intent SET effect_kind='compaction' FROM changed WHERE id=changed.step_id`, intentID); err != nil {
 		t.Fatal(err)
 	}
 	expireLease(t, store, session)
@@ -1716,12 +1714,8 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 			if err != nil || !changed {
 				t.Fatalf("stale pending sampling settlement: blocked=%v changed=%v err=%v", blocked, changed, err)
 			}
-			var retainedRequest []byte
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, intentID).Scan(&retainedRequest); err != nil {
-				t.Fatal(err)
-			}
-			if string(retainedRequest) != `{"kind":"sampling"}` {
-				t.Fatalf("retained abandoned attempt request=%s", retainedRequest)
+			if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE id=$1 AND request_proto IS NOT NULL`, intentID); got != 1 {
+				t.Fatal("abandoned attempt lost its request")
 			}
 			if result := intentResultProtoForDB(t, store, intentID, &intentrecord.ProviderResult{}); result.GetAbandoned() == nil {
 				t.Fatalf("abandoned sampling result=%v", result)

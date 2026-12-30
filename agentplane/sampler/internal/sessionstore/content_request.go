@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -117,15 +116,15 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
-		raw, err := sqlcdb.New(tx).OwnedProviderRequest(ctx, sessionID, ownerKey, requestID)
+		row, err := sqlcdb.New(tx).OwnedProviderRequest(ctx, sessionID, ownerKey, requestID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return protocol.ErrMissing
 			}
 			return err
 		}
-		var intent IntentPayload
-		if err := json.Unmarshal(raw, &intent); err != nil {
+		intent, err := decodeProviderIntentRequest(PendingIntentKind(row.Kind), row.Request, row.RecipeProto)
+		if err != nil {
 			return err
 		}
 		if intent.ProviderRequest == nil || intent.ProfileID == "" {

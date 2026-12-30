@@ -44,20 +44,6 @@ func boundaryFrom(b *conversationstate.TranscriptBoundary) transcriptBoundary {
 	}
 }
 
-// providerSourceControl is a ContextControl as ProviderRequest.SourceControl pins it, in the provider request's JSON.
-type providerSourceControl struct {
-	PendingEffort     *string                 `json:"pending_effort,omitempty"`
-	ExecutionSnapshot *modelExecutionSnapshot `json:"execution_snapshot,omitempty"`
-}
-
-func sourceControlPin(control *conversationstate.ContextControl) (json.RawMessage, error) {
-	pin := providerSourceControl{PendingEffort: control.PendingEffort}
-	if snapshot := control.GetExecutionSnapshot(); snapshot != nil {
-		pin.ExecutionSnapshot = modelSnapshot(snapshot)
-	}
-	return json.Marshal(pin)
-}
-
 const contextRecordKind content.ContentKind = "sampler_context_record"
 
 // A context node stores this reference pair when the native record has a source.

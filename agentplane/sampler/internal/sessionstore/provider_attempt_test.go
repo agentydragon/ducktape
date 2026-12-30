@@ -53,11 +53,11 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := intent.Request
-	var recipe ProviderRequest
-	if err := json.Unmarshal(raw, &recipe); err != nil {
-		t.Fatal(err)
+	stored, err := decodeProviderIntentRequest(PendingIntentSampling, intent.Request, intent.RecipeProto)
+	if err != nil || stored.ProviderRequest == nil {
+		t.Fatalf("stored request=%+v err=%v", stored, err)
 	}
+	recipe := stored.ProviderRequest
 
 	// The render fence must keep working after the legacy column is gone.
 	postgres.Exec(t, store.DB(), `DROP TRIGGER IF EXISTS sampler_mirror_pending_from_legacy ON sampler_conversation;
@@ -74,7 +74,7 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	_, rendered, err := store.renderStartedProviderRequest(ctx, owner, id, &recipe)
+	_, rendered, err := store.renderStartedProviderRequest(ctx, owner, id, recipe)
 	if err != nil || len(rendered) == 0 || !bytes.Equal(rendered, wire) {
 		t.Fatalf("render under concurrent conversation lock: %d bytes, %v", len(rendered), err)
 	}
@@ -85,7 +85,7 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	if _, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation); err != nil {
 		t.Fatal(err)
 	}
-	_, rendered, err = store.renderStartedProviderRequest(t.Context(), owner, id, &recipe)
+	_, rendered, err = store.renderStartedProviderRequest(t.Context(), owner, id, recipe)
 	var pending InterruptPendingError
 	if !errors.As(err, &pending) || len(rendered) != 0 {
 		t.Fatalf("render after interrupt: %d bytes, %v", len(rendered), err)
@@ -785,6 +785,67 @@ func TestFailedCompactionPreservesInFlightCellEffect(t *testing.T) {
 	}
 }
 
+// A step recorded by the previous release, whose recipe is JSON, retries after the roll.
+func TestProviderRetryReplaysRequestRecordedAsJSON(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	admitProviderCommand(t, store, owner, session.ID, "json-recipe-command", false)
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, originalWire, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), intentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := decodeProviderIntentRequest(PendingIntentSampling, intent.Request, intent.RecipeProto)
+	if err != nil || stored.SourceControl == nil {
+		t.Fatalf("stored request=%+v err=%v", stored, err)
+	}
+	// The previous release wrote the request's own fields with its source control as JSON.
+	legacy, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(legacy, &fields); err != nil {
+		t.Fatal(err)
+	}
+	pin := legacySourceControl{PendingEffort: stored.SourceControl.PendingEffort}
+	if snapshot := stored.SourceControl.GetExecutionSnapshot(); snapshot != nil {
+		pin.ExecutionSnapshot = modelSnapshot(snapshot)
+	}
+	if fields["source_control"], err = json.Marshal(pin); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE sampler_request_recipe SET request_json=$2, request_proto=NULL WHERE recipe_id=$1`, intentID, string(legacy))
+	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
+		Class: ProviderAttemptTransient, Reason: "provider stream stalled",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	setProviderRetryDueNow(t, store, intentID)
+	retryID, retryWire, err := store.BeginSamplingRetry(t.Context(), owner, intentID, providerAttemptTestPolicy())
+	if err != nil {
+		t.Fatalf("retry of a JSON recipe: %v", err)
+	}
+	if !bytes.Equal(originalWire, retryWire) {
+		t.Fatal("retry of a JSON recipe changed the provider body")
+	}
+	retry, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), retryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replayed, err := decodeProviderIntentRequest(PendingIntentSampling, retry.Request, retry.RecipeProto); err != nil ||
+		retry.RecipeProto == nil || !proto.Equal(replayed.ProviderRequest.proto(), stored.ProviderRequest.proto()) {
+		t.Fatalf("retry recorded request=%+v err=%v, want %+v", replayed, err, stored)
+	}
+}
+
 func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")
@@ -1351,9 +1412,8 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 			if attempt.ProviderRequest == nil || attempt.ProviderRequest.SourceNativeContextID != current.nativeContextID() {
 				t.Fatalf("successor source context id=%+v, current=%s", attempt.ProviderRequest, current.nativeContextID())
 			}
-			control, err := sourceControlPin(current.contextControl(current.Context()))
-			if err != nil || !sameJSONValue(attempt.ProviderRequest.SourceControl, control) {
-				t.Fatalf("successor source control differs from the post-notice context: err=%v", err)
+			if control := current.contextControl(current.Context()); !proto.Equal(attempt.ProviderRequest.SourceControl, control) {
+				t.Fatalf("successor source control %v differs from the post-notice context %v", attempt.ProviderRequest.SourceControl, control)
 			}
 		})
 	}
