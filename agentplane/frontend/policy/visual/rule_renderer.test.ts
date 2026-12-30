@@ -1,4 +1,4 @@
-import type {} from "../rule_renderer_visual";
+import type {} from "./rule_renderer.fixture";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { visual, mobile, desktop } from "../../../../testing/frontend_visual/visual_page";

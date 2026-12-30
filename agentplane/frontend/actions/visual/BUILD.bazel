@@ -1,9 +1,10 @@
 load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
-load("//agentplane/frontend/actions:visual_groups.bzl", "gallery_test", "visual_group_bundles", "visual_group_tests")
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//agentplane/frontend/actions:visual_groups.bzl", "visual_groups")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
-load("//testing/frontend_visual:ts_visual_test.bzl", "visual_bundle")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
 
 package(default_testonly = True)
 
@@ -40,64 +41,6 @@ ts_library(
         "//agentplane/frontend/testing:mount",
         "//agentplane/frontend/transport:query",
     ],
-)
-
-ts_library(
-    name = "operation_harness",
-    srcs = ["operation_presentation_visual.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/frontend/shell:shell_css",
-        "//agentplane/frontend/testing:mount",
-        "//agentplane/frontend/ui:shell_command_view",
-        "//agentplane/frontend/ui:text_block",
-        "//util/frontend:code_block",
-    ],
-)
-
-visual_bundle(
-    name = "operation_bundle",
-    entry_point = "operation_presentation_visual.js",
-    output_dir = "operation",
-    deps = [":operation_harness"],
-)
-
-visual_group_bundles()
-
-ts_library(
-    name = "card_harness",
-    srcs = ["card_visual.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@tanstack/react-query",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/react-router",
-        "//agentplane/frontend/actions:history",
-        "//agentplane/frontend/actions:requests",
-        "//agentplane/frontend/actions/rendering:dispatch",
-        "//agentplane/frontend/actions/rendering:gmail",
-        "//agentplane/frontend/actions/rendering:kubernetes_admin",
-        "//agentplane/frontend/actions/rendering:sandbox",
-        "//agentplane/frontend/actions/rendering:ssh",
-        "//agentplane/frontend/actions/testing:visual_fixtures",
-        "//agentplane/frontend/shell:shell_css",
-        "//agentplane/frontend/testing:fetch_mock",
-        "//agentplane/frontend/testing:mount",
-        "//agentplane/frontend/transport:query",
-    ],
-)
-
-visual_bundle(
-    name = "card_bundle",
-    entry_point = "card_visual.js",
-    output_dir = "card",
-    deps = [":card_harness"],
 )
 
 agentplane_ts_visual_test(
@@ -187,31 +130,64 @@ ts_library(
     deps = [":presentation_cases"],
 )
 
-gallery_test(
-    "operation_presentation",
-    "operation",
-    [":operation_harness"],
+agentplane_ts_visual_test(
+    suite = "operation_presentation",
+    title = "operation presentation",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/shell:shell_css",
+        "//agentplane/frontend/testing:mount",
+        "//agentplane/frontend/ui:shell_command_view",
+        "//agentplane/frontend/ui:text_block",
+        "//util/frontend:code_block",
+    ],
 )
 
-gallery_test(
-    "action_cards",
-    "card",
-    [
-        ":card_harness",
+agentplane_ts_visual_test(
+    suite = "action_cards",
+    title = "action cards",
+    deps = [
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/actions:history",
+        "//agentplane/frontend/actions:requests",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/actions/rendering:gmail",
+        "//agentplane/frontend/actions/rendering:kubernetes_admin",
+        "//agentplane/frontend/actions/rendering:sandbox",
+        "//agentplane/frontend/actions/rendering:ssh",
+        "//agentplane/frontend/actions/testing:visual_fixtures",
+        "//agentplane/frontend/shell:shell_css",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:mount",
+        "//agentplane/frontend/transport:query",
     ],
 )
 
-gallery_test(
-    "sticky_receipt",
-    "home_assistant",
-    [
-        ":presentation_cases",
-        ":manage_updates",
+visual_groups()
+
+# Runs against the Home Assistant group's bundle.
+ts_visual_test(
+    name = "visual_sticky_receipt_test",
+    srcs = ["sticky_receipt.test.ts"],
+    assets = [
+        ":home_assistant_bundle_css",
+        ":home_assistant_bundle_js",
     ],
+    harness = ":home_assistant_index",
     tags = ["manual"],
+    test_rule = agentplane_vitest_test,
+    title = "Agentplane: sticky receipt",
+    deps = [
+        ":manage_updates",
+        ":presentation_cases",
+    ],
 )
-
-visual_group_tests()
 
 check_vitest_specs()

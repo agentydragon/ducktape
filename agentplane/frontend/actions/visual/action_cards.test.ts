@@ -1,4 +1,4 @@
-import type {} from "./card_visual";
+import type {} from "./action_cards.fixture";
 import type { Page, Locator } from "playwright";
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
 import { expect } from "playwright/test";
