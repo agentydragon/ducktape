@@ -7,6 +7,14 @@ route roster, the Deployment, database, secrets and key provisioning.
 - [Langfuse tracing](docs/langfuse_tracing.md): how requests are traced into Langfuse, and what that costs in storage.
 - [TODO](TODO.md): open LiteLLM provisioning and rotation work.
 
+## Compatibility
+
+- **Runs:** one instance, namespace `litellm` in the ducktape cluster.
+- **Cut:** `on rollout`.
+- **Outside:** clients that hold a virtual key ([roster](crossplane_keys.py)). Before removing a route or alias, check that none
+  still uses it. Clients configured through Nix follow the
+  [machines' section](../../../nix/README.md#compatibility).
+
 ## Rotating client-supplied keys
 
 Keys with `keyWoSecretRef`, including `atlas-inference-wyrm2`, take their value from a
