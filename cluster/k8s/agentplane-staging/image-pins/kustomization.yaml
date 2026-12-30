@@ -16,7 +16,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
     newTag: devel-20261230104605-3525bb9 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-frontend
-    newTag: devel-20261230223726-f3b76a7 # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
+    newTag: devel-20261230230300-7f9cb3e # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer
     newTag: devel-20261230222225-e7bff8d # {"$imagepolicy": "flux-system:agentplane-github-observer:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
