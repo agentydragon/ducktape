@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from cluster.cdk8s.manifest_roots import FLUX_SOURCE_ROOTS
-from cluster.rendered.pins import MARKER, apply_pins, read_pins, without_value
+from cluster.rendered.pins import MARKER, apply_pins, read_pins
 
 SOURCE_TRAILER = "Rendered-From"
 PULL_REQUEST_BRANCH_PREFIX = "rendered-pr/"
@@ -26,9 +26,6 @@ COMMENT_MARKER = "<!-- rendered-manifests -->"
 _INLINE_DIFF_LIMIT = 30_000
 _FILE_ROW_LIMIT = 100
 _IMPORT_REF = "refs/rendered-import/commit"
-_COMMITTER = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
-# A push loses to the image automation only when both land within seconds of each other.
-_PUSH_ATTEMPTS = 3
 
 
 class HandEditedBranchError(Exception):
@@ -107,10 +104,12 @@ def _source_executables(repo: Path, source: str) -> set[str]:
     return {path for entry, _, path in entries if entry.startswith("100755 ")}
 
 
-def commit_tar(repo: Path, *, tar_path: Path, source: str, parents: list[str], pins: CarriedPins | None) -> str:
+def commit_tar(
+    repo: Path, *, tar_path: Path, source: str, parents: list[str], pins: CarriedPins | None, committer: str
+) -> str:
     """Create the commit holding the tar's files with `pins` applied, and return its ID.
 
-    The commit is a function of the tar, the source commit, the parents and the pins, so a rerun
+    The commit is a function of its arguments, so a rerun
     produces the same ID. `git fast-import` stores the bytes as given, where `git add`
     would apply the repository's sparse-checkout, ignore and attribute settings. The tar
     carries no modes (`assemble.py`): a file is executable when the source commit has it
@@ -120,7 +119,7 @@ def commit_tar(repo: Path, *, tar_path: Path, source: str, parents: list[str], p
     message = f"Render {source[:12]}: {subject}\n\n{SOURCE_TRAILER}: {source}\n".encode()
     stream = [
         f"commit {_IMPORT_REF}\n".encode(),
-        f"committer {_COMMITTER} {timestamp} +0000\n".encode(),
+        f"committer {committer} {timestamp} +0000\n".encode(),
         f"data {len(message)}\n".encode(),
         message,
         b"\n",
@@ -198,18 +197,14 @@ def _last_render(repo: Path, tip: str) -> tuple[str, str] | None:
 
 def _only_pins_differ(repo: Path, base: str, head: str, root: str) -> bool:
     """Whether `head` is `base` with nothing but pin values under `root` changed."""
-    if any(not change.path.startswith(f"{root}/") for change in changed_files(repo, base, head)):
-        return False
-    removed: list[str] = []
-    added: list[str] = []
-    for line in _git(repo, "diff", "--unified=0", "--no-renames", base, head).splitlines():
-        if line.startswith(("---", "+++")) or not line.startswith(("-", "+")):
-            continue
-        pin = without_value(line[1:])
-        if pin is None:
+    pins = _pins(repo, head, root).values
+    for line in _git(repo, "diff", "--name-status", "--no-renames", base, head).splitlines():
+        status, _, path = line.partition("\t")
+        if status != "M" or not path.startswith(f"{root}/"):
             return False
-        (removed if line[0] == "-" else added).append(pin)
-    return sorted(removed) == sorted(added)
+        if apply_pins(_git(repo, "show", f"{base}:{path}"), pins) != _git(repo, "show", f"{head}:{path}"):
+            return False
+    return True
 
 
 def _previous_source(repo: Path, tip: str, *, carry_pins_under: str | None) -> str | None:
@@ -233,6 +228,8 @@ def publish_branch(
     source: str,
     replace_hand_edit: bool,
     carry_pins_under: str | None,
+    push_attempts: int,
+    committer: str,
 ) -> Published | Skipped:
     """Advance the rendered branch to the render of `source`, never backwards.
 
@@ -240,8 +237,13 @@ def publish_branch(
     image automation's update path, from the tip (`pins.py`). A tip
     that otherwise differs from a render is a break-glass edit: publishing stops until
     the fix is in the generator and someone reruns with `replace_hand_edit`.
+
+    The push is not forced. When it loses to another writer, the publisher decides again
+    from the new tip, `push_attempts` times in all.
     """
-    for attempt in range(_PUSH_ATTEMPTS):
+    if push_attempts < 1:
+        raise ValueError(f"{push_attempts=} must be at least 1")
+    for attempt in range(push_attempts):
         tip = _remote_branch_tip(repo, remote, branch)
         if tip is not None:
             previous = _previous_source(repo, tip, carry_pins_under=carry_pins_under)
@@ -263,12 +265,13 @@ def publish_branch(
             source=source,
             parents=[] if tip is None else [tip],
             pins=_pins(repo, tip, carry_pins_under) if carry_pins_under is not None and tip is not None else None,
+            committer=committer,
         )
         try:
             # Not forced: when the branch moved since the tip was read, decide again from the new tip.
             _git(repo, "push", "--quiet", remote, f"{commit}:refs/heads/{branch}")
         except subprocess.CalledProcessError:
-            if attempt == _PUSH_ATTEMPTS - 1:
+            if attempt == push_attempts - 1:
                 raise
         else:
             return Published(commit)
@@ -288,7 +291,9 @@ def _fetch_missing_commit(repo: Path, remote: str, commit: str) -> None:
         _git(repo, "fetch", "--quiet", "--no-tags", remote, commit)
 
 
-def publish_pull_request(repo: Path, *, remote: str, number: int, tar_dir: Path, head_source: str) -> PullRequestRender:
+def publish_pull_request(
+    repo: Path, *, remote: str, number: int, tar_dir: Path, head_source: str, committer: str
+) -> PullRequestRender:
     """Push the base render and, on top of it, the head render to the pull request's branch.
 
     `head_source` is the pull request's merge commit; its first parent is the base.
@@ -296,10 +301,20 @@ def publish_pull_request(repo: Path, *, remote: str, number: int, tar_dir: Path,
     _fetch_missing_commit(repo, remote, head_source)
     base_source = _git(repo, "rev-parse", "--verify", f"{head_source}^1").strip()
     base_commit = commit_tar(
-        repo, tar_path=tar_dir / f"rendered-{base_source}.tar", source=base_source, parents=[], pins=None
+        repo,
+        tar_path=tar_dir / f"rendered-{base_source}.tar",
+        source=base_source,
+        parents=[],
+        pins=None,
+        committer=committer,
     )
     head_commit = commit_tar(
-        repo, tar_path=tar_dir / f"rendered-{head_source}.tar", source=head_source, parents=[base_commit], pins=None
+        repo,
+        tar_path=tar_dir / f"rendered-{head_source}.tar",
+        source=head_source,
+        parents=[base_commit],
+        pins=None,
+        committer=committer,
     )
     _git(repo, "push", "--quiet", "--force", remote, f"{head_commit}:refs/heads/{PULL_REQUEST_BRANCH_PREFIX}{number}")
     return PullRequestRender(
@@ -421,6 +436,8 @@ def _publish_branch_command(args: argparse.Namespace) -> None:
         source=args.source,
         replace_hand_edit=args.replace_hand_edit,
         carry_pins_under=args.carry_pins_under,
+        push_attempts=args.push_attempts,
+        committer=args.committer,
     )
     if isinstance(outcome, Skipped):
         print(f"Skipped: {outcome.reason}")
@@ -428,14 +445,21 @@ def _publish_branch_command(args: argparse.Namespace) -> None:
     print(f"Published {outcome.commit} to {args.branch}")
     if args.verify_committed:
         # The source commit's own pins, since the published commit may carry the branch's.
-        unpinned = commit_tar(args.repo, tar_path=tar_path, source=args.source, parents=[], pins=None)
+        unpinned = commit_tar(
+            args.repo, tar_path=tar_path, source=args.source, parents=[], pins=None, committer=args.committer
+        )
         if roots := differing_roots(args.repo, source=args.source, rendered=unpinned):
             raise CommittedManifestsDifferError(f"render of {args.source} differs under {roots=}")
 
 
 def _publish_pull_request_command(args: argparse.Namespace) -> None:
     render = publish_pull_request(
-        args.repo, remote=args.remote, number=args.number, tar_dir=args.tar_dir, head_source=args.head_source
+        args.repo,
+        remote=args.remote,
+        number=args.number,
+        tar_dir=args.tar_dir,
+        head_source=args.head_source,
+        committer=args.committer,
     )
     changes = changed_files(args.repo, render.base_commit, render.head_commit)
     roots = (
@@ -466,6 +490,7 @@ def main() -> None:
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="Clone holding the source commits' history")
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--tar-dir", type=Path, required=True, help="Directory of rendered-<sha>.tar files")
+    parser.add_argument("--committer", required=True, help="Committer of the rendered commits, as 'Name <email>'")
     # CLEANUP(added 2026-12-30): remove --verify-committed and differing_roots once generated
     #   manifests are no longer committed on devel; there is then nothing to compare against.
     parser.add_argument(
@@ -481,6 +506,13 @@ def main() -> None:
         "--carry-pins-under",
         metavar="DIRECTORY",
         help="Take the image pins under the image automation's update path from the branch tip, not the source commit",
+    )
+    branch.add_argument(
+        "--push-attempts",
+        type=int,
+        # A push loses to the image automation only when both land within seconds of each other.
+        default=3,
+        help="Times to render and push before giving up, when another writer moves the branch (default: 3)",
     )
     branch.set_defaults(run=_publish_branch_command)
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest_bazel
 
 from cluster.rendered.assemble import tree_files, write_tar
-from cluster.rendered.conftest import SourceRepository
+from cluster.rendered.conftest import FAKE_COMMITTER, SourceRepository
 from cluster.rendered.publish import commit_tar, differing_roots
 from testing.git_repo import git
 
@@ -63,6 +63,7 @@ def test_render_of_up_to_date_commit_matches_committed_trees(
         source=source,
         parents=[],
         pins=None,
+        committer=FAKE_COMMITTER,
     )
 
     # Equal trees include the script's executable bit, which the tar does not carry.
@@ -83,6 +84,7 @@ def test_stale_committed_manifest_is_reported_under_its_root(
         source=source,
         parents=[],
         pins=None,
+        committer=FAKE_COMMITTER,
     )
 
     assert differing_roots(source_repository.path, source=source, rendered=rendered) == ["cluster/generated"]

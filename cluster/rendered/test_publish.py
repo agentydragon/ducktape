@@ -7,7 +7,7 @@ import pytest
 import pytest_bazel
 
 from cluster.rendered import publish
-from cluster.rendered.conftest import SourceRepository
+from cluster.rendered.conftest import FAKE_COMMITTER, SourceRepository
 from cluster.rendered.publish import (
     COMMENT_MARKER,
     DivergedSourceError,
@@ -57,6 +57,8 @@ def _publish(
         source=source,
         replace_hand_edit=replace_hand_edit,
         carry_pins_under=_PINNED_ROOT if carry_pins else None,
+        push_attempts=2,
+        committer=FAKE_COMMITTER,
     )
 
 
@@ -164,6 +166,8 @@ def test_pin_outside_the_automation_path_keeps_the_source_value(
         source=first,
         replace_hand_edit=False,
         carry_pins_under=None,
+        push_attempts=1,
+        committer=FAKE_COMMITTER,
     )
     _push_to_branch(source_repository, tmp_path, _pin("fake-bumped"))
     newer = source_repository.commit({"fake_generator.py": "two\n"})
@@ -176,6 +180,8 @@ def test_pin_outside_the_automation_path_keeps_the_source_value(
         source=newer,
         replace_hand_edit=False,
         carry_pins_under=_PINNED_ROOT,
+        push_attempts=1,
+        committer=FAKE_COMMITTER,
     )
 
     assert _branch_file(source_repository) == _pin("fake-bumped")
@@ -244,10 +250,19 @@ def test_pull_request_branch_holds_head_render_over_base_render(
     _write_tar(tmp_path / f"rendered-{base}.tar", {_MANIFEST: "one\n", "cluster/k8s/fake-removed.yaml": "gone\n"})
     _write_tar(tmp_path / f"rendered-{head}.tar", {_MANIFEST: "one\ntwo\n"})
 
-    render = publish_pull_request(source_repository.path, remote="origin", number=7, tar_dir=tmp_path, head_source=head)
+    render = publish_pull_request(
+        source_repository.path, remote="origin", number=7, tar_dir=tmp_path, head_source=head, committer=FAKE_COMMITTER
+    )
     # A new push replaces the branch.
     assert (
-        publish_pull_request(source_repository.path, remote="origin", number=7, tar_dir=tmp_path, head_source=head)
+        publish_pull_request(
+            source_repository.path,
+            remote="origin",
+            number=7,
+            tar_dir=tmp_path,
+            head_source=head,
+            committer=FAKE_COMMITTER,
+        )
         == render
     )
 
@@ -280,7 +295,9 @@ def test_merge_commit_missing_from_the_clone_is_fetched(source_repository: Sourc
     _write_tar(tmp_path / f"rendered-{base}.tar", {_MANIFEST: "one\n"})
     _write_tar(tmp_path / f"rendered-{head}.tar", {_MANIFEST: "two\n"})
 
-    render = publish_pull_request(clone, remote="origin", number=8, tar_dir=tmp_path, head_source=head)
+    render = publish_pull_request(
+        clone, remote="origin", number=8, tar_dir=tmp_path, head_source=head, committer=FAKE_COMMITTER
+    )
 
     assert ref_oid(source_repository.origin, "rendered-pr/8") == render.head_commit
     assert rendered_source(clone, render.head_commit) == head
@@ -297,6 +314,7 @@ def test_tar_path_outside_the_tree_is_rejected(source_repository: SourceReposito
             source=source,
             parents=[],
             pins=None,
+            committer=FAKE_COMMITTER,
         )
 
 

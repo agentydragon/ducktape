@@ -12,19 +12,15 @@ post-build variable sources.
 
 from __future__ import annotations
 
-import re
 from itertools import pairwise
 from pathlib import Path
 
 import yaml
 from yaml.tokens import FlowMappingEndToken, FlowMappingStartToken
 
+from cluster.rendered import pins
 from cluster.validation.cluster import ParsedCluster
 from cluster.validation.k8s import ImagePolicyResource, ImageRepositoryResource, ReceiverResource
-
-# Flux's setter marker, e.g. `# {"$imagepolicy": "flux-system:haku-console"}` or the
-# field-scoped `"flux-system:haku-console:tag"`.
-_IMAGE_POLICY_MARKER = re.compile(r'"\$imagepolicy":\s*"([^"]+)"')
 
 # ImageRepositories defined in Haku's haku-state repo, reconciled into
 # haku-sandbox — not under cluster/k8s, so the validator can't see them. An operator-owned
@@ -77,7 +73,7 @@ def check_image_policy_markers(cluster: ParsedCluster, k8s_dir: Path) -> list[st
     for path in sorted(k8s_dir.rglob("*.yaml")):
         text = path.read_text()
         # Setters are YAML comments. Only scan YAML tokens in files containing a setter.
-        if not (refs := _IMAGE_POLICY_MARKER.findall(text)):
+        if not (refs := pins.references(text)):
             continue
         relative = path.relative_to(k8s_dir)
         errors.extend(

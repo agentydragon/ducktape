@@ -129,6 +129,7 @@ py_library(
     deps = [
         ":cluster",
         ":k8s",
+        "//cluster/rendered:pins",
         "@pypi//pyyaml",
     ],
 )
