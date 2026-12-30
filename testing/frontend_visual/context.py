@@ -63,7 +63,6 @@ async def deterministic_browser_context(
     frozen_now_ms: int | None,
     color_scheme: Literal["dark", "light", "no-preference", "null"] = "light",
     device_scale_factor: float = 1,
-    has_touch: bool = False,
     extra_args: Sequence[str] = (),
 ) -> AsyncIterator[BrowserContext]:
     """Own the browser and its font-pinned profile, including failed setup.
@@ -88,7 +87,6 @@ async def deterministic_browser_context(
             args=[*DETERMINISTIC_BROWSER_ARGS, f"--force-device-scale-factor={device_scale_factor}", *extra_args],
             viewport=viewport,
             device_scale_factor=device_scale_factor,
-            has_touch=has_touch,
             color_scheme=color_scheme,
             reduced_motion="reduce",
             locale="en-US",

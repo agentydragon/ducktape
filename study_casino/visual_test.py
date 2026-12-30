@@ -40,7 +40,7 @@ MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
 
 # Frozen wall-clock so the active-session timer, today's totals, and any
 # Date.now()-driven UI render identically across runs.
-FROZEN_NOW_MS = 1_779_768_000_000  # 2026-05-15T12:00:00Z.
+FROZEN_NOW_MS = 1_779_768_000_000  # 2026-05-26T04:00:00Z.
 
 
 @pytest.fixture

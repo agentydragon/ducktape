@@ -46,6 +46,8 @@ The framework-independent record format and identity contract are described in
 
 Automatic with a shared harness:
 
+- TypeScript component suites (`ts_visual_suite`): `capture()` from
+  [`visual`](../../testing/frontend_visual/visual_page.ts) does the same as `VisualPage.capture()` below.
 - Python browser tests (`py_visual_test`, or `py_test` with a real server):
   `VisualPage.capture()` from `testing.frontend_visual.capture` writes a PNG and
   registers it; see <../../testing/frontend_visual/README.md>.

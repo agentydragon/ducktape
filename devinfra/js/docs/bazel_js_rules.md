@@ -53,15 +53,14 @@ Prettier runs through the repository's [pre-commit configuration](../../../.pre-
 [MODULE.bazel](../../../MODULE.bazel) pins Chrome for Testing's headless shell;
 [the browser launcher](../../../testing/browser/launcher.py) supplies it from
 runfiles. Review screenshots use the
-[Python visual-test harness](../../../testing/frontend_visual/README.md#one-way-in)
-and its deterministic context and capture API. Browser tests run on RBE, as required
+[visual-test harnesses](../../../testing/frontend_visual/README.md). Browser tests run on RBE, as required
 by [AGENTS.md](../../../AGENTS.md#bazel-commands).
 
 The [Props Playwright investigation](../../../props/frontend/docs/playwright_bazel_investigation.md)
 records a module-identity failure: the JS runner and test import resolved separate
 `@playwright/test` instances, so they did not share Playwright's test registry. Props now
-uses Python Playwright visual tests; the finding remains relevant to other Playwright-from-JS
-Bazel integrations.
+runs Playwright from Vitest, which has its own test registry; the finding remains relevant to
+`@playwright/test` runners under Bazel.
 
 ## Workspace caveats
 

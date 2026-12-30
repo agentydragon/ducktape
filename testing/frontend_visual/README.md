@@ -11,7 +11,11 @@ API on `window`; the spec calls it with `page.evaluate`, then drives and capture
 that mount it. Set `page_url` for a page that needs a web origin.
 [Example suites](../../agentplane/frontend/AGENTS.md#adding-a-visual-test)
 
-The rest of this page is about Python tests.
+## Python tests
+
+Use Python for a page behind a real server. Prefer a TypeScript suite for mounted components.
+The rest of this page is about Python tests, except where [Traces](#traces) and
+[Health and determinism](#health-and-determinism) describe the shared Chromium setup.
 
 ## Responsibilities
 
@@ -68,11 +72,11 @@ the font and raster profile. Reserve raw screenshots for diagnostics.
   `viewport` and `color_scheme`.
 - **Harness inputs.** `visual.open()` accepts [geometry](viewports.py), color
   scheme, frozen instant and `query`. Inline bundles take `window_globals`
-  instead of `query`. Give inline storage an origin via macro `page_url`
-  (exclusive with `base_href`). Mock iframe documents via `served_documents`.
+  instead of `query`. The macro's `page_url` makes the bundle an inline document
+  at that address. Mock iframe documents via `served_documents`.
 - **Real server.** Own the context, cookies, routes and navigation. Use
   `async with open_visual_page(context, test_outputs, title="…") as view:`.
-  The helper manages the page. Opt into shared tracing with `trace=True`.
+  The helper manages the page.
   For a page you own, enter `with VisualPage(page, outputs=test_outputs, title="…") as view:`
   before navigation. Both check page errors through teardown and attach
   them to any propagating failure.
@@ -90,8 +94,7 @@ Outside pytest pass `outputs=BoundTestOutputs(output_dir, case_id)` explicitly.
   each additional capture a distinct name and optional `label`. Duplicate
   case/checkpoint/role claims fail.
 - Choose `full_page=True` or a strict `target` locator for a nearest-pixel
-  crop. Include a portalled overlay via `target=trigger, include=tooltip`.
-  Capture never clicks, scrolls or moves the pointer.
+  crop. Capture never clicks, scrolls or moves the pointer.
 - Publish additional records via `view.outputs.publish(role="diagnostics", suffix="json", data=json.dumps(details))`.
   Accepts UTF-8 text or bytes. Use `publish_file` for files already on disk.
 
@@ -117,13 +120,11 @@ bbr test //package:visual_test \
 ## Health and determinism
 
 - Assert app readiness first. [Capture checks](page_capture.py) cover fonts,
-  image decoding and paint. Harnesses also check the request ledger and
-  escaped requests. Keep locale, timezone and clock fixed. Use context
+  image decoding and paint. Harnesses also check for escaped requests. Keep locale, timezone and clock fixed. Use context
   `frozen_now_ms=None` only for real-time behavior.
 - Pin animations before mount. Inline bundles include the CSS. For real
   pages install `disable_animations_script()` as a context init script or
-  pass `animations="disabled"` to capture. Device-scale `devtools_viewport`
-  captures require pre-pinning.
+  pass `animations="disabled"` to capture.
 - [Font checks](test_context.py) publish a specimen and verify Chromium uses
   Liberation, DejaVu Sans 2.37 (↻) and Noto Color Emoji (🔥, 💭). Noto
   shares GNOME's Debian snapshot. Fontconfig preserves system aliases and

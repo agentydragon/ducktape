@@ -1,8 +1,8 @@
 # Playwright + Bazel Module Identity Failure
 
-Historical finding: Props now runs browser checks through Python Playwright visual tests in
-[`BUILD.bazel`](../BUILD.bazel). This note records a failure mode that may help other Bazel
-frontends using Playwright from JavaScript.
+Historical finding: Props now drives Playwright from Vitest in its [visual suites](../visual/BUILD.bazel).
+This note records a failure mode that may help other Bazel frontends using the `@playwright/test`
+runner.
 
 Under `aspect_rules_js`'s `playwright_bin.playwright_test`, the test failed with:
 

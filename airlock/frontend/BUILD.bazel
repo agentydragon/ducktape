@@ -174,9 +174,7 @@ py_visual_test(
     test_deps = [
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:viewports",
-        "@pypi//playwright",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
     ],
     test_module = "airlock.frontend.test_visual",
