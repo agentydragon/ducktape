@@ -194,7 +194,7 @@ func (p repoCachePlan) references(ctx context.Context, contents string) (map[str
 			return nil, err
 		}
 		name := filepath.Base(base.path)
-		if strings.HasPrefix(name, trashPrefix) || strings.HasPrefix(name, oldTrashPrefix) {
+		if strings.HasPrefix(name, trashPrefix) {
 			continue
 		}
 		external := filepath.Join(base.path, "external")

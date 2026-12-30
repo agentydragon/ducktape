@@ -177,7 +177,7 @@ same run.
   directory is and why removal is safe.
 
 Re-run the dry scan after deletion. Inspect failed removals, including any remaining
-`.workspace-gc-base-*` or legacy `.bazel-output-base-gc-*` quarantines.
+`.workspace-gc-base-*` quarantines.
 
 ## Repo Contents Cache
 

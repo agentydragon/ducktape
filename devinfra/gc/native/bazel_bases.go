@@ -20,7 +20,6 @@ import (
 const (
 	sessionBaseName = "bazel-output-base"
 	trashPrefix     = ".workspace-gc-base-"
-	oldTrashPrefix  = ".bazel-output-base-gc-"
 	metadataLimit   = 4 << 20
 )
 
@@ -154,7 +153,7 @@ func discoverBases(root, sessionRoot string) ([]baseLocation, error) {
 	outputRoot, entries, outputErr := readRoot(root)
 	for _, entry := range entries {
 		name := entry.Name()
-		if hashedBaseName.MatchString(name) || strings.HasPrefix(name, trashPrefix) || strings.HasPrefix(name, oldTrashPrefix) {
+		if hashedBaseName.MatchString(name) || strings.HasPrefix(name, trashPrefix) {
 			add(outputRoot, name, true)
 		}
 	}
@@ -171,7 +170,7 @@ func discoverBases(root, sessionRoot string) ([]baseLocation, error) {
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if name == sessionBaseName || strings.HasPrefix(name, trashPrefix) || strings.HasPrefix(name, oldTrashPrefix) {
+			if name == sessionBaseName || strings.HasPrefix(name, trashPrefix) {
 				add(sessionPath, name, false)
 			}
 		}
@@ -346,9 +345,6 @@ func inspectBase(location baseLocation, host hostState) baseFinding {
 	}
 
 	name := filepath.Base(location.path)
-	if strings.HasPrefix(name, oldTrashPrefix) {
-		return set(review, "quarantine from an earlier implementation")
-	}
 	if strings.HasPrefix(name, trashPrefix) {
 		if _, err := inspectTrash(base, location.hashed); err != nil {
 			return set(review, err.Error())
