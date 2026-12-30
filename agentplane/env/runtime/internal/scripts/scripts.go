@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
@@ -74,7 +75,8 @@ func (r *Runner) Run(ctx context.Context, owner, script, cwd string, output func
 		})
 	}
 	writeErr := process.Write(ctx, []byte(script))
-	if errors.Is(writeErr, os.ErrClosed) || errors.Is(writeErr, io.ErrClosedPipe) {
+	// A script can exit before reading all of its source; its exit status is then the result.
+	if errors.Is(writeErr, os.ErrClosed) || errors.Is(writeErr, io.ErrClosedPipe) || errors.Is(writeErr, syscall.EPIPE) {
 		writeErr = nil
 	}
 	closeErr := process.CloseStdin()
