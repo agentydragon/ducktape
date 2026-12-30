@@ -905,12 +905,13 @@ message MailboxEvent {
 message MailboxMessage {
   // Assigned by the Dispatcher; ignored in an append request.
   string message_id = 1;
-  // The verified sender Identity. Environment provenance is separate from the sender.
+  // The verified sender Identity, stored by UID. Its name is the Identity's current name, empty
+  // once the Identity is deleted. Environment provenance is separate from the sender.
   // Set by the Dispatcher; an append request leaves it unset.
   agentplane.proto.Identity sender = 2;
   reserved 3, 7;
   reserved "sender_sandbox", "sender_sandbox_uid";
-  // The sender's Environment name at append time, looked up by sender_environment_uid.
+  // The current name of the Environment sender_environment_uid names, empty once it is deleted.
   string sender_environment_name = 8;
   // The sender's Environment UID at append time: taken from a direct workload credential,
   // absent for a delegated sender. An append request leaves every Environment field unset.

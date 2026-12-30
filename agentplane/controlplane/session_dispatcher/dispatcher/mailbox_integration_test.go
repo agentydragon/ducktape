@@ -27,13 +27,43 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
+// identityNames names the given Identities by UID, as the Identity view does.
+func identityNames(identities ...auth.Identity) func(string) (auth.Identity, bool, error) {
+	return func(uid string) (auth.Identity, bool, error) {
+		for _, identity := range identities {
+			if identity.UID == uid {
+				return identity, true, nil
+			}
+		}
+		return auth.Identity{}, false, nil
+	}
+}
+
+// environmentNames names the given Environments by UID, as the Environment view does.
+func environmentNames(environments ...EnvironmentSnapshot) func(string) (string, bool, error) {
+	return func(uid string) (string, bool, error) {
+		for _, environment := range environments {
+			if environment.UID == uid {
+				return environment.Name, true, nil
+			}
+		}
+		return "", false, nil
+	}
+}
+
 func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
 	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour}, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}, DispatcherServices: sets.New(peertls.AppURI)}
+	sender := auth.Identity{Name: "test-sender", UID: "00000000-0000-4000-8000-00000000b001"}
+	service := &Service{
+		Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
+		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour},
+		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
+		IdentityNames:         identityNames(sender), EnvironmentNames: environmentNames(),
+	}
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -81,13 +111,14 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 		t.Fatalf("message from a service caller: %v", err)
 	}
 	sent, err := queueStore.AppendMailboxMessage(ctx, session, store.MailboxMessage{
-		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-		IdempotencyKey: "k1", Body: "hello", FromSession: &label,
+		SenderIdentityUID: sender.UID, IdempotencyKey: "k1", Body: "hello", FromSession: &label,
 	}, service.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 	if err != nil || sent.Cursor != 2 {
 		t.Fatalf("append message: %v %v", sent, err)
 	}
-	if entry := nextEntry(); entry.GetMessage().GetBody() != "hello" || entry.GetMessage().GetFromSession() != label {
+	// The sender's name comes from the Identity view by UID.
+	if entry := nextEntry(); entry.GetMessage().GetBody() != "hello" || entry.GetMessage().GetFromSession() != label ||
+		entry.GetMessage().GetSender().GetName() != sender.Name || entry.GetMessage().GetSender().GetUid() != sender.UID {
 		t.Fatalf("live message frame: %v", entry)
 	}
 
@@ -149,8 +180,7 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 	limits := store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
 	for _, key := range []string{"a", "b"} {
 		if _, err := queueStore.AppendMailboxMessage(ctx, session, store.MailboxMessage{
-			SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-			SenderEnvironmentName: "sender-environment", IdempotencyKey: key, Body: "x",
+			SenderIdentityUID: "00000000-0000-4000-8000-00000000b001", IdempotencyKey: key, Body: "x",
 		}, limits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
 			t.Fatal(err)
 		}
@@ -207,8 +237,7 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 		t.Fatalf("first frame: %v", first)
 	}
 	if _, err := queueStore.AppendMailboxMessage(t.Context(), session, store.MailboxMessage{
-		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-		SenderEnvironmentName: "sender-environment", IdempotencyKey: "a", Body: "x",
+		SenderIdentityUID: "00000000-0000-4000-8000-00000000b001", IdempotencyKey: "a", Body: "x",
 	}, service.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
 		t.Fatal(err)
 	}
@@ -233,6 +262,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	sender := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
+	senderEnvironment := EnvironmentSnapshot{Name: sender.Environment.Name, UID: string(sender.Environment.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	sessionRules := sessionaccess.NewIndex()
 	sessionRules.PutIdentity(sender.Identity.UID)
@@ -242,6 +272,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 		func() error { return policyError }, func(service *Service) {
 			service.SessionRules = sessionRules
 			service.MailboxLimits = store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
+			service.IdentityNames, service.EnvironmentNames = policy.View().LookupUID, environmentNames(ownerEnvironment, senderEnvironment)
 		})
 	const session = "test-mailbox-send-session"
 	if _, err := createSessionForCaller(queueStore, t.Context(), session, ownerEnvironment.UID, &sessionpb.SessionSpec{}, nil,

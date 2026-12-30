@@ -102,8 +102,10 @@ type Service struct {
 	CentralTarget      *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
-	// LookupSenderEnvironment names a direct workload sender's Environment from the process-local view.
-	LookupSenderEnvironment func(string) (string, bool, error)
+	// IdentityNames and EnvironmentNames read a UID's current name from process-local views. Mailbox
+	// messages store only sender UIDs; responses carry these names as labels.
+	IdentityNames    func(uid string) (auth.Identity, bool, error)
+	EnvironmentNames func(uid string) (string, bool, error)
 	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
 	MailboxNoticeDebounce store.NoticeDebounce
 	// Claims claims the Identity of every open Session at PolicyService; nil when `identity_claims` is disabled,

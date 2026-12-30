@@ -81,7 +81,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, &Service{
 		MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
-		Store:         queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
+		IdentityNames: identities.LookupUID, EnvironmentNames: environmentNames(ownerEnvironment),
+		Store: queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
 		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("sampler.example:8080")},
 	})
