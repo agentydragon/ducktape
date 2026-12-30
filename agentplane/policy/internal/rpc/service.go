@@ -284,6 +284,31 @@ func (s *Service) Methods() (auth.Methods, error) {
 
 var errEnvironmentEvidenceUnavailable = status.Error(codes.Unavailable, "live Environment evidence is unavailable")
 
+// requireRecordReader admits a reader service or a delegated Identity, which may read every policy record: they hold
+// no secret values.
+func (s *Service) requireRecordReader(ctx context.Context) error {
+	admitted, err := auth.Admitted(ctx)
+	if err != nil {
+		return err
+	}
+	if _, ok := admitted.(auth.DelegatedServiceIdentityAdmission); ok {
+		return nil
+	}
+	return s.requireReader(ctx)
+}
+
+// requireServiceWriter refuses a delegated Identity on a write. Methods admits direct service callers by role.
+func requireServiceWriter(ctx context.Context) error {
+	admitted, err := auth.Admitted(ctx)
+	if err != nil {
+		return err
+	}
+	if _, ok := admitted.(auth.ServiceAdmission); !ok {
+		return status.Error(codes.PermissionDenied, "no grant lets an Identity write Identities or policy records")
+	}
+	return nil
+}
+
 func (s *Service) requireReader(ctx context.Context) error {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {

@@ -174,13 +174,10 @@ def test_staging_approvals_use_only_typed_action_lists(staging_manifests: list[d
         for rule in doc["spec"]["forProvider"]["grants"]:
             if approval := rule.get("autoApprove"):
                 assert "actionsV2" not in approval
-                if "callerIdentity" in approval:
-                    assert "actions" not in approval
-                else:
-                    assert approval["actions"]
-                    for group in approval["actions"].values():
-                        assert group["names"]
-                        assert all(isinstance(name, str) for name in group["names"])
+                assert approval["actions"]
+                for group in approval["actions"].values():
+                    assert group["names"]
+                    assert all(isinstance(name, str) for name in group["names"])
 
 
 def test_gaffer_policy_approves_only_scoped_branch_and_pr_requests(staging_manifests: list[dict[str, Any]]) -> None:

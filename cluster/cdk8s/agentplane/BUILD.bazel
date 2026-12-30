@@ -910,7 +910,6 @@ py_library(
         "//agentplane/sampler:config_pb2",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",
-        "//cluster/cdk8s/providers/crossplane:policy_set",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",

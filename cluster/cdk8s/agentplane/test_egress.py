@@ -158,14 +158,9 @@ def test_tls_hop_and_rules_add_only_bound_environment_readers_and_tls_ports(
     assert PROXY_PORT in ingress_ports
 
 
-def test_caller_identity_approval_never_selects_service_authority(staging_manifests: list[dict[str, Any]]) -> None:
+def test_standing_approvals_never_select_service_authority(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.actions(staging_manifests)
     profiles = settings["execution_profiles"]
-    grant = "auto-approve-caller-identity"
-    policy_set = find_resource(staging_manifests, "PolicySet", grant)
-    assert policy_set["spec"]["forProvider"]["grants"] == [{"autoApprove": {"callerIdentity": {}}}]
-    binding = find_resource(staging_manifests, "PolicyBinding", grant)
-    assert binding["spec"]["forProvider"] == {"subject": {"allIdentities": True}, "policySetRefs": [{"name": grant}]}
     caller_profile = one(
         key
         for key, profile in profiles.items()
@@ -180,15 +175,13 @@ def test_caller_identity_approval_never_selects_service_authority(staging_manife
         assert settings_group["caller_profile_id"] == caller_profile
         assert settings_group["service_profile_id"] == service_profile
 
-    # Any other standing grant selecting service authority for these groups would bypass operator review.
+    # A standing grant selecting service authority for these groups would bypass operator review.
     for obj in staging_manifests:
         if obj["kind"] == "PolicySet":
             for entry in obj["spec"]["forProvider"]["grants"]:
                 if "autoApprove" not in entry:
                     continue
                 policy = entry["autoApprove"]
-                if "callerIdentity" in policy:
-                    continue
                 approved = policy["actions"]
                 assert "*" not in approved
                 if "environments" in approved:

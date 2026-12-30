@@ -197,7 +197,7 @@ func servePolicyWatch[W policyResource, F any](
 
 // ListPolicySetNames returns one sorted snapshot of the PolicySets visible to the caller.
 func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicySetNamesRequest) (*policypb.ListPolicySetNamesResponse, error) {
-	if err := s.requireReader(ctx); err != nil {
+	if err := s.requireRecordReader(ctx); err != nil {
 		return nil, err
 	}
 	records, err := s.policies.Policies(ctx, identitystore.Set)

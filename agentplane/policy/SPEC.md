@@ -95,8 +95,8 @@ An approval does not grant access to resources checked by the receiving service.
 Operator grants use `GrantIdentityPolicyBinding`. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
-verify clients against `rpc.spiffe.ca_file`. Bearers, workload SVIDs and delegation envelopes
-are refused. A service certificate proves only its listed service
+verify clients against `rpc.spiffe.ca_file`. Bearers and workload SVIDs are refused, and so are
+delegation envelopes outside [Actions](#actions). A service certificate proves only its listed service
 identity.
 
 `PolicyService.CreateIdentity`, behind the same writer allowlist, creates an Identity of the
@@ -224,10 +224,19 @@ policy, credential and bindings together.
 `EgressCredential` definitions live in PostgreSQL and are served through PolicyService. A
 definition holds only a source reference (a Secret key or a Kubernetes ServiceAccount) and exact
 presentation targets; no secret value is part of an API message or database row. The egress proxy
-reads them through `WatchEgressCredentials` over its SVID connection. Get and the mutating methods
-require a policy manager's SVID. Creation is idempotent per caller and key, and a keyed lookup uses
+reads them through `WatchEgressCredentials` over its SVID connection. Get requires a policy manager's
+SVID or an [Action](#actions) run as an Identity; the mutating methods require a policy manager's SVID. Creation is idempotent per caller and key, and a keyed lookup uses
 the authenticated caller, so a retried create never adopts a same-named foreign record. Update
 and deletion require the exact record UID.
+
+## Actions
+
+Methods with an `action` annotation form the `policy` Action group. On them, the actors that
+`service_delegation` names may send a [delegation envelope](../docs/delegated_authorization.md) for a
+live Identity; staging names the Action Service. Such a caller runs every read without a reader role, since policy records hold no secret
+values (operator, 2026-12-30). Every write it attempts is `PERMISSION_DENIED`: records change only
+under the Action Service's own profile, as a listed writer or policy manager. Keyed reads
+(`create_idempotency_key`) stay with the service that created the record.
 
 ## Workload credentials
 

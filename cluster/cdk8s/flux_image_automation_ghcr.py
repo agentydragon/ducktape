@@ -1,5 +1,5 @@
-"""Flux image automation for this repository: the `all-images` ImageUpdateAutomation and the
-authenticated GitRepository it pushes through.
+"""Flux image automation for this repository: the `all-images` ImageUpdateAutomation, its trial
+sibling for the rendered branch, and the authenticated GitRepositories they push through.
 """
 
 from __future__ import annotations
@@ -33,6 +33,24 @@ def automation_chart(app: App) -> Chart:
         source_interval="24h",
         # The rendered branch shares no history with BRANCH, but keep the other ducktape sources'
         # allowance (ducktape_flux.CLONE_TIMEOUT) until its clone has been timed.
+        source_timeout=ducktape_flux.CLONE_TIMEOUT,
+    )
+    # Trial: writes the same pins to the rendered branch, which nothing deploys from yet
+    # (cluster/rendered/README.md). Flux deploys the pins `all-images` writes to BRANCH.
+    ImageUpdatePush(
+        chart,
+        "rendered-image-update-push",
+        name=f"{AUTOMATION_NAME}-rendered",
+        description="Trial sibling of `all-images` that writes image pins to the rendered branch.",
+        source_name="ducktape-write-rendered",
+        source_description="Authenticated checkout of ducktape's rendered branch for image automation pushes.",
+        url=ducktape_flux.REPOSITORY_URL,
+        branch=ducktape_flux.RENDERED_BRANCH,
+        path=f"./{HAND_WRITTEN_ROOT}",
+        sparse_checkout=[f"{HAND_WRITTEN_ROOT}/"],
+        source_interval="24h",
+        # The rendered branch shares no history with BRANCH, but keep the other ducktape sources'
+        # allowance until its clone has been timed.
         source_timeout=ducktape_flux.CLONE_TIMEOUT,
     )
     return chart

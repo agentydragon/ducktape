@@ -28,8 +28,11 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	// Aliased: agentplane/net/listener is also `listener`.
 	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -136,13 +139,25 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
+	if d := s.GetServiceDelegation(); d != nil {
+		delegation := auth.ServiceDelegationFromConfig(d, &policypb.PolicyService_ServiceDesc)
+		if methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, api); err != nil {
+			return fmt.Errorf("configure PolicyService delegation: %w", err)
+		}
+	}
+	if methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI}); err != nil {
+		return err
+	}
 	serverOptions := methods.ServerOptions(0)
 	credentials, err := authlistener.ServerCredentialsWithServices(s.GetRpc(), peertls.PolicyControllerURI)
 	if err != nil {
 		return err
 	}
-	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), grpctracing.ServerOption())...)
+	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), grpctracing.ServerOption(), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	policypb.RegisterPolicyServiceServer(server, api)
+	if err := discovery.Register(server, &policypb.PolicyService_ServiceDesc); err != nil {
+		return err
+	}
 	rpcListener, err := listener.Open(s.GetRpc().GetListenAddress())
 	if err != nil {
 		server.Stop()

@@ -68,7 +68,7 @@ func unavailableIdentity(ctx context.Context, operation string, err error) error
 
 // GetIdentity reads the store itself, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
 func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentityRequest) (*policypb.GetIdentityResponse, error) {
-	if err := s.requireReader(ctx); err != nil {
+	if err := s.requireRecordReader(ctx); err != nil {
 		return nil, err
 	}
 	if (request.GetName() == "") == (request.GetUid() == "") {
@@ -82,6 +82,9 @@ func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentity
 }
 
 func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteIdentityRequest) (*policypb.DeleteIdentityResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	if request.GetUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Identity UID is required")
 	}
@@ -152,6 +155,9 @@ func bindingReferencesError(names []string) error {
 }
 
 func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateIdentityRequest) (*policypb.CreateIdentityResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	if request.GetName() == "" || request.GetDescription() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Identity name and description are required")
 	}
@@ -233,6 +239,9 @@ func (s *Service) selectedIdentity(ctx context.Context, name, raw string) (ident
 }
 
 func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *policypb.GrantIdentityPolicyBindingRequest) (*policypb.GrantIdentityPolicyBindingResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	if request.GetIdentityUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Identity UID is required")
 	}
@@ -298,6 +307,9 @@ func requestedSets(names []string) []*resourcepb.SetReference {
 }
 
 func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *policypb.RevokeIdentityPolicyBindingRequest) (*policypb.RevokeIdentityPolicyBindingResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	if request.GetIdentityUid() == "" || request.GetBindingUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Identity and PolicyBinding UIDs are required")
 	}

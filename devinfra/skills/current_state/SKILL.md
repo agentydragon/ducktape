@@ -191,6 +191,10 @@ user-authored and not recoverable, stays.
 Squash when at least three migrations follow the baseline, or when any of them keeps old code or tests alive. Include
 only migrations already applied everywhere the app runs. Leave newer ones as separate files.
 
+For now, squash each database at most once every 7 days, counted from when its last squash landed on `devel`.
+Otherwise nearly every migration brings a second PR. If a squash is due sooner, don't open a PR; report it as waiting,
+with the earliest date.
+
 1. Keep the version the database is already at, so it skips the baseline:
    - **Goose:** `000NN_baseline.sql`, where `NN` is the last squashed version.
    - **Alembic:** one file with the last squashed `revision` and `down_revision = None`.

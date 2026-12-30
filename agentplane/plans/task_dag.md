@@ -1046,17 +1046,14 @@ proceed independently of the bridge refactor.
 approval, and the called service authorizes it. The operator expects to keep that rule and would
 "make apply automatically via code so we don't have to manually whitelist those things RPC by rpc".
 The Action Service now approves a service group's Actions under its caller profile without a rule
-([execution profiles](../action_service/README.md#execution-profiles)). Policy configuration still
-repeats it: staging binds the `auto-approve-caller-identity` PolicySet to all Identities
-([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test fixture lists Actions in
-[`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py). Remove them once the
-`agentplane-action-service` image pin includes the code; then remove the `callerIdentity` evaluator
-once no stored PolicySet uses it. Receivers delegate their Action methods without a listing
-([`ServiceDelegationFromConfig`](../identity/auth/service.go)); once their images are pinned, cut
-each `service_delegation.methods` list to the methods that are not Actions.
+([execution profiles](../action_service/README.md#execution-profiles)). Remove the `callerIdentity`
+auto-approve evaluator once PolicyService stores no PolicySet that uses it. Receivers delegate their
+Action methods without a listing ([`ServiceDelegationFromConfig`](../identity/auth/service.go)); once
+their images are pinned, cut each `service_delegation.methods` list to the methods that are not
+Actions.
 
-**Exit:** the PolicySet, its binding, `caller_session_rule` and the `callerIdentity` evaluator are
-gone, and each `service_delegation.methods` list names only methods that are not Actions.
+**Exit:** the `callerIdentity` evaluator is gone, and each `service_delegation.methods` list names
+only methods that are not Actions.
 
 #### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service
 
@@ -1680,9 +1677,8 @@ Missing:
    the timestamp. Approval and retries preserve it: a request for access until 14:00 approved
    at 13:45 grants 15 minutes. Add an update that sets a new expiry and a paged list of an
    Identity's grants, since Actions cannot use the watch.
-2. **Actions.** Annotate list, grant, update and revoke. They join the PolicyService group from
-   [#28702](https://github.com/agentydragon/ducktape/pull/28702). Require manual approval for grant,
-   update and revoke at first.
+2. **Actions.** Annotate list and update. They join the [`policy` group](../policy/SPEC.md#actions),
+   whose grant and revoke already run only under the Action Service's profile, so each needs approval.
 3. **Approval card.** Show who asks, the target Identity, what each PolicySet allows, the expiry and
    the reason. Warn if a set would let the Identity approve Actions or change policy. After approval
    show the time left, with revoke and extend.
@@ -1694,7 +1690,8 @@ Decide:
 
 - **Edited sets.** A PolicySet can change between review and grant. Proposal: send the reviewed revision
   and refuse the grant if it changed. Later edits still reach existing grants; say so on the card.
-- **Finding a set.** Can an agent list PolicySets without approval, so it knows what to ask for?
+- **Finding a set.** Decided (operator, 2026-12-30): an agent reads every policy record as itself,
+  without approval.
 - **Single permissions.** Start with existing PolicySets. A one-off rule needs its own set or an inline
   rule that ends with the grant.
 - **Automatic approval.** Later, perhaps for short grants of chosen sets to the caller itself.

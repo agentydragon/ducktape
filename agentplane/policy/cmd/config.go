@@ -59,6 +59,11 @@ func (c config) validate() error {
 			return errors.New("invalid PolicyService service allowlist")
 		}
 	}
+	if d := s.GetServiceDelegation(); d != nil {
+		if err := auth.ServiceDelegationFromConfig(d).Validate(); err != nil {
+			return fmt.Errorf("service_delegation: %w", err)
+		}
+	}
 	// config.proto checks workload_reader_scopes' namespaces; this also checks its callers' SPIFFE IDs.
 	return policyrpc.ValidateWorkloadReaders(c.workloadReaderNamespaces(), c.workloadNamespaces())
 }
