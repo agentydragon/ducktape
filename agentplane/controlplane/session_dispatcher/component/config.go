@@ -101,19 +101,22 @@ func (c Config) wakePolicy() store.WakePolicy {
 
 // durations reads each duration setting; the claim settings are zero when claims are disabled.
 type durations struct {
-	identityClaimSyncInterval, identityClaimTimeout, watchLease                                      time.Duration
-	mailboxNoticeQuiet, mailboxNoticeBatchableQuiet, mailboxNoticeMaxWait, harnessHostRequestTimeout time.Duration
+	identityClaimSyncInterval, identityClaimTimeout, watchLease time.Duration
+	mailboxNoticeQuiet, mailboxNoticeMaxWait                    time.Duration
+	mailboxNoticeBatchableQuiet, mailboxNoticeBatchableMaxWait  time.Duration
+	harnessHostRequestTimeout                                   time.Duration
 }
 
 func (c Config) durations() durations {
 	s := c.settings
 	return durations{
-		identityClaimSyncInterval:   s.GetIdentityClaimSyncInterval().AsDuration(),
-		identityClaimTimeout:        s.GetIdentityClaimTimeout().AsDuration(),
-		watchLease:                  s.GetWatchLease().AsDuration(),
-		mailboxNoticeQuiet:          s.GetMailboxNoticeQuiet().AsDuration(),
-		mailboxNoticeBatchableQuiet: s.GetMailboxNoticeBatchableQuiet().AsDuration(),
-		mailboxNoticeMaxWait:        s.GetMailboxNoticeMaxWait().AsDuration(),
-		harnessHostRequestTimeout:   s.GetHarnessHostRequestTimeout().AsDuration(),
+		identityClaimSyncInterval:     s.GetIdentityClaimSyncInterval().AsDuration(),
+		identityClaimTimeout:          s.GetIdentityClaimTimeout().AsDuration(),
+		watchLease:                    s.GetWatchLease().AsDuration(),
+		mailboxNoticeQuiet:            s.GetMailboxNoticeQuiet().AsDuration(),
+		mailboxNoticeBatchableQuiet:   s.GetMailboxNoticeBatchableQuiet().AsDuration(),
+		mailboxNoticeBatchableMaxWait: s.GetMailboxNoticeBatchableMaxWait().AsDuration(),
+		mailboxNoticeMaxWait:          s.GetMailboxNoticeMaxWait().AsDuration(),
+		harnessHostRequestTimeout:     s.GetHarnessHostRequestTimeout().AsDuration(),
 	}
 }

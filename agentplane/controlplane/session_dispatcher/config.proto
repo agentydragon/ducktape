@@ -134,8 +134,16 @@ message Settings {
   ];
   reserved 18;
   reserved mailbox_notice_max_wait_seconds;
-  // Most a mailbox's oldest unannounced entry waits for a notice, however busy it is.
+  // Maximum wait from the oldest pending default entry.
   google.protobuf.Duration mailbox_notice_max_wait = 29 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 3600}
+    }
+  ];
+  // Maximum wait from the oldest pending batchable entry.
+  google.protobuf.Duration mailbox_notice_batchable_max_wait = 42 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration = {
       gt: {}

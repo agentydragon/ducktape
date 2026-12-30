@@ -146,7 +146,7 @@ func replayCheckBurst(t *testing.T, editBeforeRead bool) {
 		}
 		return cursor
 	}
-	debounce := store.NoticeDebounce{Quiet: 2 * time.Second, MaxWait: 10 * time.Second}
+	debounce := store.NoticeDebounce{Quiet: 2 * time.Second, MaxWait: 10 * time.Second, BatchableMaxWait: 30 * time.Second}
 	prepare := func(at time.Duration) *store.MailboxNotice {
 		t.Helper()
 		if _, err := queue.PrepareDueMailboxNotices(ctx, epoch.Add(at), debounce, testStoreCaller()); err != nil {
@@ -550,9 +550,10 @@ func TestProviderBatchingDeadlines(t *testing.T) {
 		events []arrival
 		due    int
 	}{
-		{"batchable quiet", []arrival{{0, batch}, {1, batch}}, 6},
+		{"batchable quiet", []arrival{{0, batch}, {1, batch}}, 16},
 		{"mixed review deadline", []arrival{{0, batch}, {1, normal}, {2, batch}}, 3},
-		{"oldest cap", []arrival{{0, batch}, {4, batch}, {8, batch}, {9, normal}}, 10},
+		{"batchable cap", []arrival{{0, batch}, {12, batch}, {24, batch}}, 30},
+		{"default cap", []arrival{{0, normal}, {1, normal}, {2, normal}, {3, normal}, {4, normal}, {5, normal}, {6, normal}, {7, normal}, {8, normal}, {9, normal}, {9, batch}}, 10},
 		{"old provider", []arrival{{0, 0}}, 2},
 		{"future class", []arrival{{0, 99}}, 2},
 	} {
@@ -583,7 +584,7 @@ func TestProviderBatchingDeadlines(t *testing.T) {
 					t.Fatalf("retry: %v %v", retry, err)
 				}
 			}
-			debounce := store.NoticeDebounce{Quiet: 2 * time.Second, BatchableQuiet: 5 * time.Second, MaxWait: 10 * time.Second}
+			debounce := store.NoticeDebounce{Quiet: 2 * time.Second, BatchableQuiet: 15 * time.Second, MaxWait: 10 * time.Second, BatchableMaxWait: 30 * time.Second}
 			due := at(tc.due)
 			before := due.Add(-time.Millisecond)
 			s, err := queue.GetMailboxStatus(ctx, "a", before, debounce, testStoreCaller())

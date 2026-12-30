@@ -138,6 +138,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	service.DispatcherServices = sets.New(peertls.ActionsURI, peertls.AppURI)
 	service.WatchLease = 10 * time.Second
 	service.MailboxNoticeDebounce.MaxWait = time.Minute
+	service.MailboxNoticeDebounce.BatchableMaxWait = time.Minute
 	service.SubscriptionLimits = &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(2), SessionsPerIdentity: proto.Int32(1)}
 	service.Environments = inventory
 	service.EnvironmentRules = environmentRules

@@ -17,25 +17,25 @@ type NoticeDebounce struct {
 	// Quiet and BatchableQuiet apply independently to the newest pending entry of each class.
 	Quiet          time.Duration
 	BatchableQuiet time.Duration
-	// MaxWait caps the wait from the oldest unannounced entry, however busy the mailbox is.
-	MaxWait time.Duration
+	// Each maximum wait starts at the oldest pending entry in its class.
+	MaxWait          time.Duration
+	BatchableMaxWait time.Duration
 }
 
 func (d NoticeDebounce) validate() error {
-	if d.Quiet < 0 || d.BatchableQuiet < 0 || d.MaxWait <= 0 {
+	if d.Quiet < 0 || d.BatchableQuiet < 0 || d.MaxWait <= 0 || d.BatchableMaxWait <= 0 {
 		return errors.New("notice debounce needs a nonnegative quiet wait and a positive maximum wait")
 	}
 	return nil
 }
 
-// Fold each class into a single mailbox deadline. The earliest class cap
-// is the cap from the oldest pending entry across both classes.
+// Fold each class into a single mailbox deadline. The earliest deadline wins.
 func (d NoticeDebounce) deadline(current, oldest, newest time.Time, batchable bool) time.Time {
-	quiet := d.Quiet
+	quiet, maxWait := d.Quiet, d.MaxWait
 	if batchable {
-		quiet = d.BatchableQuiet
+		quiet, maxWait = d.BatchableQuiet, d.BatchableMaxWait
 	}
-	due := minTime(newest.Add(quiet), oldest.Add(d.MaxWait))
+	due := minTime(newest.Add(quiet), oldest.Add(maxWait))
 	if current.IsZero() {
 		return due
 	}

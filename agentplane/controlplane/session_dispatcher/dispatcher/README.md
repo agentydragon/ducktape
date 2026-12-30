@@ -111,9 +111,10 @@ Pod replacement, and wake with deployed services.
   from another Environment. No live lookup is needed to recover the receipt.
 - **Inbox notices**: each class has a quiet window from its newest unannounced entry.
   Only explicit `BATCHING_CLASS_BATCHABLE` observations use `mailbox_notice_batchable_quiet`;
-  other entries use `mailbox_notice_quiet`. The first delivery fixes the class. At the
-  earliest class deadline, or at most `mailbox_notice_max_wait` after the oldest pending
-  entry, the Dispatcher queues one `SubmitInput` naming the
+  other entries use `mailbox_notice_quiet`. The first delivery fixes the class. Each class
+  caps the wait from its own oldest pending entry using `mailbox_notice_batchable_max_wait`
+  or `mailbox_notice_max_wait` respectively. At the earliest class deadline the Dispatcher
+  queues one `SubmitInput` naming the
   unacknowledged entries (`covered` advances in the same transaction). It is an ordinary command from the
   Dispatcher's own service identity, so wake follows `wakeOnSend` and Environments' `wake_service_callers`. The next
   notice waits until the previous one is runner-admitted, failed, cancelled or unknown; harness

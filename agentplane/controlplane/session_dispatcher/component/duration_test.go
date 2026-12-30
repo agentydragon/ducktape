@@ -27,15 +27,19 @@ func TestDurationSettingsResolve(t *testing.T) {
 		want durations
 	}{
 		"claims disabled": {requiredFile, durations{
-			watchLease: 300 * time.Second, mailboxNoticeQuiet: 2 * time.Second, mailboxNoticeBatchableQuiet: 5 * time.Second,
-			mailboxNoticeMaxWait: 10 * time.Second, harnessHostRequestTimeout: 10 * time.Second,
+			watchLease:         300 * time.Second,
+			mailboxNoticeQuiet: 2 * time.Second, mailboxNoticeMaxWait: 10 * time.Second,
+			mailboxNoticeBatchableQuiet: 15 * time.Second, mailboxNoticeBatchableMaxWait: 30 * time.Second,
+			harnessHostRequestTimeout: 10 * time.Second,
 		}},
 		"claims enabled": {
 			strings.Replace(withDuration(t, "harness_host_request_timeout: 7s\n"), "identity_claims: disabled\n", claimsEnabledFile, 1) +
 				"identity_claim_sync_interval: 60s\nidentity_claim_timeout: 5s\n",
 			durations{
 				identityClaimSyncInterval: time.Minute, identityClaimTimeout: 5 * time.Second, watchLease: 300 * time.Second,
-				mailboxNoticeQuiet: 2 * time.Second, mailboxNoticeBatchableQuiet: 5 * time.Second, mailboxNoticeMaxWait: 10 * time.Second, harnessHostRequestTimeout: 7 * time.Second,
+				mailboxNoticeQuiet: 2 * time.Second, mailboxNoticeMaxWait: 10 * time.Second,
+				mailboxNoticeBatchableQuiet: 15 * time.Second, mailboxNoticeBatchableMaxWait: 30 * time.Second,
+				harnessHostRequestTimeout: 7 * time.Second,
 			},
 		},
 	} {
