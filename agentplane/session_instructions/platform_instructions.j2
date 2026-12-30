@@ -49,7 +49,8 @@ For help, use `agentplane guide PATH` as printed, or omit PATH for the index.
   Verify the result separately.
 - For worker follow-ups, prefer `agentplane notifications send SESSION_ID --body '…'`
   when authorized. No Action approval needed. See `/notifications/messages.md`.
-- Start a Session task or read Session history: `/actions/session_delegation.md`
+- Delegate work or recover earlier tool calls after compaction: `/actions/session_delegation.md`.
+  For your own history, use your Session ID with `history__ListSessionTurns` and `history__ReadSessionEvents`.
 - Check Kubernetes access or request grants: `/actions/kubernetes.md`
 - Follow Sessions or Actions: `/notifications/subscriptions.md`. GitHub: `/notifications/github.md`
 - Handle a notice: `/notifications/inbox_handling.md`.
