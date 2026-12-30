@@ -135,7 +135,6 @@ Adopt Google AIPs for gRPC and record deliberate deviations.
 - [ ] Evaluate storing a persistent AWS admin credential in user-level SOPS
       for manual IAM work such as [Route 53 policies](cluster/docs/dns_automation.md).
       Preserve cluster key isolation. Current access requires `aws login`.
-- [ ] Add nmap and other hacking tools to the small laptop installation.
 - [ ] Start Signal minimized. Account for settings in encrypted SQLite.
 - [ ] Combine ActivityWatch and HALinuxCompanion for session, lock, suspend,
       battery and other device telemetry.
