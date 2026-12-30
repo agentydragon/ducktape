@@ -3,14 +3,19 @@ syntax = "proto3";
 
 package agentplane.egress;
 
+import "agentplane/proto/action.proto";
 import "agentplane/proto/identity.proto";
 
 service EgressRulesService {
-  // The egress rules of the authenticated caller, redacted.
-  //
-  // The answer holds no credential value and no Secret it is read from. The caller is the
-  // Identity resolved from its verified credential; no field of the request selects a subject.
-  rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
+  option (agentplane.proto.action_group) = "egress_rules";
+
+  // No request field selects a subject: the caller is the Identity its verified credential or delegation proves.
+  rpc GetRules(GetRulesRequest) returns (GetRulesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read your own egress rules: the hosts, methods and paths your egress policies let you reach, your Identity's name and UID, and for each credential the placeholder to send and where the proxy substitutes it. Holds no credential value."
+    };
+  }
 }
 
 message GetRulesRequest {}

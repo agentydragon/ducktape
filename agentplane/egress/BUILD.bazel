@@ -181,6 +181,7 @@ proto_library(
     name = "config_proto",
     srcs = ["config.proto"],
     deps = [
+        "//agentplane/identity/auth:delegation_proto",
         "//agentplane/identity/auth:listener_proto",
         "//agentplane/net/peertls:config_proto",
         "//agentplane/proto:database_pool_proto",
@@ -195,6 +196,7 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/egressconfig",
     proto = ":config_proto",
     deps = [
+        "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls:config_go_proto",
         "//agentplane/proto:database_pool_go_proto",

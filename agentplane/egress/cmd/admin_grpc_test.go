@@ -21,7 +21,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
@@ -30,7 +32,9 @@ import (
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -45,6 +49,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -133,7 +138,7 @@ func serveAdminTLS(t *testing.T, ca *peertesting.CA, caller string, records reso
 		Forward: testForward(t, ca), AdminGrpcServiceCallers: []string{caller},
 	}}, admin.ServiceOptions{
 		Decisions: noDecisions{}, WindowSubscriberQueue: 16, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
-	}, rulesAuthenticator(t, records), index)
+	}, rulesAuthenticator(t, records), index, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,6 +387,7 @@ func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 
 type rulesWorkloads struct {
 	resolver            *resolver.Resolver
+	identities          *identitycache.Cache
 	agent               auth.Identity
 	runnerURI, agentURI string
 }
@@ -406,10 +412,72 @@ func testWorkloads(t *testing.T) rulesWorkloads {
 		Namespace: "test-ns", Name: testAgent.Name, CredentialID: agentCredentialID,
 	})
 	return rulesWorkloads{
-		resolver:  policies.WorkloadResolver(t, []string{"test-ns"}, policies.View()),
-		agent:     testAgent,
-		runnerURI: uri,
-		agentURI:  agentURI,
+		resolver:   policies.WorkloadResolver(t, []string{"test-ns"}, policies.View()),
+		identities: policies.View(),
+		agent:      testAgent,
+		runnerURI:  uri,
+		agentURI:   agentURI,
+	}
+}
+
+// With service_delegation naming the Action Service, it runs the Rules and EgressAdmin Actions as an Identity: its own
+// rules, its own decisions and the health. Other decision scopes and the methods that are not Actions are refused. As
+// itself it reads both APIs' reflection, but no admin method it is not a caller of.
+func TestActionServiceRunsActionsAsTheDelegatedIdentityOnly(t *testing.T) {
+	ca := peertesting.NewCA(t)
+	workloads := testWorkloads(t)
+	server, err := newAdminServer(config{settings: &egressconfig.Settings{
+		Forward: testForward(t, ca), AdminGrpcServiceCallers: []string{peertls.AppURI},
+		ServiceDelegation: &delegationconfig.ServiceDelegation{
+			Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+		},
+	}}, admin.ServiceOptions{
+		Decisions: noDecisions{}, WindowSubscriberQueue: 16, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
+	}, rulesAuthenticator(t, workloads.resolver), identityRulesIndex(workloads.agent), workloads.identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, _ := serveAdmin(t, server)
+	actions := ca.Connect(t, address, peertls.ActionsURI, peertls.EgressProxyURI)
+	asAgent := grpcmethods.WithActionDelegation(t, t.Context(), workloads.agent)
+
+	rules, err := egressrulespb.NewEgressRulesServiceClient(actions).GetRules(asAgent, &egressrulespb.GetRulesRequest{})
+	if err != nil || rules.GetIdentity().GetUid() != workloads.agent.UID || len(rules.GetPolicies()) != 1 {
+		t.Fatalf("delegated GetRules: %v, %v", rules, err)
+	}
+	adminClient := egressadminpb.NewEgressAdminServiceClient(actions)
+	own := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_IdentityUid{IdentityUid: workloads.agent.UID}}
+	if _, err := adminClient.ListDecisions(asAgent, &egressadminpb.ListDecisionsRequest{Filter: own}); err != nil {
+		t.Fatalf("delegated ListDecisions of its own Identity: %v", err)
+	}
+	for name, filter := range map[string]*egressadminpb.DecisionFilter{
+		"another Identity": {Scope: &egressadminpb.DecisionFilter_IdentityUid{IdentityUid: "00000000-0000-4000-8000-0000000000ff"}},
+		"a ServiceAccount": {Scope: &egressadminpb.DecisionFilter_Subject{Subject: &identitypb.ServiceAccount{Namespace: "test-ns", Name: "test-environment"}}},
+		"unauthenticated":  {Scope: &egressadminpb.DecisionFilter_Unauthenticated{Unauthenticated: &egressadminpb.Unauthenticated{}}},
+	} {
+		if _, err := adminClient.ListDecisions(asAgent, &egressadminpb.ListDecisionsRequest{Filter: filter}); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("delegated ListDecisions of %s: %v, want PermissionDenied", name, err)
+		}
+	}
+	if health, err := adminClient.GetHealth(asAgent, &egressadminpb.GetHealthRequest{}); err != nil || !health.GetReady() {
+		t.Fatalf("delegated GetHealth: %v, %v", health, err)
+	}
+	actionMethods := auth.ActionMethods(&egressadminpb.EgressAdminService_ServiceDesc)
+	for _, method := range grpcmethods.Of(egressadminpb.EgressAdminService_ServiceDesc) {
+		if !slices.Contains(actionMethods, method.Name) {
+			if err := method.Call(asAgent, actions); status.Code(err) != codes.PermissionDenied {
+				t.Errorf("delegated %s, which is not an Action: %v, want PermissionDenied", method.Name, err)
+			}
+		}
+	}
+
+	if _, err := adminClient.GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Action Service as itself, not an admin caller: %v, want PermissionDenied", err)
+	}
+	for _, service := range []protoreflect.FullName{"agentplane.egress.EgressRulesService", "agentplane.egress.EgressAdminService"} {
+		if _, err := discovery.Service(t.Context(), actions, service); err != nil {
+			t.Errorf("Action Service reflection of %s: %v", service, err)
+		}
 	}
 }
 
@@ -420,7 +488,7 @@ func TestAdminListenerServesHealthWithoutTheAdminGRPCAPI(t *testing.T) {
 	server, err := newAdminServer(
 		config{settings: &egressconfig.Settings{Forward: testForward(t, ca)}},
 		admin.ServiceOptions{Index: readyIndex{}, HistoryHealth: idleHistory{}},
-		rulesAuthenticator(t, testWorkloads(t).resolver), policy.NewIndex(),
+		rulesAuthenticator(t, testWorkloads(t).resolver), policy.NewIndex(), nil,
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -27,18 +27,22 @@ type Service struct {
 
 func NewService(index *policy.Index) *Service { return &Service{index: index} }
 
-// GetRules must be admitted by auth.AnySubject: the Identity caller is read from its admission. Bindings name only
-// Identities, so any other caller is refused.
+// GetRules must be admitted by auth.AnySubject: the Identity caller, direct or delegated, is read from its admission.
+// Bindings name only Identities, so any other caller is refused.
 func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest) (*egressrulespb.GetRulesResponse, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return nil, err
 	}
-	admitted, ok := admission.(auth.IdentityAdmission)
-	if !ok {
+	var identity auth.Identity
+	switch admitted := admission.(type) {
+	case auth.IdentityAdmission:
+		identity = admitted.Caller.Identity
+	case auth.DelegatedServiceIdentityAdmission:
+		identity = admitted.EffectiveCaller
+	default:
 		return nil, status.Error(codes.PermissionDenied, "only an Identity caller has egress rules")
 	}
-	identity := admitted.Caller.Identity
 	response := &egressrulespb.GetRulesResponse{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
 	if response.Policies, err = policiesOf(s.index.ListEffectivePolicies(reader.Identity{UID: identity.UID})); err != nil {
 		slog.Error("egress rules not presentable", "error", err)

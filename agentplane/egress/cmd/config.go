@@ -127,5 +127,10 @@ func validateConfig(c config) error {
 	if err := auth.ValidateServiceCallers(c.settings.GetAdminGrpcServiceCallers()); err != nil {
 		return fmt.Errorf("invalid admin_grpc_service_callers: %w", err)
 	}
+	if d := c.settings.GetServiceDelegation(); d != nil {
+		if err := auth.ServiceDelegationFromConfig(d).Validate(); err != nil {
+			return fmt.Errorf("service_delegation: %w", err)
+		}
+	}
 	return identitycache.PeerFromConfig(c.settings.GetPolicyService()).Validate(peertls.EgressProxyURI)
 }
