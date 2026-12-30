@@ -1,9 +1,9 @@
 ---
 name: current_state
 description: >
-  Remove legacy leftovers from Ducktape so the repo describes only what runs now: rollback and
-  compatibility code, old protocols and formats, retired columns, finished migrations (squashed
-  into baselines), met CLEANUP tombstones, and docs about past states. Decides what is safe from
+  Remove legacy leftovers of every kind from Ducktape so the repo describes only what runs now:
+  databases and migrations (squashed into baselines), stored and wire formats, APIs, code, config,
+  infrastructure, UI, tests and docs. Decides what is safe from
   each app's Compatibility section plus live cluster evidence, and opens PRs tagged #current-state.
   Where no policy covers a promising removal, opens a proposal PR that states the unknowns.
   Use when asked to drop legacy, squash migrations, clean up after a rollout, or sweep an app.
@@ -35,6 +35,20 @@ Then look at what is already in flight, before searching for candidates:
 GitHub search ignores `#`, so search PRs by label. Find merged work with `git log --grep='#current-state'`.
 
 ## 2. Find candidates
+
+Anything in the repo can be a leftover. In a sweep, look at every area; the examples are not limits:
+
+- **Databases:** columns, tables, indexes, enum values, views, triggers, functions, migrations, backfills.
+- **Formats:** stored JSON and protobuf, files, object keys, cache entries, queue and event payloads, cookies, tokens.
+- **APIs:** HTTP routes, RPCs, MCP tools, webhooks, CLI commands and flags, and their fields, versions and clients.
+- **Code:** branches, shims, adapters, feature flags, unused modules and dependencies.
+- **Config and infrastructure:** settings, environment variables, secrets, manifests, CRD fields and versions, RBAC,
+  Terraform `moved` and `removed` blocks, CI jobs, images, Nix options.
+- **UI:** views of retired data, browser storage keys, redirects.
+- **Tests:** fixtures, snapshots and cases for old forms.
+- **Docs:** READMEs, specs, plans, runbooks, comments, prompts, skills, dashboards and alerts.
+
+Ways to find them:
 
 - `CLEANUP(` tombstones whose gate is now met.
 - Words such as `legacy`, `compat`, `deprecated`, `older`, `previous image`, `rollback`, `fallback`, `for one release`.
