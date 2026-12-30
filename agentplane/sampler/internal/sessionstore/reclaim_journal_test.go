@@ -12,6 +12,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -188,7 +189,7 @@ func TestReclaimedSessionContinuesWithHistoryOffline(t *testing.T) {
 	if err != nil || !bytes.Contains(previousWire, []byte(originalInput)) {
 		t.Fatalf("previous provider attempt omitted the original input: %v", err)
 	}
-	if err := store.Finish(ctx, owner, previousID, map[string]any{"status": "complete"}, nil, nil); err != nil {
+	if err := store.Finish(ctx, owner, previousID, testsupport.ResponsesResult(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.FinishCommand(ctx, owner, session.ID, command.GetCommandId(), TurnDone); err != nil {
@@ -278,7 +279,7 @@ func TestReclaimedSessionContinuesWithHistoryOffline(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Finish(ctx, owner, retry, map[string]any{"status": "complete"}, nil, nil); !errors.As(err, new(*LostOwnershipError)) {
+	if err := store.Finish(ctx, owner, retry, testsupport.ResponsesResult(), nil, nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("lost owner completed settled attempt: %v", err)
 	}
 	entries, err := store.Events(ctx, session.ID, tail, 256)

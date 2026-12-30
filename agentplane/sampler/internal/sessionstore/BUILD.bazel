@@ -15,6 +15,7 @@ go_library(
         "execution_context.go",
         "exporter_outbox.go",
         "host_status.go",
+        "intent_outcomes.go",
         "intents.go",
         "inventory_journal.go",
         "journal_audit.go",

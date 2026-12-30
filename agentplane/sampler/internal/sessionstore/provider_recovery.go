@@ -58,10 +58,7 @@ func (s *Store) ReadProviderFinish(ctx context.Context, owner Owner, intentID st
 		state.ResultStatus = resultStatus
 		pending := pendingMatches(conversation.Pending, intentID, PendingIntentKind(kind))
 		state.Open = unresolved && pending
-		// Finish stores the provider audit directly (which may contain nested provider status
-		// fields), while every sampler-owned rejection/abandonment has a top-level status key.
-		// Presence, rather than a non-empty value, keeps malformed or future terminal markers
-		// from being mistaken for a successful commit.
+		// A rejection, abandonment or interruption records a status on the attempt; a provider's result records none.
 		state.Completed = !unresolved && !hasResultStatus && !pending
 		return nil
 	})

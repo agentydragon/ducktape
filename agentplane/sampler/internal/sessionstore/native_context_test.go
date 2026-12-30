@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/proto"
@@ -185,7 +186,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := json.RawMessage(`{"type":"function_call","call_id":"checkpoint-call","name":"exec","arguments":"{}"}`)
-	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{record}, nil); err != nil {
+	if err := store.Finish(ctx, owner, sampling, testsupport.ResponsesResult(), []json.RawMessage{record}, nil); err != nil {
 		t.Fatal(err)
 	}
 	checkSource("settlement")
@@ -414,7 +415,7 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			}
 			store = New(postgres.Open(t, dsn), store.operationTimeout, testSettings())
 			replacement := compactedSummary(t, api)
-			if err := store.FinishCompaction(ctx, owner, compaction, map[string]any{}, conversation.Context(), replacement, nil); err != nil {
+			if err := store.FinishCompaction(ctx, owner, compaction, testsupport.ResponsesResult(), conversation.Context(), replacement, nil); err != nil {
 				t.Fatal(err)
 			}
 			if replacement.RecordCount() != 1 {
@@ -474,11 +475,11 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.Finish(ctx, owner, retry, map[string]any{}, []json.RawMessage{modelCall}, nil); !errors.As(err, new(*protocol.UnknownEffectError)) {
+			if err := store.Finish(ctx, owner, retry, testsupport.ResponsesResult(), []json.RawMessage{modelCall}, nil); !errors.As(err, new(*protocol.UnknownEffectError)) {
 				t.Fatalf("reused archived call ID: %v", err)
 			}
 			nextCall := bytes.ReplaceAll(modelCall, []byte("async-call"), []byte("next-call"))
-			if err := store.Finish(ctx, owner, retry, map[string]any{}, []json.RawMessage{nextCall}, nil); err != nil {
+			if err := store.Finish(ctx, owner, retry, testsupport.ResponsesResult(), []json.RawMessage{nextCall}, nil); err != nil {
 				t.Fatal(err)
 			}
 			reloaded := snapshotFixtureRead(t, store, owner)
@@ -533,7 +534,7 @@ func TestCompactionBoundsColdReadsAndKeepsTurnState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Finish(ctx, owner, id, map[string]any{}, []json.RawMessage{json.RawMessage(snapshotFixtureReply)}, nil); err != nil {
+	if err := store.Finish(ctx, owner, id, testsupport.ResponsesResult(), []json.RawMessage{json.RawMessage(snapshotFixtureReply)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshotFixtureRead(t, store, owner)
@@ -620,7 +621,7 @@ func TestCompactionAdoptionHistoryAndSnapshot(t *testing.T) {
 	expireLease(t, store, session)
 	next := claim(t, store, session)
 	for _, stale := range []Owner{owner, next} {
-		err := store.FinishCompaction(ctx, stale, id, map[string]any{}, second.Context(), second.Context(), nil)
+		err := store.FinishCompaction(ctx, stale, id, testsupport.ResponsesResult(), second.Context(), second.Context(), nil)
 		if !errors.As(err, new(*LostOwnershipError)) {
 			t.Fatalf("adopting a previous generation's result: %v", err)
 		}

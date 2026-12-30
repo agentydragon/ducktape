@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"maps"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
@@ -412,15 +411,14 @@ func (s *Store) PendingInterrupts(ctx context.Context, owner Owner) ([]string, e
 	return ids, err
 }
 
-func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestIDs []string, result map[string]any) error {
-	if len(requestIDs) == 0 {
+func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestIDs []string, result *intentrecord.InterruptResult) error {
+	if len(requestIDs) == 0 || result == nil {
 		return protocol.ErrInvalid
 	}
-	cleanupComplete, ok := result["cleanup_complete"].(bool)
-	if !ok {
-		return protocol.ErrInvalid
-	}
-	resultWire, err := marshal(result)
+	cleanupComplete := result.CleanupComplete
+	applied, err := proto.MarshalOptions{Deterministic: true}.Marshal(&intentrecord.TurnInterruptResult{
+		Outcome: &intentrecord.TurnInterruptResult_Applied{Applied: result},
+	})
 	if err != nil {
 		return err
 	}
@@ -447,7 +445,7 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 		}
 		for _, requestID := range requestIDs {
 			rowsAffected, err := q.SetInterruptResult(ctx, sqlcdb.SetInterruptResultParams{
-				Result: resultWire, InterruptID: requestID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation),
+				Result: applied, InterruptID: requestID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation),
 			})
 			if err != nil {
 				return err
@@ -464,17 +462,20 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 				return err
 			}
 			activeCall = intent.CallID
-			interrupted := map[string]any{"status": "interrupted", "partial_effects_possible": true}
-			maps.Copy(interrupted, result)
-			wire, err := marshal(interrupted)
-			if err != nil {
-				return err
+			interrupted := &intentrecord.Interrupted{Turn: result}
+			switch intent.Kind {
+			case IntentSampling, IntentCompaction:
+				err = writeProviderIntentResult(ctx, tx, pendingID, &intentrecord.ProviderResult{
+					Outcome: &intentrecord.ProviderResult_Interrupted{Interrupted: interrupted},
+				}, true)
+			case IntentCell:
+				err = setIntentResult(ctx, tx, pendingID, &intentrecord.CellResult{Outcome: &intentrecord.CellResult_Interrupted{Interrupted: interrupted}})
+			case IntentInterrupt:
+				err = setIntentResult(ctx, tx, pendingID, result)
+			default:
+				err = fmt.Errorf("pending intent %s has kind %s", pendingID, intent.Kind)
 			}
-			if intent.Kind == IntentSampling || intent.Kind == IntentCompaction {
-				if err := writeProviderIntentResult(ctx, tx, pendingID, wire, true); err != nil {
-					return err
-				}
-			} else if err := q.SetIntentResult(ctx, wire, pendingID); err != nil {
+			if err != nil {
 				return err
 			}
 			if intent.Kind == IntentSampling {
@@ -487,8 +488,11 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			}
 		} else if !cleanupComplete {
 			id := uuid.NewString()
-			request := map[string]any{"kind": IntentInterrupt, "requests": requestIDs}
-			requestWire, err := marshal(request)
+			requestWire, err := proto.Marshal(&intentrecord.InterruptRequest{InterruptIds: requestIDs})
+			if err != nil {
+				return err
+			}
+			resultWire, err := proto.Marshal(result)
 			if err != nil {
 				return err
 			}
@@ -523,20 +527,11 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 					return fmt.Errorf("intent %s has no effect kind", intent.ID)
 				}
 				kind := IntentKind(*intent.EffectKind)
-				var interrupted proto.Message
-				switch kind {
-				case IntentExecutor:
-					interrupted = &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Interrupted{Interrupted: &executorintent.Interrupted{}}}
-				case IntentTool:
-					interrupted = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Interrupted{Interrupted: &intentrecord.Interrupted{}}}
-				case IntentInterruptProcess:
-					interrupted = &intentrecord.ProcessInterruptResult{Outcome: &intentrecord.ProcessInterruptResult_Interrupted{Interrupted: &intentrecord.Interrupted{}}}
+				interrupted, err := interruptedResult(kind)
+				if err != nil {
+					return err
 				}
-				if interrupted != nil {
-					if err := settleProtoIntent(ctx, tx, intent.ID, kind, interrupted); err != nil {
-						return err
-					}
-				} else if err := settleEffectResult(ctx, tx, intent.ID, kind, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
+				if err := settleIntent(ctx, tx, intent.ID, kind, interrupted); err != nil {
 					return err
 				}
 				if kind == IntentSampling {

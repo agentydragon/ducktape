@@ -56,9 +56,11 @@ async def assert_intents_settled(store: Store, session_id: str) -> None:
             pending = [(i.id, i.request.get("kind")) for i in await store.intents() if i.result is None]
             pending_executor = [i.id for i in await store.executor_intents() if i.result is None]
             pending_tool = [i.id for i in await store.tool_intents() if i.result is None]
+            pending_cell = [i.id for i in await store.cell_intents() if i.result is None]
             assert not pending
             assert not pending_executor
             assert not pending_tool
+            assert not pending_cell
     assert not (await store.get_session(session_id)).blocked
 
 
@@ -66,6 +68,7 @@ async def assert_all_intents_settled(store: Store) -> None:
     assert all(intent.result is not None for intent in await store.intents())
     assert all(intent.result is not None for intent in await store.executor_intents())
     assert all(intent.result is not None for intent in await store.tool_intents())
+    assert all(intent.result is not None for intent in await store.cell_intents())
 
 
 def wait_for_host_pid(directory: Path) -> int:
@@ -334,11 +337,15 @@ async def test_turn_outcomes_preserve_safe_continuation(
         sampling_intents = await store.assert_abandoned_attempts(
             "first", "sampling", await store.intents(), count=attempts
         )
-        failure_class = "transient" if failure in {"429", "503", "partial"} else "permanent"
+        failure_class = (
+            intent_record_pb2.PROVIDER_FAILURE_CLASS_TRANSIENT
+            if failure in {"429", "503", "partial"}
+            else intent_record_pb2.PROVIDER_FAILURE_CLASS_PERMANENT
+        )
         assert all(
             intent.result is not None
-            and intent.result.get("failure_class") == failure_class
-            and intent.result.get("failure_reason")
+            and intent.result.abandoned.failure_class == failure_class
+            and intent.result.abandoned.failure_reason
             for intent in sampling_intents
         )
         if failure == "partial":
@@ -661,13 +668,8 @@ async def test_host_loss_settles_and_resets_javascript_session(
             with attempt:
                 settled = await store.get_session(request.session_id)
                 assert not settled.blocked, f"{settled=}"
-        abandoned = [
-            intent
-            for intent in await store.intents()
-            if intent.result is not None and intent.result.get("status") == "abandoned"
-        ]
-        assert {intent.request.get("kind") for intent in abandoned} == {"cell"}
-        assert all(intent.result is not None and intent.result.get("automatic_replay") is False for intent in abandoned)
+        assert [i for i in await store.cell_intents() if i.result is not None and i.result.HasField("abandoned")]
+        assert not [i for i in await store.intents() if i.result is not None and i.result.HasField("abandoned")]
         assert not [i for i in await store.tool_intents() if i.result is not None and i.result.HasField("abandoned")]
 
         # Operator recovery stays authenticated and has nothing left to recover.

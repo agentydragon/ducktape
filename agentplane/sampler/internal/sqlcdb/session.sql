@@ -62,5 +62,6 @@ SELECT ss.id, ss.source_id, ss.cursor, ss.configuration, ss.setup_state, ss.bloc
     EXISTS (SELECT 1 FROM sampler_intent x WHERE x.conversation_id = c.id AND x.result_json IS NULL AND x.result_proto IS NULL) AS intent,
     EXISTS (SELECT 1 FROM sampler_cell x WHERE x.conversation_id = c.id AND x.status = 'live') AS cell,
     EXISTS (SELECT 1 FROM sampler_process x WHERE x.conversation_id = c.id AND x.status NOT IN ('exited', 'exited_unread', 'abandoned')) AS process,
-    EXISTS (SELECT 1 FROM sampler_interrupt x WHERE x.conversation_id = c.id AND x.result_json IS NULL) AS interrupt
+    EXISTS (SELECT 1 FROM sampler_interrupt x WHERE x.conversation_id = c.id AND x.result_json IS NULL AND x.result_proto IS NULL)
+        AS interrupt
 FROM sampler_session ss JOIN sampler_conversation c ON c.id = ss.conversation_id WHERE ss.id = sqlc.arg(session_id)::text;

@@ -2,6 +2,8 @@ package protocol
 
 import (
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 )
 
 // ToolInvocation is a provider-neutral projection of a model tool call. SourceRecord is the
@@ -13,6 +15,13 @@ type ToolInvocation struct {
 	Name         string       `json:"name"`
 	Input        string       `json:"input"`
 	SourceRecord int          `json:"source_record,omitempty"`
+}
+
+// Proto is the call as intent records store it.
+func (call ToolInvocation) Proto() *intentrecord.ToolCall {
+	return &intentrecord.ToolCall{
+		Encoding: string(call.Encoding), CallId: call.CallID, Name: call.Name, Input: call.Input, SourceRecord: int64(call.SourceRecord),
+	}
 }
 
 // MatchesRecord checks a result against its native call. A result without

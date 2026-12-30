@@ -21,6 +21,7 @@ import (
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
@@ -212,7 +213,7 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 
 	var attempts, abandoned, committed, configuredBudget int
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*),count(*) FILTER (WHERE a.result_status='abandoned'),
-		count(*) FILTER (WHERE result_json IS NOT NULL AND NOT a.has_result_status),
+		count(*) FILTER (WHERE result_proto IS NOT NULL AND NOT a.has_result_status),
 		count(*) FILTER (WHERE COALESCE(a.budget_at_retry,s.budget)=$2) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
 		WHERE s.command_id=$1 AND s.kind='sampling'`, commandID, attemptBudget).Scan(&attempts, &abandoned, &committed, &configuredBudget); err != nil {
 		t.Fatal(err)
@@ -287,11 +288,16 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 				}
 			}
 			failed := waitProviderCommandOutcome(t, store, session.ID, failedCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
-			var lastAttemptReason string
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json->>'failure_reason' FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
-				WHERE s.command_id=$1 AND a.attempt_no=$2`, failedCommandID, tc.attempts).Scan(&lastAttemptReason); err != nil {
+			var lastAttemptWire []byte
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+				WHERE s.command_id=$1 AND a.attempt_no=$2`, failedCommandID, tc.attempts).Scan(&lastAttemptWire); err != nil {
 				t.Fatal(err)
 			}
+			lastAttempt := &intentrecord.ProviderResult{}
+			if err := proto.Unmarshal(lastAttemptWire, lastAttempt); err != nil {
+				t.Fatal(err)
+			}
+			lastAttemptReason := lastAttempt.GetAbandoned().GetFailureReason()
 			if lastAttemptReason == "" || !strings.Contains(failed.FailureReason, lastAttemptReason) {
 				t.Fatalf("command failure reason %q does not report the last attempt's reason %q", failed.FailureReason, lastAttemptReason)
 			}
@@ -446,13 +452,15 @@ func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
-		var cancelled bool
-		err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE((result_json->>'provider_cancelled')::boolean, false)
-			FROM sampler_interrupt WHERE id=$1`, id).Scan(&cancelled)
-		if err != nil {
+		var wire []byte
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_interrupt WHERE id=$1`, id).Scan(&wire); err != nil {
 			t.Fatal(err)
 		}
-		return cancelled, "waiting for the active turn to acknowledge the interrupt"
+		result := &intentrecord.TurnInterruptResult{}
+		if err := proto.Unmarshal(wire, result); err != nil {
+			t.Fatal(err)
+		}
+		return result.GetApplied().GetProviderCancelled(), "waiting for the active turn to acknowledge the interrupt"
 	})
 }
 

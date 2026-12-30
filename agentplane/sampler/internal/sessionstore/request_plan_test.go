@@ -15,6 +15,7 @@ import (
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -117,7 +118,7 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 				if samplersettings.API(config) == protocol.APIStyleResponses && turn == 0 {
 					reply = []json.RawMessage{json.RawMessage(`{"type":"reasoning","id":"fixture-reasoning","summary":[],"encrypted_content":"fixture-opaque-reasoning"}`)}
 				}
-				if err := store.Finish(t.Context(), owner, id, map[string]any{}, reply, nil); err != nil {
+				if err := store.Finish(t.Context(), owner, id, testsupport.ResponsesResult(), reply, nil); err != nil {
 					t.Fatal(err)
 				}
 				if samplersettings.API(config) == protocol.APIStyleResponses && turn == 1 {
@@ -220,7 +221,8 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishCompaction(ctx, owner, intent, audit, original, replacement, func(candidate protocol.Context) error {
+	result := &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_ChatCompletions{ChatCompletions: audit.Proto()}}
+	if err := store.FinishCompaction(ctx, owner, intent, result, original, replacement, func(candidate protocol.Context) error {
 		return plan.CheckReduction(candidate.(*chatcompletions.Context))
 	}); err != nil {
 		t.Fatal(err)

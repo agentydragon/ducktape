@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -71,7 +72,7 @@ func sessionAuthorization(connection *samplerconfig.Connection, attribution prov
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: attribution.SessionID}},
 	})
 	if err != nil {
-		return "", nil, &protocol.KnownFailureError{Message: "Could not encode the delegation envelope for the provider request.", Evidence: map[string]any{"reason": "delegation envelope invalid", "error": err.Error(), "dispatched": false}}
+		return "", nil, &protocol.KnownFailureError{Message: "Could not encode the delegation envelope for the provider request.", Evidence: &intentrecord.Failure{Reason: "delegation envelope invalid", Error: err.Error(), Dispatched: new(false)}}
 	}
 	headers := map[string]string{auth.DelegationMetadataKey: encoded}
 	if serviceSVID {
@@ -82,8 +83,8 @@ func sessionAuthorization(connection *samplerconfig.Connection, attribution prov
 
 type sampleResult struct {
 	Records []json.RawMessage
-	// Audit is the adapter's native stored intent result.
-	Audit         any
+	// Audit is the stored intent result.
+	Audit         *intentrecord.ProviderResult
 	ContextTokens *int
 	// ResponseID is the provider's ID for the response, which a later request can continue.
 	ResponseID string
@@ -183,7 +184,8 @@ func responsesResult(response *responses.Response) (*sampleResult, error) {
 		return nil, err
 	}
 	return &sampleResult{
-		Records: records, Audit: audit, ContextTokens: response.Terminal.TotalTokens(), ResponseID: response.Terminal.ID(),
+		Records: records, Audit: &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Responses{Responses: audit}},
+		ContextTokens: response.Terminal.TotalTokens(), ResponseID: response.Terminal.ID(),
 	}, nil
 }
 
@@ -207,7 +209,8 @@ func (a anthropicAdapter) sample(ctx context.Context, client *http.Client, conne
 		return nil, nil, err
 	}
 	return response, &sampleResult{
-		Records: []json.RawMessage{response.Message}, Audit: audit, ContextTokens: response.ContextTokens, ResponseID: response.ID(),
+		Records: []json.RawMessage{response.Message}, Audit: &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Anthropic{Anthropic: audit}},
+		ContextTokens: response.ContextTokens, ResponseID: response.ID(),
 	}, nil
 }
 
@@ -219,7 +222,7 @@ func (a anthropicAdapter) Sample(ctx context.Context, client *http.Client, conne
 func readProviderCredential(connection *samplerconfig.Connection) (string, error) {
 	credential, err := samplersettings.ReadCredential(connection.GetAuth())
 	if err != nil {
-		return "", &protocol.KnownFailureError{Message: "The provider credential for this model route is unavailable.", Evidence: map[string]any{"reason": "provider credential unavailable", "error": err.Error(), "dispatched": false}}
+		return "", &protocol.KnownFailureError{Message: "The provider credential for this model route is unavailable.", Evidence: &intentrecord.Failure{Reason: "provider credential unavailable", Error: err.Error(), Dispatched: new(false)}}
 	}
 	return credential, nil
 }
@@ -290,7 +293,8 @@ func (a chatAdapter) sample(ctx context.Context, client *http.Client, connection
 	if err != nil {
 		return nil, nil, err
 	}
-	return response, &sampleResult{Records: []json.RawMessage{response.Record}, Audit: response.Audit, ContextTokens: response.ContextTokens}, nil
+	audit := &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_ChatCompletions{ChatCompletions: response.Audit.Proto()}}
+	return response, &sampleResult{Records: []json.RawMessage{response.Record}, Audit: audit, ContextTokens: response.ContextTokens}, nil
 }
 
 func (a chatAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {

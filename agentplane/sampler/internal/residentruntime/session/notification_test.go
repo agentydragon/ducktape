@@ -28,6 +28,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
@@ -70,18 +71,8 @@ func TestNotificationFollowsStepOutputsAndTurnEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "exec-call", Name: "exec", Input: "notify('progress')"}
-	if err := store.Finish(t.Context(), owner, sampling, map[string]any{}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+	if err := store.Finish(t.Context(), owner, sampling, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, call), nil); err != nil {
 		t.Fatal(err)
-	}
-	cell, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.QueueNotification(t.Context(), owner, "exec-call", "cell", "progress"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DrainNotifications(t.Context(), owner); !errors.Is(err, protocol.ErrPrecondition) {
-		t.Fatalf("drain before the step's own output was recorded: %v", err)
 	}
 	conversation, err := store.Read(t.Context(), owner)
 	if err != nil {
@@ -90,6 +81,16 @@ func TestNotificationFollowsStepOutputsAndTurnEnd(t *testing.T) {
 	invocation, err := conversation.Transcript.FindCall("exec-call")
 	if err != nil {
 		t.Fatal(err)
+	}
+	cell, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: &invocation}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.QueueNotification(t.Context(), owner, "exec-call", "cell", "progress"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DrainNotifications(t.Context(), owner); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("drain before the step's own output was recorded: %v", err)
 	}
 	toolResult := sessionstore.ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "final"}}}
 	if err := store.FinishTool(t.Context(), owner, cell, invocation, toolResult); err != nil {
@@ -160,7 +161,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				} else {
 					records = []json.RawMessage{json.RawMessage(`{"id":"msg-1","type":"message","role":"assistant","content":[{"type":"tool_use","id":"call-1","name":"exec","input":{"code":"text(1)"}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}}`)}
 				}
-				if err := store.Finish(t.Context(), owner, sampling, map[string]any{"id": "response"}, records, nil); err != nil {
+				if err := store.Finish(t.Context(), owner, sampling, testsupport.ResponsesResult(), records, nil); err != nil {
 					t.Fatal(err)
 				}
 				noticeText := "retained exec-server session was definitively lost"
@@ -187,11 +188,11 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				if err != nil || len(beforeResult) == 0 {
 					t.Fatalf("notice was appended before pending tool result: records=%d err=%v", len(beforeResult), err)
 				}
-				cell, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell}, nil, nil)
+				call, err := conversation.Transcript.FindCall("call-1")
 				if err != nil {
 					t.Fatal(err)
 				}
-				call, err := conversation.Transcript.FindCall("call-1")
+				cell, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: &call}, nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -267,7 +268,7 @@ func TestNotificationIsDiscardedWhenTurnDoesNotComplete(t *testing.T) {
 			var err error
 			if ending == "failed" {
 				commandID := "turn"
-				err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Message: "fixture failure", Evidence: map[string]any{"reason": "fixture failure"}})
+				err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Message: "fixture failure", Evidence: &intentrecord.Failure{Reason: "fixture failure"}})
 			} else {
 				err = store.FinishCommand(t.Context(), owner, session.ID, "turn", sessionstore.TurnResult(ending))
 			}

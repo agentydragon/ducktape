@@ -15,6 +15,7 @@ import (
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -65,9 +66,12 @@ func TestAuditKeepsMessageSummaryWithoutTransientEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"context_tokens":17,"http_status":200,"provider_request_id":"req_fixture","response":{"id":"msg_fixture","model":"fixture-model","stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":6,"provider_usage":{"cache":9007199254740993}}}}`
-	if got := string(wiretest.MustMarshalJSON(t, audit)); got != want {
-		t.Fatalf("audit = %s, want %s", got, want)
+	want := &intentrecord.AnthropicResult{
+		ContextTokens: new(int32(17)), HttpStatus: 200, ProviderRequestId: "req_fixture",
+		Response: []byte(`{"id":"msg_fixture","model":"fixture-model","stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":6,"provider_usage":{"cache":9007199254740993}}}`),
+	}
+	if !proto.Equal(audit, want) {
+		t.Fatalf("audit = %v, want %v", audit, want)
 	}
 	if eventJSON := string(wiretest.MustMarshalJSON(t, response.Events)); !strings.Contains(eventJSON, `"provider_event_marker":"fixture"`) {
 		t.Fatalf("transient per-event evidence was lost: %s", eventJSON)
@@ -75,10 +79,9 @@ func TestAuditKeepsMessageSummaryWithoutTransientEvents(t *testing.T) {
 }
 
 func TestCompactionFailureDiagnosticsKeepTransientEvents(t *testing.T) {
-	tokens := 17
-	audit := &Audit{
-		Response:      json.RawMessage(`{"id":"msg_fixture","provider_terminal_marker":"fixture"}`),
-		ContextTokens: &tokens, HTTPStatus: 200, ProviderRequestID: "req_fixture",
+	audit := &intentrecord.AnthropicResult{
+		Response:      []byte(`{"id":"msg_fixture","provider_terminal_marker":"fixture"}`),
+		ContextTokens: new(int32(17)), HttpStatus: 200, ProviderRequestId: "req_fixture",
 	}
 	events := []json.RawMessage{json.RawMessage(`{"type":"message_start","provider_event_marker":"fixture"}`)}
 	plan := &CompactionPlan{original: &Context{}}
@@ -87,11 +90,9 @@ func TestCompactionFailureDiagnosticsKeepTransientEvents(t *testing.T) {
 	if !errors.As(err, &known) {
 		t.Fatalf("invalid compaction error=%v; want a known rejection", err)
 	}
-	got := string(wiretest.MustMarshalJSON(t, known.Evidence["response"]))
-	for _, marker := range []string{`"events":[{"type":"message_start"`, `"provider_event_marker":"fixture"`, `"provider_terminal_marker":"fixture"`, `"http_status":200`, `"provider_request_id":"req_fixture"`} {
-		if !strings.Contains(got, marker) {
-			t.Fatalf("compaction failure diagnostics lost %s: %s", marker, got)
-		}
+	if got := known.Evidence.GetResult().GetAnthropic(); !proto.Equal(got, audit) ||
+		len(known.Evidence.GetEvents()) != 1 || string(known.Evidence.GetEvents()[0]) != string(events[0]) {
+		t.Fatalf("compaction failure diagnostics lost the result or its events: %v", known.Evidence)
 	}
 }
 
@@ -106,7 +107,7 @@ func TestSuccessfulCompactionKeepsRetainedRecordOrigins(t *testing.T) {
 	}
 	plan := &CompactionPlan{original: original, cut: 1}
 	records := []json.RawMessage{json.RawMessage(`{"id":"msg_compacted","type":"message","role":"assistant","content":[{"type":"compaction","content":"summary","signature":"sig_fixture"}],"stop_reason":"compaction"}`)}
-	replacement, err := plan.Apply(records, &Audit{Response: json.RawMessage(`{"id":"msg_compacted"}`)}, nil, "fixture-compaction")
+	replacement, err := plan.Apply(records, &intentrecord.AnthropicResult{Response: []byte(`{"id":"msg_compacted"}`)}, nil, "fixture-compaction")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -535,11 +536,23 @@ func settleTurnInterrupts(ctx context.Context, tx *sql.Tx, session *Session, res
 	if session.ActiveTurn == nil {
 		return nil
 	}
-	wire, err := marshal(map[string]any{"status": "not_applied", "reason": "target turn ended", "turn_result": string(result)})
+	ended, ok := endedTurnResults[result]
+	if !ok {
+		return fmt.Errorf("turn result %q does not end a turn", result)
+	}
+	wire, err := proto.Marshal(&intentrecord.TurnInterruptResult{Outcome: &intentrecord.TurnInterruptResult_TargetTurnEnded{TargetTurnEnded: ended}})
 	if err != nil {
 		return err
 	}
 	return sqlcdb.New(tx).SettleTurnInterrupts(ctx, wire, session.ConversationID, *session.ActiveTurn)
+}
+
+var endedTurnResults = map[TurnResult]intentrecord.TurnResult{
+	TurnDone:           intentrecord.TurnResult_TURN_RESULT_DONE,
+	TurnInterrupted:    intentrecord.TurnResult_TURN_RESULT_INTERRUPTED,
+	TurnEffectsUnknown: intentrecord.TurnResult_TURN_RESULT_EFFECTS_UNKNOWN,
+	TurnCompact:        intentrecord.TurnResult_TURN_RESULT_COMPACT,
+	TurnFailed:         intentrecord.TurnResult_TURN_RESULT_FAILED,
 }
 
 func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, reason string) error {

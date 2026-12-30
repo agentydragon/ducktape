@@ -201,7 +201,7 @@ func TestCompactionRefreshesEnvironmentInNativeOrder(t *testing.T) {
 				t.Fatal(err)
 			}
 			today = today.AddDate(0, 0, 1)
-			audit := map[string]any{"response": "complete"}
+			audit := testsupport.ResponsesResult()
 			if tc.api == protocol.APIStyleChatCompletions {
 				rejected := errors.New("compaction replacement rejected by provider policy")
 				err := store.FinishCompaction(ctx, owner, intent, audit, original.Context(), replacement, func(candidate protocol.Context) error {

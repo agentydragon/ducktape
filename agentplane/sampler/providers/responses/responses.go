@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/journal/responsesummary"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -333,19 +334,15 @@ type Response struct {
 }
 
 // Audit is the stored result of a Responses sampling or compaction intent: the terminal response's summary.
-type Audit struct {
-	Response json.RawMessage `json:"response"`
-}
-
-func (response Response) Audit() (*Audit, error) {
+func (response Response) Audit() (*intentrecord.ResponsesResult, error) {
 	if response.Terminal == nil {
-		return &Audit{}, nil
+		return &intentrecord.ResponsesResult{}, nil
 	}
 	summary, err := responsesummary.JSON(response.Terminal.Raw)
 	if err != nil {
 		return nil, fmt.Errorf("summarize Responses terminal response: %w", err)
 	}
-	return &Audit{Response: summary}, nil
+	return &intentrecord.ResponsesResult{Response: summary}, nil
 }
 
 func Message(role Role, text string) (Item, error) {

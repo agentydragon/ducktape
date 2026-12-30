@@ -21,6 +21,7 @@ go_library(
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/sampler:config_go_proto",
+        "//agentplane/sampler/internal/intentrecord",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/responses",

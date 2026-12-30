@@ -489,7 +489,8 @@ func (e *Executor) StopDispatch() {
 	e.dispatchMu.Unlock()
 }
 
-func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map[string]any, error) {
+// InterruptAll terminates every running process and reports each by process ID.
+func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map[string]*intentrecord.ProcessStop, error) {
 	e.dispatchMu.Lock()
 	e.stopping = true
 	state, err := e.store.ExecutionState(ctx, e.owner)
@@ -497,7 +498,7 @@ func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map
 	if err != nil {
 		return nil, err
 	}
-	outcomes := map[string]any{}
+	outcomes := map[string]*intentrecord.ProcessStop{}
 	for _, process := range state.Processes {
 		if process.Status == executionstate.ProcessExitedUnread || process.Status == executionstate.ProcessExited {
 			continue
@@ -515,12 +516,11 @@ func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map
 			result, readErr := e.readProcess(ctx, process.ID, 3000)
 			lock.Unlock()
 			if readErr == nil && result.exited {
-				output := tooloutput.LossyUTF8(result.output.WithOmissionMarker())
-				outcomes[process.ID] = map[string]any{"exit_observed": true, "result": map[string]any{"output": output, "exit_code": result.exitCode}}
-				exited := &intentrecord.ExitedProcess{Output: output}
+				exited := &intentrecord.ExitedProcess{Output: tooloutput.LossyUTF8(result.output.WithOmissionMarker())}
 				if result.exitCode != nil {
 					exited.ExitCode = new(int32(*result.exitCode))
 				}
+				outcomes[process.ID] = &intentrecord.ProcessStop{Outcome: &intentrecord.ProcessStop_Exited{Exited: exited}}
 				if err := e.store.FinishProcessInterruptIntent(ctx, e.owner, intent, &intentrecord.ProcessInterruptResult{
 					Outcome: &intentrecord.ProcessInterruptResult_Exited{Exited: exited},
 				}); err != nil {
@@ -530,7 +530,7 @@ func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map
 			}
 			terminateErr = readErr
 		}
-		outcomes[process.ID] = map[string]any{"exit_observed": false, "effects_unknown": true, "error": fmt.Sprint(terminateErr)}
+		outcomes[process.ID] = &intentrecord.ProcessStop{Outcome: &intentrecord.ProcessStop_Error{Error: fmt.Sprint(terminateErr)}}
 	}
 	return outcomes, nil
 }

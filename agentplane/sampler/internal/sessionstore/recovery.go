@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,7 +12,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
@@ -394,38 +392,11 @@ const hostLossProviderFailureReason = "the sampler host running this provider at
 func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
 	intentID string, kind IntentKind, reconciliation *eventpb.Event, suppression ProviderRetrySuppression,
 ) error {
-	var abandonedProto proto.Message
-	switch kind {
-	case IntentExecutor:
-		abandonedProto = &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Abandoned{Abandoned: &executorintent.Abandoned{}}}
-	case IntentTool:
-		abandonedProto = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Abandoned{Abandoned: &intentrecord.Abandoned{}}}
-	case IntentInterruptProcess:
-		abandonedProto = &intentrecord.ProcessInterruptResult{Outcome: &intentrecord.ProcessInterruptResult_Abandoned{Abandoned: &intentrecord.Abandoned{}}}
-	}
-	if abandonedProto != nil {
-		if err := settleProtoIntent(ctx, tx, intentID, kind, abandonedProto); err != nil {
-			return err
-		}
-		_, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandonedProto)
-		return err
-	}
-	abandoned := map[string]any{"status": IntentResultAbandoned, "remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(), "automatic_replay": false}
-	if kind == IntentSampling || kind == IntentCompaction {
-		abandoned["provider_completion_unknown"] = true
-		abandoned["output_committed"] = false
-		if suppression != "" {
-			abandoned["provider_retry_suppressed"] = string(suppression)
-		}
-		if suppression == ProviderRetrySuppressionHostLoss {
-			abandoned["failure_reason"] = hostLossProviderFailureReason
-		}
-	}
-	wire, err := marshal(abandoned)
+	abandoned, err := abandonedResult(kind, suppression)
 	if err != nil {
 		return err
 	}
-	if err := settleEffectResult(ctx, tx, intentID, kind, wire); err != nil {
+	if err := settleIntent(ctx, tx, intentID, kind, abandoned); err != nil {
 		return err
 	}
 	sources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)
@@ -514,18 +485,18 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			if err != nil {
 				return err
 			}
-			var rejection RejectedCellResult
-			if len(intent.ResultWire) > 0 {
-				if err := json.Unmarshal(intent.ResultWire, &rejection); err != nil {
-					return err
-				}
+			if intent.ConversationID != conversation.ID || intent.Kind != IntentCell {
+				return protocol.ErrPrecondition
 			}
-			if intent.ConversationID != conversation.ID || intent.Kind != IntentCell ||
-				rejection.Status != IntentResultRejected || rejection.Dispatched == nil || *rejection.Dispatched || intent.CallID == "" {
+			rejection, err := intent.outcome()
+			if err != nil {
+				return err
+			}
+			if rejection == nil || !rejection.rejected || rejection.dispatched == nil || *rejection.dispatched || intent.CallID == "" {
 				return protocol.ErrPrecondition
 			}
 			rejectedCallID = intent.CallID
-			rejectionReason = rejection.Reason
+			rejectionReason = rejection.reason
 			if rejectedCallID == "" || rejectionReason == "" {
 				return protocol.ErrPrecondition
 			}
@@ -846,27 +817,22 @@ type recoveryDecision struct {
 // report. An unresolved intent can be abandoned as uncertain, never replayed.
 // Only explicit negative dispatch evidence proves a cell had no effects.
 func classifyPendingResult(intent *Intent) recoveryDecision {
-	if len(intent.ResultWire) == 0 {
-		return recoveryDecision{eligible: true}
-	}
-	var result struct {
-		RejectedCellResult
-		CleanupComplete *bool `json:"cleanup_complete"`
-	}
-	if err := json.Unmarshal(intent.ResultWire, &result); err != nil {
-		return recoveryDecision{}
-	}
+	result, err := intent.outcome()
 	switch {
-	case result.CleanupComplete != nil && !*result.CleanupComplete:
+	case err != nil:
+		return recoveryDecision{}
+	case result == nil:
+		return recoveryDecision{eligible: true}
+	case result.cleanupComplete != nil && !*result.cleanupComplete:
 		// Interrupt acknowledgement can commit before FinishCommand.
 		return recoveryDecision{eligible: true, interrupted: true}
-	case result.Status != IntentResultRejected:
+	case !result.rejected:
 		return recoveryDecision{}
 	case intent.Kind != IntentCell:
 		// A known provider rejection can coexist with uncertain native work.
 		return recoveryDecision{eligible: true}
-	case result.Dispatched != nil && !*result.Dispatched:
-		return recoveryDecision{eligible: true, rejectedCall: intent.CallID, rejectionReason: result.Reason}
+	case result.dispatched != nil && !*result.dispatched:
+		return recoveryDecision{eligible: true, rejectedCall: intent.CallID, rejectionReason: result.reason}
 	default:
 		return recoveryDecision{}
 	}

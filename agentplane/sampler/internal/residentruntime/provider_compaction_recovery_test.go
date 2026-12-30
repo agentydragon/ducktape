@@ -235,7 +235,7 @@ type compactionAttempt struct {
 func compactionAttempts(t *testing.T, store *sessionstore.Store, commandID string) []compactionAttempt {
 	t.Helper()
 	rows, err := store.DB().QueryContext(t.Context(), `SELECT a.intent_id,a.step_id::text,COALESCE(a.predecessor_id::text,''),
-		COALESCE(s.command_id,''),a.attempt_no,COALESCE(a.budget_at_retry,s.budget),COALESCE(a.result_status,''),result_json IS NOT NULL
+		COALESCE(s.command_id,''),a.attempt_no,COALESCE(a.budget_at_retry,s.budget),COALESCE(a.result_status,''),result_proto IS NOT NULL
 		FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id WHERE s.command_id=$1 AND s.kind='compaction' ORDER BY a.attempt_no`, commandID)
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +295,7 @@ func TestRuntimeCompactionRetriesFrozenProviderRequestAndPersistsOnce(t *testing
 		t.Fatalf("compaction attempt lineage/results=%+v", attempts)
 	}
 	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
-		WHERE s.command_id=$1 AND s.kind='compaction' AND result_json IS NOT NULL AND NOT a.has_result_status`, commandID)
+		WHERE s.command_id=$1 AND s.kind='compaction' AND result_proto IS NOT NULL AND NOT a.has_result_status`, commandID)
 	if completed != 1 {
 		t.Fatalf("persisted successful compaction results=%d, want one", completed)
 	}

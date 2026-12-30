@@ -16,9 +16,11 @@ go_library(
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/historyexport",
+        "//agentplane/sampler/internal/intentrecord",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/storetest",
         "//agentplane/sampler/protocol",
+        "//agentplane/sampler/providers/chatcompletions",
         "@com_github_google_uuid//:uuid",
     ],
 )

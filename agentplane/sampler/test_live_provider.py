@@ -9,6 +9,7 @@ case and must be a route whose provider keeps responses: an OpenAI API route, si
 refuse `store`.
 """
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -153,7 +154,7 @@ async def test_agent_runs_a_nested_command_and_continues(
 
 def response_id(intent: IntentSnapshot) -> str:
     assert intent.result is not None, f"sampling intent {intent.id} has no result"
-    identifier = intent.result["response"]["id"]
+    identifier = json.loads(intent.result.responses.response)["id"]
     assert isinstance(identifier, str)
     return identifier
 
