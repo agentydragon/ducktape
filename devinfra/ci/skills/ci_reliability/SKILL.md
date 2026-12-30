@@ -320,8 +320,34 @@ and undeclared test outputs. Prefer enabling standard logs and reusing an existi
 failure artifact fixture. Add only the missing command IDs, cursors, phase/progress,
 or process state needed to distinguish competing explanations. Avoid a tracing
 framework, HTTP-client monkeypatch, or tests of diagnostic plumbing when ordinary
-logging answers the question. A timeout increase requires evidence of bounded work
-still progressing, not simply a timeout result.
+logging answers the question.
+
+### Raising a timeout
+
+Don't propose or open a PR that raises a timeout unless it shows both of these for the
+observed failures:
+
+1. **What was running when the timer fired.** Name the operation from the failing
+   attempt's logs, trace or profile. "The executor was busy" is a guess until
+   measurements from that attempt show it.
+2. **It would have finished.** Show that operation completing after the old limit, in
+   the failing attempt or in a run that reproduces the same slowness.
+
+A Playwright timeout often means the expected state never came, so treat it as a failed
+expectation until the trace says otherwise. App browser and frontend visual tests save a
+trace for every case in the test's undeclared outputs, with frames, DOM, network and
+console. Read what the page showed when the wait expired. Recording continues through
+teardown, so later frames can show whether the expected state arrived on its own. For a
+suite that saves no trace, add one before arguing about its limit.
+
+This covers every limit: Bazel `size` and `timeout`, test-runner and assertion
+defaults, fixture waits and production deadlines. A pass on retry, a typical duration
+near the limit, or no failures in runs that never passed the old limit proves neither
+point.
+
+If the operation was stuck, fix the hang. If it was slow for a reason you can remove,
+remove it. If the evidence is missing, keep the limit, add the logging that would show
+it next time, and list the failure as undiagnosed in the report.
 
 Rank changes by observed recurrence, operator/retry cost, confidence in mechanism,
 and implementation/review cost. Keep already-fixed incidents as historical findings.
