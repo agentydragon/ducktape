@@ -289,15 +289,18 @@ func reflectedSchemaCache(c config, key string, group *catalog.Group, name proto
 			if err := offer(key, &current, handlers, c.actionGroups); err != nil {
 				return nil, err
 			}
-			return &serviceSnapshot{actions: current.Actions, handlers: handlers}, nil
+			return &serviceSnapshot{actions: current.Actions, handlers: handlers, legacyCallerID: group.CallerProfileID}, nil
 		},
 	}
 }
 
 type serviceSnapshot struct {
-	files    *descriptorpb.FileDescriptorSet
-	actions  map[string]catalog.ActionDefinition
-	handlers *serviceexec.Group
+	// Only the worker may use the configured caller profile to finish
+	// already-admitted requests. Never add it back to discovery.
+	legacyCallerID string
+	files          *descriptorpb.FileDescriptorSet
+	actions        map[string]catalog.ActionDefinition
+	handlers       *serviceexec.Group
 }
 
 // TODO: Measure whether caching saves enough validator construction to justify it.
@@ -377,18 +380,21 @@ func (s *serviceSnapshot) attempt(ctx context.Context, groups *catalog.Catalog, 
 	if request.RPCMethod != def.RPCMethod {
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "RPC method changed or was not recorded"), nil
 	}
-	if !supportsAuthority(groups, def, request.ExecutionProfile) {
+	if !s.supportsAuthority(groups, def, request.ExecutionProfile) {
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "approved authority no longer supported"), nil
 	}
 	return s.handlers.Attempt(ctx, request)
 }
 
-func supportsAuthority(groups *catalog.Catalog, def catalog.ActionDefinition, profile *action_servicepb.ExecutionProfile) bool {
+func (s *serviceSnapshot) supportsAuthority(groups *catalog.Catalog, def catalog.ActionDefinition, profile *action_servicepb.ExecutionProfile) bool {
 	if profile == nil {
 		return def.AllowedProfiles == nil
 	}
 	current, ok := groups.Profile(profile.GetId())
-	return ok && current.GetMode() == profile.GetMode() && slices.Contains(def.AllowedProfiles, profile.GetId())
+	if !ok || current.GetMode() != profile.GetMode() {
+		return false
+	}
+	return slices.Contains(def.AllowedProfiles, profile.GetId()) || (s.legacyCallerID != "" && s.legacyCallerID == profile.GetId() && profile.GetMode() == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY)
 }
 
 func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {

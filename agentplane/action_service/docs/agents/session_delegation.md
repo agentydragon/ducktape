@@ -11,7 +11,7 @@ environment. Automatic wake-on-send remains a separate backend policy.
 
 ## Recover your own tool calls after compaction
 
-Use the Session ID in your instructions. With the `caller_identity` profile, History reads
+Use the Session ID in your instructions. When calling History directly as yourself, reads
 Sessions retained under your Identity's exact name and UID. A Session ID alone grants no access.
 You can read the current turn while it is running.
 
@@ -109,7 +109,9 @@ or you requested a receipt, follow that same request with `get_action_result`. D
 or fields.
 
 Use `get_action` to check the Action's `allowed_profiles` in this deployment. Omit the profile
-for an unprofiled Action; a sole allowed profile is implicit. For a multi-profile Action, inspect
+for an unprofiled Action. Call reflected RPCs directly as yourself using Code Mode, MCP Edge or
+`agentplane rpc`. To request Action Service authority you must explicitly select its profile,
+even when it is the only one listed. For a multi-profile Action, inspect
 the allowed IDs with `get_execution_profile` and pass one as `request.execution_profile_id` to
 `request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). Check the
 corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`. With caller Identity

@@ -105,9 +105,7 @@ func TestASubmissionNoPolicyDecidesWaitsForAnOperator(t *testing.T) {
 	}
 }
 
-// A reflected Agentplane service authorizes the Identity itself, so its Actions under the group's caller profile need
-// no policy; under its service profile they still do.
-func TestAgentplaneServiceActionsAsTheCallerNeedNoPolicy(t *testing.T) {
+func TestReflectedRPCRequiresExplicitServiceAuthority(t *testing.T) {
 	settings, err := settingstest.Settings(`action_groups:
   sessions:
     title: Test service
@@ -136,7 +134,7 @@ grpc_endpoints:
 		t.Fatal(err)
 	}
 	post.RPCMethod = "/test.Service/post"
-	post.AllowedProfiles = []string{"caller", "service"}
+	post.AllowedProfiles = []string{"service"}
 	configured.Update("sessions", func(group *catalog.Group) {
 		group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
 			actions := map[string]catalog.ActionDefinition{"post": post}
@@ -152,32 +150,24 @@ grpc_endpoints:
 		t.Fatal(err)
 	}
 	candidates := effective.GetActionPolicy().GetAutoApprovalCandidates()
-	if !slices.ContainsFunc(candidates, func(c *action_servicepb.AutoApprovalCandidate) bool {
-		return proto.Equal(c, &action_servicepb.AutoApprovalCandidate{Group: "sessions", Name: "post", ExecutionProfileId: new("caller")})
-	}) || slices.ContainsFunc(candidates, func(c *action_servicepb.AutoApprovalCandidate) bool { return c.GetExecutionProfileId() == "service" }) {
-		t.Fatalf("candidates = %v; want sessions/post under the caller profile only", candidates)
+	if slices.ContainsFunc(candidates, func(c *action_servicepb.AutoApprovalCandidate) bool {
+		return c.GetGroup() == "sessions" && c.GetName() == "post"
+	}) {
+		t.Fatalf("retired caller candidate: %v", candidates)
 	}
 	request := envelope(t, "as-caller", "sessions", "post", map[string]any{})
 	request.ExecutionProfileId = new("caller")
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "caller profile retired", err, codes.InvalidArgument)
 	request.DecidedOnly = true
 	request.DirectTool = &action_servicepb.DirectToolBinding{ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, RpcMethod: post.RPCMethod}
-	stale := proto.CloneOf(request)
-	stale.DirectTool.RpcMethod = "/retired.Service/post"
-	_, err = s.submitAs(t, callerCertificate, stale)
-	wantCode(t, "changed direct method", err, codes.InvalidArgument)
-	stale = proto.CloneOf(request)
-	stale.ExecutionProfileId = new("service")
-	_, err = s.submitAs(t, callerCertificate, stale)
-	wantCode(t, "changed direct profile", err, codes.InvalidArgument)
-	// The same key must still be available to the current binding.
-	got, err := s.submitAs(t, callerCertificate, request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decision := got.GetDecision()
-	if got.GetState() != allowed || decision.GetPolicy().GetReasonCode() != action_servicepb.PolicyDecision_REASON_CODE_OWN_IDENTITY || decision.GetPolicy().GetEvidence() != nil {
-		t.Errorf("caller-profile receipt in %v with decision %v; want allowed as its own Identity, with no policy evidence", got.GetState(), decision)
-	}
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "legacy direct tool", err, codes.InvalidArgument)
+	request.DirectTool = nil
+	request.ExecutionProfileId = nil
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "never infer service authority", err, codes.InvalidArgument)
+
 	request = envelope(t, "as-service", "sessions", "post", map[string]any{})
 	request.ExecutionProfileId = new("service")
 	request.DecidedOnly = true

@@ -17,7 +17,7 @@ service on it; `history_wait` runs a hand-written wait against History.
 execution, holds the worker lease and classifies RPC failures. The Session Dispatcher checks the
 Environment and execution Identity when a command requires it.
 
-Each endpoint has two connections: `caller_identity` calls carry the delegation envelope, and
+Call annotated unary RPCs directly as the agent through Code Mode, MCP Edge or the CLI. New reflected Actions require an explicit service profile. For existing work and history waits, each endpoint has two connections: `caller_identity` calls carry the delegation envelope, and
 `action_service` calls use the Actions SVID alone.
 
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
@@ -77,7 +77,7 @@ Every listed Action supports both execution modes where the deployment offers th
 profile. Discover profile IDs and descriptions with `list_execution_profiles` and allowed IDs with
 `get_action`. In generic MCP `request_action`, supply `execution_profile_id` beside `action` and
 `arguments`. Auto-approval of a profiled Action requires a policy scoped to that exact profile ID.
-Direct MCP tools for these services use the group’s caller profile.
+MCP Edge calls reflected methods directly using Connection delegation.
 
 `environments__ListEnvironments` returns the owning Discovery page. Continue by passing its `next_page_token` as
 `page_token` with the same authority. At cutover from the previous input schema, resubmit in-flight

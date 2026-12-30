@@ -55,6 +55,11 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	if err != nil {
 		return nil, err
 	}
+	// Never infer elevated authority from a singleton offer. This also
+	// refuses old direct-tool submissions during a rolling upgrade.
+	if group.Reflected() && (request.ExecutionProfileId == nil || request.GetExecutionProfileId() != group.ServiceProfileID || group.ServiceProfileID == "") {
+		return nil, invalidRequest("call the RPC directly as yourself or explicitly select the Action Service profile")
+	}
 	if request.GetRequireUnprofiled() && (request.ExecutionProfileId != nil || len(definition.AllowedProfiles) != 0) {
 		return nil, invalidRequest("require_unprofiled requires an unprofiled Action and no execution_profile_id")
 	}
@@ -167,15 +172,14 @@ func (s *Service) runnable(ctx context.Context, action store.ActionIdentity) (*c
 	return group, definition, nil
 }
 
-// decide approves an Agentplane RPC the caller makes as itself, and asks the decision provider about any other
+// decide approves a history wait as the caller, and asks the decision provider about any other
 // request, against the caller's bindings as the policy index holds them now. Nothing else is decided while the index is
 // unavailable. Bindings name only Identities, so a ServiceAccount caller has none.
 func (s *Service) decide(ctx context.Context, caller store.Owner, group *catalog.Group, action store.ActionIdentity, profile *action_servicepb.ExecutionProfile, arguments map[string]any) policies.Decision {
 	var bindings []policies.Binding
 	if identity, ok := caller.(store.IdentityPrincipal); ok {
-		// Only a reflected Agentplane group has a caller profile, and the catalog holds it to caller_identity mode: the
-		// called service authorizes the Identity, so the request needs no approval.
-		if group.CallerProfileID != "" && profile.GetId() == group.CallerProfileID {
+		// The hand-written history wait still runs as the caller.
+		if !group.Reflected() && group.CallerProfileID != "" && profile.GetId() == group.CallerProfileID {
 			description := ownAuthority
 			return policies.Allow{Vote: store.ProviderVote{
 				Verdict: store.VerdictAllow,

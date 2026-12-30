@@ -47,6 +47,11 @@ func (t *tools) registerDirectTools(server *mcp.Server, catalog *pb.ListActionGr
 ) (map[string]policyActionIdentity, error) {
 	direct := map[string]policyActionIdentity{}
 	for _, group := range sortedGroups(catalog) {
+		// Older Actions replicas still advertise caller-profile RPCs.
+		// Only local reflection may register them, even while a peer is offline.
+		if group.GetExecutorKind() == pb.ExecutorKind_EXECUTOR_KIND_GRPC {
+			continue
+		}
 		for _, name := range slices.Sorted(slices.Values(group.GetDirectTools())) {
 			action, selector := offered(group, name)
 			if action == nil {

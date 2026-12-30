@@ -121,7 +121,8 @@ from these optional votes.
 ## Execution profiles
 
 An execution profile is a service-configured authority context referenced by stable ID. Configure profiles
-on the group with `caller_profile_id` and `service_profile_id`. A one-profile Action selects that profile implicitly. An
+on the group with `caller_profile_id` and `service_profile_id`. For reflected RPCs, select the service profile explicitly.
+The worker retains caller authority only for outstanding requests. Other one-profile Actions select their profile implicitly. An
 Action with multiple profiles requires the caller to send `execution_profile_id` in the request
 envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
 falls back to another profile. It stores the resolved profile snapshot with the request so a pending
@@ -131,10 +132,9 @@ approval and its eventual execution retain the selected context.
 `GetAction` lists the IDs accepted for that Action. In `caller_identity` mode the backend checks the
 authenticated caller. In `action_service` mode Actions uses its workload SVID.
 
-An Identity's request for an Action of a group with a `caller_profile_id`, under that profile, needs no
-rule: the Action Service allows it at admission, and the called Agentplane service decides what that
-Identity may do. This is the lasting rule for Agentplane's own RPCs: any agent may call any of them as
-itself without approval. The Decision has reason `OWN_IDENTITY` and no policy evidence.
+Invoke reflected RPCs as yourself through Code Mode, MCP Edge or the CLI. The receiver
+checks your Identity directly. Actions retains the caller profile to finish admitted
+requests and to serve the hand-written `history_wait` executor.
 
 Rules listing Actions match the resolved profile ID, Action and arguments. For these rules a null
 or omitted `policy.executionProfileId` matches only unprofiled requests.
@@ -159,21 +159,6 @@ action_groups:
   sessions:
     caller_profile_id: caller_identity
     service_profile_id: action_service
-```
-
-Example PolicySet grants for an unprofiled read and a caller-profile model change:
-
-```yaml
-grants:
-  - autoApprove:
-      exactActions: {}
-      actions:
-        history: [ListSessionTurns]
-  - autoApprove:
-      exactActions: {}
-      executionProfileId: caller_identity
-      actions:
-        sessions: [ChangeModel]
 ```
 
 Install the selector-aware PolicySet CRD and roll PolicyService, the Crossplane provider and Actions
@@ -361,12 +346,9 @@ group descriptions, or hidden schemas through nested payloads.
 
 ### Direct tools
 
-A reflected gRPC group with `caller_profile_id` exposes every annotated unary Action that allows
-that profile as a direct tool pinned to the caller. The hand-written `history_wait` group offers its
-`wait_for_turn` handler the same way. A `grpc` group also sets `service_profile_id`.
-Use `request_action` with that profile to request service authority. Hidden
-Actions stay hidden.
-Adding an annotation to a delegated RPC opts it into caller-mode discovery and policy.
+The hosts discover annotated unary RPCs directly. To request service authority
+through Actions, pass `service_profile_id`'s value as `execution_profile_id`.
+The hand-written `history_wait` group still pins `wait_for_turn` to the caller.
 
 Other groups retain explicit direct tools. A direct call submits with `decided_only`.
 The generic `request_action` tool can submit any allowed profile and wait for an operator when needed.

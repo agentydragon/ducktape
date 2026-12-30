@@ -74,10 +74,10 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 			}
 		}
 	}
-	// Read the observed roster, without making network calls from policy reads. Admission approves a reflected group's
+	// Read the observed roster, without making network calls from policy reads. Admission approves the history wait group's
 	// Actions under its caller profile without a policy, so they are candidates whatever the bindings hold.
 	for group, definition := range actions.Groups() {
-		if definition.CallerProfileID == "" {
+		if definition.Reflected() || definition.CallerProfileID == "" {
 			continue
 		}
 		observed := *definition

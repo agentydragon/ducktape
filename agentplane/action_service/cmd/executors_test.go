@@ -283,10 +283,10 @@ func TestReflectedActionRefresh(t *testing.T) {
 	if _, _, err := groups.Resolve(t.Context(), "threads", "ReadThread"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Fatalf("removed method: %v", err)
 	}
-	// A newly annotated method needs neither a direct_tools entry nor an Action override.
+	// New offers are service-only. Existing receipts can still drain.
 	current := observed.Current(t.Context())
-	if pin := current.DirectTools["FetchThread"]; pin == nil || *pin != "self" {
-		t.Fatalf("missing caller pin: %v", current.DirectTools)
+	if len(current.DirectTools) != 0 || !slices.Equal(current.Actions["FetchThread"].AllowedProfiles, []string{"svc"}) {
+		t.Fatalf("unexpected RPC offer: %v", current.DirectTools)
 	}
 	// An approval for the previous RPC name must not invoke FetchThread.
 	snapshot, err := cache.current(t.Context())
@@ -295,7 +295,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	}
 	self, _ := groups.Profile("self")
 	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "FetchThread"}, RPCMethod: before.RPCMethod, ExecutionProfile: self}
-	if !supportsAuthority(groups, snapshot.actions["FetchThread"], self) {
+	if !snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], self) {
 		t.Fatal("caller mode unexpectedly unavailable")
 	}
 	rejected := func() {
@@ -415,10 +415,10 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 		if group.Title != title || group.Executor.(catalog.ServiceBinding).Kind != action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC {
 			t.Fatalf("%s group = %q %+v", key, group.Title, group.Executor)
 		}
-		if !slices.Equal(summary.AllowedProfiles, []string{"self", "svc"}) || summary.RPCMethod != historypb.HistoryService_GetSessionSummary_FullMethodName {
+		if !slices.Equal(summary.AllowedProfiles, []string{"svc"}) || summary.RPCMethod != historypb.HistoryService_GetSessionSummary_FullMethodName {
 			t.Fatalf("%s GetSessionSummary = method %q profiles %v", key, summary.RPCMethod, summary.AllowedProfiles)
 		}
-		if pin := group.DirectTools["GetSessionSummary"]; pin == nil || *pin != "self" {
+		if pin := group.DirectTools["GetSessionSummary"]; pin != nil {
 			t.Fatalf("%s GetSessionSummary direct tool pinned to %v", key, pin)
 		}
 	}
