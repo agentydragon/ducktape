@@ -186,6 +186,12 @@ its optional smoke test in `cluster/cdk8s/providers/<provider>/BUILD.bazel`, bes
 CRD's generic wrapper modules; keep upstream CRD source pins in `MODULE.bazel`. Every
 directory under `cluster/cdk8s/providers/` is one provider.
 
+The same pinned CRDs are the schemas `//cluster/validation:test_kubeconform` validates the
+generator's output against, with a pinned definitions file for the built-in kinds. It uses
+no network and skips nothing: a kind without a schema fails. End each provider `BUILD.bazel`
+with `imported_crds(name = "crds", ...)` and list a new provider in that test's
+`generator_crds`.
+
 The `source_watcher` import extracts `ArtifactGenerator` from the CRD bundle in
 `cluster/k8s/flux/flux-system/gotk-components.yaml`, keeping the binding aligned with the
 Flux version deployed by the repository.
