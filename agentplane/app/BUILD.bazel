@@ -281,7 +281,6 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane/app/testing:app_fixtures",
-        "//agentplane/app/testing:connect",
         "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:go_app",
         "//agentplane/app/testing:peer_tls",

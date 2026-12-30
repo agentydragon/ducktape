@@ -162,3 +162,5 @@ here or in the owning service's `testing/`.
     cert-manager for requesters' tests.
   - [`sampler/testing/exporttest`](../sampler/testing/exporttest/): TESTONLY view of the sampler sessionstore
     outbox for History integration tests.
+  - [`app/internal/auth/authtest`](../app/internal/auth/authtest/): a signed OIDC provider for App browser logins,
+    with chosen identities, ID token defects and token endpoint refusals.
