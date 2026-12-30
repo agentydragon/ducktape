@@ -1,0 +1,107 @@
+load("//devinfra/claude/session_export/frontend:visual_suite.bzl", "session_export_visual_suite")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//devinfra/claude/session_export/frontend:__pkg__"],
+)
+
+TSCONFIG = "//devinfra/claude/session_export/frontend:tsconfig"
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    testonly = False,
+)
+
+ts_library(
+    name = "viewports",
+    srcs = ["viewports.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/playwright",
+        "//testing/frontend_visual:visual_page",
+    ],
+)
+
+ts_library(
+    name = "transcript",
+    srcs = ["transcript.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/playwright",
+    ],
+)
+
+session_export_visual_suite(
+    suite = "tool_results",
+    title = "tool results",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//devinfra/claude/session_export/frontend:schema",
+        "//devinfra/claude/session_export/frontend:tool_run",
+        "//devinfra/claude/session_export/frontend:transcript",
+        "//devinfra/claude/session_export/frontend/testing:mount",
+        "//devinfra/claude/session_export/frontend/testing:pages",
+    ],
+)
+
+session_export_visual_suite(
+    suite = "sync",
+    title = "sync",
+    deps = [
+        ":viewports",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//devinfra/claude/session_export/frontend:sync_screen",
+        "//devinfra/claude/session_export/frontend/testing:mount",
+        "//devinfra/claude/session_export/frontend/testing:pages",
+        "//devinfra/claude/session_export/frontend/testing:routes",
+    ],
+)
+
+session_export_visual_suite(
+    suite = "session_viewer",
+    title = "session viewer",
+    deps = [
+        ":transcript",
+        ":viewports",
+        "//:node_modules/@mantine/core",
+        "//devinfra/claude/session_export/frontend/testing:mount_sessions",
+        "//devinfra/claude/session_export/frontend/testing:noisy_session",
+        "//devinfra/claude/session_export/frontend/testing:pages",
+        "//devinfra/claude/session_export/frontend/testing:routes",
+    ],
+)
+
+session_export_visual_suite(
+    suite = "session_history",
+    title = "session history",
+    deps = [
+        ":transcript",
+        ":viewports",
+        "//:node_modules/@mantine/core",
+        "//devinfra/claude/session_export/frontend/testing:mount_sessions",
+        "//devinfra/claude/session_export/frontend/testing:pages",
+    ],
+)
+
+session_export_visual_suite(
+    suite = "noisy_session",
+    title = "noisy session",
+    deps = [
+        ":transcript",
+        ":viewports",
+        "//:node_modules/@mantine/core",
+        "//devinfra/claude/session_export/frontend/testing:mount_sessions",
+        "//devinfra/claude/session_export/frontend/testing:noisy_session",
+        "//devinfra/claude/session_export/frontend/testing:pages",
+        "//devinfra/claude/session_export/frontend/testing:routes",
+    ],
+)
+
+check_vitest_specs()

@@ -18,7 +18,7 @@ declare global {
   }
 }
 
-interface Viewport {
+export interface Viewport {
   width: number;
   height: number;
   scale: number;
