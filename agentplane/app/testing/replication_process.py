@@ -1,6 +1,7 @@
 """Connect the App to test peers and serve it to the browser through a recording proxy."""
 
 import asyncio
+import gc
 import json
 import logging
 import ssl
@@ -200,6 +201,11 @@ async def app_process(
     """Run the real App with an optional caller-owned Environments peer for its gateway."""
     if environment_service is not None and gateway is None:
         raise ValueError("Supplying an Environments peer requires a gateway")
+    # The mock OIDC provider and browser proxy serve from this process, and a full garbage collection
+    # stops both. Over the imported modules' objects one can outlast a browser wait on a busy executor,
+    # so collect now and leave those objects out of later collections.
+    gc.collect()
+    gc.freeze()
     with (
         _asyncio_debug_log(asyncio.get_running_loop(), undeclared_outputs_dir() / f"asyncio-debug-{uuid4().hex}.log"),
         TemporaryDirectory(prefix="app-oidc-") as directory,
