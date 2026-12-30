@@ -120,7 +120,7 @@ Expiry leaves the GitOps RoleBindings in place.
 Staging presets use Flux-owned ServiceAccounts, RBAC, EgressCredentials, and account-use
 PolicySets. Their Identity bindings select the account use set; the egress proxy can impersonate
 only ServiceAccounts in the accounts namespace. See the [current RBAC and account model](../../docs/agent_rbac.md#kubernetes-accounts)
-and the [preset grant definitions](../../cdk8s/agent_access_profiles.py).
+and the [preset grant definitions](../agent_access_profiles.py).
 
 ## Browser notifications
 

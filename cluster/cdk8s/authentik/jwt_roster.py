@@ -50,7 +50,7 @@ ROTATIONS = Config(
             # cloud-agent vault no longer has a consumer for a Flux-published copy.
         ),
         Rotation(
-            # JWT for haku's mailbox (Stalwart, cluster/k8s/haku/mailbox). The server's OIDC
+            # JWT for haku's mailbox (Stalwart, cluster/cdk8s/haku/mailbox). The server's OIDC
             # directory validates tokens against the dedicated stalwart-haku provider and pins
             # requireAudience to its client_id; haku presents this as an HTTP bearer on JMAP.
             # Same `haku` SA/app-password as the shared service account
@@ -72,9 +72,9 @@ ROTATIONS = Config(
             sops_file=Path("secrets/haku-mail-jwt.yaml"),
             token_field="jwt",
             # Publish as an in-cluster Secret; the haku-mail-token ClusterExternalSecret
-            # (cluster/k8s/haku/mailbox) mirrors it into haku-sandbox for Haku.
+            # (cluster/cdk8s/haku/mailbox) mirrors it into haku-sandbox for Haku.
             k8s_secret=K8sSecretOutput(
-                path=Path("cluster/k8s/haku/mailbox/haku-mail-token.sops.yaml"),
+                path=Path("cluster/cdk8s/haku/mailbox/haku-mail-token.sops.yaml"),
                 name="haku-mail-token",
                 namespace=PUBLISHED_SECRET_NAMESPACE,
             ),
@@ -92,10 +92,10 @@ ROTATIONS = Config(
             sops_file=Path("secrets/alloy-otlp-bearer-token.yaml"),
             token_field="token",
             # Also publish in-cluster; the alloy-otlp-bearer ClusterExternalSecret
-            # (cluster/k8s/agents/alloy-otlp-bearer) mirrors it into the agent sandbox namespaces
+            # (cluster/cdk8s/alloy_otlp_bearer.py) mirrors it into the agent sandbox namespaces
             # for the session OTLP forwarder (devinfra/claude/otlp_forwarder.py).
             k8s_secret=K8sSecretOutput(
-                path=Path("cluster/k8s/agents/alloy-otlp-bearer/alloy-otlp-bearer.sops.yaml"),
+                path=Path("cluster/cdk8s/alloy-otlp-bearer.sops.yaml"),
                 name="alloy-otlp-bearer",
                 namespace=PUBLISHED_SECRET_NAMESPACE,
                 # The proxy-scoped bearer is not a k8s-auth JWT; keep the key aligned with the

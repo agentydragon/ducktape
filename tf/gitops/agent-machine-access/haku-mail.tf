@@ -1,4 +1,4 @@
-# Stalwart (cluster/k8s/haku/mailbox) authenticates its `haku` mail account
+# Stalwart (cluster/cdk8s/haku/mailbox) authenticates its `haku` mail account
 # exclusively via OIDC bearer tokens: its directory points at this provider's
 # issuer and pins requireAudience to this client_id, so kubectl-sandbox JWTs
 # (or any other Authentik app's tokens) can never authenticate to the mailbox.

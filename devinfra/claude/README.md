@@ -52,7 +52,7 @@ field is ignored).
   with an `otelHeadersHelper` reading the SOPS token ([Nix config](../../nix/home/claude_code/default.nix)).
 - **Web and Haku**: export to `http://127.0.0.1:4318`; the OTLP forwarder adds
   the bearer from `DUCKTAPE_OTEL_BEARER_TOKEN` or the mirrored
-  `alloy-otlp-bearer` Secret ([cluster Secret](../../cluster/k8s/agents/alloy-otlp-bearer/)).
+  `alloy-otlp-bearer` Secret ([cluster Secret](../../cluster/cdk8s/alloy_otlp_bearer.py)).
 - **Token source**: the `authentik-jwt-rotation` CronJob writes a
   proxy-scoped JWT to `secrets/alloy-otlp-bearer-token.yaml`, which `cli_env.sh`
   and `web_env.sh` decrypt and export. Until its first success, the file is

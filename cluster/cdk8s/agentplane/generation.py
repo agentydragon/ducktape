@@ -13,7 +13,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthCh
 from cluster.cdk8s import flux
 from cluster.cdk8s.agentplane import egress
 from cluster.cdk8s.flux import write_kustomization
-from cluster.cdk8s.generation import write_app
+from cluster.cdk8s.generation import copy_source_file, write_app
 
 _HEALTH_CHECK_KINDS = ("Namespace", "Cluster", "Database", "Deployment", "Certificate", "Bundle", "Job")
 
@@ -29,7 +29,7 @@ class ManifestLayout:
     output_dir: str
     image_pins: str
     delivery_output_dir: str
-    # Files the root Kustomization lists beside the generated one.
+    # Repo-relative files copied into `output_dir`, which the root Kustomization lists beside the generated one.
     extra_resources: Sequence[str]
 
 
@@ -74,7 +74,7 @@ def write_environment_manifests(
                 # egress PolicySets, not SNI on its own egress rule.
                 unpinned_https_egress={egress.NAME},
             ),
-            *layout.extra_resources,
+            *(copy_source_file(root, layout.output_dir, source) for source in layout.extra_resources),
         ],
         components=[posixpath.relpath(layout.image_pins, layout.output_dir)],
     )

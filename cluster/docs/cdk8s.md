@@ -134,13 +134,12 @@ targets. Unknown references and namespaces remain outside its proof. It does not
 establish reference existence.
 Whole-tree validation work is tracked in <../cdk8s/TODO.md>.
 
-A `configMapGenerator` input (`cluster/k8s/haku/mailbox/nginx.conf`)
-stays hand-written the same way: the generated `kustomization.yaml` carries the
+A `configMapGenerator` input (`cluster/cdk8s/haku/mailbox/nginx.conf`)
+sits beside its generator module, which copies it into the output directory
+(`generation.copy_source_file`). The generated `kustomization.yaml` carries the
 generator entry (`flux.ConfigMapArgs`), keeping kustomize's content-hash
 name suffix and reference rewriting, and the construct mounting it references the
-entry's `name`. The input may instead sit beside its generator module, which copies it
-into the output directory (`generation.copy_source_file`), so the directory can live
-under `cluster/generated`. Content
+entry's `name`. Content
 rendered in Python goes into the same entry as a `data` mapping (aiquota's `config.toml`);
 serialization converts its entries into Kustomize's `literals` list.
 Kustomize rewrites a generated name only into fields it knows; a custom resource's

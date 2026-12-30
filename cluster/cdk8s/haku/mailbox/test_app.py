@@ -8,7 +8,7 @@ from cdk8s_plus_34 import k8s
 from more_itertools import one
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.haku import mailbox
+from cluster.cdk8s.haku.mailbox import app as mailbox
 
 
 def test_mailbox_initialization_is_serialized_and_init_only(scratch_app: App) -> None:
@@ -26,7 +26,7 @@ def test_mailbox_initialization_is_serialized_and_init_only(scratch_app: App) ->
 
 
 def test_smtp_ingress_config_targets_the_model_service_with_proxy_protocol(runfiles: Runfiles) -> None:
-    ingress_config = (runfiles.root() / "ducktape/cluster/k8s/haku/mailbox/nginx.conf").read_text()
+    ingress_config = (runfiles.root() / "ducktape/cluster/cdk8s/haku/mailbox/nginx.conf").read_text()
 
     assert "proxy_protocol on;" in ingress_config
     assert f"server {mailbox.SMTP.authority};" in ingress_config

@@ -1,8 +1,0 @@
-load("//cluster/rendered:defs.bzl", "flux_source_files")
-
-exports_files(
-    ["github-app.sops.yaml"],
-    visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
-)
-
-flux_source_files()

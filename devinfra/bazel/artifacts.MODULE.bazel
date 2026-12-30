@@ -918,7 +918,7 @@ http_file(
 # the haku-mailbox provisioning bootstrap. Upstream ships it only as a
 # distroless image (bare binary, no shell to copy it out of in an
 # initContainer) and as release tarballs; the server image carries no CLI.
-# Build target: //cluster/k8s/haku/mailbox/image
+# Build target: //cluster/cdk8s/haku/mailbox/image
 http_archive(
     name = "stalwart_cli",
     build_file_content = 'exports_files(["stalwart-cli"])',
