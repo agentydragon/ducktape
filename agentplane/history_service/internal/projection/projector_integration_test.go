@@ -775,7 +775,7 @@ func TestSamplerFreshnessFollowsOnlyCommittedCursors(t *testing.T) {
 	if _, err := history.BindServiceWriter(t.Context(), id, storage.ServiceWriter{SPIFFEID: actor}, storage.Environment{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	postgres.Exec(t, f.db, "INSERT INTO thread_history_summary (thread_id) VALUES ($1)", id)
+	postgres.Exec(t, f.db, "INSERT INTO session_history_summary (session_id) VALUES ($1)", id)
 	events := completedTurn(1)
 	for _, event := range events {
 		event.Event.At = timestamppb.New(time.Now().Add(-time.Minute))

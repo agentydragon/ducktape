@@ -99,7 +99,7 @@ SELECT h.last_cursor,h.feed_state,h.writer_service_uri FROM session_history h WH
 SELECT COALESCE(SUM(GREATEST(h.last_cursor - COALESCE(t.through_cursor, 0), 0)), 0)::bigint AS pending_entries
 FROM session_fold_pending p
 JOIN session_history h ON h.id = p.session_id
-LEFT JOIN thread_checkpoint t ON t.thread_id = p.session_id
+LEFT JOIN session_view_checkpoint t ON t.session_id = p.session_id
 WHERE h.writer_service_uri = sqlc.arg(sampler_actor)::text;
 
 -- name: VisibleCursor :one
