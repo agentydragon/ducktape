@@ -75,9 +75,11 @@ service EnvironmentService {
       returns (stream WatchEnvironmentResourceSummariesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Reports only the currently retained Environment-owned WorkloadCredential. Prior records are
-  // revoked on stop and cannot provide a complete identity history.
   rpc GetEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (GetEnvironmentIdentityRecordResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read which Identity the Environment's current workload credential acts as, to debug a worker whose calls are refused. Earlier credentials are revoked on stop, so this is no history. NOT_FOUND can mean absent or outside your visibility."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc WatchEnvironmentIdentityRecord(WatchEnvironmentIdentityRecordRequest) returns (stream WatchEnvironmentIdentityRecordResponse) {
@@ -359,7 +361,7 @@ message WatchEnvironmentResourcesRequest {
 }
 
 message GetEnvironmentIdentityRecordRequest {
-  string environment_uid = 3;
+  string environment_uid = 3 [(buf.validate.field).string.uuid = true];
 }
 
 message WatchEnvironmentIdentityRecordRequest {

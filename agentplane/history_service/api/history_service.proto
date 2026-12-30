@@ -45,6 +45,10 @@ service HistoryService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ReadSessionObservations(ReadSessionObservationsRequest) returns (ReadSessionObservationsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Debug a Session's raw history: page its committed entries as cursor and event kind only, in ascending cursor order, with the cursor ranges compaction settled or removed."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc GetSessionSummary(GetSessionSummaryRequest) returns (GetSessionSummaryResponse) {
@@ -65,11 +69,18 @@ service HistoryService {
   rpc ReadSessionViewEntities(ReadSessionViewEntitiesRequest) returns (ReadSessionViewEntitiesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // The observations an entity was folded from, and the native harness frames behind each.
   rpc ReadEntityEvidence(ReadEntityEvidenceRequest) returns (ReadEntityEvidenceResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Debug a Session view entity, such as an item that renders wrong: list the observations it was folded from, in ascending cursor order, and whether each has native harness frames."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ReadNativeFrames(ReadNativeFramesRequest) returns (ReadNativeFramesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read the native harness frames behind one observation of a Session view entity, as history__ReadEntityEvidence lists them. A frame whose entry is not retained comes back without it."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc FindSessions(FindSessionsRequest) returns (FindSessionsResponse) {
@@ -439,11 +450,11 @@ message SessionFeedState {
 }
 
 message ReadSessionObservationsRequest {
-  string session_id = 1;
-  // Neither bound selects the tail. All responses are in ascending cursor order.
-  optional uint64 before_cursor = 2;
-  optional uint64 after_cursor = 3;
-  uint32 limit = 4;
+  option (buf.validate.message).oneof = {fields: ["before_cursor", "after_cursor"]};
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  optional uint64 before_cursor = 2 [(agentplane.proto.agent_field_description) = "Exclusive. Page the entries before this cursor. With neither cursor, read the tail."];
+  optional uint64 after_cursor = 3 [(agentplane.proto.agent_field_description) = "Exclusive. Page the entries after this cursor."];
+  uint32 limit = 4 [(buf.validate.field).uint32 = {gte: 1 lte: 200}];
 }
 
 message SessionObservation {
@@ -591,9 +602,11 @@ enum SessionViewEntityKind {
 }
 
 message EntityKey {
-  // Unspecified and unrecognized kinds are invalid.
-  SessionViewEntityKind entity_kind = 1;
-  string entity_id = 2;
+  SessionViewEntityKind entity_kind = 1 [(buf.validate.field).enum = { defined_only: true not_in: [0] }];
+  string entity_id = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "An item's item_id, a command's command_id, the decimal cursor of a confirmed input or lifecycle event, or current for the view state."
+  ];
 }
 
 message EntityKeys {
@@ -734,12 +747,14 @@ message SessionViewEntity {
 }
 
 message ReadEntityEvidenceRequest {
-  string session_id = 1;
-  string projection_epoch = 2;
-  EntityKey entity = 3;
-  uint64 after_cursor = 4;
-  // At most 200.
-  uint32 limit = 5;
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  string projection_epoch = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "The Session summary's projection_epoch, from history__GetSessionSummary."
+  ];
+  EntityKey entity = 3 [(buf.validate.field).required = true];
+  uint64 after_cursor = 4 [(agentplane.proto.agent_field_description) = "Exclusive. 0 starts at the first observation; pass next_after_cursor to continue."];
+  uint32 limit = 5 [(buf.validate.field).uint32 = {gte: 1 lte: 200}];
 }
 
 message EvidenceObservation {
@@ -754,13 +769,18 @@ message ReadEntityEvidenceResponse {
 }
 
 message ReadNativeFramesRequest {
-  string session_id = 1;
-  string projection_epoch = 2;
-  EntityKey entity = 3;
-  uint64 observation_cursor = 4;
-  uint64 after_sequence = 5;
-  // At most 200.
-  uint32 limit = 6;
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  string projection_epoch = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "The Session summary's projection_epoch, from history__GetSessionSummary."
+  ];
+  EntityKey entity = 3 [(buf.validate.field).required = true];
+  uint64 observation_cursor = 4 [
+    (buf.validate.field).uint64.gt = 0,
+    (agentplane.proto.agent_field_description) = "An observation that history__ReadEntityEvidence lists with has_native."
+  ];
+  uint64 after_sequence = 5 [(agentplane.proto.agent_field_description) = "Exclusive. 0 starts at the first frame; pass next_after_sequence to continue."];
+  uint32 limit = 6 [(buf.validate.field).uint32 = {gte: 1 lte: 200}];
 }
 
 message WatchSessionSummariesRequest {

@@ -27,6 +27,7 @@ service CatalogService {
 }
 
 message ReadItemRequest {
+  option (buf.validate.message).oneof = {fields: ["after_version", "before_version"]};
   oneof key {
     option (buf.validate.oneof).required = true;
     uint64 item_id = 1;
@@ -39,6 +40,8 @@ message ReadItemRequest {
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
   ];
+  optional uint64 after_version = 6;
+  optional uint64 before_version = 7;
 }
 
 message ReadItemResponse {

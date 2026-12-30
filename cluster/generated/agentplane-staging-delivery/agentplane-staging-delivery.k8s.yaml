@@ -741,6 +741,7 @@ data:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelDispatch
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CloseSession
     dispatcher_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
