@@ -240,15 +240,6 @@ def chart(app: App) -> Chart:
                 **mirror_annotations(["haku-console"]),
             },
         ),
-        _DynamicKey(
-            name="agent-workspaces-codex",
-            models=_lane_models("gpt6_oai_lane_models"),
-            consumer="retired standalone Codex workspaces; key retained for future use",
-            annotations={
-                "description": "LiteLLM virtual key for a future Codex workspace lane (chatgpt-sub/oai-responses/gpt-6-* models only); reflected into agent-workspaces if restored",
-                **mirror_annotations(["agent-workspaces"]),
-            },
-        ),
     ]
     for key in dynamic_keys:
         connection_secret = f"litellm-crossplane-key-{key.name}"
