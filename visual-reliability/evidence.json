@@ -111,7 +111,14 @@
     "batches": [
       { "runs": 3, "drifted": 16 },
       { "runs": 3, "drifted": 17 }
-    ]
+    ],
+    "combined": {
+      "prs": [29131, 29132, 29133, 29138, 29139],
+      "screenshots": 4401,
+      "runs": 3,
+      "drifted": 2,
+      "invocation": "e45d170a-de30-4ecd-8a88-ff1eaaeac42c"
+    }
   },
   "fixes": [
     {
@@ -154,7 +161,7 @@
         "c0382dcf-d04c-4d2c-a608-032f541d7cad",
         "beaf9c14-41f6-4b1a-9b9a-71592e0449bf"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "pr": 29138,
@@ -166,15 +173,65 @@
         "fa45fead-6003-4bed-be6f-4bd9f976e1ab",
         "fcdd40c7-629e-4d33-b7ca-0484c3ebe4d0"
       ],
+      "state": "merged"
+    },
+    {
+      "pr": 29164,
+      "cause": "dropped_stream",
+      "why": "The fixture let a dropped stream come back for a moment",
+      "before": "2 of 31 over 25 runs, with only an extra wait added",
+      "after": "0 of 31 over 40 runs",
+      "invocations": [
+        "1b9ac2b3-3755-4a09-9a09-385a7289b211",
+        "5e152656-a2cc-4467-bb65-728f8e1ead2a"
+      ],
+      "state": "open"
+    },
+    {
+      "pr": 29165,
+      "cause": "tap_hover",
+      "why": "Captured before the hover style that follows a tap",
+      "before": "1 of 43 runs, and once more in a single fleet run",
+      "after": "0 of 59 over 40 runs",
+      "invocations": [
+        "29aa021e-9b04-446b-93fb-685d3d77b02a",
+        "de72a6fa-6de5-462a-9e56-66bedaa6eef1"
+      ],
+      "state": "open"
+    },
+    {
+      "pr": 29168,
+      "cause": "session_kinds",
+      "why": "Captured before a loading overlay left",
+      "before": "1 of 30 over 20 runs (twice, a different screenshot each time)",
+      "after": "0 of 30 over 40 runs",
+      "invocations": [
+        "7bfe3282-43fc-4148-99d2-265de5525e92",
+        "18a67faa-2a60-434a-92c7-f8fb784344fa",
+        "93961332-d5fa-4238-8c3b-09f02d1d4032"
+      ],
+      "state": "open"
+    },
+    {
+      "pr": 29170,
+      "cause": "chart_tooltip",
+      "why": "The capture resized the page under the pointer, which closed a tooltip",
+      "before": "0 of 40 and 1 of 40 screenshots, over 40 runs each. A second appeared once in a devel baseline",
+      "after": "0 of 40 over 60 runs",
+      "invocations": [
+        "1625cf6d-f748-4491-8f22-b6a856b2d71a",
+        "a88e845d-f213-4ee8-b9ed-d3b02ac68ccc",
+        "bacf0f91-427b-46c0-bda3-cde3d80e8f14"
+      ],
       "state": "open"
     }
   ],
   "unexplained": [
     {
-      "what": "“Outcome unknown” underline is sometimes dotted instead of solid",
-      "test": "test_outstanding_command_conversation[mobile]",
-      "seen": "1 of 43 runs",
-      "note": "Layout and focus are identical. Moving the pointer away again did not change the usual image, and a tap leaves no hover locally."
+      "what": "A hover highlight is present or missing under a pointer that has not moved",
+      "test": "TypeScript harness",
+      "seen": "Seen in PR 29139: ha_get_entity[mobile]",
+      "note": "After a scroll or layout change Chromium decides again what the pointer hovers, on its own timer. Resending the pointer position before every capture opened hover tooltips over the content and changed later test steps, so it was dropped."
     },
     {
       "what": "A datasource response body is gone when the test reads it, so the test fails",
