@@ -510,7 +510,7 @@ type auditHistoryMetadata struct {
 
 func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through uint64) (auditHistoryMetadata, string, error) {
 	identity, executor := h.configuration.GetExecutionIdentity(), h.configuration.GetExecutor().GetTarget()
-	if h.sourceID == "" || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
+	if h.sourceID == "" || identity.GetUid() == "" ||
 		!sessionplacement.ValidExecutor(h.configuration.GetExecutor()) {
 		return auditHistoryMetadata{}, "history_sampler_identity_incomplete", nil
 	}
@@ -527,8 +527,7 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 	meta := auditHistoryMetadata{found: true, cursor: uint64(binding.LastCursor)}
 	matches := func(value sql.NullString, want string) bool { return value.Valid && value.String == want }
 	if !matches(binding.SourceID, h.sourceID) || !matches(binding.WriterServiceURI, journalAuditWriter) ||
-		!matches(binding.ExecutionIdentityName, identity.GetName()) || !matches(binding.ExecutionIdentityUID, identity.GetUid()) ||
-		(binding.EnvironmentName.Valid && executor.GetName() != "" && binding.EnvironmentName.String != executor.GetName()) || !matches(binding.EnvironmentUID, executor.GetUid()) {
+		!matches(binding.ExecutionIdentityUID, identity.GetUid()) || !matches(binding.EnvironmentUID, executor.GetUid()) {
 		return meta, "history_binding_mismatch", nil
 	}
 	if meta.cursor < through {

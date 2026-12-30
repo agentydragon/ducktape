@@ -60,7 +60,10 @@ func useAPIServer(server *kubeapiserver.Server) (err error) {
 	return nil
 }
 
-var testWriter = storage.ServiceAccountWriter{Namespace: testNamespace, Name: "test-writer", UID: "test-writer-uid"}
+var (
+	testWriter      = storage.ServiceWriter{SPIFFEID: "spiffe://agentplane/test-history-writer"}
+	testEnvironment = storage.Environment{Name: "test-writer-environment", UID: "test-writer-environment-uid"}
+)
 
 type testServer struct {
 	service *Service
@@ -150,7 +153,7 @@ func callContext(t *testing.T) context.Context {
 func (s testServer) record(t *testing.T) (uuid.UUID, uint64) {
 	t.Helper()
 	sessionID := uuid.New()
-	if _, err := s.history.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
+	if _, err := s.history.BindServiceWriter(t.Context(), sessionID, testWriter, testEnvironment, nil); err != nil {
 		t.Fatal(err)
 	}
 	var position uint64
@@ -163,14 +166,13 @@ func (s testServer) record(t *testing.T) (uuid.UUID, uint64) {
 func (s testServer) recordAs(t *testing.T, identity storage.Identity) uuid.UUID {
 	t.Helper()
 	sessionID := uuid.New()
-	if _, err := s.history.BindSamplerWriter(t.Context(), sessionID, testWriter,
-		storage.Environment{Name: testWriter.Name, UID: uuid.NewString()}, &identity); err != nil {
+	if _, err := s.history.BindServiceWriter(t.Context(), sessionID, testWriter,
+		storage.Environment{Name: testEnvironment.Name, UID: uuid.NewString()}, &identity); err != nil {
 		t.Fatal(err)
 	}
 	return sessionID
 }
 
-// Legacy account tuples are retained audit data, never new ownership assignments.
 func serviceDelegatedIdentity(t *testing.T, identity storage.Identity) context.Context {
 	t.Helper()
 	encoded, err := auth.MarshalDelegation(&delegationpb.Delegation{
@@ -299,7 +301,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	if len(batch.GetSummaries()) != 1 || batch.GetSummaries()[0].GetSessionId() != sessionID.String() {
 		t.Errorf("batch %v, want only the recorded Session", batch)
 	}
-	search := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testWriter.Name}, Limit: 20}
+	search := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testEnvironment.Name}, Limit: 20}
 	for {
 		found, err := server.client.FindSessions(ctx, search)
 		if err != nil {
@@ -309,7 +311,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 			break
 		}
 		if found.NextAfterSessionId <= search.AfterSessionId {
-			t.Fatalf("Session %s missing from search for %q", sessionID, testWriter.Name)
+			t.Fatalf("Session %s missing from search for %q", sessionID, testEnvironment.Name)
 		}
 		search.AfterSessionId = found.NextAfterSessionId
 	}
@@ -337,8 +339,8 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 	)
 	owned := server.recordAs(t, owner)
 	foreign := server.recordAs(t, other)
-	legacy, _ := server.record(t)
-	for _, sessionID := range []uuid.UUID{owned, foreign, legacy} {
+	unowned, _ := server.record(t)
+	for _, sessionID := range []uuid.UUID{owned, foreign, unowned} {
 		if _, err := server.history.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{testEntry(1)}); err != nil {
 			t.Fatal(err)
 		}
@@ -348,9 +350,9 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 	}
 
 	// A configured direct service reader has the backend-wide scope, including retained
-	// Identity-owned and legacy ServiceAccount-owned Sessions.
+	// Identity-owned Sessions and Sessions without an execution Identity.
 	directReader := connect(t, peertls.GitHubObserverURI)
-	for _, sessionID := range []uuid.UUID{owned, foreign, legacy} {
+	for _, sessionID := range []uuid.UUID{owned, foreign, unowned} {
 		page, err := directReader.ReadSessionEvents(callContext(t), request(sessionID))
 		if err != nil || len(page.GetEntries()) != 1 {
 			t.Errorf("allowlisted direct reader of %s = %+v, %v", sessionID, page, err)
@@ -376,9 +378,9 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 	if err != nil || len(page.GetEntries()) != 1 {
 		t.Fatalf("delegated owner read = %+v, %v", page, err)
 	}
-	for _, sessionID := range []uuid.UUID{foreign, legacy} {
+	for _, sessionID := range []uuid.UUID{foreign, unowned} {
 		if _, err := delegator.ReadSessionEvents(delegated, request(sessionID)); status.Code(err) != codes.NotFound {
-			t.Errorf("delegated read of other Identity or legacy Session %s = %v, want NotFound", sessionID, err)
+			t.Errorf("delegated read of other Identity or unowned Session %s = %v, want NotFound", sessionID, err)
 		}
 	}
 }

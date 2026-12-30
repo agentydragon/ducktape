@@ -248,7 +248,7 @@ func appendTriggerMetricLabel(trigger AppendTrigger) string {
 
 func appendWriterMetricLabel(store *Store, writer Writer) string {
 	switch writer := writer.(type) {
-	case IdentityWriter, ServiceAccountWriter:
+	case IdentityWriter:
 		return "runner"
 	case ServiceWriter:
 		if store.isSamplerWriter(writer) {

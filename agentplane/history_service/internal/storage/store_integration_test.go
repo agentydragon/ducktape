@@ -25,7 +25,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var testWriter = ServiceAccountWriter{Namespace: "testing", Name: "worker", UID: "test-worker-account-uid"}
+// testWriter is a first-party service writer that is not the configured sampler.
+var testWriter = ServiceWriter{SPIFFEID: "spiffe://agentplane/test-history-writer"}
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
@@ -73,7 +74,7 @@ func entries(first, last uint64) []*eventlogpb.EventEntry {
 func opened(t *testing.T, store *Store) uuid.UUID {
 	t.Helper()
 	sessionID := uuid.New()
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
+	if _, err := store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, nil); err != nil {
 		t.Fatal(err)
 	}
 	return sessionID
@@ -179,7 +180,7 @@ func TestAppendReplaysDuplicatesAndReadsPages(t *testing.T) {
 	db := testDB(t)
 	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
+	if _, err := store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, nil); err != nil {
 		t.Fatal(err)
 	}
 	resumed := entryFrom("source", 2, true)
@@ -263,32 +264,18 @@ func TestTwoReplicaWritersSerializeOnTheHistoryRow(t *testing.T) {
 	assertEntries(t, readPage(t, right, sessionID, 0, 128).Entries, entry(1), entry(2))
 }
 
-func TestASessionBindsToItsFirstWriter(t *testing.T) {
-	store := testStore(t)
-	sessionID := uuid.New()
-	for range 2 {
-		if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	recreated := testWriter
-	recreated.UID = "test-recreated-uid"
-	_, err := store.BindWriter(t.Context(), sessionID, recreated, "")
-	assertError(t, err, ErrWriterMismatch)
-}
-
 func TestASessionBindsToItsFirstEnvironmentUID(t *testing.T) {
 	db := testDB(t)
 	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := uuid.New()
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-first"); err != nil {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{UID: "environment-uid-first"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-first"); err != nil {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{UID: "environment-uid-first"}, nil); err != nil {
 		t.Fatalf("same Environment reconnect: %v", err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
-		t.Fatalf("same-name replacement: %v, want ErrEnvironmentMismatch", err)
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{UID: "environment-uid-replacement"}, nil); !errors.Is(err, ErrEnvironmentMismatch) {
+		t.Fatalf("replacement Environment: %v, want ErrEnvironmentMismatch", err)
 	}
 	var got string
 	if err := db.QueryRowContext(t.Context(), `SELECT environment_uid FROM session_history WHERE id = $1`, sessionID).Scan(&got); err != nil {
@@ -302,13 +289,13 @@ func TestASessionBindsToItsFirstEnvironmentUID(t *testing.T) {
 func TestAReconnectedWriterFillsAnUnknownEnvironmentUIDOnce(t *testing.T) {
 	store := testStore(t)
 	sessionID := uuid.New()
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-first"); err != nil {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{UID: "environment-uid-first"}, nil); err != nil {
 		t.Fatalf("fill unknown UID: %v", err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{UID: "environment-uid-replacement"}, nil); !errors.Is(err, ErrEnvironmentMismatch) {
 		t.Fatalf("replacement after fill: %v, want ErrEnvironmentMismatch", err)
 	}
 }
@@ -388,12 +375,12 @@ func TestHistoryNotifiesAfterCommitAndNotAfterRollbackOrNoOp(t *testing.T) {
 		want    map[notification]int
 	}{
 		{"binding a new Session", func() {
-			if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
+			if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}, map[notification]int{history: 1, sessions: 1}},
 		{"binding it again", func() {
-			if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
+			if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}, map[notification]int{}},
@@ -934,11 +921,14 @@ func TestAnIdentityWriterBindsByIncarnationAndEnvironment(t *testing.T) {
 	otherEnvironment.Name, otherEnvironment.UID = "test-other-environment", "test-other-environment-uid"
 	_, err = store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, otherEnvironment, nil)
 	assertError(t, err, ErrEnvironmentMismatch)
-	_, err = store.BindWriter(t.Context(), sessionID, testWriter, "")
+	_, err = store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{}, nil)
 	assertError(t, err, ErrWriterMismatch)
 
-	accountSession := opened(t, store)
-	_, err = store.BindIdentityWriter(t.Context(), accountSession, testIdentityWriter, testIdentityEnvironment, nil)
+	serviceSession := uuid.New()
+	if _, err := store.BindServiceWriter(t.Context(), serviceSession, testWriter, Environment{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.BindIdentityWriter(t.Context(), serviceSession, testIdentityWriter, testIdentityEnvironment, nil)
 	assertError(t, err, ErrWriterMismatch)
 }
 
@@ -961,19 +951,19 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, replacementEnvironment, &identity); !errors.Is(err, ErrEnvironmentMismatch) {
 		t.Fatalf("replacement Environment UID: %v, want ErrEnvironmentMismatch", err)
 	}
-	var serviceURI, identityName, identityUID string
-	var accountUID, environmentName, environmentUID sql.NullString
-	if err := db.QueryRowContext(t.Context(), `SELECT writer_service_uri, writer_uid, execution_identity_name, execution_identity_uid,
+	var serviceURI, identityUID string
+	var writerIdentityUID, environmentName, environmentUID sql.NullString
+	if err := db.QueryRowContext(t.Context(), `SELECT writer_service_uri, writer_identity_uid, execution_identity_uid,
 		environment_name, environment_uid FROM session_history WHERE id=$1`, sessionID).Scan(
-		&serviceURI, &accountUID, &identityName, &identityUID, &environmentName, &environmentUID,
+		&serviceURI, &writerIdentityUID, &identityUID, &environmentName, &environmentUID,
 	); err != nil {
 		t.Fatal(err)
 	}
-	if serviceURI != serviceWriter.SPIFFEID || accountUID.Valid || identityName != identity.Name || identityUID != identity.UID ||
+	if serviceURI != serviceWriter.SPIFFEID || writerIdentityUID.Valid || identityUID != identity.UID ||
 		!environmentName.Valid || environmentName.String != testIdentityEnvironment.Name ||
 		!environmentUID.Valid || environmentUID.String != testIdentityEnvironment.UID {
-		t.Fatalf("writer=%q account=%v execution identity=%s/%s environment=%v/%v", serviceURI, accountUID,
-			identityName, identityUID, environmentName, environmentUID)
+		t.Fatalf("writer=%q writer Identity=%v execution identity=%s environment=%v/%v", serviceURI, writerIdentityUID,
+			identityUID, environmentName, environmentUID)
 	}
 
 	listed := func(scope ReadScope) bool {
@@ -991,9 +981,6 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 	otherService := ServiceWriter{SPIFFEID: "spiffe://agentplane/actions"}
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, otherService, testIdentityEnvironment, &identity); !errors.Is(err, ErrWriterMismatch) {
 		t.Fatalf("different service writer: %v", err)
-	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); !errors.Is(err, ErrWriterMismatch) {
-		t.Fatalf("ServiceAccount replaced service writer: %v", err)
 	}
 }
 
@@ -1018,18 +1005,6 @@ func TestAServiceWriterMayBindWithoutEnvironmentProvenance(t *testing.T) {
 	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Environment{UID: "test-environment-uid"}, nil); err != nil {
 		t.Fatalf("environment UID without a name: %v", err)
 	}
-}
-
-// A replica predating Identity writers reads an Identity-bound row as unbound; the schema refuses
-// the ServiceAccount bind it would then write.
-func TestAnIdentityBoundRowRefusesAnOlderReplicasServiceAccountBind(t *testing.T) {
-	db := testDB(t)
-	sessionID := uuid.New()
-	if _, err := NewStore(db, Options{FollowLimits: testFollowLimits}).BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, nil); err != nil {
-		t.Fatal(err)
-	}
-	postgres.RejectWrite(t, db, `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4
-		WHERE id = $1`, sessionID, testWriter.Namespace, testWriter.Name, testWriter.UID)
 }
 
 func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T) {
@@ -1079,39 +1054,33 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	assertError(t, err, ErrExecutionIdentityMismatch)
 }
 
-func TestLegacyHistoryCannotAcquireAnIdentityFromALaterWriter(t *testing.T) {
-	db := testDB(t)
-	store := NewStore(db, Options{FollowLimits: testFollowLimits})
-	sessionID := opened(t, store)
-	appendEntries(t, store, sessionID, entries(1, 1)...)
-	if _, err := db.ExecContext(t.Context(), `UPDATE session_history SET execution_principal_namespace=$2,
-		execution_principal_name=$3, execution_principal_uid=$4 WHERE id=$1`,
-		sessionID, testWriter.Namespace, testWriter.Name, testWriter.UID); err != nil {
+func TestAnUnownedSessionCannotAcquireAnIdentityFromALaterWriter(t *testing.T) {
+	store := testStore(t)
+	sessionID := uuid.New()
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	identity := Identity{Name: testWriter.Name, UID: "new-identity-uid"}
-	_, err := store.BindSamplerWriter(t.Context(), sessionID, testWriter, testIdentityEnvironment, &identity)
+	appendEntries(t, store, sessionID, entries(1, 1)...)
+	identity := Identity{Name: "test-later-agent", UID: "test-later-agent-uid"}
+	_, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{}, &identity)
 	assertError(t, err, ErrExecutionIdentityMismatch)
 	err = store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: &sessionpb.Attached{
-		SessionId: sessionID.String(), LastCursor: 1,
-		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
+		SessionId: sessionID.String(), LastCursor: 1, ExecutionIdentity: &identitypb.Identity{Uid: identity.UID},
 	}})
 	assertError(t, err, ErrExecutionIdentityMismatch)
 	if page := readPage(t, store.WithReadScope(AllSessions()), sessionID, 0, 10); len(page.GetEntries()) != 1 {
-		t.Fatalf("retained legacy entries = %v", page)
+		t.Fatalf("retained entries = %v", page)
 	}
 	if _, err := store.WithReadScope(OwnedByIdentity(identity)).ReadPage(t.Context(), sessionID, 0, 10); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a same-named Identity read legacy history: %v", err)
+		t.Fatalf("a later Identity read an unowned Session: %v", err)
 	}
-	var namespace, name, uid string
-	var identityName, identityUID sql.NullString
-	if err := db.QueryRowContext(t.Context(), `SELECT execution_principal_namespace, execution_principal_name,
-		execution_principal_uid, execution_identity_name, execution_identity_uid FROM session_history WHERE id=$1`, sessionID).
-		Scan(&namespace, &name, &uid, &identityName, &identityUID); err != nil {
+	var identityUID sql.NullString
+	if err := store.db.QueryRowContext(t.Context(), `SELECT execution_identity_uid FROM session_history WHERE id=$1`, sessionID).
+		Scan(&identityUID); err != nil {
 		t.Fatal(err)
 	}
-	if namespace != testWriter.Namespace || name != testWriter.Name || uid != testWriter.UID || identityName.Valid || identityUID.Valid {
-		t.Fatalf("retained legacy ownership was rewritten: %s/%s/%s, %v/%v", namespace, name, uid, identityName, identityUID)
+	if identityUID.Valid {
+		t.Fatalf("an unowned Session acquired execution Identity %q", identityUID.String)
 	}
 }
 

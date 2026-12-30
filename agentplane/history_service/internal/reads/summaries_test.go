@@ -255,10 +255,9 @@ func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
 	first, second := uuid.New(), uuid.New()
 	for index, environmentUID := range []string{"environment-uid-first", "environment-uid-replacement"} {
 		sessionID := []uuid.UUID{first, second}[index]
-		writer := storage.ServiceAccountWriter{
-			Namespace: "test-environment-namespace", Name: "same-name", UID: "writer-account-" + environmentUID,
-		}
-		if _, err := f.history.BindWriter(t.Context(), sessionID, writer, environmentUID); err != nil {
+		writer := storage.ServiceWriter{SPIFFEID: "spiffe://agentplane/test-history-writer"}
+		if _, err := f.history.BindServiceWriter(t.Context(), sessionID, writer,
+			storage.Environment{Name: "same-name", UID: environmentUID}, nil); err != nil {
 			t.Fatal(err)
 		}
 		summary, err := f.reader.GetSessionSummary(t.Context(), &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
