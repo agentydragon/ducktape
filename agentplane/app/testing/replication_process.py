@@ -1,10 +1,8 @@
-"""Connect the App to test peers and serve it to the browser through a recording proxy."""
+"""Connect the App to test peers."""
 
 import asyncio
-import json
 import logging
 import ssl
-import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass
@@ -12,14 +10,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-import httpx
 from google.protobuf.duration_pb2 import Duration
-from starlette.types import Receive, Scope, Send
 
 from agentplane.app import config_pb2
 from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import BrowserCertificate
-from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.go_app import (
     AppProcess,
     OIDCProviderOptions,
@@ -38,7 +33,6 @@ from agentplane.net.peertls.config import APP_URI
 from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.testing.tls import CertificateAuthority
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.asgi import serve_app_in_loop
 from util.net import listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
@@ -58,115 +52,11 @@ class GatewayAccess:
     environment_runtime_ca: CertificateAuthority | None = None
 
 
-class BrowserProxy:
-    """Forward real app HTTP bytes, recording each request's phases."""
-
-    def __init__(self, client: httpx.AsyncClient) -> None:
-        self.client = client
-        self.trace_path = undeclared_outputs_dir() / f"browser-proxy-{uuid4().hex}.jsonl"
-
-    def _record(self, request_id: str, path: str, phase: str, status: int | None = None) -> None:
-        with self.trace_path.open("a") as output:
-            output.write(
-                json.dumps(
-                    {
-                        "time_ns": time.time_ns(),
-                        "request_id": request_id,
-                        "path": path,
-                        "phase": phase,
-                        "status": status,
-                    }
-                )
-                + "\n"
-            )
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        assert scope["type"] == "http"
-        path = scope["path"]
-        request_id = uuid4().hex
-        self._record(request_id, path, "received")
-        if path == "/upstream/actions/agentplane.action_service.ActionService/WatchActionRequests":
-            await send(
-                {
-                    "type": "http.response.start",
-                    "status": 200,
-                    "headers": [(b"content-type", b"application/connect+proto")],
-                }
-            )
-            await send(
-                {
-                    "type": "http.response.body",
-                    # Recorded binary Connect messages for an empty snapshot and caught_up.
-                    "body": bytes.fromhex("00 00000002 0a00 00 00000002 1200"),
-                    "more_body": True,
-                }
-            )
-            while (await receive())["type"] != "http.disconnect":
-                pass
-            return
-        body = bytearray()
-        while True:
-            message = await receive()
-            if message["type"] == "http.disconnect":
-                return
-            body.extend(message.get("body", b""))
-            if not message.get("more_body", False):
-                break
-        forwarding = asyncio.create_task(self._forward(scope, bytes(body), send, request_id))
-        disconnected = asyncio.create_task(_disconnected(receive))
-        try:
-            done, _ = await asyncio.wait((forwarding, disconnected), return_when=asyncio.FIRST_COMPLETED)
-            for finished in done:
-                finished.result()
-        finally:
-            forwarding.cancel()
-            disconnected.cancel()
-            await asyncio.gather(forwarding, disconnected, return_exceptions=True)
-            self._record(request_id, path, "finished")
-
-    async def _forward(self, scope: Scope, body: bytes, send: Send, request_id: str) -> None:
-        path = scope["path"]
-        headers = [
-            (key, value) for key, value in scope["headers"] if key not in (b"host", b"connection", b"accept-encoding")
-        ]
-        if path in (procedure("app", "ListDrafts"), procedure("app", "WriteDraft")):
-            # Match a pending draft request to App's auth and session phases, even if the
-            # browser closes before upstream headers arrive or a Dispatcher span finishes.
-            headers.append((b"x-agentplane-auth-trace", request_id.encode("ascii")))
-        query = scope["query_string"].decode()
-        async with self.client.stream(
-            scope["method"], path + ("?" + query if query else ""), headers=headers, content=bytes(body)
-        ) as response:
-            self._record(request_id, path, "upstream_headers", response.status_code)
-            outgoing = [
-                (key, value)
-                for key, value in response.headers.raw
-                if key.lower() not in (b"transfer-encoding", b"connection")
-            ]
-            streaming = response.headers.get("content-type", "").startswith(
-                ("text/event-stream", "application/connect+json", "application/connect+proto")
-            )
-            if streaming:
-                await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
-                async for chunk in response.aiter_raw():
-                    await send({"type": "http.response.body", "body": chunk, "more_body": True})
-            else:
-                whole = b"".join([chunk async for chunk in response.aiter_raw()])
-                await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
-                await send({"type": "http.response.body", "body": whole, "more_body": True})
-            await send({"type": "http.response.body", "body": b"", "more_body": False})
-
-
-async def _disconnected(receive: Receive) -> None:
-    while (await receive())["type"] != "http.disconnect":
-        pass
-
-
 @contextmanager
 def _asyncio_debug_log(loop: asyncio.AbstractEventLoop, output: Path) -> Iterator[None]:
     """Run the loop in asyncio debug mode and keep its warnings, slow callbacks included, in `output`.
 
-    The mock OIDC provider and browser proxy serve on this loop: a callback holding it for seconds surfaces
+    The mock OIDC provider serves on this loop: a callback holding it for seconds surfaces
     as an app timeout, and debug mode names that callback and the task's creation site."""
     previous_debug, previous_slow = loop.get_debug(), loop.slow_callback_duration
     handler = logging.FileHandler(output, delay=True)
@@ -191,7 +81,6 @@ async def app_process(
     environments: EnvironmentsAccess,
     gateway: GatewayAccess | None,
     environment_service: EnvironmentServiceProcess | None = None,
-    browser_login: bool = False,
     config: dict[str, object] | None = None,
     certificate: BrowserCertificate | None = None,
     oidc_provider_options: OIDCProviderOptions | None = None,
@@ -274,12 +163,4 @@ async def app_process(
                     await app.authenticate()
                 else:
                     app.login_ca.load_verify_locations(cafile=str(certificate.directory / "certificate.pem"))
-                if browser_login:
-                    async with (
-                        httpx.AsyncClient(base_url=app.url, timeout=65) as upstream,
-                        serve_app_in_loop(BrowserProxy(upstream)) as proxy,
-                    ):
-                        app.url = proxy
-                        yield app
-                else:
-                    yield app
+                yield app

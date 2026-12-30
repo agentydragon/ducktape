@@ -1,5 +1,7 @@
 # Thread browser startup proxy boundary
 
+The fixture no longer has a Python proxy: the nginx ingress forwards to the Go app. Its `container.log` gives each finished request's receive time (`finished - seconds`) and `upstream_header_seconds`.
+
 ## Observed setup failure
 
 [Invocation `5699ac4c`](https://app.buildbuddy.io/invocation/5699ac4c-baa3-5d54-a7b0-8ea9ad0f7136), shard 16 of `//agentplane/app:test_thread_browser`, passed `test_thread_follows_bottom_until_reader_scrolls_up[phone-raw]` and then errored while setting up `test_streamed_admission_survives_a_lost_http_reply_and_reload`. The latter never reached its lost-reply scenario. `open_browser` canceled `page.goto` through the 30-second timeout shared with `thread_source.opened.get()`. Teardown connection resets and runner unavailability came afterward.

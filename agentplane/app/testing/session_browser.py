@@ -180,7 +180,6 @@ def browser_app(
                 ),
                 gateway=gateway_access,
                 environment_service=gateway_service.environment_service,
-                browser_login=True,
                 certificate=certificate,
             ) as app,
             http2_proxy(app.url, certificate, browser_frontend) as ingress,
