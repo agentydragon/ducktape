@@ -1,5 +1,7 @@
 # Cluster manifests for cluster/validation's flux-build test and the generator's parity
 # test (the //cluster/k8s:cluster_all_files glob stops at this package boundary).
+load("//cluster/rendered:defs.bzl", "flux_source_files")
+
 filegroup(
     name = "manifests",
     srcs = glob(
@@ -13,3 +15,5 @@ filegroup(
         "//cluster/validation:__pkg__",
     ],
 )
+
+flux_source_files()

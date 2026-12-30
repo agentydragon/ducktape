@@ -85,12 +85,21 @@ def _member_path(member: tarfile.TarInfo) -> str:
     return path.as_posix()
 
 
+def _source_executables(repo: Path, source: str) -> set[str]:
+    """The executable files under the Flux source roots in the source commit."""
+    listing = _git(repo, "ls-tree", "-r", "-z", source, "--", *FLUX_SOURCE_ROOTS)
+    entries = (line.partition("\t") for line in listing.split("\0") if line)
+    return {path for entry, _, path in entries if entry.startswith("100755 ")}
+
+
 def commit_tar(repo: Path, *, tar_path: Path, source: str, parents: list[str]) -> str:
     """Create the commit holding exactly the tar's files, and return its ID.
 
     The commit is a function of the tar, the source commit and the parents, so a rerun
     produces the same ID. `git fast-import` stores the bytes as given, where `git add`
-    would apply the repository's sparse-checkout, ignore and attribute settings.
+    would apply the repository's sparse-checkout, ignore and attribute settings. The tar
+    carries no modes (`assemble.py`): a file is executable when the source commit has it
+    executable.
     """
     timestamp, subject = _git(repo, "log", "-1", "--format=%ct%n%s", source).splitlines()
     message = f"Render {source[:12]}: {subject}\n\n{SOURCE_TRAILER}: {source}\n".encode()
@@ -104,21 +113,17 @@ def commit_tar(repo: Path, *, tar_path: Path, source: str, parents: list[str]) -
     for index, parent in enumerate(parents):
         stream.append(f"{'from' if index == 0 else 'merge'} {parent}\n".encode())
     stream.append(b"deleteall\n")
+    executables = _source_executables(repo, source)
     with tarfile.open(tar_path) as tar:
         for member in tar:
-            if member.isdir():
-                continue
-            if member.issym():
-                mode, content = "120000", member.linkname.encode()
-            elif member.isfile():
-                mode = "100755" if member.mode & 0o100 else "100644"
-                file = tar.extractfile(member)
-                assert file is not None  # extractfile returns None only for non-files
-                content = file.read()
-            else:
+            if not member.isfile():
                 raise ValueError(f"unsupported member in rendered tar: {member.name=} {member.type=}")
+            path = _member_path(member)
+            file = tar.extractfile(member)
+            assert file is not None  # extractfile returns None only for non-files
+            content = file.read()
             stream += [
-                f"M {mode} inline {_member_path(member)}\n".encode(),
+                f"M {'100755' if path in executables else '100644'} inline {path}\n".encode(),
                 f"data {len(content)}\n".encode(),
                 content,
                 b"\n",

@@ -13,6 +13,16 @@ so that agents can later stop regenerating and committing manifests. Flux still 
    files laid over them.
 2. **Publish**, on the GitHub runner (`publish.py`). It turns each tar into a commit.
 
+`//cluster/rendered:tree` builds the same tar in Bazel, and will replace the render step's
+own assembly. A Bazel glob stops at a package boundary, so every package with files under
+the roots calls `flux_source_files()` (`defs.bzl`) and the target lists each one.
+
+**Gotcha:** a new package under a root is missing from that tree until it calls
+`flux_source_files()` and is listed.
+
+Bazel does not preserve a source file's executable bit, so its tar has none. The publisher
+marks a file executable when the source commit does.
+
 | Event        | Branch            | Content                                                             |
 | ------------ | ----------------- | ------------------------------------------------------------------- |
 | `devel` push | `rendered`        | One commit per rendered push, each on top of the previous render.   |
@@ -73,7 +83,11 @@ comment. A difference means either stale committed manifests, which
 
 - Flux does not read `rendered`. Before it does, the branch needs a protection rule that
   admits only the publisher, and image automation must keep writing its pins to `devel`.
-- Drop `--verify-committed` when the committed manifests go.
+- Drop `--verify-committed` when the committed manifests go. A check that the tree holds
+  every hand-written file must replace it.
+- `render.py` does not build `//cluster/rendered:tree` yet. A pull request's base is
+  rendered from the base commit, so the switch waits until `devel` has the target.
+- Pull requests and pushes still render on their own runner, not in `bazel-ci`.
 - No fork pull request has run the pipeline yet; the fork caller is unobserved.
 - The comment lists files. It does not group changes by Flux Kustomization or expand
   `HelmRelease` changes.
