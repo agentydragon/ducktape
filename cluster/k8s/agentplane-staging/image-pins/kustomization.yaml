@@ -34,7 +34,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-thread-service
     newTag: devel-20261230202425-3e489ce # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
-    newTag: devel-20261230202401-3e489ce # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
+    newTag: devel-20261230203722-cd5de0f # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
     newTag: devel-20261230104605-3525bb9 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
