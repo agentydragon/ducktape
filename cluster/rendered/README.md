@@ -1,9 +1,9 @@
 # Rendered manifests
 
-Dry run of deploying from a rendered branch. Today cdk8s output is committed on `devel`
-beside its generator, and Flux reads `devel`. This pipeline renders the same tree in CI,
-so that agents can later stop regenerating and committing manifests. Flux still reads
-`devel`; nothing deploys from the branches below.
+Flux deploys from the `rendered` branch, which CI renders from each `devel` commit. cdk8s
+output is still committed on `devel` beside its generator; the pipeline exists so that
+agents can later stop regenerating and committing it. A merge reaches the cluster once its
+render is published, about three minutes after the push.
 
 `.github/workflows/render-manifests.yml` runs two steps.
 
@@ -17,7 +17,7 @@ A Bazel glob stops at a package boundary, so every package with files under the 
 calls `flux_source_files()` (`defs.bzl`) and the target lists each one.
 
 **Gotcha:** a new package under a root is missing from the tree until it calls
-`flux_source_files()` and is listed. The dry-run check below reports it.
+`flux_source_files()` and is listed. The committed-manifests check below reports it.
 
 ## Pull request diff
 
@@ -55,8 +55,8 @@ commit, so it reports no check.
 
 ## Image pins
 
-A pin is the value on a line with a Flux `$imagepolicy` marker. On the `rendered` branch,
-pins under `cluster/k8s` have two writers:
+A pin is the value on a line with a Flux `$imagepolicy` marker. Pins under `cluster/k8s`
+have one home, the `rendered` branch, and two writers there:
 
 | Writer           | Writes                         | When           |
 | ---------------- | ------------------------------ | -------------- |
@@ -68,7 +68,8 @@ image automation's update path, to the value at the branch tip, keyed by the mar
 reference (`pins.py`). Pins elsewhere, such as under `cluster/parked`, keep the value from
 `devel`: nothing updates them. A merge therefore never changes an
 image. A reference the branch has not seen keeps the value from `devel`, so a pull request
-that adds a pin commits a real tag as its seed.
+that adds a pin commits a real tag as its seed. Values on `devel` are seeds only and go
+stale.
 
 Neither writer forces its push. A publisher that loses the race reads the new tip and
 renders again; the automation retries on its next pass. A tip that differs from the last
@@ -77,7 +78,7 @@ render only in pin values under that directory counts as a render for the guards
 **Gotcha:** every line that mentions the marker must be a pin line. Any other mention
 fails the render, pull request renders included.
 
-## Dry-run check
+## Committed-manifests check
 
 While manifests are still committed, `--verify-committed` compares each Flux source root of
 a render with the same root in its source commit. They must be identical trees. On `devel`
@@ -98,11 +99,6 @@ A commit that skips CI stays unrendered until the next push and counts toward th
 
 ## Not done yet
 
-- Flux deploys from `devel`. Pins are written twice during the trial: `all-images` writes
-  them to `devel`, which deploys, and `all-images-rendered` writes them to `rendered`. The
-  two branches' pins under `cluster/k8s` should agree once both automations have run.
-  The cutover removes `all-images` and points the `flux-system` and `ducktape-flux`
-  sources at `rendered`; `devel`'s pins are then seeds only.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.

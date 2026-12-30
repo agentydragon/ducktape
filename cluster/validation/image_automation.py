@@ -59,8 +59,9 @@ def check_image_automation_webhook(cluster: ParsedCluster) -> list[str]:
 
 def check_image_policy_markers(cluster: ParsedCluster, k8s_dir: Path) -> list[str]:
     """Validate files Flux rewrites. A stale setter silently freezes the image (#3882).
-    A nonempty flow mapping anywhere in the file makes Flux and Prettier alternate its
-    spacing, breaking CI after image automation commits directly to devel.
+    Flux rewrites a nonempty flow mapping anywhere in the file without Prettier's spacing
+    when it commits a pin to the rendered branch, and the branch publisher stops on any
+    change beyond pin values.
     """
     policies = {
         f"{resource.namespace}:{resource.name}"
@@ -88,6 +89,6 @@ def check_image_policy_markers(cluster: ParsedCluster, k8s_dir: Path) -> list[st
                 errors.append(
                     f"{relative}:{opening.start_mark.line + 1} has a YAML flow mapping and an $imagepolicy "
                     "marker. Flux re-serialises the whole file when it updates the tag and will write it "
-                    "without prettier's inner spaces, failing pre-commit on every open PR. Use block style."
+                    "without prettier's inner spaces, which stops the rendered-branch publisher. Use block style."
                 )
     return errors

@@ -408,8 +408,9 @@ blocks API requests, start at its
 
 ### Sanity-check the gitops root when nothing propagates
 
-When suspends/edits committed to `devel` don't reach the cluster, suspect a
-wedged top-level Kustomization. A failed `kustomize build` at the root
+When suspends/edits committed to `devel` don't reach the cluster, first check that the
+`rendered` branch tip names the commit in its `Rendered-From` trailer
+(<../rendered/README.md>). If it does, suspect a wedged top-level Kustomization. A failed `kustomize build` at the root
 silently freezes every downstream Kustomization:
 
 ```bash

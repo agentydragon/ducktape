@@ -1,5 +1,5 @@
-# Renders the tree Flux reads and publishes it (cluster/rendered/README.md). Dry run:
-# Flux still reads devel, and nothing deploys from the branches this writes.
+# Renders the tree Flux reads and publishes it (cluster/rendered/README.md). Flux deploys
+# from the `rendered` branch this writes; nothing deploys from a `rendered-pr/<n>` branch.
 #
 # Callers name their job `rendered-manifests`, so the PR check is
 # `rendered-manifests / Result` for a same-repository and a fork pull request alike.
