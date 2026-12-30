@@ -231,35 +231,11 @@ class ControlPlane(Construct):
         if delegation_actor is not None:
             dispatcher_service_delegation = delegation_pb2.ServiceDelegation(
                 actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
+                # Delegation covers every SessionDispatcherService Action method; these are the methods it covers
+                # besides those.
                 methods=(
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ChangeModel",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ChangeReasoningEffort",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/InterruptTurn",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSession",
-                    *(
-                        ("/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AttachSession",)
-                        if env.native_session_handoff
-                        else ()
-                    ),
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSession",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessions",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetDispatch",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/BatchGetDispatches",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessionDispatches",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AppendMailboxMessage",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxMessage",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSubscription",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSubscriptions",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSubscription",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/RenewSubscription",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelSubscription",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelDispatch",
                 ),
             )
         sessions_settings = config_pb2.Settings(

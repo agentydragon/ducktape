@@ -196,15 +196,9 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.HasField("service_delegation")
     assert [actor.spiffe_id for actor in receiver.service_delegation.actors] == [ACTIONS_URI]
-    assert set(receiver.service_delegation.methods) == {
-        "/agentplane.environments.v1.EnvironmentService/ListEnvironments",
-        "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
-        "/agentplane.environments.v1.EnvironmentService/GetEnvironmentByName",
-        "/agentplane.environments.v1.EnvironmentService/WatchEnvironment",
-        "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
-        "/agentplane.environments.v1.EnvironmentService/GetStoragePool",
-        "/agentplane.environments.v1.EnvironmentService/ListStoragePools",
-    }
+    assert list(receiver.service_delegation.methods) == [
+        "/agentplane.environments.v1.EnvironmentService/WatchEnvironment"
+    ]
     assert controller_settings.runner_security.HasField("mtls")
     assert not any(
         doc["kind"] == "Service" and doc["metadata"]["name"] == environment_controller.NAME for doc in staging_manifests
@@ -240,7 +234,7 @@ _TEST_GROUP = ServiceActionGroupProps(caller_profile_id="test-caller", service_p
 
 def test_environments_group_grants_no_storage_or_lifecycle_authority() -> None:
     """The group offers every Action under both profiles; the Environment Service refuses the Action Service's pool
-    reads and the caller's Volume, create and delete calls."""
+    reads, and Volume, create and delete calls under either profile."""
     env = replace(
         staging.ENV,
         actions=replace(staging.ENV.actions, environments=_TEST_GROUP, sessions=None, history=None, history_wait=None),
@@ -254,14 +248,6 @@ def test_environments_group_grants_no_storage_or_lifecycle_authority() -> None:
     assert ACTIONS_URI not in authority.volume_managers | authority.direct_creators | authority.service_deleters
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI in authority.service_readers & authority.service_operators
-    assert authority.service_delegation is not None
-    assert {
-        method.rsplit("/", 1)[-1]
-        for method in authority.service_delegation.methods
-        if method.endswith(
-            ("StoragePool", "StoragePools", "Volume", "Volumes", "CreateEnvironment", "DeleteEnvironment")
-        )
-    } == {"GetStoragePool", "ListStoragePools"}
 
 
 def test_sessions_group_reads_environments_as_the_action_service() -> None:

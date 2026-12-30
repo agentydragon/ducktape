@@ -47,18 +47,13 @@ CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-history-service"
 # Exact network destination for opaque workload TLS through the central proxy.
 EGRESS_POLICY = "runner-ingress"
+# Delegation covers every HistoryService Action method; these are the reads it covers besides those.
 _HISTORY_READ_METHODS = (
-    "/agentplane.history_service.HistoryService/ReadSessionEvents",
-    "/agentplane.history_service.HistoryService/ListSessionTurns",
-    "/agentplane.history_service.HistoryService/ReadEventBodies",
     "/agentplane.history_service.HistoryService/FollowSession",
     "/agentplane.history_service.HistoryService/ReadSessionObservations",
-    "/agentplane.history_service.HistoryService/GetSessionSummary",
-    "/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
     "/agentplane.history_service.HistoryService/ReadSessionViewEntities",
     "/agentplane.history_service.HistoryService/ReadEntityEvidence",
     "/agentplane.history_service.HistoryService/ReadNativeFrames",
-    "/agentplane.history_service.HistoryService/FindSessions",
     "/agentplane.history_service.HistoryService/WatchSessionSummaries",
 )
 
