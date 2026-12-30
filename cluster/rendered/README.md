@@ -81,15 +81,17 @@ A pin is the value on a line with a Flux `$imagepolicy` marker. Once Flux reads
 | Publisher        | Everything except pin values   | After a merge  |
 | Image automation | Pin values, as its own commits | On a new image |
 
-With `--carry-pins` the publisher sets each pin in a new render to the value at the branch
-tip, keyed by the marker's policy reference (`pins.py`). A merge therefore never changes an
+With `--carry-pins-under cluster/k8s` the publisher sets each pin under that directory, the
+image automation's update path, to the value at the branch tip, keyed by the marker's policy
+reference (`pins.py`). Pins elsewhere, such as under `cluster/parked`, keep the value from
+`devel`: nothing updates them. A merge therefore never changes an
 image. A reference the branch has not seen keeps the value from `devel`, so a pull request
 that adds a pin commits a real tag as its seed. Values on `devel` are seeds only and go
 stale.
 
 Neither writer forces its push. A publisher that loses the race reads the new tip and
 renders again; the automation retries on its next pass. A tip that differs from the last
-render in pin values only counts as a render for the guards below.
+render only in pin values under that directory counts as a render for the guards below.
 
 **Gotcha:** every line that mentions the marker must be a pin line. Any other mention
 fails the render, pull request renders included.
@@ -104,7 +106,7 @@ comment. A difference means either stale committed manifests, which
 
 ## Not done yet
 
-- Flux does not read `rendered`, and the publisher does not pass `--carry-pins`. One
+- Flux does not read `rendered`, and the publisher does not pass `--carry-pins-under`. One
   change turns both on and moves the image automation's checkout and push branch to
   `rendered`. The branch then needs a protection rule that admits the publisher and the
   `ducktape-automation` App. Neither Flux writing `rendered` nor such a rule has been tried.

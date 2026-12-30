@@ -26,7 +26,9 @@ from cluster.rendered.publish import (
 from testing.git_repo import git, ref_oid
 
 _BRANCH = "fake-rendered"
-_MANIFEST = "cluster/generated/fake-app/fake-app.k8s.yaml"
+_PINNED_ROOT = "cluster/fake-pinned"
+_MANIFEST = f"{_PINNED_ROOT}/fake-app/fake-app.k8s.yaml"
+_PARKED = "cluster/fake-parked/fake-app/kustomization.yaml"
 
 
 def _write_tar(path: Path, files: dict[str, str]) -> Path:
@@ -39,7 +41,13 @@ def _write_tar(path: Path, files: dict[str, str]) -> Path:
 
 
 def _publish(
-    repository: SourceRepository, tmp_path: Path, source: str, content: str, **kwargs: bool
+    repository: SourceRepository,
+    tmp_path: Path,
+    source: str,
+    content: str,
+    *,
+    replace_hand_edit: bool = False,
+    carry_pins: bool = False,
 ) -> Published | Skipped:
     return publish_branch(
         repository.path,
@@ -47,8 +55,8 @@ def _publish(
         branch=_BRANCH,
         tar_path=_write_tar(tmp_path / f"rendered-{source}.tar", {_MANIFEST: content}),
         source=source,
-        replace_hand_edit=kwargs.get("replace_hand_edit", False),
-        carry_pins=kwargs.get("carry_pins", False),
+        replace_hand_edit=replace_hand_edit,
+        carry_pins_under=_PINNED_ROOT if carry_pins else None,
     )
 
 
@@ -141,6 +149,37 @@ def test_render_keeps_the_pin_the_automation_wrote_on_the_branch(
 
     assert isinstance(outcome, Published)
     assert _branch_file(source_repository) == _pin("fake-bumped", extra="changed: true\n")
+
+
+def test_pin_outside_the_automation_path_keeps_the_source_value(
+    source_repository: SourceRepository, tmp_path: Path
+) -> None:
+    files = {_MANIFEST: _pin("fake-seed"), _PARKED: _pin("fake-parked")}
+    first = source_repository.commit({"fake_generator.py": "one\n"})
+    publish_branch(
+        source_repository.path,
+        remote="origin",
+        branch=_BRANCH,
+        tar_path=_write_tar(tmp_path / "fake-first.tar", files),
+        source=first,
+        replace_hand_edit=False,
+        carry_pins_under=None,
+    )
+    _push_to_branch(source_repository, tmp_path, _pin("fake-bumped"))
+    newer = source_repository.commit({"fake_generator.py": "two\n"})
+
+    publish_branch(
+        source_repository.path,
+        remote="origin",
+        branch=_BRANCH,
+        tar_path=_write_tar(tmp_path / "fake-newer.tar", files),
+        source=newer,
+        replace_hand_edit=False,
+        carry_pins_under=_PINNED_ROOT,
+    )
+
+    assert _branch_file(source_repository) == _pin("fake-bumped")
+    assert git(source_repository.origin, "show", f"{_BRANCH}:{_PARKED}") == _pin("fake-parked")
 
 
 def test_pin_new_to_the_branch_takes_the_source_value(source_repository: SourceRepository, tmp_path: Path) -> None:
@@ -257,7 +296,7 @@ def test_tar_path_outside_the_tree_is_rejected(source_repository: SourceReposito
             tar_path=_write_tar(tmp_path / "fake.tar", {name: "x\n"}),
             source=source,
             parents=[],
-            pins={},
+            pins=None,
         )
 
 

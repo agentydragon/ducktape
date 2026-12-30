@@ -68,7 +68,7 @@ def test_render_of_up_to_date_commit_matches_committed_trees(
     tar_path = tmp_path / "rendered.tar"
     write_tar(tree, tar_path)
 
-    rendered = commit_tar(source_repository.path, tar_path=tar_path, source=source, parents=[], pins={})
+    rendered = commit_tar(source_repository.path, tar_path=tar_path, source=source, parents=[], pins=None)
 
     assert differing_roots(source_repository.path, source=source, rendered=rendered) == []
     assert stat.S_IMODE((tree / _GENERATED).stat().st_mode) & 0o111 == 0
@@ -85,7 +85,7 @@ def test_stale_committed_manifest_is_reported_under_its_root(
     tar_path = tmp_path / "rendered.tar"
     write_tar(tree, tar_path)
 
-    rendered = commit_tar(source_repository.path, tar_path=tar_path, source=source, parents=[], pins={})
+    rendered = commit_tar(source_repository.path, tar_path=tar_path, source=source, parents=[], pins=None)
 
     assert differing_roots(source_repository.path, source=source, rendered=rendered) == ["cluster/generated"]
 
