@@ -192,7 +192,7 @@
     {
       "pr": 29139,
       "cause": "action_card_raster",
-      "why": "Chromium resized the view for the capture",
+      "why": "Chromium resized the view for the capture. In one devel run a hover highlight was lost too",
       "before": "28 of 3,302 over 8 runs",
       "after": "0 of 3,302 over 8 runs",
       "invocations": [
@@ -266,12 +266,6 @@
   ],
   "unexplained": [
     {
-      "what": "A hover highlight is present or missing under a pointer that has not moved",
-      "test": "TypeScript harness",
-      "seen": "Seen in PR 29139: ha_get_entity[mobile]",
-      "note": "After a scroll or layout change Chromium decides again what the pointer hovers, on its own timer. Resending the pointer position before every capture opened hover tooltips over the content and changed later test steps, so it was dropped."
-    },
-    {
       "what": "A datasource response body is gone when the test reads it, so the test fails",
       "test": "kubernetes_runtime_dashboard_visual_test",
       "seen": "1 of 216 dashboard runs",
@@ -281,7 +275,7 @@
       "what": "Elements taller than the viewport still use the full-page capture",
       "test": "TypeScript harness",
       "seen": "0 of 3,302 over 8 runs",
-      "note": "The mechanism remains, so drift there is possible."
+      "note": "The mechanism remains, so text can move by a pixel or a hover highlight can disappear."
     }
   ],
   "after_fixes": {
