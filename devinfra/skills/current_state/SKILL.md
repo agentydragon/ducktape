@@ -3,7 +3,7 @@ name: current_state
 description: >
   Remove legacy leftovers of every kind from Ducktape so the repo describes only what runs now:
   databases and migrations (squashed into baselines), stored and wire formats, APIs, code, config,
-  infrastructure, UI, tests and docs. Decides what is safe from
+  infrastructure, UI, tests, docs, and finished TODOs and plan items. Decides what is safe from
   each app's Compatibility section plus live cluster evidence, and opens PRs tagged #current-state.
   Where no policy covers a promising removal, opens a proposal PR that states the unknowns.
   Use when asked to drop legacy, squash migrations, clean up after a rollout, or sweep an app.
@@ -27,7 +27,8 @@ Take the apps the user named. For a full sweep, take every app, with or without 
 
 Then look at what is already in flight, before searching for candidates:
 
-- **Our open PRs** (`is:pr is:open label:current-state`). Finish these first: rebase, fix CI, refresh evidence.
+- **Our open PRs** (`is:pr is:open label:current-state`). Finish these first: rebase, fix CI, refresh evidence, and read
+  the results of any [Action requests](#ask-through-agentplane) they were waiting for.
 - **Our PRs closed without merging.** Read why. Don't propose the same thing again unless the reason is gone.
 - **Any other open PR** touching the same files or migration directory, whoever wrote it. Don't duplicate its
   removals. If it adds a migration or still needs the old form, wait for it and say so.
@@ -66,7 +67,8 @@ Ways to find them:
   and `third_party/**/*.patch`; check `upstream-waiting` issues. Version bumps are the best lead: for each dependency,
   tool, image or chart bumped since the workaround was added, read the changelog for its fix.
 - Debug notes, scripts, extra logging and `debug/` reports for bugs that are fixed.
-- Docs, comments, plans and dashboards that describe any of the above.
+- `TODO.md` entries, inline `TODO`s and [plan items](#todos-and-plans) that `devel` has already completed or overtaken.
+- Docs, comments and dashboards that describe any of the above.
 
 "Legacy" is not always ours to remove. Leave upstream protocols' own legacy modes, formats in files or archives that
 outlive a deployment, vendored `third_party/` code (our own patches there are fair game), `archive/` and
@@ -77,8 +79,10 @@ outlive a deployment, vendored `third_party/` code (our own patches there are fa
 For each candidate, name the commit after which nothing needs the old form. That is usually the one that moved the
 last reader or writer, not the one that added the new form. Then check every place under **Runs** and **Outside**.
 
-For anything in the cluster, query what runs instead of asking the user or listing it as an unknown. That includes
-where an app without a section runs. Only a failed or forbidden query makes it an unknown.
+Look things up instead of asking the user or listing them as unknowns, including where an app without a section runs.
+The cluster, its databases, Pod logs and files, and the user's machines can all be queried. If your own `kubectl` or
+network can't reach something, [send an Action request](#ask-through-agentplane). It is an unknown only once every
+route has failed or been denied.
 
 **Images.** Ducktape tags end in the commit they were built from. Drop the `select` to see third-party versions:
 
@@ -103,23 +107,50 @@ git merge-base --is-ancestor <commit> <image-commit>   # run `git fetch --unshal
 - `startedAt` is when this container started. A restart makes the rollout look newer than it is, never older.
 
 **Use.** For `fast`, find real requests or job runs on the new version over about two hours, in logs, metrics or
-stored rows. Uptime and `/healthz` are not use.
+stored rows. Uptime and `/healthz` are not use. Logs also show whether an old route, flag or client is still used, but
+only since they begin: note the oldest line, and that a restart loses earlier ones.
 
 **Database version.** If the service migrates at startup, or refuses to start on the wrong schema, a Ready Pod proves
 its image's migrations ran. Otherwise read the ledger or the migration Job's result. Background migrations also need
 `finished_at`.
 
-**Stored data.** Before removing a reader, count rows still in the old form with a read-only query. A column that is
-no longer written can still hold data; say what is lost by dropping it.
+**Stored data.** Before removing a reader, count rows still in the old form, and find the newest one: zero means the
+reader can go, an old newest row means only a conversion or an approved loss remains, a recent one means something still
+writes it. A column that is no longer written can still hold data; say what is lost by dropping it.
+[Query the database](#ask-through-agentplane) to find out.
 
 **Fixed bugs.** A closed issue is not proof. Find the release or commit with the fix and check that every place the
 workaround serves runs it. Then remove the workaround and run the original reproduction or a test that hits it. If you
 can't reproduce the bug's conditions, open a proposal. A cluster workaround also needs the fixed version `on rollout`.
 
-**Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`.
+**Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`. The pin says what should be
+installed; [ask the machine](#ask-through-agentplane) what is, whether it has been used, and whether old files or state remain.
 
 Never infer that the cut passed from the merge date. If the evidence shows something still needs the old form, or the
-declared time isn't up, report the candidate as waiting. If you can't get the evidence, open a proposal.
+declared time isn't up, report the candidate as waiting. If you can't get the evidence, open a proposal. An unanswered
+Action request is not an unknown yet; it is waiting.
+
+### Ask through Agentplane
+
+If you have access to Agentplane, use its Actions to look up what your session can't reach, for example:
+
+- rows left in an old form, or the schema version: `kubernetes_admin/pods_exec` with a read-only `psql` query on a replica;
+- applied Terraform state, such as `moved` or `removed` blocks: the same, on `tofu-state-db-ovh`;
+- the keys in a mounted config, and Pod logs: `kubernetes_admin/pods_exec` and `pods_log`;
+- installed versions, run logs and leftover files on Wyrm2, Rugged or Atlas: `ssh/exec`;
+- what earlier sessions already asked and got: your Identity's past requests, and `#current-state` PRs.
+
+How to use Actions is in the Agentplane guides: MCP `get_guide`, `agentplane guide`, or in a checkout
+[`agentplane/guides/`](https://github.com/agentydragon/ducktape/tree/devel/agentplane/guides) and
+[`agentplane/action_service/docs/agents/`](https://github.com/agentydragon/ducktape/tree/devel/agentplane/action_service/docs/agents).
+For this skill:
+
+- Only read. Return counts, dates, names and versions, never secrets, personal data or process arguments.
+- Send requests at the start of a sweep, name the removal each one decides, and print the time with the answer.
+- Approval can take hours, so carry on with other work. Check open requests every time you wake up, whatever woke you.
+- Write request IDs and results into the PR, or into your report if there is no PR yet. A PR waiting for one stays a
+  draft that says so.
+- A past count of zero stays valid only if nothing could write the old form after it.
 
 ### Proposals
 
@@ -164,8 +195,9 @@ only migrations already applied everywhere the app runs. Leave newer ones as sep
    - **Goose:** `000NN_baseline.sql`, where `NN` is the last squashed version.
    - **Alembic:** one file with the last squashed `revision` and `down_revision = None`.
    - Keep the history table and lock. Never edit or stamp a live ledger.
-2. Generate the baseline from a fresh database built by the old chain, not by hand. Include what a schema dump
-   leaves out: rows the migrations inserted, grants, publications and extensions.
+2. Write the baseline [for people to read](#readable-baselines), using a dump of a fresh database built by the old
+   chain as the reference, not as the text. Include what a schema dump leaves out: rows the migrations inserted,
+   grants, publications and extensions.
 3. Build one fresh database from the old chain and one from the new. Compare their dumps, ignoring random keys, and
    compare the seeded rows. They must match.
 4. Test a fresh install, and a database at version `NN` that already has rows: startup must change nothing.
@@ -178,12 +210,53 @@ only migrations already applied everywhere the app runs. Leave newer ones as sep
 
 Recheck open PRs for new migrations just before pushing.
 
+#### Readable baselines
+
+A baseline is the schema's source code. It should read as if someone had designed the current schema today, not like
+`pg_dump` output or a mechanical translation of it. The comparison in step 3 makes rewriting safe.
+
+- **Group by subject.** Keep each table's columns, constraints, indexes, functions and triggers together, in dependency
+  order. Move a foreign key out of its table only to break a cycle.
+- **Use the short form.** Inline primary keys, `NOT NULL`, `UNIQUE`, `REFERENCES` and `DEFAULT`. Write `CHECK` as a
+  person would: `kind IN ('a', 'b')`, not `((kind = ANY (ARRAY['a'::text, 'b'::text])))`. Drop redundant casts,
+  parentheses, `public.`, `OWNER TO`, `SET` lines and clauses that restate a default.
+- **Remove repetition.** In Alembic, use Python: functions per area, helpers for repeated columns and checks (`_uuid_pk()`,
+  `_timestamptz("created_at")`, `_nonempty("title")`), loops for triggers that differ only by table, and
+  constants for shared enums. In SQL, use domains or shared trigger functions only where the schema already has them.
+  Stop where a helper is harder to read than the lines it replaces.
+- **Don't import live models.** The baseline must not change when the ORM does.
+- **Comment the why** of a surprising constraint or trigger. Leave out the schema's history.
+- **Drop leftovers first.** Unused objects, and names that only reflect history (`haku_0113_...`), go in a normal
+  migration that is `on rollout` before the squash. Don't add code to a baseline just to preserve them.
+
+If step 3 finds a difference, fix the baseline; don't loosen the comparison. An existing baseline that reads like a dump
+is also a candidate: rewrite it in place at the same version, with the same checks.
+
 ### Docs
 
 Rewrite docs, comments and runbooks to describe the present. Delete finished rollout steps, rollback notes for
-versions past the cut, "used to" and "no longer" prose, completed plans, resolved investigations and notes on bugs that
+versions past the cut, "used to" and "no longer" prose, resolved investigations and notes on bugs that
 are gone. First move any constraint or warning that still applies next to the code it protects. If a removal
-settles an `upstream-waiting` issue, link it in the PR. Operator holds in plans stay until the operator lifts them.
+settles an `upstream-waiting` issue, link it in the PR.
+
+#### TODOs and plans
+
+Check each `TODO.md` entry, inline `TODO` and plan item in scope against the code on `devel` and its merged PRs. A
+checked box, a merged PR or a plan's own claim is a lead, not proof; read the code.
+
+- **Done:** delete it, rather than ticking it or marking it "done". Delete headings and plans left empty, and pointers
+  to them from `TODO.md` and docs.
+- **Partly done:** rewrite it as what remains. Use today's names, paths and design as the starting point.
+- **Overtaken:** if `devel` solved it another way or removed what it concerns, delete it and say why in the PR.
+- **Not started:** keep its intent, but correct facts that changed, such as renamed files, steps now unnecessary or
+  dependencies that landed. Don't re-plan it or decide its open questions.
+- **Merged but not proven:** keep only the remaining step, such as a rollout, live check or acceptance criterion.
+- Before deleting a plan, move contracts, constraints and lessons that still hold to the code, `SPEC.md` or `docs/`.
+- Operator holds stay until the operator lifts them. An idea you merely think is stale goes in a proposal.
+- Items an open PR is completing belong to that PR; leave them.
+
+This work needs no cut. Put it in its own PR per project, apart from code removals. The rules for what a plan may hold
+are in the [root README](https://github.com/agentydragon/ducktape/blob/devel/README.md#plans).
 
 ## 5. Open PRs
 
@@ -198,7 +271,7 @@ Mark every PR in both places, because this repo's squash merges copy the PR desc
 The description states:
 
 - what went, and which cut applies;
-- the evidence, with the time you checked it: images, use, database version, row counts;
+- the evidence, with the time you checked it: images, use, database version, row counts, Action request IDs;
 - data lost, if any, and the last commit that could read the old form;
 - for a proposal, its assumptions and unknowns, first;
 - how to recover if it goes wrong, which may be a forward fix rather than a revert;
@@ -208,6 +281,10 @@ Put `[Data drop]` or `[Ordered rollout]` in the title when it applies. Refresh t
 than a day or something is rolled back.
 
 ## 6. Report
+
+Ask the user only for decisions, and for facts no query can reach, such as what is registered in a third party's
+console. Before listing a question, name the query that would answer it; if there is one, send it and report the item as
+waiting. Give each remaining question your recommendation.
 
 Per app, list the PRs opened or updated, with each proposal's main unknown, candidates still waiting with the condition and earliest time each could
 pass, and questions for the user. Record answers about an app's cut in its `## Compatibility` section.
