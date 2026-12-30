@@ -11,9 +11,9 @@ import pytest_bazel
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from study_casino.actions import ConvertResult, ImportData, ImportPrize, ImportResult, ResetResult
+from study_casino.actions import ConvertResult, ImportData, ImportResult, ResetResult
 from study_casino.models import Game, GameEventRow, GameEventSource, LedgerEventRow, StateSnapshotRow
-from study_casino.state import BalanceRead
+from study_casino.state import BalanceRead, PrizeRead
 from study_casino.store import ActionMutation, ActionRejectedError, SqlStore
 
 
@@ -213,7 +213,7 @@ def test_snapshot_reason_writes_state_snapshots_row(store: SqlStore) -> None:
             s,
             balance,
             ImportData(
-                credits=11, tokens=22, sessions=[], prizes=[ImportPrize(id="p-only", name="Only", cost=5)], prize_log=[]
+                credits=11, tokens=22, sessions=[], prizes=[PrizeRead(id="p-only", name="Only", cost=5)], prize_log=[]
             ),
         )
         return ActionMutation(result=ImportResult(imported=True))

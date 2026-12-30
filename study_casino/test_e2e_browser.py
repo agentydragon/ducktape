@@ -8,6 +8,7 @@ stuck on `syncing`.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from collections.abc import Iterator
@@ -63,7 +64,7 @@ def _seed_credits(base_url: str, credits: float) -> None:
         "/actions/import",
         {
             "client_action_id": f"test.import:{time.time_ns()}",
-            "data": {"credits": credits, "tokens": 0, "sessions": [], "prizes": [], "prizeLog": []},
+            "data": {"credits": credits, "tokens": 0, "sessions": [], "prizes": [], "prize_log": []},
         },
     )
     _ack_changelog(base_url)
@@ -267,6 +268,50 @@ async def test_stop_and_save_shows_award_toast(page: Page, casino_server: str) -
     await toast_credits.wait_for(state="hidden", timeout=5_000)
 
     assert not [line for line in logs if line.startswith("pageerror:")], f"browser errors during stop-and-save\n{logs}"
+
+
+async def test_exported_backup_restores_after_reset(page: Page, casino_server: str) -> None:
+    """The export the UI writes is what the import accepts; anything else is refused before it replaces data."""
+    backup_state = {
+        "credits": 12.5,
+        "tokens": 3,
+        "sessions": [{"id": "backed-up", "subject": "Biochemistry", "seconds": 600, "ended_at_ms": 1_700_000_000_000}],
+        "prizes": [{"id": "backed-up-prize", "name": "Backed-up prize", "cost": 9}],
+        "prize_log": [{"id": "backed-up-redemption", "name": "Redeemed", "cost": 9, "at_ms": 1_700_000_000_000}],
+    }
+    await asyncio.to_thread(
+        post_json, casino_server, "/actions/import", {"client_action_id": "test.seed", "data": backup_state}
+    )
+    await asyncio.to_thread(_ack_changelog, casino_server)
+
+    await page.goto(casino_server)
+    await page.wait_for_selector("[data-testid='sync-icon-ok']", state="visible", timeout=30_000)
+    await page.get_by_role("button", name="stats", exact=True).click()
+    async with page.expect_download() as download:
+        await page.get_by_role("button", name="Export backup").click()
+    backup_file = await (await download.value).path()
+    exported = json.loads(await asyncio.to_thread(backup_file.read_text))
+    assert exported == backup_state
+
+    await asyncio.to_thread(post_json, casino_server, "/actions/reset", {"client_action_id": "test.reset"})
+
+    await page.get_by_role("button", name="Import backup").click()
+    backup_input = page.get_by_placeholder("Paste the contents of a backup JSON file here")
+    load = page.get_by_role("button", name="Load backup data")
+    incomplete = {key: value for key, value in exported.items() if key != "prize_log"}
+    await backup_input.fill(json.dumps(incomplete))
+    await load.click()
+    await expect(page.get_by_text("That does not look like a valid backup file.")).to_be_visible()
+
+    await backup_input.fill(json.dumps(exported))
+    async with page.expect_response("**/actions/import") as response:
+        await load.click()
+    assert (await response.value).ok
+    state = await (await page.request.get(f"{casino_server}/state")).json()
+    assert state["balance"] == {"credits_millis": 12_500, "tokens": 3}
+    assert {key: state[key] for key in ("sessions", "prizes", "prize_log")} == {
+        key: backup_state[key] for key in ("sessions", "prizes", "prize_log")
+    }
 
 
 async def test_slots_spin_does_not_throw_on_server_action_response(page: Page, casino_server: str) -> None:
