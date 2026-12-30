@@ -220,13 +220,13 @@ func TestRequestViewsDoNotDependOnTheReader(t *testing.T) {
 		if listed := f.list(t, principal, ListFilter{}); len(listed) != 1 || !reflect.DeepEqual(listed[0], want) {
 			t.Errorf("%s lists %+v", name, listed)
 		}
-		if page, _, err := f.History(t.Context(), principal, HistoryPage{Limit: 10}); err != nil || len(page) != 1 || !reflect.DeepEqual(page[0], want) {
-			t.Errorf("%s reads history %+v, %v", name, page, err)
+		if page := f.list(t, principal, ListFilter{Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING}); len(page) != 1 || !reflect.DeepEqual(page[0], want) {
+			t.Errorf("%s reads history %+v", name, page)
 		}
 	}
 }
 
-func TestHistoryHoldsACallersOwnRequestsOnly(t *testing.T) {
+func TestLeftPendingOrderHoldsACallersOwnRequestsOnly(t *testing.T) {
 	f := newFixture(t)
 	own := f.decide(t, f.submit(t, caller, "own-history"), VerdictDeny)
 	other := f.decide(t, f.submit(t, otherCaller, "other-history"), VerdictDeny)
@@ -239,9 +239,9 @@ func TestHistoryHoldsACallersOwnRequestsOnly(t *testing.T) {
 		"an operator":      {operator, []uuid.UUID{other.ID, own.ID}},
 		"a service reader": {reader, []uuid.UUID{other.ID, own.ID}},
 	} {
-		page, _, err := f.History(t.Context(), test.principal, HistoryPage{Limit: 10})
-		if got := ids(page); err != nil || !slices.Equal(got, test.want) {
-			t.Errorf("%s reads history %v, %v; want %v", name, got, err, test.want)
+		page := f.list(t, test.principal, ListFilter{Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING})
+		if got := ids(page); !slices.Equal(got, test.want) {
+			t.Errorf("%s reads history %v; want %v", name, got, test.want)
 		}
 	}
 }
@@ -262,16 +262,7 @@ func vote(verdict Verdict) *ProviderVote {
 	return &ProviderVote{Verdict: verdict, Policy: PolicyDecision{ReasonCode: action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE}}
 }
 
-func (f fixture) history(t *testing.T, page HistoryPage) ([]ActionRequest, *string) {
-	t.Helper()
-	requests, next, err := f.History(t.Context(), operator, page)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return requests, next
-}
-
-func TestHistoryListsRequestsThatLeftPendingNewestTransitionFirst(t *testing.T) {
+func TestLeftPendingOrderListsRequestsNewestTransitionFirst(t *testing.T) {
 	f := newFixture(t)
 	f.submit(t, caller, "history-pending")
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -301,55 +292,45 @@ func TestHistoryListsRequestsThatLeftPendingNewestTransitionFirst(t *testing.T) 
 		})
 		return ids(sorted)
 	}
-	// History and List in ORDER_LEFT_PENDING read the same order.
-	type pager func(limit int, cursor *string, excludePolicyAllowed bool) ([]ActionRequest, *string)
-	for name, read := range map[string]pager{
-		"History": func(limit int, cursor *string, excludePolicyAllowed bool) ([]ActionRequest, *string) {
-			return f.history(t, HistoryPage{Limit: limit, Cursor: cursor, ExcludeAutoAllowed: excludePolicyAllowed})
-		},
-		"List": func(limit int, cursor *string, excludePolicyAllowed bool) ([]ActionRequest, *string) {
-			return f.listPage(t, operator, ListFilter{
-				Limit: limit, Cursor: cursor, ExcludePolicyAllowed: excludePolicyAllowed,
-				Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING,
-			})
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			walk := func(limit int, excludePolicyAllowed bool) []uuid.UUID {
-				var seen []uuid.UUID
-				var cursor *string
-				for {
-					requests, next := read(limit, cursor, excludePolicyAllowed)
-					seen = append(seen, ids(requests)...)
-					if next == nil {
-						return seen
-					}
-					cursor = next
-				}
-			}
-			for _, limit := range []int{1, 2, 4, 5, 100} {
-				if got := walk(limit, false); !slices.Equal(got, newestFirst(all)) {
-					t.Errorf("pages of %d joined to %v, want %v", limit, got, newestFirst(all))
-				}
-			}
-			// A page that ends exactly at the last request has no next page.
-			if page, next := read(5, nil, false); len(page) != 5 || next != nil {
-				t.Errorf("a full last page = %d requests, next %v", len(page), next)
-			}
-			page, next := read(4, nil, false)
-			if next == nil || *next != encodeCursor(pagePosition{At: historyAt(page[3]), ID: page[3].ID}) {
-				t.Errorf("next cursor %v does not end at the last request", next)
-			}
-
-			// Requests a provider allowed are left out before the page fills.
-			withoutAutoAllowed := []ActionRequest{operatorDenied, operatorAllowed, cancelled, autoDenied}
-			if got := walk(2, true); !slices.Equal(got, newestFirst(withoutAutoAllowed)) {
-				t.Errorf("without auto-allowed requests: %v, want %v", got, newestFirst(withoutAutoAllowed))
-			}
-			if page, next := read(4, nil, true); len(page) != 4 || next != nil {
-				t.Errorf("a page filled by the remaining requests = %d requests, next %v", len(page), next)
-			}
+	read := func(limit int, cursor *string, excludePolicyAllowed bool) ([]ActionRequest, *string) {
+		return f.listPage(t, operator, ListFilter{
+			Limit: limit, Cursor: cursor, ExcludePolicyAllowed: excludePolicyAllowed,
+			Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING,
 		})
+	}
+	walk := func(limit int, excludePolicyAllowed bool) []uuid.UUID {
+		var seen []uuid.UUID
+		var cursor *string
+		for {
+			requests, next := read(limit, cursor, excludePolicyAllowed)
+			seen = append(seen, ids(requests)...)
+			if next == nil {
+				return seen
+			}
+			cursor = next
+		}
+	}
+	for _, limit := range []int{1, 2, 4, 5, 100} {
+		if got := walk(limit, false); !slices.Equal(got, newestFirst(all)) {
+			t.Errorf("pages of %d joined to %v, want %v", limit, got, newestFirst(all))
+		}
+	}
+	// A page that ends exactly at the last request has no next page.
+	if page, next := read(5, nil, false); len(page) != 5 || next != nil {
+		t.Errorf("a full last page = %d requests, next %v", len(page), next)
+	}
+	page, next := read(4, nil, false)
+	if next == nil || *next != encodeCursor(pagePosition{At: historyAt(page[3]), ID: page[3].ID}) {
+		t.Errorf("next cursor %v does not end at the last request", next)
+	}
+
+	// Requests a provider allowed are left out before the page fills.
+	withoutAutoAllowed := []ActionRequest{operatorDenied, operatorAllowed, cancelled, autoDenied}
+	if got := walk(2, true); !slices.Equal(got, newestFirst(withoutAutoAllowed)) {
+		t.Errorf("without auto-allowed requests: %v, want %v", got, newestFirst(withoutAutoAllowed))
+	}
+	if page, next := read(4, nil, true); len(page) != 4 || next != nil {
+		t.Errorf("a page filled by the remaining requests = %d requests, next %v", len(page), next)
 	}
 
 	// after_id positions by when the anchor left the pending state.
@@ -376,7 +357,7 @@ func TestACancelledAllowedRequestKeepsItsPlaceInHistory(t *testing.T) {
 	}
 }
 
-func TestHistoryContinuesAfterACursorPythonWrote(t *testing.T) {
+func TestLeftPendingOrderContinuesAfterACursorPythonWrote(t *testing.T) {
 	f := newFixture(t)
 	python := loadGolden(t).HistoryCursors.Encoded[0]
 	at, err := time.Parse(time.RFC3339Nano, python.HistoryAt)
@@ -388,23 +369,12 @@ func TestHistoryContinuesAfterACursorPythonWrote(t *testing.T) {
 	f.decidedAt(t, "after-cursor", Admission{RequestID: uuid.New()}, VerdictDeny, at.Add(time.Second))
 	before := f.decidedAt(t, "before-cursor", Admission{RequestID: uuid.New()}, VerdictDeny, at.Add(-time.Second))
 
-	page, next := f.history(t, HistoryPage{Limit: 10, Cursor: &python.Cursor})
+	page, next := f.listPage(t, operator, ListFilter{
+		Limit: 10, Cursor: &python.Cursor, Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING,
+	})
 	if next != nil || !slices.Equal(ids(page), []uuid.UUID{before.ID}) {
 		t.Errorf("after %s the history holds %v, want only the request before it; the request at the cursor is %s",
 			python.Cursor, ids(page), atCursor.ID)
-	}
-}
-
-func TestHistoryRefusesWhatItCannotPage(t *testing.T) {
-	f := newFixture(t)
-	invalidCursor := "invalid"
-	for name, page := range map[string]HistoryPage{
-		"limit below one": {Limit: 0},
-		"invalid cursor":  {Limit: 1, Cursor: &invalidCursor},
-	} {
-		if _, _, err := f.History(t.Context(), operator, page); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }
 
