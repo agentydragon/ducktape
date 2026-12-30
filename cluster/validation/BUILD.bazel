@@ -7,23 +7,6 @@ package(default_visibility = [
     "//devinfra/precommit:__pkg__",
 ])
 
-# Shared inputs for tests that walk the hand-written manifest roots or render Flux paths.
-# Each package glob stops at its Bazel package boundary; this filegroup makes those inputs
-# available at their repo-relative paths in the Linux runfiles tree.
-filegroup(
-    name = "cluster_k8s_inputs",
-    testonly = True,
-    srcs = [
-        "//cluster/k8s:cluster_all_files",
-        "//cluster/k8s/agentplane-staging:manifests",
-        "//cluster/k8s/authentik/app/blueprints:authentik_blueprints",
-        "//cluster/k8s/cli-proxy-api:manifests",
-        "//cluster/k8s/flux/flux-system:flux_system_files",
-        "//cluster/k8s/home-assistant/app:manifests",
-        "//cluster/k8s/litellm/app:manifests",
-    ],
-)
-
 py_test(
     name = "test_cluster",
     srcs = ["test_cluster.py"],
@@ -138,7 +121,7 @@ py_library(
     name = "conftest",
     testonly = True,
     srcs = ["conftest.py"],
-    data = ["//:MODULE.bazel"],
+    data = ["//cluster/rendered:tree"],
     deps = [
         "@pypi//pytest",
         "@rules_python//python/runfiles",
@@ -180,18 +163,13 @@ py_test(
 py_test(
     name = "test_flux",
     srcs = ["test_flux.py"],
-    data = [
-        "//cluster:generated/artifact-generators/artifact-generators.k8s.yaml",
-        "//cluster/k8s:flux/ducktape-flux/ducktape-flux.k8s.yaml",
-        "//cluster/k8s/flux/flux-system:gotk-sync.yaml",
-    ],
     deps = [
+        ":conftest",
         ":flux",
         "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -267,9 +245,6 @@ py_test(
     size = "medium",
     srcs = ["test_cluster_integration.py"],
     data = [
-        ":cluster_k8s_inputs",
-        "//:session_backup_sops_source",
-        "//cluster:generated_manifests",
         "@multitool//tools/flux",
         "@multitool//tools/kustomize",
     ],
@@ -325,10 +300,7 @@ py_test(
     name = "test_flux_build",
     size = "medium",
     srcs = ["test_flux_build.py"],
-    data = [
-        "//cluster/k8s:flux_root",
-        "@multitool//tools/flux",
-    ],
+    data = ["@multitool//tools/flux"],
     deps = [
         ":conftest",
         ":flux",
