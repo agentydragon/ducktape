@@ -616,7 +616,7 @@ Operator/BFF calls use `OperatorActionService`, gated by the configured OIDC ver
 The service image runs Goose migrations before opening listeners or starting workers. Its
 `--migrate-only` mode uses the same code path for fixture checks. Each deployed environment gives
 the service its own `actions` database and login role on the namespace's shared
-CNPG cluster `postgres` (`cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml`),
+CNPG cluster `postgres` (`cluster/cdk8s/agentplane/`),
 separate from the integration app's database. Schema versions, adoption and rollback:
 [SPEC.md § Durable storage](SPEC.md#durable-storage).
 
