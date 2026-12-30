@@ -32,8 +32,6 @@ the thread still applies. Fold unfinished work from an earlier run into this one
 ## Limits
 
 - Open fewer than 100 new PRs per run, most valuable first. Put the rest on the waiting list.
-- Give each new PR its own new branch from the branch it targets, named `claude/<pass>-<topic>` with hyphens. Don't
-  reuse a branch from an earlier run.
 - Leave a PR alone if someone pushed to it in the last two hours. Don't rewrite a branch another person or session is
   working on.
 - Never merge a PR.
