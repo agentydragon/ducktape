@@ -214,7 +214,7 @@ from cluster.cdk8s.monitoring import (
 )
 from cluster.cdk8s.nix_cache import attic as nix_cache_attic, attic_crossplane
 from cluster.cdk8s.oci_cache import flux_kustomizations as oci_cache_flux_kustomizations, zot as oci_cache_zot
-from cluster.cdk8s.parked import flux_kustomizations as parked_flux_kustomizations, haku_openclaw_spike_backup
+from cluster.cdk8s.parked import flux_kustomizations as parked_flux_kustomizations
 from cluster.cdk8s.plaid_mcp import component as plaid_mcp_component
 from cluster.cdk8s.platform_sessions import app as platform_sessions_app, remote as platform_sessions_remote
 from cluster.cdk8s.public_coder import app as public_coder_app, backup as public_coder_backup
@@ -1228,15 +1228,6 @@ def generate_manifests(root: Path) -> None:
             claude_rbac_kustomization, external_secrets_operator_kustomization
         ),
     )
-    haku_openclaw_spike_backup_artifact = artifact("haku-openclaw-spike-backup", haku_openclaw_spike_backup.OUTPUT_DIR)
-    # The retained Restic recovery package is reproducible and is not a Flux artifact.
-    repository_sops = copy_source_file(
-        root, haku_openclaw_spike_backup.OUTPUT_DIR, f"{haku_openclaw_spike_backup.OUTPUT_DIR}/repository.sops.yaml"
-    )
-    write_directory(
-        root, haku_openclaw_spike_backup_artifact, haku_openclaw_spike_backup.chart, siblings=[repository_sops]
-    )
-    copy_source_file(root, haku_openclaw_spike_backup.OUTPUT_DIR, f"{haku_openclaw_spike_backup.OUTPUT_DIR}/README.md")
     authentik_db_backups_artifact = artifact("authentik-db-backups", authentik_db_backups.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,

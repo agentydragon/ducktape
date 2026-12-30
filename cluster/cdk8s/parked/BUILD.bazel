@@ -10,17 +10,3 @@ py_library(
         "@pypi//cdk8s",
     ],
 )
-
-py_library(
-    name = "haku_openclaw_spike_backup",
-    srcs = ["haku_openclaw_spike_backup.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s:restic_backup",
-        "//cluster/cdk8s/providers/seaweedfs:bucket",
-        "//cluster/cdk8s/providers/seaweedfs:s3credentials",
-        "//cluster/cdk8s/providers/seaweedfs:seaweedfs_bucket",
-        "@pypi//cdk8s",
-    ],
-)
