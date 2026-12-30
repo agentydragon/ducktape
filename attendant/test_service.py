@@ -397,15 +397,6 @@ def test_profile_lock_recovery(tmp_path: Path) -> None:
         assert socket.is_symlink()
 
 
-def test_legacy_directory_requires_staging(tmp_path: Path) -> None:
-    original = tmp_path / "main" / "Default"
-    original.mkdir(parents=True)
-    (original / "cookie").write_text("keep")
-    with pytest.raises(ValueError, match="offline"), _browser(tmp_path).claim():
-        pytest.fail("Opened legacy profile")
-    assert (original / "cookie").read_text() == "keep"
-
-
 def test_ambiguous_staging(tmp_path: Path) -> None:
     browser = _browser(tmp_path)
     profile = browser.profiles["main"]

@@ -23,35 +23,6 @@ Record failures that require more than one managed document.
 6. Repeat reads after viewer disconnect, Pod restart and real credential renewal
    with tabs in the background. Check session loss and recovery after sign-in.
 
-## Offline cutover
-
-1. Hold the runtime image rollout before merging. Drain proxy callers, exit
-   the desktop and stop the old workload. Keep a consistent offline snapshot
-   of the entire volume and record the previous image digest. Check free space
-   before staging copies. The deployed claim is only 4 GiB.
-2. Work on a copy under `/data/profiles` with no Chrome process using it.
-   Preserve `.extension/` (especially its signing key) and each
-   `<name>/.attendant.json`. Move each old user data directory, including
-   `Default` and `Local State`, to `.enroll/<name>/`, leaving the preferences
-   at the original path. Keep names unchanged. Start each profile paused
-   (`paused: true` in its JSON preferences). Review previously stopped
-   profiles and disable any providers that should stay off. A root
-   `.stopped` file keeps the entire browser stopped.
-3. Start the new image. If `.stopped` exists, choose **Start Chrome** to
-   begin enrollment. Otherwise enrollment starts automatically. Before
-   opening shared Chrome, the supervisor enrolls each staged profile in
-   an isolated browser and moves its closed `Default`
-   directory to `.chrome/Profile <name>`. It takes the first browser's
-   `Local State` when initializing the shared directory. Staging directories
-   are disposable. The service refuses an unstaged old layout.
-4. Check all expected connections and identities on the desktop, including
-   both accounts on the same site. With callers still drained, resume each
-   previously active profile and verify authenticated reads. Recheck after
-   restarting Chrome before restoring traffic.
-5. To roll back, stop the workload and restore the entire original snapshot
-   and image together. Never run both copies against live sites at once.
-   A provider may invalidate a session server-side even after restoring files.
-
 ## Memory baseline
 
 Before sharing Chrome, at 03:01 UTC on 2026-12-26, about 57 minutes after startup, all five connections
@@ -128,10 +99,7 @@ extensions simultaneously and checks each identity and authenticated read again.
 Finally it moves the original shared directory aside, restarts the service
 with four staged roots and checks all five reads and storage markers again.
 
-Check key forwarding and desktop handback during the [cutover](#offline-cutover).
-A shared display exposes all windows to the viewer, and restarting Chrome interrupts every profile. Real services may invalidate a
-copied session. Keep the original directories offline and verify each account
-before resuming traffic.
+A shared display exposes all windows to the viewer, and restarting Chrome interrupts every profile.
 
 ### Starting with a disconnected extension
 
