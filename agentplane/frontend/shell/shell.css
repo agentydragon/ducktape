@@ -119,6 +119,10 @@
   flex: none;
 }
 
+.agentplane-page-title-text {
+  display: contents;
+}
+
 .agentplane-page-title-details:empty,
 .agentplane-page-title-related:empty {
   display: none;
@@ -187,14 +191,20 @@
 @media (max-width: 47.99em) {
   .agentplane-page-title-bar {
     min-height: 42px;
+    gap: 6px;
+  }
+
+  .agentplane-page-title-text {
+    min-width: 0;
+    display: flex;
+    align-items: center;
     flex-wrap: wrap;
-    align-content: center;
     gap: 2px 6px;
   }
 
-  .agentplane-page-title-name {
-    /* A long name must shrink beside its status instead of starting a new row. */
-    flex: 1 1 0;
+  .agentplane-page-title-name .agentplane-inline-name-input {
+    padding-inline-start: 0;
+    max-width: 100%;
   }
 
   .agentplane-page-title-related {
@@ -205,9 +215,7 @@
     font-size: var(--mantine-font-size-xs);
   }
 
-  .agentplane-page-title-details {
-    order: 5;
-    flex-basis: 100%;
-    margin-left: 2px;
+  .agentplane-page-title-details[data-in-menu] {
+    display: none;
   }
 }

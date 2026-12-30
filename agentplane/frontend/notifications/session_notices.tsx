@@ -4,7 +4,7 @@ import { toJson } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { type Context, createContext, useContext, useEffect, useState, type JSX } from "react";
 
-import { IconBadge } from "../ui/icon_with_badges";
+import { IconCountBadge } from "../ui/icon_with_badges";
 import { clockTime } from "../ui/format_time";
 import { followMailboxStatus } from "./mailbox_watch";
 import { DeliveryState, type MailboxStatus } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -99,17 +99,14 @@ export function SessionNoticeBadge({ status, live }: { status?: MailboxStatus; l
     live ? null : "Notification status disconnected; this may be out of date.",
   ].filter((line): line is string => line !== null);
   const badge = (
-    <IconBadge
+    <IconCountBadge
       className="agentplane-sidebar-list-row-notices"
       data-state={error === undefined ? "pending" : "error"}
+      count={pending}
+      error={error !== undefined}
+      stale={!live}
       aria-label={lines.join(". ")}
-      style={{
-        color: error === undefined ? "var(--mantine-color-dimmed)" : "var(--mantine-color-red-6)",
-        opacity: live ? undefined : 0.5,
-      }}
-    >
-      {pending === 0 ? "!" : pending > 999 ? "999+" : pending}
-    </IconBadge>
+    />
   );
   return (
     <Tooltip label={lines.join("\n")} multiline style={{ whiteSpace: "pre-line" }} withArrow>

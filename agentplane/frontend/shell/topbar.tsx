@@ -18,22 +18,31 @@ export function PageTitleBar({
   parent,
   name,
   details,
+  detailsInMenu = false,
   related,
 }: {
   status?: ReactNode;
   parent?: ReactNode;
   name: ReactNode;
   details?: ReactNode;
+  /** The mobile More menu already includes these details. */
+  detailsInMenu?: boolean;
   related?: ReactNode;
 }): JSX.Element {
   return (
     <div className="agentplane-page-title-bar">
       {status && <span className="agentplane-page-title-status">{status}</span>}
       {parent && <span className="agentplane-page-title-parent">{parent}</span>}
-      <span className="agentplane-page-title-name" role="heading" aria-level={1}>
-        {name}
+      <span className="agentplane-page-title-text">
+        <span className="agentplane-page-title-name" role="heading" aria-level={1}>
+          {name}
+        </span>
+        {details && (
+          <span className="agentplane-page-title-details" data-in-menu={detailsInMenu || undefined}>
+            {details}
+          </span>
+        )}
       </span>
-      {details && <span className="agentplane-page-title-details">{details}</span>}
       {related && <span className="agentplane-page-title-related">{related}</span>}
     </div>
   );

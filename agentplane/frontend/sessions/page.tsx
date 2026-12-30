@@ -270,6 +270,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
               }
             />
           }
+          detailsInMenu={showConversation}
           details={
             sessionItem &&
             (sessionItem.historical

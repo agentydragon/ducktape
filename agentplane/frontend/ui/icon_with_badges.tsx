@@ -29,3 +29,26 @@ export function IconWithBadges({
 export function IconBadge({ className = "", ...props }: ComponentProps<"span">): JSX.Element {
   return <span className={`agentplane-icon-badge ${className}`} {...props} />;
 }
+
+export function IconCountBadge({
+  count,
+  error = false,
+  stale = false,
+  ...props
+}: Pick<ComponentProps<"span">, "title" | "aria-label" | "className"> & {
+  count: number;
+  error?: boolean;
+  stale?: boolean;
+}): JSX.Element {
+  return (
+    <IconBadge
+      {...props}
+      style={{
+        color: error ? "var(--mantine-color-red-6)" : "var(--mantine-color-dimmed)",
+        opacity: stale ? 0.5 : undefined,
+      }}
+    >
+      {error && count === 0 ? "!" : count > 999 ? "999+" : count}
+    </IconBadge>
+  );
+}
