@@ -190,9 +190,6 @@ Existing hotlists:
       hotlistTitleToIdMap.set(hotlistNote.title, hotlistNote.noteId);
     }
 
-    // TODO: for each hotlist, add a button to add relation.
-    // sort in order: 1. recommended hotlists in that order, 2. not
-    // recommended. click -> add hotlist relation.
     this.$suggestedHotlists.empty();
     for (const hotlistTitle of jsonObject) {
       if (hotlistTitleToIdMap.has(hotlistTitle)) {
@@ -231,7 +228,7 @@ Existing hotlists:
       }
     }
 
-    // TODO: show other hotlists, allow for adding
+    // TODO: show the hotlists that were not suggested, allow adding them
   }
 
   async entitiesReloadedEvent({ loadResults }) {
