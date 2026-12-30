@@ -244,6 +244,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         "bucketlifecyclepolicies",
         "buckets",
         "resourcereferencegrants",
+        "s3credentials",
         "s3identities",
         "s3oidcproviders",
         "s3policies",
