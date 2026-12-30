@@ -174,7 +174,11 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 	if !s.serviceManagers.Has(caller) && !s.identityBinders.Has(caller) {
 		return nil, status.Error(codes.PermissionDenied, "service caller cannot change Environment Identities")
 	}
-	return mutated(&environmentpb.SetEnvironmentIdentityResponse{}, s.applyMutation(ctx, caller, request, func(access *management.Access, name, uid string) error {
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return mutated(&environmentpb.SetEnvironmentIdentityResponse{}, s.applyMutation(ctx, target, func(access *management.Access, name, uid string) error {
 		// Never interpret a retired wire field as an instruction to unbind.
 		if len(request.ProtoReflect().GetUnknown()) != 0 {
 			return &management.InvalidEnvironmentError{Reason: "unknown Identity binding fields"}
