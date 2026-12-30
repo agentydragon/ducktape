@@ -126,6 +126,15 @@ func TestReflectedActions(t *testing.T) {
 		return read
 	}
 	original := refresh()
+	offline, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := reads.Refresh(offline, "inventory"); err == nil || len(reads.Tools()) != 0 {
+		t.Fatalf("failed refresh must withdraw reads: %v", err)
+	}
+	if _, err := original.Call(t.Context(), []byte(`{"item_id":"0"}`)); err == nil {
+		t.Fatal("withdrawn read remained callable")
+	}
+	original = refresh()
 	peer.upgraded.Store(true)
 	current := refresh()
 	if _, err := original.Call(t.Context(), []byte(`{"item_id":"0"}`)); err == nil {
