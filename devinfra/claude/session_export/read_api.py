@@ -8,13 +8,14 @@ from datetime import datetime
 from typing import Annotated, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette import status
 
 from devinfra.claude.session_export.models import Event, SessionSummary, canonical_id
 from devinfra.claude.session_export.store import SessionStore
+from util.http_responses import no_store
 
 
 class SessionListPage(BaseModel):
@@ -32,10 +33,6 @@ class SessionEventPage(BaseModel):
     has_more: bool
     first_id: str | None
     last_id: str | None
-
-
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
 
 
 def _encode_session_cursor(timestamp: datetime, session_id: str) -> str:
@@ -107,7 +104,7 @@ _Store = Annotated[SessionStore, Depends(_store)]
 
 def create_read_api() -> APIRouter:
     """Claude Code-compatible list, detail, and event history route shapes, restricted to reads."""
-    router = APIRouter(prefix="/v1/code", dependencies=[Depends(_no_store)])
+    router = APIRouter(prefix="/v1/code", dependencies=[Depends(no_store)])
 
     @router.get("/sessions", response_model=SessionListPage)
     async def list_sessions(

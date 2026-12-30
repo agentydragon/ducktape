@@ -15,6 +15,7 @@ from devinfra.claude.session_export.read_api import create_read_api
 from devinfra.claude.session_export.settings import OIDCSettings, ServeSettings, WebSettings
 from devinfra.claude.session_export.store import SessionStore
 from devinfra.claude.session_export.supervisor import SyncStatus, SyncSupervisor
+from util.http_responses import no_store
 from util.oidc_login import LoginConfig, install_login
 from util.vite_bundle_files import ViteBundleFiles
 
@@ -31,10 +32,6 @@ class PairingFinish(BaseModel):
     )
 
 
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
 def _supervisor(request: Request) -> SyncSupervisor:
     # Attached by `create_control_app`/`create_app` once the routes are registered.
     return cast(SyncSupervisor, request.app.state.supervisor)
@@ -44,7 +41,7 @@ _Supervisor = Annotated[SyncSupervisor, Depends(_supervisor)]
 
 
 def _api() -> APIRouter:
-    router = APIRouter(prefix="/api", dependencies=[Depends(_no_store)])
+    router = APIRouter(prefix="/api", dependencies=[Depends(no_store)])
 
     @router.get("/status")
     async def get_status(supervisor: _Supervisor) -> SyncStatus:
@@ -176,7 +173,7 @@ def create_web_app(
     app.state.control_client = control_client
     app.state.store = store
     _health_route(app)
-    app.include_router(_proxy_api(), dependencies=[Depends(_no_store)])
+    app.include_router(_proxy_api(), dependencies=[Depends(no_store)])
     app.include_router(create_read_api())
     install_login(app, _login_config(settings))
     _frontend(app, frontend_dir)

@@ -391,6 +391,7 @@ py_library(
         ":queries",
         ":version_queries",
         ":web_settings",
+        "//util:http_responses",
         "//util:oidc_login",
         "//util:vite_bundle_files",
         "@pypi//fastapi",
