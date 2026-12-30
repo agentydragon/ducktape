@@ -23,6 +23,7 @@ MANIFEST_ROOTS = (HAND_WRITTEN_ROOT, GENERATED_ROOT)
 PARKED_ROOT = "cluster/parked"
 TF_GITOPS_ROOT = "tf/gitops"  # tofu-controller Terraform modules (terraform.py)
 
+
 def manifest_files(repo_root: Path) -> Iterator[Path]:
     """YAML files and extensionless Kustomize entry points under the Flux manifest roots."""
     for root in MANIFEST_ROOTS:

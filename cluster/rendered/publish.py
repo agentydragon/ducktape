@@ -132,7 +132,9 @@ def commit_tar(repo: Path, *, tar_path: Path, source: str, parents: list[str], p
                 if carried:
                     pin_lines += [line for line in text.splitlines() if MARKER in line]
                 content = text.encode()
-            index.add(pygit2.IndexEntry(_member_path(member), git_repo.create_blob(content), pygit2.enums.FileMode.BLOB))
+            index.add(
+                pygit2.IndexEntry(_member_path(member), git_repo.create_blob(content), pygit2.enums.FileMode.BLOB)
+            )
     read_pins(pin_lines)  # Raises when one policy reference ends up with two values under the pins' root.
     identity = git_repo.default_signature
     signature = pygit2.Signature(identity.name, identity.email, int(timestamp), 0)
