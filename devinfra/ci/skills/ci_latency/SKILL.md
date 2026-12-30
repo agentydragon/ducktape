@@ -45,12 +45,9 @@ Build a working inventory of:
 - Unresolved diagnoses, pending decisions and promised follow-ups, with the evidence
   or changed conditions needed to advance them.
 
-Use this inventory to choose the next investigation. Follow up on landed changes
-whose effects remain unmeasured and unresolved questions that available evidence
-can now answer. Reuse prior methods and artifacts where appropriate. Explain what
+Reuse prior methods and artifacts where appropriate. Explain what
 changed before repeating an experiment or reviving a rejected recommendation.
-New incidents may change priorities; explicitly defer lower-priority prior work
-with a reason. If historical access is incomplete, state what was read and what is
+If historical access is incomplete, state what was read and what is
 missing rather than claiming a complete baseline review.
 
 ## Identify the execution services and queues
@@ -73,8 +70,7 @@ executor metrics ([runner reuse](references/executor_queues.md#measure-runner-re
 For an optimization investigation, state the workload classes, requested latency
 objective and actual constraints. Evaluate alternatives against the requested
 scale of improvement. Separate hard requirements from current implementation
-choices and resources that could be provisioned. A routine status refresh can
-reuse a still-valid comparison; revisit changed assumptions.
+choices and resources that could be provisioned.
 
 Before committing the investigation to detailed profiling of the current design,
 derive architectural alternatives from the measured work and the system's actual
@@ -612,7 +608,7 @@ recipe on mixed clocks.
   treatment. Check ages start at check creation, not necessarily the latest push.
   Cancellation is terminal but is not a red/green verdict; missing checks are not green.
 
-## Refresh the artifact
+## Write the report
 
 ### Lead with PR feedback time
 
@@ -641,9 +637,7 @@ supports that diagnosis. Generate `evidence.json` with `evidence.sh` as
 before publishing the report and evidence together as the latest history snapshot.
 Publish small relevant excerpts and direct job/invocation URLs in the report.
 
-Use the prior-work inventory to check that the refresh keeps decisions traceable.
-Carry open work into the dashboard when it still merits action. For a resolved
-or superseded finding that explains today's choice, link to the dated result
+For a resolved or superseded finding that explains today's choice, link to the dated result
 with its original window and source. The inventory belongs in working notes or
 supporting evidence. Showing every disposition would turn the page into a log.
 
