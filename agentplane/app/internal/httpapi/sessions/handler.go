@@ -122,7 +122,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
 	}
 	bound := identity.GetIdentity().GetIdentity()
-	if identity.GetIdentity().GetDeletionTimestamp() != nil || bound.GetName() == "" || bound.GetUid() != environment.GetIdentityUid() {
+	if bound.GetName() == "" || bound.GetUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the Environment's bound Identity incarnation is unavailable")
 	}
 	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.sessionPresets, environment, request.GetSetupScript() != nil, setupScript)
