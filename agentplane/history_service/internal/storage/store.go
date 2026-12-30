@@ -74,8 +74,8 @@ func sameWriter(a, b Writer) bool {
 	return a == b
 }
 
-// Identity is an Identity incarnation in the policy namespace.
-type Identity struct{ Name, UID string }
+// Identity is an Identity incarnation, by its UID.
+type Identity struct{ UID string }
 
 func (i Identity) valid() bool { return i.UID != "" }
 
@@ -307,13 +307,13 @@ func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writ
 	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
-// writerColumns are writer_identity_{name,uid} and writer_service_uri.
+// writerColumns are writer_identity_uid and writer_service_uri.
 func writerColumns(writer Writer) []*string {
 	switch writer := writer.(type) {
 	case IdentityWriter:
-		return []*string{&writer.Name, &writer.UID, nil}
+		return []*string{&writer.UID, nil}
 	case ServiceWriter:
-		return []*string{nil, nil, &writer.SPIFFEID}
+		return []*string{nil, &writer.SPIFFEID}
 	default:
 		panic(fmt.Sprintf("unknown writer %T", writer))
 	}
@@ -338,9 +338,9 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		if name != "" {
 			environmentNameValue = &name
 		}
-		var executionIdentityName, executionIdentityUID *string
+		var executionIdentityUID *string
 		if identity != nil {
-			executionIdentityName, executionIdentityUID = &identity.Name, &identity.UID
+			executionIdentityUID = &identity.UID
 		}
 		exists, err := q.HistoryExists(ctx, sessionID)
 		if err != nil {
@@ -352,14 +352,12 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 				return err
 			}
 			result, err := q.InsertHistory(ctx, sqlcdb.InsertHistoryParams{
-				ID:                    sessionID,
-				EnvironmentUID:        environmentUIDValue,
-				EnvironmentName:       environmentNameValue,
-				WriterIdentityName:    written[0],
-				WriterIdentityUID:     written[1],
-				WriterServiceURI:      written[2],
-				ExecutionIdentityName: executionIdentityName,
-				ExecutionIdentityUID:  executionIdentityUID,
+				ID:                   sessionID,
+				EnvironmentUID:       environmentUIDValue,
+				EnvironmentName:      environmentNameValue,
+				WriterIdentityUID:    written[0],
+				WriterServiceURI:     written[1],
+				ExecutionIdentityUID: executionIdentityUID,
 			})
 			if err != nil {
 				return err
@@ -378,12 +376,11 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		switch {
 		case row.writer == nil:
 			if err := q.BindWriter(ctx, sqlcdb.BindWriterParams{
-				ID:                 sessionID,
-				EnvironmentUID:     environmentUIDValue,
-				EnvironmentName:    environmentNameValue,
-				WriterIdentityName: written[0],
-				WriterIdentityUID:  written[1],
-				WriterServiceURI:   written[2],
+				ID:                sessionID,
+				EnvironmentUID:    environmentUIDValue,
+				EnvironmentName:   environmentNameValue,
+				WriterIdentityUID: written[0],
+				WriterServiceURI:  written[1],
 			}); err != nil {
 				return err
 			}

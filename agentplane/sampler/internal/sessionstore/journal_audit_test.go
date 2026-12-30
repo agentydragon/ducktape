@@ -317,9 +317,9 @@ func insertAuditHistorySession(t *testing.T, db *sql.DB, session *Session, curso
 	}
 	identity, executor := configuration.GetExecutionIdentity(), configuration.GetExecutor().GetTarget()
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO session_history(id,source_id,last_cursor,writer_service_uri,
-		execution_identity_name,execution_identity_uid,environment_name,environment_uid)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, session.ID, session.SourceID, cursor, peertls.CentralSamplerURI,
-		identity.GetName(), identity.GetUid(), executor.GetName(), executor.GetUid()); err != nil {
+		execution_identity_uid,environment_name,environment_uid)
+		VALUES($1,$2,$3,$4,$5,$6,$7)`, session.ID, session.SourceID, cursor, peertls.CentralSamplerURI,
+		identity.GetUid(), executor.GetName(), executor.GetUid()); err != nil {
 		t.Fatal(err)
 	}
 }
