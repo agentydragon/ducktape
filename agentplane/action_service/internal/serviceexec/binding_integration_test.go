@@ -111,7 +111,7 @@ func TestReflectedActions(t *testing.T) {
 		if _, found := actions[legacy]; found {
 			t.Fatalf("legacy alias %q appeared in discovery", legacy)
 		}
-		if _, _, found := catalog.FindAction(actions, legacy); found {
+		if _, found := actions[legacy]; found {
 			t.Fatalf("legacy alias %q resolved to a reflected Action", legacy)
 		}
 	}
@@ -237,7 +237,7 @@ func TestReflectedActions(t *testing.T) {
 		{"confirmed rejection", "PutItem", map[string]any{"display_name": "reserved", "quantity": 1}, `{"rpc_error":{"code":"PERMISSION_DENIED","message":"reserved name"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, definition, found := catalog.FindAction(actions, tc.action)
+			definition, found := actions[tc.action]
 			if !found {
 				t.Fatalf("Action %q was not offered", tc.action)
 			}

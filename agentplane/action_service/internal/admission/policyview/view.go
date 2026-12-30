@@ -68,15 +68,6 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 				}
 				for group, names := range numbered.Rule.Actions {
 					for name := range names {
-						if configured, ok := actions.Group(group); ok {
-							roster := configured.Actions
-							if configured.ObservedActions != nil {
-								roster = configured.ObservedActions
-							}
-							if canonical, _, found := catalog.FindAction(roster, name); found {
-								name = canonical
-							}
-						}
 						candidates.Insert(candidate{group, name, profileID})
 					}
 				}
@@ -93,14 +84,6 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 		observed.Actions = definition.Actions
 		if definition.ObservedActions != nil {
 			observed.Actions = definition.ObservedActions
-		}
-		if len(observed.Actions) > 0 {
-			var err error
-			observed.Actions, err = catalog.NormalizeActionNames(&observed, observed.Actions)
-			if err != nil {
-				continue
-			}
-			observed.ResolveDirectTools()
 		}
 		for name, action := range observed.Actions {
 			if _, hidden := observed.HiddenActions[name]; !hidden && slices.Contains(action.AllowedProfiles, definition.CallerProfileID) {
