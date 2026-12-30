@@ -589,14 +589,27 @@ describe("service worker notifications", () => {
     expect(notice.requireInteraction).toBe(true);
   });
 
-  it("clears the notification once nothing waits, and degrades without session authority", async () => {
+  it("labels and closes the transient notification once nothing waits", async () => {
     const worker = loadWorker({ pending: [] });
     const retracted = await show(worker, retract);
     expect(retracted.silent).toBe(true);
+    expect(retracted.title).toBe("No Actions waiting");
     expect(retracted.actions).toBeUndefined();
     expect(worker.closed).toEqual(["agentplane-pending"]);
+  });
 
+  it("distinguishes a failed refresh from an empty queue and keeps retractions quiet", async () => {
+    const worker = loadWorker();
     worker.setPending(null);
-    expect((await show(worker)).actions).toBeUndefined();
+    const notice = await show(worker, retract);
+    expect(notice.body).toContain("Could not check");
+    expect(notice.actions).toBeUndefined();
+    expect(notice.silent).toBe(true);
+    expect(notice.requireInteraction).toBe(false);
+    expect(worker.closed).toEqual([]);
+
+    const arrival = await show(worker);
+    expect(arrival.actions).toBeUndefined();
+    expect(arrival.requireInteraction).toBe(true);
   });
 });

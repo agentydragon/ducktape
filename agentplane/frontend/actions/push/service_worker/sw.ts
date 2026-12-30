@@ -61,27 +61,28 @@ async function showPending(message: PushMessage): Promise<void> {
   if (revision !== pendingRevision) return;
   const options: NotificationOptions = {
     tag: PENDING_TAG,
-    requireInteraction: true,
+    requireInteraction: pending !== null || message.kind === "show",
+    silent: message.kind === "retract",
     renotify: message.kind === "show",
   };
   if (pending === null) {
     await self.registration.showNotification("Agentplane", {
       ...options,
-      body: "Open Agentplane to review waiting Actions",
+      body: "Could not check for waiting Actions. Open Agentplane to retry.",
       data: { kind: "summary" } satisfies NoticeData,
     });
     return;
   }
   if (pending.length === 0) {
     // Every push must show something, or Chrome shows its own "updated in the background" notice.
-    await self.registration.showNotification("Agentplane", { tag: PENDING_TAG, silent: true });
+    // A desktop banner may appear before close() takes effect.
+    await self.registration.showNotification("No Actions waiting", { tag: PENDING_TAG, silent: true });
     const notices = await self.registration.getNotifications({ tag: PENDING_TAG });
     if (revision !== pendingRevision) return;
     for (const notification of notices) notification.close();
     return;
   }
 
-  options.silent = message.kind === "retract";
   if (pending.length === 1) {
     const [request] = pending;
     const kind = notificationPreviewKind(request);
