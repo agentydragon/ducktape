@@ -234,6 +234,26 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if err != nil {
 		return reject("Invalid Action input: " + err.Error())
 	}
+	if binding := snapshot.Read(action.GetGroup(), action.GetName()); binding != nil &&
+		((profileID != nil && *profileID == binding.CallerProfile) || (profileID == nil && len(action.GetAllowedProfileIds()) == 1)) {
+		raw, err := protojson.Marshal(arguments)
+		if err != nil {
+			return reject("Invalid read arguments")
+		}
+		reply, err := r.actions.Read(ctx, binding, raw)
+		if err != nil {
+			return reject("RPC read failed: " + status.Code(err).String())
+		}
+		result, err := actionresult.StructuredResult(reply)
+		if err != nil {
+			return empty, empty, err
+		}
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			return empty, empty, err
+		}
+		return r.finishActionTool(ctx, intent, encoded)
+	}
 	// RecordToolIntent committed this key before any submission. A lost response is recovered
 	// by that exact key; neither approval waits nor transport failures submit another Action.
 	title := []rune("Run " + *invocation.ToolName.Namespace + "/" + invocation.ToolName.Name)

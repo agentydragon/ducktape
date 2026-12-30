@@ -161,7 +161,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	defer hub.Close()
 	var actionClient *actions.Client
 	if settings.Actions != nil {
-		actionClient, err = actions.Dial(ctx, settings.GetActions().GetTarget(), samplersettings.ActionsTLS(settings.GetActions()), settings.RPCTimeout())
+		actionClient, err = actions.Dial(ctx, settings.GetActions().GetTarget(), samplersettings.ActionsTLS(settings.GetActions()), settings.RPCTimeout(), settings.GetActions().GetReadPeers()...)
 		if err != nil {
 			return atStartupStage("actions_client", err)
 		}
