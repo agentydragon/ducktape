@@ -204,6 +204,67 @@ func TestListingSelectsByStateOrKeyAndPagesNewestFirst(t *testing.T) {
 	}
 }
 
+func summaryIDs(summaries []*action_servicepb.ActionRequestSummary) []string {
+	ids := make([]string, len(summaries))
+	for i, summary := range summaries {
+		ids[i] = summary.GetId()
+	}
+	return ids
+}
+
+func TestQueryingSummarizesTheCallersRequestsByActionAndTime(t *testing.T) {
+	s := serve(t)
+	first := s.submit(t, s.caller, "test-first")
+	second := s.decide(t, s.submitAction(t, "test-other-group", "test-other-action", `{}`), store.VerdictDeny)
+	s.submit(t, s.otherCaller, "test-others")
+	query := func(request *action_servicepb.QueryActionRequestsRequest) *action_servicepb.QueryActionRequestsResponse {
+		t.Helper()
+		page, err := s.client.QueryActionRequests(as(t, callerCertificate), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+
+	for name, tc := range map[string]struct {
+		request *action_servicepb.QueryActionRequestsRequest
+		want    []store.ActionRequest
+	}{
+		"every request":   {&action_servicepb.QueryActionRequestsRequest{}, []store.ActionRequest{second, first}},
+		"denied":          {&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DENIED}}, []store.ActionRequest{second}},
+		"by group":        {&action_servicepb.QueryActionRequestsRequest{Group: proto.String("test-group")}, []store.ActionRequest{first}},
+		"by Action":       {&action_servicepb.QueryActionRequestsRequest{Group: proto.String("test-other-group"), Name: proto.String("test-other-action")}, []store.ActionRequest{second}},
+		"created since":   {&action_servicepb.QueryActionRequestsRequest{CreatedSince: timestamppb.New(second.CreatedAt)}, []store.ActionRequest{second}},
+		"created before":  {&action_servicepb.QueryActionRequestsRequest{CreatedBefore: timestamppb.New(second.CreatedAt)}, []store.ActionRequest{first}},
+		"by own Identity": {&action_servicepb.QueryActionRequestsRequest{CallerIdentityUids: []string{s.caller.Identity.UID}}, []store.ActionRequest{second, first}},
+	} {
+		want := make([]string, len(tc.want))
+		for i, request := range tc.want {
+			want[i] = request.ID.String()
+		}
+		if got := summaryIDs(query(tc.request).GetActionRequests()); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+	_, err := s.client.QueryActionRequests(as(t, callerCertificate), &action_servicepb.QueryActionRequestsRequest{
+		CallerIdentityUids: []string{s.otherCaller.Identity.UID},
+	})
+	wantCode(t, "another Identity's requests", err, codes.PermissionDenied)
+
+	page := query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(1)})
+	summary := page.GetActionRequests()[0]
+	if summary.GetAction().GetGroup() != "test-other-group" || summary.GetAction().GetName() != "test-other-action" ||
+		summary.GetTitle() != second.Title || summary.GetState() != action_servicepb.ActionState_ACTION_STATE_DENIED ||
+		!summary.GetCreatedAt().AsTime().Equal(second.CreatedAt) || summary.GetCallerIdentityUid() != s.caller.Identity.UID ||
+		page.NextCursor == nil {
+		t.Fatalf("the first page of one: %v; want the denied request's summary and a next cursor", page)
+	}
+	last := query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(1), Cursor: page.NextCursor})
+	if !slices.Equal(summaryIDs(last.GetActionRequests()), []string{first.ID.String()}) || last.NextCursor != nil {
+		t.Errorf("the page at the next cursor: %v; want only %s and no next cursor", last, first.ID)
+	}
+}
+
 func TestAListWithoutALimitIsAPageOfFifty(t *testing.T) {
 	s := serve(t)
 	for i := range 51 {
@@ -272,6 +333,10 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 		_, err := s.client.ListActionRequestEvents(ctx, request)
 		return err
 	}
+	query := func(request *action_servicepb.QueryActionRequestsRequest) error {
+		_, err := s.client.QueryActionRequests(ctx, request)
+		return err
+	}
 	_, getErr := s.client.GetActionRequest(ctx, &action_servicepb.GetActionRequestRequest{RequestId: "test-not-a-uuid"})
 	for name, err := range map[string]error{
 		"a request ID that is not a UUID":           getErr,
@@ -288,6 +353,12 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 		"a negative after_sequence":                 events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, AfterSequence: -1}),
 		"a page of no events":                       events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(0)}),
 		"a page of 129 events":                      events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(129)}),
+		"a query page of no requests":               query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(0)}),
+		"a query page of 129 requests":              query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(129)}),
+		"a query of an unspecified state":           query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED}}),
+		"a query of an Action of no group":          query(&action_servicepb.QueryActionRequestsRequest{Name: proto.String("test-action")}),
+		"a query time before year 1":                query(&action_servicepb.QueryActionRequestsRequest{CreatedSince: &timestamppb.Timestamp{Seconds: -62135596801}}),
+		"a query cursor the service never gave":     query(&action_servicepb.QueryActionRequestsRequest{Cursor: proto.String("test-not-a-cursor")}),
 	} {
 		wantCode(t, name, err, codes.InvalidArgument)
 	}
@@ -296,6 +367,7 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 		"a page of 128 requests":         list(&action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(128)}),
 		"a history page of 100 requests": history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(100)}),
 		"a page of 128 events":           events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(128)}),
+		"a query page of 128 requests":   query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(128)}),
 	} {
 		if err != nil {
 			t.Errorf("%s: %v", name, err)

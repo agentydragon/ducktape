@@ -12,10 +12,12 @@ import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "agentplane/action_service/api/execution_profile_mode.proto";
 import "agentplane/action_service/api/executor_kind.proto";
+import "agentplane/proto/action.proto";
 import "agentplane/proto/delegation.proto";
 import "agentplane/proto/environment_lifecycle.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/browser_access.proto";
+import "buf/validate/validate.proto";
 
 // Callers are workloads and operators, and the credentials say which. A workload presents its workload SVID, whose
 // WorkloadCredential names an Identity of the policy namespace; a Kubernetes ServiceAccount token admits no caller.
@@ -49,6 +51,8 @@ import "agentplane/proto/browser_access.proto";
 // with a fresh token. A stream that ends `UNAUTHENTICATED` before its first frame was refused at the door, and
 // retrying it with the same token cannot succeed.
 service ActionService {
+  option (agentplane.proto.action_group) = "actions";
+
   // Records a request for an Action and answers with its receipt.
   //
   // Admission validates `arguments` against the Action's current schema and asks the account's policies before
@@ -74,6 +78,15 @@ service ActionService {
   // An `after_id` that is unknown or that the caller may not read fails `NOT_FOUND`.
   rpc ListActionRequests(ListActionRequestsRequest) returns (ListActionRequestsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+
+  // Besides the readers above, this service's own SVID reads every request here without delegation, which is how
+  // the Action's EXECUTION_PROFILE_MODE_ACTION_SERVICE profile runs.
+  rpc QueryActionRequests(QueryActionRequestsRequest) returns (QueryActionRequestsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Find Action requests, newest first, as summaries without arguments or results. Under a caller-identity profile it finds the requests your Identity submitted; under an Action Service profile, every request. Filter by submitting Identity, state, group, Action name and submission time. For the next page pass next_cursor as cursor with the same filters. Read one in full with get_action_request."
+    };
   }
 
   // The requests the caller may read that have left `ACTION_STATE_DECISION_PENDING`, newest first by when they did,
@@ -226,6 +239,26 @@ message ListActionRequestsRequest {
 
 message ListActionRequestsResponse {
   repeated ActionRequest action_requests = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2;
+}
+
+message QueryActionRequestsRequest {
+  repeated ActionState states = 1 [(agentplane.proto.agent_field_description) = "Only requests in these states. Empty selects every state."];
+  optional string group = 2 [(agentplane.proto.agent_field_description) = "Only requests for Actions of this group key."];
+  optional string name = 3 [(agentplane.proto.agent_field_description) = "Only requests for this Action name. Needs group."];
+  google.protobuf.Timestamp created_since = 4 [(agentplane.proto.agent_field_description) = "Only requests submitted at or after this time."];
+  google.protobuf.Timestamp created_before = 5 [(agentplane.proto.agent_field_description) = "Only requests submitted before this time."];
+  optional int32 limit = 6 [
+    (buf.validate.field).int32 = { gte: 1 lte: 128 },
+    (agentplane.proto.agent_field_description) = "Page size; 50 when absent."
+  ];
+  optional string cursor = 7 [(agentplane.proto.agent_field_description) = "The previous page's next_cursor. Omit for the first page."];
+  repeated string caller_identity_uids = 8 [(agentplane.proto.agent_field_description) = "Only requests these Identities submitted, by Identity UID. Naming an Identity whose requests you may not read fails PERMISSION_DENIED."];
+}
+
+message QueryActionRequestsResponse {
+  repeated ActionRequestSummary action_requests = 1;
   // Absent on the last page.
   optional string next_cursor = 2;
 }
@@ -471,6 +504,25 @@ message ActionRequest {
   ExecutionProfile execution_profile = 20;
   // The reviewed presentation contract recorded at admission. Empty uses the generic presentation.
   string presentation_contract = 21;
+}
+
+// A request as `QueryActionRequests` lists it: what was asked and where it stands, without its arguments, Decision
+// or Execution.
+message ActionRequestSummary {
+  // UUID.
+  string id = 1;
+  ActionIdentity action = 2;
+  // The caller-authored one-line summary, unchanged.
+  string title = 3;
+  // The caller-authored detail, unchanged; absent when the caller supplied none.
+  optional string description = 4;
+  ActionState state = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp updated_at = 7;
+  // The execution profile selected at admission; absent for an unprofiled Action.
+  optional string execution_profile_id = 8;
+  // The Identity incarnation that submitted it; absent for a request a ServiceAccount submitted.
+  optional string caller_identity_uid = 9;
 }
 
 // The authenticated component that submitted a delegated Action request.

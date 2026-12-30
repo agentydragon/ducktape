@@ -44,10 +44,14 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 				required = append(required, name)
 				rules.ClearRequired()
 			}
-			if f.Message().FullName() == "google.protobuf.Duration" {
+			switch f.Message().FullName() {
+			case "google.protobuf.Duration":
 				// ProtoJSON encodes Duration as a seconds string, not an object.
 				prop["type"] = "string"
-			} else {
+			case "google.protobuf.Timestamp":
+				// ProtoJSON encodes Timestamp as an RFC 3339 string, not an object.
+				prop["type"], prop["format"] = "string", "date-time"
+			default:
 				nested, err := inputSchema(f.Message(), depth+1)
 				if err != nil {
 					return nil, err

@@ -41,6 +41,7 @@ go_test(
     srcs = ["binding_integration_test.go"],
     embed = [":serviceexec"],
     deps = [
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/serviceexec/fixture:catalog_go_proto",
         "//agentplane/action_service/internal/store",

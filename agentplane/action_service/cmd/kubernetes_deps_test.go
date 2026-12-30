@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -23,6 +24,17 @@ func withSettings(c config, change func(*actionconfig.Settings)) config {
 
 // spiffeAuth is a listener that admits SVIDs, without the files a server would need.
 var spiffeAuth = &listenerconfig.Listener{Spiffe: &listenerconfig.SpiffeAuth{CaFile: new("/test/client-ca")}}
+
+// noIdentities is a PolicyService Identity view that knows no Identity.
+type noIdentities struct{}
+
+func (noIdentities) GetIdentityName(context.Context, string) (string, bool, error) {
+	return "", false, nil
+}
+
+func (noIdentities) GetIdentityUID(context.Context, string) (string, bool, error) {
+	return "", false, nil
+}
 
 func groupsFromYAML(t *testing.T, source string) *catalog.Catalog {
 	t.Helper()
@@ -115,7 +127,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	}
 
 	serviceOnly := withSettings(remoteMCP, func(s *actionconfig.Settings) { s.Rpc = spiffeAuth })
-	if _, err := gate(serviceOnly, deps{}, nil, nil, nil); err != nil {
+	if _, err := gate(serviceOnly, deps{}, nil, nil, noIdentities{}); err != nil {
 		t.Fatalf("service-only SVID gate without Kubernetes: %v", err)
 	}
 }
