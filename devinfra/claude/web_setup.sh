@@ -68,8 +68,6 @@ warn() {
 MODE="${DUCKTAPE_WEB_SETUP_MODE:-profile}"
 for arg in "$@"; do
   case "$arg" in
-    # Kept only so a stale --impl value in an old Setup Command does not break startup.
-    --impl=*) warn "Ignoring deprecated $arg; claude-hook is Rust-only" ;;
     --mode=*) MODE="${arg#--mode=}" ;;
   esac
 done

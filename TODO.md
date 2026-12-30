@@ -126,8 +126,6 @@ Adopt Google AIPs for gRPC and record deliberate deviations.
 
 ## GitLab migration tail
 
-- [ ] Publish `registry-gitlab.allegedly.works/haku/haku-state/jupyter` from
-      haku-state CI. Verify `haku-sandbox/haku-jupyter` recovers from `ImagePullBackOff`.
 - [ ] Diagnose [CPAP sync](cluster/cdk8s/cpap_sync.py) failures and verify a
       scheduled push to `datasets/cpap-data`. December 2026 Jobs failed on 16–17
       and 23–25, with successes on 18–20.

@@ -59,16 +59,16 @@ func (s *Service) describeMailboxEntry(ctx context.Context, entry *store.Mailbox
 
 // senderNames names a message's sender Identity and Environment as they are now. A deleted one has no name.
 func (s *Service) senderNames(ctx context.Context, message store.MailboxMessage) (identity, environment string, err error) {
-	sender, _, err := s.IdentityNames(message.SenderIdentityUID)
+	sender, err := s.namedIdentity(ctx, &identitypb.Identity{Uid: message.SenderIdentityUID})
 	if err != nil {
-		return "", "", rpcerror.Fail(ctx, codes.Unavailable, "sender Identity view unavailable", err)
+		return "", "", err
 	}
 	if message.SenderEnvironmentUID != "" {
 		if environment, _, err = s.EnvironmentNames(message.SenderEnvironmentUID); err != nil {
 			return "", "", rpcerror.Fail(ctx, codes.Unavailable, "sender Environment view unavailable", err)
 		}
 	}
-	return sender.Name, environment, nil
+	return sender.GetName(), environment, nil
 }
 
 func (s *Service) ReadMailbox(ctx context.Context, request *dispatcherpb.ReadMailboxRequest) (*dispatcherpb.ReadMailboxResponse, error) {

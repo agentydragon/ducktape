@@ -127,23 +127,46 @@ def test_pull_request_branch_holds_head_render_over_base_render(
     _write_tar(tmp_path / f"rendered-{base}.tar", {_MANIFEST: "one\n", "cluster/k8s/fake-removed.yaml": "gone\n"})
     _write_tar(tmp_path / f"rendered-{head}.tar", {_MANIFEST: "one\ntwo\n"})
 
-    render = publish_pull_request(
-        source_repository.path, remote="origin", number=7, tar_dir=tmp_path, base_source=base, head_source=head
-    )
+    render = publish_pull_request(source_repository.path, remote="origin", number=7, tar_dir=tmp_path, head_source=head)
     # A new push replaces the branch.
     assert (
-        publish_pull_request(
-            source_repository.path, remote="origin", number=7, tar_dir=tmp_path, base_source=base, head_source=head
-        )
+        publish_pull_request(source_repository.path, remote="origin", number=7, tar_dir=tmp_path, head_source=head)
         == render
     )
 
+    assert render.base_source == base
     assert ref_oid(source_repository.origin, "rendered-pr/7") == render.head_commit
     assert ref_oid(source_repository.origin, "rendered-pr/7^") == render.base_commit
     assert changed_files(source_repository.path, render.base_commit, render.head_commit) == [
         FileChange(path=_MANIFEST, added=1, deleted=0),
         FileChange(path="cluster/k8s/fake-removed.yaml", added=0, deleted=1),
     ]
+
+
+def test_merge_commit_missing_from_the_clone_is_fetched(source_repository: SourceRepository, tmp_path: Path) -> None:
+    base = source_repository.commit({"fake_generator.py": "one\n"})
+    head = source_repository.commit({"fake_generator.py": "two\n"})
+    git(source_repository.path, "push", "--quiet", "origin", f"{head}:refs/heads/fake-merge")
+    # A clone of the base branch alone, as the publisher has for a fork's pull request.
+    git(source_repository.path, "push", "--quiet", "origin", f"{base}:refs/heads/fake-base")
+    clone = tmp_path / "base-clone"
+    git(
+        tmp_path,
+        "clone",
+        "--quiet",
+        "--single-branch",
+        "--branch",
+        "fake-base",
+        str(source_repository.origin),
+        str(clone),
+    )
+    _write_tar(tmp_path / f"rendered-{base}.tar", {_MANIFEST: "one\n"})
+    _write_tar(tmp_path / f"rendered-{head}.tar", {_MANIFEST: "two\n"})
+
+    render = publish_pull_request(clone, remote="origin", number=8, tar_dir=tmp_path, head_source=head)
+
+    assert ref_oid(source_repository.origin, "rendered-pr/8") == render.head_commit
+    assert rendered_source(clone, render.head_commit) == head
 
 
 @pytest.mark.parametrize("name", ["/fake-absolute.yaml", "cluster/../../fake-escape.yaml"])
@@ -159,9 +182,9 @@ def test_tar_path_outside_the_tree_is_rejected(source_repository: SourceReposito
 def test_comment_links_the_compare_view_of_the_two_renders() -> None:
     body = render_comment(
         repository="fake-owner/fake-repo",
-        render=PullRequestRender(base_commit="b" * 40, head_commit="a" * 40),
-        base_source="c" * 40,
-        head_source="d" * 40,
+        render=PullRequestRender(
+            base_source="c" * 40, base_commit="b" * 40, head_source="d" * 40, head_commit="a" * 40
+        ),
         changes=[FileChange(path=_MANIFEST, added=1, deleted=0)],
         diff="+two\n",
         committed_differences=[],

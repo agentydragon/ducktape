@@ -37,7 +37,7 @@ func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatche
 			t.Fatal(err)
 		}
 	}
-	service := &Service{Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.GitHubObserverURI, peertls.ActionsURI)}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.GitHubObserverURI, peertls.ActionsURI)}
 	rule, err := auth.Services([]string{peertls.GitHubObserverURI, peertls.ActionsURI, peertls.ThreadsURI})
 	if err != nil {
 		t.Fatal(err)

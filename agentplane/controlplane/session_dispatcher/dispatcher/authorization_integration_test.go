@@ -60,6 +60,24 @@ func (i *authorityInventory) GetEnvironmentSnapshot(_ context.Context, uid strin
 	return i.snapshot, uid == i.snapshot.UID, nil
 }
 
+// boundIdentity is the Identity the Environment runs as. The caller holds mu.
+func (i *authorityInventory) boundIdentity() *identitypb.Identity {
+	if i.identity == nil {
+		return &identitypb.Identity{Name: "authority-test-identity", Uid: "00000000-0000-4000-8000-00000000a001"}
+	}
+	return i.identity
+}
+
+// lookupUID names the Identity the Environment runs as, as the Identity view would.
+func (i *authorityInventory) lookupUID(uid string) (auth.Identity, bool, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if bound := i.boundIdentity(); bound.GetUid() == uid {
+		return auth.Identity{Name: bound.GetName(), UID: uid}, true, nil
+	}
+	return auth.Identity{}, false, nil
+}
+
 func (i *authorityInventory) GetExecutionIdentity(_ context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -69,10 +87,7 @@ func (i *authorityInventory) GetExecutionIdentity(_ context.Context, environment
 	if i.identityMissing {
 		return nil, true, nil
 	}
-	if i.identity == nil {
-		return &identitypb.Identity{Name: "authority-test-identity", Uid: "00000000-0000-4000-8000-00000000a001"}, true, nil
-	}
-	return i.identity, true, nil
+	return i.boundIdentity(), true, nil
 }
 
 func (i *authorityInventory) GetEnvironment(_ context.Context, snapshot EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
@@ -126,8 +141,14 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 		t.Fatal(err)
 	}
 	service := &Service{
-		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI),
-		Environments: inventory, Hub: hub, WatchLease: 10 * time.Second,
+		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory,
+		// The Identity view holds the fixture's workload Identities and the one the Environment runs as.
+		IdentityNames: func(uid string) (auth.Identity, bool, error) {
+			if identity, found, err := policy.View().LookupUID(uid); err != nil || found {
+				return identity, found, err
+			}
+			return inventory.lookupUID(uid)
+		}, Hub: hub, WatchLease: 10 * time.Second,
 		SubscriptionLimits: &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(1), SessionsPerIdentity: proto.Int32(1)},
 		EnvironmentRules:   access.NewIndex(), PolicyReady: func() error { return nil },
 	}
@@ -222,7 +243,7 @@ func serveAuthoritySVIDServer(
 	queueStore, databaseURL := testStoreWithURL(t, 10)
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
-		Store:        queueStore,
+		Store: queueStore, IdentityNames: policy.View().LookupUID,
 		Environments: inventory, EnvironmentRules: environmentRules, PolicyReady: func() error { return nil },
 		Hub: hub, WatchLease: 10 * time.Second,
 	}

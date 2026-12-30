@@ -142,15 +142,15 @@ func ScopeOf(caller Caller) OwnerScope {
 	}
 }
 
-// scanAttribution reads a row's Identity attribution columns, nil when none is recorded.
-func scanAttribution(identityName, identityUID, podName, podUID sql.NullString) (Attribution, error) {
-	if identityName.Valid != identityUID.Valid || podName.Valid != podUID.Valid || podName.Valid && !identityName.Valid {
+// scanAttribution reads a row's Identity attribution columns by UID, nil when none is recorded.
+func scanAttribution(identityUID, podName, podUID sql.NullString) (Attribution, error) {
+	if podName.Valid != podUID.Valid || podName.Valid && !identityUID.Valid {
 		return nil, errors.New("Identity attribution is incomplete")
 	}
-	if !identityName.Valid {
+	if !identityUID.Valid {
 		return nil, nil
 	}
-	result := &IdentityAttribution{Identity: &identitypb.Identity{Name: identityName.String, Uid: identityUID.String}}
+	result := &IdentityAttribution{Identity: &identitypb.Identity{Uid: identityUID.String}}
 	if podName.Valid {
 		result.Pod = &PodIdentity{Name: podName.String, UID: podUID.String}
 	}

@@ -99,7 +99,8 @@ func (f *Fake) Register(_ context.Context, identity auth.Identity, claimKey stri
 	if err := f.check(); err != nil {
 		return err
 	}
-	if f.live[identity.UID] != identity {
+	// PolicyService knows a claim's Identity by UID alone.
+	if _, live := f.live[identity.UID]; !live {
 		return fmt.Errorf("register claim %q on Identity %+v: %w", claimKey, identity, identityclaims.ErrIdentityGone)
 	}
 	id := claimID{identity.UID, claimKey}
@@ -140,7 +141,7 @@ func (f *Fake) Sync(ctx context.Context, list func(ctx context.Context) ([]ident
 	keep := map[claimID]bool{}
 	var gone []identityclaims.Claim
 	for _, claim := range sent {
-		if f.live[claim.Identity.UID] != claim.Identity {
+		if _, live := f.live[claim.Identity.UID]; !live {
 			gone = append(gone, claim)
 			continue
 		}

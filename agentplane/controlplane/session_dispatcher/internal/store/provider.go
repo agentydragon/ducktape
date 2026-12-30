@@ -32,8 +32,8 @@ func (s *Store) ListProviderSubscriptions(ctx context.Context, provider string, 
 			SubscriptionId: row.SubscriptionID, SourceSpec: row.SourceSpec, Accepted: row.Accepted,
 			CreatedAt: timestamppb.New(row.CreatedAt), ExpiresAt: timestamppb.New(row.ExpiresAt),
 		}
-		if row.ExecutionIdentityName.Valid && row.ExecutionIdentityUID != nil {
-			sub.Identity = &identitypb.Identity{Name: row.ExecutionIdentityName.String, Uid: row.ExecutionIdentityUID.String()}
+		if row.ExecutionIdentityUID != nil {
+			sub.Identity = &identitypb.Identity{Uid: row.ExecutionIdentityUID.String()}
 		}
 		result = append(result, sub)
 	}
