@@ -258,24 +258,8 @@ let
 
     mkdir -p "$rules_dir"
 
-    # Home Manager used to own default.rules as a symlink. Codex ignores
-    # symlinked *.rules during automatic discovery and reserves default.rules
-    # for amendments accepted through its approval UI. linkGeneration normally
-    # removes the obsolete managed link before this activation step; this check
-    # also handles an interrupted/partial migration. Preserve any regular file
-    # containing Codex-owned amendments.
-    if [ -L "$default_rules" ]; then
-      default_rules_target=$(readlink "$default_rules")
-      case "$default_rules_target" in
-        /nix/store/*-home-manager-files/.codex/rules/default.rules)
-          rm "$default_rules"
-          ;;
-        *)
-          echo "Refusing to replace non-Home-Manager default.rules symlink: $default_rules -> $default_rules_target" >&2
-          false
-          ;;
-      esac
-    fi
+    # Codex reserves default.rules for amendments accepted through its approval
+    # UI. Seed it once and never overwrite it.
     if [ ! -e "$default_rules" ]; then
       touch "$default_rules"
       chmod 0600 "$default_rules"

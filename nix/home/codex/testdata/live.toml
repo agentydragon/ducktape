@@ -1,9 +1,7 @@
 approval_policy = "never"
 
 [features]
-rmcp_client = true
-streamable_shell = false
-view_image_tool = true
+managed_feature = false
 manual_feature = true
 
 [profiles.openai]
