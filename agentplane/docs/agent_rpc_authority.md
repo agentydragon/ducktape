@@ -101,12 +101,25 @@ for a new query. A later read might disclose different messages.
 
 ## One tool definition, two execution paths
 
-Share a descriptor adapter between Edge, Sampler and Action Service. It maps an
-explicitly exposed tool to a configured peer, exact method, validated request and
-response conversion. A read annotation alone does not grant access. Each host needs
-its own trusted peer configuration and a way to load descriptors independently of
-Action Service. Do not accept a model-supplied endpoint, method path or caller UID.
-Keep a single tool name per operation and bind the selected route before dispatch.
+Use full gRPC server reflection from the first integration. Extract a shared Go
+library from [Action Service discovery](../action_service/cmd/main.go) and
+[unary binding](../action_service/internal/serviceexec/binding.go). Each process
+connects to its configured peers using its own service credentials. For each
+configured service, fetch the descriptor set including imports, resolve the service,
+and derive tools from annotated unary methods. Use those descriptors for input
+schemas, validation, dynamic invocation and response conversion. No host needs a
+compiled Threads client or a second list of methods for discovery.
+
+Each host owns its connections and publishes an immutable snapshot per service.
+Refresh services independently with deadlines. A broken peer must not block unrelated
+tools. If reflection fails, mark that service unavailable for direct calls. Publish
+a replacement only after validating the whole service. Reject stale calls if the
+registered method, schema, effect or authority binding changed; do not reroute them.
+
+Keep caller credentials and visibility decisions out of the shared snapshot. Reflection
+describes methods; receiver grants and host exposure settings determine which routes
+are available. Merge routes for the same operation into one tool, rejecting conflicting
+method bindings. Never accept a model-supplied endpoint, method path or caller UID.
 
 Carry the full method path on both direct tool events and Action receipts. The
 [renderer registry](../frontend/actions/presentation.ts) can select the same preview
@@ -115,11 +128,19 @@ lookup for historical records without a method pin. Rendering never selects auth
 
 ## Rollout and checks
 
-- Start with `ReadThread` and `ListThreads`. Deploy receiver grants before enabling
-  either host. Test the same Identity through both hosts, including a foreign thread,
-  revoked Connection, replaced Identity and swapped provenance. Disable Action Service
-  and verify discovery and direct reads still work. Compare latency and stored payloads
-  with the existing Action path.
+1. Make Action Service the first consumer of the shared library. Check catalog and
+   invocation parity against a live reflection server, including an imported message
+   type, a changed descriptor and an unavailable peer.
+2. In parallel, grant Edge and Sampler access to [Threads reflection](../thread_service/cmd/main.go).
+   Separately enable delegated reads for `ReadThread` and `ListThreads`. Test the same
+   Identity through both hosts, including a foreign thread, revoked Connection,
+   replaced Identity and swapped provenance.
+3. Integrate Sampler alongside its existing Action watches, then Edge. Move Edge's
+   synchronous `ListActionGroups` call out of [HTTP request setup](../mcp_edge/internal/mcpserver/server.go).
+   Cold-start both hosts with Action Service down. Verify they discover and invoke
+   the reads, then reconnect without duplicate tools. Compare latency and stored
+   payloads with the existing Action path.
+
 - Keep explicit receipt requests, writes and other executors on their current paths.
   Before moving a write, require a target-level idempotency and reconciliation plan
   for both hosts. A submission key cannot resolve a lost downstream reply on its own.
