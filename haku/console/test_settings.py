@@ -13,7 +13,7 @@ from haku.console.settings import Settings
 @pytest.fixture
 def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "console.yaml"
-    path.write_text("access_profiles: [{id: manual}]\ndefault_access_profile_id: manual\nimage_tag: from-file\n")
+    path.write_text("access_profiles: [{id: manual}]\nimage_tag: from-file\n")
     monkeypatch.setenv("HAKU_CONSOLE_CONFIG_FILE", str(path))
     monkeypatch.setenv("HAKU_CONSOLE__IMAGE_TAG", "from-env")
     monkeypatch.setenv("HAKU_CONSOLE__HAKU_UI_URL", "https://ui.test")
@@ -31,7 +31,6 @@ def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_settings_loads_identity_catalog(catalog: Path) -> None:
     settings = Settings()
     assert settings.access_profiles[0].id == "manual"
-    assert settings.default_access_profile_id == "manual"
     assert settings.image_tag == "from-env"
     assert Settings(image_tag="override").image_tag == "override"
 
