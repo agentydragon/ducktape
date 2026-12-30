@@ -103,6 +103,7 @@ func (j *Journal) ObservedItems(ctx context.Context, turnID string) (map[string]
 				item.Text = completed.GetText()
 			} else if tool := completed.GetTool(); tool != nil {
 				item.Output = tool.GetOutput()
+				item.OutputPartsJSON = tool.GetOutputPartsJson()
 			}
 			items[item.ItemID] = item
 		}

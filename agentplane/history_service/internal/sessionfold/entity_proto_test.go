@@ -73,3 +73,25 @@ func TestOrderedEntityRowsRejectsUnknownPayloadFields(t *testing.T) {
 		}
 	}
 }
+
+func TestToolOutputEncodingSurvivesReload(t *testing.T) {
+	const body = `[{"text":"before"},{"png":"data"}]`
+	for _, structured := range []bool{false, true} {
+		store := newMemory(t)
+		completion := toolCompleted(2, "read", body, true)
+		completion.GetEvent().GetItemCompleted().GetTool().OutputPartsJson = structured
+		batch := store.apply(t, itemStarted(1, "read", eventpb.ItemKind_ITEM_KIND_TOOL_CALL, "Read"), completion)
+		rows, err := OrderedEntityRows(uuid.Nil, batch, map[PayloadRef]uint64{*store.items["read"].Output: 1}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.GetItem() != nil {
+				item, err := ItemFromEntity(row)
+				if err != nil || item.OutputPartsJSON != structured || store.payloads[*item.Output] != body {
+					t.Fatalf("reloaded item: %+v, err: %v", item, err)
+				}
+			}
+		}
+	}
+}

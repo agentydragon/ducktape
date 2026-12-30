@@ -59,6 +59,7 @@ export function ReasoningVisual({
         tool: string;
         arguments: string | Record<string, string>;
         output?: string;
+        outputPartsJson?: boolean;
         failed?: boolean;
         complete?: boolean;
       }
@@ -79,6 +80,7 @@ export function ReasoningVisual({
       ItemKind.TOOL_CALL,
       {
         toolName: step.tool,
+        outputPartsJson: step.outputPartsJson ?? false,
         completion:
           step.complete === false ? { case: undefined } : { case: "tool", value: { succeeded: step.failed !== true } },
       },

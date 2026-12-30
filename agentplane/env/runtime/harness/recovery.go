@@ -41,15 +41,16 @@ func ReplayNativeFrames(ctx context.Context, journal AdapterJournal, firstAdmiss
 // ObservedItem is the Runtime's durable view of an item emitted during a turn.
 type ObservedItem struct {
 	// TurnID owns the item even when its completion appears during a later turn.
-	TurnID      string
-	ItemID      string
-	Kind        eventpb.ItemKind
-	ToolName    string
-	Text        string
-	Arguments   string
-	Output      string
-	Completed   bool
-	FirstCursor uint64
+	TurnID          string
+	ItemID          string
+	Kind            eventpb.ItemKind
+	ToolName        string
+	Text            string
+	Arguments       string
+	Output          string
+	OutputPartsJSON bool
+	Completed       bool
+	FirstCursor     uint64
 }
 
 func CompareItem(observed ObservedItem, recovered *ObservedItem) *eventpb.ItemRecovery {
@@ -59,7 +60,7 @@ func CompareItem(observed ObservedItem, recovered *ObservedItem) *eventpb.ItemRe
 		}
 	}
 	if observed.Kind == recovered.Kind && observed.Text == recovered.Text &&
-		argumentsEqual(observed.Arguments, recovered.Arguments) && observed.Output == recovered.Output {
+		argumentsEqual(observed.Arguments, recovered.Arguments) && observed.Output == recovered.Output && observed.OutputPartsJSON == recovered.OutputPartsJSON {
 		return &eventpb.ItemRecovery{
 			ItemId: observed.ItemID, Disposition: eventpb.RecoveryDisposition_RECOVERY_DISPOSITION_RETAINED,
 		}
@@ -68,7 +69,7 @@ func CompareItem(observed ObservedItem, recovered *ObservedItem) *eventpb.ItemRe
 		ItemId:      observed.ItemID,
 		Disposition: eventpb.RecoveryDisposition_RECOVERY_DISPOSITION_REVISED,
 		Replacement: &eventpb.RecoveredContent{
-			Text: recovered.Text, ArgumentsJson: recovered.Arguments, Output: recovered.Output,
+			Text: recovered.Text, ArgumentsJson: recovered.Arguments, Output: recovered.Output, OutputPartsJson: recovered.OutputPartsJSON,
 		},
 	}
 }
