@@ -31,5 +31,6 @@ execution result are authoritative; approval alone is not success.
 - `/notifications/messages.md`: Prefer authorized inbox messages for existing worker follow-ups from a workload shell. They need no Action approval.
 - `/actions/session_delegation.md`: Read before choosing an existing environment, opening a child Session, submitting its task, reading results or controlling it.
 - `/actions/action_lifecycle.md`: Read before submitting an Action or following its result.
+- `/actions/live_facts.md`: Read before asking the operator what a database, Pod log, mounted config or machine holds.
 - `/actions/recovery.md`: Read after a lost response, timeout, uncertain execution, or before switching to an alternative.
 - `/actions/kubernetes.md`: Read when checking Kubernetes permissions, using admin Actions, or requesting additional PolicySets.

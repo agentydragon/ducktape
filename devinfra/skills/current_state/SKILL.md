@@ -3,7 +3,7 @@ name: current_state
 description: >
   Remove legacy leftovers of every kind from Ducktape so the repo describes only what runs now:
   databases and migrations (squashed into baselines), stored and wire formats, APIs, code, config,
-  infrastructure, UI, tests and docs. Decides what is safe from
+  infrastructure, UI, tests, docs, and finished TODOs and plan items. Decides what is safe from
   each app's Compatibility section plus live cluster evidence, and opens PRs tagged #current-state.
   Where no policy covers a promising removal, opens a proposal PR that states the unknowns.
   Use when asked to drop legacy, squash migrations, clean up after a rollout, or sweep an app.
@@ -67,7 +67,8 @@ Ways to find them:
   and `third_party/**/*.patch`; check `upstream-waiting` issues. Version bumps are the best lead: for each dependency,
   tool, image or chart bumped since the workaround was added, read the changelog for its fix.
 - Debug notes, scripts, extra logging and `debug/` reports for bugs that are fixed.
-- Docs, comments, plans and dashboards that describe any of the above.
+- `TODO.md` entries, inline `TODO`s and [plan items](#todos-and-plans) that `devel` has already completed or overtaken.
+- Docs, comments and dashboards that describe any of the above.
 
 "Legacy" is not always ours to remove. Leave upstream protocols' own legacy modes, formats in files or archives that
 outlive a deployment, vendored `third_party/` code (our own patches there are fair game), `archive/` and
@@ -116,14 +117,14 @@ its image's migrations ran. Otherwise read the ledger or the migration Job's res
 **Stored data.** Before removing a reader, count rows still in the old form, and find the newest one: zero means the
 reader can go, an old newest row means only a conversion or an approved loss remains, a recent one means something still
 writes it. A column that is no longer written can still hold data; say what is lost by dropping it.
-[Query the database](#query-a-database) to find out.
+[Query the database](#ask-through-agentplane) to find out.
 
 **Fixed bugs.** A closed issue is not proof. Find the release or commit with the fix and check that every place the
 workaround serves runs it. Then remove the workaround and run the original reproduction or a test that hits it. If you
 can't reproduce the bug's conditions, open a proposal. A cluster workaround also needs the fixed version `on rollout`.
 
 **Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`. The pin says what should be
-installed; [ask the machine](#ask-a-machine) what is, whether it has been used, and whether old files or state remain.
+installed; [ask the machine](#ask-through-agentplane) what is, whether it has been used, and whether old files or state remain.
 
 Never infer that the cut passed from the merge date. If the evidence shows something still needs the old form, or the
 declared time isn't up, report the candidate as waiting. If you can't get the evidence, open a proposal. An unanswered
@@ -131,110 +132,21 @@ Action request is not an unknown yet; it is waiting.
 
 ### Ask through Agentplane
 
-Agentplane Actions reach what your session can't, from any session with its MCP tools or CLI:
+Follow the Agentplane guides, here in the checkout or with `get_guide`:
+[look up live facts](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/live_facts.md)
+has recipes for databases, configs, logs, machines and past evidence, and
+[action lifecycle](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/action_lifecycle.md)
+covers submitting and waiting. For this skill:
 
-| Question                                              | Action                                                                                                                                     |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Rows left in an old form, schema version              | `kubernetes_admin/pods_exec` with `psql`                                                                                                   |
-| Applied Terraform state, such as `moved` or `removed` | the same, on `tofu-state-db-ovh`: database `tfstate`, table `main.states`; select only resource types and names, since state holds secrets |
-| Shape of a mounted config or Secret                   | `kubernetes_admin/pods_exec`                                                                                                               |
-| Pod logs, including the `previous` container          | `kubernetes_admin/pods_log`                                                                                                                |
-| Installed versions, run logs, leftover files          | `ssh/exec` on Wyrm2, Rugged, Atlas or the home switch                                                                                      |
-
-Use `list_actions` for others. The operator approves most requests, so first use what needs no approval:
-
-- Your own `kubectl`. `kubectl auth can-i get pods --subresource=log -n <namespace>` tells you whether it can read logs.
-- Evidence that already exists:
-
-  - `#current-state` PRs record request IDs and results.
-  - Sessions with the same Agentplane Identity can read each other's requests. `agentplane actions requests` lists
-    them; the MCP tools have no list, only `get_action_result` by ID or key.
-  - Other Identities' requests are in the `actions` database of the `postgres` cluster in `agentplane-staging`, tables
-    `action_request` and `action_execution`. Reading it is itself a `pods_exec` request. List titles first, then ask
-    for only the `arguments` and `result` you need:
-
-    ```sql
-    SELECT r.id, e.completed_at, r.state, r.action_group, r.action_name,
-      coalesce(r.arguments->>'namespace', r.arguments->>'host') AS target, r.title
-    FROM action_request r LEFT JOIN action_execution e ON e.request_id = r.id
-    WHERE (r.action_group, r.action_name) IN
-      (('kubernetes_admin', 'pods_exec'), ('kubernetes_admin', 'pods_log'), ('ssh', 'exec'))
-    ORDER BY r.created_at DESC LIMIT 50
-    ```
-
-Past results are dated by `completed_at`. A series shows a trend. A count of zero stays valid only if nothing could write
-the old form after it; "rows exist" or a failed count from before the cut proves nothing now.
-
-For every request:
-
-- Only read. Return counts, dates, names, versions and schema facts, never secrets or personal data. For a config or
-  Secret, print only the key names you need. Don't list processes with their arguments or environment: they hold
-  credentials. `pods_log` can't filter, so keep `tail` small and don't copy log lines into PRs.
-- Say in the description what comes back and which removal it decides.
-- Put every question about one database or machine into one request, and send all requests at the start of a sweep.
-- **Approval can take hours.** Don't wait or resend; carry on with other work. The command runs when approved, so print
-  the time with the answer. A Pod may be gone by then, or no longer be a replica.
-- Write the request ID and key into the PR, or into your report if there is no PR yet. The PR stays a draft that says
-  what it is waiting for.
-- **Check open requests every time you wake up**, whatever woke you: a merge, CI, a comment or a timer. Use
-  `get_action_result`, then update the PR. A denied request means no; don't ask again in another form. If the Pod was
-  gone, send a new request. Cancel requests you no longer need with `cancel_action_request`.
-
-#### Query a database
-
-Find a replica with `kubectl get pods -n <namespace> -L cnpg.io/cluster,cnpg.io/instanceRole` and the
-database name in the app's manifests. Then call `request_action`:
-
-```json
-{
-  "idempotency_key": "current-state-<app>-<question>-<date>",
-  "action": { "group": "kubernetes_admin", "name": "pods_exec" },
-  "title": "Count <app> rows still in the old <form>",
-  "description": "One read-only SELECT on a replica: <what it returns>. Decides whether <removal> is safe.",
-  "arguments": {
-    "namespace": "<namespace>",
-    "name": "<replica Pod>",
-    "container": "postgres",
-    "command": [
-      "env",
-      "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=10s",
-      "psql",
-      "-X",
-      "-v",
-      "ON_ERROR_STOP=1",
-      "-d",
-      "<database>",
-      "-c",
-      "SELECT now(), pg_is_in_recovery(), count(*), max(created_at) FROM ... WHERE ..."
-    ]
-  }
-}
-```
-
-#### Ask a machine
-
-`ssh/list_targets` needs no approval and gives the exact `host` and `user` pairs. Use `agentydragon`; use `root` only for
-what that user can't read. For example, to learn whether a tool replaced on Wyrm2 has been used and left anything behind:
-
-```json
-{
-  "idempotency_key": "current-state-wyrm2-<question>-<date>",
-  "action": { "group": "ssh", "name": "exec" },
-  "title": "Read-only: has <tool> run on wyrm2?",
-  "description": "Lists run-log dates and names of leftover <old> folders. Decides whether <removal> is safe.",
-  "arguments": {
-    "host": "wyrm2.nebula.allegedly.works",
-    "user": "agentydragon",
-    "timeout_seconds": 60,
-    "command": "date -u +%FT%TZ; readlink -f \"$(command -v <tool>)\"; ls -lt ~/.local/state/<tool> | head -5; timeout 25 find ~/.cache/<dir> -maxdepth 4 -name '<old>*' -prune; echo \"find exit $?\""
-  }
-}
-```
-
-- SSH gives a non-login shell, so `PATH` may lack the tool. Not found there doesn't prove it isn't installed.
-- Bound every `find`, and print its exit code: an empty list from a search that timed out proves nothing.
-- Rugged is a laptop and may be offline. That is waiting, not an answer.
-- GPD has no SSH target. Check each machine under **Runs**; one machine doesn't speak for the others.
+- Send all requests at the start of a sweep. Name the removal each one decides, and use keys like
+  `current-state-<app>-<question>-<date>`.
+- Write request IDs and results into the PR, or into your report if there is no PR yet. A PR waiting for one stays a
+  draft that says so. Look for earlier results in `#current-state` PRs.
+- A past count of zero stays valid only if nothing could write the old form after it. "Rows exist", or a failed count
+  from before the cut, proves nothing now.
+- For applied Terraform state, such as `moved` or `removed` blocks, query `main.states` in database `tfstate` on
+  `tofu-state-db-ovh`. Select only resource types and names: state holds secrets.
+- GPD has no SSH target. Check each machine under **Runs**.
 
 ### Proposals
 
@@ -319,9 +231,28 @@ is also a candidate: rewrite it in place at the same version, with the same chec
 ### Docs
 
 Rewrite docs, comments and runbooks to describe the present. Delete finished rollout steps, rollback notes for
-versions past the cut, "used to" and "no longer" prose, completed plans, resolved investigations and notes on bugs that
+versions past the cut, "used to" and "no longer" prose, resolved investigations and notes on bugs that
 are gone. First move any constraint or warning that still applies next to the code it protects. If a removal
-settles an `upstream-waiting` issue, link it in the PR. Operator holds in plans stay until the operator lifts them.
+settles an `upstream-waiting` issue, link it in the PR.
+
+#### TODOs and plans
+
+Check each `TODO.md` entry, inline `TODO` and plan item in scope against the code on `devel` and its merged PRs. A
+checked box, a merged PR or a plan's own claim is a lead, not proof; read the code.
+
+- **Done:** delete it, rather than ticking it or marking it "done". Delete headings and plans left empty, and pointers
+  to them from `TODO.md` and docs.
+- **Partly done:** rewrite it as what remains. Use today's names, paths and design as the starting point.
+- **Overtaken:** if `devel` solved it another way or removed what it concerns, delete it and say why in the PR.
+- **Not started:** keep its intent, but correct facts that changed, such as renamed files, steps now unnecessary or
+  dependencies that landed. Don't re-plan it or decide its open questions.
+- **Merged but not proven:** keep only the remaining step, such as a rollout, live check or acceptance criterion.
+- Before deleting a plan, move contracts, constraints and lessons that still hold to the code, `SPEC.md` or `docs/`.
+- Operator holds stay until the operator lifts them. An idea you merely think is stale goes in a proposal.
+- Items an open PR is completing belong to that PR; leave them.
+
+This work needs no cut. Put it in its own PR per project, apart from code removals. The rules for what a plan may hold
+are in the [root README](https://github.com/agentydragon/ducktape/blob/devel/README.md#plans).
 
 ## 5. Open PRs
 

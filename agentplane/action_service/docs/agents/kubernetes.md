@@ -39,7 +39,7 @@ Check `agentplane rpc actions GetActionPolicy '{}'` against the exact operation 
 needed, explain why your own RBAC and other available routes cannot perform it, and submit only
 the missing operation/scope using `/actions/action_lifecycle.md`. For a database
 migration check, prefer a read-only query in the named database Pod over an administrative
-mutation. Do not read or print secrets as a diagnostic shortcut, impersonate the operator, or use
+mutation (`/actions/live_facts.md`). Do not read or print secrets as a diagnostic shortcut, impersonate the operator, or use
 another account's credentials after a refusal.
 
 ## Request a temporary PolicyBinding
