@@ -267,14 +267,14 @@
                 hit a 5 s limit. Hitting the limit is a symptom, not a cause.
                 PRs #29275 and #29277 would have raised the limits and were
                 closed: a longer limit needs evidence of what was running, and
-                that it would have finished. In the two App failures where the
-                text did appear, the server had already sent the Session
-                history. The page then took 4.0 s and 7.5 s to start following
-                the Session. In the other page loads I measured in those test
-                runs this took under 1 s. In between, the page opens and reads
-                its saved copy from browser storage. I have not shown which step
-                was slow. The trials below used longer limits. They do not show
-                why the tests were slow.<//
+                that it would have finished. In both App failures where the text
+                did appear, the server had already sent the Session history. In
+                one, the browser then spent about 3 s laying out the messages.
+                In the other, about 4.6 s passed before they were ready to lay
+                out, and I have not shown why. Separately, 8 of the 19 App
+                failures logged a stall of 0.8 s to 7 s in the test process that
+                also serves the page's requests. The trials below used longer
+                limits. They do not show why the tests were slow.<//
               >
               ${table(
                 ["Trial", "Limit", "Failed runs", "Run"],
