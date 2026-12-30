@@ -76,6 +76,17 @@
 - [ ] Extend the Agentplane platform agent instructions once the interfaces are ready: explain
       subagent operation and safe lookup of past conversations without putting task-specific procedures
       in the shared prompt.
+- [ ] Let agents search past Action requests, so one session can reuse evidence another already got, such as a database
+      count the operator approved last week.
+  - The MCP edge has no list tool, only reads by request ID or idempotency key. Expose `ListActionRequests`, which the
+    CLI already uses (`agentplane actions requests`).
+  - Add filters for Action group and name, argument values such as `namespace`, title text and completion time. Return
+    results only when asked.
+  - Decide whether an Identity may read other Identities' requests, and how the operator grants that. Today callers see
+    only their own ([caller admission](action_service/SPEC.md#caller-admission-and-connection-authority)); arguments and
+    results can hold private data.
+  - Then drop the direct query of the `actions` database from the
+    [`current_state` skill](../devinfra/skills/current_state/SKILL.md#query-a-database).
 - [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
       calls and results from past turns, for both native harness and central sampler Sessions. Check
       whether the [History Actions](action_service/session_delegation/README.md), which pass

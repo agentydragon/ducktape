@@ -27,7 +27,8 @@ Take the apps the user named. For a full sweep, take every app, with or without 
 
 Then look at what is already in flight, before searching for candidates:
 
-- **Our open PRs** (`is:pr is:open label:current-state`). Finish these first: rebase, fix CI, refresh evidence.
+- **Our open PRs** (`is:pr is:open label:current-state`). Finish these first: rebase, fix CI, refresh evidence, and read
+  the results of any [Action requests](#query-a-database) they were waiting for.
 - **Our PRs closed without merging.** Read why. Don't propose the same thing again unless the reason is gone.
 - **Any other open PR** touching the same files or migration directory, whoever wrote it. Don't duplicate its
   removals. If it adds a migration or still needs the old form, wait for it and say so.
@@ -109,8 +110,10 @@ stored rows. Uptime and `/healthz` are not use.
 its image's migrations ran. Otherwise read the ledger or the migration Job's result. Background migrations also need
 `finished_at`.
 
-**Stored data.** Before removing a reader, count rows still in the old form with a read-only query. A column that is
-no longer written can still hold data; say what is lost by dropping it.
+**Stored data.** Before removing a reader, count rows still in the old form, and find the newest one: zero means the
+reader can go, an old newest row means only a conversion or an approved loss remains, a recent one means something still
+writes it. A column that is no longer written can still hold data; say what is lost by dropping it.
+[Query the database](#query-a-database) to find out.
 
 **Fixed bugs.** A closed issue is not proof. Find the release or commit with the fix and check that every place the
 workaround serves runs it. Then remove the workaround and run the original reproduction or a test that hits it. If you
@@ -119,7 +122,63 @@ can't reproduce the bug's conditions, open a proposal. A cluster workaround also
 **Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`.
 
 Never infer that the cut passed from the merge date. If the evidence shows something still needs the old form, or the
-declared time isn't up, report the candidate as waiting. If you can't get the evidence, open a proposal.
+declared time isn't up, report the candidate as waiting. If you can't get the evidence, open a proposal. An unanswered
+Action request is not an unknown yet; it is waiting.
+
+### Query a database
+
+Use the Agentplane Action `kubernetes_admin/pods_exec` to run `psql` in the database Pod. It works from any session with
+the Agentplane MCP tools or CLI. The operator approves each request, so first use anything that needs no approval,
+including evidence that already exists:
+
+- `#current-state` PRs record request IDs and results.
+- Sessions with the same Agentplane Identity can read each other's requests. `agentplane actions requests` lists them;
+  the MCP tools have no list, only `get_action_result` by ID or key.
+- Other Identities' requests are in the `actions` database of the `postgres` cluster in `agentplane-staging`, tables
+  `action_request` and `action_execution`. Reading it is itself a `pods_exec` request. Select only IDs, times, titles
+  and namespaces first, then the results you need.
+
+Past results are dated by `completed_at`. A series shows a trend. A count of zero stays valid only if nothing could write
+the old form after it; "rows exist" or a failed count from before the cut proves nothing now.
+
+To ask something new, find a replica with `kubectl get pods -n <namespace> -L cnpg.io/cluster,cnpg.io/instanceRole` and the
+database name in the app's manifests. Then call `request_action`:
+
+```json
+{
+  "idempotency_key": "current-state-<app>-<question>-<date>",
+  "action": { "group": "kubernetes_admin", "name": "pods_exec" },
+  "title": "Count <app> rows still in the old <form>",
+  "description": "One read-only SELECT on a replica: <what it returns>. Decides whether <removal> is safe.",
+  "arguments": {
+    "namespace": "<namespace>",
+    "name": "<replica Pod>",
+    "container": "postgres",
+    "command": [
+      "env",
+      "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=10s",
+      "psql",
+      "-X",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-d",
+      "<database>",
+      "-c",
+      "SELECT now(), pg_is_in_recovery(), count(*), max(created_at) FROM ... WHERE ..."
+    ]
+  }
+}
+```
+
+- Select counts, dates and schema facts, never contents, secrets or personal data. Never write.
+- Put every question about one database into one request, and send all requests at the start of a sweep.
+- **Approval can take hours.** Don't wait or resend; carry on with other work. The query runs when approved, so it must
+  still make sense then: include `now()`, and don't rely on the Pod still being a replica.
+- Write the request ID and key into the PR, or into your report if there is no PR yet. The PR stays a draft that says
+  what it is waiting for.
+- **Check open requests every time you wake up**, whatever woke you: a merge, CI, a comment or a timer. Use
+  `get_action_result`, then update the PR. A denied request means no; don't ask again in another form. If the Pod was
+  gone, send a new request. Cancel requests you no longer need with `cancel_action_request`.
 
 ### Proposals
 
@@ -198,7 +257,7 @@ Mark every PR in both places, because this repo's squash merges copy the PR desc
 The description states:
 
 - what went, and which cut applies;
-- the evidence, with the time you checked it: images, use, database version, row counts;
+- the evidence, with the time you checked it: images, use, database version, row counts, Action request IDs;
 - data lost, if any, and the last commit that could read the old form;
 - for a proposal, its assumptions and unknowns, first;
 - how to recover if it goes wrong, which may be a forward fix rather than a revert;
