@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from playwright.async_api import Locator, Page, async_playwright
+from playwright.async_api import Locator, Page, async_playwright, expect
 
 from agentplane.app.testing import history_probe, session_view_marks
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
@@ -50,6 +50,7 @@ from testing.frontend_visual.context import (
     disable_animations_script,
     frozen_clock_script,
 )
+from testing.frontend_visual.page_capture import WAIT_TIMEOUT_MS
 from testing.frontend_visual.viewports import DESKTOP, Viewport
 
 # gazelle:include_dep @pypi//protobuf
@@ -75,6 +76,8 @@ async def page(
 ) -> AsyncIterator[Page]:
     # Route.fetch runs in Playwright's Node driver, outside Chromium's SPKI trust setting.
     monkeypatch.setenv("NODE_EXTRA_CA_CERTS", str(certificate.directory / "certificate.pem"))
+    # On a busy executor a page load alone can outlast `expect`'s 5 s default.
+    expect.set_options(timeout=WAIT_TIMEOUT_MS)
     async with (
         async_playwright() as playwright,
         # Font-pinned profile and raster flags: the screenshots here are review assets, and unpinned

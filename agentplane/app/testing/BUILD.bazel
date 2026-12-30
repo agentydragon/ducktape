@@ -213,6 +213,7 @@ py_library(
         "//agentplane/proto:event_pb2",
         "//devinfra/testing:undeclared_outputs",
         "//testing/frontend_visual:context",
+        "//testing/frontend_visual:page_capture",
         "//testing/frontend_visual:viewports",
         "@pypi//httpx",
         "@pypi//playwright",
