@@ -12,7 +12,20 @@ typed_lint_sources(
 agentplane_ts_visual_test(
     suite = "connections",
     title = "connections",
-    deps = ["//agentplane/frontend/testing:visual_app"],
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/connections:consent",
+        "//agentplane/frontend/connections:management",
+        "//agentplane/frontend/connections/testing:connection_fixtures",
+        "//agentplane/frontend/identities/testing:identity_routes",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:page_frame",
+        "//agentplane/mcp_edge/api:connection_service_pb",
+    ],
 )
 
 check_vitest_specs()

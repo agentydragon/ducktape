@@ -75,113 +75,6 @@ js_library(
 )
 
 ts_library(
-    name = "visual_app",
-    srcs = [
-        "dispatch_fixtures.ts",
-        "dispatcher_inventory_fixtures.ts",
-        "draft_fixtures.ts",
-        "environment_fixtures.ts",
-        "fixture_history_sync.tsx",
-        "visual_app.tsx",
-    ],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":egress",
-        ":fetch_mock",
-        ":mount",
-        ":network",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@connectrpc/connect",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/action_service/api:action_service_pb",
-        "//agentplane/action_service/api:operator_action_service_pb",
-        "//agentplane/action_service/api:web_push_service_pb",
-        "//agentplane/app/api:app_service_pb",
-        "//agentplane/controlplane/environments/api:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/egress/api:egress_admin_pb",
-        "//agentplane/frontend/actions:action_client",
-        "//agentplane/frontend/actions/testing:action_fixtures",
-        "//agentplane/frontend/actions/testing:visual_fixtures",
-        "//agentplane/frontend/connections/testing:connection_fixtures",
-        "//agentplane/frontend/egress:decision_fixture",
-        "//agentplane/frontend/environments:live",
-        "//agentplane/frontend/environments/testing:environment",
-        "//agentplane/frontend/environments/testing:environment_inventory",
-        "//agentplane/frontend/environments/testing:environment_status_fixtures",
-        "//agentplane/frontend/identities/testing:identities",
-        "//agentplane/frontend/notifications/testing:notification_fixtures",
-        "//agentplane/frontend/policy:metadata",
-        "//agentplane/frontend/policy/testing:policies",
-        "//agentplane/frontend/sessions:inventory",
-        "//agentplane/frontend/sessions:live",
-        "//agentplane/frontend/sessions:local_commands",
-        "//agentplane/frontend/sessions/history_sync:sync",
-        "//agentplane/frontend/sessions/testing:history_archive",
-        "//agentplane/frontend/sessions/testing:model_catalog",
-        "//agentplane/frontend/sessions/testing:session_fixture",
-        "//agentplane/frontend/sessions/testing:session_fixtures",
-        "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/sessions/testing:session_rows",
-        "//agentplane/frontend/sessions/testing:session_summary_mask",
-        "//agentplane/frontend/sessions/testing:switch_probe",
-        "//agentplane/frontend/shell:app",
-        "//agentplane/frontend/transport:client",
-        "//agentplane/frontend/transport:listeners",
-        "//agentplane/frontend/transport:live",
-        "//agentplane/frontend/transport:stream_reader",
-        "//agentplane/frontend/transport:stream_status",
-        "//agentplane/harness_host:harness_host_pb",
-        "//agentplane/history_service/api:history_service_pb",
-        "//agentplane/mcp_edge/api:connection_service_pb",
-        "//agentplane/policy/api:policy_service_pb",
-        "//agentplane/postgres/migrationstatus:migrations_pb",
-        "//agentplane/proto:command_pb",
-        "//agentplane/proto:environment_lifecycle_pb",
-        "//agentplane/proto:event_pb",
-        "//agentplane/proto:identity_pb",
-        "//agentplane/proto:kubernetes_pb",
-        "//agentplane/proto:session_pb",
-        "//agentplane/proto:volume_pb",
-        "//agentplane/thread_service/api:threads_pb",
-    ],
-)
-
-ts_library(
-    name = "app_fixtures",
-    srcs = [
-        "app_fixtures.ts",
-        "live_session.ts",
-        "paged_history.ts",
-    ],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":fetch_mock",
-        ":network",
-        ":visual_app",
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app/api:app_service_pb",
-        "//agentplane/frontend/environments/testing:environment_inventory",
-        "//agentplane/frontend/sessions:inventory",
-        "//agentplane/frontend/sessions/history_sync:sync",
-        "//agentplane/frontend/sessions/history_sync:window",
-        "//agentplane/frontend/sessions/testing:failed_turn",
-        "//agentplane/frontend/sessions/testing:session_fixture",
-        "//agentplane/frontend/sessions/testing:session_fixtures",
-        "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/sessions/testing:session_rows",
-        "//agentplane/harness_host:harness_host_pb",
-        "//agentplane/history_service/api:history_service_pb",
-        "//agentplane/proto:event_log_pb",
-        "//agentplane/proto:event_pb",
-        "//agentplane/proto:session_pb",
-        "//util/frontend/transcript:history_sizes",
-    ],
-)
-
-ts_library(
     name = "network",
     srcs = ["network.ts"],
     tsconfig = TSCONFIG,
@@ -287,6 +180,224 @@ ts_library(
 filegroup(
     name = "visual_index_html",
     srcs = ["visual/index.html"],
+)
+
+ts_library(
+    name = "scene_flags",
+    srcs = ["scene_flags.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "frontend_config_routes",
+    srcs = ["frontend_config_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":fetch_mock",
+        ":scene_flags",
+        "//agentplane/app/api:app_service_pb",
+    ],
+)
+
+ts_library(
+    name = "outage",
+    srcs = ["outage.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/frontend/transport:stream_status",
+    ],
+)
+
+ts_library(
+    name = "page_frame",
+    srcs = ["page_frame.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":mount",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/shell:connection_indicator",
+        "//agentplane/frontend/shell:shell_css",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:change_views",
+        "//agentplane/frontend/transport:query",
+    ],
+)
+
+ts_library(
+    name = "live_page",
+    srcs = ["live_page.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":fetch_mock",
+        ":frontend_config_routes",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/environments:live",
+        "//agentplane/frontend/environments/testing:environment_routes",
+        "//agentplane/frontend/identities/testing:identity_routes",
+        "//agentplane/frontend/notifications/testing:notification_fixtures",
+        "//agentplane/frontend/references:directory",
+        "//agentplane/frontend/sessions:live",
+        "//agentplane/frontend/sessions/testing:session_routes",
+    ],
+)
+
+ts_library(
+    name = "dispatch_fixtures",
+    srcs = ["dispatch_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        ":connect_fetch",
+        ":fetch_mock",
+        ":network",
+        ":scene_flags",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sessions:local_commands",
+        "//agentplane/frontend/sessions/testing:session_fixtures",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+ts_library(
+    name = "dispatcher_inventory_fixtures",
+    srcs = ["dispatcher_inventory_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        ":fetch_mock",
+        ":frontend_config_routes",
+        ":network",
+        ":scene_flags",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sessions:inventory",
+        "//agentplane/frontend/sessions/testing:session_fixture",
+        "//agentplane/frontend/sessions/testing:session_fixtures",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "draft_fixtures",
+    srcs = ["draft_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":connect_fetch",
+        ":fetch_mock",
+        ":network",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/api:app_service_pb",
+    ],
+)
+
+ts_library(
+    name = "fixture_history_sync",
+    srcs = ["fixture_history_sync.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/sessions:history_sync_context",
+        "//agentplane/frontend/transport:listeners",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "session_environment_fixtures",
+    srcs = ["session_environment_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        ":dispatch_fixtures",
+        ":dispatcher_inventory_fixtures",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/sessions/testing:session_fixtures",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/sessions/testing:session_routes",
+        "//agentplane/frontend/sessions/testing:session_rows",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:environment_lifecycle_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "session_scenes",
+    srcs = [
+        "live_session.ts",
+        "paged_history.ts",
+        "session_scenes.ts",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":dispatch_fixtures",
+        ":dispatcher_inventory_fixtures",
+        ":network",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/sessions:history_sync_context",
+        "//agentplane/frontend/sessions:inventory",
+        "//agentplane/frontend/sessions/history_sync:sync",
+        "//agentplane/frontend/sessions/history_sync:window",
+        "//agentplane/frontend/sessions/testing:session_fixture",
+        "//agentplane/frontend/sessions/testing:session_fixtures",
+        "//agentplane/frontend/sessions/testing:session_history_routes",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/sessions/testing:session_routes",
+        "//agentplane/frontend/sessions/testing:session_rows",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "visual_app",
+    srcs = ["visual_app.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":dispatch_fixtures",
+        ":draft_fixtures",
+        ":fetch_mock",
+        ":live_page",
+        ":mount",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//agentplane/frontend/actions/testing:action_routes",
+        "//agentplane/frontend/actions/testing:mcp_routes",
+        "//agentplane/frontend/actions/testing:push_routes",
+        "//agentplane/frontend/connections/testing:connection_fixtures",
+        "//agentplane/frontend/environments/testing:launch_routes",
+        "//agentplane/frontend/environments/testing:volume_routes",
+        "//agentplane/frontend/sessions:history_sync_context",
+        "//agentplane/frontend/sessions/testing:model_routes",
+        "//agentplane/frontend/sessions/testing:session_history_routes",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/shell:app",
+        "//agentplane/frontend/system/testing:system_routes",
+        "//agentplane/frontend/threads/testing:thread_routes",
+    ],
 )
 
 check_vitest_specs()

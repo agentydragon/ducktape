@@ -12,7 +12,18 @@ typed_lint_sources(
 agentplane_ts_visual_test(
     suite = "identity_cleanup",
     title = "identity cleanup",
-    deps = ["//agentplane/frontend/testing:visual_app"],
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/environments/testing:environment_states",
+        "//agentplane/frontend/identities/testing:identity_screens",
+        "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:page_frame",
+    ],
 )
 
 check_vitest_specs()

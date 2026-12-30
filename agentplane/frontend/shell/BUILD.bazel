@@ -152,6 +152,7 @@ ts_library(
         "//agentplane/frontend:settings",
         "//agentplane/frontend/actions:detail",
         "//agentplane/frontend/actions:history",
+        "//agentplane/frontend/actions:page",
         "//agentplane/frontend/actions:requests",
         "//agentplane/frontend/actions:sidebar",
         "//agentplane/frontend/actions/rendering:dispatch",

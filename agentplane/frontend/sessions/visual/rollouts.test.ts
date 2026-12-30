@@ -14,7 +14,7 @@ import {
 import { IDLE_SESSION } from "../testing/session_ids";
 
 vi.setConfig({ testTimeout: 90000 });
-const mount = appMount((route) => window.rolloutsVisual.mountApp(route));
+const mount = appMount((route) => window.rolloutsVisual.mountSessionScreen(route));
 async function rolloutGeometry(page: Page, diagnostics: Diagnostics, state: string) {
   const geometry = await page.evaluate(() => {
     const box = (element: Element) => {

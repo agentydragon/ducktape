@@ -537,4 +537,17 @@ agentplane_vitest_test(
     ],
 )
 
+ts_library(
+    name = "page",
+    srcs = ["page.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":requests",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/shell:topbar",
+    ],
+)
+
 check_vitest_specs()

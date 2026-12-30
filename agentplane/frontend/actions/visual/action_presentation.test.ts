@@ -30,11 +30,10 @@ async function preview(page: Page, { group, name, args }: Example) {
   await page.evaluate(
     ({ action, args, summaries }) => {
       window.presentation.showActionPreview(action, args, summaries);
-      window.presentation.mountSession("idle");
+      window.presentation.mountSection();
     },
     { action: { group, name, presentationContract }, args, summaries }
   );
-  if (page.viewportSize()!.width < 600) await page.getByRole("button", { name: "Toggle navigation" }).click();
   const section = page.locator(".agentplane-actions-sidebar");
   const title =
     key === "kubernetes_admin.pods_list_in_namespace"

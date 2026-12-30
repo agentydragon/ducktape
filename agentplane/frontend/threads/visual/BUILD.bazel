@@ -13,8 +13,14 @@ agentplane_ts_visual_test(
     suite = "authored_threads",
     title = "authored threads",
     deps = [
+        "//agentplane/frontend/notifications/testing:notification_fixtures",
+        "//agentplane/frontend/sessions/testing:model_routes",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
+        "//agentplane/frontend/testing:frontend_config_routes",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/threads/testing:thread_routes",
     ],
 )
 

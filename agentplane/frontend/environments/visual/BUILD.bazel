@@ -43,30 +43,71 @@ agentplane_ts_visual_test(
     suite = "environment_identity",
     title = "environment identity",
     deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
         "//agentplane/frontend/environments:client",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/environments/testing:environment_states",
         "//agentplane/frontend/identities/testing:identities",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/identities/testing:identity_routes",
+        "//agentplane/frontend/identities/testing:identity_screens",
+        "//agentplane/frontend/sessions:home",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:page_frame",
     ],
 )
 
 agentplane_ts_visual_test(
     suite = "volumes",
     title = "volumes",
-    deps = ["//agentplane/frontend/testing:visual_app"],
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/environments:list",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/environments/testing:volume_routes",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:page_frame",
+    ],
 )
 
 agentplane_ts_visual_test(
     suite = "environment_resources",
     title = "environment resources",
-    deps = ["//agentplane/frontend/testing:visual_app"],
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/environments/testing:environment_routes",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/environments/testing:environment_states",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:page_frame",
+    ],
 )
 
 agentplane_ts_visual_test(
     suite = "environment_inventory",
     title = "environment inventory",
     deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
         "//agentplane/frontend/environments/testing:environment_inventory",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/environments/testing:environment_routes",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:page_frame",
     ],
 )
 
@@ -74,9 +115,16 @@ agentplane_ts_visual_test(
     suite = "environment_launch",
     title = "environment launch",
     deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
         "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/sessions/testing:model_routes",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:page_frame",
     ],
 )
 

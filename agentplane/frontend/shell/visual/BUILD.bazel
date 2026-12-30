@@ -13,8 +13,34 @@ agentplane_ts_visual_test(
     suite = "navigation",
     title = "navigation",
     deps = [
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/environments/testing:environment_routes",
+        "//agentplane/frontend/notifications/testing:notification_fixtures",
+        "//agentplane/frontend/sessions/testing:failed_turn",
+        "//agentplane/frontend/sessions/testing:model_routes",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        "//agentplane/frontend/system/testing:system_routes",
+        "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:session_environment_fixtures",
+        "//agentplane/frontend/testing:session_scenes",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    suite = "session_sidebar",
+    title = "session sidebar",
+    deps = [
+        "//agentplane/frontend/notifications/testing:notification_fixtures",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/sessions/testing:switch_probe",
+        "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:session_scenes",
+        "//agentplane/frontend/testing:visual_app",
+        "//util/frontend/transcript:history_sizes",
     ],
 )
 

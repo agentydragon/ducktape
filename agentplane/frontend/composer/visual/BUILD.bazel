@@ -13,8 +13,11 @@ agentplane_ts_visual_test(
     suite = "composer",
     title = "composer",
     deps = [
+        "//:node_modules/@mantine/core",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:session_environment_fixtures",
     ],
 )
 

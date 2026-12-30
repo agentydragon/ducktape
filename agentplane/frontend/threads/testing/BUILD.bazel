@@ -1,0 +1,32 @@
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+
+package(
+    default_testonly = True,
+    default_visibility = [
+        "//agentplane/app:__subpackages__",
+        "//agentplane/frontend:__subpackages__",
+    ],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+ts_library(
+    name = "thread_routes",
+    srcs = ["thread_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:scene_flags",
+        "//agentplane/thread_service/api:threads_pb",
+    ],
+)

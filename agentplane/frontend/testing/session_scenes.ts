@@ -1,23 +1,8 @@
-import {
-  archive,
-  postKeys,
-  sessionHistorySync,
-  sessionFixtures,
-  mountApp as buildMountApp,
-  seedReadThread,
-  otherThreadReply,
-  holdPosts,
-  ageOutage,
-  pendingCommands,
-  rememberPendingInput,
-  setFlag,
-  publishFlag,
-} from "./visual_app";
-import { registerRoutes } from "./fetch_mock";
-import { addProvisioningEnvironment } from "../environments/testing/environment_inventory";
+/** Scenes of a Session page: what its history, activity and commands hold before a suite mounts it. */
+import { archive, sessionHistorySync } from "../sessions/testing/session_history_routes";
+import { sessionFixtures } from "../sessions/testing/session_routes";
 import { IDLE_SESSION, RUNNING_SESSION } from "../sessions/testing/session_ids";
 import { observedActivity, sessionActivityOverrides } from "./dispatcher_inventory_fixtures";
-import { failedTurn } from "../sessions/testing/failed_turn";
 import { LiveSession } from "./live_session";
 import { PAGED_TURN, pagedHistory as buildPagedHistory } from "./paged_history";
 import { createSessionHistorySync } from "../sessions/history_sync/sync";
@@ -41,23 +26,12 @@ import {
 } from "../sessions/testing/session_rows";
 import { publishStreams } from "./network";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
+import type { SessionHistorySync } from "../sessions/history/sync_context";
 import { type SessionListItem } from "../sessions/inventory";
 import { AppService } from "../../app/api/app_service_pb";
 import { ItemKind } from "../../proto/event_pb";
 import { HarnessState, SetupState } from "../../proto/session_pb";
-import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
-import {
-  recordDispatchCoverageLoss,
-  rememberDispatch,
-  rememberInput,
-  rememberSettledCommands,
-} from "./dispatch_fixtures";
-import {
-  autosuspendBusy as buildAutosuspendBusy,
-  autosuspendCountdown as buildAutosuspendCountdown,
-  autosuspendStarting as buildAutosuspendStarting,
-  centralSamplerOnEnvironment as buildCentralSamplerOnEnvironment,
-} from "./environment_fixtures";
+import { rememberInput } from "./dispatch_fixtures";
 
 function withDormantSession(session: SessionListItem): SessionListItem {
   return session.metadata.sessionId === RUNNING_SESSION
@@ -75,61 +49,21 @@ function withDormantSession(session: SessionListItem): SessionListItem {
 let currentLiveSession: LiveSession | null = null;
 let currentPagedHistory: ReturnType<typeof buildPagedHistory> | null = null;
 
-export {
-  postKeys,
-  seedReadThread,
-  otherThreadReply,
-  holdPosts,
-  addProvisioningEnvironment,
-  setFlag as set,
-  publishFlag as publish,
-  ageOutage,
-  failedTurn,
-  rememberRowHeight as rememberHistoryRowHeight,
-  pendingCommands,
-  rememberPendingInput,
-  rememberSettledCommands,
-  recordDispatchCoverageLoss,
-};
-export function mountApp(route: string): void {
-  buildMountApp(
-    route,
-    currentPagedHistory ? createSessionHistorySync(currentPagedHistory.reads) : sessionHistorySync.sync
-  );
+/** The paged history's own sync, once `pagedHistory` built one, or the scene's rows. */
+export function historySync(): SessionHistorySync {
+  return currentPagedHistory ? createSessionHistorySync(currentPagedHistory.reads) : sessionHistorySync.sync;
 }
-/** This page runs one build while the server holds another, as in a tab left open over a rollout. */
-export function serveNewBuild(): void {
-  const meta = document.createElement("meta");
-  meta.name = "agentplane-build";
-  meta.content = "running-build";
-  document.head.append(meta);
-  registerRoutes([
-    "GET",
-    /^\/$/u,
-    () =>
-      new Response('<!doctype html><html><head><meta name="agentplane-build" content="served-build" /></head></html>', {
-        headers: { "Content-Type": "text/html" },
-      }),
-  ]);
+export function pendingCommands(): void {
+  sessionFixtures.sessionViewRows = (id) => statesRows(id);
+  archive.pendingCommands();
+}
+export function rememberPendingInput(): Promise<void> {
+  return rememberInput("Continue when ready. This message has no saved confirmation yet.");
 }
 export function nameSession(sessionId: string, name: string): void {
   const session = requiredSession(sessionId);
   session.metadata.name = name;
   publishStreams(AppService.method.watchSessionMetadata);
-}
-export function centralSamplerOnEnvironment(sessionId: string, environmentName: string): void {
-  buildCentralSamplerOnEnvironment(sessionId, environmentName, (sessionId, activity) => {
-    sessionActivityOverrides.set(sessionId, activity);
-  });
-}
-export function autosuspendCountdown(): void {
-  buildAutosuspendCountdown(sessionFixtures);
-}
-export function autosuspendBusy(): void {
-  buildAutosuspendBusy(sessionFixtures);
-}
-export function autosuspendStarting(): Promise<void> {
-  return buildAutosuspendStarting(sessionFixtures, rememberDispatch);
 }
 export function recovery(kind: "messages" | "tools" | "quiet"): void {
   sessionFixtures.sessionViewRows = (id) => recoveryRows(id, kind);

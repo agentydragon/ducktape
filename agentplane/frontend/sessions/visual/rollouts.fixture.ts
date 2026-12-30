@@ -1,4 +1,8 @@
-import { sessionFixtures, mountApp } from "../../testing/visual_app";
+import "@mantine/core/styles.css";
+
+import { registerRoutes } from "../../testing/fetch_mock";
+import { sessionFixtures } from "../testing/session_routes";
+import { mountSessionScreen, sessionScreenRoutes } from "../testing/session_screen";
 import rollout from "../../testing/realistic_rollout.json";
 import reportedRows from "../../testing/reported_rollout.json";
 import { visualNativeSpec } from "../../environments/testing/environment_inventory";
@@ -7,6 +11,8 @@ import { confirmedInput, item, inSession, viewState } from "../testing/session_r
 import { ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { Harness } from "../../../proto/session_pb";
 import type { SessionViewEntity } from "../../../history_service/api/history_service_pb";
+
+registerRoutes(...sessionScreenRoutes);
 
 function realisticRolloutRows(sessionId: string, entries: typeof rollout | typeof reportedRows): SessionViewEntity[] {
   const rows = entries.map((entry, index) => {
@@ -64,8 +70,12 @@ function serveRollout(name: string, entries: typeof rollout | typeof reportedRow
   sessionFixtures.sessionViewRows = (id) => realisticRolloutRows(id, entries);
 }
 
-export const rolloutsVisual: { mountApp: typeof mountApp; completedRollout(): void; reportedRollout(): void } = {
-  mountApp,
+export const rolloutsVisual: {
+  mountSessionScreen: typeof mountSessionScreen;
+  completedRollout(): void;
+  reportedRollout(): void;
+} = {
+  mountSessionScreen,
   completedRollout: () => serveRollout("Completed diagnostic run", rollout),
   reportedRollout: () => serveRollout("Reported session excerpt", reportedRows),
 };

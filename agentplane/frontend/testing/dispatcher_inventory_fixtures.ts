@@ -2,6 +2,8 @@ import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { HOUR, timestampAgo } from "./clock";
 import { liveRpcWatch, publishStreams } from "./network";
 import { rpcRoute, type Route } from "./fetch_mock";
+import { frontendConfigFlags } from "./frontend_config_routes";
+import { SceneFlags } from "./scene_flags";
 import {
   requiredSession,
   sessionById,
@@ -45,6 +47,14 @@ import {
   type Session,
   type SessionActivity,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+
+export const sessionFlags: SceneFlags<
+  | "sessionsWaiting"
+  | "sessionStreamDropped"
+  | "sessionDatabaseDisconnected"
+  | "closedSession"
+  | "deletedEnvironmentUnresolved"
+> = new SceneFlags();
 
 type SessionInventoryState = {
   mapSession: (session: SessionListItem) => SessionListItem;
@@ -252,7 +262,7 @@ const fixtureSessionCreatedAt = new Map(
   SESSIONS_WITH_ENVIRONMENTS.map((session, index) => [session.metadata.sessionId, timestampAgo((index + 1) * HOUR)])
 );
 
-function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: ReadonlySet<string>) {
+function sessionInventoryFrames(sessionFixtures: SessionInventoryState) {
   const sessions = SESSIONS_WITH_ENVIRONMENTS.filter((session) => !historicalSessions.has(session.metadata.sessionId))
     .map(sessionFixtures.mapSession)
     .map((session) =>
@@ -260,7 +270,8 @@ function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: R
         sessionId: session.metadata.sessionId,
         placementGeneration: 1n,
         identity:
-          flags.has("authoredThreads") && [IDLE_SESSION, ARCHIVED_SESSION].includes(session.metadata.sessionId)
+          frontendConfigFlags.has("authoredThreads") &&
+          [IDLE_SESSION, ARCHIVED_SESSION].includes(session.metadata.sessionId)
             ? { name: "public-coder", uid: "demo-coder" }
             : session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION
               ? { name: "environment-policy-identity", uid: "identity-environment-policy-identity" }
@@ -280,16 +291,23 @@ function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: R
           requiredEnvironment:
             requiredEnvironmentOverrides.get(session.metadata.sessionId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
           // A stale inventory alone does not establish deletion.
-          detached: session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION && !flags.has("watchStale"),
-          acceptsDetachedInput: session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION && !flags.has("watchStale"),
-          hasNativeContinuation: session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION && !flags.has("watchStale"),
+          detached:
+            session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION &&
+            !sessionFlags.has("deletedEnvironmentUnresolved"),
+          acceptsDetachedInput:
+            session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION &&
+            !sessionFlags.has("deletedEnvironmentUnresolved"),
+          hasNativeContinuation:
+            session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION &&
+            !sessionFlags.has("deletedEnvironmentUnresolved"),
           activity: defaultSessionActivity(session.metadata.sessionId),
           archived: session.metadata.archived,
           admission:
-            session.metadata.archived || (flags.has("closedSession") && session.metadata.sessionId === IDLE_SESSION)
+            session.metadata.archived ||
+            (sessionFlags.has("closedSession") && session.metadata.sessionId === IDLE_SESSION)
               ? SessionStatus_Admission.CLOSED
               : SessionStatus_Admission.OPEN,
-          // Retained HarnessStore volumes in visual_app.tsx, so their rows show the linked Session.
+          // Retained HarnessStore volumes in environments/testing/volume_routes.ts, so their rows show the linked Session.
           harnessStoreUid:
             {
               [RUNNING_SESSION]: "de124a9d-f271-4533-a721-b15667023ab2",
@@ -312,7 +330,7 @@ function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: R
   ];
 }
 
-export function dispatcherInventoryRoutes(sessionFixtures: SessionInventoryState, flags: ReadonlySet<string>): Route[] {
+export function dispatcherInventoryRoutes(sessionFixtures: SessionInventoryState): Route[] {
   return [
     rpcRoute(SessionDispatcherService.method.watchHistoricalSessions, (_input, signal) =>
       liveRpcWatch(
@@ -325,10 +343,10 @@ export function dispatcherInventoryRoutes(sessionFixtures: SessionInventoryState
     rpcRoute(SessionDispatcherService.method.watchSessions, (_input, signal) =>
       liveRpcWatch(
         SessionDispatcherService.method.watchSessions,
-        sessionInventoryFrames(sessionFixtures, flags),
-        () => sessionInventoryFrames(sessionFixtures, flags),
+        sessionInventoryFrames(sessionFixtures),
+        () => sessionInventoryFrames(sessionFixtures),
         signal,
-        flags.has("sessionStreamDropped")
+        sessionFlags.has("sessionStreamDropped")
       )
     ),
     rpcRoute(SessionDispatcherService.method.listSessions, () =>

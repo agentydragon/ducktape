@@ -6,13 +6,13 @@ import type {} from "./action_approvals.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-async function thread(page: Page, flag: Parameters<Window["approvals"]["setFlag"]>[0], long = false) {
+async function thread(page: Page, flag: Parameters<Window["approvals"]["actionFlags"]["set"]>[0], long = false) {
   await page.evaluate(
     ({ flag, long }) => {
       const a = window.approvals;
-      a.setFlag(flag);
+      a.actionFlags.set(flag);
       if (long) a.longPendingAction();
-      a.mountSession("idle");
+      a.mountIdleSession();
     },
     { flag, long }
   );
@@ -77,7 +77,7 @@ for (const [id, route] of Object.entries({
         if (route === null) await thread(page, "pendingActions");
         else {
           await page.evaluate((route) => {
-            window.approvals.setFlag("pendingActions");
+            window.approvals.actionFlags.set("pendingActions");
             window.approvals.mountApp(route);
           }, route);
           await expect(page.locator("#app > *").first()).toBeAttached();

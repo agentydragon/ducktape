@@ -1,3 +1,5 @@
+import "@mantine/core/styles.css";
+
 import { timestampAgo } from "../../testing/clock";
 import { DeliveryState } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { SessionViewCommandOutcome } from "../../../history_service/api/history_service_pb";
@@ -7,21 +9,21 @@ import { RUNNING_SESSION, SUSPENDED_SESSION } from "../testing/session_ids";
 import { command, commandProgressRows, confirmedInput, item, viewState } from "../testing/session_rows";
 import {
   rememberDispatch as rememberForSession,
+  commandFlags,
   queuedReasons,
   dispatchWorksets,
   dispatchDetails,
   rememberDispatched,
 } from "../../testing/dispatch_fixtures";
-import {
-  setFlag,
-  sessionFixtures,
-  ageOutage,
-  mountSession,
-  pendingCommands,
-  rememberPendingInput,
-} from "../../testing/visual_app";
+import { registerRoutes } from "../../testing/fetch_mock";
+import { ageOutage } from "../../testing/outage";
+import { pendingCommands, rememberPendingInput } from "../../testing/session_scenes";
+import { sessionFixtures } from "../testing/session_routes";
+import { mountSession, sessionScreenRoutes } from "../testing/session_screen";
 import { dispatchWorkset } from "./dispatch_workset";
-import { enableSuspendedEnvironmentWakeOnMessage } from "../../testing/environment_fixtures";
+import { enableSuspendedEnvironmentWakeOnMessage } from "../../environments/testing/environment_states";
+
+registerRoutes(...sessionScreenRoutes);
 
 function outstandingCommandConversation(): {
   phase: string;
@@ -193,7 +195,7 @@ function rememberDispatch(suspended = false): Promise<void> {
   return rememberForSession(suspended ? SUSPENDED_SESSION : RUNNING_SESSION);
 }
 function setWatchUnavailable(on: boolean): void {
-  setFlag("dispatchWatchUnavailable", on);
+  commandFlags.set("dispatchWatchUnavailable", on);
 }
 function commandProgress(): void {
   sessionFixtures.sessionViewRows = commandProgressRows;

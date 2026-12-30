@@ -6,7 +6,7 @@ import type {} from "./environment_resources.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.resourcesControls.mountApp(route));
+const mount = appMount((route) => window.resourcesControls.mountRoute(route));
 async function openRawSwitches(page: Page) {
   const switches = page.locator("label").filter({ hasText: /^Raw$/ });
   await expect(switches.first()).toBeVisible();
@@ -60,7 +60,7 @@ for (const [id, size] of [
 }
 
 visual("test_environment_status_last_seen", mobile, async (page, capture) => {
-  await page.evaluate(() => window.resourcesControls.setFlag("watchStale"));
+  await page.evaluate(() => window.resourcesControls.environmentFlags.set("watchStale"));
   await page.evaluate(() => window.resourcesControls.ageOutage(90000));
   await mount(page, "/environments/ready-environment?tab=status");
   await expect(page.getByText("Last seen", { exact: false }).first()).toBeVisible();

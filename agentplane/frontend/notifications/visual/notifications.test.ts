@@ -24,13 +24,11 @@ visual("test_settings_push_registration_follows_other_browser", desktop, async (
   await page.evaluate(() => {
     // The file:// harness has no local registration.
     navigator.serviceWorker.getRegistration = async () => undefined;
-    window.notificationControls.mountApp("/");
+    window.notificationControls.mountPushSettings();
   });
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("tab", { name: "Notifications" }).click();
   const other = page.getByText("Second browser");
   await expect(other).toHaveCount(0);
-  await page.evaluate(() => window.notificationControls.publish("pushBrowserAdded"));
+  await page.evaluate(() => window.notificationControls.addPushBrowser());
   await expect(other).toBeVisible();
   await expect(page.getByText("Browser notifications are not configured on this server")).toBeVisible();
   await expect(page.getByText("Could not load notification settings.")).toHaveCount(0);
@@ -80,7 +78,7 @@ for (const { id, deleted, state, reason } of [
       await page.evaluate((thread) => {
         const c = window.notificationControls;
         c.setSessionArchived(thread, true);
-        c.mountApp("/sessions/" + thread);
+        c.mountSessionScreen("/sessions/" + thread);
       }, thread);
       await expect(page.getByText("Session archived. Showing retained Session history")).toBeVisible();
       if (await notifications(page).isVisible()) await notifications(page).click();
@@ -167,13 +165,13 @@ visual("test_subscription_filter_shows_cancelled_only_on_request", desktop, asyn
 visual("test_notification_drawer_updates_without_reopening", desktop, async (page) => {
   await openThreadDrawer(page);
   await expect(page.getByText("Entries after acknowledgement · 5 not acknowledged")).toBeVisible();
-  await page.evaluate(() => window.notificationControls.publish("notificationExtraEntry"));
+  await page.evaluate(() => window.notificationControls.addNotificationEntry());
   await expect(page.getByText("Entries after acknowledgement · 6 not acknowledged")).toBeVisible();
   await expect(page.getByText('"event":"workflow_run"')).toBeVisible();
 });
 
 visual("test_environment_notifications", desktop, async (page, capture) => {
-  await page.evaluate(() => window.notificationControls.mountApp("/environments/ready-environment"));
+  await page.evaluate(() => window.notificationControls.mountEnvironment("ready-environment"));
   await notifications(page).click();
   await expect(page.getByText(firstSession)).toBeVisible();
   await expect(page.getByText("Session 5f1c4a2e-0000-4000-8000-000000000002")).toBeVisible();
@@ -187,48 +185,17 @@ visual("test_environment_notifications", desktop, async (page, capture) => {
 });
 
 visual("test_empty_notifications", desktop, async (page, capture) => {
-  await page.evaluate(() => window.notificationControls.mountApp("/environments/suspended-environment"));
+  await page.evaluate(() => window.notificationControls.mountEnvironment("suspended-environment"));
   await notifications(page).click();
   await expect(page.getByText("No inbox for Session")).toBeVisible();
   await capture();
-});
-
-visual("test_notification_status_reconnect", desktop, async (page, capture) => {
-  await page.evaluate(() => {
-    const c = window.notificationControls;
-    c.setFlag("notificationStatusUnavailable");
-    c.ageOutage(6000);
-  });
-  await openThreadDrawer(page);
-  const waiting = page.getByRole("status", { name: "Waiting for Notification status" });
-  await expect(waiting).toBeVisible();
-  await expect(page.getByText(/^Waiting for Notification status · \d+ s$/)).toBeVisible();
-  await capture({ checkpoint: "notification_status_unavailable" });
-  await page.evaluate(() => window.notificationControls.setFlag("notificationStatusUnavailable", false));
-  await page.keyboard.press("Escape");
-  await expect(waiting).toHaveCount(0);
-  await notifications(page).click();
-  await expect(page.getByText(covered)).toBeVisible();
-  await expect(page.getByText(acceptedAction)).toBeVisible();
-  await expect(page.locator(stale)).toHaveCount(0);
-  // Sidebar and topbar watches retry independently after the outage.
-  const badges = page.locator(".agentplane-sidebar-list-row-notices");
-  const sidebar = page.getByRole("navigation").locator(".agentplane-sidebar-list-row-notices");
-  await expect(sidebar.and(page.locator('[data-state="pending"]'))).toHaveCount(4, { timeout: 30000 });
-  await expect(sidebar.and(page.locator('[data-state="error"]'))).toHaveCount(2, { timeout: 30000 });
-  for (const badge of await sidebar.all()) {
-    await expect(badge).toBeVisible();
-    await expect(badge).toHaveCSS("opacity", "1");
-  }
-  await expect(badges).toHaveCount(7, { timeout: 30000 });
-  await capture({ checkpoint: "notification_status_reconnected" });
 });
 
 for (const scope of ["thread", "environment"]) {
   visual(`test_${scope}_notifications_mobile_menu[mobile]`, mobile, async (page, capture) => {
     const thread = scope === "thread";
     if (thread) await page.evaluate(() => window.notificationControls.mountSession("idle"));
-    else await page.evaluate(() => window.notificationControls.mountApp("/environments/ready-environment"));
+    else await page.evaluate(() => window.notificationControls.mountEnvironment("ready-environment"));
     await expect(notifications(page)).toHaveCount(0);
     await page.getByRole("button", { name: thread ? "More" : "More Environment actions", exact: thread }).click();
     const item = page.getByRole("menuitem", { name: "Notifications" });

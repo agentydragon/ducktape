@@ -1,7 +1,7 @@
 import { ThreadIndex } from "../threads/index";
 import { ThreadIndexProvider } from "../threads/index_provider";
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
-import { ActionIcon, Modal, Stack, Text, Title } from "@mantine/core";
+import { ActionIcon, Modal } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ReferenceDirectoryProvider } from "../references/directory";
 import { environmentPath, identityPath } from "../references/paths";
@@ -9,7 +9,8 @@ import { IconMenu2 } from "../ui/icons";
 import { type JSX, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { HashRouter, Route, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router";
 
-import { ActionRequests, ActionRequestsProvider } from "../actions/requests";
+import { ActionsPage } from "../actions/page";
+import { ActionRequestsProvider } from "../actions/requests";
 import { ActionsAttentionBar } from "../actions/sidebar";
 import { Home } from "../sessions/home";
 import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -26,7 +27,7 @@ import { OperatorThreadStatesProvider } from "../threads/operator_thread_states"
 import { DraftPresenceProvider } from "../composer/draft_presence";
 import { SessionHistorySyncContext, type SessionHistorySync } from "../sessions/history/sync_context";
 import { createAppQueryClient } from "../transport/query";
-import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
+import { TopbarContext, type TopbarSlots } from "./topbar";
 import { NewVersionNotice } from "./new_version";
 import { appDocumentTitle } from "./tab_metadata";
 import { lazyChunk, lazyScreen, ScreenBoundary } from "./lazy_screen";
@@ -110,23 +111,6 @@ function ConsentRoute(): JSX.Element {
   return <ConnectionConsent key={handle} handle={handle} />;
 }
 
-function ActionsPage(): JSX.Element {
-  return (
-    <Stack>
-      <TopbarTitle>
-        <Title order={1} size="h4">
-          Actions
-        </Title>
-      </TopbarTitle>
-      <Text c="dimmed" size="sm">
-        Review requests awaiting a decision, then browse their decision and execution history.
-      </Text>
-      <ActionRequests />
-      <ActionHistory />
-    </Stack>
-  );
-}
-
 function ActionRequestRoute(): JSX.Element {
   return <ActionRequestDetail requestId={required(useParams().requestId, "requestId")} />;
 }
@@ -191,7 +175,7 @@ function AppRoutes(): JSX.Element {
       <Route path="/system" element={<SystemStatus />} />
       <Route path="/identities" element={<IdentityListRoute />} />
       <Route path="/identities/:name" element={<IdentityRoute />} />
-      <Route path="/actions" element={<ActionsPage />} />
+      <Route path="/actions" element={<ActionsPage history={<ActionHistory />} />} />
       <Route path="/actions/:requestId" element={<ActionRequestRoute />} />
       <Route path="/connection-enrollments/:handle" element={<ConsentRoute />} />
       <Route path="/environments/:name" element={<EnvironmentRoute />} />

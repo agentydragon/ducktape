@@ -24,7 +24,7 @@ Reserve `testing/` for shared fixtures, helpers and tests of that infrastructure
   [environments](actions/visual/environments.test.ts). The shared [gallery runner](actions/visual/presentation_cases.ts)
   handles rendering and capture.
 - For a dedicated suite, `agentplane_ts_visual_test(suite = "mcp_servers", ...)` pairs
-  [mcp_servers.fixture.ts](actions/visual/mcp_servers.fixture.ts) (or `.tsx`) with
+  [mcp_servers.fixture.tsx](actions/visual/mcp_servers.fixture.tsx) (or `.ts`) with
   [mcp_servers.test.ts](actions/visual/mcp_servers.test.ts). The fixture runs in Chromium.
   Declare the suite's Window property alongside its assignment. In the Node spec, use
   `import type {} from "./mcp_servers.fixture"` to load the declaration and
@@ -32,9 +32,18 @@ Reserve `testing/` for shared fixtures, helpers and tests of that infrastructure
 
 Run a single target or use `--test_tag_filters=visual` on `//agentplane/frontend/...`.
 
-- The browser entry exposes typed fixture builders and component mounts. Prefer a direct component
-  mount when the scenario doesn't depend on the shell. For app tests, explicitly configure mock
-  services and mount at a route. Keep recorded payloads as data, not route or flag catalogs.
+- The browser entry exposes typed fixture builders and component mounts. Keep recorded payloads as
+  data, not route or flag catalogs.
+- Mount the page or component itself, with `registerRoutes` for only the services it calls; an
+  unmatched request fails the test and names the missing route. Mock services live with their feature
+  in `<feature>/testing/*_routes.ts`, each with typed flags for its states.
+  - [`page_frame.tsx`](testing/page_frame.tsx) supplies the topbar and content column (`mountPage`) or
+    the Settings dialog (`mountSettingsTab`).
+    [Session](sessions/testing/session_screen.tsx), [Environment](environments/testing/environment_screens.tsx)
+    and [Identity](identities/testing/identity_screens.tsx) screens add their providers and routes.
+  - The fixture's first import is `@mantine/core/styles.css`; later, it would override component styles.
+  - [`visual_app.tsx`](testing/visual_app.tsx) mounts the whole app, and any screen's change reruns its
+    suites. Use it only when the scenario is about the sidebar or moving between screens.
 - The Vitest spec owns readiness, clicks, scrolls, assertions and captures. Pass the viewport to
   `visual` and crop with `await capture({ target: locator })`. Use a distinct `checkpoint` for
   each additional capture. Case IDs and checkpoints never select behavior.

@@ -96,3 +96,47 @@ ts_library(
         "//agentplane/frontend/testing:connect_fetch",
     ],
 )
+
+ts_library(
+    name = "action_routes",
+    srcs = ["action_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":action_fixtures",
+        ":visual_fixtures",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:scene_flags",
+    ],
+)
+
+ts_library(
+    name = "mcp_routes",
+    srcs = ["mcp_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":action_fixtures",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:scene_flags",
+    ],
+)
+
+ts_library(
+    name = "push_routes",
+    srcs = ["push_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/action_service/api:web_push_service_pb",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+    ],
+)

@@ -22,7 +22,9 @@ ts_library(
         "//agentplane/frontend/sessions/testing:session_ids",
         "//agentplane/frontend/testing:clock",
         "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:frontend_config_routes",
         "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:scene_flags",
         "//agentplane/subscriptions/api:notifications_pb",
     ],
 )

@@ -21,7 +21,7 @@ ts_library(
     tsconfig = "//util/frontend:tsconfig",
     visibility = [
         "//agentplane/frontend:__pkg__",
-        "//agentplane/frontend/testing:__pkg__",
+        "//agentplane/frontend/shell/visual:__pkg__",
     ],
 )
 

@@ -31,3 +31,37 @@ ts_library(
         "//google/rpc:error_details_pb",
     ],
 )
+
+ts_library(
+    name = "identity_routes",
+    srcs = ["identity_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":identities",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/egress/api:egress_admin_pb",
+        "//agentplane/frontend/policy:metadata",
+        "//agentplane/frontend/policy/testing:policies",
+        "//agentplane/frontend/testing:egress",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:scene_flags",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "identity_screens",
+    srcs = ["identity_screens.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/identities:identity_page",
+        "//agentplane/frontend/identities:list",
+        "//agentplane/frontend/references:paths",
+    ],
+)

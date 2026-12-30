@@ -5,7 +5,7 @@ import type {} from "./volumes.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.volumes.mountApp(route));
+const mount = appMount((route) => window.volumes.mountRoute(route));
 
 visual("test_volumes_picker", "both", async (page, capture) => {
   await mount(page, "/environments");
@@ -28,7 +28,7 @@ visual("test_volumes_picker", "both", async (page, capture) => {
 });
 
 visual("test_volumes_inventory_last_seen", mobile, async (page, capture) => {
-  await page.evaluate(() => window.volumes.setFlag("volumeStreamDropped"));
+  await page.evaluate(() => window.volumes.volumeFlags.set("volumeStreamDropped"));
   await page.evaluate(() => window.volumes.ageOutage(10000));
   await mount(page, "/volumes");
   const table = page.getByRole("table", { name: "Retained volumes" });
