@@ -163,7 +163,7 @@ jobs:
         run: >-
           bb run //cluster/rendered:publish_bin --
           --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
-          branch --branch rendered --source "$SOURCE_COMMIT"
+          branch --branch rendered --source "$SOURCE_COMMIT" --carry-pins-under cluster/k8s
 
       - name: Publish the pull request render
         if: github.event_name != 'push'

@@ -2,14 +2,14 @@ apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
   annotations:
-    description: Authenticated ducktape checkout for image automation pushes. The root flux-system GitRepository stays anonymous so Terraform can cold-bootstrap Flux before this SOPS-managed GitHub App Secret exists.
+    description: Authenticated checkout of ducktape's rendered branch for image automation pushes. The root flux-system GitRepository stays anonymous so Terraform can cold-bootstrap Flux before this SOPS-managed GitHub App Secret exists.
   name: ducktape-write
   namespace: flux-system
 spec:
   interval: 24h
   provider: github
   ref:
-    branch: devel
+    branch: rendered
   secretRef:
     name: ducktape-automation-github-app
   sparseCheckout:
@@ -26,7 +26,7 @@ spec:
   git:
     checkout:
       ref:
-        branch: devel
+        branch: rendered
     commit:
       author:
         email: flux@allegedly.works
@@ -40,7 +40,7 @@ spec:
         {{ end -}}
         {{ end -}}
     push:
-      branch: devel
+      branch: rendered
   interval: 5m
   sourceRef:
     kind: GitRepository

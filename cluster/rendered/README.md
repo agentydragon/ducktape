@@ -55,8 +55,8 @@ commit, so it reports no check.
 
 ## Image pins
 
-A pin is the value on a line with a Flux `$imagepolicy` marker. Once Flux reads
-`rendered`, pins have one home, the `rendered` branch:
+A pin is the value on a line with a Flux `$imagepolicy` marker. Pins under `cluster/k8s`
+have one home, the `rendered` branch:
 
 | Writer           | Writes                         | When           |
 | ---------------- | ------------------------------ | -------------- |
@@ -88,10 +88,11 @@ comment. A difference means either stale committed manifests, which
 
 ## Not done yet
 
-- Flux does not read `rendered`, and the publisher does not pass `--carry-pins-under`. One
-  change turns both on and moves the image automation's checkout and push branch to
-  `rendered`. The branch then needs a protection rule that admits the publisher and the
-  `ducktape-automation` App. Neither Flux writing `rendered` nor such a rule has been tried.
+- Flux deploys from `devel`, whose pins no longer move, so a new image does not reach the
+  cluster until the `flux-system` and `ducktape-flux` sources read `rendered`. Before that:
+  watch the image automation commit a pin to `rendered` and the next render keep it, give
+  the workflow an input for `--replace-hand-edit`, and protect the branch against deletion
+  and force-pushes.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.

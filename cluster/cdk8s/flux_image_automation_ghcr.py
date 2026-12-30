@@ -21,18 +21,18 @@ def automation_chart(app: App) -> Chart:
         "image-update-push",
         name=AUTOMATION_NAME,
         source_name="ducktape-write",
-        source_description="Authenticated ducktape checkout for image automation pushes. The root flux-system "
-        "GitRepository stays anonymous so Terraform can cold-bootstrap Flux before this SOPS-managed GitHub "
-        "App Secret exists.",
+        source_description="Authenticated checkout of ducktape's rendered branch for image automation pushes. "
+        "The root flux-system GitRepository stays anonymous so Terraform can cold-bootstrap Flux before this "
+        "SOPS-managed GitHub App Secret exists.",
         url=ducktape_flux.REPOSITORY_URL,
-        branch=ducktape_flux.BRANCH,
+        branch=ducktape_flux.RENDERED_BRANCH,
         path=f"./{HAND_WRITTEN_ROOT}",
         sparse_checkout=[f"{HAND_WRITTEN_ROOT}/"],
         # The automation reads only this source's URL, branch and credentials and clones on its own;
         # nothing reads the fetched artifact, so frequent polling just re-downloads the repo.
         source_interval="24h",
-        # Same ~519 MB clone as every other ducktape source, and `sparse_checkout` above does not
-        # shrink it. See ducktape_flux.CLONE_TIMEOUT.
+        # The rendered branch shares no history with devel, but keep the other ducktape sources'
+        # allowance (ducktape_flux.CLONE_TIMEOUT) until its clone has been timed.
         source_timeout=ducktape_flux.CLONE_TIMEOUT,
     )
     return chart

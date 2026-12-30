@@ -33,6 +33,8 @@ OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux/ducktape-flux"
 # This repository and the branch Flux deploys, for every GitRepository that checks it out.
 REPOSITORY_URL = "https://github.com/agentydragon/ducktape.git"
 BRANCH = "devel"
+# The branch CI renders BRANCH to (cluster/rendered/README.md). Image automation writes its pins there.
+RENDERED_BRANCH = "rendered"
 # `GitRepository.spec.timeout` for every source of this repository: the `ducktape` source below,
 # `drift_watch`'s, `flux_image_automation_ghcr`'s and the hand-written bootstrap source, which carries the
 # same 5m in cluster/k8s/flux/flux-system/gotk-sync.yaml. Measured on 2026-10-15: a bare clone is ~519 MB and

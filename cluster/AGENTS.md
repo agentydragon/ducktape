@@ -79,8 +79,9 @@ Guide: <docs/container-images.md>.
 
 - **No YAML flow mappings (`{a: 1}`) in a manifest
   carrying an `$imagepolicy` marker** — `ImageUpdateAutomation` re-serializes the document
-  differently from prettier and pushes to `devel` as `chore: update images [skip ci]`
-  without CI, turning `devel` red on every image update. Use block style.
+  when it commits a pin to the `rendered` branch. The rendered-branch publisher then takes
+  the commit for a hand edit and stops publishing (<rendered/README.md> § Image pins). Use
+  block style.
 - For hand-written manifests, keep an `ImageRepository` and its single-use `ImagePolicy`
   in one `<name>-image.yaml`, repository first. Give `ImageUpdateAutomation` its own file.
   A Receiver reference alone does not require splitting the pair.
