@@ -204,7 +204,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	group, _ := groups.Group("threads")
 	// No caller connection, so a caller-profile attempt stops before dialing.
 	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
-	cache := endpointGroup(cfg, "threads", group, group.Executor.(catalog.ServiceBinding), endpoint)
+	cache := reflectedSchemaCache(cfg, "threads", group, group.Executor.(catalog.ServiceBinding).Service, endpoint)
 	group.Discover = cache.discover
 	// Simulate fresh replies, including the files imported by the service.
 	files := new(descriptorpb.FileDescriptorSet)
@@ -345,8 +345,12 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	group, _ := groups.Group("history_wait")
 	// An unconnected endpoint: a hand-written group must never read reflection.
 	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
-	cache := endpointGroup(cfg, "history_wait", group, group.Executor.(catalog.ServiceBinding), endpoint)
-	group.Discover = cache.discover
+	if _, err := endpointGroup(cfg, "history_wait", group, group.Executor.(catalog.ServiceBinding), endpoint); err != nil {
+		t.Fatal(err)
+	}
+	if group.Discover != nil {
+		t.Fatal("history waits should be offered at startup")
+	}
 	current := group.Current(t.Context())
 	if !current.Available || len(current.Actions) != 1 {
 		t.Fatalf("history_wait offered %v, available=%v", slices.Collect(maps.Keys(current.Actions)), current.Available)
@@ -397,7 +401,9 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 	cfg := config{settings: settings, actionGroups: groups}
 	endpoint := grpcEndpoint{connections: serviceexec.Connections{Delegated: conn, Service: conn}, timeout: 5 * time.Second}
 	for key, group := range groups.Groups() {
-		group.Discover = endpointGroup(cfg, key, group, group.Executor.(catalog.ServiceBinding), endpoint).discover
+		if _, err := endpointGroup(cfg, key, group, group.Executor.(catalog.ServiceBinding), endpoint); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for key, title := range map[string]string{"first": "First History", "second": "Second History"} {
 		group, summary, err := groups.Resolve(t.Context(), key, "GetSessionSummary")

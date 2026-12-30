@@ -267,37 +267,22 @@ func offer(key string, group *catalog.Group, executor interface {
 	return nil
 }
 
-// reflectedSchemaCache reflects the service name through cc on each read, with timeout; an empty name reflects
-// nothing and compiles a nil descriptor.
-func reflectedSchemaCache(
-	c config, key string, group *catalog.Group, name protoreflect.FullName,
-	compile func(protoreflect.ServiceDescriptor) (*serviceexec.Group, error), timeout time.Duration, cc grpc.ClientConnInterface,
-) *schemaCache {
-	fetch := func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
-		return new(descriptorpb.FileDescriptorSet), nil
-	}
-	resolve := func(*descriptorpb.FileDescriptorSet) (protoreflect.ServiceDescriptor, error) { return nil, nil }
-	if name != "" {
-		fetch = func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
-			ctx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			return discovery.Files(ctx, cc, name)
-		}
-		resolve = func(files *descriptorpb.FileDescriptorSet) (protoreflect.ServiceDescriptor, error) {
-			return discovery.Resolve(files, name)
-		}
-	}
+func reflectedSchemaCache(c config, key string, group *catalog.Group, name protoreflect.FullName, endpoint grpcEndpoint) *schemaCache {
 	return &schemaCache{
 		group:  key,
 		groups: c.actionGroups,
-		fetch:  fetch,
+		fetch: func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
+			ctx, cancel := context.WithTimeout(ctx, endpoint.timeout)
+			defer cancel()
+			return discovery.Files(ctx, endpoint.connections.Service, name)
+		},
 		build: func(files *descriptorpb.FileDescriptorSet) (*serviceSnapshot, error) {
-			svc, err := resolve(files)
+			svc, err := discovery.Resolve(files, name)
 			if err != nil {
 				return nil, err
 			}
-			handlers, err := compile(svc)
-			if err != nil {
+			handlers := serviceexec.NewGroup(endpoint.connections)
+			if err := handlers.AddUnaryMethods(svc, c.argumentPatternBudget()); err != nil {
 				return nil, err
 			}
 			current := *group
@@ -668,9 +653,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	for key, group := range c.actionGroups.Groups() {
 		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
-			cache := endpointGroup(c, key, group, binding, endpoints[binding.Endpoint])
-			group.Discover = cache.discover
-			byGroup[key] = cache
+			executor, err := endpointGroup(c, key, group, binding, endpoints[binding.Endpoint])
+			if err != nil {
+				return err
+			}
+			byGroup[key] = executor
 		}
 	}
 	requests := store.New(db)

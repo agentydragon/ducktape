@@ -1,13 +1,15 @@
 package main
 
 import (
+	"context"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/history"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
-	"google.golang.org/protobuf/reflect/protoreflect"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 )
 
 // grpcEndpoint is one grpc_endpoints peer. Reflection reads and ACTION_SERVICE calls go on the Action Service's own
@@ -20,18 +22,30 @@ type grpcEndpoint struct {
 
 // endpointGroup serves a group through its endpoint. A GRPC group's Actions are the annotated unary methods of its
 // service, reflected on each read; a HISTORY_WAIT group runs the hand-written waits.
-func endpointGroup(c config, key string, group *catalog.Group, binding catalog.ServiceBinding, endpoint grpcEndpoint) *schemaCache {
-	budget := c.argumentPatternBudget()
-	if binding.Kind == action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT {
-		compile := func(protoreflect.ServiceDescriptor) (*serviceexec.Group, error) {
-			handlers := serviceexec.NewGroup(endpoint.connections)
-			return handlers, history.RegisterWait(handlers, budget)
-		}
-		return reflectedSchemaCache(c, key, group, "", compile, endpoint.timeout, nil)
+func endpointGroup(c config, key string, group *catalog.Group, binding catalog.ServiceBinding, endpoint grpcEndpoint) (worker.Executor, error) {
+	if binding.Kind != action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT {
+		cache := reflectedSchemaCache(c, key, group, binding.Service, endpoint)
+		group.Discover = cache.discover
+		return cache, nil
 	}
-	compile := func(descriptor protoreflect.ServiceDescriptor) (*serviceexec.Group, error) {
-		handlers := serviceexec.NewGroup(endpoint.connections)
-		return handlers, handlers.AddUnaryMethods(descriptor, budget)
+	handlers := serviceexec.NewGroup(endpoint.connections)
+	if err := history.RegisterWait(handlers, c.argumentPatternBudget()); err != nil {
+		return nil, err
 	}
-	return reflectedSchemaCache(c, key, group, binding.Service, compile, endpoint.timeout, endpoint.connections.Service)
+	if err := offer(key, group, handlers, c.actionGroups); err != nil {
+		return nil, err
+	}
+	group.ResolveDirectTools()
+	return &staticService{groups: c.actionGroups, snapshot: serviceSnapshot{actions: group.Actions, handlers: handlers}}, nil
+}
+
+type staticService struct {
+	groups   *catalog.Catalog
+	snapshot serviceSnapshot
+}
+
+func (s *staticService) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
+	return worker.Hold(ctx, lease, func(ctx context.Context) (store.ExecutionOutcome, error) {
+		return s.snapshot.attempt(ctx, s.groups, request)
+	})
 }
