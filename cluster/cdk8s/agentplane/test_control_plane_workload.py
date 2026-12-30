@@ -162,46 +162,19 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     history = mounted_settings.history(staging_manifests)
     gateway_delegation = gateway["dispatcher_service_delegation"]
     assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
+    # Each receiver delegates its Action methods itself; the settings name only the methods besides those.
     assert gateway_delegation["methods"] == [
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ChangeModel",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ChangeReasoningEffort",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/InterruptTurn",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSession",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AttachSession",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSession",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessions",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetDispatch",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/BatchGetDispatches",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessionDispatches",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AppendMailboxMessage",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxMessage",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSubscription",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSubscriptions",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSubscription",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/RenewSubscription",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelSubscription",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelDispatch",
     ]
     history_delegation = history["service_delegation"]
     assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     assert history_delegation["methods"] == [
-        "/agentplane.history_service.HistoryService/ReadSessionEvents",
-        "/agentplane.history_service.HistoryService/ListSessionTurns",
-        "/agentplane.history_service.HistoryService/ReadEventBodies",
         "/agentplane.history_service.HistoryService/FollowSession",
         "/agentplane.history_service.HistoryService/ReadSessionObservations",
-        "/agentplane.history_service.HistoryService/GetSessionSummary",
-        "/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
         "/agentplane.history_service.HistoryService/ReadSessionViewEntities",
         "/agentplane.history_service.HistoryService/ReadEntityEvidence",
         "/agentplane.history_service.HistoryService/ReadNativeFrames",
-        "/agentplane.history_service.HistoryService/FindSessions",
         "/agentplane.history_service.HistoryService/WatchSessionSummaries",
     ]
     assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
