@@ -42,6 +42,9 @@ func TestMarkRunningCrossesTheNoReplayBoundary(t *testing.T) {
 	body.Arguments = json.RawMessage(`{"text": "hello", "api_key": "test-api-key"}`)
 	const method = "/test.Service/Run"
 	pending := f.submitInput(t, caller, body, Admission{RequestID: uuid.New(), RPCMethod: method})
+	if pending.RPCMethod != method {
+		t.Fatalf("pending request RPC = %q, want %q", pending.RPCMethod, method)
+	}
 	allowed := f.decide(t, pending, VerdictAllow)
 	f.claim(t, allowed.ID)
 

@@ -101,6 +101,25 @@ describe("Action presentation slots", () => {
     ).toEqual([]);
   });
 
+  it.each(["first", "second"])("renders the recorded History RPC on mount %s", async (group) => {
+    const method = HistoryService.method.getSessionSummary;
+    const action = { ...identity(group, method.name), rpcMethod: `/${HistoryService.typeName}/${method.name}` };
+    const args = rpcArguments(method, { sessionId: "session-1" });
+    expect((await mount(appActionRendering.renderActionLabel(action, args))).textContent).toContain(
+      "Read Session summary"
+    );
+    expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
+    expect(appActionRendering.actionOffersCardDecisionButtons(action, { ...args, future: true })).toBe(false);
+    const result = appActionRendering.renderNativeDetailsResult(action, rpcResult(method, {}));
+    expect((await mount(result)).textContent).toContain("No Session summary returned.");
+  });
+
+  it("never infers a read from the mount when a different service recorded the same method name", () => {
+    const { group, name } = rpcAction(HistoryService.method.getSessionSummary);
+    const action = { ...identity(group, name), rpcMethod: `/other.Service/${name}` };
+    expect(appActionRendering.actionOffersCardDecisionButtons(action, { session_id: "session-1" })).toBe(false);
+  });
+
   it("names the Environment list without its page or opaque cursor", async () => {
     const method = EnvironmentService.method.listEnvironments;
     const { group, name } = rpcAction(method);
