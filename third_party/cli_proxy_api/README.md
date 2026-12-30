@@ -41,8 +41,6 @@ includes upstream's HTTP and WebSocket regression tests for both cases.
 - `patches/oidc-cookie-path.patch`: scopes the OIDC login and session cookies to their
   management routes, so same-origin model requests do not carry their values into request
   logs. The scoped cookies use the `__Secure-` prefix because `__Host-` requires `Path=/`.
-  Management OIDC endpoints also expire any legacy root-scoped `__Host-` cookies they
-  receive, using the original root path so browsers remove the matching entries.
 
 Both source pins track forks because upstream has not merged OIDC support. Move the
 backend and UI pins to upstream once equivalent support is available. Remove `bundled-panel.patch` when the upstream panel has an equivalent
@@ -81,10 +79,8 @@ retained. Logout terminates the local session, not the identity-provider session
 Cookie-authenticated management requests require `X-Management-CSRF: 1`, reject
 foreign origins, and reject cross-site fetches. Browser sessions authenticate only v8 management requests; legacy v0 requests
 require a management key. Keep browser UI and management API on the same
-origin. Explicit management keys continue to work without browser cookies. After
-upgrading, a browser may retain an old root-scoped session cookie until its first
-management session check/login/callback/logout or its prior expiry (at most one hour);
-the server's process-local session store is revoked on restart.
+origin. Explicit management keys continue to work without browser cookies. A restart
+revokes every browser session, because the session store is process-local.
 
 ## Updating upstream
 
