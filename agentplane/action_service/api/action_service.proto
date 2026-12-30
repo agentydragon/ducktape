@@ -85,7 +85,7 @@ service ActionService {
   rpc QueryActionRequests(QueryActionRequestsRequest) returns (QueryActionRequestsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find Action requests, newest first, as summaries without arguments or results. Under a caller-identity profile it finds the requests your Identity submitted; under an Action Service profile, every request. Filter by submitting Identity, state, group, Action name and submission time. For the next page pass next_cursor as cursor with the same filters. Read one in full with get_action_request."
+      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Under a caller-identity profile it finds the requests your Identity submitted; under an Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time and idempotency key, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters."
     };
   }
 
@@ -253,12 +253,20 @@ message QueryActionRequestsRequest {
     (buf.validate.field).int32 = { gte: 1 lte: 128 },
     (agentplane.proto.agent_field_description) = "Page size; 50 when absent."
   ];
-  optional string cursor = 7 [(agentplane.proto.agent_field_description) = "The previous page's next_cursor. Omit for the first page."];
+  oneof page {
+    string cursor = 7 [(agentplane.proto.agent_field_description) = "The previous page's next_cursor. Omit for the first page."];
+    string after_id = 10 [
+      (buf.validate.field).string.uuid = true,
+      (agentplane.proto.agent_field_description) = "Start after the request with this id. A request you may not read fails NOT_FOUND."
+    ];
+  }
   repeated string caller_identity_uids = 8 [(agentplane.proto.agent_field_description) = "Only requests these Identities submitted, by Identity UID. Naming an Identity whose requests you may not read fails PERMISSION_DENIED."];
+  optional string idempotency_key = 9 [(agentplane.proto.agent_field_description) = "Only requests submitted under this idempotency key, to recover a submission whose response was lost."];
+  google.protobuf.FieldMask field_mask = 11 [(agentplane.proto.agent_field_description) = "The fields of each request to return, as comma-separated lowerCamelCase paths such as state,arguments,execution.result. Omit for every field; id is always returned."];
 }
 
 message QueryActionRequestsResponse {
-  repeated ActionRequestSummary action_requests = 1;
+  repeated ActionRequest action_requests = 1;
   // Absent on the last page.
   optional string next_cursor = 2;
 }
@@ -504,25 +512,6 @@ message ActionRequest {
   ExecutionProfile execution_profile = 20;
   // The reviewed presentation contract recorded at admission. Empty uses the generic presentation.
   string presentation_contract = 21;
-}
-
-// A request as `QueryActionRequests` lists it: what was asked and where it stands, without its arguments, Decision
-// or Execution.
-message ActionRequestSummary {
-  // UUID.
-  string id = 1;
-  ActionIdentity action = 2;
-  // The caller-authored one-line summary, unchanged.
-  string title = 3;
-  // The caller-authored detail, unchanged; absent when the caller supplied none.
-  optional string description = 4;
-  ActionState state = 5;
-  google.protobuf.Timestamp created_at = 6;
-  google.protobuf.Timestamp updated_at = 7;
-  // The execution profile selected at admission; absent for an unprofiled Action.
-  optional string execution_profile_id = 8;
-  // The Identity incarnation that submitted it; absent for a request a ServiceAccount submitted.
-  optional string caller_identity_uid = 9;
 }
 
 // The authenticated component that submitted a delegated Action request.

@@ -28,6 +28,7 @@ service CatalogService {
 
 message ReadItemRequest {
   oneof key {
+    option (buf.validate.oneof).required = true;
     uint64 item_id = 1;
     string alias = 2;
   }

@@ -353,7 +353,7 @@ func TestTheServicesOwnActionsReadAsTheRequestsCallerOrEveryRequest(t *testing.T
 	asAction := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: caller}, Provenance: action}
 
 	queried, err := s.client.QueryActionRequests(delegated(actionsCertificate, asAction), &action_servicepb.QueryActionRequestsRequest{})
-	if err != nil || !slices.Equal(summaryIDs(queried.GetActionRequests()), []string{owned.ID.String()}) {
+	if err != nil || !slices.Equal(orderedIDs(queried.GetActionRequests()), []string{owned.ID.String()}) {
 		t.Fatalf("the caller's query through its Action: %v, %v; want its own request alone", queried, err)
 	}
 	_, err = s.client.ListActionRequests(delegated(actionsCertificate, asAction), &action_servicepb.ListActionRequestsRequest{})
@@ -367,7 +367,7 @@ func TestTheServicesOwnActionsReadAsTheRequestsCallerOrEveryRequest(t *testing.T
 
 	// An Action Service profile runs the Action as the service itself, which reads every request.
 	queried, err = s.client.QueryActionRequests(as(t, actionsCertificate), &action_servicepb.QueryActionRequestsRequest{})
-	if want := []string{others.ID.String(), owned.ID.String()}; err != nil || !slices.Equal(summaryIDs(queried.GetActionRequests()), want) {
+	if want := []string{others.ID.String(), owned.ID.String()}; err != nil || !slices.Equal(orderedIDs(queried.GetActionRequests()), want) {
 		t.Fatalf("the service's own query as itself: %v, %v; want every request, %v", queried, err, want)
 	}
 	_, err = s.client.ListActionRequests(as(t, actionsCertificate), &action_servicepb.ListActionRequestsRequest{})

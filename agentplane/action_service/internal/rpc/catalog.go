@@ -180,8 +180,8 @@ func (s *Service) GetExecutionProfile(_ context.Context, request *action_service
 	return &action_servicepb.GetExecutionProfileResponse{ExecutionProfile: profile}, nil
 }
 
-// catalogMask applies after authorization and before comparing watched views.
-func catalogMask(requested *fieldmaskpb.FieldMask, resource proto.Message, key string) (fmutils.NestedMask, error) {
+// fieldMask applies after authorization and before comparing watched views. It keeps key, the resource's identifier.
+func fieldMask(requested *fieldmaskpb.FieldMask, resource proto.Message, key string) (fmutils.NestedMask, error) {
 	if requested == nil {
 		return nil, nil
 	}
@@ -201,7 +201,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 			return status.Errorf(codes.InvalidArgument, "invalid executor kind %d", kind)
 		}
 	}
-	mask, err := catalogMask(request.GetFieldMask(), &action_servicepb.ActionGroup{}, "key")
+	mask, err := fieldMask(request.GetFieldMask(), &action_servicepb.ActionGroup{}, "key")
 	if err != nil {
 		return err
 	}
@@ -273,7 +273,7 @@ func (s *Service) sendGroupOpening(ctx, writeCtx context.Context, stream grpc.Se
 }
 
 func (s *Service) WatchExecutionProfiles(request *action_servicepb.WatchExecutionProfilesRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchExecutionProfilesResponse]) error {
-	mask, err := catalogMask(request.GetFieldMask(), &action_servicepb.ExecutionProfile{}, "id")
+	mask, err := fieldMask(request.GetFieldMask(), &action_servicepb.ExecutionProfile{}, "id")
 	if err != nil {
 		return err
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -204,19 +205,11 @@ func TestListingSelectsByStateOrKeyAndPagesNewestFirst(t *testing.T) {
 	}
 }
 
-func summaryIDs(summaries []*action_servicepb.ActionRequestSummary) []string {
-	ids := make([]string, len(summaries))
-	for i, summary := range summaries {
-		ids[i] = summary.GetId()
-	}
-	return ids
-}
-
-func TestQueryingSummarizesTheCallersRequestsByActionAndTime(t *testing.T) {
+func TestQueryingFindsTheCallersRequestsByActionTimeAndKey(t *testing.T) {
 	s := serve(t)
 	first := s.submit(t, s.caller, "test-first")
 	second := s.decide(t, s.submitAction(t, "test-other-group", "test-other-action", `{}`), store.VerdictDeny)
-	s.submit(t, s.otherCaller, "test-others")
+	others := s.submit(t, s.otherCaller, "test-others")
 	query := func(request *action_servicepb.QueryActionRequestsRequest) *action_servicepb.QueryActionRequestsResponse {
 		t.Helper()
 		page, err := s.client.QueryActionRequests(as(t, callerCertificate), request)
@@ -237,12 +230,15 @@ func TestQueryingSummarizesTheCallersRequestsByActionAndTime(t *testing.T) {
 		"created since":   {&action_servicepb.QueryActionRequestsRequest{CreatedSince: timestamppb.New(second.CreatedAt)}, []store.ActionRequest{second}},
 		"created before":  {&action_servicepb.QueryActionRequestsRequest{CreatedBefore: timestamppb.New(second.CreatedAt)}, []store.ActionRequest{first}},
 		"by own Identity": {&action_servicepb.QueryActionRequestsRequest{CallerIdentityUids: []string{s.caller.Identity.UID}}, []store.ActionRequest{second, first}},
+		"by key":          {&action_servicepb.QueryActionRequestsRequest{IdempotencyKey: proto.String("test-first")}, []store.ActionRequest{first}},
+		"another's key":   {&action_servicepb.QueryActionRequestsRequest{IdempotencyKey: proto.String("test-others")}, nil},
+		"after one":       {&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: second.ID.String()}}, []store.ActionRequest{first}},
 	} {
 		want := make([]string, len(tc.want))
 		for i, request := range tc.want {
 			want[i] = request.ID.String()
 		}
-		if got := summaryIDs(query(tc.request).GetActionRequests()); !slices.Equal(got, want) {
+		if got := orderedIDs(query(tc.request).GetActionRequests()); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", name, got, want)
 		}
 	}
@@ -250,18 +246,30 @@ func TestQueryingSummarizesTheCallersRequestsByActionAndTime(t *testing.T) {
 		CallerIdentityUids: []string{s.otherCaller.Identity.UID},
 	})
 	wantCode(t, "another Identity's requests", err, codes.PermissionDenied)
+	_, err = s.client.QueryActionRequests(as(t, callerCertificate), &action_servicepb.QueryActionRequestsRequest{
+		Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: others.ID.String()},
+	})
+	wantCode(t, "after another caller's request", err, codes.NotFound)
 
 	page := query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(1)})
-	summary := page.GetActionRequests()[0]
-	if summary.GetAction().GetGroup() != "test-other-group" || summary.GetAction().GetName() != "test-other-action" ||
-		summary.GetTitle() != second.Title || summary.GetState() != action_servicepb.ActionState_ACTION_STATE_DENIED ||
-		!summary.GetCreatedAt().AsTime().Equal(second.CreatedAt) || summary.GetCallerIdentityUid() != s.caller.Identity.UID ||
-		page.NextCursor == nil {
-		t.Fatalf("the first page of one: %v; want the denied request's summary and a next cursor", page)
+	if got := page.GetActionRequests()[0]; got.GetDecision().GetVerdict() != action_servicepb.Verdict_VERDICT_DENY ||
+		got.GetArguments() == nil || got.GetCallerIdentity().GetUid() != s.caller.Identity.UID || page.NextCursor == nil {
+		t.Fatalf("the first page of one: %v; want the whole denied request and a next cursor", page)
 	}
-	last := query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(1), Cursor: page.NextCursor})
-	if !slices.Equal(summaryIDs(last.GetActionRequests()), []string{first.ID.String()}) || last.NextCursor != nil {
+	last := query(&action_servicepb.QueryActionRequestsRequest{
+		Limit: proto.Int32(1), Page: &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: page.GetNextCursor()},
+	})
+	if !slices.Equal(orderedIDs(last.GetActionRequests()), []string{first.ID.String()}) || last.NextCursor != nil {
 		t.Errorf("the page at the next cursor: %v; want only %s and no next cursor", last, first.ID)
+	}
+
+	masked := query(&action_servicepb.QueryActionRequestsRequest{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"state", "decision.verdict"}}})
+	want := &action_servicepb.ActionRequest{
+		Id: second.ID.String(), State: action_servicepb.ActionState_ACTION_STATE_DENIED,
+		Decision: &action_servicepb.Decision{Verdict: action_servicepb.Verdict_VERDICT_DENY},
+	}
+	if got := masked.GetActionRequests()[0]; !proto.Equal(got, want) {
+		t.Errorf("the denied request through a mask of state and decision.verdict: %v, want %v", got, want)
 	}
 }
 
@@ -358,7 +366,9 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 		"a query of an unspecified state":           query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED}}),
 		"a query of an Action of no group":          query(&action_servicepb.QueryActionRequestsRequest{Name: proto.String("test-action")}),
 		"a query time before year 1":                query(&action_servicepb.QueryActionRequestsRequest{CreatedSince: &timestamppb.Timestamp{Seconds: -62135596801}}),
-		"a query cursor the service never gave":     query(&action_servicepb.QueryActionRequestsRequest{Cursor: proto.String("test-not-a-cursor")}),
+		"a query cursor the service never gave":     query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: "test-not-a-cursor"}}),
+		"a query after_id that is not a UUID":       query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: "test-not-a-uuid"}}),
+		"a query mask of a field requests lack":     query(&action_servicepb.QueryActionRequestsRequest{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"test_no_such_field"}}}),
 	} {
 		wantCode(t, name, err, codes.InvalidArgument)
 	}
