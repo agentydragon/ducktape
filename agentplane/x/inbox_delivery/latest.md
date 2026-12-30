@@ -5,51 +5,105 @@ On its next read the agent wants “PR 42 at abc123: lint failed, eight
 passed, one running.” If a reviewer also requested a change, the agent
 needs that comment even if every check has since passed.
 
-Try an opt-in subscription: `watchPR(42, ci=latest, reviews=events)`.
-Keep the existing ordered inbox for events. Add a separate set of current
-items for `latest`. A notice can name both. Acknowledging an event prefix
-must never dismiss a status the agent hasn't read.
+This proposal gives Dispatcher two interfaces. GitHub Observer publishes
+the current status. The agent reads and acknowledges its own copy.
 
-## Replacement and withdrawal
+## Receiving agent → Dispatcher
 
-Like a desktop notification, an item has a stable key. The provider owns
-the key within a subscription: for CI use repository ID, PR number and
-facet (CI). Include the subscription instance in the key's scope so a
-cancelled watch can't update its replacement. The head SHA belongs in the
-value. A new head replaces the previous head's checks.
+1. `CreateSubscription(PR 42, ci=latest, reviews=events)` opts into one current CI
+   status. Reviews still arrive as individual ordered mailbox events.
+2. `ReadPending()` lists changed statuses in this Session. Each result
+   includes an opaque `item_id`, revision, snapshot, observation time and
+   freshness. Reading leaves the item pending.
+3. `Ack(item_id, revision)` marks that version and earlier ones handled.
+   A newer version stays pending. Acknowledging an event prefix separately
+   has no effect on statuses.
+4. `CancelSubscription(S)` stops the watch and retires its current items.
 
-| Proposed operation                 | Effect                                                                                                                  |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `Replace(key, revision, snapshot)` | Publish a complete new value. Retain just the newest revision for this key.                                             |
-| `ReadPending()`                    | Return each changed item once per listing with its revision, observation time and freshness. Reading leaves it pending. |
-| `Ack(key, revision)`               | Advance this key's handled revision through the version read. A newer value remains pending.                            |
-| `Withdraw(key, revision)`          | Remove the item and cancel unsent wakes for it. Retain the revision so older retries can't restore it.                  |
+## Publisher (GitHub Observer) → Dispatcher
 
-Persist the revision across restarts. Ignore older writes and identical
-retries; reject conflicting values at the same revision. Reject a future
-ack. Acknowledging a status leaves its current value available for lookup.
+Subscription S watches one PR, so the publisher can use `ci` as a stable
+key within S. The head SHA belongs in the snapshot so a push replaces the
+old head's checks.
 
-For example, the agent reads revision 17 with failing lint. A push produces
-revision 18 with a new head and checks still unknown. An ack of 17 must
-leave 18 visible. A late lint success on the old head must never turn 18
-green. If the watch ends at 19, a retry of 18 can't reopen it. A notice
-already delivered can still mention 17, so recheck the head before acting.
-
-## Who computes the status?
+- `Replace(S, key, revision, snapshot)` publishes a complete current value.
+- `Withdraw(S, key, revision)` retires that value and cancels unsent wakes
+  for it while keeping the rest of the watch active.
 
 [GitHub Observer](../../subscriptions/docs/api.md#github-webhook-ingestion-and-matching)
 already shares refreshes across followers and reconciles current facts.
 Have it compute a coherent snapshot for the selected checks and assign a
 revision when the visible state changes. Individual observation sequences
 are local to an event category. They can't order a whole PR. A partial
-refresh must show missing information as unknown. Recheck
+refresh must show missing information as unknown.
+
+## Dispatcher → receiving agent
+
+Dispatcher maps the subscription instance and publisher key to a stable
+inbox item ID. It can send a notice naming that item and revision alongside
+an event cursor. The agent uses the returned ID to acknowledge the status
+without constructing the publisher's key. Dispatcher rechecks
 [source access](../../subscriptions/docs/api.md#source-authorization) when
 serving a snapshot, including after cancellation or loss of access.
 
-Dispatcher can apply replacements without knowing GitHub semantics. For
-this mode only, publish the snapshot to the Session instead of appending
-each CI transition. Keep the provider's existing evidence for diagnostics.
-Never edit an immutable mailbox entry or reuse an event cursor.
+Dispatcher persists the latest revision even after withdrawal so an old
+retry can't restore the item. It ignores stale writes and identical retries,
+rejects conflicting values at the same revision and rejects future acks.
+Replacements never edit an immutable mailbox entry or reuse an event cursor.
+
+## Example: watching PR 42
+
+These are abbreviated [Dispatcher RPCs](../../controlplane/session_dispatcher/api/session_dispatcher.proto).
+The delivery modes, `Replace`, `Withdraw`, `ReadPending` and `Ack` are proposed.
+Observer opens the stream and Dispatcher sends assignments back on it.
+Notices reach the agent as ordinary harness inputs. The example skips the
+initial subscription decision in the mailbox. Assume the agent has handled
+events through cursor 50.
+
+```mermaid
+sequenceDiagram
+    participant O as GitHub Observer
+    participant D as Dispatcher
+    participant A as Agent
+    O->>D: WatchProviderSubscriptions(github)
+    A->>D: CreateSubscription(PR 42, ci=latest, reviews=events)
+    D-->>A: Subscription S pending
+    D-->>O: Stream upsert S
+    O->>D: DecideProviderSubscription(S, accepted=true)
+
+    O->>D: Replace(S, ci, 1, abc, 10 running)
+    O->>D: Replace(S, ci, 2, abc, 8 passed, 2 running)
+    O->>D: Replace(S, ci, 3, abc, 8 passed, lint failed, 1 running)
+    D-->>A: Notice for X, lint failed on abc
+    A->>D: ReadPending()
+    D-->>A: X, revision 3, snapshot for abc
+
+    Note over O,A: A push lands while the agent investigates
+    O->>D: Replace(S, ci, 4, def, checks unknown)
+    A->>D: Ack(X, 3)
+    Note over D: X at revision 4 stays pending
+    O->>D: DeliverProviderObservation(S, review comment)
+    D-->>O: Delivered at cursor 51
+    D-->>A: Notice for X and event 51
+    A->>D: ReadPending()
+    D-->>A: X, revision 4, snapshot for def
+    A->>D: ReadMailbox(after_cursor=50)
+    D-->>A: Review comment at 51
+    Note over A: Handle review against def
+    A->>D: Ack(X, 4)
+    A->>D: AcknowledgeMailbox(through_cursor=51)
+
+    O->>D: Replace(S, ci, 5, def, all passed)
+    D-->>A: Notice for X, all passed on def
+    A->>D: ReadPending()
+    D-->>A: X, revision 5, snapshot for def
+    A->>D: Ack(X, 5)
+    A->>D: CancelSubscription(S)
+    D-->>O: Stream removed_id=S
+```
+
+Observer must keep a late lint success on abc out of def's snapshot.
+The agent should recheck the head before acting on revision 3.
 
 ## When to wake
 
