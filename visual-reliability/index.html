@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "55710c1afb228d4a2db2ad01232b18d9b728383fe3f9ea674af68f9791347e98";
+        "6cbabb31a560b168e1e0e9e299a146c4b70538193f68b0f8c86e397c4fab351a";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -136,6 +136,7 @@
         dropped_stream: "Offline Sessions",
         tap_hover: "Delivery details on a phone",
         session_kinds: "Session archive filters",
+        chart_tooltip: "Spend charts",
       };
 
       function Report() {
@@ -150,7 +151,7 @@
           <${Stack} gap="xl">
             ${header(
               "Visual reliability",
-              `From 23 to 29 December, ${pct(t.any, t.reviews)}% of PR visual reviews (${t.any} of ${t.reviews}) showed a change in a test that is known to drift. Five PRs that address the causes merged on 30 December, so this window shows the state before them. With all five, ${e.fresh_fleet.combined.drifted} of ${e.fresh_fleet.combined.screenshots.toLocaleString("en")} screenshots still drifted over ${e.fresh_fleet.combined.runs} runs, down from ${e.fresh_fleet.batches.map((b) => b.drifted).join(" and ")}. Three more PRs are open for those two and one rarer case.`,
+              `From 23 to 29 December, ${pct(t.any, t.reviews)}% of PR visual reviews (${t.any} of ${t.reviews}) showed a change in a test that is known to drift. Five PRs that address the causes merged on 30 December, so this window shows the state before them. With all five, ${e.fresh_fleet.combined.drifted} of ${e.fresh_fleet.combined.screenshots.toLocaleString("en")} screenshots still drifted over ${e.fresh_fleet.combined.runs} runs, down from ${e.fresh_fleet.batches.map((b) => b.drifted).join(" and ")}. Four more PRs are open for those two and some rarer cases.`,
             )}
             <section>
               <${Title} order=${2}>PR reviews with a likely false diff<//>
@@ -222,9 +223,10 @@
               )}
               <${Text} mt="sm"
                 >The merged PRs each showed one last diff for the screenshots
-                they settled. The open ones change no usual image. Once all have
-                landed, the next two weekly sweeps should list none of these
-                tests. If one returns, reopen its cause.<//
+                they settled. Of the open ones, only the Spend chart PR changes
+                a usual image. Once all have landed, the next two weekly sweeps
+                should list none of these tests. If one returns, reopen its
+                cause.<//
               >
             </section>
             <section>

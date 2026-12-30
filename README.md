@@ -14,7 +14,7 @@ report snapshots. The [report index](index.html) links each review and its obser
 
 - **Reliability (21–27 December UTC)** [The weekly report](reliability/index.html) identifies 15 verified same-revision recoveries among 2,252 heads and six shard recoveries in a 70-head sample. [Rollout and open PRs](reliability/index.html#rollout) · [Test fixes](reliability/index.html#fixes) · [Checks at merge](reliability/index.html#merges) · [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
 
-- **Visual reliability (23–29 December UTC):** [report](visual-reliability/index.html). 80% of PR visual reviews showed a change in a test that is known to drift. Five merged PRs address the causes and three more are open. [Evidence](visual-reliability/evidence.json) · [Manifest](visual-reliability/manifest.json)
+- **Visual reliability (23–29 December UTC):** [report](visual-reliability/index.html). 80% of PR visual reviews showed a change in a test that is known to drift. Five PRs address the causes. [Evidence](visual-reliability/evidence.json) · [Manifest](visual-reliability/manifest.json)
 
 - **Upstream patches and issues:** [reviewed inventory](upstream-patches/index.html), with 33 reviewed items, the merged Gazelle 2.5.1 pins, and measured Grocy and Ruff workaround checks.
 

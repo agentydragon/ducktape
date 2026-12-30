@@ -2,9 +2,9 @@
   "source_devel_commit": "77c96291c3d295957734defcf284f328b32ed718",
   "window_start_utc": "2026-12-23T00:00:00Z",
   "window_end_utc": "2026-12-30T00:00:00Z",
-  "published_at_utc": "2026-12-30T08:30:32+00:00",
+  "published_at_utc": "2026-12-30T08:41:44+00:00",
   "previous_report_commit": "8c7a41ed8799e5c78a5fa0795a4c4d4d6b7b2c30",
   "attribution": "not collected",
-  "report_sha256": "e0d45a1e63679e77ef2411bb04544c09d312cb5cdc9613a70fec1acc2f51b5f5",
-  "evidence_sha256": "55710c1afb228d4a2db2ad01232b18d9b728383fe3f9ea674af68f9791347e98"
+  "report_sha256": "31a0b8ef5f28370b974ef46241c63462af68a9c96418a1fc27de3176c3e967ad",
+  "evidence_sha256": "6cbabb31a560b168e1e0e9e299a146c4b70538193f68b0f8c86e397c4fab351a"
 }

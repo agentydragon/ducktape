@@ -211,6 +211,19 @@
         "93961332-d5fa-4238-8c3b-09f02d1d4032"
       ],
       "state": "open"
+    },
+    {
+      "pr": 29170,
+      "cause": "chart_tooltip",
+      "why": "The capture resized the page under the pointer, which closed a tooltip",
+      "before": "0 of 40 and 1 of 40 screenshots, over 40 runs each. A second appeared once in a devel baseline",
+      "after": "0 of 40 over 60 runs",
+      "invocations": [
+        "1625cf6d-f748-4491-8f22-b6a856b2d71a",
+        "a88e845d-f213-4ee8-b9ed-d3b02ac68ccc",
+        "bacf0f91-427b-46c0-bda3-cde3d80e8f14"
+      ],
+      "state": "open"
     }
   ],
   "unexplained": [
