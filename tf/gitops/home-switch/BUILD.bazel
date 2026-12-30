@@ -1,7 +1,13 @@
 load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
-load("//cluster/rendered:defs.bzl", "flux_source_files")
 
 exports_files(["variables.tf"])
+
+# The module as the tofu-controller reads it from the rendered tree.
+filegroup(
+    name = "module_source",
+    srcs = glob(["*.tf"]),
+    visibility = ["//cluster/rendered:__pkg__"],
+)
 
 tf_providers_versions(
     name = "providers",
@@ -20,5 +26,3 @@ tf_module(
     ],
     providers_versions = ":providers",
 )
-
-flux_source_files()

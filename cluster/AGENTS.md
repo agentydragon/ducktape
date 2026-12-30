@@ -169,7 +169,8 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
 - Ducktape-owned code (`<project>/deploy/`, e.g. `props/deploy/`) keeps its manifests beside
   its source, active or suspended.
 - `cluster/parked` is outside the manifest roots: `cluster/validation` skips it, image
-  automation doesn't update its `$imagepolicy` pins.
+  automation doesn't update its `$imagepolicy` pins, and its hand-written files are not
+  published to the `rendered` branch. Neither is `props/deploy`.
 - Full unwire only when explicitly asked: remove its Kustomization from the central chart,
   keep the manifests. Revive by re-adding it without the annotation/suspension and moving
   the directory under a manifest root (`cdk8s/manifest_roots.py`).

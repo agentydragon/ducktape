@@ -52,6 +52,7 @@ ansible/**
 nix/**
 
 # Cluster manifests and supporting files not consistently covered by Bazel
+cluster/parked/**
 cluster/docs/iam-policy-route53.json
 
 # Website (Hakyll, not Bazelized)
