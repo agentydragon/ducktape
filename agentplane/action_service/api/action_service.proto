@@ -554,11 +554,12 @@ message OperatorDecision {
   optional string decision_note = 2;
 }
 
-// A Decision the caller's Action policy objects made at admission.
+// A Decision made at admission: by the caller's Action policy objects, or by the Action Service itself for an
+// Agentplane RPC the caller makes as itself.
 message PolicyDecision {
   enum ReasonCode {
     REASON_CODE_UNSPECIFIED = 0;
-    // A policy bound to the caller auto-approved the request.
+    // A policy bound to the caller auto-approved the request, or it is an Agentplane RPC the caller makes as itself.
     REASON_CODE_AUTO_APPROVE = 1;
     // A newer release recorded a reason this release does not name.
     REASON_CODE_UNKNOWN = 2;
@@ -566,7 +567,8 @@ message PolicyDecision {
   ReasonCode reason_code = 1;
   // A bounded explanation, safe for the caller to read.
   optional string reason_description = 2;
-  // The policy objects the Decision evaluated.
+  // The policy objects the Decision evaluated; absent when the Action Service approved an Agentplane RPC the caller makes
+  // as itself.
   PolicyEvidence evidence = 3;
 }
 

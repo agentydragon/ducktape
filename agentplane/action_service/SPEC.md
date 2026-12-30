@@ -241,6 +241,11 @@ resolved sets and effective rules. These diagnostics come from the same current 
 admission; the Action Service does not persist a readiness condition. It never judges a binding's
 `expiresAt`: the Policy Controller deletes an expired binding.
 
+An Identity's request for an Action of a group with a `caller_profile_id`, under that profile, is allowed
+at admission without a rule: such a group reflects an Agentplane service, which authorizes the Identity
+itself. Its Decision has reason `AUTO_APPROVE` and no evidence. Discovery includes each such
+Action/profile pair among the auto-approval candidates whatever the caller's bindings hold.
+
 A grant with `autoApprove: {callerIdentity: {}}` matches all Actions running under the
 caller's delegated authority. Only the resolved execution mode determines this match. The rule accepts
 no arguments, Action list or profile selector. Discovery includes each configured Action/profile pair

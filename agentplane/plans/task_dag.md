@@ -828,7 +828,7 @@ flowchart LR
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     SERVICE_CALLER_METHOD_MAP -. related service grants for both authorities .-> ACTION_GRPC_BRIDGE_THIN
     AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
-    OWN_IDENTITY_RPC_APPROVAL[Unscheduled: approve own-Identity Agentplane RPCs in code]
+    OWN_IDENTITY_RPC_APPROVAL[Rollout: approve own-Identity Agentplane RPCs in code]
     OWN_IDENTITY_DIRECT_RPC_DESIGN[Decision, unscheduled: own-Identity RPCs without the Action Service]
     OWN_IDENTITY_RPC_APPROVAL -. related per-RPC delegation lists .-> SERVICE_CALLER_METHOD_MAP
     VM_STARTUP_LATENCY[Later: measure production VM startup]
@@ -1043,17 +1043,20 @@ proceed independently of the bridge refactor.
 
 #### `OWN_IDENTITY_RPC_APPROVAL` — approve own-Identity Agentplane RPCs in code
 
-**Unscheduled; operator, 2026-12-30.** Any agent may call any Agentplane RPC as itself without
+**Rollout; operator, 2026-12-30.** Any agent may call any Agentplane RPC as itself without
 approval, and the called service authorizes it. The operator expects to keep that rule and would
 "make apply automatically via code so we don't have to manually whitelist those things RPC by rpc".
-Today policy configuration supplies it: staging binds the `auto-approve-caller-identity` PolicySet
-to all Identities ([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test
-fixture lists Actions one by one in [`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py).
-Only Agentplane's service groups offer the `caller_identity` profile.
+The Action Service now approves a service group's Actions under its caller profile without a rule
+([execution profiles](../action_service/README.md#execution-profiles)). Policy configuration still
+repeats it: staging binds the `auto-approve-caller-identity` PolicySet to all Identities
+([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test fixture lists Actions in
+[`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py). Remove them once the
+`agentplane-action-service` image pin includes the code; then remove the `callerIdentity` evaluator
+once no stored PolicySet uses it.
 
-**Exit:** the Action Service approves those Actions without a policy rule; the PolicySet, its
-binding and `caller_session_rule` are gone. Receivers still list delegated methods one by one; that
-is [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
+**Exit:** the PolicySet, its binding, `caller_session_rule` and the `callerIdentity` evaluator are
+gone. Receivers still list delegated methods one by one; that is
+[`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
 
 #### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service
 
