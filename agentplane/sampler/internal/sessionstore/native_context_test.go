@@ -570,7 +570,7 @@ func TestCompactedLegacyCheckpointGainsBoundaryOnSettledWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	installSnapshotFixtureCompaction(t, store, owner)
-	postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET transcript_control='{}',current_adoption_id=NULL WHERE id=$1`, owner.ConversationID)
+	postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET transcript_control_proto='',current_adoption_id=NULL WHERE id=$1`, owner.ConversationID)
 	legacy := snapshotFixtureRead(t, store, owner)
 	if legacy.boundary.Head != "" || legacy.Transcript.RecordCount() == 0 {
 		t.Fatal("unmarked checkpoint did not restore its retained history")
@@ -642,8 +642,11 @@ func TestCompactionRejectsStaleBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	installSnapshotFixtureCompaction(t, store, owner)
-	postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET transcript_control=$2 WHERE id=$1`,
-		owner.ConversationID, []byte(first.transcriptControl))
+	stale, err := marshalPresent(first.transcriptControl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET transcript_control_proto=$2 WHERE id=$1`, owner.ConversationID, stale)
 	if _, err := store.Read(ctx, owner); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("accepted a valid prefix belonging to the previous adoption: %v", err)
 	}

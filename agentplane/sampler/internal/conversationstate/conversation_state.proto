@@ -1,0 +1,54 @@
+syntax = "proto3";
+// Stored as binary protobuf in sampler_conversation.environment_context_proto, transcript_control_proto and
+// active_control_proto.
+package agentplane.sampler.internal.conversationstate;
+
+// EnvironmentContext is the model-visible environment baseline that later updates diff against.
+message EnvironmentContext {
+  string cwd = 1;
+  // The shell the bound executor reported; unset until it reports one.
+  optional string shell = 2;
+  // The Sampler's local date as YYYY-MM-DD.
+  string current_date = 3;
+}
+
+// ContextControl is what a native context's records do not carry, stored beside the context head. A provider
+// request pins its pending_effort and execution_snapshot for a durable retry.
+message ContextControl {
+  // The transcript's last sealed boundary. Only the transcript's control has one.
+  TranscriptBoundary boundary = 1;
+  // An Anthropic effort change waiting for the next request.
+  optional string pending_effort = 2;
+  // The execution handles when a compaction created this context.
+  ExecutionSnapshot execution_snapshot = 3;
+  // The context head this control proves settled: no tool call in it lacks a result.
+  string settled_head = 4;
+}
+
+// TranscriptBoundary is committed with a compaction's replacement. The next load starts after it.
+message TranscriptBoundary {
+  string head = 1;
+  int64 count = 2;
+  bool turn_complete = 3;
+  // Calls answered before the boundary whose repeated outputs follow it (Responses only).
+  repeated string late_calls = 4;
+}
+
+// ExecutionSnapshot lists the live handles a compaction summary may mention. An empty snapshot is meaningful.
+message ExecutionSnapshot {
+  message Cell {
+    string cell_id = 1;
+    // An executionstate.CellStatus.
+    string status = 2;
+  }
+  message Process {
+    // The process's model-visible session ID.
+    int64 session_id = 1;
+    // An executionstate.ProcessStatus.
+    string status = 2;
+    bool tty = 3;
+    optional int32 exit_code = 4;
+  }
+  repeated Cell cells = 1;
+  repeated Process processes = 2;
+}

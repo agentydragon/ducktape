@@ -642,7 +642,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if request.Kind != kind || request.ProviderRequest == nil || request.API != conversation.API {
 			return protocol.ErrPrecondition
 		}
-		currentControl, err := conversation.contextControl(conversation.Context())
+		currentControl, err := sourceControlPin(conversation.contextControl(conversation.Context()))
 		if err != nil {
 			return err
 		}

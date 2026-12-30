@@ -1087,7 +1087,7 @@ func TestHealthyCodeHostSkipsRetainedContext(t *testing.T) {
 				t.Fatal(err)
 			}
 			if legacy {
-				if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET transcript_control='{}' WHERE id=$1`, owner.ConversationID); err != nil {
+				if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET transcript_control_proto='' WHERE id=$1`, owner.ConversationID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1173,16 +1173,16 @@ func recoverCompactedSession(t *testing.T, store *Store, api protocol.APIStyle, 
 		if !legacy {
 			return nil
 		}
-		transcriptControl, err := conversation.contextControl(conversation.Transcript)
+		transcriptControl, err := marshalPresent(conversation.contextControl(conversation.Transcript))
 		if err != nil {
 			return err
 		}
-		activeControl, err := conversation.contextControl(conversation.ActiveContext)
+		activeControl, err := marshalPresent(conversation.contextControl(conversation.ActiveContext))
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE sampler_conversation SET transcript_control=$2,active_control=$3 WHERE id=$1`,
-			owner.ConversationID, []byte(transcriptControl), []byte(activeControl))
+		_, err = tx.ExecContext(ctx, `UPDATE sampler_conversation SET transcript_control_proto=$2,active_control_proto=$3 WHERE id=$1`,
+			owner.ConversationID, transcriptControl, activeControl)
 		return err
 	})
 	if err != nil {
@@ -1228,13 +1228,8 @@ func recoverCompactedSession(t *testing.T, store *Store, api protocol.APIStyle, 
 		recovered.Context().RecordCount() != baseline.Context().RecordCount()+1 {
 		t.Fatalf("recovery did not append to both contexts or preserve token accounting: %+v", recovered)
 	}
-	beforeControl, err := baseline.contextControl(baseline.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	afterControl, err := recovered.contextControl(recovered.Context())
-	if err != nil || !bytes.Equal(beforeControl, afterControl) {
-		t.Fatalf("active provider control changed from %s to %s: %v", beforeControl, afterControl, err)
+	if before, after := baseline.contextControl(baseline.Context()), recovered.contextControl(recovered.Context()); !proto.Equal(before, after) {
+		t.Fatalf("active provider control changed from %v to %v", before, after)
 	}
 	return recovered
 }
@@ -1644,8 +1639,10 @@ func TestExecutorRebindQueuesNoticeDuringFrozenCompaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// This control value is valid PostgreSQL JSON but cannot be decoded as a native context.
-	if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET active_control='[]'::json WHERE id=$1`, owner.ConversationID); err != nil {
+	// The active context no longer loads, so the rebind must queue its notice without reading it.
+	if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_content SET payload=$2 WHERE id=(
+        SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.active_context_id=c.id
+        WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable")); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.RebindExecutorIncarnationWithSession(ctx, owner, "fixture-environment-uid", "fixture-original", "fixture-replacement", "fixture-opened", nil); err != nil {

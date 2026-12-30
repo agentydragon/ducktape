@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/environmentcontext"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -22,9 +22,23 @@ const (
 type RecordObject interface{ contentKind() content.ContentKind }
 
 type EnvironmentUpdateObject struct {
-	SessionID string                      `json:"session_id"`
-	Before    *environmentcontext.Context `json:"before,omitempty"`
-	After     environmentcontext.Context  `json:"after"`
+	SessionID string             `json:"session_id"`
+	Before    *environmentRecord `json:"before,omitempty"`
+	After     environmentRecord  `json:"after"`
+}
+
+// environmentRecord is an EnvironmentContext in the content store's JSON.
+type environmentRecord struct {
+	Cwd         string  `json:"cwd"`
+	Shell       *string `json:"shell,omitempty"`
+	CurrentDate string  `json:"current_date"`
+}
+
+func environmentRecordOf(environment *conversationstate.EnvironmentContext) *environmentRecord {
+	if environment == nil {
+		return nil
+	}
+	return &environmentRecord{Cwd: environment.GetCwd(), Shell: environment.Shell, CurrentDate: environment.GetCurrentDate()}
 }
 
 func (EnvironmentUpdateObject) contentKind() content.ContentKind { return environmentUpdateContentKind }
@@ -55,7 +69,7 @@ func (s *Store) ReadRecordObject(ctx context.Context, owner Owner, transcript bo
 		}
 		store := newContentDB(ctx, tx)
 		var id content.ContentID
-		if transcript || len(conversation.activeControl) == 0 {
+		if transcript || conversation.activeControl == nil {
 			id, err = store.TranscriptRecord(conversation.ID, conversation.API, index+1)
 			if err != nil {
 				return err

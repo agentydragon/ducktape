@@ -6,11 +6,12 @@ go_library(
     name = "environmentcontext",
     srcs = ["context.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/environmentcontext",
-    deps = [],
+    deps = ["//agentplane/sampler/internal/conversationstate"],
 )
 
 go_test(
     name = "environmentcontext_test",
     srcs = ["context_test.go"],
     embed = [":environmentcontext"],
+    deps = ["//agentplane/sampler/internal/conversationstate"],
 )

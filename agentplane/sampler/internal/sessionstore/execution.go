@@ -141,7 +141,7 @@ func (s *Store) recordEnvironmentContext(objects content.ContentWriter, conversa
 		if sourceID == "" {
 			var err error
 			sourceID, err = putRecordObject(objects, EnvironmentUpdateObject{
-				SessionID: session.ID, Before: conversation.EnvironmentContext, After: current,
+				SessionID: session.ID, Before: environmentRecordOf(conversation.EnvironmentContext), After: *environmentRecordOf(current),
 			})
 			if err != nil {
 				return err
@@ -155,7 +155,7 @@ func (s *Store) recordEnvironmentContext(objects content.ContentWriter, conversa
 	}); err != nil {
 		return err
 	}
-	conversation.EnvironmentContext = &current
+	conversation.EnvironmentContext = current
 	return nil
 }
 

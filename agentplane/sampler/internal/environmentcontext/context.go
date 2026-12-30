@@ -3,44 +3,40 @@ package environmentcontext
 import (
 	"strings"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 )
 
-// Context is the model-visible environment baseline that later updates diff against.
+// Current is the environment the model sees now.
 // Codex rust-v0.162.1 core/src/context/world_state/environment.rs EnvironmentsSnapshot, for the
 // single configured environment a central Session binds, independently of its reachability.
 // Network, filesystem, permission
 // profile and subagents sections are omitted: Agentplane owns those boundaries.
 // TODO: Add `<timezone>` once the sampler has a configured or executor-reported timezone.
-type Context struct {
-	Cwd         string  `json:"cwd"`
-	Shell       *string `json:"shell,omitempty"`
-	CurrentDate string  `json:"current_date"`
-}
-
-// Current mirrors Codex's local date rendering (`chrono::Local`, `%Y-%m-%d`)
+// The date mirrors Codex's local date rendering (`chrono::Local`, `%Y-%m-%d`)
 // from core/src/session/world_state.rs Session::build_world_state_for_step.
-func Current(cwd string, shell *string, now time.Time) Context {
-	return Context{Cwd: cwd, Shell: shell, CurrentDate: now.Local().Format("2006-01-02")}
+func Current(cwd string, shell *string, now time.Time) *conversationstate.EnvironmentContext {
+	return &conversationstate.EnvironmentContext{Cwd: cwd, Shell: shell, CurrentDate: now.Local().Format("2006-01-02")}
 }
 
 // Update renders the `<environment_context>` fragment that advances previous to
 // current, or "" when nothing model-visible changed. A nil previous renders the full context.
 // Codex rust-v0.162.1 core/src/context/world_state/environment.rs EnvironmentsState::render_diff
 // and RenderedEnvironments::body, single-environment ("legacy single") shape.
-func Update(previous *Context, current Context) string {
-	environmentChanged := previous == nil || previous.Cwd != current.Cwd || shellChanged(previous.Shell, current.Shell)
-	if !environmentChanged && previous.CurrentDate == current.CurrentDate {
+func Update(previous, current *conversationstate.EnvironmentContext) string {
+	environmentChanged := previous == nil || previous.GetCwd() != current.GetCwd() || shellChanged(previous.Shell, current.Shell)
+	if !environmentChanged && previous.GetCurrentDate() == current.GetCurrentDate() {
 		return ""
 	}
 	var rendered strings.Builder
 	rendered.WriteString("<environment_context>\n")
 	if environmentChanged {
-		pushEnvironmentElement(&rendered, "cwd", current.Cwd)
+		pushEnvironmentElement(&rendered, "cwd", current.GetCwd())
 		if current.Shell != nil {
-			pushEnvironmentElement(&rendered, "shell", *current.Shell)
+			pushEnvironmentElement(&rendered, "shell", current.GetShell())
 		}
 	}
-	pushEnvironmentElement(&rendered, "current_date", current.CurrentDate)
+	pushEnvironmentElement(&rendered, "current_date", current.GetCurrentDate())
 	rendered.WriteString("</environment_context>")
 	return rendered.String()
 }

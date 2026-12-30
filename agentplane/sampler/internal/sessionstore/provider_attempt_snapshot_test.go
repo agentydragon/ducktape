@@ -7,7 +7,6 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"testing"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -295,8 +295,10 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 						return err
 					}
 				case "control":
-					current.executionSnapshots[current.ActiveContext] = &modelExecutionSnapshot{
-						Cells: []modelCell{{CellID: "fixture-intervening-cell", Status: executionstate.CellLive}}, Processes: []modelProcess{},
+					current.executionSnapshots[current.ActiveContext] = &conversationstate.ExecutionSnapshot{
+						Cells: []*conversationstate.ExecutionSnapshot_Cell{
+							{CellId: "fixture-intervening-cell", Status: string(executionstate.CellLive)},
+						},
 					}
 				case "origins":
 					records, err := current.ActiveContext.Records()
@@ -343,7 +345,7 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 			if len(records) != before.Transcript.RecordCount()+1 {
 				t.Fatalf("durable transcript has %d records, want %d", len(records), before.Transcript.RecordCount()+1)
 			}
-			if change == "control" && !reflect.DeepEqual(before.executionSnapshots[before.ActiveContext], after.executionSnapshots[after.ActiveContext]) {
+			if change == "control" && !proto.Equal(before.executionSnapshots[before.ActiveContext], after.executionSnapshots[after.ActiveContext]) {
 				t.Fatal("finish replaced the current context control with the snapshot control")
 			}
 			providerOrigin := protocol.RecordOrigin{Kind: protocol.RecordOriginProviderResult, SourceID: id}

@@ -23,6 +23,7 @@ var schema = migrate.Schema{
 			[]string{"sampler_session", "sampler_journal_protection"},
 			"session_executor_uids", "session_executor_uids_historical",
 		)}, nil),
+		goose.NewGoMigration(90, &goose.GoFunc{RunTx: convertConversationState}, nil),
 	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }
