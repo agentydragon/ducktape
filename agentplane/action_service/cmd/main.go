@@ -545,11 +545,11 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 	return rules.WithServiceDelegation(methods, []auth.ServiceDelegator{{SPIFFEID: peertls.CentralSamplerURI}}, identities)
 }
 
-// actionOwnDelegation grants this service's own SVID the calls its gRPC executor makes on this API when a
+// actionOwnDelegation grants this service's own SVID this API's Action methods, which its gRPC executor calls when a
 // grpc_endpoints peer mounts the Action Service itself: as the caller of an Action request, or as itself, which the
 // gate admits as a reader of every request.
 func actionOwnDelegation(identities auth.IdentityUIDReader) (auth.Methods, error) {
-	methods := []string{action_servicepb.ActionService_QueryActionRequests_FullMethodName}
+	methods := auth.ActionMethods(&action_servicepb.ActionService_ServiceDesc)
 	rules := make(auth.Methods, len(methods))
 	for _, method := range methods {
 		rule, err := auth.Services(nil)

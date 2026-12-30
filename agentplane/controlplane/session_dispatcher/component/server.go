@@ -242,7 +242,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
-		delegation := auth.ServiceDelegationFromConfig(d)
+		delegation := auth.ServiceDelegationFromConfig(d, &dispatcherpb.SessionDispatcherService_ServiceDesc)
 		methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities)
 		if err != nil {
 			return fmt.Errorf("configure service delegation: %w", err)

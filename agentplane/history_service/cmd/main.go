@@ -220,7 +220,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	if settings := c.settings.GetServiceDelegation(); settings != nil {
-		delegation := auth.ServiceDelegationFromConfig(settings)
+		delegation := auth.ServiceDelegationFromConfig(settings, &historypb.HistoryService_ServiceDesc)
 		historyMethods, err = historyMethods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities)
 		if err != nil {
 			return fmt.Errorf("configure History service delegation: %w", err)
