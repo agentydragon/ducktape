@@ -1,7 +1,6 @@
 package dispatcher
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -1028,33 +1027,16 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	if opened.GetSession().GetPlacementGeneration() != 1 || opened.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != environmentUID {
 		t.Fatalf("central opening lost its owner or initial executor: %v", opened.GetSession())
 	}
-	// Simulate a pre-upgrade stored spec containing retired field 6.
-	legacy := proto.CloneOf(request.Spec)
-	legacy.ProtoReflect().SetUnknown([]byte{0x32, 0x00})
-	encoded, err := store.Wire(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session_record SET spec=$1 WHERE session_id=$2", encoded, request.SessionId); err != nil {
-		t.Fatal(err)
-	}
 	retry := proto.CloneOf(request)
 	retry.Identity.Name = ""
 	retried, err := service.CreateSession(ctx, retry)
 	if err != nil {
-		t.Fatalf("retry with retired metadata: %v", err)
+		t.Fatalf("retry without the Identity name: %v", err)
 	}
 	if retried.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != environmentUID {
 		t.Fatalf("central retry changed placement: %v", retried.GetSession())
 	}
-	retry.Spec = legacy
-	if _, err := service.CreateSession(ctx, retry); err != nil {
-		t.Fatalf("replay with original retired fields: %v", err)
-	}
-	if !bytes.Equal(legacy.ProtoReflect().GetUnknown(), []byte{0x32, 0}) {
-		t.Fatal("mutated retry")
-	}
-	retry.Spec.ProtoReflect().SetUnknown([]byte{0x32, 0, 0xa0, 0x06, 1})
+	retry.Spec.ProtoReflect().SetUnknown([]byte{0xa0, 0x06, 1})
 	if _, err := service.CreateSession(ctx, retry); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("ignored unrelated field: %v", err)
 	}

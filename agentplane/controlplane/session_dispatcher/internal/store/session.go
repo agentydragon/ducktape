@@ -16,7 +16,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/utils/ptr"
 )
@@ -214,8 +213,6 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 	return ErrNotFound
 }
 
-// Normalize in memory only. After a handoff creation_spec still contains the
-// original bytes and remains the authority for idempotent creation.
 func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	spec := &sessionpb.SessionSpec{}
 	if err := proto.Unmarshal(data, spec); err != nil {
@@ -224,25 +221,6 @@ func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	if sessionplacement.TargetUID(spec.Placement) == "" {
 		return nil, errors.New("invalid stored Session placement")
 	}
-	return normalizeSpec(spec)
-}
-
-func normalizeSpec(spec *sessionpb.SessionSpec) (*sessionpb.SessionSpec, error) {
-	// Ignore only reserved SessionSpec fields (including old sampler metadata).
-	// Keep other unknown fields in the immutable receipt and across handoffs.
-	msg := spec.ProtoReflect()
-	var keep []byte
-	for wire := msg.GetUnknown(); len(wire) > 0; {
-		num, _, n := protowire.ConsumeField(wire)
-		if n < 0 {
-			return nil, protowire.ParseError(n)
-		}
-		if !msg.Descriptor().ReservedRanges().Has(num) {
-			keep = append(keep, wire[:n]...)
-		}
-		wire = wire[n:]
-	}
-	msg.SetUnknown(keep)
 	return spec, nil
 }
 
@@ -251,6 +229,8 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *i
 		return ErrSessionConflict
 	}
 	original := o.Spec
+	// After a handoff creation_spec holds the spec the Session was created with,
+	// which stays the authority for idempotent creation.
 	if o.creationSpec != nil {
 		var err error
 		original, err = storedSpec(o.creationSpec)
@@ -258,13 +238,8 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *i
 			return err
 		}
 	}
-	spec = proto.CloneOf(spec)
 	if sessionplacement.TargetUID(spec.Placement) == "" {
 		return ErrSessionConflict
-	}
-	spec, err := normalizeSpec(spec)
-	if err != nil {
-		return err
 	}
 	oldBytes, err := Wire(original)
 	if err != nil {
