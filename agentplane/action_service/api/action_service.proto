@@ -79,7 +79,7 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Under a caller-identity profile it finds the requests your Identity submitted; under an Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time and idempotency key, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters."
+      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Under a caller-identity profile it finds the requests your Identity submitted; under an Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
     };
   }
 
@@ -246,6 +246,15 @@ message QueryActionRequestsRequest {
   repeated string caller_identity_uids = 8 [(agentplane.proto.agent_field_description) = "Only requests these Identities submitted, by Identity UID. Naming an Identity whose requests you may not read fails PERMISSION_DENIED."];
   optional string idempotency_key = 9 [(agentplane.proto.agent_field_description) = "Only requests submitted under this idempotency key, to recover a submission whose response was lost."];
   google.protobuf.FieldMask field_mask = 11 [(agentplane.proto.agent_field_description) = "The fields of each request to return, as comma-separated lowerCamelCase paths such as state,arguments,execution.result. Omit for every field; id is always returned."];
+  enum Order {
+    ORDER_UNSPECIFIED = 0;
+    ORDER_LEFT_PENDING = 1;
+  }
+  Order order = 12 [
+    (buf.validate.field).enum.defined_only = true,
+    (agentplane.proto.agent_field_description) = "ORDER_UNSPECIFIED or omitted lists newest submission first. ORDER_LEFT_PENDING lists only requests that have left ACTION_STATE_DECISION_PENDING, newest first by when each first left it; a later state change keeps that place."
+  ];
+  bool exclude_policy_allowed = 13 [(agentplane.proto.agent_field_description) = "Leave out requests a policy allowed without an operator."];
 }
 
 message QueryActionRequestsResponse {

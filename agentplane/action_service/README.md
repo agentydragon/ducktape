@@ -339,12 +339,16 @@ generated server stream, beginning with the current receipt and continuing on co
 until the `until` condition holds or the client deadline ends. The MCP wait options above remain
 available to MCP callers.
 
-`QueryActionRequests` reads whole requests, newest first. It takes `limit` (1 through 128; 50 when absent)
-and one of two continuations: `cursor`, the previous page's `next_cursor` (absent on the last page), or
-`after_id`, the last request the caller already has. The page starts after that position in newest-first
-order, whatever filter applies. An `after_id` the caller may not read fails `NOT_FOUND`. It filters by
+`QueryActionRequests` reads whole requests, newest submission first. `order` `ORDER_LEFT_PENDING` instead
+keeps only requests that have left `ACTION_STATE_DECISION_PENDING`, newest first by when each first left it; a
+later state change keeps that place. It takes `limit` (1 through 128; 50 when absent)
+and one of two continuations: `cursor`, the previous page's `next_cursor` in the same order (absent on the last
+page), or `after_id`, the last request the caller already has. The page starts after that position in the
+order, whatever filter applies. An `after_id` the caller may not read fails `NOT_FOUND`; one still pending in
+`ORDER_LEFT_PENDING` fails `INVALID_ARGUMENT`. It filters by
 `idempotency_key`, `caller_identity_uids`, `states`, `group`, `name` (needs `group`), `created_since`
-(inclusive) and `created_before` (exclusive). `field_mask` keeps only the
+(inclusive) and `created_before` (exclusive), and `exclude_policy_allowed` leaves out requests a policy
+allowed without an operator. `field_mask` keeps only the
 named `ActionRequest` paths of each request, and always `id`. An Identity naming another Identity's UID fails
 `PERMISSION_DENIED`. It is the one RPC of this API annotated as an
 Action, and its handler checks the request's protovalidate rules. A `grpc` group mounting this service on a
