@@ -506,8 +506,7 @@ zero Pod quota and deny-all egress instead of an active compute lane. Shared age
 roles and credential delivery remain active. Disable only Claude's proxy injection
 and retire its traffic-viewer SSO. Haku's proxy/CI/apps, public coder's workloads and
 proxy, and the shared sandbox controller used by Agentplane remain unchanged.
-Public coder's Iron-to-Agentplane migration is a separate change, now partially deployed
-as recorded below.
+Public coder's Iron-to-Agentplane migration is a separate change, recorded below.
 
 ## Remaining agent proxy migrations (2026-10-03)
 
@@ -518,11 +517,8 @@ consumer inventory and retirement checklist.
 adapter investigation; carry forward relevant security/protocol requirements rather
 than treating that proposal as the implementation plan.
 
-- **Public-coder OpenClaw:** preparation #8849 and cutover #8850 are merged. The
-  [cutover runbook](public_coder_openclaw_egress.md) records healthy Pod/Flux observations,
-  the reported offline session-database migration prerequisite, and the outstanding
-  acceptance checks. [#8857](https://github.com/agentydragon/ducktape/issues/8857) tracks
-  completion; readiness alone does not prove working sessions or credential substitution.
+- **Public-coder OpenClaw:** moved to Agentplane egress in #8850, then
+  [parked](../parked/public-coder-agent/README.md).
 - **Public-coder devbox:** retired on 2026-10-21 instead of migrating its Iron dependency.
   Its VM and disposable Bazel cache are removed; the OpenClaw state, diagnostics, and SSH audit
   recordings remain. The old public-coder Iron proxy and SSH route are no longer needed. This
