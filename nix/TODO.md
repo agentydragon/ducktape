@@ -91,10 +91,9 @@ enabled on **wyrm2** and **rugged**. Decide whether to enable
 `services.google-drive` on **iguana** and **atlas**; atlas is not NixOS, so this
 would remain a Home Manager service.
 
-- [ ] Auto-fetch the gaffer pubkey post-cache-creation and PR it into
-      `nix/attic-pubkeys.json`.
-- [ ] Split the `&ci` age recipient into `&ducktape-ci` and `&gaffer-ci` so the
-      gaffer writer token isn't decryptable by ducktape CI's age key.
+- [ ] Split the `&ci` age recipient into `&ducktape-ci` and `&gaffer-ci`.
+      `tf/gitops/github-secrets-sync/main.tf` gives both repositories' CI the same key,
+      so either can decrypt every secret encrypted to it.
 
 - [ ] Move Wyrm2 `/home` to a separate VM volume during a convenient maintenance
       window. Preserve existing home data and define a rollback path; account for
