@@ -95,6 +95,14 @@ rules:
     verbs:
       - get
   - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachineinstancemigrations
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - keda.sh
     resourceNames:
       - buildbuddy-kvm-worker

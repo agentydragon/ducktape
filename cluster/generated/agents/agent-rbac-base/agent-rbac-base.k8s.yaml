@@ -194,6 +194,14 @@ rules:
       - list
       - watch
   - apiGroups:
+      - acme.cert-manager.io
+    resources:
+      - orders
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - admissionregistration.k8s.io
     resources:
       - mutatingwebhookconfigurations
@@ -315,6 +323,7 @@ rules:
       - ciliumcidrgroups
       - ciliuml2announcementpolicies
       - ciliumloadbalancerippools
+      - ciliumnodes
     verbs:
       - get
       - list
@@ -520,6 +529,14 @@ rules:
       - list
       - watch
   - apiGroups:
+      - nfd.k8s-sigs.io
+    resources:
+      - nodefeatures
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - node.k8s.io
     resources:
       - runtimeclasses
@@ -610,6 +627,14 @@ rules:
       - redis.redis.opstreelabs.in
     resources:
       - redisreplications
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - resource.k8s.io
+    resources:
+      - resourceslices
     verbs:
       - get
       - list
