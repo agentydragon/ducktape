@@ -1,6 +1,5 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 go_library(
     name = "migrations",
@@ -41,29 +40,6 @@ go_test(
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/testing/postgres",
         "@org_golang_google_protobuf//proto",
-    ],
-)
-
-py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    deps = ["//testing:postgres_fixtures"],
-)
-
-py_test(
-    name = "test_migrations",
-    size = "medium",
-    srcs = ["test_migrations.py"],
-    data = ["//agentplane/controlplane/cmd:control-plane"],
-    requires_docker = True,
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/testing:postgres_url",
-        "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
-        "@rules_python//python/runfiles",
     ],
 )
 

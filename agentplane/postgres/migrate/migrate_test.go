@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
@@ -91,5 +92,56 @@ func TestRunRetriesTheFirstConnection(t *testing.T) {
 	}, WithMigrationTimeout(50*time.Millisecond))
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("configured migration deadline: %v", err)
+	}
+}
+
+func TestSchemaMigratesUnderItsLockAndAppliesEachMigrationOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	database, err := postgres.Start(ctx, postgres.NoMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	schema := Schema{
+		Files: fstest.MapFS{
+			"00001_create.sql": {Data: []byte("-- +goose Up\nCREATE TABLE applied (migration integer NOT NULL);\n")},
+			"00002_record.sql": {Data: []byte("-- +goose Up\nINSERT INTO applied VALUES (2);\n")},
+		},
+		Table:  "test_schema_version",
+		LockID: 7_000_001,
+	}
+	db := postgres.Open(t, database.URL)
+	otherMigrator, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer otherMigrator.Close()
+	if _, err := otherMigrator.ExecContext(ctx, "SELECT pg_advisory_lock($1)", schema.LockID); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(ctx, database.URL, schema.Up, WithMigrationTimeout(100*time.Millisecond)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Run while another migrator holds the schema lock: %v", err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM pg_tables WHERE tablename = 'applied'"); got != 0 {
+		t.Fatal("Run migrated while another migrator held the schema lock")
+	}
+	if _, err := otherMigrator.ExecContext(ctx, "SELECT pg_advisory_unlock($1)", schema.LockID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := Run(ctx, database.URL, schema.Up); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM applied"); got != 1 {
+		t.Fatalf("second migration applied %d times, want once", got)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM test_schema_version WHERE version_id > 0 AND is_applied"); got != 2 {
+		t.Fatalf("schema history records %d applied migrations, want 2", got)
 	}
 }

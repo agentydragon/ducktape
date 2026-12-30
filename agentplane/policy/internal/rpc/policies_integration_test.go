@@ -180,6 +180,12 @@ func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	wantCode(t, "keyed Create does not adopt the replacement", err, codes.AlreadyExists)
 	_, err = f.provider.DeletePolicySet(ctx, deleteSet)
 	wantCode(t, "stale Delete does not delete the replacement", err, codes.Aborted)
+	_, err = f.provider.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{RecordUid: uid})
+	wantCode(t, "Delete by the deleted UID alone", err, codes.NotFound)
+	if got, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: create.Name}); err != nil ||
+		got.GetPolicySet().GetIdentity().GetUid() != replacement.GetPolicySet().GetIdentity().GetUid() {
+		t.Fatalf("policy set after stale deletes = %v, %v; want the replacement", got, err)
+	}
 }
 
 func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {

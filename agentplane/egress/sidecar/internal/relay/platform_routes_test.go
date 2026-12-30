@@ -303,6 +303,58 @@ func TestPlatformRouteReadsTokenForEachCall(t *testing.T) {
 	backend.checkUnary(t, client, "restored", "Bearer rotated")
 }
 
+func TestPlatformRouteRelaysUpstreamMetadataStatusAndDeadline(t *testing.T) {
+	deadlines := make(chan time.Duration, 1)
+	server := grpc.NewServer(grpc.ForceServerCodec(rawCodec{}), grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
+		if err := stream.SendHeader(metadata.Pairs("x-upstream-header", "header-value")); err != nil {
+			return err
+		}
+		stream.SetTrailer(metadata.Pairs("x-upstream-trailer", "trailer-value"))
+		if method, _ := grpc.MethodFromServerStream(stream); method == "/route.test.Service/Failing" {
+			return status.Error(codes.NotFound, "no such thing")
+		}
+		deadline, ok := stream.Context().Deadline()
+		if !ok {
+			return status.Error(codes.FailedPrecondition, "the call reached upstream without a deadline")
+		}
+		deadlines <- time.Until(deadline)
+		var request []byte
+		if err := stream.RecvMsg(&request); err != nil {
+			return err
+		}
+		return stream.SendMsg(request)
+	}))
+	client := startPlatformClient(t, map[string]*sidecarconfig.PlatformRoute{
+		"control": plaintextRoute("/route.test.Service/", grpcserver.Serve(t, server), ""),
+	}, keepalive.ClientParameters{})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	wantValue := func(call string, md metadata.MD, key, want string) {
+		t.Helper()
+		if got := md.Get(key); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s %s = %q, want %q", call, key, got, want)
+		}
+	}
+
+	var header, trailer metadata.MD
+	var response []byte
+	if err := client.Invoke(ctx, "/route.test.Service/Unary", []byte("payload"), &response, grpc.Header(&header), grpc.Trailer(&trailer)); err != nil || string(response) != "payload" {
+		t.Fatalf("unary response = %q, %v", response, err)
+	}
+	if remaining := channeltest.ReceiveWithin(t, time.Second, deadlines, "upstream deadline"); remaining <= 0 || remaining > 30*time.Second {
+		t.Fatalf("upstream deadline in %v, want within the caller's 30 s", remaining)
+	}
+	wantValue("unary", header, "x-upstream-header", "header-value")
+	wantValue("unary", trailer, "x-upstream-trailer", "trailer-value")
+
+	var failedTrailer metadata.MD
+	err := client.Invoke(ctx, "/route.test.Service/Failing", []byte("payload"), &response, grpc.Trailer(&failedTrailer))
+	if got := status.Convert(err); got.Code() != codes.NotFound || got.Message() != "no such thing" {
+		t.Fatalf("failing call = %v, want the upstream status", err)
+	}
+	wantValue("failing", failedTrailer, "x-upstream-trailer", "trailer-value")
+}
+
 type routeBackend struct {
 	name           string
 	address        string

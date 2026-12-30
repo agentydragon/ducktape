@@ -3,6 +3,7 @@ package relay
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -710,6 +713,57 @@ func TestSidecarShutdownClosesActiveTunnel(t *testing.T) {
 	if _, err := reader.ReadByte(); err == nil {
 		t.Fatal("tunnel remained open after sidecar shutdown")
 	}
+}
+
+func TestReadinessLastsUntilCancellationEndsServing(t *testing.T) {
+	central := startTestCentralProxy(t)
+	s, err := newSidecar(testSidecarConfig(central.listener.Addr().String(), central.client))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyListener := listenertest.Loopback(t)
+	readinessListener := listenertest.Loopback(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- s.serve(ctx, proxyListener, readinessListener, nil, nil) }()
+	readyz := "http://" + readinessListener.Addr().String() + readinessPath
+	// The probe answers 503 until every listener serves.
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		code, err := readinessStatus(http.MethodGet, readyz)
+		return err == nil && code == http.StatusOK, fmt.Sprintf("GET readiness = %d, %v", code, err)
+	})
+	if code, err := readinessStatus(http.MethodHead, readyz); err != nil || code != http.StatusOK {
+		t.Fatalf("HEAD readiness = %d, %v", code, err)
+	}
+	_, tunnel, reader := connectThroughSidecar(t, proxyListener.Addr().String(), "tunnel.test")
+	defer tunnel.Close()
+	central.nextRequest(t)
+
+	cancel()
+	if err := channeltest.ReceiveWithin(t, 5*time.Second, done, "sidecar shutdown"); err != nil {
+		t.Fatalf("serve after cancellation: %v", err)
+	}
+	if _, err := reader.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("tunnel read after shutdown = %v, want closed", err)
+	}
+	if code, err := readinessStatus(http.MethodGet, readyz); err == nil {
+		t.Fatalf("readiness answered %d after shutdown", code)
+	}
+}
+
+func readinessStatus(method, address string) (int, error) {
+	request, err := http.NewRequest(method, address, nil)
+	if err != nil {
+		return 0, err
+	}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	return response.StatusCode, nil
 }
 
 func TestSidecarConnectHandshakeEndsWhenTheWorkloadHangsUp(t *testing.T) {

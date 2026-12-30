@@ -3,6 +3,7 @@ package policycontroller
 import (
 	"errors"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -50,6 +51,52 @@ func TestStaleBindingCannotExpire(t *testing.T) {
 		if _, _, err := expireBinding(ctx, store, stale, now); !errors.Is(err, identitystore.ErrPolicyChanged) {
 			t.Fatalf("expiry with stale %s: %v", change, err)
 		}
+	}
+}
+
+func TestCatalogExpiryWithdrawsDueBindingsAndWakesForTheNext(t *testing.T) {
+	ctx := t.Context()
+	store, err := identitystore.Open(ctx, controllerDatabase.Clone(t), 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now().Round(0)
+	binding := func(expires *timestamppb.Timestamp) *recordspb.PolicyBinding {
+		return &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
+			ExpiresAt: expires, Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
+		}}
+	}
+	insertPolicy(t, store, identitystore.Binding, "due", binding(timestamppb.New(now.Add(-time.Second))))
+	insertPolicy(t, store, identitystore.Binding, "later", binding(timestamppb.New(now.Add(4*time.Second))))
+	insertPolicy(t, store, identitystore.Binding, "standing", binding(nil))
+	remaining := func() []string {
+		t.Helper()
+		records, err := store.Policies(ctx, identitystore.Binding)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, record := range records {
+			names = append(names, record.Name)
+		}
+		slices.Sort(names)
+		return names
+	}
+
+	sweep := time.Hour
+	if next, err := expireCatalogBindings(ctx, store, sweep, now); err != nil || next != 4*time.Second {
+		t.Fatalf("first pass = %v, %v; want to wake when the next binding expires", next, err)
+	}
+	if got := remaining(); !slices.Equal(got, []string{"later", "standing"}) {
+		t.Fatalf("bindings after the first pass = %v", got)
+	}
+	if next, err := expireCatalogBindings(ctx, store, sweep, now.Add(4*time.Second)); err != nil || next != sweep {
+		t.Fatalf("second pass = %v, %v; want the sweep interval", next, err)
+	}
+	if got := remaining(); !slices.Equal(got, []string{"standing"}) {
+		t.Fatalf("bindings after the second pass = %v", got)
 	}
 }
 

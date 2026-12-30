@@ -92,8 +92,8 @@ Never restore either schema independently.
 2. **Removals.** First stop serving code from using a column or table and let old Pods leave the
    Deployment. Drop it in a later migration.
 
-`//agentplane/controlplane/session_dispatcher/migrations:test_migrations` covers fresh schema creation,
-idempotent application and concurrent migrations.
+[`postgres/migrate`](../../postgres/migrate/README.md) tests idempotent application and the lock that serializes
+concurrent migrators; `migrations:upgrade_integration_test` covers this schema's upgrades.
 
 The background migration runner and the App-only `MigrationService.WatchMigrations` share a separate pool of
 up to two connections per replica.
