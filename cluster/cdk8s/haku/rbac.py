@@ -62,13 +62,13 @@ def chart(app: App) -> Chart:
     # Haku's only write-capable RBAC. Deliberately an explicit resource allowlist with NO
     # httproutes/gateways/networkpolicies -- Haku must never open a public door or loosen its own
     # fences. Invariants + full enforcement inventory: haku/docs/security.md.
-    admin = access.HAKU_SANDBOX.ref()
+    admin = access.HAKU_SANDBOX
     k8s.KubeRole(
         chart,
         "admin-role",
         metadata=k8s.ObjectMeta(
             name=admin.name,
-            namespace=NAMESPACE,
+            namespace=admin.namespace,
             annotations={
                 "description": (
                     "Full CRUD within the haku-sandbox compute sandbox (mirrors the claude-sandbox `admin` Role): "
@@ -112,8 +112,8 @@ def chart(app: App) -> Chart:
     k8s.KubeRoleBinding(
         chart,
         "haku-binding",
-        metadata=k8s.ObjectMeta(name="haku", namespace=NAMESPACE),
-        role_ref=admin,
+        metadata=k8s.ObjectMeta(name="haku", namespace=admin.namespace),
+        role_ref=admin.ref(),
         subjects=[access.HAKU_SERVICE_ACCOUNT.k8s(), access.HAKU_CONSOLE.k8s()],
     )
     k8s.KubeRoleBinding(
@@ -121,7 +121,7 @@ def chart(app: App) -> Chart:
         "oidc-binding",
         metadata=k8s.ObjectMeta(
             name="haku-oidc-secret-reader",
-            namespace=NAMESPACE,
+            namespace=admin.namespace,
             annotations={
                 "description": (
                     "Binds haku-sandbox-admin to the OIDC group oidc-ksbx-groups:haku — the group "
@@ -130,7 +130,7 @@ def chart(app: App) -> Chart:
                 )
             },
         ),
-        role_ref=admin,
+        role_ref=admin.ref(),
         subjects=[access.HAKU_OIDC.k8s()],
     )
     # Shared by everything in haku-sandbox: the managed-agent worker, haku-ui, AND the sandbox warm

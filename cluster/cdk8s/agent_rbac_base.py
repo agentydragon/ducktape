@@ -12,7 +12,7 @@ from cdk8s import App, Chart
 from cdk8s_plus_34 import k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 
-from cluster.cdk8s import namespaces
+from cluster.cdk8s import agent_access_profiles as access, namespaces
 from cluster.cdk8s.container_resources import quantities, sandbox_limits
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
 from cluster.cdk8s.kyverno.janitor import ApiResource, janitor
@@ -355,7 +355,7 @@ def _add_cluster_roles(chart: Chart) -> None:
     )
     # pods/log and configmaps are granted via namespaced RoleBindings to logs-configmaps-reader
     # in monitoring, kube-system, flux-system, grocy-sf, grocy-vallejo, airlock, authentik.
-    _cluster_role(chart, "cluster-diagnostics-reader", *diagnostics_rules)
+    _cluster_role(chart, access.CLUSTER_READER.name, *diagnostics_rules)
     # Pod logs explicitly classified as safe for durable agent access. Additive to
     # agent-readable-namespace-metadata; grants only the Kubernetes log subresource. A Namespace
     # classified LOGS in namespace_access receives both Flux-owned bindings.
@@ -396,10 +396,10 @@ def _add_cluster_roles(chart: Chart) -> None:
     # inventory for presets that must not hold cluster-diagnostics-reader, which also exposes all
     # Pods, PVs, RBAC and webhooks. Node inventory excludes nodes/proxy, node logs and metrics.
     # TODO: drop the retired workload's `public-coder-agent-` prefix in a staged rename.
-    _cluster_role(chart, "public-coder-agent-node-reader", _read("", "nodes"))
+    _cluster_role(chart, access.NODE_READER.name, _read("", "nodes"))
     _cluster_role(
         chart,
-        "public-coder-agent-cluster-metadata-reader",
+        access.CLUSTER_METADATA_READER.name,
         _read("apiextensions.k8s.io", "customresourcedefinitions"),
         k8s.PolicyRule(api_groups=["metrics.k8s.io"], resources=["nodes"], verbs=["get", "list"]),
     )

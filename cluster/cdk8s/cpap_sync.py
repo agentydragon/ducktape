@@ -135,13 +135,17 @@ def chart(app: App) -> Chart:
     Role(
         chart,
         "gateway-reader",
-        metadata=ApiObjectMetadata(name=agent_access_profiles.CPAP_GATEWAY.name, namespace=NAMESPACE),
+        metadata=ApiObjectMetadata(
+            name=agent_access_profiles.CPAP_GATEWAY.name, namespace=agent_access_profiles.CPAP_GATEWAY.namespace
+        ),
         rules=[
             RolePolicyRule(resources=[named_resource("kubevirt.io", kind, _GATEWAY)], verbs=["get"])
             for kind in ("virtualmachines", "virtualmachineinstances")
         ],
     )
-    agent_access_profiles.bind_static_role(chart, agent_access_profiles.CPAP_GATEWAY)
+    agent_access_profiles.bind_static_role(
+        chart, agent_access_profiles.CPAP_GATEWAY, agent_access_profiles.HAKU_IDENTITIES
+    )
     # The GitLab Workspace reflects the project writer into this namespace.
     k8s.KubeServiceAccount(
         chart,

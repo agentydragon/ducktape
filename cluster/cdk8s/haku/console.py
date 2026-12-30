@@ -134,13 +134,13 @@ class Console(Construct):
         # Narrow metadata/configuration diagnostics for the agents. Not
         # namespace-diagnostics-reader: that broader role includes pods/log, and console
         # logs can contain operator and personal-service data.
-        diagnostics = "agent-haku-console-metadata-reader"
+        diagnostics = access.HAKU_CONSOLE_READER
         role = Role(
             self,
             "diagnostics-role",
             metadata=ApiObjectMetadata(
-                name=diagnostics,
-                namespace=NAMESPACE,
+                name=diagnostics.name,
+                namespace=diagnostics.namespace,
                 annotations={"description": "Read-only Console workload, event, and public ConfigMap metadata."},
             ),
             rules=[
@@ -159,15 +159,15 @@ class Console(Construct):
             self,
             "diagnostics-rolebinding",
             metadata=ApiObjectMetadata(
-                name=diagnostics,
-                namespace=NAMESPACE,
+                name=diagnostics.name,
+                namespace=diagnostics.namespace,
                 annotations={"description": "Binds Haku and public-coder to narrow Console metadata diagnostics."},
             ),
             role=role,
         ).add_subjects(
             *[
                 subject.imported(self, f"diagnostics-subject-{index}")
-                for index, subject in enumerate(access.profile_subjects(access.HAKU_CONSOLE_READER))
+                for index, subject in enumerate((*access.HAKU_IDENTITIES, access.CLAUDE_AI))
             ]
         )
         # Consumer-owned referent identity for source-approved external credentials.
