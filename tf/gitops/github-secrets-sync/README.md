@@ -25,8 +25,7 @@ the Authentik and Attic rotators in `agents-infra` and `nix-cache`, and the
 Metadata read is implicit. Split credentials by responsibility before reducing
 shared grants. On 403, inspect `X-Accepted-GitHub-Permissions` for the failing
 endpoint. For `GET /repos/agentydragon/ducktape/actions/variables/PROPS_REGISTRY_URL`
-look for `actions_variables`. Keep the variable’s import block until state
-`github_secrets_sync` contains `ducktape:PROPS_REGISTRY_URL`.
+look for `actions_variables`.
 
 ## Credential handoff
 
