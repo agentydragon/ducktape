@@ -36,6 +36,7 @@ def grafana_dashboard_visual_test(name, dashboard, src = "//grafana/visual_tests
             "//devinfra/testing:undeclared_outputs",
             "//devinfra/testing:pytest_outputs",
             "//testing/frontend_visual:capture",
+            "//testing/frontend_visual:page_capture",
             "@pypi//playwright",
             "@pypi//pytest",
             "@pypi//pytest_asyncio",

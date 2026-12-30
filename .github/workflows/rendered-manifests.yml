@@ -1,0 +1,128 @@
+# Dry run of the rendered-manifests pipeline (cluster/rendered/README.md).
+#
+# A devel push renders the tree Flux reads and commits it to the `rendered` branch. A
+# same-repository pull request renders its merge commit and that commit's base, pushes
+# both to `rendered-pr/<number>`, and reports their diff in one PR comment. Nothing deploys
+# from these branches yet: Flux still reads devel.
+name: Rendered manifests
+
+on:
+  push:
+    branches: [devel]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+# A devel render queues behind the one in flight; GitHub keeps only the newest pending
+# run, and the publisher refuses to move the branch backwards. A pull request's newer
+# push replaces its older render.
+concurrency:
+  group: rendered-manifests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render
+    # Fork pull requests get no repository secrets, so they have no render.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Launcher actions, helpers, rc imports and pins. bb remote checks out the full
+          # commit on the BuildBuddy runner.
+          sparse-checkout: |
+            .github/actions
+            devinfra/bazel
+            devinfra/buildbuddy/ci
+            devinfra/ci
+            nix
+
+      - name: Install pinned BuildBuddy CLIs
+        run: |
+          python3 devinfra/buildbuddy/ci/install_clis.py \
+            --pins nix/artifact-pins.json --bin-dir "$RUNNER_TEMP/buildbuddy-bin"
+          echo "$RUNNER_TEMP/buildbuddy-bin" >> "$GITHUB_PATH"
+
+      # On a pull request github.sha is the merge commit, whose first parent is the base.
+      - name: Render on BuildBuddy
+        uses: ./.github/actions/bb-remote
+        with:
+          run_from_commit: ${{ github.sha }}
+          script: python3 -m cluster.rendered.render ${{ github.event_name == 'pull_request' && '--with-first-parent' || '' }}
+
+      # The tars are artifacts of the outer runner invocation, which bb names only in its log.
+      - name: Download rendered trees
+        run: |
+          log="$RUNNER_TEMP/bb-remote-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB.log"
+          invocation=$(grep -om1 'Streaming remote runner logs to: .*/invocation/[0-9a-f-]*' "$log" | sed 's|.*/||')
+          bbapi artifact download "$invocation" '*/rendered-*.tar' --all -o "$RUNNER_TEMP/rendered"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rendered-trees
+          path: ${{ runner.temp }}/rendered/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Every commit, no trees or files: the publisher compares commit ancestry and reads
+      # the few trees it needs on demand. The working tree holds only the publisher.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: tree:0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            cluster/rendered/
+            cluster/cdk8s/manifest_roots.py
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: rendered-trees
+          path: ${{ runner.temp }}/rendered
+
+      - name: Publish the rendered branch
+        if: github.event_name == 'push'
+        run: >-
+          python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
+          branch --branch rendered --source "$GITHUB_SHA"
+
+      - name: Publish the pull request render
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: >-
+          python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
+          pull-request --repository "$GITHUB_REPOSITORY" --number "$NUMBER" --head-source "$GITHUB_SHA"
+
+  remove-pull-request-branch:
+    name: Remove the closed pull request's branch
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REF: heads/rendered-pr/${{ github.event.pull_request.number }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/$REF" --silent; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/$REF"
+          fi

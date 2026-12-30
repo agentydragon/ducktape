@@ -88,6 +88,7 @@ py_test(
         "//agentplane/app/testing:session_test_support",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/frontend/sessions/testing:history_interactions",
         "//agentplane/history_service/testing:history",
         "//agentplane/proto:event_pb2",

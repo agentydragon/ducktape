@@ -92,26 +92,6 @@ it("leaves a cursor absent when local storage cannot persist it", async () => {
   expect((await restoredStore("session")).dispatchWatchResumeToken("session", ["a"])).toBeNull();
 });
 
-it("keeps lost cursor coverage visible across receipt storage failures and reloads", async () => {
-  const store = await restoredStore("session");
-  await store.remember(COMMAND);
-  await store.recordDispatchWatchCoverageLoss();
-  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
-    throw new DOMException("storage full", "QuotaExceededError");
-  });
-
-  expect(
-    await store.acknowledgeDispatch(COMMAND, dispatch(COMMAND, DeliveryState.FAILED, "2026-10-14T12:00:02Z"))
-  ).toBe(false);
-  expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
-  expect(store.getSnapshot().error).toContain("storage full");
-
-  const unsubscribe = store.subscribe(() => {});
-  expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
-  unsubscribe();
-  expect((await restoredStore("session")).getSnapshot().dispatchWatchCoverageLost).toBe(true);
-});
-
 it("does not resurrect local input when replay wins the race with its HTTP response", async () => {
   const store = await restoredStore("session");
   await store.remember(COMMAND);

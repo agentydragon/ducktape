@@ -154,6 +154,8 @@ The retained ServiceAccount's direct Kubernetes access includes:
   Haku.
 - Read-only KubeVirt VM/VMI views, plus the VMI `console` subresource, in **agentplane-staging** (`claude-ai-sandbox-reader`), so a read-only
   check needs no approval.
+- Read-only `get/list/watch` on the staging Agentplane policy declarations (`agentplane-policy-reader`, the same
+  Role the presets' shared-diagnostics grant binds), for example to read an Identity's record UID.
 - `get` on one explicitly named Secret: `agentplane-staging/coinbase-api-credentials`
   (the view-only Coinbase CDP key).
   No general Secret enumeration or staging login access.

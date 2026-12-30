@@ -17,7 +17,7 @@ from util.db_url import render_postgresql_url
 # URL scheme; nothing imports it directly, so Gazelle cannot see the dependency.
 # gazelle:include_dep @pypi//psycopg
 
-_MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 # Arbitrary fixed key, unique to this lock's purpose (no meaning beyond that). The release Job
 # normally has one Pod, but the transaction-scoped advisory lock also makes a deliberate retry or
@@ -35,7 +35,7 @@ class MigrationSettings(BaseSettings):
 
 def run_migrations_for_connection(conn: Any) -> None:
     conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _MIGRATION_LOCK_KEY})
-    upgrade(conn, _MIGRATIONS_DIR, metadata=metadata)
+    upgrade(conn, MIGRATIONS_DIR, metadata=metadata)
     verify_schema_for_connection(conn)
 
 

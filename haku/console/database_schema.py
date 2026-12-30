@@ -31,7 +31,6 @@ from haku.console.identity.agent import (
     EnrollmentPhase,
 )
 from haku.console.identity.operator_identity import OperatorStatus
-from haku.console.tool_calls import ToolCallStatus
 from util.sqlalchemy_types import StrEnumColumn
 
 
@@ -469,72 +468,6 @@ class AuthorizationGrant(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-class KubernetesGrantRow(Base):
-    """Retained storage mapping for historical Kubernetes grant rows.
-
-    The grants feature is retired, but its operator-authored Postgres records are not disposable.
-    Keep their table in metadata for schema verification and migration safety; there is no runtime
-    repository or authorization path for this table.
-    """
-
-    __tablename__ = "kubernetes_grants"
-    __table_args__ = (
-        CheckConstraint("btrim(source_tool_call_id) <> ''", name="ck_kubernetes_grants_source_tool_call_nonempty"),
-        CheckConstraint(
-            "(principal_kind = 'agent' AND principal_agent_id IS NOT NULL "
-            "AND principal_access_profile_id IS NULL) OR "
-            "(principal_kind = 'access_profile' AND principal_agent_id IS NULL "
-            "AND principal_access_profile_id IS NOT NULL)",
-            name="ck_kubernetes_grants_principal_shape",
-        ),
-        CheckConstraint(
-            "expires_at IS NULL OR expires_at > created_at", name="ck_kubernetes_grants_expiration_after_creation"
-        ),
-        CheckConstraint(
-            "(ended_at IS NOT NULL OR end_reason IS NULL) AND (end_reason IS NULL OR btrim(end_reason) <> '')",
-            name="ck_kubernetes_grants_end_shape",
-        ),
-        Index("idx_kubernetes_grants_source_tool_call", "source_tool_call_id"),
-        CheckConstraint(
-            "jsonb_typeof(rules) = 'array' AND jsonb_array_length(rules) > 0",
-            name="ck_kubernetes_grants_rules_nonempty",
-        ),
-        CheckConstraint(
-            "jsonb_typeof(scope) = 'object' "
-            "AND scope ? 'kind' "
-            "AND scope->>'kind' IN ('namespaces', 'all_namespaces', 'cluster', 'non_resource') "
-            "AND ((scope->>'kind' = 'namespaces' "
-            "AND scope ? 'namespaces' "
-            "AND jsonb_typeof(scope->'namespaces') = 'array' "
-            "AND jsonb_array_length(scope->'namespaces') > 0) "
-            "OR (scope->>'kind' <> 'namespaces' AND NOT (scope ? 'namespaces')))",
-            name="ck_kubernetes_grants_scope_shape",
-        ),
-        Index("idx_kubernetes_grants_owner_expiry", "owner_agent_id", "expires_at"),
-        Index("idx_kubernetes_grants_agent_principal_expiry", "principal_agent_id", "expires_at"),
-        Index("idx_kubernetes_grants_access_profile_principal_expiry", "principal_access_profile_id", "expires_at"),
-    )
-
-    grant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
-    owner_agent_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("agents.agent_id", ondelete="RESTRICT"), nullable=False
-    )
-    principal_kind: Mapped[str] = mapped_column(Text, nullable=False)
-    principal_agent_id: Mapped[UUID | None] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("agents.agent_id", ondelete="RESTRICT"), nullable=True
-    )
-    principal_access_profile_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    source_tool_call_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("mcp_tool_calls.tool_call_id", ondelete="RESTRICT"), nullable=False
-    )
-    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    expires_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    ended_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    end_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    scope: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
-    rules: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
-
-
 class StaticCredential(Base):
     __tablename__ = "static_credentials"
     __table_args__ = (
@@ -551,66 +484,6 @@ class StaticCredential(Base):
     secret_reference: Mapped[str] = mapped_column(Text, nullable=False)
     credential_fingerprint: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-
-
-class McpToolCall(Base):
-    __tablename__ = "mcp_tool_calls"
-    __table_args__ = (
-        Index("idx_mcp_tool_calls_created_at", "created_at"),
-        CheckConstraint(
-            "decision_note IS NULL OR char_length(decision_note) <= 4096", name="ck_mcp_tool_calls_decision_note_length"
-        ),
-    )
-
-    tool_call_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    server_id: Mapped[str] = mapped_column(Text, nullable=False)
-    tool_name: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[ToolCallStatus] = mapped_column(
-        StrEnumColumn(ToolCallStatus, name="tool_call_status"), nullable=False
-    )
-    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    arguments_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
-    rationale: Mapped[str] = mapped_column(Text, nullable=False)
-    title: Mapped[str | None] = mapped_column(Text, nullable=True)
-    result_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    decision_operator_id: Mapped[UUID | None] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("operators.operator_id", ondelete="RESTRICT"), nullable=True
-    )
-    withdrawal_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    approval_policy_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    auto_approval_evaluation: Mapped[str | None] = mapped_column(Text, nullable=True)
-    approved_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-
-class McpToolCallPrincipal(Base):
-    __tablename__ = "mcp_tool_call_principals"
-    __table_args__ = (
-        CheckConstraint(
-            "num_nonnulls(operator_id, binding_id) = 1", name="ck_mcp_tool_call_principals_exactly_one_variant"
-        ),
-        CheckConstraint(
-            "session_id IS NULL OR binding_id IS NOT NULL", name="ck_mcp_tool_call_principals_session_agent"
-        ),
-        Index("idx_mcp_tool_call_principals_operator_id", "operator_id"),
-        Index("idx_mcp_tool_call_principals_binding_id", "binding_id"),
-        Index("idx_mcp_tool_call_principals_session_id", "session_id"),
-    )
-
-    tool_call_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("mcp_tool_calls.tool_call_id", ondelete="CASCADE"), primary_key=True
-    )
-    operator_id: Mapped[UUID | None] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("operators.operator_id", ondelete="RESTRICT"), nullable=True
-    )
-    binding_id: Mapped[UUID | None] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("credential_bindings.binding_id", ondelete="RESTRICT"), nullable=True
-    )
-    # Historical: the hosted session this audit row named before the console dropped hosted-session
-    # runtime. No longer FK-enforced against a live table; kept as an inert audit field.
-    session_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
 
 
 class OperatorLoginFlow(Base):

@@ -25,7 +25,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecSourceRe
 from cluster.cdk8s import agent_access_profiles as access, namespaces
 from cluster.cdk8s.flux import DUCKTAPE_SOURCE, NAMESPACE, Kustomization, flux_kustomization
 from cluster.cdk8s.generation import write_charts
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
+from cluster.cdk8s.manifest_roots import FLUX_SOURCE_ROOTS, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.plaid_mcp import finance_config
 
@@ -48,7 +48,6 @@ BRANCH = "devel"
 # measurement while still bounding one attempt. It is unrelated to the 2m-30m `Kustomization.spec.timeout`s,
 # which bound an apply.
 CLONE_TIMEOUT = "5m"
-TF_GITOPS_ROOT = "tf/gitops"  # tofu-controller Terraform modules (terraform.py)
 _FINANCE_READER_SECRET = "finance-agent-flux"
 _FINANCE_SOURCE = "finance-agent"
 _SPEND_POLICY_APPLIER = "plaid-spend-config-applier"
@@ -137,18 +136,8 @@ def chart(app: App) -> Chart:
             interval="30m",
             timeout=CLONE_TIMEOUT,
             ref=GitRepositorySpecRef(branch=BRANCH),
-            sparse_checkout=[
-                f"{HAND_WRITTEN_ROOT}/",
-                f"{GENERATED_ROOT}/",
-                f"{PARKED_ROOT}/",
-                # sparseCheckout accepts directories, so this brings the encrypted shared-credential
-                # subtree into the source artifact. ai-session-archive's ArtifactGenerator still
-                # copies only session-backup.yaml into its own Kustomize directory; omitting this
-                # source would make that exact-file copy fail.
-                "secrets/shared/",
-                "props/deploy/",
-                f"{TF_GITOPS_ROOT}/",
-            ],
+            # sparseCheckout accepts directories.
+            sparse_checkout=[f"{root}/" for root in FLUX_SOURCE_ROOTS],
             url=REPOSITORY_URL,
         ),
     )

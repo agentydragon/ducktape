@@ -100,8 +100,7 @@ up to two connections per replica.
 
 ### Dispatch retention
 
-Environment deletion retains the original commands. Watch and page cursors below
-`dispatch_watch_retention.pruned_through` require a fresh snapshot.
+Environment deletion retains the original commands.
 
 The [Dispatcher schema](migrations/00077_baseline.sql) stores numeric protobuf enums
 and typed service proofs. Sessions and dispatches record `service_spiffe_id` and, for
@@ -163,8 +162,9 @@ does not read History or deliver conversation content.
 
 ## Mailbox storage
 
-The Dispatcher reads and writes entries through the `mailbox_item` view. Its sender columns are
-`sender_environment_name` and `sender_environment_uid`.
+The Dispatcher reads and writes entries through the `mailbox_item` view. It identifies a message's
+sender by `sender_identity_uid` and `sender_environment_uid`; responses take the names from the
+process-local Identity and Environment views.
 
 The mailbox splits each entry into immutable bytes or text in `mailbox_content` and a
 `mailbox_delivery` with its Session, cursor, timestamp, subscription matches or sender metadata.

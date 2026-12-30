@@ -14,7 +14,9 @@ binding names the `basic` and `github-agentydragon-agent` egress `PolicySet`s am
 initialization script, and a Codex Session default. Staging also publishes `public-coder-ducktape` and
 `public-coder-ducktape-ssd`; the latter allocates its Volumes in the SSD pool while
 retaining the same Identity and Session setup. Each group of staging presets acts as one Identity (`public-coder`,
-`haku`, `finance-agent`), so a group's Sessions can send each other inbox messages without a grant.
+`haku`, `finance-agent`), so a group's Sessions can send each other inbox messages without a grant. Binding the
+`send-to-<group>` `PolicySet` lets another Identity's Sessions send inbox messages to that group's Sessions; no binding
+names one yet.
 
 ## Split and ownership
 

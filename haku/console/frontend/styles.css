@@ -409,14 +409,13 @@
   overflow-wrap: anywhere;
 }
 
-.haku-shell-mono,
 .haku-shell-disclosure code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   font-size: 0.82rem;
 }
 
 /* CodeBlock's CodeMirror wrapper. The `.cm-editor` inside carries the border/bg/radius
-   (code_block.tsx's HAKU_THEME); the json/yaml token hues come from the --haku-json-* vars via
+   (code_block.tsx's HAKU_THEME); the json token hues come from the --haku-json-* vars via
    CodeMirror's HighlightStyle. */
 .haku-codeblock {
   margin: 0;
@@ -440,11 +439,6 @@
   color: var(--mantine-color-dimmed);
   font-size: 0.82rem;
   font-weight: 600;
-}
-
-/* Fields revealed under a disclosure (e.g. the Metadata block) need room below the summary. */
-.haku-shell-disclosure-body {
-  margin-top: 0.55rem;
 }
 
 @media (max-width: 520px) {

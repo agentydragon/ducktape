@@ -13,16 +13,6 @@ visual("test_session_recovery_messages", "both", async (page, capture) => {
   await capture();
 });
 
-visual("test_dispatch_coverage_loss_alert", "both", async (page, capture) => {
-  await mount(page, "/sessions/" + IDLE_SESSION);
-  await page.evaluate((value) => window.sessionScenesVisual.recordDispatchCoverageLoss(value), IDLE_SESSION);
-  const alert = page
-    .getByRole("alert")
-    .filter({ hasText: "Some earlier delivery updates or deletions may be missing" });
-  await expect(alert).toBeVisible();
-  await capture();
-});
-
 visual("test_session_recovery_tools", desktop, async (page, capture) => {
   await page.evaluate((value) => window.sessionScenesVisual.recovery(value), "tools" as const);
   await mount(page, "/sessions/" + IDLE_SESSION);
@@ -112,6 +102,8 @@ for (const environment of ["suspended-environment", "pending-environment"] as co
     await expect(page.getByRole("button", { name: "Resume Environment", exact: true })).toHaveCount(0);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill("Continue the conversation");
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    // The Drafts button is marked until the typed text has synced.
+    await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();
     await capture();
     await page.getByRole("button", { name: "More", exact: true }).click();
     await expect(page.getByRole("menu").getByText(`Environment: ${environment}`, { exact: true })).toBeVisible();

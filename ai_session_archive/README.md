@@ -121,6 +121,14 @@ and optional `FRONTEND_DIR`. The web process neither migrates nor imports.
 - `/?view=import-progress` shows machine, snapshot, file and Codex metadata
   detail. **Synced** means no pending or failed import work.
 
+## Compatibility
+
+- **Runs:** one instance in the ducktape cluster, namespace `session-backup`: the web Deployment and one import
+  CronJob per workstation. They use separate images.
+- **Cut:** `fast`. The database is a projection of Restic, but rebuild it only after checking snapshot coverage.
+- **Outside:** transcripts in Restic keep the format of the Claude Code or Codex version that wrote them.
+- **Keep:** parsers for those formats.
+
 ## Transcript presentation
 
 [Archive adapters](frontend/transcript-rows.ts) own grouping and pairing.

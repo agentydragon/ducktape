@@ -193,7 +193,7 @@ service SessionDispatcherService {
   }
   // Current Dispatch rows of a Session or Environment, followed by versioned row updates.
   // CaughtUp checkpoints may repeat; every frame carries a resumable position. No token requests
-  // a fresh snapshot. Cursors below the retained legacy floor return OUT_OF_RANGE; surface the loss and resync.
+  // a fresh snapshot.
   rpc WatchDispatches(WatchDispatchesRequest) returns (stream WatchDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -280,9 +280,8 @@ service SessionDispatcherService {
   // An Identity workload sends as itself: its credential names the sender and its Environment, and the
   // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
   // Identity without a grant; any other Identity needs a Session grant with `OPERATION_SEND_INBOX_MESSAGE` on the
-  // Session's execution Identity, else `PERMISSION_DENIED`. A Dispatcher service caller
-  // supplies an already verified sender UID. Names, when supplied with UIDs,
-  // are checked labels. A retry retains the first message's attribution.
+  // Session's execution Identity, else `PERMISSION_DENIED`. A service caller gets `PERMISSION_DENIED`.
+  // A retry retains the first message's attribution.
   rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
@@ -661,7 +660,7 @@ message Session {
   reserved "harness", "initial_executor", "environment_hosted", "central_sampler_v1";
   // Current placement, or last placement when status.detached is true.
   agentplane.proto.SessionPlacement placement = 12;
-  // Positive for a versioned attachment. Zero means an older server omitted it.
+  // Starts at one and advances on each native handoff.
   int64 placement_generation = 17;
   reserved 15;
   reserved "execution_identity";
@@ -906,16 +905,16 @@ message MailboxEvent {
 message MailboxMessage {
   // Assigned by the Dispatcher; ignored in an append request.
   string message_id = 1;
-  // The verified sender Identity. Environment provenance is separate from the sender.
+  // The verified sender Identity, stored by UID. Its name is the Identity's current name, empty
+  // once the Identity is deleted. Environment provenance is separate from the sender.
+  // Set by the Dispatcher; an append request leaves it unset.
   agentplane.proto.Identity sender = 2;
   reserved 3, 7;
   reserved "sender_sandbox", "sender_sandbox_uid";
-  // The sender's Environment name at append time, looked up by sender_environment_uid.
-  // A service may omit it.
+  // The current name of the Environment sender_environment_uid names, empty once it is deleted.
   string sender_environment_name = 8;
-  // The sender's Environment UID at append time: required from a service, taken from a
-  // direct workload credential, absent for a delegated sender. Never resolve a missing UID by name.
-  // Identity callers must leave every Environment field unset.
+  // The sender's Environment UID at append time: taken from a direct workload credential,
+  // absent for a delegated sender. An append request leaves every Environment field unset.
   string sender_environment_uid = 9;
   // Unique per sender and Session mailbox.
   string idempotency_key = 4;

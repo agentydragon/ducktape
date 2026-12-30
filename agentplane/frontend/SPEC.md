@@ -313,7 +313,7 @@ The state opens its reason without resizing the message row. Admissions and canc
 the conversation are available in Delivery history.
 Through a workset watch outage, these commands stay on screen, dimmed under "Last seen" past the
 topbar's grace, and the topbar's spinner names the Session commands stream. The browser reports clipped
-active work or issues, and expired receipt coverage. When a reason is abbreviated, the browser reads the
+active work or issues. When a reason is abbreviated, the browser reads the
 full retained reason by command ID.
 
 An operator can acknowledge a failed or unknown Dispatcher delivery issue. The App stores the
@@ -363,7 +363,7 @@ wrapping badges. A badge shows when the last binding expires and omits the count
 binding is permanent. Hover or focus previews the rules and the active bindings that provide
 the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
 in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
-the binding row shows the expiry. The Environment Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
+the binding row shows the expiry. The Identities list shows each Identity's policy set summary in a column. The Environment Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
 The Identity view revokes only the Identity's own grants, those labeled with its UID; Flux-applied
 bindings stay read-only.
 
@@ -374,8 +374,8 @@ Identity and policy watches as § Waiting and stale content says. A draft surviv
 An Environment launch suggests the first preset-derived name available for both an Environment and an Identity.
 The Identity field suggests the Environment name, adding a numeric suffix if a manually entered name is
 already an Identity. Choosing an existing Identity in that field creates only the Environment and leaves
-that Identity and its grants unchanged, including when the launch fails. Show its current bindings,
-referenced policy sets, expirations and other Environments using that UID read-only. Preset grants
+that Identity and its grants unchanged, including when the launch fails. Show the same policy set summary
+and the other Environments using that UID read-only. Preset grants
 apply only to a new Identity. A preset that names an Identity prefills that Identity instead, and its launch
 is refused while no Identity has that name; the form never creates one in its place. Launch and rebind requests
 carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the
@@ -503,8 +503,7 @@ also covers the clean closure of an expected watch lease renewal. The label give
 the watch has applied a checkpoint, as the states shown until then were stored earlier. Each
 connection has one minute to reach its first checkpoint before the browser reports a timeout and
 retries. Nothing is marked once no command is left to watch. Previously saved receipts remain
-visible, and History continues to supply command outcomes. A warning about expired deletion
-coverage remains after recovery.
+visible, and History continues to supply command outcomes.
 
 ## Environment resources
 
@@ -540,6 +539,9 @@ the last choices stay visible but cannot be selected.
 
 Choose whether a new Environment **Runs on** a Pod or a VM. A Pod needs CPU and memory requests
 and limits, which a preset fills in; EnvironmentService checks the quantities. A VM has one fixed size.
+**Pod resources** and **Volumes** start collapsed. Collapsed, each shows a one-line summary of
+its values, or names what a launch still needs (an empty CPU or memory field, a pool, a capacity,
+a volume to reuse) in red.
 
 A launch always attaches a workspace and a harness store. For each, choose **Create new**
 in a storage pool or **Use existing**, which offers only volumes whose layout the Pod or VM can mount. Both start on **Create new**;

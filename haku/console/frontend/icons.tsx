@@ -9,8 +9,6 @@ import IconSettings from "@tabler/icons-react/dist/esm/icons/IconSettings.mjs";
 import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import type { JSX, ComponentProps } from "react";
 
-export { default as SyncErrorIcon } from "@tabler/icons-react/dist/esm/icons/IconAlertTriangle.mjs";
-export { default as SyncCurrentIcon } from "@tabler/icons-react/dist/esm/icons/IconCircleCheck.mjs";
 export { default as ListIcon } from "@tabler/icons-react/dist/esm/icons/IconList.mjs";
 export { default as ListDetailsIcon } from "@tabler/icons-react/dist/esm/icons/IconListDetails.mjs";
 
@@ -46,7 +44,7 @@ export function CameraIcon(props: TablerIconProps): JSX.Element {
   return <IconCamera size={20} {...props} />;
 }
 
-/** Clock — the shell's session-expiry control, and a pending tool call's status marker. */
+/** Clock — the shell's session-expiry control. */
 export function ClockIcon(props: TablerIconProps): JSX.Element {
   return <IconClock size={20} {...props} />;
 }

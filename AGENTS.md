@@ -50,7 +50,7 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 
 - **Consumer scope.** Unless stated otherwise, Ducktape and `agentydragon/gaffer-private` are the only repositories that consume Ducktape code. Check both for callers, including services and integrations they configure. If neither relies on a technical detail (for example, the shape of a service error), you can change it without a compatibility shim. The repository owner also uses these systems directly. Account for operator workflows such as reading errors or invoking a CLI even when a code search finds no caller.
 - **Refactoring:** search all references (imports, BUILD, CI, docs, Dockerfiles, manifests). Update every caller in the same commit; no transitional shims.
-- **Stored data:** schema changes are new migrations, never edits to landed ones. Never destroy unregenerable user-authored data (repos, notebooks, mailboxes). Roll-safety: <STYLE.md> § General.
+- **Stored data:** schema changes are new migrations, never edits to landed ones, except a squash past the app's [compatibility cut](README.md#compatibility). Never destroy unregenerable user-authored data (repos, notebooks, mailboxes). Roll-safety: <STYLE.md> § General.
 - **Declarative config:** before enabling a managed feature, find existing owners/overlapping providers and keep one. Host scope is explicit (shared module for class-wide, host opt-in for exceptions); ask if unclear.
 
 ## Debug investigations

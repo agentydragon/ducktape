@@ -15,11 +15,14 @@ import { displayableError } from "../transport/client";
 import { useMutationProgress } from "../transport/query";
 import { streamRegistry } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
+import { formatBytes } from "../ui/format_bytes";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
+import { VolumeLabel } from "../references/links";
 import { createVolume, listStoragePools } from "./client";
+import { SummarizedFields } from "./summarized_fields";
 import { LAYOUTS, useVolumeChoices, VolumePicker } from "./volumes";
-import { purposeName } from "./volume_purpose";
+import { purposeName, volumeNoun } from "./volume_purpose";
 
 const VOLUME_CREATE = ["volume", "create"];
 const purposes = [VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE];
@@ -109,38 +112,90 @@ export function useLaunchStorage(workspaceLayout: VolumeLayout): {
     },
     fields: (
       <Stack gap="xs">
-        <SlotFields
-          purpose={VolumePurpose.WORKSPACE}
-          value={workspace}
-          change={setWorkspace}
-          choices={choices}
-          pools={pools}
-        />
-        <SlotFields
-          purpose={VolumePurpose.HARNESS_STORE}
-          value={store}
-          change={setStore}
-          choices={choices}
-          pools={pools}
-        />
+        <SummarizedFields
+          title="Volumes"
+          summary={
+            <>
+              <SlotSummary purpose={VolumePurpose.WORKSPACE} value={workspace} pools={pools} />
+              {" · "}
+              <SlotSummary purpose={VolumePurpose.HARNESS_STORE} value={store} pools={pools} />
+            </>
+          }
+        >
+          <Stack gap="xs">
+            <SlotFields
+              purpose={VolumePurpose.WORKSPACE}
+              value={workspace}
+              change={setWorkspace}
+              choices={choices}
+              pools={pools}
+            />
+            <SlotFields
+              purpose={VolumePurpose.HARNESS_STORE}
+              value={store}
+              change={setStore}
+              choices={choices}
+              pools={pools}
+            />
+            <Link to="/volumes" target="_blank" rel="noopener">
+              View all volumes in a new tab
+            </Link>
+            <details>
+              <summary>Create volume</summary>
+              <ManualCreate pools={pools} />
+            </details>
+          </Stack>
+        </SummarizedFields>
         {choices.selectionError && (
           <Text role="alert" c="red" size="sm">
             {choices.selectionError}
           </Text>
         )}
-        <Link to="/volumes" target="_blank" rel="noopener">
-          View all volumes in a new tab
-        </Link>
-        <details>
-          <summary>Create volume</summary>
-          <ManualCreate pools={pools} />
-        </details>
       </Stack>
     ),
   };
 }
 
 type Pools = ReturnType<typeof useQuery<StoragePool[]>>;
+
+/** Why a slot's pool cannot be used, as its pool field reports it. */
+function poolError(draft: Draft, pools: Pools): string | undefined {
+  if (pools.error) return displayableError(pools.error);
+  if (pools.data?.length === 0) return "No storage pools configured";
+  if (pools.isSuccess && !selectedPool(draft, pools.data) && (draft.poolName || draft.poolUid))
+    return "Pool unavailable: " + (draft.poolName || draft.poolUid);
+  return undefined;
+}
+
+/** What a slot attaches, or what it still needs before a launch. */
+function SlotSummary({ purpose, value, pools }: { purpose: VolumePurpose; value: Slot; pools: Pools }): JSX.Element {
+  const needs = (problem: string) => (
+    <Text span inherit c="red">
+      {purposeName(purpose)}: {problem}
+    </Text>
+  );
+  if (value.reuse)
+    return value.existing ? (
+      <>
+        Reuses <VolumeLabel uid={value.existing} />
+      </>
+    ) : (
+      needs("Choose a volume to reuse")
+    );
+  const { draft } = value;
+  const pool = selectedPool(draft, pools.data);
+  const problem = poolError(draft, pools) ?? (pools.isSuccess && !pool ? "Choose a storage pool" : undefined);
+  if (problem) return needs(problem);
+  const bytes = capacity(draft);
+  if (bytes === null) return needs("Enter a valid capacity");
+  const poolName = pool?.name ?? draft.poolName;
+  return (
+    <>
+      New {formatBytes(bytes)} {volumeNoun(purpose)}
+      {poolName && " on " + poolName}
+    </>
+  );
+}
 
 function SlotFields({
   purpose,
@@ -209,15 +264,7 @@ function VolumeFields({
         rightSection={
           pools.isPending ? <Placeholder waitingFor="Storage pools" since={since} shape="dot" /> : undefined
         }
-        error={
-          pools.error
-            ? displayableError(pools.error)
-            : pools.data?.length === 0
-              ? "No storage pools configured"
-              : pools.isSuccess && !pool && (draft.poolName || draft.poolUid)
-                ? "Pool unavailable: " + (draft.poolName || draft.poolUid)
-                : undefined
-        }
+        error={poolError(draft, pools)}
       />
       {chooseLayout && (
         <Select

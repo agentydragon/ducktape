@@ -16,36 +16,20 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// A continuation only needs the last immutable submission position. All command
-// writers for one Session take sessionLock before allocating their positions.
-type DispatchPageCursor struct {
-	Before, Frontier int64
-}
-
-func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller Caller, limit int, cursor DispatchPageCursor) (*dispatcherpb.ListSessionDispatchesResponse, DispatchPageCursor, error) {
-	if cursor.Before == 0 {
-		// Drain writers that may already have allocated an earlier version.
-		var err error
-		cursor.Frontier, err = s.dispatchWatchFrontier(ctx, 0, false)
-		if err != nil {
-			return nil, DispatchPageCursor{}, err
-		}
-	}
+// ReadDispatchPage reads the page below submission position before, zero for the first page, and
+// returns the continuation position, zero after the last page. A continuation only needs the last
+// immutable submission position: all command writers for one Session take sessionLock before
+// allocating their positions.
+func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller Caller, limit int, before int64) (*dispatcherpb.ListSessionDispatchesResponse, int64, error) {
 	result := &dispatcherpb.ListSessionDispatchesResponse{Coverage: dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS}
-	var next DispatchPageCursor
+	var next int64
 	err := s.snapshot(ctx, func(q *sqlcdb.Queries) error {
 		uid, err := dispatchSessionAddress(ctx, q, sessionID, caller)
 		if err != nil {
 			return err
 		}
-		if cursor.Before != 0 {
-			// Preserve invalidation for page tokens issued below the legacy global cursor floor.
-			if err := validateDispatchCoverage(ctx, q, cursor.Frontier, true); err != nil {
-				return err
-			}
-		}
 		rows, err := q.DispatchPage(ctx, sqlcdb.DispatchPageParams{
-			SessionID: sessionID, EnvironmentUID: uid, Before: cursor.Before, RowLimit: int32(limit + 1),
+			SessionID: sessionID, EnvironmentUID: uid, Before: before, RowLimit: int32(limit + 1),
 		})
 		if err != nil {
 			return err
@@ -53,7 +37,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 		var last int64
 		for _, row := range rows {
 			if len(result.Dispatches) == limit {
-				next = DispatchPageCursor{Before: last, Frontier: cursor.Frontier}
+				next = last
 				break
 			}
 			last = row.Position
