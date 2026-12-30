@@ -16,6 +16,7 @@ ts_visual_test(
     name = "visual_page_test",
     srcs = ["visual_page.test.ts"],
     harness = "visual_page_test.html",
+    publishes_screenshots = False,
     test_rule = vitest_test_for(
         config = "//testing/frontend_visual:vitest_config",
         tsconfig = "//util/frontend:tsconfig",
