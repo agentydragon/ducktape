@@ -4,7 +4,15 @@ import argparse
 import json
 from pathlib import Path
 
-from dashboard.frontend.spend.testing import sustainability
+from dashboard.frontend.spend.testing import sustainability, transactions
+from finance.plaid.spend.allowance import PeriodId, TransactionPeriodId
+from finance.plaid.spend.models import (
+    CompleteSpending,
+    PartialSpending,
+    SpendTransactionsView,
+    TransactionCoverageIssue,
+    TransactionCoverageReason,
+)
 from finance.plaid.spend.reconciliation import ReportStatus
 from finance.plaid.spend.sustainability import SustainabilityView
 
@@ -26,7 +34,7 @@ def _provisional_history_point() -> SustainabilityView:
     )
 
 
-def sustainability_scenarios() -> dict[str, object]:
+def sustainability_scenarios() -> dict[str, dict[str, object]]:
     windows = {
         "all_windows": [sustainability.window(days) for days in (30, 90, 365)],
         "ready": [sustainability.view()],
@@ -49,11 +57,51 @@ def sustainability_scenarios() -> dict[str, object]:
     return {name: sustainability.dashboard(*views).model_dump(mode="json") for name, views in windows.items()}
 
 
+def _incomplete_coverage() -> SpendTransactionsView:
+    view = transactions.view()
+    assert isinstance(view.spending, CompleteSpending)
+    return view.model_copy(
+        update={
+            "spending": PartialSpending(
+                account_issues=[
+                    TransactionCoverageIssue(
+                        account_label="Example Checking", reason=TransactionCoverageReason.DETACHED
+                    )
+                ],
+                recent=view.spending.recent,
+            )
+        }
+    )
+
+
+def transaction_scenarios() -> dict[str, dict[str, object]]:
+    def ledger(
+        *periods: TransactionPeriodId, transaction_ids: set[str] | None = None
+    ) -> dict[TransactionPeriodId, SpendTransactionsView]:
+        return {period: transactions.project_ledger(period, transaction_ids=transaction_ids) for period in periods}
+
+    ledgers: dict[str, dict[TransactionPeriodId, SpendTransactionsView]] = {
+        "all": ledger(PeriodId.ROLLING_7D, PeriodId.ROLLING_30D, PeriodId.CREDIT_CYCLE),
+        "incomplete_coverage": {PeriodId.ROLLING_30D: _incomplete_coverage()},
+        "shipping_and_cafe": ledger(PeriodId.ROLLING_30D, PeriodId.CREDIT_CYCLE, transaction_ids={"shipping", "cafe"}),
+        "full_reversal": ledger(PeriodId.ROLLING_30D, transaction_ids={"reversed-original", "reversal"}),
+    }
+    return {
+        name: {period: view.model_dump(mode="json") for period, view in views.items()}
+        for name, views in ledgers.items()
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sustainability", type=Path, required=True)
+    parser.add_argument("--transactions", type=Path, required=True)
     args = parser.parse_args()
-    args.sustainability.write_text(json.dumps(sustainability_scenarios(), indent=2) + "\n")
+    for path, scenarios in (
+        (args.sustainability, sustainability_scenarios()),
+        (args.transactions, transaction_scenarios()),
+    ):
+        path.write_text(json.dumps(scenarios, indent=2) + "\n")
 
 
 if __name__ == "__main__":

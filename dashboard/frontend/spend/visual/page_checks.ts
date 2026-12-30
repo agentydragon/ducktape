@@ -16,3 +16,9 @@ export async function expectTooltip(tooltip: Locator): Promise<void> {
   await expect(tooltip).toHaveCSS("opacity", "1");
   await inViewport(tooltip);
 }
+
+/** Opens a Mantine accordion item. The mount turns its height transition off. */
+export async function openDisclosure(control: Locator): Promise<void> {
+  await control.click();
+  await expect(control).toHaveAttribute("aria-expanded", "true");
+}

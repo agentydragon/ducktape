@@ -72,25 +72,6 @@ def touch_page(touch_view: VisualPage) -> Page:
     return touch_view.page
 
 
-async def expand_accordion(control: Locator) -> None:
-    await control.click()
-    await expect(control).to_have_attribute("aria-expanded", "true")
-    panel_id = await control.get_attribute("aria-controls")
-    assert panel_id is not None
-    # Wait for this panel's full content height, not unrelated page animations.
-    await control.page.wait_for_function(
-        """id => {
-            const panel = document.getElementById(id);
-            if (!panel || panel.getBoundingClientRect().height === 0) return false;
-            const expanding = panel.getAnimations().some(animation =>
-                animation instanceof CSSTransition && animation.transitionProperty === "height"
-                && animation.playState !== "finished");
-            return !expanding && panel.scrollHeight <= panel.clientHeight + 1;
-        }""",
-        arg=panel_id,
-    )
-
-
 async def select_spend_page(page: Page, label: str) -> None:
     navigation_button = page.get_by_role("button", name="Open page navigation")
     if await navigation_button.is_visible():

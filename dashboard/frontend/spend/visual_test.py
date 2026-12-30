@@ -12,10 +12,8 @@ from datetime import date, timedelta
 import pytest
 import pytest_bazel
 from playwright.async_api import Page, Route, expect
-from python.runfiles import Runfiles
 
 from dashboard.frontend.spend.testing.spend_page import (
-    expand_accordion,
     expect_tooltip_hidden,
     expect_tooltip_rendered,
     select_spend_page,
@@ -627,15 +625,6 @@ async def test_contextual_help_touch(touch_page: Page, dashboard_url: str) -> No
     await expect_tooltip_rendered(tooltip)
     await touch_page.get_by_role("heading", name="Spending over time", exact=True).tap()
     await expect_tooltip_hidden(tooltip)
-
-
-async def test_accordion_readiness_ignores_unrelated_animations(page: Page, runfiles: Runfiles) -> None:
-    await page.set_content(
-        (runfiles.root() / "ducktape/dashboard/frontend/spend/accordion-readiness-fixture.html").read_text()
-    )
-    await expand_accordion(page.get_by_role("button", name="Expand"))
-    await expect(page.locator("#panel")).to_have_css("height", "120px")
-    assert await page.locator("#spinner").evaluate("element => element.getAnimations().length") == 1
 
 
 if __name__ == "__main__":
