@@ -35,8 +35,7 @@ py_wheel(
     },
     python_requires = ">=3.14",
     # SYNC: This is the source wheel dependency list for
-    # nix/packages/default.nix (claude-statusline). Nix temporarily keeps a
-    # pin-gated platformdirs dependency for an older wheel.
+    # nix/packages/default.nix (claude-statusline).
     requires = [
         "ducktape-claude-api",
         "rich",
