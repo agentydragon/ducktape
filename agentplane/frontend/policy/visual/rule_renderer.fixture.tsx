@@ -2,16 +2,16 @@ import { create } from "@bufbuild/protobuf";
 import { Box, Stack, Text, Title } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
-import { CredentialSchema, Target_Method, type Credential } from "../../egress/api/egress_rules_pb";
+import { CredentialSchema, Target_Method, type Credential } from "../../../egress/api/egress_rules_pb";
 import {
   GrantSchema,
   GitPushRule_Operation,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type Grant,
-} from "../../policy/api/policy_types_pb";
-import { mount } from "../testing/mount";
-import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
+} from "../../../policy/api/policy_types_pb";
+import { mount } from "../../testing/mount";
+import { PolicyRulePreview, PolicyRuleRenderer } from "../rule_renderer";
 import "@mantine/core/styles.css";
 
 const credentials: ReadonlyMap<string, Credential> = new Map([

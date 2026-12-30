@@ -1,9 +1,7 @@
-load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
-load("//testing/frontend_visual:ts_visual_test.bzl", "visual_bundle")
 
 package(default_visibility = [
     "//agentplane/app:__subpackages__",
@@ -120,38 +118,6 @@ agentplane_vitest_test(
         "//agentplane/egress/api:egress_rules_pb",
         "//agentplane/policy/api:policy_types_pb",
     ],
-)
-
-ts_library(
-    name = "rule_renderer_visual_harness",
-    testonly = True,
-    srcs = ["rule_renderer_visual.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":metadata",
-        ":rule_renderer",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/egress/api:egress_rules_pb",
-        "//agentplane/frontend/testing:mount",
-        "//agentplane/policy/api:policy_types_pb",
-    ],
-)
-
-visual_bundle(
-    name = "rule_renderer_visual_bundle",
-    entry_point = "rule_renderer_visual.js",
-    output_dir = "rule_renderer_visual",
-    deps = [":rule_renderer_visual_harness"],
-)
-
-copy_file(
-    name = "rule_renderer_visual_index",
-    testonly = True,
-    src = "//testing/frontend_visual:visual_index_html",
-    out = "rule_renderer_visual/index.html",
 )
 
 agentplane_vitest_test(
