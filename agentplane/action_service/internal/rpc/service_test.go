@@ -283,7 +283,7 @@ func TestHistoryPagesTheDecidedRequestsAndCanLeaveOutThoseAPolicyAllowed(t *test
 		"QueryActionRequests": func(limit *int32, cursor *string, excludePolicyAllowed bool) page {
 			t.Helper()
 			request := &action_servicepb.QueryActionRequestsRequest{
-				Limit: limit, Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING, ExcludePolicyAllowed: excludePolicyAllowed,
+				Limit: limit, Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING.Enum(), ExcludePolicyAllowed: excludePolicyAllowed,
 			}
 			if cursor != nil {
 				request.Page = &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: *cursor}
@@ -343,7 +343,7 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 		"a query of an unspecified state":            query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED}}),
 		"a query of a state the API does not define": query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{99}}),
 		"a query of an Action of no group":           query(&action_servicepb.QueryActionRequestsRequest{Name: proto.String("test-action")}),
-		"a query order the API does not define":      query(&action_servicepb.QueryActionRequestsRequest{Order: 99}),
+		"a query order the API does not define":      query(&action_servicepb.QueryActionRequestsRequest{Order: action_servicepb.QueryActionRequestsRequest_Order(99).Enum()}),
 		"a query time before year 1":                 query(&action_servicepb.QueryActionRequestsRequest{CreatedSince: &timestamppb.Timestamp{Seconds: -62135596801}}),
 		"a query cursor the service never gave":      query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: "test-not-a-cursor"}}),
 		"a query after_id that is not a UUID":        query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: "test-not-a-uuid"}}),

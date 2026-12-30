@@ -250,9 +250,9 @@ message QueryActionRequestsRequest {
     ORDER_UNSPECIFIED = 0;
     ORDER_LEFT_PENDING = 1;
   }
-  Order order = 12 [
+  optional Order order = 12 [
     (buf.validate.field).enum.defined_only = true,
-    (agentplane.proto.agent_field_description) = "ORDER_UNSPECIFIED or omitted lists newest submission first. ORDER_LEFT_PENDING lists only requests that have left ACTION_STATE_DECISION_PENDING, newest first by when each first left it; a later state change keeps that place."
+    (agentplane.proto.agent_field_description) = "Omit to list newest submission first. ORDER_LEFT_PENDING lists only requests that have left ACTION_STATE_DECISION_PENDING, newest first by when each first left it; a later state change keeps that place."
   ];
   bool exclude_policy_allowed = 13 [(agentplane.proto.agent_field_description) = "Leave out requests a policy allowed without an operator."];
 }
