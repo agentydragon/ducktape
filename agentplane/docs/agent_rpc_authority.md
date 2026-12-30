@@ -153,7 +153,12 @@ therefore exposes post and edit alongside its reads, but not thread creation.
 4. Integrate Sampler alongside its existing Action watches.
 5. Integrate Edge. Move the synchronous `ListActionGroups` call out of
    [HTTP request setup](../mcp_edge/internal/mcpserver/server.go).
-6. Enable annotated tools across services. Cold-start both hosts with Action Service
+6. Apply the Dispatcher migration and deploy every receiver and both hosts before
+   enabling the new peer settings. Older Dispatcher replicas expect Action IDs on
+   every delegated write and cannot read a direct writer's attribution. To disable
+   direct calls, remove the host routes and grants while keeping support for
+   reading those rows.
+7. Enable annotated tools across services. Cold-start both hosts with Action Service
    down. Verify the same Identity can discover and invoke tools on Threads and a
    second independent service, then reconnect without duplicate tools. Compare
    latency and stored payloads with the existing Action path.
