@@ -48,92 +48,100 @@ func keyParams(first int) string {
 	return "(" + strings.Join(params, ", ") + ")"
 }
 
+// payloadChunkKeys are primary keys as parallel arrays, the arguments of unnestKeys.
+type payloadChunkKeys struct {
+	sessions, epochs, owners, fields pq.StringArray
+	cursors, generations, indexes    pq.Int64Array
+}
+
+func (k *payloadChunkKeys) add(key payloadChunkKey) {
+	k.sessions = append(k.sessions, key.SessionID.String())
+	k.epochs = append(k.epochs, key.ProjectionEpoch)
+	k.cursors = append(k.cursors, key.OwnerCursor)
+	k.owners = append(k.owners, key.OwnerID)
+	k.fields = append(k.fields, key.Field)
+	k.generations = append(k.generations, key.Generation)
+	k.indexes = append(k.indexes, key.ChunkIndex)
+}
+
+func (k payloadChunkKeys) args() []any {
+	return []any{k.sessions, k.epochs, k.cursors, k.owners, k.fields, k.generations, k.indexes}
+}
+
+// unnestKeys turns $1 to $7, a payloadChunkKeys, into rows.
+const unnestKeys = "unnest($1::uuid[], $2::text[], $3::bigint[], $4::text[], $5::text[], $6::bigint[], $7::bigint[])"
+
 // payloadChunkContent fills `content` from the JSON string in `text`, decoded as History's reader decodes it. A
-// batch visits at most page keys, cut short once their stored `text` passes maxStoredBytes.
+// batch visits at most page keys, cut short once the stored `text` of those lacking content passes maxStoredBytes.
+//
+// Later statements take the page's keys as arrays, not as a key range: PostgreSQL estimates a range between two
+// composite keys from the first column alone, so on staging it planned a scan of the whole table for each batch.
 func payloadChunkContent(page int, maxStoredBytes int64) background.Batch[payloadChunkKey] {
 	return func(ctx context.Context, tx *sql.Tx, after *payloadChunkKey) (background.Step[payloadChunkKey], error) {
 		var step background.Step[payloadChunkKey]
-		var afterClause, rangeClause string
+		var afterClause string
 		var args []any
 		if after != nil {
 			afterClause = " WHERE " + chunkKey("c") + " > " + keyParams(1)
-			rangeClause = chunkKey("c") + " > " + keyParams(1) + " AND "
 			args = after.args()
 		}
-		rows, err := tx.QueryContext(ctx, fmt.Sprintf("SELECT %s, pg_column_size(c.text) FROM session_view_payload_chunk c%s ORDER BY %s LIMIT %d",
+		rows, err := tx.QueryContext(ctx, fmt.Sprintf(
+			"SELECT %s, c.content IS NULL, pg_column_size(c.text) FROM session_view_payload_chunk c%s ORDER BY %s LIMIT %d",
 			strings.Join(payloadChunkColumns, ", "), afterClause, strings.Join(payloadChunkColumns, ", "), page), args...)
 		if err != nil {
 			return step, err
 		}
-		var last *payloadChunkKey
+		var pending payloadChunkKeys
 		var storedBytes int64
-		for (last == nil || storedBytes <= maxStoredBytes) && rows.Next() {
+		for storedBytes <= maxStoredBytes && rows.Next() {
 			var key payloadChunkKey
+			var missing bool
 			var size int64
-			if err := rows.Scan(append(key.fields(), &size)...); err != nil {
+			if err := rows.Scan(append(key.fields(), &missing, &size)...); err != nil {
 				rows.Close()
 				return step, err
 			}
-			last, storedBytes = &key, storedBytes+size
+			step.Next = &key
+			if missing {
+				pending.add(key)
+				storedBytes += size
+			}
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return step, err
 		}
-		if last == nil {
+		if len(pending.sessions) == 0 {
 			return step, nil
 		}
-		step.Next = last
 
-		// The rows of (after, last] that still lack content, those of them this batch locked, and their text.
-		rangeClause += chunkKey("c") + " <= " + keyParams(len(args)+1)
 		rows, err = tx.QueryContext(ctx, `
-			WITH pending AS MATERIALIZED (
-				SELECT `+strings.Join(payloadChunkColumns, ", ")+` FROM session_view_payload_chunk c
-				WHERE `+rangeClause+` AND c.content IS NULL
-			), locked AS MATERIALIZED (
-				SELECT c.`+strings.Join(payloadChunkColumns, ", c.")+`, c.text FROM session_view_payload_chunk c
-				JOIN pending p ON `+chunkKey("c")+` = `+chunkKey("p")+`
-				WHERE c.content IS NULL FOR UPDATE OF c SKIP LOCKED
-			)
-			SELECT (SELECT count(*) FROM pending), locked.* FROM (SELECT) AS one LEFT JOIN locked ON true`,
-			append(args, last.args()...)...)
+			SELECT c.`+strings.Join(payloadChunkColumns, ", c.")+`, c.text FROM session_view_payload_chunk c
+			JOIN `+unnestKeys+` AS k(`+strings.Join(payloadChunkColumns, ", ")+`) ON `+chunkKey("c")+` = `+chunkKey("k")+`
+			WHERE c.content IS NULL FOR UPDATE OF c SKIP LOCKED`, pending.args()...)
 		if err != nil {
 			return step, err
 		}
-		var sessions, epochs, owners, fields pq.StringArray
-		var cursors, generations, indexes pq.Int64Array
+		var filled payloadChunkKeys
 		var contents pq.ByteaArray
-		var pending int64
 		for rows.Next() {
-			var session uuid.NullUUID
-			var epoch, owner, field sql.NullString
-			var cursor, generation, index sql.NullInt64
+			var key payloadChunkKey
 			var encoded []byte
-			if err := rows.Scan(&pending, &session, &epoch, &cursor, &owner, &field, &generation, &index, &encoded); err != nil {
+			if err := rows.Scan(append(key.fields(), &encoded)...); err != nil {
 				rows.Close()
 				return step, err
-			}
-			if !session.Valid {
-				continue
 			}
 			var text string
 			if err := json.Unmarshal(encoded, &text); err != nil {
 				rows.Close()
-				return step, fmt.Errorf("decode chunk %d of %s %s in Session %s: %w", index.Int64, owner.String, field.String, session.UUID, err)
+				return step, fmt.Errorf("decode chunk %d of %s %s in Session %s: %w", key.ChunkIndex, key.OwnerID, key.Field, key.SessionID, err)
 			}
-			sessions = append(sessions, session.UUID.String())
-			epochs = append(epochs, epoch.String)
-			cursors = append(cursors, cursor.Int64)
-			owners = append(owners, owner.String)
-			fields = append(fields, field.String)
-			generations = append(generations, generation.Int64)
-			indexes = append(indexes, index.Int64)
+			filled.add(key)
 			contents = append(contents, []byte(text))
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return step, err
 		}
-		step.Skipped = pending - int64(len(contents))
+		step.Skipped = int64(len(pending.sessions) - len(filled.sessions))
 		if len(contents) == 0 {
 			return step, nil
 		}
@@ -142,7 +150,7 @@ func payloadChunkContent(page int, maxStoredBytes int64) background.Batch[payloa
 			FROM unnest($1::uuid[], $2::text[], $3::bigint[], $4::text[], $5::text[], $6::bigint[], $7::bigint[], $8::bytea[])
 				AS u(`+strings.Join(payloadChunkColumns, ", ")+`, content)
 			WHERE `+chunkKey("c")+` = `+chunkKey("u"),
-			sessions, epochs, cursors, owners, fields, generations, indexes, contents)
+			append(filled.args(), contents)...)
 		if err != nil {
 			return step, err
 		}

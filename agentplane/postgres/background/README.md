@@ -49,6 +49,9 @@ goose.NewGoMigration(45, &goose.GoFunc{RunDB: Background.RequireFinished("<name>
   except `session_dispatcher.session_activity_watch`.
 - **Page by key first, then filter.** Select the next keys after the cursor, then change the rows among them
   that still need it. Filtering inside the keyset query can scan far past one batch when few rows remain.
+  **Gotcha:** pass the page's keys to later statements as arrays (`unnest`), not as a range between the first
+  and last key. PostgreSQL estimates a composite-key range from its first column alone, and on a big table it
+  can plan a full scan for every batch.
 - **Never carry a `ctid` across transactions.** An update moves the row.
 - **Don't wait on serving writers.** Lock with `FOR UPDATE SKIP LOCKED` and report the skipped rows, which
   makes the Runner take another pass. Every other lock wait is bounded by `LockTimeout`.
