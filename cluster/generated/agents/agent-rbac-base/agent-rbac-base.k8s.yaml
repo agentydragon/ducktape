@@ -505,6 +505,14 @@ rules:
       - list
       - watch
   - apiGroups:
+      - migrations.kubevirt.io
+    resources:
+      - migrationpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - monitoring.coreos.com
     resources:
       - prometheuses
