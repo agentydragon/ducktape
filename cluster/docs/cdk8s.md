@@ -187,7 +187,8 @@ CRD's generic wrapper modules; keep upstream CRD source pins in `MODULE.bazel`. 
 directory under `cluster/cdk8s/providers/` is one provider.
 
 The same pinned CRDs are the schemas `//cluster/validation:test_kubeconform` validates the
-generator's output against, with a pinned definitions file for the built-in kinds. It uses
+rendered tree against, hand-written manifests included, with a pinned definitions file for
+the built-in kinds. It uses
 no network and skips nothing: a kind without a schema fails. End each provider `BUILD.bazel`
 with `imported_crds(name = "crds", ...)` and list a new provider in that test's
 `generator_crds`.
