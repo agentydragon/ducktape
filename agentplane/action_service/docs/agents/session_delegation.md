@@ -390,9 +390,6 @@ see `agentplane session-dispatcher --help`.
 - To reconcile several commands of one Session, page its receipts newest first with
   `sessions__ListSessionDispatches`, then read exact receipts with `sessions__BatchGetDispatches`.
   A `not_found` result does not show that a command was never accepted.
-- `sessions__ReopenSession` takes `session_id` and reopens a closed Session you run as or control:
-  its held commands resume in order. Subscriptions cancelled on close stay cancelled; create them
-  again. An archived Session stays closed.
 
 ## Read the outcome at the right level
 
