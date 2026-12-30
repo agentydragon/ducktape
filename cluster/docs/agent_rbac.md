@@ -88,6 +88,16 @@ access to an OpenTofu state backend. It also excludes ConfigMaps, Pod logs, Pod 
 the apiserver authorization review subresources allow `create` only to query permissions and persist
 no object.
 
+Cluster diagnostics includes ServiceAccounts (without token issuance), APIServices,
+RuntimeClasses, admission policies and bindings, selected Kyverno policies, Flux
+ArtifactGenerators, Agentplane resource declarations, Attic and BuildBuddy ProviderConfigs,
+CloudNativePG Databases and selected Grafana and SeaweedFS resources.
+
+RBAC returns complete objects. Agentplane EgressCredentials describe a credential source
+and GrafanaServiceAccounts identify the Secret holding a token. Keep credentials out of
+inline fields. Do not extend these reads to resources that can include credentials in
+cloud-init, HTTP headers, datasource settings or mover logs in status.
+
 The role also reads the LINSTOR/Piraeus control-plane mirror in the cluster-scoped
 `internal.linstor.linbit.com` group: resource and volume registrations, the layer records that tie
 a registration to its DRBD and storage layers, the storage pools registered on each node, and the

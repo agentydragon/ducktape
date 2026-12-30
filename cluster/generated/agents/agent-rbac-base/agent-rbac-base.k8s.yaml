@@ -181,6 +181,7 @@ rules:
       - namespaces
       - pods
       - pods/status
+      - serviceaccounts
       - services
       - endpoints
       - persistentvolumeclaims
@@ -197,6 +198,23 @@ rules:
     resources:
       - mutatingwebhookconfigurations
       - validatingwebhookconfigurations
+      - mutatingadmissionpolicies
+      - mutatingadmissionpolicybindings
+      - validatingadmissionpolicies
+      - validatingadmissionpolicybindings
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - egresscredentials
+      - identities
+      - policybindings
+      - policysets
+      - standingworkloadregistrations
+      - storagepools
     verbs:
       - get
       - list
@@ -218,12 +236,28 @@ rules:
       - list
       - watch
   - apiGroups:
+      - apiregistration.k8s.io
+    resources:
+      - apiservices
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - apps
     resources:
       - deployments
       - replicasets
       - statefulsets
       - daemonsets
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - attic.m.allegedly.works
+    resources:
+      - providerconfigs
     verbs:
       - get
       - list
@@ -249,6 +283,14 @@ rules:
     resources:
       - jobs
       - cronjobs
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - buildbuddy.m.allegedly.works
+    resources:
+      - providerconfigs
     verbs:
       - get
       - list
@@ -328,7 +370,15 @@ rules:
   - apiGroups:
       - grafana.integreatly.org
     resources:
+      - grafanaalertrulegroups
       - grafanadashboards
+      - grafanafolders
+      - grafanalibrarypanels
+      - grafanamutetimings
+      - grafananotificationpolicies
+      - grafananotificationpolicyroutes
+      - grafananotificationtemplates
+      - grafanaserviceaccounts
     verbs:
       - get
       - list
@@ -451,6 +501,14 @@ rules:
       - list
       - watch
   - apiGroups:
+      - node.k8s.io
+    resources:
+      - runtimeclasses
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - notification.toolkit.fluxcd.io
     resources:
       - receivers
@@ -493,6 +551,16 @@ rules:
       - list
       - watch
   - apiGroups:
+      - policies.kyverno.io
+    resources:
+      - mutatingpolicies
+      - namespaceddeletingpolicies
+      - validatingpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - policy
     resources:
       - poddisruptionbudgets
@@ -506,6 +574,7 @@ rules:
       - clusters
       - backups
       - scheduledbackups
+      - databases
     verbs:
       - get
       - list
@@ -530,6 +599,31 @@ rules:
       - scheduling.k8s.io
     resources:
       - priorityclasses
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - seaweed.seaweedfs.com
+    resources:
+      - bucketlifecyclepolicies
+      - buckets
+      - resourcereferencegrants
+      - s3identities
+      - s3oidcproviders
+      - s3policies
+      - s3policybindings
+      - s3roles
+      - seaweedbackups
+      - seaweedrestores
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - source.extensions.fluxcd.io
+    resources:
+      - artifactgenerators
     verbs:
       - get
       - list
