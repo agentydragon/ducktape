@@ -1,0 +1,11 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+py_library(
+    name = "github_lifespan",
+    srcs = ["github_lifespan.py"],
+    visibility = ["//cluster/exporters:__subpackages__"],
+    deps = [
+        "@pypi//fastapi",
+        "@pypi//httpx",
+    ],
+)

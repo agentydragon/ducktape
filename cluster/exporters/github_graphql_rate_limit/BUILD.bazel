@@ -5,6 +5,7 @@ py_library(
     name = "main",
     srcs = ["main.py"],
     deps = [
+        "//cluster/exporters:github_lifespan",
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//uvicorn",

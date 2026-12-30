@@ -5,14 +5,14 @@ from __future__ import annotations
 import logging
 import os
 import re
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Response
+
+from cluster.exporters.github_lifespan import github_client_lifespan
 
 logger = logging.getLogger(__name__)
 
@@ -90,13 +90,8 @@ def render_metrics(account: str, rate_limit: RateLimit) -> str:
 
 
 def create_app(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
-    @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with httpx.AsyncClient(transport=transport, timeout=10) as client:
-            app.state.github_client = client
-            yield
 
-    app = FastAPI(lifespan=lifespan)
+    app = FastAPI(lifespan=github_client_lifespan(transport))
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

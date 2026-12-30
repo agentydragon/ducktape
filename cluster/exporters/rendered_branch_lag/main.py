@@ -12,8 +12,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +21,7 @@ import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Response
 
+from cluster.exporters.github_lifespan import github_client_lifespan
 from cluster.rendered.trailer import SOURCE_TRAILER
 
 logger = logging.getLogger(__name__)
@@ -139,13 +139,8 @@ def render_metrics(settings: Settings, lag: Lag, now: float) -> str:
 def create_app(
     settings: Settings, *, clock: Callable[[], float], transport: httpx.AsyncBaseTransport | None = None
 ) -> FastAPI:
-    @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with httpx.AsyncClient(transport=transport, timeout=10) as client:
-            app.state.github_client = client
-            yield
 
-    app = FastAPI(lifespan=lifespan)
+    app = FastAPI(lifespan=github_client_lifespan(transport))
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
