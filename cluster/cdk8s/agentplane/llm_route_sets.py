@@ -5,11 +5,15 @@ from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LAN
 
 # A set holds the routes of the accounts that serve its calls, so it names who receives a call's data
 # (operator, 2026-12-29: one set each for local LLMs, Anthropic and OpenAI, and Antigravity in a fourth).
+LOCAL = "llm-routes-local"
+ANTHROPIC = "llm-routes-anthropic"
+OPENAI = "llm-routes-openai"
+GOOGLE = "llm-routes-google"
 _SET_PROVIDERS = {
-    "llm-routes-local": {Provider.BASALT},
-    "llm-routes-anthropic": {Provider.ANTHROPIC_API, Provider.ANTHROPIC_MAX20},
-    "llm-routes-openai": {Provider.CHATGPT, Provider.OPENAI},
-    "llm-routes-google": {Provider.ANTIGRAVITY, Provider.GOOGLE},
+    LOCAL: {Provider.BASALT},
+    ANTHROPIC: {Provider.ANTHROPIC_API, Provider.ANTHROPIC_MAX20},
+    OPENAI: {Provider.CHATGPT, Provider.OPENAI},
+    GOOGLE: {Provider.ANTIGRAVITY, Provider.GOOGLE},
 }
 _PROVIDER_SET = {provider: name for name, providers in _SET_PROVIDERS.items() for provider in providers}
 

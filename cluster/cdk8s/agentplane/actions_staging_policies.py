@@ -26,7 +26,7 @@ from external_secrets_crds.io.external_secrets import (
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import agent_access_profiles as access, external_creds
-from cluster.cdk8s.agentplane import kubernetes_account_ref
+from cluster.cdk8s.agentplane import kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions import SANDBOX_GROUP
 from cluster.cdk8s.agentplane.egress import (
     BASIC_POLICY,
@@ -788,6 +788,9 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             *HAKU_SHARED_ACTION_SETS,
             # Read-only PostScan Mail: Haku's Claude threads read the operator's scanned mail too.
             POSTSCANMAIL_READ_POLICY,
+            # Operator, 2026-12-30: "Let's give them all routes with Todo to consider revisiting" (claude-ai
+            # and haku-agent).
+            *llm_route_sets.route_sets(),
         ],
         kubernetes_account="claude-ai",
     )
@@ -912,6 +915,8 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             *HAKU_SHARED_ACTION_SETS,
             POSTSCANMAIL_READ_POLICY,
             *_identity_caller_policies([access.CLUSTER_DIAGNOSTICS_POLICY, access.OVH_BILLING_POLICY]),
+            # Every LLM route set, as for claude-ai above.
+            *llm_route_sets.route_sets(),
         ],
         kubernetes_account="haku",
     )

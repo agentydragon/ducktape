@@ -156,6 +156,9 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 POSTSCANMAIL_READ_POLICY,
                 *HAKU_SHARED_GITHUB_POLICIES,
                 *HAKU_SHARED_ACTION_SETS,
+                # Operator, 2026-12-30: "Haku should get local and anthropic routes".
+                llm_route_sets.LOCAL,
+                llm_route_sets.ANTHROPIC,
                 DUCKTAPE_PR_FAILED_JOBS_SET,
                 *_launch_sets("haku", namespace=namespace),
             ],
@@ -181,6 +184,8 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 GITHUB_IDENTITY_READS_SET,
                 SSH_READS_SET,
                 GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
+                # Operator, 2026-12-30: "Finance agent should get all routes".
+                *llm_route_sets.route_sets(),
                 *_launch_sets("finance-agent", namespace=namespace),
                 DUCKTAPE_PR_FAILED_JOBS_SET,
             ],
