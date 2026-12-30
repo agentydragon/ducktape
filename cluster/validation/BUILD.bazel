@@ -368,6 +368,26 @@ py_test(
 )
 
 py_test(
+    name = "test_kubernetes_schema_version",
+    srcs = ["test_kubernetes_schema_version.py"],
+    data = [
+        "//cluster/terraform/main:variables.tf",
+        "//devinfra/bazel:artifacts.MODULE.bazel",
+    ],
+    env = {
+        "ARTIFACT_PINS_RLOCATION": "$(rlocationpath //devinfra/bazel:artifacts.MODULE.bazel)",
+        "TERRAFORM_VARIABLES_RLOCATION": "$(rlocationpath //cluster/terraform/main:variables.tf)",
+    },
+    deps = [
+        "//:conftest",
+        "@pypi//more_itertools",
+        "@pypi//pygohcl",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
     name = "test_image_automation",
     srcs = ["test_image_automation.py"],
     deps = [

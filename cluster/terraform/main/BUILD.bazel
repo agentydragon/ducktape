@@ -4,6 +4,7 @@ exports_files(
     [
         "cilium-values.yaml",
         "talos-ccm-release.yaml",
+        "variables.tf",
     ],
     visibility = ["//cluster:__subpackages__"],
 )
