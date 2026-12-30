@@ -6,13 +6,6 @@ resource "random_password" "plaid_link_session_secret" {
   special = false
 }
 
-# The Authentik blueprint created this Application when Plaid used proxy auth.
-# Import it so the existing group binding and launch tile keep the same app identity.
-import {
-  to = authentik_application.plaid_link
-  id = "plaid-link"
-}
-
 resource "authentik_application" "plaid_link" {
   name              = "Plaid Link"
   slug              = "plaid-link"

@@ -57,11 +57,6 @@ resource "authentik_provider_oauth2" "kubectl_passthrough_mcp" {
   ]
 }
 
-moved {
-  from = authentik_provider_oauth2.kubectl_sandbox_mcp
-  to   = authentik_provider_oauth2.kubectl_passthrough_mcp
-}
-
 resource "authentik_application" "kubectl_passthrough_mcp" {
   name              = "kubectl-passthrough-mcp"
   slug              = "kubectl-passthrough-mcp"
@@ -70,20 +65,10 @@ resource "authentik_application" "kubectl_passthrough_mcp" {
   meta_launch_url   = "https://kubectl-passthrough-mcp.allegedly.works"
 }
 
-moved {
-  from = authentik_application.kubectl_sandbox_mcp
-  to   = authentik_application.kubectl_passthrough_mcp
-}
-
 resource "authentik_policy_binding" "kubectl_passthrough_mcp_users" {
   target = authentik_application.kubectl_passthrough_mcp.uuid
   group  = authentik_group.kubectl_sandbox_users.id
   order  = 0
-}
-
-moved {
-  from = authentik_policy_binding.kubectl_sandbox_mcp_users
-  to   = authentik_policy_binding.kubectl_passthrough_mcp_users
 }
 
 ## Passthrough server needs no Secret — the OAuth2 provider is public (PKCE)
