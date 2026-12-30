@@ -41,6 +41,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/internal/sqlcdb",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
         "//agentplane/observability",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",

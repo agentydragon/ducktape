@@ -29,8 +29,8 @@ message ClientTLS {
   string client_uri = 5 [(buf.validate.field).string.(agentplane.net.peertls.service_spiffe_id) = true];
 }
 
-// One reflected read surface, dialed with the host's service SVID.
-message ReadPeer {
+// One reflected tool surface, dialed with the host's service SVID.
+message ToolPeer {
   string target = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).required = true];
   string server_uri = 2 [(buf.validate.field).string.(agentplane.net.peertls.service_spiffe_id) = true, (buf.validate.field).required = true];
   string service = 3 [(buf.validate.field).required = true];

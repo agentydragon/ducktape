@@ -1,5 +1,5 @@
-// Package readtools joins reflected reads to the existing Action tool surface.
-package readtools
+// Package directtools joins reflected methods to the existing Action tool surface.
+package directtools
 
 import (
 	"context"
@@ -24,7 +24,7 @@ type Hosts struct {
 	conns   []*grpc.ClientConn
 }
 
-func Open(ctx context.Context, settings []*peertlsconfig.ReadPeer, pin func(string) (credentials.TransportCredentials, error)) (*Hosts, error) {
+func Open(ctx context.Context, settings []*peertlsconfig.ToolPeer, pin func(string) (credentials.TransportCredentials, error)) (*Hosts, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	h := &Hosts{stop: cancel}
 	var peers []rpctool.Peer
@@ -49,7 +49,7 @@ func Open(ctx context.Context, settings []*peertlsconfig.ReadPeer, pin func(stri
 	}
 	h.catalog = catalog
 	catalog.Start(ctx, func(group string, err error) {
-		slog.WarnContext(ctx, "read service unavailable", "group", group, "error", err)
+		slog.WarnContext(ctx, "tool service unavailable", "group", group, "error", err)
 	})
 	return h, nil
 }
@@ -64,7 +64,7 @@ func (h *Hosts) Close() {
 }
 
 type Binding struct {
-	*rpctool.Read
+	*rpctool.Tool
 	Action *pb.Action
 }
 
@@ -73,13 +73,13 @@ func (h *Hosts) Bindings() []*Binding {
 		return nil
 	}
 	var bindings []*Binding
-	for _, read := range h.catalog.Reads() {
+	for _, tool := range h.catalog.Tools() {
 		input := new(structpb.Struct)
-		if err := input.UnmarshalJSON(read.Schema); err != nil {
+		if err := input.UnmarshalJSON(tool.Schema); err != nil {
 			continue
 		}
-		action := &pb.Action{Group: read.Group, Name: read.Name, Description: read.Description, RpcMethod: read.Path, InputSchema: input, AllowedProfileIds: []string{read.CallerProfile}, DirectToolProfileId: &read.CallerProfile}
-		bindings = append(bindings, &Binding{Read: read, Action: action})
+		action := &pb.Action{Group: tool.Group, Name: tool.Name, Description: tool.Description, RpcMethod: tool.Path, InputSchema: input, AllowedProfileIds: []string{tool.CallerProfile}, DirectToolProfileId: &tool.CallerProfile}
+		bindings = append(bindings, &Binding{Tool: tool, Action: action})
 	}
 	slices.SortFunc(bindings, func(a, b *Binding) int { return strings.Compare(a.Path, b.Path) })
 	return bindings
@@ -94,8 +94,8 @@ func (b *Binding) Check(group *pb.ActionGroup) error {
 		return fmt.Errorf("conflicting executor for %s", b.Group)
 	}
 	for _, action := range group.GetActions() {
-		if action.GetName() == b.Name && !b.Matches(action.GetRpcMethod(), action.GetDirectToolProfileId()) {
-			return fmt.Errorf("conflicting read bindings for %s/%s", b.Group, b.Name)
+		if action.GetName() == b.Name && (action.GetRpcMethod() != b.Path || !slices.Contains(action.GetAllowedProfileIds(), b.CallerProfile)) {
+			return fmt.Errorf("conflicting tool bindings for %s/%s", b.Group, b.Name)
 		}
 	}
 	return nil

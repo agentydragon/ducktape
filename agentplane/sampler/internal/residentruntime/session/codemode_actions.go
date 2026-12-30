@@ -49,7 +49,7 @@ func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 				if !snapshot.Ready(action) {
 					continue
 				}
-				definition, err := hostActionDefinition(group.GetKey(), action, snapshot.Profiles)
+				definition, err := toolDefinition(group.GetKey(), action, snapshot.Profiles, snapshot.DirectTool(group.GetKey(), action.GetName()) != nil)
 				if err != nil {
 					return nil, err
 				}
@@ -70,11 +70,20 @@ func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 
 // hostActionDefinition makes the absence of Agentplane's tool-schema validation visible in ALL_TOOLS.
 func hostActionDefinition(namespace string, action *pb.Action, profiles map[string]*pb.ExecutionProfile) (protocol.CodeToolDefinition, error) {
+	return toolDefinition(namespace, action, profiles, false)
+}
+
+func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb.ExecutionProfile, direct bool) (protocol.CodeToolDefinition, error) {
 	schema := action.GetInputSchema().AsMap()
 	description := action.GetDescription()
 	if len(action.GetAllowedProfileIds()) != 0 {
 		schema = profiledActionSchema(schema, action.GetAllowedProfileIds())
-		description += profileDescription(action.GetAllowedProfileIds(), profiles)
+		if direct {
+			schema["required"] = []string{"arguments"}
+			description += "\nOmit execution_profile_id to call directly as your Session Identity. To request another profile via Actions, specify its ID."
+		} else {
+			description += profileDescription(action.GetAllowedProfileIds(), profiles)
+		}
 	}
 	if action.GetInputSchemaValidation().GetStatus() == pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		description += "\n\nWarning: Agentplane does not validate arguments against this tool's input schema."
@@ -234,15 +243,15 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if err != nil {
 		return reject("Invalid Action input: " + err.Error())
 	}
-	if binding := snapshot.Read(action.GetGroup(), action.GetName()); binding != nil &&
-		((profileID != nil && *profileID == binding.CallerProfile) || (profileID == nil && len(action.GetAllowedProfileIds()) == 1)) {
+	if binding := snapshot.DirectTool(action.GetGroup(), action.GetName()); binding != nil &&
+		(profileID == nil || *profileID == binding.CallerProfile) {
 		raw, err := protojson.Marshal(arguments)
 		if err != nil {
-			return reject("Invalid read arguments")
+			return reject("Invalid RPC arguments")
 		}
-		reply, err := r.actions.Read(ctx, binding, raw)
+		reply, err := r.actions.DirectTool(ctx, binding, raw)
 		if err != nil {
-			return reject("RPC read failed: " + status.Code(err).String())
+			return reject("RPC failed: " + status.Code(err).String())
 		}
 		result, err := actionresult.StructuredResult(reply)
 		if err != nil {

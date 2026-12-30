@@ -13,7 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/readtools"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -36,7 +36,7 @@ var ErrDelegationContext = errors.New("Action Service call context contains auth
 
 // Client owns the Central Sampler's authenticated connection to the Action Service.
 type Client struct {
-	reads      *readtools.Hosts
+	direct     *directtools.Hosts
 	connection *grpc.ClientConn
 	service    action_servicepb.ActionServiceClient
 	security   *peertls.OpenedSecurity
@@ -50,7 +50,7 @@ type Client struct {
 
 // Dial opens a mutual-TLS connection pinned to the Action Service. The local SVID must identify
 // the Central Sampler. Unary RPCs use rpcTimeout; streaming waits are bounded only by their caller's context.
-func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout time.Duration, peers ...*peertlsconfig.ReadPeer) (*Client, error) {
+func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout time.Duration, peers ...*peertlsconfig.ToolPeer) (*Client, error) {
 	if ctx == nil || target == "" || rpcTimeout <= 0 {
 		return nil, errors.New("context, target and a positive RPC timeout are required")
 	}
@@ -88,7 +88,7 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		service:    action_servicepb.NewActionServiceClient(connection),
 		security:   opened,
 	}
-	client.reads, err = readtools.Open(watchCtx, peers, opened.ClientCredentials)
+	client.direct, err = directtools.Open(watchCtx, peers, opened.ClientCredentials)
 	if err != nil {
 		_ = client.Close()
 		return nil, err
@@ -108,7 +108,7 @@ func (c *Client) Close() error {
 			c.stopWatch()
 			c.watches.Wait()
 		}
-		c.reads.Close()
+		c.direct.Close()
 		if c.connection != nil {
 			c.closeErr = c.connection.Close()
 		}
@@ -150,8 +150,8 @@ type Session struct {
 	delegation []byte
 }
 
-// Read uses the same runtime-bound Identity and Session as Action submissions.
-func (s *Session) Read(ctx context.Context, binding *readtools.Binding, args []byte) (any, error) {
+// DirectTool uses the same runtime-bound Identity and Session as Action submissions.
+func (s *Session) DirectTool(ctx context.Context, binding *directtools.Binding, args []byte) (any, error) {
 	ctx, err := s.delegatedContext(ctx)
 	if err != nil {
 		return nil, err

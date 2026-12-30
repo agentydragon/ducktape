@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
@@ -14,6 +16,11 @@ import (
 type ServiceCaller struct{ SPIFFEID string }
 
 func (ServiceCaller) isCaller() {}
+
+// IdentityHostDelegation preserves the tool host without fabricating an Action receipt.
+type IdentityHostDelegation struct{ ActorSPIFFEID string }
+
+func (IdentityHostDelegation) isIdentityProof() {}
 
 // IdentityServiceDelegation proves an effective Identity through a service certificate and Action envelope.
 type IdentityServiceDelegation struct {
@@ -36,6 +43,9 @@ func (*ServiceAttribution) isAttribution() {}
 func validateServiceAttribution(a *ServiceAttribution) error {
 	if err := auth.ValidateServiceCallers([]string{a.ActorSPIFFEID}); err != nil {
 		return err
+	}
+	if a.Action == nil && a.Identity != nil && a.Identity.GetUid() != "" && (a.ActorSPIFFEID == peertls.MCPEdgeURI || a.ActorSPIFFEID == peertls.CentralSamplerURI) {
+		return nil
 	}
 	if (a.Identity == nil) != (a.Action == nil) {
 		return errors.New("service delegation requires an Identity and Action together")
@@ -67,6 +77,9 @@ func attributionColumns(recorded Attribution) (recordedAttribution, error) {
 			var err error
 			if columns.service.uid, err = parseUUID(a.Identity.Uid); err != nil {
 				return columns, err
+			}
+			if a.Action == nil {
+				return columns, nil
 			}
 			if columns.service.requestID, err = parseUUID(a.Action.RequestID); err != nil {
 				return columns, err
@@ -103,7 +116,9 @@ func (p serviceProof) attribution(existing Attribution) (Attribution, error) {
 	a := &ServiceAttribution{ActorSPIFFEID: *p.actor}
 	if p.uid != nil {
 		a.Identity = &identitypb.Identity{Uid: uuidText(p.uid)}
-		a.Action = &ActionCorrelation{RequestID: uuidText(p.requestID), ExecutionID: uuidText(p.executionID)}
+		if p.requestID != nil || p.executionID != nil {
+			a.Action = &ActionCorrelation{RequestID: uuidText(p.requestID), ExecutionID: uuidText(p.executionID)}
+		}
 	}
 	if err := validateServiceAttribution(a); err != nil {
 		return nil, err

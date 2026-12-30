@@ -9,7 +9,7 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/readtools"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -19,7 +19,7 @@ import (
 // All Session identities currently see the same tools. Partition the cache and
 // watches by caller before introducing identity-specific discovery.
 type Catalog struct {
-	reads    map[string]*readtools.Binding
+	direct   map[string]*directtools.Binding
 	Groups   map[string]*pb.ActionGroup
 	Profiles map[string]*pb.ExecutionProfile
 }
@@ -34,16 +34,16 @@ func (s *Session) Catalog() Catalog {
 	cache.mu.Lock()
 	view := cache.view
 	cache.mu.Unlock()
-	return view.withReads(s.client.reads.Bindings())
+	return view.withDirectTools(s.client.direct.Bindings())
 }
 
-func (c Catalog) Read(group, name string) *readtools.Binding { return c.reads[group+"/"+name] }
+func (c Catalog) DirectTool(group, name string) *directtools.Binding { return c.direct[group+"/"+name] }
 
-func (c Catalog) withReads(bindings []*readtools.Binding) Catalog {
+func (c Catalog) withDirectTools(bindings []*directtools.Binding) Catalog {
 	if len(bindings) == 0 {
 		return c
 	}
-	c.reads = make(map[string]*readtools.Binding)
+	c.direct = make(map[string]*directtools.Binding)
 	groups := make(map[string]*pb.ActionGroup)
 	maps.Copy(groups, c.Groups)
 	c.Groups = groups
@@ -69,7 +69,7 @@ func (c Catalog) withReads(bindings []*readtools.Binding) Catalog {
 		if profiles[binding.CallerProfile] == nil {
 			profiles[binding.CallerProfile] = &pb.ExecutionProfile{Id: binding.CallerProfile, Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, Description: "Run as the Session Identity."}
 		}
-		c.reads[key+"/"+binding.Name] = binding
+		c.direct[key+"/"+binding.Name] = binding
 		found := false
 		for i, action := range group.Actions {
 			if action.GetName() == binding.Name {
