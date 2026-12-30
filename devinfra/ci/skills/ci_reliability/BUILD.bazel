@@ -7,7 +7,9 @@ skill_package(
         skill_mapping(
             srcs = [
                 "SKILL.md",
+                "references/visual.md",
                 "scripts/merge_census.py",
+                "scripts/pr_flips.py",
             ],
             preserve_paths = True,
         ),
@@ -28,6 +30,11 @@ skill_package(
 py_library(
     name = "merge_census",
     srcs = ["scripts/merge_census.py"],
+)
+
+py_library(
+    name = "pr_flips",
+    srcs = ["scripts/pr_flips.py"],
 )
 
 py_test(

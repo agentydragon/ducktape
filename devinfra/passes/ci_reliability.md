@@ -1,18 +1,23 @@
 # `ci_reliability` pass
 
-Refreshes the [reliability report](https://agentydragon.github.io/ducktape/reliability/) with the
+Finds and fixes tests that give different results for the same code: pass/fail flakes, and screenshots that change when
+nothing relevant did. Refreshes the [reliability report](https://agentydragon.github.io/ducktape/reliability/) with the
 [`ci_reliability` skill](../ci/skills/ci_reliability/SKILL.md). Follow the [shared rules](README.md) too, including those
 for report passes.
 
+- **PR tag:** `#ci-reliability`, applied as the skill describes.
+
 ## Order of work
 
-1. **Earlier fixes.** Compare each landed flake fix with its baseline at matching exposure. Refresh open fix PRs.
-2. **New sample.** Collect the range as the skill describes. Update the headline metric and its daily trend.
-3. **Diagnosis.** Take the failures that recur most or cost the most reruns, starting with those that have no known
-   cause.
+1. **Earlier fixes.** Compare each landed flake fix with its baseline at matching exposure. For visual fixes, use later
+   PR reviews, devel baselines and the Sunday sweep. Refresh open fix PRs.
+2. **New sample.** Collect the range for both kinds as the skill describes. Update both headline metrics and their daily
+   trends.
+3. **Diagnosis.** Rank both kinds in one list by the PRs they disrupted and the reruns they cost. Start with those that
+   have no known cause.
 4. **Publish** the snapshot to `reliability/`.
 
 ## Report
 
-Add the change in the headline metric since the last snapshot, new flakes with their causes, and fixes that did or
+Add the change in each headline metric since the last snapshot, new flakes with their causes, and fixes that did or
 didn't hold.
