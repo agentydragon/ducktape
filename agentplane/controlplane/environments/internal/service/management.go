@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/management"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -79,9 +80,10 @@ func (s *Service) mutateEnvironment(
 	return s.applyMutation(ctx, target, apply)
 }
 
-// controlSuspension admits a service manager, or an Identity holding the suspend operation on the target.
-func (s *Service) controlSuspension(
-	ctx context.Context, request environmentRequest, apply func(*management.Access, string, string) error,
+// controlEnvironment admits a service manager, or an Identity holding operation on the target.
+func (s *Service) controlEnvironment(
+	ctx context.Context, request environmentRequest, operation resourcepb.EnvironmentAccess_Operation,
+	apply func(*management.Access, string, string) error,
 ) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -98,14 +100,14 @@ func (s *Service) controlSuspension(
 	case auth.DelegatedServiceIdentityAdmission:
 		identity = &identitypb.Identity{Uid: admitted.EffectiveCaller.UID}
 	default:
-		return status.Error(codes.PermissionDenied, "environment suspension requires a service manager or an Identity")
+		return status.Error(codes.PermissionDenied, "this call requires a service manager or an Identity")
 	}
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return err
 	}
 	if identity != nil {
-		if err := s.lifecycle.CheckSuspend(ctx, target, identity); err != nil {
+		if err := s.lifecycle.CheckGrant(ctx, target, identity, operation); err != nil {
 			return err
 		}
 	}
@@ -132,7 +134,7 @@ func mutated[T any](response *T, err error) (*T, error) {
 }
 
 func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb.SuspendEnvironmentRequest) (*environmentpb.SuspendEnvironmentResponse, error) {
-	return mutated(&environmentpb.SuspendEnvironmentResponse{}, s.controlSuspension(ctx, request, func(access *management.Access, name, uid string) error {
+	return mutated(&environmentpb.SuspendEnvironmentResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_SUSPEND, func(access *management.Access, name, uid string) error {
 		return access.Suspend(ctx, name, uid)
 	}))
 }
@@ -155,13 +157,13 @@ func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.
 }
 
 func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*environmentpb.SetEnvironmentWakeOnSendResponse, error) {
-	return mutated(&environmentpb.SetEnvironmentWakeOnSendResponse{}, s.controlSuspension(ctx, request, func(access *management.Access, name, uid string) error {
+	return mutated(&environmentpb.SetEnvironmentWakeOnSendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, func(access *management.Access, name, uid string) error {
 		return access.SetWakeOnSend(ctx, name, uid, request.GetWakeOnSend())
 	}))
 }
 
 func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *environmentpb.SetEnvironmentIdleSuspendRequest) (*environmentpb.SetEnvironmentIdleSuspendResponse, error) {
-	return mutated(&environmentpb.SetEnvironmentIdleSuspendResponse{}, s.controlSuspension(ctx, request, func(access *management.Access, name, uid string) error {
+	return mutated(&environmentpb.SetEnvironmentIdleSuspendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, func(access *management.Access, name, uid string) error {
 		return access.SetIdleSuspendAfter(ctx, name, uid, request.GetIdleSuspendAfter())
 	}))
 }

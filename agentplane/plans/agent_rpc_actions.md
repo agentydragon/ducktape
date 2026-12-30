@@ -11,7 +11,7 @@ Remove candidates here as they land.
 
 ## P2: address narrower gaps when a caller needs them
 
-- Environments: accept the suspend operation in PolicyService writes and the Crossplane `PolicySet` once staging
+- Environments: accept the suspend and configure operations in PolicyService writes and the Crossplane `PolicySet` once staging
   pins images that read it.
 - Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
 - [Policy](../policy/api/policy_service.proto): annotate `CreatePolicySet` and `UpdatePolicySet` once the

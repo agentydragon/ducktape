@@ -354,9 +354,11 @@ func (s *Policy) identityHolds(
 	return found && bound != nil && view.Spec.Identity.Matches(bound.GetUid()), nil
 }
 
-// CheckSuspend requires the caller's current Identity to hold the suspend operation on the target, which also
-// covers its wake-on-send and idle suspend settings. A caller that cannot read the target finds it missing.
-func (s *Policy) CheckSuspend(ctx context.Context, target *Target, caller *identitypb.Identity) error {
+// CheckGrant requires the caller's current Identity to hold operation on the target. A caller that cannot read the
+// target finds it missing.
+func (s *Policy) CheckGrant(
+	ctx context.Context, target *Target, caller *identitypb.Identity, operation resourcepb.EnvironmentAccess_Operation,
+) error {
 	if !validIdentity(caller) {
 		return status.Error(codes.Unauthenticated, errInvalidCaller.Error())
 	}
@@ -369,7 +371,7 @@ func (s *Policy) CheckSuspend(ctx context.Context, target *Target, caller *ident
 		return rpcerror.Fail(ctx, codes.Unavailable, "caller Identity state is unavailable", err)
 	}
 	if live {
-		granted, err := s.identityHolds(ctx, view, caller, resourcepb.EnvironmentAccess_OPERATION_SUSPEND)
+		granted, err := s.identityHolds(ctx, view, caller, operation)
 		if err != nil || granted {
 			return err
 		}
@@ -381,7 +383,7 @@ func (s *Policy) CheckSuspend(ctx context.Context, target *Target, caller *ident
 	if !readable {
 		return status.Error(codes.NotFound, "Environment target not found")
 	}
-	return status.Error(codes.PermissionDenied, "suspending this Environment requires an Environment suspend grant")
+	return status.Errorf(codes.PermissionDenied, "this call requires an Environment grant of %v", operation)
 }
 
 func (s *Policy) explicitOperator(ctx context.Context, caller WakeCaller) bool {

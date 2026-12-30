@@ -205,10 +205,10 @@ current snapshot immediately and has no wait fields or implicit resume. If permi
 the target remains unready, stop and ask the operator.
 
 With an Environment suspend grant, stop an Environment you no longer need with
-`environments__SuspendEnvironment`, and change whether a message resumes it with
+`environments__SuspendEnvironment`. Sessions running in it stop with it, including yours if you run
+there. With an Environment configure grant, change whether a message resumes it with
 `environments__SetEnvironmentWakeOnSend` or when it suspends itself with
-`environments__SetEnvironmentIdleSuspend`. Sessions running in it stop with it, including yours if you
-run there.
+`environments__SetEnvironmentIdleSuspend`.
 
 ## MCP call recipe
 

@@ -263,8 +263,9 @@ message EnvironmentAccess {
     OPERATION_READ = 1;
     OPERATION_RESUME = 2;
     OPERATION_BIND_SESSION = 3;
-    // Suspend the Environment and change its wake-on-send and idle suspend settings.
     OPERATION_SUSPEND = 4;
+    // Change the Environment's wake-on-send and idle suspend settings.
+    OPERATION_CONFIGURE = 5;
   }
   repeated Operation operations = 1;
   repeated EnvironmentSelector environments = 2;

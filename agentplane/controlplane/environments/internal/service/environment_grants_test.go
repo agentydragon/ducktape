@@ -156,7 +156,8 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	check(false)
 }
 
-func TestDelegatedSuspensionFollowsSuspendGrant(t *testing.T) {
+// Suspend and the two settings each follow their own grant.
+func TestDelegatedEnvironmentControlFollowsGrants(t *testing.T) {
 	environment := environmentObject(environmentUID)
 	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
@@ -179,43 +180,36 @@ func TestDelegatedSuspensionFollowsSuspendGrant(t *testing.T) {
 	suspend := &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: environmentUID}
 	wake := &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}
 	idle := &environmentpb.SetEnvironmentIdleSuspendRequest{EnvironmentUid: environmentUID, IdleSuspendAfter: durationpb.New(2 * time.Minute)}
-	refused := func(want codes.Code) {
+	expect := func(suspendWant, settingsWant codes.Code) {
 		t.Helper()
 		_, suspendErr := rpc.SuspendEnvironment(ctx, suspend)
 		_, wakeErr := rpc.SetEnvironmentWakeOnSend(ctx, wake)
 		_, idleErr := rpc.SetEnvironmentIdleSuspend(ctx, idle)
-		for _, err := range []error{suspendErr, wakeErr, idleErr} {
-			if status.Code(err) != want {
-				t.Fatalf("suspend, wake-on-send and idle suspend = %v, %v, %v; want %v", suspendErr, wakeErr, idleErr, want)
-			}
+		if status.Code(suspendErr) != suspendWant || status.Code(wakeErr) != settingsWant || status.Code(idleErr) != settingsWant {
+			t.Fatalf("suspend, wake-on-send and idle suspend = %v, %v, %v; want %v, %v, %v", suspendErr, wakeErr, idleErr, suspendWant, settingsWant, settingsWant)
 		}
 	}
-	refused(codes.NotFound)
+	expect(codes.NotFound, codes.NotFound)
 	const setUID = "00000000-0000-4000-8000-00000000000d"
 	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}}}})
-	grant := func(op resourcepb.EnvironmentAccess_Operation) {
+	grant := func(ops ...resourcepb.EnvironmentAccess_Operation) {
 		selector := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Name: environment.Name, Uid: environmentUID}}
-		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-suspend", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{op}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}}}})
+		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-environment-control", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: ops, Environments: []*resourcepb.EnvironmentSelector{selector}}}}}}})
 	}
 	grant(resourcepb.EnvironmentAccess_OPERATION_RESUME)
-	refused(codes.NotFound)
+	expect(codes.NotFound, codes.NotFound)
 	grant(resourcepb.EnvironmentAccess_OPERATION_READ)
-	refused(codes.PermissionDenied)
-	grant(resourcepb.EnvironmentAccess_OPERATION_SUSPEND)
+	expect(codes.PermissionDenied, codes.PermissionDenied)
+	grant(resourcepb.EnvironmentAccess_OPERATION_SUSPEND, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE)
 	policyError = errors.New("test policy watch unavailable")
-	refused(codes.Unavailable)
+	expect(codes.Unavailable, codes.Unavailable)
 	policyError = nil
-	if _, err := rpc.SuspendEnvironment(ctx, suspend); err != nil {
-		t.Fatalf("granted suspend = %v", err)
-	}
-	if _, err := rpc.SetEnvironmentWakeOnSend(ctx, wake); err != nil {
-		t.Fatalf("granted wake-on-send = %v", err)
-	}
-	if _, err := rpc.SetEnvironmentIdleSuspend(ctx, idle); err != nil {
-		t.Fatalf("granted idle suspend = %v", err)
-	}
+	grant(resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE)
+	expect(codes.PermissionDenied, codes.OK)
+	grant(resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_SUSPEND)
+	expect(codes.OK, codes.PermissionDenied)
 	stored := objects.environment(t, environment.Name)
 	if stored.Spec.Running || !stored.Spec.WakeOnSend || stored.Spec.IdleSuspendAfter == nil || stored.Spec.IdleSuspendAfter.Duration != 2*time.Minute {
-		t.Fatalf("granted settings stored as %+v", stored.Spec)
+		t.Fatalf("granted changes stored as %+v", stored.Spec)
 	}
 }

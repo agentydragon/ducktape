@@ -71,7 +71,7 @@ type Environment struct {
 // Evaluate reports how the caller's current Identity grants operation on this Environment as it is now.
 // Callers check policy readiness and live target/Identity facts separately.
 func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation resourcepb.EnvironmentAccess_Operation, environment Environment) Grant {
-	if index == nil || environment.Name == "" || environment.UID == "" || caller.UID == "" || (operation != resourcepb.EnvironmentAccess_OPERATION_READ && operation != resourcepb.EnvironmentAccess_OPERATION_RESUME && operation != resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION && operation != resourcepb.EnvironmentAccess_OPERATION_SUSPEND) {
+	if index == nil || environment.Name == "" || environment.UID == "" || caller.UID == "" || (operation != resourcepb.EnvironmentAccess_OPERATION_READ && operation != resourcepb.EnvironmentAccess_OPERATION_RESUME && operation != resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION && operation != resourcepb.EnvironmentAccess_OPERATION_SUSPEND && operation != resourcepb.EnvironmentAccess_OPERATION_CONFIGURE) {
 		return Denied
 	}
 	grant := Denied
