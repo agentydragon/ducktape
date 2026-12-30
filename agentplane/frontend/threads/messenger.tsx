@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Modal, Stack, Text, VisuallyHidden } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useContext, type JSX, useState, useEffect, useRef } from "react";
 import { useParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
@@ -85,7 +85,6 @@ function Messenger({
   id: string;
   drafts: ComposerDraftState;
 }): JSX.Element {
-  const client = useQueryClient();
   const [launch] = useState(() => pendingSession(id));
   const [ready, setReady] = useState(!launch);
   const [thread, setThread] = useState<Thread>();
@@ -142,10 +141,7 @@ function Messenger({
     let live = true;
     void setupThread(id, launch).then(
       () => {
-        if (live) {
-          setReady(true);
-          void client.invalidateQueries({ queryKey: ["authored-links", launch] });
-        }
+        if (live) setReady(true);
       },
       (e) => {
         if (live) setSetupError(displayableError(e));
@@ -154,7 +150,7 @@ function Messenger({
     return () => {
       live = false;
     };
-  }, [id, launch, ready, retry, client, account]);
+  }, [id, launch, ready, retry, account]);
 
   useEffect(() => {
     if (!ready || account === undefined) return;

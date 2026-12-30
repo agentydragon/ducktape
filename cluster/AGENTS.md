@@ -168,9 +168,10 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
   `flux_kustomization` sets `ducktape.org/parked: "true"` from the artifact's directory.
 - Ducktape-owned code (`<project>/deploy/`, e.g. `props/deploy/`) keeps its manifests beside
   its source, active or suspended.
-- `cluster/parked` is outside the manifest roots: `cluster/validation` skips it, image
-  automation doesn't update its `$imagepolicy` pins, and its hand-written files are not
-  published to the `rendered` branch. Neither is `props/deploy`.
+- `cluster/parked` is outside the manifest roots: the `cluster/validation` checks that walk
+  those roots skip it, and image automation doesn't update its `$imagepolicy` pins. Its
+  hand-written files are not published to the `rendered` branch, so `test_kubeconform`
+  schema-validates only its generated ones. `props/deploy` is not published either.
 - Full unwire only when explicitly asked: remove its Kustomization from the central chart,
   keep the manifests. Revive by re-adding it without the annotation/suspension and moving
   the directory under a manifest root (`cdk8s/manifest_roots.py`).
