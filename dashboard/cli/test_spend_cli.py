@@ -208,6 +208,16 @@ def history() -> PaceHistory:
     )
 
 
+def _live_read(call):
+    async def read(bus: object) -> Snapshot:
+        state = StreamState(status="live", observed_at=NOW.timestamp())
+        return Snapshot(
+            SessionStatus(authentication="signed-in", quota=state, spend=state), "", (await call(bus, "GetSnapshot"))[0]
+        )
+
+    return read
+
+
 async def test_compact_cli_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -226,11 +236,7 @@ async def test_compact_cli_snapshot(
     async def call(_bus: object, member: str) -> list[str]:
         return [history.model_dump_json() if member == "GetPaceHistory" else view.model_dump_json()]
 
-    async def read(bus: object) -> Snapshot:
-        state = StreamState(status="live", observed_at=NOW.timestamp())
-        return Snapshot(
-            SessionStatus(authentication="signed-in", quota=state, spend=state), "", (await call(bus, "GetSnapshot"))[0]
-        )
+    read = _live_read(call)
 
     format_timestamp = spend._format_timestamp
     monkeypatch.setattr(spend, "MessageBus", Bus)
@@ -366,11 +372,7 @@ async def test_partial_cli_marks_incomplete_history_without_color(
     async def call(_bus: object, member: str) -> list[str]:
         return [history.model_dump_json() if member == "GetPaceHistory" else view.model_dump_json()]
 
-    async def read(bus: object) -> Snapshot:
-        state = StreamState(status="live", observed_at=NOW.timestamp())
-        return Snapshot(
-            SessionStatus(authentication="signed-in", quota=state, spend=state), "", (await call(bus, "GetSnapshot"))[0]
-        )
+    read = _live_read(call)
 
     monkeypatch.setattr(spend, "MessageBus", Bus)
     monkeypatch.setattr(spend, "_call", call)
@@ -404,11 +406,7 @@ async def test_cli_history_failure_does_not_hide_current_view(
             raise RuntimeError("offline")
         return [json.dumps(view)]
 
-    async def read(bus: object) -> Snapshot:
-        state = StreamState(status="live", observed_at=NOW.timestamp())
-        return Snapshot(
-            SessionStatus(authentication="signed-in", quota=state, spend=state), "", (await call(bus, "GetSnapshot"))[0]
-        )
+    read = _live_read(call)
 
     monkeypatch.setattr(spend, "MessageBus", Bus)
     monkeypatch.setattr(spend, "_call", call)
