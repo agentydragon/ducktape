@@ -23,7 +23,12 @@ from testcontainers.community.postgres import PostgresContainer
 
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from haku.console.database_migrate import apply_migrations
-from haku.console.database_schema import UNMAPPED_COLUMNS_PENDING_DROP, metadata
+from haku.console.database_schema import (
+    UNMAPPED_COLUMNS_PENDING_DROP,
+    UNMAPPED_ENUMS_PENDING_DROP,
+    UNMAPPED_TABLES_PENDING_DROP,
+    metadata,
+)
 from haku.console.identity.agent import (
     AgentStatus,
     ClientRegistrationKind,
@@ -32,7 +37,6 @@ from haku.console.identity.agent import (
     EnrollmentPhase,
 )
 from haku.console.identity.operator_identity import OperatorStatus
-from haku.console.tool_calls import ToolCallStatus
 from testing.postgres import PUBLIC_RELATION_IDENTITIES, DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import dump_schema_for_migration_check
 
@@ -563,12 +567,14 @@ def _create_static_agent(conn: Connection, *, identity: IdentityIds, label: str,
 
 
 def _not_awaiting_its_drop(name: str | None, type_: str, parent_names: dict[str, str | None]) -> bool:
-    """Hide the columns an expand/contract has unmapped but not yet dropped.
+    """Hide the tables and columns an expand/contract has unmapped but not yet dropped.
 
     Each exists in the database and in no ORM class, which is otherwise exactly the difference this
-    comparison is for — so each is named in `UNMAPPED_COLUMNS_PENDING_DROP` beside the tombstone
+    comparison is for — so each is named in an `UNMAPPED_*_PENDING_DROP` set beside the comment
     that says when it goes, and everything else still has to match exactly.
     """
+    if type_ == "table":
+        return name not in UNMAPPED_TABLES_PENDING_DROP
     if type_ == "column":
         return (parent_names["table_name"], name) not in UNMAPPED_COLUMNS_PENDING_DROP
     return True
@@ -661,9 +667,10 @@ def test_fresh_baseline_enum_values_match_domain_enums(db_url: str) -> None:
         "credential_kind": tuple(kind.value for kind in CredentialKind),
         "enrollment_phase": tuple(phase.value for phase in EnrollmentPhase),
         "operator_status": tuple(status.value for status in OperatorStatus),
-        "tool_call_status": tuple(status.value for status in ToolCallStatus),
     }
-    assert baseline_values == current_values
+    assert {name: values for name, values in baseline_values.items() if name not in UNMAPPED_ENUMS_PENDING_DROP} == (
+        current_values
+    )
 
 
 def test_agent_names_are_required_globally_unique_and_owned_by_current_agent(db_url: str) -> None:
