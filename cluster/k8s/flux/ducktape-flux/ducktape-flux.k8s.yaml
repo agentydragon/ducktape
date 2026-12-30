@@ -87,7 +87,7 @@ metadata:
 spec:
   interval: 30m
   ref:
-    branch: devel
+    branch: rendered
   sparseCheckout:
     - cluster/k8s/
     - cluster/generated/
