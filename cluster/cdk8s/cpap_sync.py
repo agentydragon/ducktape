@@ -35,7 +35,7 @@ from prometheus_operator_crds.com.coreos.monitoring import (
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from cluster.cdk8s import agent_access_profiles, cilium, namespaces, node_scheduling, public_web_pki
-from cluster.cdk8s.api_resource import named_resource
+from cluster.cdk8s.api_resource import custom_resource, named_resource
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
@@ -139,8 +139,15 @@ def chart(app: App) -> Chart:
             name=agent_access_profiles.CPAP_GATEWAY.name, namespace=agent_access_profiles.CPAP_GATEWAY.namespace
         ),
         rules=[
-            RolePolicyRule(resources=[named_resource("kubevirt.io", kind, _GATEWAY)], verbs=["get"])
-            for kind in ("virtualmachines", "virtualmachineinstances")
+            RolePolicyRule(resources=[named_resource("kubevirt.io", "virtualmachines", _GATEWAY)], verbs=["get"]),
+            RolePolicyRule(
+                resources=[named_resource("kubevirt.io", "virtualmachineinstances", _GATEWAY)], verbs=["get"]
+            ),
+            # Migrations have generated names. RBAC cannot filter by spec.vmiName.
+            RolePolicyRule(
+                resources=[custom_resource("kubevirt.io", "virtualmachineinstancemigrations")],
+                verbs=["get", "list", "watch"],
+            ),
         ],
     )
     agent_access_profiles.bind_static_role(
