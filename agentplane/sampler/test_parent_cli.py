@@ -18,7 +18,7 @@ from agentplane.env.native.testing.model_endpoint import ModelExchange
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import wait_for_history_session
-from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI
+from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, SESSIONS_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.sampler.gateway_stack import GatewayStack
@@ -28,7 +28,7 @@ from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, submission
 
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
-policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI)
+policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI, SESSIONS_URI)
 
 
 @pytest.mark.parametrize("delegated", [True])

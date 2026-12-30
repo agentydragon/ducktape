@@ -64,3 +64,7 @@ async def assert_retired_submission(
     error = json.loads(one(line for line in output.splitlines() if line.startswith("{")))["error"]
     assert error["code"] == "INVALID_ARGUMENT", error
     assert "call the RPC directly" in error["message"], error
+
+
+# Environment descriptor stubs import protobuf directly.
+# gazelle:include_dep @pypi//protobuf
