@@ -382,16 +382,14 @@ def test_github_policy_admits_the_write_verbs_a_pr_lifecycle_needs(staging_manif
 def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_grants(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    """New Environment Identities use account egress, while their existing account grants retain preset RBAC."""
-    assert staging.ENV.app is not None
-    presets = {preset.name: preset for preset in staging.ENV.app.config.environment_preset_list}
+    """Preset Identities use account egress, while their existing account grants retain preset RBAC."""
+    launches = mounted_settings.preset_launch_sets(staging_manifests)
     policies = {
         doc["metadata"]["name"]: doc["spec"]["forProvider"]["grants"]
         for doc in staging_manifests
         if doc["kind"] == "PolicySet"
     }
-    for preset, spec in presets.items():
-        launch_policies = spec.new_identity.policy_sets
+    for preset, launch_policies in launches.items():
         assert all(
             not any(k.startswith("kubernetes") for k in rule) for name in launch_policies for rule in policies[name]
         ), preset
@@ -404,7 +402,7 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
 
     for preset in ("public-coder", "finance-agent", "haku"):
         ref = kubernetes_account_ref.account(staging.ENV.namespace, preset)
-        assert ref.credential_name in presets[preset].new_identity.policy_sets
+        assert ref.credential_name in launches[preset]
         find_resource(staging_manifests, "ServiceAccount", ref.name)
 
     for name in (agent_access_profiles.COINBASE_POLICY, agent_access_profiles.OVH_BILLING_POLICY):

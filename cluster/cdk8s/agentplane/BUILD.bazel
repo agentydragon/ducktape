@@ -843,6 +843,7 @@ py_test(
         ":conftest",
         ":egress",
         ":gaffer_archive",
+        ":mounted_settings",
         ":staging",
         "//:conftest",
         "//cluster/cdk8s/testing:manifests",
