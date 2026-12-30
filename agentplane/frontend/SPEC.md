@@ -313,7 +313,7 @@ The state opens its reason without resizing the message row. Admissions and canc
 the conversation are available in Delivery history.
 Through a workset watch outage, these commands stay on screen, dimmed under "Last seen" past the
 topbar's grace, and the topbar's spinner names the Session commands stream. The browser reports clipped
-active work or issues, and expired receipt coverage. When a reason is abbreviated, the browser reads the
+active work or issues. When a reason is abbreviated, the browser reads the
 full retained reason by command ID.
 
 An operator can acknowledge a failed or unknown Dispatcher delivery issue. The App stores the
@@ -503,8 +503,7 @@ also covers the clean closure of an expected watch lease renewal. The label give
 the watch has applied a checkpoint, as the states shown until then were stored earlier. Each
 connection has one minute to reach its first checkpoint before the browser reports a timeout and
 retries. Nothing is marked once no command is left to watch. Previously saved receipts remain
-visible, and History continues to supply command outcomes. A warning about expired deletion
-coverage remains after recovery.
+visible, and History continues to supply command outcomes.
 
 ## Environment resources
 

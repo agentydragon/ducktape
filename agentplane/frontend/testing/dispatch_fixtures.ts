@@ -204,10 +204,6 @@ export async function rememberDispatched(
   );
 }
 
-export function recordDispatchCoverageLoss(sessionId: string): Promise<void> {
-  return new LocalCommands(sessionId).recordDispatchWatchCoverageLoss();
-}
-
 export async function rememberDispatch(sessionId: string = RUNNING_SESSION): Promise<void> {
   await rememberDispatched(sessionId, "queued-dispatch", "Continue when the Environment is ready.", {
     state: DeliveryState.QUEUED_IN_DISPATCHER,

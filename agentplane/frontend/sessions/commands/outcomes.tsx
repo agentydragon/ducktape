@@ -590,11 +590,6 @@ export function OutstandingDispatchCommands({
         ) : (
           rows
         ))}
-      {workset.coverageLost && (
-        <Text size="xs" c="dimmed" role="status">
-          Some earlier Dispatcher changes may be unavailable.
-        </Text>
-      )}
       {attention.error && (
         <Text size="xs" role="alert">
           {attention.error}

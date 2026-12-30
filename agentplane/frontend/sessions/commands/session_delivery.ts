@@ -18,7 +18,6 @@ const EMPTY_LOCAL: LocalCommandSnapshot = {
   inputEchoes: [],
   error: null,
   dispatchWatch: null,
-  dispatchWatchCoverageLost: false,
 };
 
 export interface SessionDeliveryState {

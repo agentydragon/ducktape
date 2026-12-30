@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError } from "@connectrpc/connect";
 import {
   DeliveryState,
   DispatchWorksetItemSchema,
@@ -26,7 +25,6 @@ export interface WorksetView {
   /** Whether the snapshot may be out of date, for what acts on it: set at once on an error, and after a lease
    * renewal's grace on a clean close. */
   stale: boolean;
-  coverageLost: boolean;
 }
 
 export const EMPTY_WORKSET: WorksetView = {
@@ -34,7 +32,6 @@ export const EMPTY_WORKSET: WorksetView = {
   connection: null,
   stream: null,
   stale: false,
-  coverageLost: false,
 };
 
 export function worksetItemFromReceipt(row: Dispatch): DispatchWorksetItem {
@@ -139,13 +136,6 @@ export function watchDispatchWorkset(sessionId: string, publish: (view: WorksetV
         } else {
           renewal = window.setTimeout(() => update({ ...view, stale: true }), LEASE_RENEWAL_GRACE_MS);
         }
-      },
-      onError: (reason) => {
-        if (!(reason instanceof ConnectError) || reason.code !== Code.OutOfRange) return;
-        connectionScope?.abort();
-        connectionScope = undefined;
-        token = "";
-        update({ ...view, stale: true, coverageLost: true });
       },
     }
   );

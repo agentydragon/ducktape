@@ -13,16 +13,6 @@ visual("test_session_recovery_messages", "both", async (page, capture) => {
   await capture();
 });
 
-visual("test_dispatch_coverage_loss_alert", "both", async (page, capture) => {
-  await mount(page, "/sessions/" + IDLE_SESSION);
-  await page.evaluate((value) => window.sessionScenesVisual.recordDispatchCoverageLoss(value), IDLE_SESSION);
-  const alert = page
-    .getByRole("alert")
-    .filter({ hasText: "Some earlier delivery updates or deletions may be missing" });
-  await expect(alert).toBeVisible();
-  await capture();
-});
-
 visual("test_session_recovery_tools", desktop, async (page, capture) => {
   await page.evaluate((value) => window.sessionScenesVisual.recovery(value), "tools" as const);
   await mount(page, "/sessions/" + IDLE_SESSION);
