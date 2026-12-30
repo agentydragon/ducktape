@@ -85,11 +85,11 @@ on its own socket. If one extension stays disconnected, the other profiles
 can still serve requests. Enrolling a new profile still requires its extension
 to connect before shared Chrome starts.
 
-The [Chrome launch settings](browser.py) disable [GPU acceleration](PLAN.md#graphics),
+The [Chrome launch settings](browser.py) disable [GPU acceleration](docs/chrome.md#graphics),
 page speech synthesis and recognition, automatic speech model downloads
 and Optimization Guide
 predictions. Component security updates stay on. See the
-[storage measurements](PLAN.md#speech-and-predictions) for existing profiles.
+[storage measurements](docs/chrome.md#speech-and-predictions) for existing profiles.
 
 Keep profile names stable. The extension [remembers its name](webauthn/README.md#how-it-works)
 and refuses to change it when a directory moves. If you renamed a profile,
@@ -241,7 +241,7 @@ Sign in before enabling them and verify each identity.
 
 The [deployment](../cluster/cdk8s/attendant.py) generates `attendant.yaml`
 and mounts provider JavaScript from a separate image. Chrome could not start its
-[sandbox under the current pod settings](PLAN.md#browser-isolation). It runs
+[sandbox under the current pod settings](docs/chrome.md#sandbox). It runs
 with `--no-sandbox` in a nonroot pod with
 its own user namespace, runtime-default seccomp, no capabilities or service
 account token, and a read-only root filesystem. Treat all profiles in the pod as one
