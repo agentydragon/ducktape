@@ -148,12 +148,11 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	if err != nil {
 		return nil, err
 	}
-	var entry *store.MailboxEntry
-	if identity, ok := caller.(store.IdentityCaller); ok {
-		entry, err = s.appendIdentityMessage(ctx, identity.Identity, request)
-	} else {
-		entry, err = s.appendServiceMessage(ctx, caller, request)
+	identity, ok := caller.(store.IdentityCaller)
+	if !ok {
+		return nil, status.Error(codes.PermissionDenied, "only an Identity caller may send a message")
 	}
+	entry, err := s.appendIdentityMessage(ctx, identity.Identity, request)
 	if errors.Is(err, store.ErrNotFound) || status.Code(err) == codes.NotFound {
 		// Use one message for missing Sessions and stale recipient placements.
 		return nil, status.Error(codes.NotFound, "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Environment")
@@ -176,49 +175,6 @@ func (s *Service) messageCaller(ctx context.Context) (store.Caller, error) {
 		return nil, status.Error(codes.PermissionDenied, "message Actions require caller Identity delegation")
 	}
 	return caller, err
-}
-
-// appendServiceMessage appends for a Dispatcher service that names its already verified sender.
-func (s *Service) appendServiceMessage(ctx context.Context, caller store.Caller, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
-	message := request.GetMessage()
-	if message.GetSender().GetUid() == "" || message.GetSenderEnvironmentUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "sender Identity UID and Environment UID required")
-	}
-	return s.Store.AppendMailboxMessageWithLookup(ctx, request.GetSessionId(), store.MailboxMessage{
-		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
-		SenderEnvironmentName: message.GetSenderEnvironmentName(), SenderEnvironmentUID: message.GetSenderEnvironmentUid(), IdempotencyKey: message.GetIdempotencyKey(),
-		Body: message.GetBody(), FromSession: message.FromSession,
-	}, s.MailboxLimits, caller, func() (string, string, error) {
-		return s.senderLabels(message)
-	})
-}
-
-// senderLabels runs under the mailbox lock, after receipt lookup. Use only
-// local UID indexes. The admitted service vouches for the sender, not the labels.
-func (s *Service) senderLabels(message *dispatcherpb.MailboxMessage) (string, string, error) {
-	sender := message.GetSender()
-	if s.LookupSenderIdentity == nil {
-		return "", "", status.Error(codes.Unavailable, "sender Identity view unavailable")
-	}
-	id, found, err := s.LookupSenderIdentity(sender.GetUid())
-	if err != nil {
-		return "", "", status.Error(codes.Unavailable, "sender Identity view unavailable")
-	}
-	if !found || id.UID != sender.GetUid() || id.Name == "" || (sender.GetName() != "" && sender.GetName() != id.Name) {
-		return "", "", status.Error(codes.FailedPrecondition, "sender Identity does not match")
-	}
-	uid, name := message.GetSenderEnvironmentUid(), message.GetSenderEnvironmentName()
-	if s.LookupSenderEnvironment == nil {
-		return "", "", status.Error(codes.Unavailable, "sender Environment view unavailable")
-	}
-	label, found, err := s.LookupSenderEnvironment(uid)
-	if err != nil {
-		return "", "", status.Error(codes.Unavailable, "sender Environment view unavailable")
-	}
-	if !found || label == "" || (name != "" && label != name) {
-		return "", "", status.Error(codes.FailedPrecondition, "sender Environment does not match")
-	}
-	return id.Name, label, nil
 }
 
 // Both direct and delegated senders use the same recipient policy. Only a direct

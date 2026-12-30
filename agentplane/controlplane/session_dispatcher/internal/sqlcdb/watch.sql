@@ -2,12 +2,10 @@
 -- name: LockDispatchVersions :exec
 LOCK TABLE dispatch_record IN SHARE MODE;
 
+-- CLEANUP(added 2026-12-30): Drop the unread dispatch_watch_retention table in a migration once
+--   staging runs a Dispatcher image built with this query (the previous image still reads the table).
 -- name: DispatchWatchFrontier :one
-SELECT GREATEST(COALESCE((SELECT max(d.version) FROM dispatch_record d), 0), r.pruned_through)::bigint AS through, r.pruned_through
-FROM dispatch_watch_retention r WHERE r.singleton;
-
--- name: DispatchPrunedThrough :one
-SELECT pruned_through FROM dispatch_watch_retention WHERE singleton;
+SELECT COALESCE(max(version), 0)::bigint AS through FROM dispatch_record;
 
 -- Retained Sessions supply the immutable owner and scope. The session and environment variants
 -- differ only in their scope column.

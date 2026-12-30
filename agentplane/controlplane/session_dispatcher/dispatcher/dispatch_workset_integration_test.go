@@ -88,17 +88,11 @@ func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 		t.Fatalf("resume omitted unchanged receipts: %v", replacement)
 	}
 	reconnected.stop(t)
-	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=999999 WHERE singleton"); err != nil {
-		t.Fatal("advance legacy cursor floor:", err)
-	}
-	if _, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, testStoreCaller(), 0, true, 1, 1); status.Code(err) != codes.OutOfRange {
-		t.Fatalf("cursor below legacy floor: %v", err)
-	}
 	if err := service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{WorksetSessionId: "other-session", ResumeToken: settled.GetResumeToken()}, &collectedWatch{ctx: ctx}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("cross-Session token: %v", err)
 	}
 	stranger := store.IdentityCaller{Identity: &identitypb.Identity{Name: "unrelated", Uid: environmentUID}}
-	hidden, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, stranger, 0, false, 1, 1)
+	hidden, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, stranger, 0, 1, 1)
 	if err != nil || len(hidden.GetRecentAdmittedOrCancelled()) != 0 {
 		t.Fatalf("another Identity saw the workset: %v, %v", hidden, err)
 	}

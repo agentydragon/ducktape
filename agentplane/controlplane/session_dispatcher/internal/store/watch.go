@@ -26,29 +26,26 @@ type DispatchChanges struct {
 
 // ReadDispatchChanges fences sequence allocation briefly, then reads the bounded batch
 // without blocking writers. Later updates may coalesce a row into the next batch.
-func (s *Store) ReadDispatchChanges(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller, after int64, resuming bool) (DispatchChanges, error) {
-	through, err := s.dispatchWatchFrontier(ctx, after, resuming)
+func (s *Store) ReadDispatchChanges(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller, after int64) (DispatchChanges, error) {
+	through, err := s.dispatchWatchFrontier(ctx, after)
 	if err != nil {
 		return DispatchChanges{}, err
 	}
-	return s.readDispatchChangesThrough(ctx, filter, caller, after, through, resuming)
+	return s.readDispatchChangesThrough(ctx, filter, caller, after, through)
 }
 
 // dispatchWatchFrontier drains writers that could have allocated lower versions before
-// checkpointing. Only the indexed maximum and singleton cursor floor are read under SHARE;
+// checkpointing. Only the indexed maximum is read under SHARE;
 // the transaction commits before the receipt query or any stream send begins.
-func (s *Store) dispatchWatchFrontier(ctx context.Context, after int64, resuming bool) (int64, error) {
+func (s *Store) dispatchWatchFrontier(ctx context.Context, after int64) (int64, error) {
 	var through int64
 	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		if err := q.LockDispatchVersions(ctx); err != nil {
 			return err
 		}
-		frontier, err := q.DispatchWatchFrontier(ctx)
+		var err error
+		through, err = q.DispatchWatchFrontier(ctx)
 		if err != nil {
-			return err
-		}
-		through = frontier.Through
-		if err := checkDispatchCoverage(after, frontier.PrunedThrough, resuming); err != nil {
 			return err
 		}
 		if after > through {
@@ -59,29 +56,10 @@ func (s *Store) dispatchWatchFrontier(ctx context.Context, after int64, resuming
 	return through, err
 }
 
-func validateDispatchCoverage(ctx context.Context, q *sqlcdb.Queries, after int64, resuming bool) error {
-	pruned, err := q.DispatchPrunedThrough(ctx)
-	if err != nil {
-		return err
-	}
-	return checkDispatchCoverage(after, pruned, resuming)
-}
-
-func checkDispatchCoverage(after, pruned int64, resuming bool) error {
-	if resuming && after < pruned {
-		return status.Error(codes.OutOfRange, "dispatch cursor predates retained legacy floor; resync with a fresh snapshot by clearing resume_token")
-	}
-	return nil
-}
-
-func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller, after, through int64, resuming bool) (DispatchChanges, error) {
+func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller, after, through int64) (DispatchChanges, error) {
 	batch := DispatchChanges{Through: through}
-	// Check the stable legacy cursor floor in the same MVCC snapshot as the rows.
 	// ACCESS SHARE permits ordinary dispatch writes.
 	err := s.snapshot(ctx, func(q *sqlcdb.Queries) error {
-		if err := validateDispatchCoverage(ctx, q, after, resuming); err != nil {
-			return err
-		}
 		// Get/List and watches read current rows, including their terminal outcomes.
 		scope := ScopeOf(caller)
 		var rows []sqlcdb.ListSessionDispatchesRow

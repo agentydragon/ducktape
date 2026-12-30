@@ -26,11 +26,11 @@ Pod replacement, and wake with deployed services.
   filter-bound `resume_token`; every response carries a token, and `CaughtUp` may recur after later
   changes. A checkpoint advances even when a change is outside the filter. Tokens carry no caller
   identity, so every request is authorized normally. Reusing a token with a different filter returns
-  `INVALID_ARGUMENT`; a token below the retained legacy cursor floor returns `OUT_OF_RANGE`. List and
+  `INVALID_ARGUMENT`. List and
   watch select one Session ID or Environment UID. `DispatchFilter.command_ids` (up to `dispatch_limits.filter_commands`, default 1000) narrows either
   scope to those commands. `GetDispatch`, `ListDispatches`, and `WatchDispatches` read current rows.
   The App persists a cursor with its applied local receipts; `session_client` carries one in the input
-  observation token. A cursor below the legacy floor triggers a fresh snapshot and a coverage-loss warning.
+  observation token.
 - **Browser access**: the app serves an authenticated HTTP/JSON facade and calls the Dispatcher over native gRPC.
 - **Delivery states** say where a command is: `DELIVERY_STATE_QUEUED_IN_DISPATCHER`,
   `DELIVERY_STATE_DELIVERING_TO_RUNNER`, `DELIVERY_STATE_RUNNER_ADMITTED`,
@@ -106,9 +106,7 @@ Pod replacement, and wake with deployed services.
 - **Messages**: an Identity workload sends to a Session's mailbox as itself, with the sender and its Environment
   taken from its credential. A Session takes messages from its own Identity without a grant; any other Identity
   needs a [Session grant](../../../policy/client/sessionaccess/README.md) with `send_inbox_message` on the Session's execution
-  Identity. Revoking a grant never withdraws an accepted message.
-  A configured Dispatcher service supplies the verified sender Identity and Environment UIDs.
-  New entries resolve labels from the local Identity and Environment views and check supplied names.
+  Identity. Revoking a grant never withdraws an accepted message. A service caller cannot send messages.
   Under the mailbox lock, a retry by sender UID and key returns the original attribution even
   from another Environment. No live lookup is needed to recover the receipt.
 - **Inbox notices**: after `mailbox_notice_quiet` without a new entry, or at most
