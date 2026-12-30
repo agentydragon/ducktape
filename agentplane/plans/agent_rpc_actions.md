@@ -16,18 +16,15 @@ opening a stream.
 Reuse the `grpc` [Action groups](../action_service/README.md#direct-tools) for Dispatcher, History
 and Environments. Egress needs a new endpoint and group.
 
-| Service and candidate RPCs                                                          | Agent task and first check                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dispatcher: `ListSessionDispatches`, `BatchGetDispatches`                           | Reconcile several worker commands without resubmitting. Page one Session, then fetch exact receipts. Prefer these over the unpaged `ListDispatches`.                                          |
-| History: `FindSessions`, `BatchGetSessionSummaries`                                 | Find retained work after an Environment disappears. Test missing and inaccessible Sessions separately from Dispatcher inventory.                                                              |
-| Environments: `GetEnvironmentByName`                                                | Resolve a known name once and use the returned UID. Reject a stale UID after replacement.                                                                                                     |
-| [Egress](../egress/api/egress_rules.proto): `GetRules`                              | Check the caller's permitted routes and credential placeholders before an external call. Requires a verified caller path to this service. Never return credentials or the bridge's own rules. |
-| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Use caller-scoped reads for policy and progress. Review cancellation separately as a write. Test withdrawal racing execution.                                                                 |
+| Service and candidate RPCs                                                          | Agent task and first check                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environments: `GetEnvironmentByName`                                                | Annotated. [Delegate it](../../cluster/cdk8s/agentplane/environment_controller.py) once the pinned Environments image allows that. Resolve a known name once and use the returned UID. Reject a stale UID after replacement. |
+| [Egress](../egress/api/egress_rules.proto): `GetRules`                              | Check the caller's permitted routes and credential placeholders before an external call. Requires a verified caller path to this service. Never return credentials or the bridge's own rules.                                |
+| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Use caller-scoped reads for policy and progress. Review cancellation separately as a write. Test withdrawal racing execution.                                                                                                |
 
 ## P2: address narrower gaps when a caller needs them
 
-- History: `ReadEventBodies` for truncated output when rereading an item is insufficient.
-  Bound bytes and handle retention gaps. Keep raw frames and projection debugging out of routine tools.
+- History: keep raw frames and projection debugging out of routine tools.
 - Environments: review `SuspendEnvironment`, `SetEnvironmentIdleSuspend` and
   `SetEnvironmentWakeOnSend` separately because other Sessions may share the target.
 - Dispatcher: `CloseSession` and `ReopenSession` for worker cleanup after reviewing

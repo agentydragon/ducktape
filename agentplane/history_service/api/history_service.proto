@@ -37,8 +37,11 @@ service HistoryService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Whole or further text of bodies a view cut, from one snapshot.
   rpc ReadEventBodies(ReadEventBodiesRequest) returns (ReadEventBodiesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read the whole or remaining text of event bodies a ReadSessionEvents size budget cut, as its cuts list them, from one snapshot."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ReadSessionObservations(ReadSessionObservationsRequest) returns (ReadSessionObservationsResponse) {
@@ -51,8 +54,11 @@ service HistoryService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // The named Sessions' summaries, in no particular order; a Session with no history is left out.
   rpc BatchGetSessionSummaries(BatchGetSessionSummariesRequest) returns (BatchGetSessionSummariesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Get several Session summaries, in no particular order. A Session with no history or outside your visibility is left out."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Fails with FAILED_PRECONDITION when the caller's projection epoch is no longer current.
@@ -66,8 +72,11 @@ service HistoryService {
   rpc ReadNativeFrames(ReadNativeFramesRequest) returns (ReadNativeFramesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Visible Sessions in ascending Session ID order, including deleted environments.
   rpc FindSessions(FindSessionsRequest) returns (FindSessionsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Find visible Sessions by the environment they ran in, including deleted environments, in ascending Session ID order. Continue with next_after_session_id as after_session_id and the same environment filter."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Watches a bounded set of selected summaries: an upsert per summary, then caught_up, then changes.
@@ -186,28 +195,26 @@ message BodyCut {
 }
 
 message ReadEventBodiesRequest {
-  string session_id = 1;
-  // At most 100.
-  repeated BodyRead reads = 2;
-  // Bodies come in request order until this many bytes of text: the body these bytes end in comes cut
-  // back to a character boundary, and later reads are left out. At most 4 MiB.
-  uint32 max_bytes = 3;
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  repeated BodyRead reads = 2 [(buf.validate.field).repeated = { min_items: 1 max_items: 100 }];
+  uint32 max_bytes = 3 [
+    (buf.validate.field).uint32 = { gte: 1 lte: 4194304 },
+    (agentplane.proto.agent_field_description) = "Bodies come in request order until this many bytes of text: the body these bytes end in comes cut back to a character boundary, and later reads are left out."
+  ];
 }
 
 message BodyRead {
-  // An entry with a completed body of the field, or a running item's streamed delta of the field
-  // (TextDelta, ToolArgumentsDelta or ToolOutputDelta): its body is that item field's deltas from
-  // this one on, through the field's completion or the committed tail. A cursor above the tail is
-  // INVALID_ARGUMENT; one naming no stored entry, such as a delta settled since, is NOT_FOUND.
-  uint64 cursor = 1;
-  // Not INPUT for a delta.
-  BodyField field = 2;
-  // Unset reads from the start.
+  uint64 cursor = 1 [
+    (buf.validate.field).uint64.gt = 0,
+    (agentplane.proto.agent_field_description) = "An entry with a completed body of the field, or a running item's streamed delta of the field (TextDelta, ToolArgumentsDelta or ToolOutputDelta): its body is that item field's deltas from this one on, through the field's completion or the committed tail. A cursor above the tail is INVALID_ARGUMENT; one naming no stored entry, such as a delta settled since, is NOT_FOUND."
+  ];
+  BodyField field = 2 [
+    (buf.validate.field).enum = { defined_only: true not_in: [0] },
+    (agentplane.proto.agent_field_description) = "Not BODY_FIELD_INPUT for a delta."
+  ];
   oneof from {
-    // Bytes already held. At most the body's size, on a character boundary.
-    uint64 offset = 3;
-    // Only the end, moved forward to a character boundary.
-    uint32 last_bytes = 4;
+    uint64 offset = 3 [(agentplane.proto.agent_field_description) = "Bytes already held. At most the body's size, on a character boundary. Omit offset and last_bytes to read from the start."];
+    uint32 last_bytes = 4 [(agentplane.proto.agent_field_description) = "Read only the end, moved forward to a character boundary."];
   }
 }
 
@@ -462,8 +469,13 @@ message GetSessionSummaryResponse {
 }
 
 message BatchGetSessionSummariesRequest {
-  // At most 200.
-  repeated string session_ids = 1;
+  repeated string session_ids = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 200
+    items: {
+      string: { uuid: true }
+    }
+  }];
 }
 
 message BatchGetSessionSummariesResponse {
@@ -517,17 +529,25 @@ message FindSessionsRequest {
   reserved 1 to 3;
   reserved "sandbox_name", "sandbox_name_contains", "sandbox_uid";
   oneof environment {
-    // The environment's exact name.
-    string environment_name = 4;
-    // Text the environment's name contains, ignoring case.
-    string environment_name_contains = 5;
-    // The exact environment incarnation.
-    string environment_uid = 6;
+    option (buf.validate.oneof).required = true;
+    string environment_name = 4 [
+      (buf.validate.field).string.min_len = 1,
+      (agentplane.proto.agent_field_description) = "The environment's exact name."
+    ];
+    string environment_name_contains = 5 [
+      (buf.validate.field).string.min_len = 1,
+      (agentplane.proto.agent_field_description) = "Text the environment's name contains, ignoring case."
+    ];
+    string environment_uid = 6 [
+      (buf.validate.field).string.min_len = 1,
+      (agentplane.proto.agent_field_description) = "The exact environment incarnation."
+    ];
   }
-  // Request 1-200 results.
-  uint32 limit = 7;
-  // Exclusive Session ID from the previous page. Repeat the original environment filter.
-  string after_session_id = 8;
+  uint32 limit = 7 [(buf.validate.field).uint32 = { gte: 1 lte: 200 }];
+  string after_session_id = 8 [
+    (buf.validate.field).string.uuid = true, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (agentplane.proto.agent_field_description) = "Exclusive Session ID from the previous page."
+  ];
 }
 
 message FindSessionsResponse {

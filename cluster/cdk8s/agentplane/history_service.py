@@ -50,6 +50,7 @@ EGRESS_POLICY = "runner-ingress"
 _HISTORY_READ_METHODS = (
     "/agentplane.history_service.HistoryService/ReadSessionEvents",
     "/agentplane.history_service.HistoryService/ListSessionTurns",
+    "/agentplane.history_service.HistoryService/ReadEventBodies",
     "/agentplane.history_service.HistoryService/FollowSession",
     "/agentplane.history_service.HistoryService/ReadSessionObservations",
     "/agentplane.history_service.HistoryService/GetSessionSummary",

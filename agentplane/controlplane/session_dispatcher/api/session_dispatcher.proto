@@ -183,9 +183,11 @@ service SessionDispatcherService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Ordered full receipts for 1-16 command IDs in one authorized retained Session.
-  // Current rows include the original command. A missing result has no current row and cannot authorize replay.
   rpc BatchGetDispatches(BatchGetDispatchesRequest) returns (BatchGetDispatchesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Get the Session Dispatcher's full receipts for command IDs of one Session, one result per ID in request order, each with its original command. not_found means the Session has no current row for that ID, which does not show the command was never accepted. NOT_FOUND can mean the Session is absent or outside the selected Identity's scope."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Current Dispatch rows of a Session or Environment, followed by versioned row updates.
@@ -197,9 +199,11 @@ service SessionDispatcherService {
   rpc ListDispatches(ListDispatchesRequest) returns (ListDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Discover retained command rows, newest submission first. Read each page with current
-  // Session authority. A physical deletion during traversal can require a fresh first page.
   rpc ListSessionDispatches(ListSessionDispatchesRequest) returns (ListSessionDispatchesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List one page of a Session's retained command receipts, newest submission first, without their original commands; get those with `sessions__BatchGetDispatches`. Each page is read under current Session authority. A deletion during traversal can require a fresh first page."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
@@ -482,9 +486,15 @@ message ListDispatchesResponse {
 }
 
 message BatchGetDispatchesRequest {
-  string session_id = 1;
-  // 1-16 distinct nonempty command IDs.
-  repeated string command_ids = 2;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
+  repeated string command_ids = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 16
+    unique: true
+    items: {
+      string: { min_len: 1 }
+    }
+  }];
 }
 
 message BatchGetDispatchesResponse {
@@ -503,10 +513,12 @@ message BatchGetDispatchesResponse {
 }
 
 message ListSessionDispatchesRequest {
-  string session_id = 1;
-  // 1-100 rows. Zero selects 25.
-  uint32 limit = 2;
-  string page_token = 3;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
+  uint32 limit = 2 [
+    (buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (agentplane.proto.agent_field_description) = "Zero or omitted selects 25."
+  ];
+  string page_token = 3 [(agentplane.proto.agent_field_description) = "Copy next_page_token from the previous page."];
   reserved 4;
   reserved "verify_retained_command_ids";
 }

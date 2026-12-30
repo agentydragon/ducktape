@@ -15,7 +15,7 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
   policy_namespace: agentplane
   service_delegation:
     actors: [{spiffe_id: "spiffe://agentplane/actions"}]
-    methods: [/agentplane.environments.v1.EnvironmentService/ListEnvironments, /agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
+    methods: [/agentplane.environments.v1.EnvironmentService/ListEnvironments, /agentplane.environments.v1.EnvironmentService/GetEnvironmentByName, /agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+base))
 	c, err := LoadControlPlaneConfig(testDatabaseURL)
