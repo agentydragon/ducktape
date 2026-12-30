@@ -213,6 +213,8 @@ func failure(ctx context.Context, err error) error {
 		return status.Error(codes.InvalidArgument, "invalid session history request")
 	case errors.Is(err, storage.ErrOutOfRange):
 		return status.Error(codes.OutOfRange, "cursor beyond committed session history")
+	case errors.Is(err, storage.ErrEntryTooLarge):
+		return status.Error(codes.ResourceExhausted, err.Error())
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return status.Error(codes.DeadlineExceeded, "history read deadline expired")
 	case ctx.Err() != nil:

@@ -235,6 +235,7 @@ func TestAFailureReachesTheClientAsAFixedStatus(t *testing.T) {
 		"reset epoch":              {t.Context(), fmt.Errorf("%w: a Session", reads.ErrScopeReset), codes.FailedPrecondition},
 		"invalid stored entity":    {t.Context(), fmt.Errorf("%w: a row", reads.ErrInvalidStoredEntity), codes.Internal},
 		"invalid request":          {t.Context(), fmt.Errorf("%w: a limit", storage.ErrInvalidArgument), codes.InvalidArgument},
+		"oversized history entry":  {t.Context(), fmt.Errorf("%w: cursor 12", storage.ErrEntryTooLarge), codes.ResourceExhausted},
 		"answered status":          {t.Context(), status.Error(codes.PermissionDenied, "refused"), codes.PermissionDenied},
 		"expired request deadline": {expired, errors.New("query canceled"), codes.DeadlineExceeded},
 		"canceled call":            {canceled, errors.New("query canceled"), codes.Canceled},

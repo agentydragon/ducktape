@@ -267,7 +267,16 @@ one, it runs until the next turn starts, or through the listing's `through_curso
 newest. Each turn reports its first and completion cursors, its status and its retained entries by
 kind, counted from the row and block cursor indexes in the listing's snapshot.
 
-`ReadSessionEvents` reads one page of at most 1,000 entries from the window its request selects:
+`ReadSessionEvents` reads one page of at most 1,000 entries from the window its request selects. Its
+`max_bytes` bounds the serialized `EventEntry` bytes in that page (default and maximum: 3 MiB);
+response metadata and requested window context are separate. A page includes the next whole entry
+only when it fits. If the first entry cannot fit, History returns `RESOURCE_EXHAUSTED` with its
+cursor rather than returning an oversized page. `next_after_cursor` and `next_before_cursor` say
+when another cursor-selected page exists; continue with the indicated cursor even when a
+byte-bounded page has fewer entries than `limit`. A cursor-selected page without a continuation is
+complete for its window. The fields also work when a page is cut by its entry-count limit.
+
+The page reads from the window its request selects:
 after `after_cursor` (no selection reads from the beginning), the newest entries below
 `before_cursor`, up to 20 turns by ID, up to 32 items by ID, or up to 32 commands by ID. A selected turn covers its listed range, widened back to the
 earliest `HarnessUserMessageConfirmed` naming it after the previous `TurnStarted`, since a Sampler

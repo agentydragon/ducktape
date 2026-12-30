@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -61,6 +62,12 @@ func nativeEntry(cursor uint64, line string) *eventlogpb.EventEntry {
 	native := entry(cursor)
 	native.Event.Observation = &eventpb.Event_Native{Native: &eventpb.Native{Line: line}}
 	return native
+}
+
+func toolOutput(cursor uint64, text string) *eventlogpb.EventEntry {
+	entry := entry(cursor)
+	entry.Event.Observation = &eventpb.Event_ToolOutputDelta{ToolOutputDelta: &eventpb.ToolOutputDelta{ItemId: "tool-item", Text: text}}
+	return entry
 }
 
 func entries(first, last uint64) []*eventlogpb.EventEntry {
@@ -621,6 +628,101 @@ func TestBeforeCursorReadsTheNewestEntriesBelowIt(t *testing.T) {
 		})
 		assertError(t, err, ErrInvalidArgument)
 	}
+}
+
+func TestFoldCanPassAnEntryTooLargeForAnRPCPage(t *testing.T) {
+	store := testStore(t)
+	id := opened(t, store)
+	appendEntries(t, store, id, nativeEntry(1, strings.Repeat("x", maxReadPageBytes+1)), entry(2))
+
+	_, err := store.ReadSelectedPage(t.Context(), id, &historypb.ReadSessionEventsRequest{Limit: 2})
+	assertError(t, err, ErrEntryTooLarge)
+	page, err := store.ReadFoldPage(t.Context(), id, 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors(page); !slices.Equal(got, []uint64{1, 2}) {
+		t.Fatalf("fold cursors = %v, want [1 2]", got)
+	}
+}
+
+func TestReadSelectedPageBoundsBytesInBothDirections(t *testing.T) {
+	store := testStore(t)
+	sessionID := opened(t, store)
+	batch := make([]*eventlogpb.EventEntry, 0, 40)
+	for cursor := uint64(1); cursor <= 40; cursor++ {
+		if cursor%7 == 0 {
+			batch = append(batch, toolOutput(cursor, strings.Repeat(string(rune('a'+cursor%20)), 600)))
+			continue
+		}
+		batch = append(batch, entry(cursor))
+	}
+	appendEntries(t, store, sessionID, batch...)
+	removeEntries(t, store.db, sessionID, 13, 14)
+	const byteLimit = 800
+	read := func(selectPage *historypb.ReadSessionEventsRequest) *historypb.ReadSessionEventsResponse {
+		t.Helper()
+		selectPage.Limit = 100
+		selectPage.MaxBytes = byteLimit
+		page, err := store.ReadSelectedPage(t.Context(), sessionID, selectPage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size := pageEntryBytes(page.Entries); size > byteLimit {
+			t.Fatalf("page entry size %d exceeds %d: %v", size, byteLimit, cursors(page))
+		}
+		return page
+	}
+
+	var forward []uint64
+	after := uint64(0)
+	for {
+		page := read(&historypb.ReadSessionEventsRequest{Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: after}})
+		if page.NextAfterCursor == nil {
+			forward = append(forward, cursors(page)...)
+			break
+		}
+		forward = append(forward, cursors(page)...)
+		after = *page.NextAfterCursor
+	}
+	want := make([]uint64, 0, 38)
+	for cursor := uint64(1); cursor <= 40; cursor++ {
+		if cursor != 13 && cursor != 14 {
+			want = append(want, cursor)
+		}
+	}
+	if !slices.Equal(forward, want) {
+		t.Fatalf("forward pages lost or repeated cursors: %v", forward)
+	}
+
+	var reverse []uint64
+	before := uint64(41)
+	reversePages := 0
+	for {
+		page := read(&historypb.ReadSessionEventsRequest{Select: &historypb.ReadSessionEventsRequest_BeforeCursor{BeforeCursor: before}})
+		if len(page.Entries) == 0 {
+			break
+		}
+		reversePages++
+		cursorsOnPage := cursors(page)
+		if !slices.IsSorted(cursorsOnPage) {
+			t.Fatalf("reverse page entries are not in cursor order: %v", cursorsOnPage)
+		}
+		reverse = append(reverse, cursorsOnPage...)
+		if page.NextBeforeCursor == nil {
+			break
+		}
+		before = *page.NextBeforeCursor
+	}
+	slices.Sort(reverse)
+	if reversePages < 2 || !slices.Equal(reverse, want) {
+		t.Fatalf("reverse pages lost or repeated cursors: got %v, want %v", reverse, want)
+	}
+
+	_, err := store.ReadSelectedPage(t.Context(), sessionID, &historypb.ReadSessionEventsRequest{
+		Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: 6}, Limit: 10, MaxBytes: 128,
+	})
+	assertError(t, err, ErrEntryTooLarge)
 }
 
 func TestRemovedCursorsAreReportedWhereAPageReachesThem(t *testing.T) {
