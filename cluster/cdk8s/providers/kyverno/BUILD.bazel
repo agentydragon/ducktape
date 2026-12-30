@@ -3,7 +3,7 @@
 # gazelle:resolve py kyverno_namespaceddeletingpolicy_crds //cluster/cdk8s/providers/kyverno:namespaceddeletingpolicy
 # gazelle:resolve py kyverno_validatingpolicy_crds //cluster/cdk8s/providers/kyverno:validatingpolicy
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 
 cdk8s_import(
     name = "namespaceddeletingpolicy",
@@ -27,4 +27,9 @@ cdk8s_import(
     module_name = "kyverno_validatingpolicy_crds",
     module_path = "io/kyverno/policies",
     visibility = ["//cluster/cdk8s:__subpackages__"],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )

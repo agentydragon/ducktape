@@ -1,6 +1,6 @@
 # gazelle:resolve py volsync_replicationdestination_crds //cluster/cdk8s/providers/volsync:replicationdestination
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 cdk8s_import(
@@ -44,4 +44,9 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )

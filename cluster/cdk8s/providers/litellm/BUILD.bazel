@@ -2,7 +2,7 @@
 # gazelle:resolve py litellm_team_crds //cluster/cdk8s/providers/litellm:team
 # gazelle:resolve py litellm_providerconfig_crds //cluster/cdk8s/providers/litellm:providerconfig
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 load("//devinfra/python:defs.bzl", "py_library")
 
 py_library(
@@ -40,4 +40,9 @@ cdk8s_import(
     module_name = "litellm_providerconfig_crds",
     module_path = "io/crossplane/m/litellm",
     visibility = ["//cluster/cdk8s:__subpackages__"],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )
