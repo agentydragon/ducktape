@@ -1,5 +1,6 @@
 # Deletes `rendered-pr/<number>` when its pull request closes. pull_request_target, so the
 # token can delete the branch for a fork's pull request too; no pull request code runs.
+# TODO: a render run that finishes after this pushes the branch back (cluster/rendered/TODO.md).
 name: Rendered manifests cleanup
 
 on:
