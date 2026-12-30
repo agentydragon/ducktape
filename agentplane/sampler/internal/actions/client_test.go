@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpctool"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -468,4 +470,28 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 	publish(t, stream, &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: &action_servicepb.ActionGroup{Key: "replacement"}}})
 	publish(t, stream, complete)
 	wait(func(c Catalog) bool { return len(c.Groups) == 1 && c.Groups["replacement"] != nil })
+}
+
+func TestReadCatalogBeforeAndAfterActionWatch(t *testing.T) {
+	const path = "/test.Inventory/Read"
+	read := &directtools.Binding{
+		Tool:   &rpctool.Tool{Method: &rpctool.Method{Name: "Read", Path: path, Read: true}, Group: "inventory", CallerProfile: "caller"},
+		Action: &action_servicepb.Action{Group: "inventory", Name: "Read", RpcMethod: path, AllowedProfileIds: []string{"caller"}, DirectToolProfileId: proto.String("caller")},
+	}
+	bindings := []*directtools.Binding{read}
+	cold := Catalog{}.withDirectTools(bindings)
+	if cold.DirectTool("inventory", "Read") != read || !cold.Ready(read.Action) || len(cold.Groups["inventory"].Actions) != 1 {
+		t.Fatal("caller read unavailable before Actions watch")
+	}
+	remote := proto.CloneOf(read.Action)
+	remote.AllowedProfileIds = append(remote.AllowedProfileIds, "service")
+	watched := Catalog{Groups: map[string]*action_servicepb.ActionGroup{"inventory": {Key: "inventory", ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, Actions: []*action_servicepb.Action{remote}}}, Profiles: map[string]*action_servicepb.ExecutionProfile{"service": {Id: "service"}}}
+	joined := watched.withDirectTools(bindings)
+	if got := joined.Groups["inventory"].Actions; len(got) != 1 || !proto.Equal(got[0], remote) || joined.DirectTool("inventory", "Read") != read {
+		t.Fatalf("lost profile or duplicated tool on reconnect: %v", got)
+	}
+	remote.RpcMethod = "/test.Replacement/Read"
+	if watched.withDirectTools(bindings).DirectTool("inventory", "Read") != nil {
+		t.Fatal("routed a conflicting method")
+	}
 }

@@ -77,7 +77,7 @@ func caller(ctx context.Context) (store.Participant, error) {
 	case auth.IdentityAdmission:
 		id = c.Caller.Identity
 	case auth.DelegatedServiceIdentityAdmission:
-		if !c.DirectRead && c.Provenance.GetAction() == nil {
+		if !c.DirectTool && c.Provenance.GetAction() == nil {
 			return store.Participant{}, status.Error(codes.PermissionDenied, "action provenance required")
 		}
 		id = c.EffectiveCaller

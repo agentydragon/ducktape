@@ -19,24 +19,18 @@ import (
 
 // Peer is a configured service, never an address supplied by a tool caller.
 // Reflection uses the actor's own connection; the host provides per-call
-// delegation when invoking a read.
+// delegation when invoking a tool.
 type Peer struct {
 	Group, CallerProfile string
 	Service              protoreflect.FullName
 	Conn                 grpc.ClientConnInterface
 }
 
-type Read struct {
+type Tool struct {
 	*Method
 	Group, CallerProfile string
 	peer                 *peer
 	input                *jsonschema.Schema
-}
-
-// Matches checks a durable offer before combining its profile choices with
-// the local route. An unavailable Actions catalog needs no matching offer.
-func (r *Read) Matches(path, callerProfile string) bool {
-	return path == r.Path && callerProfile == r.CallerProfile
 }
 
 type peer struct {
@@ -44,7 +38,7 @@ type peer struct {
 	refresh sync.Mutex
 	mu      sync.RWMutex
 	files   *descriptorpb.FileDescriptorSet
-	reads   map[string]*Read
+	tools   map[string]*Tool
 }
 
 type Catalog struct {
@@ -90,7 +84,7 @@ func (c *Catalog) Start(ctx context.Context, report func(string, error)) {
 func (c *Catalog) Refresh(ctx context.Context, group string) error {
 	p := c.peers[group]
 	if p == nil {
-		return fmt.Errorf("unknown read peer %q", group)
+		return fmt.Errorf("unknown tool peer %q", group)
 	}
 	p.refresh.Lock()
 	defer p.refresh.Unlock()
@@ -100,7 +94,7 @@ func (c *Catalog) Refresh(ctx context.Context, group string) error {
 	}
 	if err != nil {
 		p.mu.Lock()
-		p.files, p.reads = nil, nil
+		p.files, p.tools = nil, nil
 		p.mu.Unlock()
 	}
 	return err
@@ -123,11 +117,8 @@ func (p *peer) install(files *descriptorpb.FileDescriptorSet) error {
 	if err != nil {
 		return err
 	}
-	reads := make(map[string]*Read)
+	tools := make(map[string]*Tool)
 	for _, m := range methods {
-		if !m.Read {
-			continue
-		}
 		// ProtoJSON accepts omitted tool fields and alternate field spellings.
 		// Enforce the projected tool schema before decoding the wire message.
 		var doc any
@@ -143,30 +134,30 @@ func (p *peer) install(files *descriptorpb.FileDescriptorSet) error {
 		if err != nil {
 			return err
 		}
-		reads[m.Name] = &Read{Method: m, Group: p.Group, CallerProfile: p.CallerProfile, peer: p, input: input}
+		tools[m.Name] = &Tool{Method: m, Group: p.Group, CallerProfile: p.CallerProfile, peer: p, input: input}
 	}
 	p.mu.Lock()
-	p.files, p.reads = files, reads
+	p.files, p.tools = files, tools
 	p.mu.Unlock()
 	return nil
 }
 
-// Reads returns immutable bindings. Hosts may retain them through tool dispatch.
-func (c *Catalog) Reads() []*Read {
-	var reads []*Read
+// Tools returns immutable bindings. Hosts may retain them through tool dispatch.
+func (c *Catalog) Tools() []*Tool {
+	var tools []*Tool
 	if c != nil {
 		for _, p := range c.peers {
 			p.mu.RLock()
-			for _, r := range p.reads {
-				reads = append(reads, r)
+			for _, r := range p.tools {
+				tools = append(tools, r)
 			}
 			p.mu.RUnlock()
 		}
 	}
-	return reads
+	return tools
 }
 
-func (r *Read) Call(ctx context.Context, raw json.RawMessage) (any, error) {
+func (r *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	var args any
 	if json.Unmarshal(raw, &args) != nil || r.input.Validate(args) != nil {
 		return nil, ErrInvalidArguments
@@ -175,7 +166,7 @@ func (r *Read) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	r.peer.mu.RLock()
-	current := r.peer.reads[r.Name]
+	current := r.peer.tools[r.Name]
 	r.peer.mu.RUnlock()
 	if current != r {
 		return nil, errors.New("RPC binding changed; refresh tools")

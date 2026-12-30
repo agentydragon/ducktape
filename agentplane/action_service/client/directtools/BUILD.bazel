@@ -1,0 +1,18 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "directtools",
+    srcs = ["catalog.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/client/directtools",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/grpc/rpctool",
+        "//agentplane/net/peertls:config_go_proto",
+        "//agentplane/observability/grpctracing",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//credentials",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+        "@org_golang_google_protobuf//types/known/structpb",
+    ],
+)

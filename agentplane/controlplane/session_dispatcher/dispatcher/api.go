@@ -252,12 +252,12 @@ func (s *Service) caller(ctx context.Context) (store.Caller, error) {
 		}
 		return store.ServiceCaller{SPIFFEID: identity.Caller.SPIFFEID}, nil
 	case auth.DelegatedServiceIdentityAdmission:
-		if identity.DirectRead {
-			// Reads use the effective Identity's scope. Deliberately omit a
-			// persistence proof so ValidateCaller refuses any attempted write.
-			return store.IdentityCaller{Identity: &identitypb.Identity{Name: identity.EffectiveCaller.Name, Uid: identity.EffectiveCaller.UID}}, nil
+		caller := store.IdentityCaller{Identity: &identitypb.Identity{Name: identity.EffectiveCaller.Name, Uid: identity.EffectiveCaller.UID}}
+		if identity.DirectTool {
+			caller.Proof = store.IdentityHostDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID}
+		} else {
+			caller.Proof = store.IdentityServiceDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID, Action: store.ActionCorrelation{RequestID: identity.Provenance.GetAction().GetRequestId(), ExecutionID: identity.Provenance.GetAction().GetExecutionId()}}
 		}
-		caller := store.IdentityCaller{Identity: &identitypb.Identity{Name: identity.EffectiveCaller.Name, Uid: identity.EffectiveCaller.UID}, Proof: store.IdentityServiceDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID, Action: store.ActionCorrelation{RequestID: identity.Provenance.GetAction().GetRequestId(), ExecutionID: identity.Provenance.GetAction().GetExecutionId()}}}
 		if err := store.ValidateCaller(caller); err != nil {
 			return nil, status.Error(codes.Unauthenticated, "delegated service attribution is incomplete")
 		}

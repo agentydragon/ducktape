@@ -12,11 +12,13 @@ go_library(
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/actionstate",
+        "//agentplane/action_service/client/directtools",
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/rpcdeadline",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
+        "//agentplane/net/peertls:config_go_proto",
         "//agentplane/observability/grpctracing",
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:identity_go_proto",
@@ -36,6 +38,8 @@ go_test(
     embed = [":actions"],
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/client/directtools",
+        "//agentplane/grpc/rpctool",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
