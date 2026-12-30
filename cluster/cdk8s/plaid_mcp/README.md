@@ -76,7 +76,7 @@ sandbox -> agentplane-staging egress proxy -> plaid-mcp-db-rw as plaid_ro
 A sandbox granted the `plaid-postgres-read` egress credential (the `finance-agent` and `haku` presets, and the `claude-ai` and `haku-agent` Identities)
 runs `psql` with the placeholder as password; the proxy presents the real one, so it never
 enters the sandbox. Probe command and connection details:
-[`finance_agent_instructions.md`](../../../cdk8s/agentplane/finance_agent_instructions.md).
+[`finance_agent_instructions.md`](../agentplane/finance_agent_instructions.md).
 `plaid_ro` can only SELECT, and callers can read everything it can. The separate
 `plaid-diagnostics` role set grants the read-only `plaid-mcp` control-plane Role documented in
 `cluster/docs/agent_rbac.md`.
@@ -86,7 +86,7 @@ enters the sandbox. Probe command and connection details:
 Add or remove links at `https://plaid-mcp.allegedly.works/link`. Plaid posts signed webhooks
 to `https://plaid-mcp.allegedly.works/webhooks/plaid`, on the same Gateway route; the daily
 `sync` CronJob is the missed-webhook catch-up. The Link UI, webhook verification, queued
-event kinds and sync reads are in <../../../../finance/plaid/link/README.md>.
+event kinds and sync reads are in <../../../finance/plaid/link/README.md>.
 
 The app's `PLAID_MCP_WEBHOOK_URL` must match the public HTTPS Gateway route.
 The route and network policy are generated from

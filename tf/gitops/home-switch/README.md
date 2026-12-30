@@ -60,7 +60,7 @@ From a home-LAN checkout with cluster access and direnv loaded, run
 for the admin password (sticker after factory reset). This installs the initial
 TLS certificate and **rotates the tofu password on every run**.
 
-Commit and merge `cluster/k8s/home-switch/tofu-password.sops.yaml`. Wait for
+Commit and merge `cluster/cdk8s/monitoring/tofu-password.sops.yaml`. Wait for
 Flux to update the Secret before [approving the plan](#approving-a-plan).
 The old credentials can no longer authenticate.
 

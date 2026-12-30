@@ -1,7 +1,7 @@
 """plaid-mcp's CNPG Postgres mirror of the Plaid data, its ESO-minted read-only
 `plaid_ro` credentials, and the one-shot Job granting that role read access.
 
-Hand-written beside the generated output: `readonly-role.sql`, which the root
+Hand-written beside this generator: `readonly-role.sql`, which the root
 `kustomization.yaml`'s configMapGenerator hash-suffixes, so an edit re-creates the Job
 (its `force` annotation).
 """

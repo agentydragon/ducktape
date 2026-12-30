@@ -143,7 +143,8 @@ tgarchive/backup/
 /cluster/k8s/agents/airlock/kustomization.yaml
 /cluster/k8s/agents/alloy-otlp-bearer/kustomization.yaml
 /cluster/k8s/agents/claude-sandbox-secrets/kustomization.yaml
-/cluster/k8s/agents/plaid-mcp/kustomization.yaml
+/cluster/k8s/agents/plaid-mcp/*
+!/cluster/k8s/agents/plaid-mcp/image-pins/
 /cluster/k8s/aiquota/kustomization.yaml
 /cluster/k8s/att-gateway-exporter-secrets/kustomization.yaml
 /cluster/k8s/authentik/app/kustomization.yaml
@@ -157,7 +158,7 @@ tgarchive/backup/
 /cluster/k8s/haku/console/kustomization.yaml
 /cluster/k8s/haku/mailbox/kustomization.yaml
 /cluster/k8s/home-assistant/app/kustomization.yaml
-/cluster/k8s/home-switch/kustomization.yaml
+/cluster/k8s/home-switch/
 /cluster/k8s/host-firewall/kustomization.yaml
 /cluster/k8s/langfuse/kustomization.yaml
 /cluster/k8s/litellm/app/kustomization.yaml
@@ -167,8 +168,9 @@ tgarchive/backup/
 /cluster/k8s/litellm/secrets/kustomization.yaml
 /cluster/k8s/llm-archive/kustomization.yaml
 /cluster/k8s/matrix/kustomization.yaml
-/cluster/k8s/monitoring/kustomization.yaml
-/cluster/k8s/nix-cache/kustomization.yaml
+/cluster/k8s/monitoring/
+/cluster/k8s/nix-cache/*
+!/cluster/k8s/nix-cache/image-pins/
 /cluster/k8s/ntfy/kustomization.yaml
 /cluster/k8s/seaweedfs/external-credentials/kustomization.yaml
 /cluster/k8s/session-backup/

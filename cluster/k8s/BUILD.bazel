@@ -10,9 +10,4 @@ exports_files(
     visibility = ["//cluster/cdk8s/clickhouse:__pkg__"],
 )
 
-exports_files(
-    ["agents/plaid-mcp/readonly-role.sql"],
-    visibility = ["//cluster/cdk8s/plaid_mcp:__pkg__"],
-)
-
 flux_source_files()

@@ -2,7 +2,7 @@
 
 FastAPI web UI, signed webhook receiver and queued Item sync worker. The synced database is
 queried with `psql` as `plaid_ro` through the Agentplane egress proxy (finance-agent) and directly in-cluster (Haku); there is no Plaid
-MCP endpoint. Manifests: [`cluster/k8s/agents/plaid-mcp/`](../../../cluster/k8s/agents/plaid-mcp/README.md).
+MCP endpoint. Manifests: [`cluster/cdk8s/plaid_mcp/`](../../../cluster/cdk8s/plaid_mcp/README.md).
 
 ## Entrypoints
 

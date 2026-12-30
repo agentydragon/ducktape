@@ -20,6 +20,7 @@ from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.plaid_mcp import app, db
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/plaid-mcp"
+_CLIENT_CREDENTIALS_FILE = "cluster/cdk8s/plaid_mcp/plaid-client-credentials.sops.yaml"
 _NAMESPACE = db.NAMESPACE
 
 
@@ -31,10 +32,14 @@ def write_directory(root: Path, artifact: ArtifactGeneratorSpecArtifacts) -> Ren
         app.chart,
         db.chart,
         dashboard.chart,
-        siblings=["plaid-client-credentials.sops.yaml"],
+        siblings=[generation.copy_source_file(root, OUTPUT_DIR, _CLIENT_CREDENTIALS_FILE)],
         components=["image-pins"],
         config_map_generator=[
-            ConfigMapArgs(name=db.SQL_CONFIG_MAP, namespace=_NAMESPACE, files=[db.SQL_FILE]),
+            ConfigMapArgs(
+                name=db.SQL_CONFIG_MAP,
+                namespace=_NAMESPACE,
+                files=[generation.copy_source_file(root, OUTPUT_DIR, f"cluster/cdk8s/plaid_mcp/{db.SQL_FILE}")],
+            ),
             dashboard.QUOTA_CONFIG,
         ],
     )

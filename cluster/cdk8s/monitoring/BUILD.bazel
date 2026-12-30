@@ -70,6 +70,7 @@ py_library(
 py_library(
     name = "stack",
     srcs = ["stack.py"],
+    data = ["grafana-admin-password.sops.yaml"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":namespace",
@@ -460,6 +461,7 @@ py_test(
 py_library(
     name = "home_switch",
     srcs = ["home_switch.py"],
+    data = ["tofu-password.sops.yaml"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":alloy",

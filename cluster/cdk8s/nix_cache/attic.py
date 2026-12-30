@@ -2,8 +2,8 @@
 the cache bootstrap Job, and hourly JWT rotation.
 
 cdk8s writes the directory Kustomization and the typed rotator roster. The native
-`server.toml`, SOPS Secrets, and `image-pins/kustomization.yaml` remain hand-written beside
-them; the image-pins Component supplies the rotator image tag (cluster/cdk8s/AGENTS.md §
+`server.toml` and SOPS Secrets are hand-written beside this module and copied in. The
+hand-written image-pins Component supplies the rotator image tag (cluster/cdk8s/AGENTS.md §
 image-pins).
 """
 
@@ -28,6 +28,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.github_secrets_sync import workspace
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -51,6 +52,7 @@ NAME = "attic"
 NAMESPACE = "nix-cache"
 HOSTNAME = "cache.allegedly.works"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/nix-cache"
+SOPS_FILES = ("cluster/cdk8s/nix_cache/jwt-token.sops.yaml", "cluster/cdk8s/nix_cache/cache-keys.sops.yaml")
 SERVICE = ServiceRef(
     name=NAME, port=Port(name="http", number=8080), pods=Pods.for_app(namespace=NAMESPACE, name="attic-next")
 )
@@ -139,7 +141,14 @@ ROTATOR_CONFIG = Config(
     ],
 )
 
-SERVER_CONFIG_MAP = ConfigMapArgs(name=_SERVER_CONFIG_MAP, namespace=NAMESPACE, files=["server.toml"])
+
+def server_config_map(root: Path) -> ConfigMapArgs:
+    """Copy `server.toml` into `OUTPUT_DIR`; return its `configMapGenerator` entry."""
+    return ConfigMapArgs(
+        name=_SERVER_CONFIG_MAP,
+        namespace=NAMESPACE,
+        files=[copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/nix_cache/server.toml")],
+    )
 
 
 ROTATORS_CONFIG_MAP = ConfigMapArgs(

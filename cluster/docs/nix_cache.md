@@ -36,11 +36,11 @@ cache signs with the same key as before.
 
 ## Secrets
 
-| Secret             | Source                                      | Contains                                                                                 |
-| ------------------ | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `attic-jwt-token`  | SOPS (`k8s/nix-cache/jwt-token.sops.yaml`)  | HS256 secret. atticadm signs JWTs with it; server validates with it.                     |
-| `attic-cache-keys` | SOPS (`k8s/nix-cache/cache-keys.sops.yaml`) | Per-cache ED25519 signing keypairs, one `nix key generate-secret` string per cache name. |
-| `attic-db-app`     | CNPG-generated                              | PostgreSQL login credentials                                                             |
+| Secret             | Source                                        | Contains                                                                                 |
+| ------------------ | --------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `attic-jwt-token`  | SOPS (`cdk8s/nix_cache/jwt-token.sops.yaml`)  | HS256 secret. atticadm signs JWTs with it; server validates with it.                     |
+| `attic-cache-keys` | SOPS (`cdk8s/nix_cache/cache-keys.sops.yaml`) | Per-cache ED25519 signing keypairs, one `nix key generate-secret` string per cache name. |
+| `attic-db-app`     | CNPG-generated                                | PostgreSQL login credentials                                                             |
 
 Tokens (admin, per-host readers, CI writers) are HS256 JWTs signed with the
 `attic-jwt-token` secret. Reader/writer tokens are auto-rotated by the
@@ -91,7 +91,7 @@ Attic serves, so consumers must keep `cache.nixos.org` as a substituter.
 ### Adding a new cache
 
 1. Generate a keypair: `nix key generate-secret --key-name <cache>`.
-2. Add it to `cluster/k8s/nix-cache/cache-keys.sops.yaml` (`sops <file>` to edit
+2. Add it to `cluster/cdk8s/nix_cache/cache-keys.sops.yaml` (`sops <file>` to edit
    in place; an operator's age key is required — this repo's machine-level keys
    are encryption-only for cluster secrets, see AGENTS.md § SOPS). Add
    `--cache=<cache>` / `--public-cache=<cache>` to the bootstrap Job's args in

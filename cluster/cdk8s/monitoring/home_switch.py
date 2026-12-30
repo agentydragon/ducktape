@@ -49,7 +49,7 @@ from cluster.cdk8s.secret_ref import SecretKey, SecretRef
 NAME = "home-switch"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
 # Written by tf/gitops/home-switch/bootstrap.sh, which names the Secret `home-switch-tofu-password`.
-TOFU_PASSWORD_FILE = "tofu-password.sops.yaml"
+TOFU_PASSWORD_FILE = "cluster/cdk8s/monitoring/tofu-password.sops.yaml"
 # tf/gitops/home-switch/main.tf and bootstrap.sh read these Secrets and keys by name.
 MONITORING_PASSWORD = SecretRef(namespace=NAMESPACE, name="home-switch-monitoring").key("password")
 TLS_SECRET = "home-switch-tls"
