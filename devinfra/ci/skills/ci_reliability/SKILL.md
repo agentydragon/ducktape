@@ -24,11 +24,9 @@ into an isolated worktree. Read the complete `reliability/index.html`, its
 If the first report is still under review, inspect its PR and label it unmerged.
 Use earlier commits when needed to recover prior diagnoses and experiments.
 
-Carry forward unresolved failures and interventions whose effects remain unmeasured.
 Verify proposed fixes against current source and merged PRs before recommending them
 again. Distinguish a landed candidate fix from measured reduction in recurrence.
-Keep prior measurements labeled with their original window and source revision;
-explain which findings were confirmed, superseded, resolved, or deferred.
+Keep prior measurements labeled with their original window and source revision.
 
 ## Build a defensible sample
 

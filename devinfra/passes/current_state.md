@@ -4,8 +4,11 @@ Runs the [`current_state` skill](../skills/current_state/SKILL.md) every 24 hour
 the last run. Follow the [shared rules](README.md) too.
 
 - **PR tag:** `#current-state`, applied as the skill's section 5 says.
-- **START fallback:** the newest commit from `git log --grep='#current-state' origin/devel`.
-- **Extra state:** the backlog, meaning when each app was last swept in full.
+- **Range:** END is the `devel` head. START is `swept_through` from the state file. If that is missing or not an ancestor
+  of END, use the newest commit from `git log --grep='#current-state' origin/devel` and say so in the report.
+- **Extra state:** `swept_through`, the last `devel` commit fully covered, and the backlog, meaning when each app was last
+  swept in full. Set `swept_through` to END only if all of START..END was covered; otherwise set it to the last commit up
+  to which everything was.
 - **Extra access:** read `agentydragon/gaffer-private` for the skill's caller checks.
 
 ## Order of work
