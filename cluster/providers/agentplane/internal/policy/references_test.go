@@ -25,7 +25,6 @@ type referenceService struct {
 	batchNames  [][]string
 	batchErr    error
 	batchReply  *policypb.ResolvePolicySetReferencesResponse
-	getSetCalls int
 }
 
 func (f *referenceService) lookup(kind, name string, values map[string]string) (string, error) {
@@ -50,17 +49,6 @@ func (f *referenceService) GetIdentity(_ context.Context, in *policypb.GetIdenti
 		return nil, err
 	}
 	return &policypb.GetIdentityResponse{Identity: &policypb.Identity{
-		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: uid},
-	}}, nil
-}
-
-func (f *referenceService) GetPolicySet(_ context.Context, in *policypb.GetPolicySetRequest, _ ...grpc.CallOption) (*policypb.GetPolicySetResponse, error) {
-	f.getSetCalls++
-	uid, err := f.lookup("policySet", in.GetName(), f.policySets)
-	if err != nil {
-		return nil, err
-	}
-	return &policypb.GetPolicySetResponse{PolicySet: &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: uid},
 	}}, nil
 }
@@ -165,7 +153,7 @@ func TestResolveReferenceUIDPolicies(t *testing.T) {
 
 func TestResolveNamedUIDsDeduplicatesAndRejectsUnusedExplicitPins(t *testing.T) {
 	ctx := context.Background()
-	service := &referenceService{policySets: map[string]string{"access": "policy-set-1"}}
+	service := &referenceService{credentials: map[string]string{"access": "credential-1"}}
 	policy := v1alpha1.ReferencePolicy{Resolve: v1alpha1.ReferenceResolveAlways}
 	got, err := resolveNamedUIDs(
 		ctx,
@@ -173,17 +161,17 @@ func TestResolveNamedUIDsDeduplicatesAndRejectsUnusedExplicitPins(t *testing.T) 
 		nil,
 		nil,
 		map[string]v1alpha1.ReferencePolicy{"access": policy},
-		"policySets",
-		policySetUID(service),
+		"credentials",
+		egressCredentialUID(service),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["access"] != "policy-set-1" || service.lookups["policySet/access"] != 1 {
-		t.Fatalf("resolved UIDs %v after lookups %v, want one lookup and policy-set-1", got, service.lookups)
+	if got["access"] != "credential-1" || service.lookups["credential/access"] != 1 {
+		t.Fatalf("resolved UIDs %v after lookups %v, want one lookup and credential-1", got, service.lookups)
 	}
 
-	if _, err := resolveNamedUIDs(ctx, []string{"access"}, nil, map[string]string{"removed": "old-uid"}, nil, "policySets", policySetUID(service)); err == nil {
+	if _, err := resolveNamedUIDs(ctx, []string{"access"}, nil, map[string]string{"removed": "old-uid"}, nil, "credentials", egressCredentialUID(service)); err == nil {
 		t.Fatal("unused explicit UID map key was silently dropped")
 	}
 }
@@ -221,8 +209,8 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 	if service.lookups["identity/agent"] != 1 || service.lookups["policySet/access"] != 1 {
 		t.Fatalf("IfNotPresent repeated lookups: %v", service.lookups)
 	}
-	if service.batchCalls != 1 || service.getSetCalls != 0 {
-		t.Fatalf("initial named PolicySet resolution used %d batched and %d legacy calls", service.batchCalls, service.getSetCalls)
+	if service.batchCalls != 1 {
+		t.Fatalf("initial named PolicySet resolution used %d batched calls", service.batchCalls)
 	}
 
 	cr.Spec.ReferencePolicies = &v1alpha1.PolicyBindingReferencePolicies{
@@ -236,8 +224,8 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 	if got.GetSubject().GetIdentity().GetUid() != "identity-replacement" || got.GetPolicySetRefs()[0].GetUid() != "policy-set-replacement" {
 		t.Fatalf("Always did not resolve replacements: %v", got)
 	}
-	if service.batchCalls != 2 || service.getSetCalls != 0 {
-		t.Fatalf("Always replacement resolution used %d batched and %d legacy calls", service.batchCalls, service.getSetCalls)
+	if service.batchCalls != 2 {
+		t.Fatalf("Always replacement resolution used %d batched calls", service.batchCalls)
 	}
 }
 
@@ -361,12 +349,12 @@ func TestBindingDesiredPreservesDuplicateSetNames(t *testing.T) {
 	if service.lookups["policySet/access"] != 1 || service.lookups["policySet/write"] != 1 {
 		t.Fatalf("duplicate declaration caused repeated lookups: %v", service.lookups)
 	}
-	if service.batchCalls != 1 || service.getSetCalls != 0 || len(service.batchNames) != 1 || !slices.Equal(service.batchNames[0], []string{"access", "write"}) {
-		t.Fatalf("named PolicySet resolutions = %v batched calls and %d legacy calls, want one ordered batch", service.batchNames, service.getSetCalls)
+	if service.batchCalls != 1 || len(service.batchNames) != 1 || !slices.Equal(service.batchNames[0], []string{"access", "write"}) {
+		t.Fatalf("named PolicySet resolutions = %v batched calls, want one ordered batch", service.batchNames)
 	}
 }
 
-func TestBindingPolicySetResolutionSupportsDeploymentSequencing(t *testing.T) {
+func TestBindingPolicySetResolutionFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
 		Subject:       v1alpha1.Subject{AllIdentities: true},
@@ -374,25 +362,13 @@ func TestBindingPolicySetResolutionSupportsDeploymentSequencing(t *testing.T) {
 	}}}
 	service := &referenceService{
 		policySets: map[string]string{"one": "set-one", "two": "set-two"},
-		batchErr:   status.Error(codes.Unimplemented, "older PolicyService"),
-	}
-	got, err := bindingDesired(ctx, service, cr, nil)
-	if err != nil || got.GetPolicySetRefs()[0].GetUid() != "set-one" || got.GetPolicySetRefs()[1].GetUid() != "set-two" {
-		t.Fatalf("legacy PolicyService rollout resolution = %v, %v", got, err)
-	}
-	if service.batchCalls != 1 || service.getSetCalls != 2 {
-		t.Fatalf("version-skew resolution used %d batch and %d legacy calls, want one batch probe and two fallback lookups", service.batchCalls, service.getSetCalls)
-	}
-
-	service = &referenceService{
-		policySets: map[string]string{"one": "set-one", "two": "set-two"},
 		batchErr:   status.Error(codes.Unavailable, "temporarily unavailable"),
 	}
 	if _, err := bindingDesired(ctx, service, cr, nil); status.Code(err) != codes.Unavailable {
 		t.Fatalf("unavailable batch resolution error = %v, want Unavailable", err)
 	}
-	if service.batchCalls != 1 || service.getSetCalls != 0 {
-		t.Fatalf("non-version-skew error used %d batch and %d legacy calls", service.batchCalls, service.getSetCalls)
+	if service.batchCalls != 1 {
+		t.Fatalf("failed batch resolution made %d calls, want 1", service.batchCalls)
 	}
 }
 
@@ -408,8 +384,8 @@ func TestBindingPolicySetResolutionRejectsMisorderedBatchResponse(t *testing.T) 
 	if _, err := bindingDesired(context.Background(), service, cr, nil); err == nil {
 		t.Fatal("accepted a PolicyService response out of request order")
 	}
-	if service.batchCalls != 1 || service.getSetCalls != 0 {
-		t.Fatalf("malformed batch response used %d batch and %d legacy calls, want fail-closed batch handling", service.batchCalls, service.getSetCalls)
+	if service.batchCalls != 1 {
+		t.Fatalf("malformed batch response used %d batch calls, want one", service.batchCalls)
 	}
 }
 
