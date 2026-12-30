@@ -47,6 +47,16 @@ def classify_physical_disk_series(expression: str) -> str:
     )
 
 
+def scoped_query(job: str):
+    """A `_query`-style builder scoping every metric to the `job` selector."""
+
+    def query(metric: str, labels: str = "") -> str:
+        extra_labels = f", {labels}" if labels else ""
+        return f"{metric}{{{job}{extra_labels}}}"
+
+    return query
+
+
 def mimir() -> common.DataSourceRef:
     """The Operator replaces this input with the provisioned datasource UID."""
     return common.DataSourceRef(type_val="prometheus", uid="${DS_MIMIR}")

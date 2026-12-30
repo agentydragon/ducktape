@@ -3,15 +3,9 @@
 from grafana_foundation_sdk.builders.dashboard import Dashboard
 from grafana_foundation_sdk.models import dashboard
 
-from cluster.cdk8s.monitoring.dashboards.foundation import mimir_query, mimir_timeseries_panel
+from cluster.cdk8s.monitoring.dashboards.foundation import mimir_query, mimir_timeseries_panel, scoped_query
 
-_JOB = 'job="talos-etcd-metrics"'
-
-
-def _query(metric: str, labels: str = "") -> str:
-    extra_labels = f", {labels}" if labels else ""
-    return f"{metric}{{{_JOB}{extra_labels}}}"
-
+_query = scoped_query('job="talos-etcd-metrics"')
 
 _RPC_NON_OK = _query("grpc_server_handled_total", 'grpc_type="unary", grpc_code!="OK"')
 _RPC_STARTED = _query("grpc_server_started_total", 'grpc_type="unary"')

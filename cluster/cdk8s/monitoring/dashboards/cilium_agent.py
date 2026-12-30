@@ -7,14 +7,10 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     mimir_multi_query_variable,
     mimir_query,
     mimir_timeseries_panel,
+    scoped_query,
 )
 
-_JOB = 'job="cilium-agent", pod=~"$pod"'
-
-
-def _query(metric: str, labels: str = "") -> str:
-    extra_labels = f", {labels}" if labels else ""
-    return f"{metric}{{{_JOB}{extra_labels}}}"
+_query = scoped_query('job="cilium-agent", pod=~"$pod"')
 
 
 _CONNTRACK = _query("cilium_datapath_conntrack_gc_entries", 'status=~"alive|deleted", family="ipv4", protocol="TCP"')
