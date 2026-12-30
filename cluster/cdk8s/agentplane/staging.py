@@ -1059,6 +1059,7 @@ def environment() -> Environment:
             threads=_SERVICE_GROUP,
             history=_SERVICE_GROUP,
             history_wait=_SERVICE_GROUP,
+            actions=_SERVICE_GROUP,
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,

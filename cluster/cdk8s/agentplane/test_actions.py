@@ -301,6 +301,7 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
         actions.HISTORY_GROUP: (history, HISTORY_SERVICE_URI),
         actions.HISTORY_WAIT_GROUP: (history, HISTORY_SERVICE_URI),
         actions.THREADS_GROUP: (threads.service(namespace), THREADS_URI),
+        actions.ACTIONS_GROUP: (actions.service(namespace), ACTIONS_URI),
     }
     endpoints = staging_settings["grpc_endpoints"]
     service_groups = {
@@ -342,7 +343,13 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
     env_without_actions = replace(
         staging.ENV,
         actions=replace(
-            staging.ENV.actions, environments=None, sessions=None, threads=None, history=None, history_wait=None
+            staging.ENV.actions,
+            environments=None,
+            sessions=None,
+            threads=None,
+            history=None,
+            history_wait=None,
+            actions=None,
         ),
     )
     assert actions.history_service_callers(env_without_actions) == {}
@@ -368,6 +375,7 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
         (actions.HISTORY_WAIT_GROUP, {history_service.NAME}),
         # Threads adds the Action Service's egress itself.
         (actions.THREADS_GROUP, set()),
+        (actions.ACTIONS_GROUP, {actions.NAME}),
     ],
 )
 def test_service_action_groups_scope_endpoints_and_egress(
@@ -385,6 +393,7 @@ def test_service_action_groups_scope_endpoints_and_egress(
             threads=group if group_key == actions.THREADS_GROUP else None,
             history=group if group_key == actions.HISTORY_GROUP else None,
             history_wait=group if group_key == actions.HISTORY_WAIT_GROUP else None,
+            actions=group if group_key == actions.ACTIONS_GROUP else None,
         ),
     )
     docs = _render_actions(scratch_app, env)
@@ -394,14 +403,22 @@ def test_service_action_groups_scope_endpoints_and_egress(
     assert set(settings["grpc_endpoints"]) == {settings["action_groups"][group_key]["executor"]["endpoint"]}
 
     policy = find_resource(docs, "CiliumNetworkPolicy", actions.NAME)["spec"]
+    group_services = {session_dispatcher.NAME, history_service.NAME, actions.NAME}
     service_egress = {
         endpoint["matchLabels"].get("app.kubernetes.io/name")
         for rule in policy["egress"]
         for endpoint in rule.get("toEndpoints", [])
-        if endpoint["matchLabels"].get("app.kubernetes.io/name") in {session_dispatcher.NAME, history_service.NAME}
+        if endpoint["matchLabels"].get("app.kubernetes.io/name") in group_services
     }
     # Subscribed Action events go to the Dispatcher whatever the groups.
     assert service_egress == expected_group_services | {session_dispatcher.NAME}
+    own_pods = actions.service(env.namespace).pods.cilium
+    admits_itself = any(
+        endpoint.get("matchLabels") == own_pods
+        for rule in policy["ingress"]
+        for endpoint in rule.get("fromEndpoints", [])
+    )
+    assert admits_itself == (group_key == actions.ACTIONS_GROUP)
     assert actions.session_dispatcher_delegation_enabled(env) == (group_key == actions.SESSIONS_GROUP)
     assert bool(actions.history_service_callers(env)) == (
         group_key in {actions.HISTORY_GROUP, actions.HISTORY_WAIT_GROUP}

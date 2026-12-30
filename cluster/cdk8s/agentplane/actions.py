@@ -75,12 +75,15 @@ SESSIONS_GROUP = "sessions"
 HISTORY_GROUP = "history"
 HISTORY_WAIT_GROUP = "history_wait"
 THREADS_GROUP = "threads"
+ACTIONS_GROUP = "actions"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 # grpc_endpoints keys: the Deployments that serve the service groups.
 _SESSIONS_ENDPOINT = "sessions"
 _HISTORY_ENDPOINT = "history"
 _THREADS_ENDPOINT = "threads"
+# The Action Service itself.
+_ACTIONS_ENDPOINT = "actions"
 # Bounds each call as the caller or as the Action Service, including a 30-second History wait.
 _ENDPOINT_TIMEOUT_SECONDS = 40
 CONFIG_FILE_ENV = "AGENTPLANE_ACTIONS_CONFIG_FILE"
@@ -119,6 +122,7 @@ def configured_service_action_groups(env: Environment) -> dict[str, ServiceActio
             (HISTORY_GROUP, env.actions.history),
             (HISTORY_WAIT_GROUP, env.actions.history_wait),
             (THREADS_GROUP, env.actions.threads),
+            (ACTIONS_GROUP, env.actions.actions),
         )
         if group_props is not None
     }
@@ -168,6 +172,11 @@ _SERVICE_GROUPS = {
         "History waits",
         "Wait for a turn to complete in a Session's retained History using each Action's selected authority.",
         _HISTORY_ENDPOINT,
+    ),
+    ACTIONS_GROUP: (
+        "Actions",
+        "Find past Action requests, with their arguments and results, using each Action's selected authority.",
+        _ACTIONS_ENDPOINT,
     ),
 }
 
@@ -252,6 +261,7 @@ class Actions(Construct):
             _SESSIONS_ENDPOINT: (dispatcher, SESSION_DISPATCHER_URI),
             _HISTORY_ENDPOINT: (history, HISTORY_SERVICE_URI),
             _THREADS_ENDPOINT: (threads.service(env.namespace), THREADS_URI),
+            _ACTIONS_ENDPOINT: (self.service, ACTIONS_URI),
         }
         web_push = (
             config_pb2.WebPush(
@@ -502,6 +512,8 @@ class Actions(Construct):
 
     def _add_network_policy(self) -> None:
         namespace = self.env.namespace
+        # The actions group calls this service's own API, on any replica.
+        calls_itself = self.env.actions.actions is not None
         NetworkPolicy(
             self,
             "networkpolicy",
@@ -522,6 +534,7 @@ class Actions(Construct):
                     if self.env.actions.central_sampler_session_delegation
                     else []
                 ),
+                *([self.service.pods.admit(self.service.pod_port)] if calls_itself else []),
             ],
             egress=[
                 cilium.dns_egress(resolves=["*"]),
@@ -531,6 +544,7 @@ class Actions(Construct):
                 policy_controller.tls_service(namespace).egress(),
                 self.dispatcher.egress(),
                 *([self.history.egress()] if history_service_delegation_enabled(self.env) else []),
+                *([self.service.egress()] if calls_itself else []),
                 *self.env.actions.extra_egress,
             ],
         )
