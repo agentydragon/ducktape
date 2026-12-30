@@ -56,7 +56,7 @@ commit, so it reports no check.
 ## Image pins
 
 A pin is the value on a line with a Flux `$imagepolicy` marker. Pins under `cluster/k8s`
-have one home, the `rendered` branch:
+have one home, the `rendered` branch, and two writers there:
 
 | Writer           | Writes                         | When           |
 | ---------------- | ------------------------------ | -------------- |
