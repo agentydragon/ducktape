@@ -5,13 +5,13 @@ overlays and application payloads: [remainder backlog](../docs/cdk8s_remainder.m
 Remove entries when their acceptance conditions land; this is not a history of the
 conversion.
 
-## CI render diffs if manifests move to a separate branch
+## Rendered-branch dry run
 
-Generated manifests are committed alongside cdk8s changes today, so review their PR diff.
-If cdk8s source and Flux manifests move to separate branches, consider rendering both
-revisions in PR CI and publishing a reviewable resource diff. Prefer the real Flux tools
-and controller behavior over a separate approximation; state what the comparison can and
-cannot establish about substitutions, secrets, external sources and live readiness.
+[The rendered-manifests pipeline](../rendered/README.md) renders `devel` and pull requests
+to branches Flux does not read yet. Its README lists what is left before Flux can read
+`rendered` and generated manifests can leave `devel`. The pull request diff compares
+rendered files; state what it cannot establish about substitutions, secrets, external
+sources and live readiness before relying on it in place of the committed diff.
 
 ## Talos CCM bootstrap input
 
