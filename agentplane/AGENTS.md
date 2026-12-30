@@ -117,6 +117,12 @@ Design calls on behalf of an Identity against the approved
 [delegated authorization contract](docs/delegated_authorization.md); keep actor and effective caller
 separate and reuse shared machinery instead of inventing forwarded-identity headers.
 
+Where a proto is exposed to agents, say what agents need in its annotations: the method's `action`
+description and each field's `agent_field_description`. Keep `//` comments for what would confuse agents
+there, internal behavior and TODOs, never repeating an annotation. Declare limits and other bounds only as
+protovalidate rules, and have the server check requests against those rules instead of restating the bound in
+code. A rule the Action's JSON schema carries is not restated in a description or a comment.
+
 ## Identities
 
 Read Identities through PolicyService: `policy/client/identitycache` for name lookups, `GetIdentity` or
