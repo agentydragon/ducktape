@@ -285,7 +285,9 @@ _GITHUB_QUOTA = [
         description=(
             "Sustained above the 5000/hour budget, so this hour's bucket will exhaust before it resets. Attribution "
             "is only possible while this is firing: sample the bucket at 5s resolution to get the shape, and check "
-            "the connection recorder and pod flow metrics against the same window.\n"
+            "pod flow metrics against the same window. Check Claude Desktop too: on 2026-09-05 (#5213), blocking its "
+            "`claude.ai/v1/code/github/batch-branch-status` polling stopped the burn until it was unblocked. Claude's "
+            "backend spends that quota, so no local request to `api.github.com` shows it.\n"
         ),
     ),
     Rule.alert(

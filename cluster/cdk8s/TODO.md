@@ -31,19 +31,6 @@ namespace or selector labels come from outside the render. Keep access grants ex
 Done: all resolvable consumers are checked and any unresolved cases are described without
 claiming the render proves live readiness or maintaining a duplicate provider roster.
 
-## Fleet rule waivers
-
-The active Agentplane egress proxy (`agentplane/generation.py`) is exempt by design:
-the interception proxy terminates TLS, so its allowlist is the egress PolicySets.
-
-The parked `github-api-proxy` (`x/github_api_proxy/proxy.py`) also carries a waiver and a
-`CLEANUP(added 2026-10-12)` comment. Before revival, pin its `serverNames` or document a
-by-design exemption.
-
-Synth fails on a waiver whose object passes, so a fix includes deleting it.
-
-Done: no `CLEANUP(added 2026-10-12)` waiver remains except documented by-design exemptions.
-
 ## Fleet rule references
 
 `reference_kind_mismatches` is a same-App kind-mismatch check, not missing-reference
