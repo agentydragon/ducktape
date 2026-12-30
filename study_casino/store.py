@@ -10,7 +10,6 @@ rows inside one transaction and writes a `ledger_events` row keyed by
 from __future__ import annotations
 
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -248,7 +247,7 @@ class SqlStore:
         for session in data.sessions:
             s.add(
                 SessionRow(
-                    id=session.id or f"imported-{uuid.uuid4()}",
+                    id=session.id,
                     user_id=username,
                     subject=session.subject,
                     seconds=session.seconds,
@@ -256,22 +255,11 @@ class SqlStore:
                 )
             )
 
-        if data.prizes is None:
-            _add_default_prizes(s, username)
-        else:
-            for prize in data.prizes:
-                s.add(PrizeRow(id=prize.id or f"p-{uuid.uuid4()}", user_id=username, name=prize.name, cost=prize.cost))
+        for prize in data.prizes:
+            s.add(PrizeRow(id=prize.id, user_id=username, name=prize.name, cost=prize.cost))
 
-        for entry in data.prize_log or []:
-            s.add(
-                PrizeLogRow(
-                    id=entry.id or f"imported-redemption-{uuid.uuid4()}",
-                    user_id=username,
-                    name=entry.name,
-                    cost=entry.cost,
-                    at_ms=entry.at_ms,
-                )
-            )
+        for entry in data.prize_log:
+            s.add(PrizeLogRow(id=entry.id, user_id=username, name=entry.name, cost=entry.cost, at_ms=entry.at_ms))
 
     def replace_state_for_reset(self, s: Session, balance: BalanceRow) -> None:
         """Wipe sessions/prize_log for `username`, zero their balance and

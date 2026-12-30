@@ -92,6 +92,7 @@ py_library(
     deps = [
         ":events",
         ":models",
+        ":state",
         "@pypi//pydantic",
     ],
 )

@@ -181,6 +181,7 @@ js_library(
         ":shared_theme",
         ":shared_ui",
         ":sync",
+        "//study_casino/frontend/lib:schema_zod",
     ],
 )
 

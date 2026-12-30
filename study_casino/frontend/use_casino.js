@@ -283,16 +283,14 @@ export function useCasino() {
       hand_id: handId,
     });
 
+  // The server's ImportData shape, so a backup can be imported unchanged.
   const exportData = () => {
     const data = {
-      version: 4,
-      exportedAt: new Date().toISOString(),
       credits,
       tokens,
-      sessions,
-      prizes,
-      prizeLog,
-      activeSession,
+      sessions: state?.sessions ?? [],
+      prizes: state?.prizes ?? [],
+      prize_log: state?.prize_log ?? [],
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);

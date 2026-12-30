@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 
+import { zImportData } from "./lib/schema_zod.js";
 import { fmtCredits, fmtHoursMin } from "./shared/format.js";
 import { AddPastSessionForm, SessionRow } from "./shared/session_rows.jsx";
 import { StudyHabitsSections } from "./shared/study_charts.jsx";
@@ -65,7 +66,7 @@ export function StatsView({
   const handleImport = () => {
     try {
       const data = JSON.parse(importText);
-      if (typeof data.credits !== "number" || !Array.isArray(data.sessions)) {
+      if (!zImportData.safeParse(data).success) {
         setImportError("That does not look like a valid backup file.");
         return;
       }
