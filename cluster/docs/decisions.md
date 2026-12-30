@@ -20,7 +20,7 @@ downtime use Proxmox storage.
 | Location | Services                                                 | Rationale                                          |
 | -------- | -------------------------------------------------------- | -------------------------------------------------- |
 | OVH      | Authentik, Grafana, Gateway, DNS automation, cert-mgr    | Always-on, critical path                           |
-| Home     | Ollama                                                   | Storage-heavy, tolerates downtime                  |
+| Home     | Basalt inference                                         | Needs local GPUs, tolerates downtime               |
 | OVH      | SeaweedFS, attic-db, GitLab, Nix cache, Loki/Mimir/Tempo | Storage and replication vary by service; see below |
 
 CNPG uses individual clusters per app. Allowed placement, instance counts, and
@@ -94,7 +94,7 @@ The DB manifests select `piraeus-ssd-local` for individual CNPG instances
 3. Can schedule on OVH nodes
 4. All upstream dependencies also pass 1-3
 
-**Proxmox-dependent services** (tolerate downtime by design): Ollama,
+**Proxmox-dependent services** (tolerate downtime by design): Basalt inference,
 ActivityWatch (central store on wyrm2, `piraeus-hdd-local`; device-side
 importers buffer and re-push through downtime), the opt-in BuildBuddy KVM executor
 on wyrm2. Not the Nix cache: attic runs pinned to

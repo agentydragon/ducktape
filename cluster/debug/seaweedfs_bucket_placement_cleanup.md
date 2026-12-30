@@ -23,10 +23,3 @@ rule for `/buckets/<name>/`.
   a new path rule affects data already written.
 - File an upstream issue if the behavior is still present when taking this
   work up; recheck current versions and search results first.
-
-## Attic SSD placement evidence
-
-Issue [#26402](https://github.com/agentydragon/ducktape/issues/26402) is still
-open. A throwaway bucket on 2026-12-19 confirmed that
-`placement.diskType: ssd` sends new filer writes to SSD volume servers. This
-did not test existing-object migration or cutover safety.
