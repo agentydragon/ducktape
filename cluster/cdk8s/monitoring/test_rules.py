@@ -35,6 +35,7 @@ def rule_files(scratch_app: App) -> dict[str, dict[str, Any]]:
         "disk_usage",
         "io_pressure",
         "network",
+        "rendered_branch",
         "alloy_roaming",
         "roaming_node",
         "seaweedfs",
