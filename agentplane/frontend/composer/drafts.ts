@@ -240,14 +240,19 @@ export class ComposerDrafts extends Listeners {
     if (!editor || !account || posting.has(this.prefix)) return;
     const key = this.prefix;
     posting.set(key, this);
-    this.publish();
+    // Start the next message independently. Keep the submitted revision in the
+    // picker until publication succeeds, including its retry key on failure.
+    this.open(null);
     try {
       await publish(editor.revisionId, editor.text);
-      if (this.account === account) this.sent(editor.revisionId);
+    } catch (error) {
+      if (this.account === account && !this.snapshot.editor) this.open(editor);
+      throw error;
     } finally {
       posting.delete(key);
       this.publish();
     }
+    if (this.account === account) this.sent(editor.revisionId);
   };
 
   get posting(): boolean {
