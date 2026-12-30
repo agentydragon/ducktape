@@ -17,6 +17,27 @@ typed_lint_sources(
 TSCONFIG = "//agentplane/frontend:tsconfig"
 
 ts_library(
+    name = "attachment_selection",
+    srcs = ["attachment_selection.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/thread_sessions:attachments",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "attachment_selection_test",
+    srcs = ["attachment_selection.test.ts"],
+    deps = [
+        ":attachment_selection",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+    ],
+)
+
+ts_library(
     name = "messenger",
     srcs = ["messenger.tsx"],
     tsconfig = TSCONFIG,
@@ -195,6 +216,7 @@ ts_library(
     tsconfig = TSCONFIG,
     visibility = ["//agentplane/frontend/shell:__pkg__"],
     deps = [
+        ":attachment_selection",
         ":index_provider",
         ":inventory",
         ":lifecycle",
@@ -229,6 +251,7 @@ ts_library(
     srcs = ["index_provider.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":attachment_selection",
         ":client",
         ":inventory",
         "//:node_modules/@tanstack/react-query",
