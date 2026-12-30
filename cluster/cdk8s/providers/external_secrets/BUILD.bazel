@@ -3,7 +3,7 @@
 # gazelle:resolve py external_secrets_secretstore_crds //cluster/cdk8s/providers/external_secrets:secretstore
 # gazelle:resolve py external_secrets_clusterexternalsecret_crds //cluster/cdk8s/providers/external_secrets:clusterexternalsecret
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 load("//devinfra/python:defs.bzl", "py_library")
 
 # The bundle has multiple CRDs; cdk8s imports one per rule and fails on unrelated
@@ -91,4 +91,9 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )

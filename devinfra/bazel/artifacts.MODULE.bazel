@@ -1069,6 +1069,15 @@ http_archive(
     urls = ["https://github.com/agentydragon/ducktape/archive/4ad33013af27e159863bed92ffcfdb55b388e46c.tar.gz"],
 )
 
+# Schemas of the built-in Kubernetes kinds, for //cluster/validation:test_kubeconform. Keep
+# the version in step with `kubernetes_version` in cluster/terraform/main/variables.tf.
+http_file(
+    name = "kubernetes_json_schema_definitions",
+    downloaded_file_path = "_definitions.json",
+    sha256 = "e1d22fd4a24696a48ed62cbc5facd39b3ff64293f8605b0dc6e7df0f32ed0c40",
+    urls = ["https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/v1.37.4/_definitions.json"],
+)
+
 # Terraform CRD from the same release as cluster/cdk8s/tofu_controller_release.py.
 http_file(
     name = "tofu_controller_crd",

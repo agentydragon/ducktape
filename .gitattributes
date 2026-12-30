@@ -33,9 +33,6 @@ gazelle_python.yaml linguist-generated=true
 gotk-components.yaml linguist-generated=true
 gotk-sync.yaml linguist-generated=true
 
-# kubeconform schemas dumped from pinned CRDs (cluster/schemas/BUILD.bazel).
-cluster/schemas/**/*.json linguist-generated=true
-
 # Artifacts captured from live Claude Code containers — not our source code
 devinfra/claude/web_env/rootfs/** rules-lint-ignored=true
 devinfra/claude/web_env/reference/** rules-lint-ignored=true

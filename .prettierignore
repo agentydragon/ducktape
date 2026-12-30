@@ -45,9 +45,6 @@ agentplane/action_service/sandbox/golden.json
 # The retired Python Action Service generated these MCP tool definitions; the MCP edge embeds them as written.
 agentplane/mcp_edge/internal/mcpserver/tools.json
 
-# kubeconform schemas dumped from pinned CRDs (cluster/schemas/BUILD.bazel)
-cluster/schemas/**
-
 # Root kustomization.yaml - prettier mangles the resources list
 cluster/k8s/kustomization.yaml
 

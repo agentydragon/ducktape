@@ -1,6 +1,6 @@
 # gazelle:resolve py keda_scaledobject_crds //cluster/cdk8s/providers/keda:scaledobject
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 
 cdk8s_import(
     name = "scaledobject",
@@ -8,4 +8,9 @@ cdk8s_import(
     module_name = "keda_scaledobject_crds",
     module_path = "sh/keda",
     visibility = ["//cluster/cdk8s:__subpackages__"],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )

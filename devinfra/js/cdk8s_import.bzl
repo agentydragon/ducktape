@@ -14,8 +14,38 @@ load("@aspect_rules_js//js:defs.bzl", "js_run_binary")
 load("@npm_ducktape//:cdk8s-cli/package_json.bzl", cdk8s_bin = "bin")
 load("//devinfra/python:defs.bzl", "py_library")
 
+_CRD_TAG = "cdk8s-imported-crd"
+
+def imported_crds(name, visibility):
+    """A filegroup of the CRDs every earlier `cdk8s_import` in this package was given.
+
+    Call it once, after the package's last `cdk8s_import`. Schema validation of the rendered
+    manifests reads these (//cluster/validation:test_kubeconform), so a kind the generator can
+    emit always has the schema its bindings were generated from.
+    """
+    native.filegroup(
+        name = name,
+        srcs = sorted([
+            ":" + rule["name"]
+            for rule in native.existing_rules().values()
+            if _CRD_TAG in rule["tags"]
+        ]),
+        visibility = visibility,
+    )
+
 def _outs(root, module_name, package_path, files):
     return [root + "/" + module_name + "/" + package_path + "/" + f for f in files]
+
+def _extracted_crd(name, source, args):
+    native.genrule(
+        name = name,
+        srcs = [source],
+        outs = [name + ".yaml"],
+        cmd = " ".join(["$(location //devinfra/k8s:extract_crd_bin)"] + args + ["$(location {})".format(source), "$@"]),
+        tools = ["//devinfra/k8s:extract_crd_bin"],
+        visibility = ["//visibility:private"],
+    )
+    return name
 
 def cdk8s_import(
         name,
@@ -79,33 +109,35 @@ def cdk8s_import(
                       assembly via `__name__`, so the directory it lives in is free to change.
         visibility:  Visibility of the output py_library target.
     """
+    schema_crd = crd
     if crd_name != None:
-        extracted_crd = "_" + name + "_crd"
-        extract_args = [
-            "$(location //devinfra/k8s:extract_crd_bin)",
-            "--name",
-            crd_name,
-        ]
-        if crd_version != None:
-            extract_args.extend(["--version", crd_version])
+        source = crd
+        extract_args = ["--name", crd_name]
         if crd_go_key != None:
             extract_args.extend(["--go-key", crd_go_key])
         if crd_wrap_kind != None:
             extract_args.extend(["--wrap-kind", crd_wrap_kind])
+
+        # What the cluster serves: every version, nothing removed. A wrapped schema entry has
+        # only the version it is wrapped as.
+        served_args = extract_args + (["--version", crd_version] if crd_wrap_kind != None else [])
+        import_args = list(extract_args)
+        if crd_version != None:
+            import_args.extend(["--version", crd_version])
         for path in crd_remove_paths:
-            extract_args.extend(["--remove-path", path])
-        extract_args.extend(["$(location {})".format(crd), "$@"])
-        native.genrule(
-            name = extracted_crd,
-            srcs = [crd],
-            outs = [extracted_crd + ".yaml"],
-            cmd = " ".join(extract_args),
-            tools = ["//devinfra/k8s:extract_crd_bin"],
-            visibility = ["//visibility:private"],
-        )
-        crd = ":" + extracted_crd
+            import_args.extend(["--remove-path", path])
+
+        crd = ":" + _extracted_crd("_" + name + "_crd", source, import_args)
+        schema_crd = crd if import_args == served_args else ":" + _extracted_crd("_" + name + "_served_crd", source, served_args)
     elif crd_version != None or crd_go_key != None or crd_wrap_kind != None or crd_remove_paths:
         fail("cdk8s_import: crd_version/crd_go_key/crd_wrap_kind/crd_remove_paths require crd_name")
+
+    native.filegroup(
+        name = name + "_crd",
+        srcs = [schema_crd],
+        tags = [_CRD_TAG],
+        visibility = ["//visibility:private"],
+    )
 
     jsii_module_path = jsii_module_path if jsii_module_path != None else module_path
     python_module_path = python_module_path if python_module_path != None else module_path

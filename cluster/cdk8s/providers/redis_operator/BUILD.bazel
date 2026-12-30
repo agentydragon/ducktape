@@ -1,7 +1,7 @@
 # gazelle:ignore
 # gazelle:resolve py redis_operator_redisreplication_crds //cluster/cdk8s/providers/redis_operator:redisreplication
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 # Group redis.redis.opstreelabs.in reverse-DNSes to a path starting with the keyword `in`.
@@ -41,4 +41,9 @@ py_test(
         "@pypi//cdk8s_plus_34",
         "@pypi//pytest_bazel",
     ],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )
