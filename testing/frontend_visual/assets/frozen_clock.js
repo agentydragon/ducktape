@@ -9,7 +9,8 @@ const frozenClock = (nowMs) => {
   class FrozenDate extends OriginalDate {
     constructor(...args) {
       if (args.length === 0) {
-        super(nowMs);
+        // A fixture can move the whole clock by replacing `Date.now`.
+        super(FrozenDate.now());
       } else {
         super(...args);
       }

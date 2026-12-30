@@ -13,19 +13,18 @@ import pytest
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from playwright.async_api import Locator, Page, Playwright, Route, ViewportSize, expect
+from playwright.async_api import Locator, Page, Playwright, ViewportSize, expect
 from python.runfiles import Runfiles
 
 from dashboard.aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
 from dashboard.aiquota.render.view_model import to_view
-from dashboard.frontend.spend.testing import sustainability, transactions
+from dashboard.frontend.spend.testing import transactions
 from devinfra.testing.output_writer import BoundTestOutputs
 from finance.plaid.spend.account_history import AccountHistory, CoverageGap, DocumentedHistory
 from finance.plaid.spend.allowance import EstimatePeriodId
 from finance.plaid.spend.models import SpendConfigurationView, SpendTransactionsView, SpendView
 from finance.plaid.spend.pace_history import pace_history
 from finance.plaid.spend.pace_history_models import PaceHistory
-from finance.plaid.spend.sustainability import SustainabilityDashboard, SustainabilityView
 from finance.plaid.spend.testing import dashboard, ledger
 from testing.asgi import serve_app_sync
 from testing.frontend_visual.capture import VisualPage, open_visual_page
@@ -36,9 +35,6 @@ from testing.frontend_visual.context import deterministic_browser_context
 
 
 FROZEN_NOW_MS = int(datetime(2026, 10, 15, tzinfo=UTC).timestamp() * 1000)
-
-
-WINDOWS_ROUTE = "**/api/spend/v1/sustainability/windows"
 
 
 @asynccontextmanager
@@ -121,15 +117,6 @@ async def expect_tooltip_hidden(tooltip: Locator) -> None:
     await expect(tooltip).to_be_hidden()
 
 
-async def serve_windows(page: Page, *windows: SustainabilityView) -> None:
-    payload = sustainability.dashboard(*windows).model_dump(mode="json")
-
-    async def respond(route: Route) -> None:
-        await route.fulfill(json=payload)
-
-    await page.route(WINDOWS_ROUTE, respond)
-
-
 @pytest.fixture(scope="module")
 def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
     ui_dir = Path(str(runfiles.root() / "ducktape/dashboard/frontend/dist/index.html")).parent
@@ -140,7 +127,6 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
     @app.get("/spending")
     @app.get("/spending/transactions")
     @app.get("/spending/configuration")
-    @app.get("/spending/sustainability")
     @app.get("/spending/net-worth")
     def index() -> FileResponse:
         return FileResponse(ui_dir / "index.html")
@@ -213,10 +199,6 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
                 yield ": keepalive\n\n"
 
         return StreamingResponse(updates(), media_type="text/event-stream")
-
-    @app.get("/api/spend/v1/sustainability/windows")
-    def sustainability_windows() -> SustainabilityDashboard:
-        return sustainability.dashboard(*(sustainability.window(days) for days in (30, 90, 365)))
 
     @app.get("/api/quota/v1/events")
     async def quota_events() -> StreamingResponse:
