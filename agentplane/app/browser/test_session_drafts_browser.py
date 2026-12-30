@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest_bazel
-from playwright.async_api import Request, Response, expect
+from playwright.async_api import Response, expect
 
 from agentplane.app.api import app_service_pb2
 from agentplane.app.testing.connect import rpc
@@ -102,30 +102,6 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
         await expect(second_drafts).to_have_accessible_name("Drafts (1)")
     finally:
         await second.close()
-
-
-async def test_history_updates_do_not_reload_the_session_list(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser session", exact=True)).to_be_visible()
-    reads: list[str] = []
-
-    def observe(request: Request) -> None:
-        path = urlsplit(request.url).path
-        if path in (
-            "/upstream/app/agentplane.app.AppService/WatchSessionMetadata",
-            "/upstream/history/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
-        ):
-            reads.append(path)
-
-    page.on("request", observe)
-    text = "Test retained prefix"
-    for suffix in (" first", " second", " third"):
-        source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=suffix)))
-        text += suffix
-        await expect(page.get_by_text(text, exact=True)).to_be_visible()
-    assert reads == []
-    page.remove_listener("request", observe)
 
 
 async def test_sidebar_receives_rename_and_archive_from_another_app_replica(

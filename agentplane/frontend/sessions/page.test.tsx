@@ -1528,6 +1528,40 @@ it("waits for a window catching up with no rows under its skeleton, with nothing
   expect(container.querySelector(".agentplane-last-seen")).toBeNull();
 });
 
+it("keeps a draft typed while the Session catches up and enables its controls once it has", async () => {
+  sharedSession = { session: observedHostedSession(SESSION.metadata.sessionId, { activeTurnId: "test-turn" }) };
+  const { container, rerender } = await mountWithTopbar(page(sessionPageState({ rows: [], caughtUp: false })));
+  const field = composer(container);
+  expect(field.disabled).toBe(false);
+  await type(field, "Draft while the Session catches up");
+  const model = () => container.querySelector<HTMLInputElement>('input[aria-label="Model"]');
+  expect(button(container, "Send").disabled).toBe(true);
+  expect(button(container, "Interrupt").disabled).toBe(true);
+  expect(model()?.disabled).toBe(true);
+
+  await rerender(page(sessionPageState({ rows: [viewState({ activeTurn: "test-turn" })] })));
+  expect(composer(container).value).toBe("Draft while the Session catches up");
+  expect(button(container, "Send").disabled).toBe(false);
+  expect(button(container, "Interrupt").disabled).toBe(false);
+  expect(model()?.disabled).toBe(false);
+});
+
+it("says which event the fold rejected and holds the Session's controls while keeping the composer", async () => {
+  sharedSession = { session: observedHostedSession(SESSION.metadata.sessionId, { activeTurnId: "test-turn" }) };
+  const failed = viewState({
+    status: SessionViewFeedStatus.FAILED,
+    activeTurn: "test-turn",
+    feedError: { cursor: 2n, message: "test unmodeled item" },
+  });
+  const container = await render(sessionPageState({ rows: [failed] }));
+  const alerts = [...container.querySelectorAll('[role="alert"]')].map((node) => node.textContent);
+  expect(alerts).toEqual([expect.stringContaining("Rejected event 2")]);
+  expect(alerts[0]).toContain("Showing verified history through event 1");
+  expect(composer(container).disabled).toBe(false);
+  expect(button(container, "Interrupt").disabled).toBe(true);
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Model"]')?.disabled).toBe(true);
+});
+
 function message(commandId: string, text = "Test input " + commandId): Command {
   return create(CommandSchema, {
     commandId,
@@ -2712,6 +2746,24 @@ it("leaves a command whose delivery reply was lost unconfirmed", async () => {
   expect((await openDeliveryDetails(pendingRow(container, "lost"))).textContent).toContain(
     "Command admission unconfirmed: 503"
   );
+});
+
+it("resends the stored command on Retry once the Dispatcher reports no receipt for it", async () => {
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("resent"));
+  vi.mocked(submitInput).mockRejectedValueOnce(new Error("Command admission unconfirmed: 504"));
+  vi.mocked(submitInput).mockImplementationOnce(admit);
+  const container = await render();
+  expect(progressLabel(container, "resent")).toBe("Dispatcher receipt unconfirmed");
+
+  await act(async () => retry(container, "resent").click());
+  await settleOutbox();
+
+  expect(getDispatch).toHaveBeenCalledWith(SESSION.metadata.sessionId, "resent", expect.any(AbortSignal));
+  expect(vi.mocked(submitInput).mock.calls).toEqual([
+    [SESSION.metadata.sessionId, "resent", "Test input resent"],
+    [SESSION.metadata.sessionId, "resent", "Test input resent"],
+  ]);
+  expect(progressLabel(container, "resent")).toContain("Runner accepted · waiting for agent confirmation");
 });
 
 it("keeps authored input when reconnect cannot recover its receipt", async () => {

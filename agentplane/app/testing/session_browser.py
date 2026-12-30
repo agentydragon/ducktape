@@ -20,14 +20,7 @@ from agentplane.app.testing.browser_diagnostics import before_deadline, record_d
 from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.http2_proxy import BrowserFrontend, Ingress, http2_proxy
-from agentplane.app.testing.replication_process import (
-    EnvironmentsAccess,
-    GatewayAccess,
-    ReplayAction,
-    ReplayGate,
-    ReplayHeld,
-    app_process,
-)
+from agentplane.app.testing.replication_process import EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.app.testing.replication_source import (
     ENVIRONMENT,
     SESSION,
@@ -122,20 +115,7 @@ class SessionBrowser:
     content: SessionHistory
     history: History
     opened: Opened
-    gate: ReplayGate | None
     ingress: Ingress
-
-    async def replay_held(self) -> ReplayHeld:
-        assert self.gate is not None
-        return await self.gate.observations.get()
-
-    def release_replay(self) -> None:
-        assert self.gate is not None
-        self.gate.send(ReplayAction.RELEASE)
-
-    def disconnect_replay(self) -> None:
-        assert self.gate is not None
-        self.gate.send(ReplayAction.DISCONNECT)
 
     async def start_replay(self) -> None:
         """Release the history copy and wait until the browser applies its current projection."""
@@ -164,16 +144,6 @@ async def scripted_runner(
         yield
 
 
-@pytest.fixture
-def replay_after() -> int | None:
-    return None
-
-
-@pytest.fixture
-def replay_gate(replay_after: int | None) -> ReplayGate | None:
-    return ReplayGate(replay_after) if replay_after is not None else None
-
-
 type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
 
 
@@ -186,7 +156,6 @@ def browser_app(
     gateway_access: GatewayAccess,
     gateway_service: DispatcherProcess,
     certificate: BrowserCertificate,
-    replay_gate: ReplayGate | None,
 ) -> BrowserApp:
     """Start the app and its HTTP/2 ingress when the test has prepared its Environment and runner."""
 
@@ -203,7 +172,6 @@ def browser_app(
                 environment_service=gateway_service.environment_service,
                 browser_login=True,
                 certificate=certificate,
-                replay_gate=replay_gate,
             ) as app,
             http2_proxy(app.url, certificate, browser_frontend) as ingress,
         ):
@@ -259,7 +227,6 @@ async def _browser_store(app: AppProcess, ingress: Ingress) -> AsyncIterator[Ses
 def open_session_browser(
     request: pytest.FixtureRequest,
     browser_app: BrowserApp,
-    replay_gate: ReplayGate | None,
     event_logs: SessionHistory,
     content: SessionHistory,
     session_source: ReplicationSource,
@@ -351,9 +318,7 @@ def open_session_browser(
                             record("profile_detach_done")
                         except Exception as error:
                             record_diagnostic_error(error_path, f"CDP detach: {type(error).__name__}: {error}")
-            yield SessionBrowser(
-                page, session_source, store, event_logs, content, history, opened, replay_gate, ingress
-            )
+            yield SessionBrowser(page, session_source, store, event_logs, content, history, opened, ingress)
 
     return open_browser
 

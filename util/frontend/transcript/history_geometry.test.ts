@@ -50,6 +50,24 @@ describe("HistoryGeometry", () => {
     });
   });
 
+  it("lays a row out at the height an earlier geometry of the same thread observed", () => {
+    const first = new HistoryGeometry("geometry-return-visit");
+    const visit = first.commit(first.plan([descriptor("row")], 400));
+    expect(first.observe(visit, [{ key: "row", width: 400, height: 73 }])).toBe(true);
+
+    const returned = new HistoryGeometry("geometry-return-visit");
+    expect(returned.plan([descriptor("row")], 400).rows[0].height).toEqual({
+      kind: "estimate",
+      pixels: 73,
+      remembered: true,
+    });
+    expect(new HistoryGeometry("geometry-other-thread").plan([descriptor("row")], 400).rows[0].height).toEqual({
+      kind: "estimate",
+      pixels: 180,
+      remembered: false,
+    });
+  });
+
   it("rejects stale and cross-geometry commits without admitting their measurements", () => {
     const first = new HistoryGeometry("geometry-owner-first");
     const second = new HistoryGeometry("geometry-owner-second");

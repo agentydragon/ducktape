@@ -249,11 +249,14 @@ export function viewState({
   status = SessionViewFeedStatus.ACTIVE,
   model = "test-model",
   activeTurn = null,
+  feedError,
 }: {
   harness?: string | null;
   status?: SessionViewFeedStatus;
   model?: string | null;
   activeTurn?: string | null;
+  /** The event the fold rejected, past the verified cursor 1. */
+  feedError?: { cursor: bigint; message: string };
 } = {}): SessionViewEntity {
   return create(SessionViewEntitySchema, {
     sessionId: SESSION.metadata.sessionId,
@@ -272,6 +275,7 @@ export function viewState({
         operational: {
           status,
           lastVerifiedCursor: 1n,
+          feedError,
         },
       },
     },

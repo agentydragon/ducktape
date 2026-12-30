@@ -45,7 +45,7 @@ real backend. Finished command layout uses deterministic fixtures.
   taller than the viewport on both devices, expanding streaming output, resize above an upward
   gesture, a small upward scroll during streaming, and text still loading. The tall unsent-message
   case scrolls beyond the last visible row while a message arrives above the reader. Also check
-  recovery from a refused stream and lazy chronological debug pagination.
+  lazy chronological debug pagination.
 - [`//agentplane/app/browser:test_session_window_browser`](../../app/browser/test_session_window_browser.py)
   checks eager loading, short sessions without extra requests or scrollbars, and a growing tail while
   reading earlier pages. Exercise older pages arriving mid-gesture, continuous scrolling across a

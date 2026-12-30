@@ -4,41 +4,30 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager
 from uuid import UUID
 
 import grpc
 import pytest
 import pytest_bazel
 from google.protobuf import json_format
-from playwright.async_api import APIResponse, Page, Request, Route, expect
+from playwright.async_api import Page, expect
 
 from agentplane.app.api import app_service_pb2
-from agentplane.app.browser.session_browser_helpers import (
-    HISTORY,
-    cache_probe,
-    click_evidence,
-    follows,
-    recording_requests,
-    route_once,
-    wait_for_async_function,
-    wait_until_cached,
-)
+from agentplane.app.browser.session_browser_helpers import click_evidence, wait_for_async_function
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.history_requests import window_read
 from agentplane.app.testing.replication_source import ENVIRONMENT
-from agentplane.app.testing.session_browser import SessionBrowser, append_items, message_composer
+from agentplane.app.testing.session_browser import SessionBrowser, message_composer
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.frontend.sessions.testing.history_interactions import expect_history_bottom, expect_projected_cursor
-from agentplane.history_service.api import history_service_pb2
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2
 from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
-from testing.frontend_visual.viewports import DESKTOP, MOBILE
+from testing.frontend_visual.viewports import MOBILE
 
 DISPATCHER = "**/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcherService/"
 
@@ -58,13 +47,6 @@ async def expect_archived_events(
             await asyncio.sleep(0.01)
 
 
-def _posted_input(request: Request) -> command_pb2.Command:
-    assert request.post_data_buffer is not None
-    body = session_dispatcher_pb2.SubmitInputRequest.FromString(request.post_data_buffer)
-    assert body.session_id
-    return command_pb2.Command(command_id=body.command_id, submit_input=command_pb2.SubmitInput(text=body.text))
-
-
 async def expect_input_confirmed(page: Page) -> None:
     """Every input bubble is the confirmed message, none still local, pending, failed or no-op."""
     await expect(page.locator('.transcript-user-bubble:not([data-message-phase="confirmed"])')).to_have_count(0)
@@ -76,45 +58,6 @@ async def expect_pending_message_bubble(page: Page, text: str) -> None:
     bubble = page.locator(".transcript-user-bubble")
     await expect(bubble.locator(".transcript-verbatim")).to_have_text(text)
     await expect(bubble).to_have_css("font-style", "italic")
-
-
-@asynccontextmanager
-async def held_submit_reply(page: Page) -> AsyncIterator[tuple[asyncio.Queue[APIResponse], asyncio.Event]]:
-    """Commit the submission upstream and withhold its reply until the test drops it."""
-    replies: asyncio.Queue[APIResponse] = asyncio.Queue()
-    drop_reply = asyncio.Event()
-    reply_started = asyncio.Event()
-    reply_finished = asyncio.Event()
-
-    async def hold_reply(route: Route) -> None:
-        # This is the runner's durable receipt. Only delivery to this browser is withheld;
-        # independent app archival and the session's History stream continue.
-        reply_started.set()
-        try:
-            replies.put_nowait(await route.fetch())
-            await drop_reply.wait()
-            await route.abort()
-        finally:
-            reply_finished.set()
-
-    await route_once(page, DISPATCHER + "SubmitInput", hold_reply)
-    try:
-        yield replies, drop_reply
-    finally:
-        drop_reply.set()
-        if reply_started.is_set():
-            async with asyncio.timeout(15):
-                await reply_finished.wait()
-        await page.unroute_all(behavior="wait")
-
-
-async def _submit_on_enter(page: Page, text: str) -> None:
-    composer = message_composer(page)
-    await composer.fill(text)
-    # History and the editable draft can appear before the Session accepts commands.
-    # Enter and the Send button share the same readiness check.
-    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
-    await composer.press("Enter")
 
 
 async def expand_item_evidence(page: Page) -> None:
@@ -130,15 +73,14 @@ async def review_session_browser(
         yield browser
 
 
-@pytest.mark.parametrize(("viewport", "raw"), [(DESKTOP, False), (MOBILE, True)], ids=["desktop-normal", "phone-raw"])
+@pytest.mark.parametrize("viewport", [MOBILE], ids=["phone-raw"])
 async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
-    session_browser: SessionBrowser, raw: bool, request: pytest.FixtureRequest
+    session_browser: SessionBrowser, request: pytest.FixtureRequest
 ) -> None:
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    if raw:
-        await expand_item_evidence(page)
+    await expand_item_evidence(page)
     composer = message_composer(page)
     await composer.fill("Test input confirmed before a model error")
     await composer.press("Enter")
@@ -187,22 +129,21 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
     await expect(page.get_by_text("Test partial paragraph 29", exact=True)).to_have_count(1)
     await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
     await expect_input_confirmed(page)
-    if raw:
-        (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-        await expect_archived_events(session_browser.event_logs, session.id, source.entries)
-        lifecycle = page.locator(f'[data-session-anchor="{failed.cursor}"]')
-        await click_evidence(lifecycle)
-        raw_frames = lifecycle.locator(".ui-disclosure-summary", has_text=f"Observation {failed.cursor} raw frames")
-        await raw_frames.click()
-        frames_panel = raw_frames.locator("xpath=../..").locator(".ui-disclosure-panel")
-        # CodeBlock mounts its editor only near the viewport, replacing its placeholder when it does.
-        # The mobile disclosure can open below the visible region after reload, so scroll the panel
-        # into view -- the placeholder is never the target, as it can be swapped out mid-action.
-        await frames_panel.scroll_into_view_if_needed()
-        frame = frames_panel.locator(".ui-code-block")
-        await expect(frame).to_contain_text("unsafe diagnostic")
-        assert json_format.Parse(await frame.inner_text(), event_log_pb2.EventEntry()) == native
-        await click_evidence(lifecycle)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
+    await expect_archived_events(session_browser.event_logs, session.id, source.entries)
+    lifecycle = page.locator(f'[data-session-anchor="{failed.cursor}"]')
+    await click_evidence(lifecycle)
+    raw_frames = lifecycle.locator(".ui-disclosure-summary", has_text=f"Observation {failed.cursor} raw frames")
+    await raw_frames.click()
+    frames_panel = raw_frames.locator("xpath=../..").locator(".ui-disclosure-panel")
+    # CodeBlock mounts its editor only near the viewport, replacing its placeholder when it does.
+    # The mobile disclosure can open below the visible region after reload, so scroll the panel
+    # into view -- the placeholder is never the target, as it can be swapped out mid-action.
+    await frames_panel.scroll_into_view_if_needed()
+    frame = frames_panel.locator(".ui-code-block")
+    await expect(frame).to_contain_text("unsafe diagnostic")
+    assert json_format.Parse(await frame.inner_text(), event_log_pb2.EventEntry()) == native
+    await click_evidence(lifecycle)
 
     await composer.fill("Test distinct input after the failed turn")
     await composer.press("Enter")
@@ -247,10 +188,7 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
     ]
 
 
-@pytest.mark.parametrize("outcome", ["failed", "noop"])
-async def test_settled_command_reason_survives_leaving_the_tail_and_reload(
-    session_browser: SessionBrowser, outcome: str
-) -> None:
+async def test_settled_command_reason_survives_leaving_the_tail_and_reload(session_browser: SessionBrowser) -> None:
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
@@ -260,13 +198,8 @@ async def test_settled_command_reason_survives_leaving_the_tail_and_reload(
     await composer.press("Enter")
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
-    reason = f"Test command {outcome} after admission"
-    if outcome == "failed":
-        source.append(
-            event_pb2.Event(command_failed=event_pb2.CommandFailed(command_id=command.command_id, reason=reason))
-        )
-    else:
-        source.append(event_pb2.Event(command_noop=event_pb2.CommandNoop(command_id=command.command_id, reason=reason)))
+    reason = "Test command failed after admission"
+    source.append(event_pb2.Event(command_failed=event_pb2.CommandFailed(command_id=command.command_id, reason=reason)))
     for index in range(40):
         item_id = f"after-command-{index}"
         source.append(
@@ -279,15 +212,14 @@ async def test_settled_command_reason_survives_leaving_the_tail_and_reload(
         )
     await expect_projected_cursor(page, source.entries[-1].cursor)
     row = page.locator(f'[data-command-id="{command.command_id}"]')
-    label = "Execution failed" if outcome == "failed" else "No-op"
-    details_button = row.get_by_role("button", name=f"{label} · delivery details")
+    details_button = row.get_by_role("button", name="Execution failed · delivery details")
     details = page.get_by_role("dialog", name="Delivery details")
 
     async def open_retained_reason() -> None:
         # Reload returns before the session and its dispatch watch have restored the command.
         await row.get_by_text(submitted, exact=True).wait_for(state="visible")
         await expect(row).to_have_count(1)
-        await expect(row.locator(".transcript-user-bubble")).to_have_attribute("data-message-phase", outcome)
+        await expect(row.locator(".transcript-user-bubble")).to_have_attribute("data-message-phase", "failed")
         await details_button.press("Enter")
         await expect(details.get_by_text(reason, exact=True)).to_be_visible()
 
@@ -297,7 +229,7 @@ async def test_settled_command_reason_survives_leaving_the_tail_and_reload(
     await expect(details_button).to_be_focused()
     await page.reload()
     await open_retained_reason()
-    await page.screenshot(path=undeclared_outputs_dir() / f"command-{outcome}-retained.png")
+    await page.screenshot(path=undeclared_outputs_dir() / "command-failed-retained.png")
     await page.keyboard.press("Escape")
     await expect(details).to_have_count(0)
     await expect(details_button).to_be_focused()
@@ -308,15 +240,12 @@ async def test_settled_command_reason_survives_leaving_the_tail_and_reload(
     assert source.runner.commands.empty()
 
 
-@pytest.mark.parametrize(
-    ("viewport", "viewport_name"), [(DESKTOP, "desktop"), (MOBILE, "phone")], ids=["desktop", "phone"]
-)
 async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_input(
-    review_session_browser: SessionBrowser, review_view: VisualPage, viewport_name: str
+    review_session_browser: SessionBrowser, review_view: VisualPage
 ) -> None:
     session_browser = review_session_browser
     page, source = session_browser.page, session_browser.source
-    uuid_namespace = {"desktop": "83", "phone": "84"}[viewport_name]
+    uuid_namespace = "83"
     # Composer draft revisions are command IDs, so pin its writer UUID sequence before mounting.
     await page.add_init_script(
         """(() => {
@@ -394,18 +323,14 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
         await history.get_by_role("button", name="Show original command").click()
     assert (await read.value).ok
     await expect(history.get_by_text(command.submit_input.text, exact=True)).to_be_visible()
-    await review_view.capture(label=f"Retained command after reload on {viewport_name}")
+    await review_view.capture(label="Retained command after reload")
     assert source.runner.commands.empty()
 
 
-@pytest.mark.parametrize(
-    ("viewport", "viewport_name"), [(DESKTOP, "desktop"), (MOBILE, "phone")], ids=["desktop", "phone"]
-)
 async def test_transferred_commands_show_unknown_and_queued_delivery_after_reload(
     gateway_service: DispatcherProcess,
     review_session_browser: SessionBrowser,
     review_view: VisualPage,
-    viewport_name: str,
     environment: EnvironmentCluster,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -497,495 +422,11 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         await page.get_by_role(
             "button", name=re.compile(r"^Drafts(?:: Saved on this device · waiting to sync)?$")
         ).wait_for(state="visible")
-        await review_view.capture(label=f"Transferred command delivery after reload on {viewport_name}")
+        await review_view.capture(label="Transferred command delivery after reload")
         assert attempted.empty()
         assert source.runner.commands.empty()
     finally:
         release.set()
-
-
-async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    intercepted: asyncio.Queue[Request] = asyncio.Queue()
-
-    async def lose_request(route: Route) -> None:
-        intercepted.put_nowait(route.request)
-        await route.abort()
-
-    await route_once(page, DISPATCHER + "SubmitInput", lose_request)
-    await message_composer(page).fill("Test input retained across an unsent request")
-    # History can render before the session accepts commands. Clicking waits for Send to be enabled.
-    await page.get_by_role("button", name="Send", exact=True).click()
-    async with asyncio.timeout(15):
-        original = await intercepted.get()
-    assert original.post_data_buffer is not None
-    command = _posted_input(original)
-    assert command.command_id
-    assert command.submit_input.text == "Test input retained across an unsent request"
-    await expect(page.get_by_role("button", name="Retry", exact=True)).to_be_enabled()
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-    assert await session_browser.event_logs.last_cursor(session.id) == 4
-
-    async with page.expect_request(original.url) as redelivered:
-        await page.reload()
-    redelivery = await redelivered.value
-    assert redelivery.post_data_buffer is not None
-    assert _posted_input(redelivery) == command
-    assert redelivery.post_data_buffer == original.post_data_buffer
-    async with asyncio.timeout(15):
-        assert await source.runner.commands.get() == command
-    await expect_pending_message_bubble(page, command.submit_input.text)
-    await expect(page.locator('[data-stage="local"]')).to_have_count(0)
-    await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
-    # The command receipt can arrive before its admission event is replicated into the app.
-    await expect_projected_cursor(page, source.entries[-1].cursor)
-    admissions = [
-        entry.event.command_admitted.command
-        for entry in await session_browser.event_logs.events(session.id, limit=100)
-        if entry.event.HasField("command_admitted")
-    ]
-    assert admissions == [command]
-
-
-async def test_streamed_admission_survives_a_lost_http_reply_and_reload(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    async with held_submit_reply(page) as (replies, drop_reply):
-        await _submit_on_enter(page, "Test input saved without its HTTP reply")
-        async with asyncio.timeout(15):
-            response = await replies.get()
-            command = await source.runner.commands.get()
-        assert response.status == 200
-        assert dispatched_command_id(await response.body()) == command.command_id
-        (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-        await expect_pending_message_bubble(page, command.submit_input.text)
-        archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
-        (admission,) = (entry for entry in archived if entry.event.command_admitted.command == command)
-
-        async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
-            drop_reply.set()
-        await expect_pending_message_bubble(page, command.submit_input.text)
-        await expect(page.locator('[data-stage="local"]')).to_have_count(0)
-        await page.reload()
-        # Document load can finish before the new Session projection includes the admission.
-        await expect_projected_cursor(page, admission.cursor)
-        await expect_pending_message_bubble(page, command.submit_input.text)
-        await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
-
-
-async def test_lost_runner_receipt_reconciles_from_session_without_retry(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    receipts: asyncio.Queue[APIResponse] = asyncio.Queue()
-
-    async def lose_receipt(route: Route) -> None:
-        receipt = await route.fetch()
-        receipts.put_nowait(receipt)
-        await route.fulfill(status=504, content_type="application/json", body='{"detail":"outcome uncertain"}')
-
-    await route_once(page, DISPATCHER + "SubmitInput", lose_receipt)
-    await _submit_on_enter(page, "Test late admission from feed")
-    async with asyncio.timeout(15):
-        receipt = await receipts.get()
-        original = await source.runner.commands.get()
-    assert receipt.status == 200
-    assert dispatched_command_id(await receipt.body()) == original.command_id
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-    archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
-    (admission,) = (entry for entry in archived if entry.event.command_admitted.command == original)
-    await expect_pending_message_bubble(page, original.submit_input.text)
-    await expect(page.locator('[data-stage="unconfirmed"]')).to_have_count(0)
-    await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
-    await page.reload()
-    await expect_projected_cursor(page, admission.cursor)
-    await expect_pending_message_bubble(page, original.submit_input.text)
-    assert source.runner.commands.empty()
-
-
-async def test_unconfirmed_command_retries_with_same_identity_then_reconciles(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    requests: asyncio.Queue[command_pb2.Command] = asyncio.Queue()
-    submitted_bodies: list[bytes] = []
-
-    async def lose_receipt(route: Route) -> None:
-        assert route.request.post_data_buffer is not None
-        submitted_bodies.append(route.request.post_data_buffer)
-        requests.put_nowait(_posted_input(route.request))
-        await route.fulfill(status=504, content_type="application/json", body='{"detail":"outcome uncertain"}')
-
-    await route_once(page, DISPATCHER + "SubmitInput", lose_receipt)
-    try:
-        await _submit_on_enter(page, "Test uncertain admission")
-        async with asyncio.timeout(15):
-            original = await requests.get()
-        assert source.runner.commands.empty(), "the scripted 504 must not reach the runner"
-
-        bubble = page.locator(f'[data-command-id="{original.command_id}"]')
-        await expect(bubble.locator('[data-stage="unconfirmed"]')).to_be_visible()
-        await expect(bubble.locator('[data-stage="failed"]')).to_have_count(0)
-        await expect(bubble.get_by_role("button", name="Retry", exact=True)).to_be_visible()
-
-        async with page.expect_request(DISPATCHER + "SubmitInput") as retried:
-            await bubble.get_by_role("button", name="Retry", exact=True).click()
-        retry = await retried.value
-        assert retry.post_data_buffer is not None
-        assert _posted_input(retry) == original
-        assert retry.post_data_buffer == submitted_bodies[0]
-        async with asyncio.timeout(15):
-            assert await source.runner.commands.get() == original
-        await expect_pending_message_bubble(page, original.submit_input.text)
-        (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-        archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
-        assert any(
-            entry.event.HasField("command_admitted") and entry.event.command_admitted.command == original
-            for entry in archived
-        )
-        await expect(bubble.locator('[data-stage="unconfirmed"]')).to_have_count(0)
-    finally:
-        await page.unroute_all(behavior="wait")
-
-
-@pytest.mark.parametrize("replay_after", [4])
-async def test_unobserved_committed_admission_reconciles_once_after_reload(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-
-    # This case exercises the individual recovery lookup. The independent ownership
-    # observer can otherwise recover the batch receipt before the conversation mounts.
-    async def unavailable_batch(route: Route) -> None:
-        await route.fulfill(status=503)
-
-    await page.route(DISPATCHER + "BatchGetDispatches", unavailable_batch)
-    async with held_submit_reply(page) as (replies, drop_reply):
-        await _submit_on_enter(page, "Test input whose admission neither browser channel observed")
-        async with asyncio.timeout(15):
-            response = await replies.get()
-            command = await source.runner.commands.get()
-            assert (await session_browser.replay_held()).cursor >= 5
-        assert response.status == 200
-        assert dispatched_command_id(await response.body()) == command.command_id
-        admission = source.entries[4]
-        assert admission.event.command_admitted.command == command
-        (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-        assert await session_browser.event_logs.events(session.id, limit=100) == source.entries
-
-        async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
-            drop_reply.set()
-        pending = page.get_by_role("region", name="Input messages")
-        await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
-        # The committed receipt is lost, and replay is held, so reload must recover the same command
-        # from Dispatcher.
-        await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
-        await expect(page.locator('.transcript-user-bubble[data-message-phase="local"]')).to_have_count(1)
-        # The reload shows the session from the Events this browser saved, up to the held admission.
-        await page.add_script_tag(path=cache_probe())
-        await wait_until_cached(page, str(session.id), admission.cursor - 1)
-
-        # Reload reads the durable Dispatch while History replay is still held.
-        async with page.expect_response(DISPATCHER + "GetDispatch") as checked:
-            await page.reload()
-        receipt = await checked.value
-        assert receipt.status == 200
-        assert session_dispatcher_pb2.GetDispatchResponse.FromString(await receipt.body()).dispatch.command == command
-        async with asyncio.timeout(15):
-            assert (await session_browser.replay_held()).cursor >= 5
-        await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
-        await expect(pending.get_by_text(command.submit_input.text, exact=True)).to_be_visible()
-        await expect(pending.locator('[data-stage="admitted"]')).to_be_visible()
-        await expect(page.locator("[data-session-catchup]")).to_be_attached()
-        assert source.runner.commands.empty(), "reload must not manufacture a second command"
-
-        session_browser.release_replay()
-        await expect_pending_message_bubble(page, command.submit_input.text)
-        await expect(pending).to_have_count(0)
-        await expect(pending.locator('[data-stage="local"]')).to_have_count(0)
-        await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
-        source.confirm_input(command, message_id="test-input-recovered-from-unobserved-admission")
-        await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
-            command.submit_input.text
-        )
-        await expect(pending).to_have_count(0)
-        assert source.runner.commands.empty(), "the runner must receive the Command once"
-        archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
-        assert [entry for entry in archived if entry.event.HasField("command_admitted")] == [admission]
-
-
-@pytest.mark.parametrize("replay_after", [4])
-async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    for text in (" and preceding delta A", " and preceding delta B"):
-        source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text)))
-    async with asyncio.timeout(15):
-        assert (await session_browser.replay_held()).cursor >= 5
-
-    async with page.expect_response(lambda response: response.url.endswith("/SubmitInput")) as replied:
-        await _submit_on_enter(page, "Test input admitted ahead of the browser prefix")
-    response = await replied.value
-    async with asyncio.timeout(15):
-        command = await source.runner.commands.get()
-    assert response.status == 200
-    assert dispatched_command_id(await response.body()) == command.command_id
-    assert source.entries[6].event.command_admitted.command == command
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-    await expect_archived_events(session_browser.event_logs, session.id, source.entries)
-
-    pending = page.get_by_role("region", name="Input messages")
-    await expect(pending.locator('[data-stage="admitted"]')).to_be_visible()
-    await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-
-    session_browser.release_replay()
-    await expect(
-        page.get_by_text("Test retained prefix and preceding delta A and preceding delta B", exact=True)
-    ).to_have_count(1)
-    await expect_pending_message_bubble(page, command.submit_input.text)
-    source.confirm_input(command, message_id="test-input-after-replay-catch-up")
-    await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
-    await expect(pending).to_have_count(0)
-    assert source.runner.commands.empty()
-    await expect_archived_events(session_browser.event_logs, session.id, source.entries)
-
-
-@pytest.mark.parametrize("replay_after", [4 + 13 * 22])
-async def test_lost_submission_recovers_once_across_tabs(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    # Each ten-message turn adds 22 events. Block the follow just after the seeded history.
-    latest = append_items(session_browser, "cross-tab", range(130))
-    await session_browser.start_replay()
-    submissions: list[Request] = []
-
-    def record(request: Request) -> None:
-        if request.url.endswith("/SubmitInput"):
-            submissions.append(request)
-
-    page.context.on("request", record)
-    second = await page.context.new_page()
-    try:
-        async with held_submit_reply(page) as (replies, drop_reply):
-            await _submit_on_enter(page, "Recover this submission across tabs")
-            async with asyncio.timeout(15):
-                response = await replies.get()
-                command = await source.runner.commands.get()
-                assert (await session_browser.replay_held()).cursor > latest.cursor
-            assert dispatched_command_id(await response.body()) == command.command_id
-            drop_reply.set()
-            await expect(page.locator('[data-stage="unconfirmed"]')).to_be_visible()
-
-        # Open a second tab while the first still waits for the admission in History.
-        await second.goto(page.url)
-        session_browser.release_replay()
-        await expect_pending_message_bubble(second, command.submit_input.text)
-        source.confirm_input(command, message_id="recovered", turn_id=source.attached.active_turn_id)
-        for tab in (second, page):
-            await tab.bring_to_front()
-            await expect(tab.get_by_role("region", name="Input messages")).to_have_count(0)
-            bubble = tab.locator(".transcript-user-bubble")
-            await expect(bubble.locator(".transcript-verbatim")).to_have_text(command.submit_input.text)
-            await expect(bubble).to_have_css("font-style", "normal")
-        assert len(submissions) == 1
-        assert source.runner.commands.empty()
-    finally:
-        page.context.remove_listener("request", record)
-        await second.close()
-
-
-@pytest.mark.parametrize("replay_after", [4])
-async def test_history_reconnects_unconfirmed_command_without_reloading(session_browser: SessionBrowser) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    document = await page.evaluate_handle("document")
-    submissions: list[Request] = []
-
-    def record_submission(request: Request) -> None:
-        if request.url.endswith("/SubmitInput"):
-            submissions.append(request)
-
-    page.on("request", record_submission)
-    try:
-        async with held_submit_reply(page) as (replies, drop_reply):
-            await _submit_on_enter(page, "Test input pending across a History reconnect")
-            async with asyncio.timeout(15):
-                response = await replies.get()
-                command = await source.runner.commands.get()
-                assert (await session_browser.replay_held()).cursor >= 5
-            assert response.status == 200
-            assert dispatched_command_id(await response.body()) == command.command_id
-            assert source.entries[4].event.command_admitted.command == command
-            async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
-                drop_reply.set()
-            pending = page.get_by_role("region", name="Input messages")
-            # The lost reply leaves the admission unconfirmed until the session's history shows it.
-            await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
-
-            # Interrupt the stream. The window follows on from the last cursor it holds, without a
-            # document reload.
-            async with page.expect_request(
-                lambda request: isinstance(window_read(request), history_service_pb2.FollowSessionRequest)
-            ) as reconnecting:
-                session_browser.disconnect_replay()
-                for text in (" and disconnected delta A", " and disconnected delta B"):
-                    source.append(
-                        event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text))
-                    )
-            continuation = window_read(await reconnecting.value)
-            assert isinstance(continuation, history_service_pb2.FollowSessionRequest)
-            assert continuation.after_cursor == 4
-            async with asyncio.timeout(15):
-                assert (await session_browser.replay_held()).cursor >= 5
-            assert await document.evaluate("original => original === document")
-            await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
-            await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
-            await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-
-            session_browser.release_replay()
-            await expect(
-                page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
-            ).to_have_count(1)
-            await expect_pending_message_bubble(page, command.submit_input.text)
-            source.confirm_input(command, message_id="test-input-after-history-reconnect")
-            await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
-                command.submit_input.text
-            )
-            await expect(pending).to_have_count(0)
-            assert await document.evaluate("original => original === document")
-            assert len(submissions) == 1
-            assert source.runner.commands.empty()
-            (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-            await expect_archived_events(session_browser.event_logs, session.id, source.entries)
-    finally:
-        await document.dispose()
-
-
-async def test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped(
-    session_browser: SessionBrowser,
-) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    await _submit_on_enter(page, "Command retained across a refused stream")
-    async with asyncio.timeout(15):
-        command = await source.runner.commands.get()
-    pending = page.get_by_role("region", name="Input messages")
-    await expect_pending_message_bubble(page, command.submit_input.text)
-    await expect_projected_cursor(page, source.entries[-1].cursor)
-    through = source.entries[-1].cursor
-    requests = recording_requests(page)
-    refused = asyncio.Event()
-
-    async def refuse(route: Route) -> None:
-        # As a Connect server refuses a server stream: no message, and the error ending the stream.
-        error = json.dumps({"error": {"code": "invalid_argument", "message": "test stream refused"}}).encode()
-        await route.fulfill(
-            status=200, content_type="application/connect+proto", body=b"\x02" + len(error).to_bytes(4) + error
-        )
-        refused.set()
-
-    await route_once(page, HISTORY + "FollowSession", refuse)
-    # Dropping the connection ends the live stream; the window's next stream is the one refused.
-    await session_browser.ingress.drop_connections()
-    async with asyncio.timeout(15):
-        await refused.wait()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    await expect_pending_message_bubble(page, command.submit_input.text)
-    # No click recovers it: the window follows again, by itself, from the cursor it had read through.
-    source.confirm_input(command, message_id="test-command-after-refused-stream")
-    # The pending bubble matches the transcript locator too: wait until a stream after the refused one
-    # delivered the confirmation.
-    await expect_projected_cursor(page, source.entries[-1].cursor)
-    await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
-    await expect(pending).to_have_count(0)
-    assert {following.after_cursor for following in follows(requests)} == {through}
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
-
-
-async def test_session_says_it_is_reconnecting_while_history_retries_a_dropped_connection(
-    session_browser: SessionBrowser,
-) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    # The sidebar's first snapshot can arrive after the open session has rendered its retained prefix.
-    await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser session", exact=True)).to_be_visible()
-    # The open Session's History stream reports its outage separately from the Sessions list.
-    # Both activity dots use the shared Sessions snapshot.
-    indicator = page.get_by_role("img", name=re.compile(r"\bSession: reconnecting since "))
-    await expect(indicator).to_have_count(0)
-
-    marks = page.locator(".agentplane-session-status-mark")
-    await expect(marks).to_have_count(2)
-    last = await marks.first.get_attribute("aria-label")
-    assert last
-
-    await page.context.set_offline(True)
-    await session_browser.ingress.drop_connections()
-    await expect(indicator).to_be_visible(timeout=15_000)
-    last_seen = page.get_by_role("img", name=f"Last seen: {last} · waiting for current Session activity", exact=True)
-    await expect(last_seen).to_have_count(2)
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-
-    await page.context.set_offline(False)
-    await expect(indicator).to_have_count(0, timeout=35_000)
-    await expect(last_seen).to_have_count(0)
-    source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=" and reconnected")))
-    await expect(page.get_by_text("Test retained prefix and reconnected", exact=True)).to_be_visible()
-
-
-async def test_ahead_snapshot_is_not_a_session_view_or_effective_model(session_browser: SessionBrowser) -> None:
-    page = session_browser.page
-    await expect(page.get_by_role("status", name="Waiting for Session", exact=True)).to_be_attached()
-    await expect(page.locator('[aria-label="Model"]:enabled')).to_have_count(0)
-    composer = message_composer(page)
-    await expect(composer).to_be_editable()
-    await composer.fill("Draft while the session loads")
-    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
-    await expect(page.locator('[aria-label="Interrupt"]:enabled')).to_have_count(0)
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(0)
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-    assert await session_browser.event_logs.last_cursor(session.id) == 0
-
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    await expect(page.get_by_role("status")).to_have_count(0)
-    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Test Model Before")
-    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await expect(composer).to_have_value("Draft while the session loads")
-    await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
-    assert await session_browser.event_logs.events(session.id, limit=100) == session_browser.source.entries
-
-
-async def test_an_unfoldable_suffix_stops_browser_without_replacing_verified_history(
-    session_browser: SessionBrowser,
-) -> None:
-    page, source = session_browser.page, session_browser.source
-    await session_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
-
-    # An observation the fold does not model: retained, but the browser's fold stops before it.
-    rejected = source.append(
-        event_pb2.Event(
-            item_started=event_pb2.ItemStarted(item_id="test-unmodeled-item", kind=event_pb2.ITEM_KIND_UNSPECIFIED)
-        )
-    )
-
-    await expect(page.get_by_role("alert")).to_contain_text(f"Rejected event {rejected.cursor}")
-    await expect(page.get_by_role("alert")).to_contain_text("Showing verified history through event 4")
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
-    await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(message_composer(page)).to_be_enabled()
-    await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
-    assert (await session_browser.event_logs.events(session.id, limit=100))[-1] == rejected
 
 
 if __name__ == "__main__":

@@ -63,14 +63,6 @@ def reads_session(request: Request, session: UUID) -> bool:
     return read is not None and read.session_id == str(session)
 
 
-def opens_window(request: Request, session: UUID) -> bool:
-    """Whether `request` opens `session`'s window, or resumes the one retained for it."""
-    read = window_read(request)
-    return isinstance(
-        read, history_service_pb2.ListSessionTurnsRequest | history_service_pb2.FollowSessionRequest
-    ) and read.session_id == str(session)
-
-
 def follows(requests: list[Request]) -> list[history_service_pb2.FollowSessionRequest]:
     return [
         read

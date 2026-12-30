@@ -95,7 +95,6 @@ py_library(
         "//agentplane/app:config_pb2",
         "//agentplane/app:oidc",
         "//agentplane/controlplane/environments/testing:environment_service_process",
-        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
