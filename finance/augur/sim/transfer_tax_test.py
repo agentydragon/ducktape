@@ -16,7 +16,7 @@ from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId, PropertyId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import MarketPath, Series
-from finance.augur.sim.money import USD
+from finance.augur.sim.money import USD, dollars
 from finance.augur.sim.property import Housing, Parcel, ScheduledPurchase, ScheduledSale
 from finance.augur.sim.property_tax import PropertyTaxPolicy
 from finance.augur.sim.results import Rollout
@@ -30,10 +30,6 @@ OWNER, SELLER, COUNTY = AgentId("test-owner"), AgentId("test-seller"), AgentId("
 HOME = PropertyId("test-home")
 SAN_FRANCISCO = compile_situs(load_jurisdiction(JurisdictionId("san_francisco")), currency=USD)
 MAINLAND_VALLEJO = compile_situs(load_jurisdiction(JurisdictionId("solano_tra_007000")), currency=USD)
-
-
-def dollars(amount: Decimal | int | str) -> int:
-    return USD.quanta(Decimal(amount))
 
 
 @pytest.mark.parametrize(

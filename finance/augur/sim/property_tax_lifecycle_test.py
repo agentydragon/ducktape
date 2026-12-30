@@ -48,7 +48,7 @@ from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId, LiabilityId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import MarketPath, Series
-from finance.augur.sim.money import USD
+from finance.augur.sim.money import USD, dollars
 from finance.augur.sim.property import (
     Housing,
     MortgageFinancing,
@@ -149,10 +149,6 @@ MAINLAND_VALLEJO = Expected(
     gain=Decimal(147_933),
     recapture=Decimal(72_000),
 )
-
-
-def dollars(amount: Decimal | int) -> int:
-    return USD.quanta(Decimal(amount))
 
 
 def compose(case: Expected) -> World:

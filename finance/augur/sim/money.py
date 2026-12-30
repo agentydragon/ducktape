@@ -52,6 +52,12 @@ class Currency(BaseModel):
 
 USD = Currency(code="USD", quantum=Decimal("0.01"))
 
+
+def dollars(amount: Decimal | int | str) -> int:
+    """`amount` as a count of USD cents."""
+    return USD.quanta(Decimal(amount))
+
+
 MIN_COUNT = -(1 << 63)
 MAX_COUNT = (1 << 63) - 1
 

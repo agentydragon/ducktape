@@ -24,7 +24,7 @@ from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId, PropertyId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import MarketPath
-from finance.augur.sim.money import USD
+from finance.augur.sim.money import USD, dollars
 from finance.augur.sim.property import Housing, Parcel, PrimaryResidence, ScheduledPurchase
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Recurring
@@ -53,10 +53,6 @@ PARCEL = Parcel(
     ),
     prior_assessed_value=None,
 )
-
-
-def dollars(amount: Decimal | int | str) -> int:
-    return USD.quanta(Decimal(amount))
 
 
 def usd(row: dict[str, Any], field: str) -> Decimal:
