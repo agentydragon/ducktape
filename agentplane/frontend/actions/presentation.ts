@@ -10,10 +10,6 @@ import {
   type Execution,
 } from "../../action_service/api/action_service_pb";
 import { ExecutionProfileMode } from "../../action_service/api/execution_profile_mode_pb";
-import { EnvironmentService } from "../../controlplane/environments/api/environment_service_pb";
-import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { HistoryService } from "../../history_service/api/history_service_pb";
-import { actionGroup } from "./rpc";
 
 /** The tool renderers and notification text consume the argument JSON the caller submitted. */
 export function actionArguments(request: ActionRequest): JsonObject {
@@ -47,17 +43,11 @@ export function actionIdentity(request: ActionRequest): PresentedAction {
   return { ...request.action, presentationContract: request.presentationContract, rpcMethod: request.rpcMethod };
 }
 
-const rpcGroups = new Map<string, string>();
-for (const service of [EnvironmentService, SessionDispatcherService, HistoryService]) {
-  const group = actionGroup(service);
-  for (const method of service.methods) rpcGroups.set(`/${service.typeName}/${method.name}`, group);
-}
-
-/** Use the recorded method across mounts. Only receipts without a method use the original group lookup. */
+/** The registry uses a service path and method name for RPCs. Old receipts only carry the group. */
 export function presentationGroup(action: PresentedAction): string | undefined {
   if (!action.rpcMethod) return action.group;
-  if (!action.rpcMethod.endsWith(`/${action.name}`)) return undefined;
-  return rpcGroups.get(action.rpcMethod);
+  const [, service, method] = /^\/([^/]+)\/([^/]+)$/.exec(action.rpcMethod) ?? [];
+  return service && method === action.name ? `/${service}` : undefined;
 }
 
 /** The contract: prefix contains a colon, which an ActionGroup key cannot contain. */

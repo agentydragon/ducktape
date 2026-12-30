@@ -62,13 +62,9 @@ ts_library(
     srcs = ["presentation.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":rpc",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api:action_service_pb",
         "//agentplane/action_service/api:execution_profile_mode_pb",
-        "//agentplane/controlplane/environments/api:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 

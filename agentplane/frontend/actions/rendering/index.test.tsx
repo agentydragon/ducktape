@@ -72,7 +72,9 @@ describe("Action presentation slots", () => {
   });
 
   it("has a visual suite for each registered Action group", () => {
-    expect(env.VISUAL_ACTION_GROUPS?.split(",").sort()).toEqual([...ACTION_RENDERERS.keys()].sort());
+    expect(env.VISUAL_ACTION_GROUPS?.split(",").sort()).toEqual(
+      [...ACTION_RENDERERS.keys()].filter((key) => !key.startsWith("/")).sort()
+    );
   });
 
   it("gives every custom browser Action a push notification format", () => {

@@ -19,7 +19,6 @@ import { environmentOperatingMode, environmentPhase } from "../../../environment
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
-import type { ActionPresentation } from "../presentation";
 
 function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
   const state = value.observedState;
@@ -129,8 +128,9 @@ function VolumeResult({ volume }: { volume: Volume | undefined }): ReactNode {
 
 const methods = EnvironmentService.method;
 
-export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] =
-  rpcPresentationGroup(EnvironmentService, [
+export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGroup> = rpcPresentationGroup(
+  EnvironmentService,
+  [
     rpcRead(listEnvironmentsRead, {
       label: "List environments",
       result: ({ result }) => (
@@ -233,4 +233,5 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
         </Stack>
       ),
     }),
-  ]);
+  ]
+);

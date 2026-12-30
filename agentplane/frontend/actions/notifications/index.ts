@@ -6,11 +6,11 @@ import { grocyTitles } from "../schemas/grocy_titles";
 import { homeAssistantTitles } from "../schemas/home_assistant_titles";
 import { tanaTitles } from "../schemas/tana_titles";
 import { describedNotification, fixedActionNotification } from "./common";
-import { environmentActionGroup, environmentNotificationFormatters } from "./environments";
+import { environmentEntries, environmentNotificationFormatters } from "./environments";
 import { historyWaitActionGroup } from "../reads/history_wait";
-import { historyActionGroup, historyNotificationFormatters } from "./history";
+import { historyEntries, historyNotificationFormatters } from "./history";
 import { historyWaitNotificationFormatters } from "./history_wait";
-import { sessionActionGroup, sessionNotificationFormatters } from "./sessions";
+import { sessionEntries, sessionNotificationFormatters } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
 import { pushFilesNotification } from "./github/push_files";
@@ -101,9 +101,9 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
       ["threads_modify_labels", gmailThreadLabelsNotification],
     ]),
   ],
-  [environmentActionGroup, environmentNotificationFormatters],
-  [sessionActionGroup, sessionNotificationFormatters],
-  [historyActionGroup, historyNotificationFormatters],
+  ...environmentEntries(environmentNotificationFormatters),
+  ...sessionEntries(sessionNotificationFormatters),
+  ...historyEntries(historyNotificationFormatters),
   [historyWaitActionGroup, historyWaitNotificationFormatters],
   ["home_assistant", fixedNotifications(homeAssistantTitles)],
   [

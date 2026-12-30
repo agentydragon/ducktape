@@ -30,6 +30,14 @@ export function actionGroup(service: DescService): string {
   return group;
 }
 
+/** Register the same handlers under the RPC path and, for older receipts, its legacy group. */
+export function rpcEntries<T>(service: DescService, handlers: T): [string, T][] {
+  const entries: [string, T][] = [[`/${service.typeName}`, handlers]];
+  const legacy = getOption(service, action_group);
+  if (legacy) entries.push([legacy, handlers]);
+  return entries;
+}
+
 /** A parse in the shape the preview registry consumes; zod schemas have the same `safeParse`. */
 export interface Decoder<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false };

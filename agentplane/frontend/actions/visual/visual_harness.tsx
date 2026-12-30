@@ -39,6 +39,12 @@ export function installActionVisuals(registry: ActionRegistry): void {
   window.actionGallery = {
     actionRendererKeys(): string[] {
       return Array.from(registry, ([group, renderers]) => {
+        // Fixtures use the legacy group key where one exists. Count its RPC renderers only once.
+        if (
+          group.startsWith("/") &&
+          Array.from(registry).some(([key, map]) => !key.startsWith("/") && map === renderers)
+        )
+          return [];
         const seen = new Set<ActionPresentation>();
         return Array.from(renderers, ([name, renderer]) => {
           if (seen.has(renderer)) return undefined;

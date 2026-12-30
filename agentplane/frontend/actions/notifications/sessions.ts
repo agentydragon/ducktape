@@ -9,13 +9,13 @@ import {
   listSubscriptionsRead,
   readMailboxRead,
 } from "../reads/sessions";
-import { actionGroup } from "../rpc";
+import { rpcEntries } from "../rpc";
 import { readDecision, rpcNotification, sessionReference } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
 const methods = SessionDispatcherService.method;
 
-export const sessionActionGroup: string = actionGroup(SessionDispatcherService);
+export const sessionEntries = <T>(handlers: T): [string, T][] => rpcEntries(SessionDispatcherService, handlers);
 
 const writesRequiringFullReview = new Set([methods.changeModel.name, methods.changeReasoningEffort.name]);
 
