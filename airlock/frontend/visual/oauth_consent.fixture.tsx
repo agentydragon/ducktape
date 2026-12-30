@@ -41,9 +41,6 @@ const OAUTH_PROVIDERS: OAuthProviderStatus[] = [
   },
 ];
 
-const appElement = document.getElementById("app");
-if (!appElement) throw new Error("No #app element");
-
 window.fetch = async (input: RequestInfo | URL): Promise<Response> => {
   const requestUrl = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
   const url = new URL(requestUrl, window.location.href);
@@ -55,7 +52,7 @@ window.fetch = async (input: RequestInfo | URL): Promise<Response> => {
   throw new Error("Unmocked fetch: " + url);
 };
 
-createRoot(appElement).render(
+createRoot(document.getElementById("app")!).render(
   <MantineProvider defaultColorScheme="auto">
     <App />
   </MantineProvider>

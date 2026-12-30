@@ -1,26 +1,27 @@
-// Visual-test harness for the Study Casino. Pre-seeds the in-memory state
-// cache directly via the `casinoSync.state` observable so the harness
+// Visual-test fixture for the Study Casino. Pre-seeds the in-memory state
+// cache directly via the `casinoSync.state` observable so each scene
 // renders a deterministic, populated screenshot without contacting the
-// backend. The `?page=` query param (set by the visual sweep) selects a
-// scenario: full-app renders with different mocked `/state` payloads, or
-// standalone production components.
+// backend. Scenes are full-app renders with different mocked `/state`
+// payloads, or standalone production components.
 
 import { createRoot } from "react-dom/client";
 
-import StudyCasino, { CasinoStyles } from "../../study_casino.jsx";
-import { StreakStrip } from "../../StreakStrip.jsx";
-import { SessionAwardToast } from "../../StudyView.jsx";
-import { ChangelogModal } from "../../ChangelogModal.jsx";
-import { COLORS } from "../../shared/theme.js";
-import { casinoSync } from "../../sync.js";
+import StudyCasino, { CasinoStyles } from "../study_casino.jsx";
+import { StreakStrip } from "../StreakStrip.jsx";
+import { SessionAwardToast } from "../StudyView.jsx";
+import { ChangelogModal } from "../ChangelogModal.jsx";
+import { COLORS } from "../shared/theme.js";
+import { casinoSync } from "../sync.js";
+import "../public/fonts/fonts.css";
+import "./casino.css";
 
-// The visual sweep freezes the wall clock via an init script before this
+// The visual runner freezes the wall clock via an init script before this
 // bundle runs, so Date.now() *is* the frozen instant — reading it here keeps
-// every relative-time fixture below in sync with the sweep's frozen date
+// every relative-time fixture below in sync with the frozen date
 // without duplicating the magic timestamp.
 const FROZEN_NOW_MS = Date.now();
 
-// Block all fetches inside the harness — the test never wants the
+// Block all fetches inside the fixture — the test never wants the
 // component to think it has reached the server.
 window.fetch = async () =>
   new Response(JSON.stringify({ detail: { rule: "harness", message: "no network in tests" } }), {
@@ -190,10 +191,6 @@ const SCENES = {
   ),
 };
 
-const page = new URLSearchParams(window.location.search).get("page") || "main_page";
-const scene = SCENES[page];
-if (scene === undefined) throw new Error(`unknown harness scenario ${page}`);
-const element = scene();
 // The full-app tests wait for `[data-testid="sync-banner-offline"]`, the state
 // this settles into. Importing `casinoSync` also constructs the module-level singleton, which runs
 // its own startup fetches against the 503 stub above; their result lands after mount and is the
@@ -203,4 +200,7 @@ const element = scene();
 // a deliberate change to what these scenes show, which that selector would then fail on by name.
 casinoSync.status.set({ kind: "ok", lastSyncedAt: FROZEN_NOW_MS });
 
-createRoot(document.getElementById("app")).render(element);
+/** Mounts one scene. The spec picks it once per page. */
+window.mountScene = (name) => {
+  createRoot(document.getElementById("app")).render(SCENES[name]());
+};

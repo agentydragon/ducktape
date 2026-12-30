@@ -1,0 +1,27 @@
+load("//airlock/frontend:vitest.bzl", "airlock_vitest_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_suite")
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//airlock/frontend:__pkg__"],
+)
+
+ts_visual_suite(
+    suite = "oauth_consent",
+    test_rule = airlock_vitest_test,
+    title = "Airlock",
+    tsconfig = "//airlock/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//airlock/frontend:App",
+        "//airlock/frontend:types",
+    ],
+)
+
+check_vitest_specs()

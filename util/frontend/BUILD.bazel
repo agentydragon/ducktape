@@ -17,7 +17,10 @@ copy_to_bin(
 
 typed_lint_sources(
     name = "typed_lint_srcs",
-    extra_srcs = ["//util/frontend/transcript:typed_lint_srcs"],
+    extra_srcs = [
+        "//util/frontend/transcript:typed_lint_srcs",
+        "//util/frontend/transcript/visual:typed_lint_srcs",
+    ],
     visibility = [
         "//agentplane/frontend:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
@@ -67,8 +70,9 @@ ts_config(
     src = "tsconfig.json",
     visibility = [
         "//devinfra/testing:__pkg__",
+        "//study_casino/frontend/visual:__pkg__",
         "//testing/frontend_visual:__pkg__",
-        "//util/frontend/transcript:__pkg__",
+        "//util/frontend/transcript:__subpackages__",
     ],
 )
 

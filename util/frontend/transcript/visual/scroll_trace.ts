@@ -1,10 +1,24 @@
-function startScrollTrace(element: HTMLElement) {
+/** The scroll positions of one gesture, by animation frame. */
+export interface ScrollTrace {
+  frame: number;
+  samples: { frame: number; top: number }[];
+  lastTop: number | undefined;
+  scrollendTop: number | undefined;
+  scrollEnds: number;
+  ended: boolean;
+  gestureDone: boolean;
+  stableFrames: number;
+  /** Three frames without movement after the gesture, `scrollend` and settled layout. */
+  stable: boolean;
+}
+
+export function startScrollTrace(element: HTMLElement): { trace: ScrollTrace; stop: () => ScrollTrace } {
   const controller = new AbortController();
-  const trace = {
+  const trace: ScrollTrace = {
     frame: 0,
-    samples: [] as { frame: number; top: number }[],
-    lastTop: undefined as number | undefined,
-    scrollendTop: undefined as number | undefined,
+    samples: [],
+    lastTop: undefined,
+    scrollendTop: undefined,
     scrollEnds: 0,
     ended: false,
     gestureDone: false,
@@ -53,7 +67,3 @@ function startScrollTrace(element: HTMLElement) {
     },
   };
 }
-
-Object.assign(window, { startScrollTrace });
-
-export {};

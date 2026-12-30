@@ -1,12 +1,8 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
-load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
-load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 load("//util/frontend:vitest.bzl", "util_vitest_test")
-
-# gazelle:exclude test_virtualized_history_scroll.py
 
 package(default_visibility = ["//visibility:private"])
 
@@ -129,6 +125,7 @@ ts_library(
     visibility = [
         "//agentplane:__subpackages__",
         "//ai_session_archive/frontend:__pkg__",
+        "//util/frontend/transcript/visual:__pkg__",
     ],
     deps = [
         ":history_diagnostics",
@@ -142,63 +139,6 @@ ts_library(
         "//:node_modules/react-dom",
         "//util/frontend:disclosure",
     ],
-)
-
-ts_library(
-    name = "virtualized_history_scroll_harness_lib",
-    testonly = True,
-    srcs = [
-        "harness/scroll_trace.ts",
-        "harness/virtualized_history_scroll.tsx",
-    ],
-    isolated_typecheck = True,
-    tsconfig = "//util/frontend:tsconfig",
-    deps = [
-        ":virtualized_history",
-        ":virtualized_history_scroll_css",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
-        "//:node_modules/react",
-        "//:node_modules/react-dom",
-    ],
-)
-
-js_library(
-    name = "virtualized_history_scroll_css",
-    testonly = True,
-    srcs = ["harness/virtualized_history_scroll.css"],
-)
-
-vite_script(
-    name = "virtualized_history_scroll_harness_bundle",
-    testonly = True,
-    srcs = [":virtualized_history_scroll_harness_lib"],
-    out = "harness/dist/harness.js",
-    development = True,
-    entry_point = "harness/virtualized_history_scroll.js",
-    out_css = "harness/dist/harness.css",
-)
-
-py_visual_test(
-    name = "virtualized_history_scroll_visual",
-    assets = [
-        "harness/index.html",
-        ":harness/dist/harness.css",
-    ],
-    harness = ":harness/dist/harness.js",
-    test_deps = [
-        "//testing/frontend_visual:capture",
-        "//testing/frontend_visual:page_capture",
-        "//testing/frontend_visual:viewports",
-        "@pypi//playwright",
-        "@pypi//pytest",
-        "@pypi//pytest_asyncio",
-        "@pypi//pytest_bazel",
-    ],
-    test_module = "util.frontend.transcript.test_virtualized_history_scroll",
-    test_srcs = ["test_virtualized_history_scroll.py"],
-    title = "Shared virtualized history scroll regression",
 )
 
 ts_library(

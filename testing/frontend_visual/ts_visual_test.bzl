@@ -61,18 +61,35 @@ def ts_visual_suite(suite, title, test_rule, tsconfig, deps, **kwargs):
     The fixture runs in Chromium and imports the stylesheets and components it mounts in `#app`.
     `deps` are the imports of both files; `kwargs` go to `ts_visual_test`.
     """
+    fixture = suite + "_fixture"
     ts_library(
-        name = suite + "_fixture",
+        name = fixture,
         testonly = True,
         srcs = native.glob([suite + ".fixture.ts*"], allow_empty = False),
         tsconfig = tsconfig,
         deps = deps,
     )
+    visual_suite(
+        suite = suite,
+        title = title,
+        test_rule = test_rule,
+        entry_point = suite + ".fixture.js",
+        fixture_deps = [":" + fixture],
+        spec_deps = [":" + fixture],
+        **kwargs
+    )
+
+def visual_suite(suite, title, test_rule, entry_point, fixture_deps, spec_deps = [], **kwargs):
+    """Pair the spec `<suite>.test.ts` with a browser fixture that `ts_visual_suite` can't compile, such as `.jsx`.
+
+    `entry_point` is the fixture's JavaScript, which `fixture_deps` provide with its imports. `spec_deps` are the
+    spec's own imports; `kwargs` go to `ts_visual_test`.
+    """
     visual_bundle(
         name = suite + "_bundle",
-        entry_point = suite + ".fixture.js",
+        entry_point = entry_point,
         output_dir = suite,
-        deps = [":" + suite + "_fixture"],
+        deps = fixture_deps,
     )
     copy_file(
         name = suite + "_index",
@@ -87,6 +104,6 @@ def ts_visual_suite(suite, title, test_rule, tsconfig, deps, **kwargs):
         harness = ":" + suite + "_index",
         test_rule = test_rule,
         title = title,
-        deps = [":" + suite + "_fixture"],
+        deps = spec_deps,
         **kwargs
     )
