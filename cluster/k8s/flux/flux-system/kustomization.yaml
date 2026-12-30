@@ -1,0 +1,76 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  # Keep controller args that must survive raw Terraform bootstrap applies in
+  # gotk-components.yaml instead of overlay-only patches.
+  - gotk-components.yaml
+  # Keep root GitRepository fields that must survive raw Terraform bootstrap
+  # applies in gotk-sync.yaml. Runtime GitHub App auth belongs on separate
+  # Flux-managed sources because the Secret below is SOPS-decrypted by Flux.
+  - gotk-sync.yaml
+  - ducktape-automation-github-app.sops.yaml
+patches:
+  - target:
+      kind: Namespace
+      name: flux-system
+    patch: |
+      - op: add
+        path: /metadata/labels/goldilocks.fairwinds.com~1enabled
+        value: "false"
+      - op: add
+        path: /metadata/labels/rbac.ducktape.io~1agent-readable-logs
+        value: "true"
+  # Prefer ordinary workers; this soft rule only affects controllers that tolerate CPs.
+  - target:
+      kind: Deployment
+    patch: |
+      - op: add
+        path: /spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: node-role.kubernetes.io/control-plane
+                      operator: DoesNotExist
+  # source-controller's git clones and artifacts live in emptyDirs, on the node's ephemeral
+  # disk. That is HDD on the OVH workers and wyrm2, where clones were the top `sda` user.
+  # Preferences only, strongest first: `storage.allegedly.works/tier=ssd` (the data-disk media
+  # label; on every node that carries it, the same disk backs /var), not a control plane, not a
+  # roaming laptop. An offline laptop is tainted out of service after 5 minutes
+  # (cluster/roaming_node_controller), which evicts this pod.
+  - target:
+      kind: Deployment
+      name: source-controller
+    patch: |
+      - op: replace
+        path: /spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: storage.allegedly.works/tier
+                      operator: In
+                      values: [ssd]
+              - weight: 20
+                preference:
+                  matchExpressions:
+                    - key: node-role.kubernetes.io/control-plane
+                      operator: DoesNotExist
+              - weight: 10
+                preference:
+                  matchExpressions:
+                    - key: node-role.kubernetes.io/roaming
+                      operator: DoesNotExist
+      - op: add
+        path: /spec/template/spec/tolerations
+        value:
+          - key: node-role.kubernetes.io/control-plane
+            operator: Exists
+            effect: NoSchedule
+          - key: node-role.kubernetes.io/roaming
+            operator: Exists
+            effect: NoSchedule

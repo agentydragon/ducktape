@@ -1,0 +1,1735 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
+  name: plaid-mcp
+spec: {}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config
+  namespace: plaid-mcp
+data:
+  PLAID_MCP_INVESTMENT_TRANSACTION_DAYS: "730"
+  PLAID_MCP_PLAID_ENV: production
+  PLAID_MCP_PUBLIC_BASE_URL: https://plaid-mcp.allegedly.works
+  PLAID_MCP_TRANSACTION_DAYS: "730"
+  PLAID_MCP_WEBHOOK_URL: https://plaid-mcp.allegedly.works/webhooks/plaid
+immutable: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plaid-mcp
+  namespace: plaid-mcp
+imagePullSecrets:
+  - name: ducktape-images-gitlab
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: secret-manager
+  namespace: plaid-mcp
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - list
+      - create
+      - update
+      - patch
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: secret-manager
+  namespace: plaid-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: secret-manager
+subjects:
+  - kind: ServiceAccount
+    name: plaid-mcp
+    namespace: plaid-mcp
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plaid-link-oidc-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: plaid-link-oidc-reader
+  namespace: authentik
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - plaid-link-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: plaid-link-oidc-reader
+  namespace: authentik
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: plaid-link-oidc-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: plaid-link-oidc-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-plaid-link-oidc-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: plaid-link-oidc-reader
+      remoteNamespace: authentik
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: plaid-link-oidc-config
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: plaid-link-oidc-config
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-plaid-link-oidc-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: plaid-link-oidc-config
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    description: Plaid Link UI authenticates users with Authentik OIDC; verified webhooks queue transaction syncs, with the daily Cron catching up the mirror.
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "plaid-web", "controlledValues": "RequestsOnly", "minAllowed": {"cpu": "50m", "memory": "384Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
+    goldilocks.fairwinds.com/vpa-update-mode: initial
+  labels:
+    app.kubernetes.io/name: plaid-mcp
+  name: plaid-mcp
+  namespace: plaid-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: plaid-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: plaid-mcp
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - env:
+            - name: PLAID_MCP_PLAID_ENV
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_MCP_PLAID_ENV
+                  name: config
+            - name: PLAID_MCP_PUBLIC_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_MCP_PUBLIC_BASE_URL
+                  name: config
+            - name: PLAID_MCP_WEBHOOK_URL
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_MCP_WEBHOOK_URL
+                  name: config
+            - name: PLAID_MCP_TRANSACTION_DAYS
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_MCP_TRANSACTION_DAYS
+                  name: config
+            - name: PLAID_MCP_INVESTMENT_TRANSACTION_DAYS
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_MCP_INVESTMENT_TRANSACTION_DAYS
+                  name: config
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: plaid-mcp-db-app
+            - name: PLAID_MCP_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  key: client_id
+                  name: plaid-client-credentials
+            - name: PLAID_MCP_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: client_secret
+                  name: plaid-client-credentials
+            - name: PLAID_MCP_OIDC_ISSUER
+              value: https://auth.allegedly.works/application/o/plaid-link/
+            - name: PLAID_MCP_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  key: client_id
+                  name: plaid-link-oidc-config
+            - name: PLAID_MCP_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: client_secret
+                  name: plaid-link-oidc-config
+            - name: PLAID_MCP_OIDC_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: session_secret
+                  name: plaid-link-oidc-config
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-server:unset
+          imagePullPolicy: Always
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          name: plaid-web
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+          volumeMounts:
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
+              readOnly: true
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: plaid-mcp
+      volumes:
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  annotations:
+    description: Daily catch-up sync for transactions, accounts, holdings and liabilities. Transaction history uses Plaid cursors; no real-time balance endpoint calls.
+  name: sync
+  namespace: plaid-mcp
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: plaid-mcp-sync
+        spec:
+          automountServiceAccountToken: true
+          containers:
+            - env:
+                - name: PLAID_MCP_PLAID_ENV
+                  valueFrom:
+                    configMapKeyRef:
+                      key: PLAID_MCP_PLAID_ENV
+                      name: config
+                - name: PLAID_MCP_PUBLIC_BASE_URL
+                  valueFrom:
+                    configMapKeyRef:
+                      key: PLAID_MCP_PUBLIC_BASE_URL
+                      name: config
+                - name: PLAID_MCP_WEBHOOK_URL
+                  valueFrom:
+                    configMapKeyRef:
+                      key: PLAID_MCP_WEBHOOK_URL
+                      name: config
+                - name: PLAID_MCP_TRANSACTION_DAYS
+                  valueFrom:
+                    configMapKeyRef:
+                      key: PLAID_MCP_TRANSACTION_DAYS
+                      name: config
+                - name: PLAID_MCP_INVESTMENT_TRANSACTION_DAYS
+                  valueFrom:
+                    configMapKeyRef:
+                      key: PLAID_MCP_INVESTMENT_TRANSACTION_DAYS
+                      name: config
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      key: uri
+                      name: plaid-mcp-db-app
+                - name: PLAID_MCP_CLIENT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      key: client_id
+                      name: plaid-client-credentials
+                - name: PLAID_MCP_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      key: client_secret
+                      name: plaid-client-credentials
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-sync:unset
+              imagePullPolicy: Always
+              name: sync
+              resources:
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                runAsGroup: 1000
+                runAsNonRoot: true
+                runAsUser: 1000
+          restartPolicy: Never
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          serviceAccountName: plaid-mcp
+  schedule: 17 0 * * *
+  successfulJobsHistoryLimit: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: plaid-mcp
+  name: plaid-mcp
+  namespace: plaid-mcp
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: plaid-mcp
+  type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    description: Plaid Link UI; browser access authenticates with Authentik OIDC.
+  name: plaid-mcp
+  namespace: plaid-mcp
+spec:
+  hostnames:
+    - plaid-mcp.allegedly.works
+  parentRefs:
+    - name: cluster-gateway
+      namespace: gateway-system
+  rules:
+    - backendRefs:
+        - name: plaid-mcp
+          port: 8080
+      filters:
+        - responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+          type: ResponseHeaderModifier
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  annotations:
+    description: Default-deny ingress for plaid-mcp pods. Only the cluster Gateway can reach the public Link UI and Plaid webhook routes.
+  name: ingress
+  namespace: plaid-mcp
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: plaid-mcp
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: plaid-finance-diagnostics-reader
+  namespace: plaid-mcp
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - services
+      - endpoints
+      - events
+      - persistentvolumeclaims
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - discovery.k8s.io
+    resources:
+      - endpointslices
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - postgresql.cnpg.io
+    resources:
+      - clusters
+    verbs:
+      - get
+      - list
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: plaid-mcp-db-readonly-generator
+  namespace: plaid-mcp
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: plaid-mcp-db-readonly
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: plaid-mcp-db-readonly-generator
+  refreshInterval: 8760h
+  target:
+    name: plaid-mcp-db-readonly
+    template:
+      data:
+        DATABASE_URL: postgresql://plaid_ro:{{ .password }}@plaid-mcp-db-rw.plaid-mcp.svc:5432/plaidmcp
+        dbname: plaidmcp
+        host: plaid-mcp-db-rw.plaid-mcp.svc
+        password: "{{ .password }}"
+        port: "5432"
+        username: plaid_ro
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: plaid-mcp-db-spend-generator
+  namespace: plaid-mcp
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: plaid-mcp-db-spend
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: plaid-mcp-db-spend-generator
+  refreshInterval: 8760h
+  target:
+    name: plaid-mcp-db-spend
+    template:
+      data:
+        DATABASE_URL: postgresql://plaid_spend:{{ .password }}@plaid-mcp-db-rw.plaid-mcp.svc:5432/plaidmcp
+        dbname: plaidmcp
+        host: plaid-mcp-db-rw.plaid-mcp.svc
+        password: "{{ .password }}"
+        port: "5432"
+        username: plaid_spend
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plaid-mcp-db-readonly-reader
+  namespace: haku-sandbox
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: haku-sandbox-plaid-mcp-db-readonly-reader
+  namespace: plaid-mcp
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - plaid-mcp-db-readonly
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: haku-sandbox-plaid-mcp-db-readonly-reader
+  namespace: plaid-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: haku-sandbox-plaid-mcp-db-readonly-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: plaid-mcp-db-readonly-reader
+    namespace: haku-sandbox
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-haku-sandbox-plaid-mcp-db-readonly-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - haku-sandbox
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: plaid-mcp-db-readonly-reader
+      remoteNamespace: plaid-mcp
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: plaid-mcp-db-readonly
+  namespace: haku-sandbox
+spec:
+  dataFrom:
+    - extract:
+        key: plaid-mcp-db-readonly
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-haku-sandbox-plaid-mcp-db-readonly-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: plaid-mcp-db-readonly
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  annotations:
+    description: CNPG Postgres mirror for Plaid link metadata, webhook queue state, and Plaid-shaped financial data.
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
+  name: plaid-mcp-db
+  namespace: plaid-mcp
+spec:
+  affinity:
+    nodeSelector:
+      topology.kubernetes.io/zone: hil-ovh
+    podAntiAffinityType: required
+    tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Exists
+    topologyKey: kubernetes.io/hostname
+  bootstrap:
+    initdb:
+      database: plaidmcp
+      owner: plaidmcp
+  certificates:
+    serverAltDNSNames:
+      - plaid-mcp-db-rw.plaid-mcp.svc.cluster.local
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+  instances: 2
+  managed:
+    roles:
+      - comment: Read-only SQL access to the Plaid mirror; ESO copies the secret into the haku-sandbox namespace.
+        ensure: present
+        login: true
+        name: plaid_ro
+        passwordSecret:
+          name: plaid-mcp-db-readonly
+      - comment: Read-only Plaid runtime role for the dashboard.
+        ensure: present
+        login: true
+        name: plaid_spend
+        passwordSecret:
+          name: plaid-mcp-db-spend
+  monitoring:
+    enablePodMonitor: true
+  plugins:
+    - isWALArchiver: true
+      name: barman-cloud.cloudnative-pg.io
+      parameters:
+        barmanObjectName: plaid-mcp-db
+  probes:
+    liveness:
+      isolationCheck:
+        enabled: false
+  storage:
+    resizeInUseVolumes: false
+    size: 5Gi
+    storageClass: piraeus-ssd-local
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: goldilocks-cnpg
+  namespace: plaid-mcp
+rules:
+  - apiGroups:
+      - postgresql.cnpg.io
+    resources:
+      - clusters
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: goldilocks-cnpg
+  namespace: plaid-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: goldilocks-cnpg
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: goldilocks-controller
+    namespace: goldilocks
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: Private CNPG physical backups and WAL archive for plaid-mcp/plaid-mcp-db.
+  name: plaid-mcp-db-backups
+  namespace: plaid-mcp
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: plaid-mcp-db-backups
+  adoptExisting: true
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: plaid-mcp-db-backups
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: Private CNPG physical backups and WAL archive for plaid-mcp/plaid-mcp-db.
+  name: plaid-mcp-db-backups
+  namespace: plaid-mcp
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: plaid-mcp-db-backups
+  namespace: plaid-mcp
+spec:
+  identityRef:
+    name: plaid-mcp-db-backups
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: plaid-mcp-db-backups-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  annotations:
+    description: SeaweedFS S3 destination for plaid-mcp/plaid-mcp-db base backups and WAL.
+  name: plaid-mcp-db
+  namespace: plaid-mcp
+spec:
+  configuration:
+    data:
+      compression: gzip
+    destinationPath: s3://plaid-mcp-db-backups/
+    endpointURL: http://seaweedfs-s3.seaweedfs.svc:8333
+    s3Credentials:
+      accessKeyId:
+        key: AWS_ACCESS_KEY_ID
+        name: plaid-mcp-db-backups-s3-credentials
+      secretAccessKey:
+        key: AWS_SECRET_ACCESS_KEY
+        name: plaid-mcp-db-backups-s3-credentials
+    wal:
+      compression: gzip
+  retentionPolicy: 30d
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: plaid-mcp-db
+  namespace: plaid-mcp
+spec:
+  backupOwnerReference: self
+  cluster:
+    name: plaid-mcp-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  schedule: 0 34 1 * * *
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  annotations:
+    description: Allow the one-shot readonly-role provisioner to resolve and connect to the Plaid CNPG primary.
+  name: db-readonly-provisioner-egress
+  namespace: plaid-mcp
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:cnpg.io/cluster: plaid-mcp-db
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app: plaid-mcp-db-readonly-provisioner
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Grants the minimal Plaid source reads needed by plaid_ro and plaid_spend.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: db-readonly-provisioner
+  namespace: plaid-mcp
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: plaid-mcp-db-readonly-provisioner
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              set -euo pipefail
+              for attempt in $(seq 1 60); do
+                role_count=$(psql --tuples-only --no-align --quiet -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('plaid_ro', 'plaid_spend')" 2>/dev/null || true)
+                if [[ "$role_count" == 2 ]]; then break; fi
+                if [[ "$attempt" == 60 ]]; then echo 'CNPG did not create Plaid read roles' >&2; exit 1; fi
+                sleep 2
+              done
+              exec psql --set=ON_ERROR_STOP=1 -f /sql/readonly-role.sql
+          command:
+            - /bin/bash
+            - -c
+          env:
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: plaid-mcp-db-app
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: plaid-mcp-db-app
+            - name: PGHOST
+              value: plaid-mcp-db-rw.plaid-mcp.svc
+            - name: PGDATABASE
+              value: plaidmcp
+          image: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - mountPath: /sql
+              name: sql
+              readOnly: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: plaid-mcp-db-readonly-sql
+          name: sql
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-spend-config
+  namespace: plaid-mcp
+data:
+  PLAID_SPEND_API_OIDC_CLIENT_ID: dashboard-desktop
+  PLAID_SPEND_API_OIDC_DISCOVERED_ISSUER: https://auth.allegedly.works/application/o/dashboard-desktop/
+  PLAID_SPEND_API_OIDC_ISSUER: https://auth.allegedly.works/application/o/dashboard-desktop/
+  PLAID_SPEND_API_OIDC_JWKS_URI: https://auth.allegedly.works/application/o/dashboard-desktop/jwks/
+  PLAID_SPEND_CONFIG_PATH: /etc/plaid-spend/spend-policy.yaml
+  PLAID_SPEND_WEB_OIDC_ISSUER: https://auth.allegedly.works/application/o/dashboard-web/
+  PLAID_SPEND_WEB_OIDC_PUBLIC_BASE_URL: https://dashboard.allegedly.works
+immutable: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: plaid-spend-finance-config-reader
+  namespace: plaid-mcp
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - plaid-spend-policy
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard-web-oidc-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-web-oidc-reader
+  namespace: authentik
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - dashboard-web-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-web-oidc-reader
+  namespace: authentik
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dashboard-web-oidc-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: dashboard-web-oidc-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-dashboard-web-oidc-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: dashboard-web-oidc-reader
+      remoteNamespace: authentik
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: dashboard-web-oidc-config
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: dashboard-web-oidc-config
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-dashboard-web-oidc-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: dashboard-web-oidc-config
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard-quota-bearer-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-quota-bearer-reader
+  namespace: cli-proxy-api
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - aiquota-api-bearer
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-quota-bearer-reader
+  namespace: cli-proxy-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dashboard-quota-bearer-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: dashboard-quota-bearer-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-dashboard-quota-bearer-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: dashboard-quota-bearer-reader
+      remoteNamespace: cli-proxy-api
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: aiquota-api-bearer
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: aiquota-api-bearer
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-dashboard-quota-bearer-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: aiquota-api-bearer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard-cli-proxy-api-management-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-cli-proxy-api-management-reader
+  namespace: cli-proxy-api
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - cli-proxy-api-management
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-cli-proxy-api-management-reader
+  namespace: cli-proxy-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dashboard-cli-proxy-api-management-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: dashboard-cli-proxy-api-management-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-dashboard-cli-proxy-api-management-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: dashboard-cli-proxy-api-management-reader
+      remoteNamespace: cli-proxy-api
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cli-proxy-api-management
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: cli-proxy-api-management
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-dashboard-cli-proxy-api-management-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: cli-proxy-api-management
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard-clickhouse-quota-ingest-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-clickhouse-quota-ingest-reader
+  namespace: clickhouse
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - clickhouse-aiquota-credentials
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-clickhouse-quota-ingest-reader
+  namespace: clickhouse
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dashboard-clickhouse-quota-ingest-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: dashboard-clickhouse-quota-ingest-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-dashboard-clickhouse-quota-ingest-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: dashboard-clickhouse-quota-ingest-reader
+      remoteNamespace: clickhouse
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: clickhouse-aiquota-credentials
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: clickhouse-aiquota-credentials
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-dashboard-clickhouse-quota-ingest-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: clickhouse-aiquota-credentials
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: dashboard-spend-read-bearer
+  namespace: plaid-mcp
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: dashboard-spend-read-bearer
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: dashboard-spend-read-bearer
+  refreshPolicy: CreatedOnce
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    immutable: true
+    name: dashboard-spend-read-bearer
+    template:
+      data:
+        token: "{{ .password }}"
+      metadata:
+        annotations:
+          reflector.v1.k8s.emberstack.com/reflection-allowed: "true"
+          reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: agentplane-staging-egress-credentials
+          reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
+          reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: agentplane-staging-egress-credentials
+      type: Opaque
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plaid-spend-policy-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: plaid-spend-policy-reader
+  namespace: finance-spend-config
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - plaid-spend-policy
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: plaid-spend-policy-reader
+  namespace: finance-spend-config
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: plaid-spend-policy-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: plaid-spend-policy-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-plaid-spend-policy-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: plaid-spend-policy-reader
+      remoteNamespace: finance-spend-config
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: plaid-spend-policy
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: plaid-spend-policy
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-plaid-spend-policy-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: plaid-spend-policy
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-creds-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: coinbase-api-credentials
+  namespace: plaid-mcp
+spec:
+  data:
+    - remoteRef:
+        key: coinbase-api-credentials
+        property: api_key
+      secretKey: api_key
+    - remoteRef:
+        key: coinbase-api-credentials
+        property: api_secret
+      secretKey: api_secret
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-external-creds-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: coinbase-api-credentials
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    description: Personal dashboard for AI subscription quotas and the configured card spend view.
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "dashboard", "controlledValues": "RequestsOnly", "minAllowed": {"memory": "448Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
+    goldilocks.fairwinds.com/vpa-update-mode: initial
+  labels:
+    app.kubernetes.io/name: dashboard
+  name: dashboard
+  namespace: plaid-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dashboard
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: PLAID_SPEND_CONFIG_PATH
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_SPEND_CONFIG_PATH
+                  name: dashboard-spend-config
+            - name: PLAID_SPEND_API_OIDC_ISSUER
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_SPEND_API_OIDC_ISSUER
+                  name: dashboard-spend-config
+            - name: PLAID_SPEND_API_OIDC_CLIENT_ID
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_SPEND_API_OIDC_CLIENT_ID
+                  name: dashboard-spend-config
+            - name: PLAID_SPEND_API_OIDC_DISCOVERED_ISSUER
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_SPEND_API_OIDC_DISCOVERED_ISSUER
+                  name: dashboard-spend-config
+            - name: PLAID_SPEND_API_OIDC_JWKS_URI
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_SPEND_API_OIDC_JWKS_URI
+                  name: dashboard-spend-config
+            - name: PLAID_SPEND_WEB_OIDC_ISSUER
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_SPEND_WEB_OIDC_ISSUER
+                  name: dashboard-spend-config
+            - name: PLAID_SPEND_WEB_OIDC_PUBLIC_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  key: PLAID_SPEND_WEB_OIDC_PUBLIC_BASE_URL
+                  name: dashboard-spend-config
+            - name: PLAID_SPEND_WEB_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  key: client_id
+                  name: dashboard-web-oidc-config
+            - name: PLAID_SPEND_WEB_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: client_secret
+                  name: dashboard-web-oidc-config
+            - name: PLAID_SPEND_WEB_OIDC_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: session_secret
+                  name: dashboard-web-oidc-config
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: DATABASE_URL
+                  name: plaid-mcp-db-spend
+            - name: PLAID_SPEND_VIEW_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: dashboard-spend-read-bearer
+                  optional: true
+            - name: AIQUOTA_API_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: bearer-token
+                  name: aiquota-api-bearer
+            - name: AIQUOTA_CLIPROXY_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: management-password
+                  name: cli-proxy-api-management
+            - name: AIQUOTA_OPENAI_PLATFORM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-billing
+                  optional: true
+            - name: AIQUOTA_ANTHROPIC_PLATFORM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-billing
+                  optional: true
+            - name: AIQUOTA_CLICKHOUSE_URL
+              value: http://clickhouse.clickhouse.svc:8123
+            - name: AIQUOTA_CLICKHOUSE_DATABASE
+              value: aiquota
+            - name: AIQUOTA_CLICKHOUSE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: clickhouse-aiquota-credentials
+            - name: AIQUOTA_CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: clickhouse-aiquota-credentials
+            - name: AIQUOTA_POLL_INTERVAL_SECONDS
+              value: "300"
+            - name: AIQUOTA_HISTORY_INTERVAL_SECONDS
+              value: "3600"
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
+            - name: PLAID_SPEND_COINBASE__API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api_key
+                  name: coinbase-api-credentials
+                  optional: true
+            - name: PLAID_SPEND_COINBASE__API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: api_secret
+                  name: coinbase-api-credentials
+                  optional: true
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-spend:unset
+          imagePullPolicy: Always
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          name: dashboard
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 750m
+              memory: 768Mi
+            requests:
+              cpu: 75m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+          volumeMounts:
+            - mountPath: /etc/plaid-spend
+              name: spend-config
+              readOnly: true
+            - mountPath: /etc/aiquota
+              name: quota-config
+              readOnly: true
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
+              readOnly: true
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: dashboard
+      volumes:
+        - name: spend-config
+          secret:
+            secretName: plaid-spend-policy
+        - configMap:
+            name: dashboard-quota-config
+          name: quota-config
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: dashboard
+  name: dashboard
+  namespace: plaid-mcp
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: dashboard
+  type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    description: Personal dashboard browser login and scoped desktop and agent APIs.
+  name: dashboard
+  namespace: plaid-mcp
+spec:
+  hostnames:
+    - dashboard.allegedly.works
+  parentRefs:
+    - name: cluster-gateway
+      namespace: gateway-system
+  rules:
+    - backendRefs:
+        - name: dashboard
+          port: 8080
+      filters:
+        - responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+          type: ResponseHeaderModifier
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: dashboard
+  namespace: plaid-mcp
+spec:
+  endpoints:
+    - path: /metrics
+      port: http
+      scrapeTimeout: 15s
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: dashboard
+  namespace: plaid-mcp
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: plaid-mcp-db
+            k8s:io.kubernetes.pod.namespace: plaid-mcp
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: cli-proxy-api
+            k8s:io.kubernetes.pod.namespace: cli-proxy-api
+      toPorts:
+        - ports:
+            - port: "8317"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: platforms
+            k8s:io.kubernetes.pod.namespace: attendant
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            clickhouse.altinity.com/app: chop
+            clickhouse.altinity.com/chi: clickhouse
+            clickhouse.altinity.com/namespace: clickhouse
+            clickhouse.altinity.com/ready: "yes"
+            k8s:io.kubernetes.pod.namespace: clickhouse
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
+    - toEntities:
+        - remote-node
+        - host
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+          serverNames:
+            - auth.allegedly.works
+    - toFQDNs:
+        - matchName: api.coinbase.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+          serverNames:
+            - api.coinbase.com
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

@@ -1,0 +1,11 @@
+load("//cluster/rendered:defs.bzl", "flux_source_files")
+
+exports_files(
+    [
+        "Caddyfile",
+        "configuration.yaml.conf",
+    ],
+    visibility = ["//cluster/cdk8s/home_assistant:__pkg__"],
+)
+
+flux_source_files()
