@@ -1,8 +1,9 @@
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test", "agentplane_visual_bundle")
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
 load("//agentplane/frontend/actions:visual_groups.bzl", "gallery_test", "visual_group_bundles", "visual_group_tests")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//testing/frontend_visual:ts_visual_test.bzl", "visual_bundle")
 
 package(default_testonly = True)
 
@@ -57,7 +58,7 @@ ts_library(
     ],
 )
 
-agentplane_visual_bundle(
+visual_bundle(
     name = "operation_bundle",
     entry_point = "operation_presentation_visual.js",
     output_dir = "operation",
@@ -92,7 +93,7 @@ ts_library(
     ],
 )
 
-agentplane_visual_bundle(
+visual_bundle(
     name = "card_bundle",
     entry_point = "card_visual.js",
     output_dir = "card",

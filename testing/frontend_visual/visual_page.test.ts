@@ -16,6 +16,23 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it("serves the harness from the page's own origin and refuses other requests", async () => {
+  vi.stubEnv("PAGE_URL", "https://visual.test/app/");
+  await runVisualCase("origin", desktop, async (page) => {
+    expect(page.url()).toBe("https://visual.test/app/");
+    await page.getByRole("button", { name: "Capture me" }).waitFor();
+    await page.route("**/api/item", (route) => route.fulfill({ json: { name: "routed" } }));
+    expect(await page.evaluate(async () => (await fetch("/api/item")).json() as Promise<unknown>)).toEqual({
+      name: "routed",
+    });
+  });
+  await expect(
+    runVisualCase("unrouted", desktop, async (page) => {
+      await page.evaluate(() => fetch("/api/other").catch(() => undefined));
+    })
+  ).rejects.toThrow("https://visual.test/api/other");
+}, 30000);
+
 for (const phase of ["without a capture", "after the last capture"]) {
   it(
     "rejects a handled unmatched request " + phase,

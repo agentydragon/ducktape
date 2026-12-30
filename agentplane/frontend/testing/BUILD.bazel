@@ -177,11 +177,6 @@ ts_library(
     ],
 )
 
-filegroup(
-    name = "visual_index_html",
-    srcs = ["visual/index.html"],
-)
-
 ts_library(
     name = "scene_flags",
     srcs = ["scene_flags.ts"],
