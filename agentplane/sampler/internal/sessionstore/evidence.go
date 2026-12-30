@@ -136,13 +136,6 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 	}); err != nil {
 		return nil, err
 	}
-
-	if result, ok := payload.(cellResult); ok && kind == eventpb.ExecutionProgress_KIND_CELL && phase == eventpb.ExecutionProgress_PHASE_RESULT {
-		succeeded := result.Success == nil || *result.Success
-		if err := s.appendToolCompletion(ctx, tx, session, result.CallID, result.Output, succeeded, sources); err != nil {
-			return nil, err
-		}
-	}
 	return sources, nil
 }
 

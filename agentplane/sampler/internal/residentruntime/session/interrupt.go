@@ -5,13 +5,15 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 )
 
 func (r *Driver) applyInterrupt(owner sessionstore.Owner, live *liveHost, interruptIDs []string, currentPending *sessionstore.PendingIntent) (sessionstore.TurnResult, error) {
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), r.settings.InterruptCleanupTimeout())
 	defer cancel()
-	cells, processes := map[string]any{}, map[string]any{}
+	var cells map[string]*intentrecord.CellStop
+	var processes map[string]*intentrecord.ProcessStop
 	var cleanupErr error
 	delegatesPending := false
 	if live != nil {
@@ -48,20 +50,18 @@ func (r *Driver) applyInterrupt(owner sessionstore.Owner, live *liveHost, interr
 			complete = false
 		}
 	}
-	providerPending := currentPending != nil && (currentPending.Kind == sessionstore.PendingIntentSampling || currentPending.Kind == sessionstore.PendingIntentCompaction)
-	result := map[string]any{
-		"status": sessionstore.TurnEffectsUnknown, "provider_cancelled": providerPending,
-		"provider_completion_unknown": providerPending, "cells": cells, "processes": processes,
-		"cleanup_complete": complete, "partial_effects_possible": true,
+	result := &intentrecord.InterruptResult{
+		ProviderCancelled: currentPending != nil &&
+			(currentPending.Kind == sessionstore.PendingIntentSampling || currentPending.Kind == sessionstore.PendingIntentCompaction),
+		Cells: cells, Processes: processes, CleanupComplete: complete,
 	}
 	if cleanupErr != nil {
-		result["cleanup_error"] = cleanupErr.Error()
+		result.CleanupError = cleanupErr.Error()
 	}
 	status := sessionstore.TurnEffectsUnknown
 	if complete {
 		status = sessionstore.TurnInterrupted
 	}
-	result["status"] = string(status)
 	if err := r.store.AcknowledgeInterrupt(cleanupCtx, owner, interruptIDs, result); err != nil {
 		return "", err
 	}

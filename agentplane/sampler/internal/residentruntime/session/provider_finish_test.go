@@ -50,7 +50,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 				writes++
 				if writes == 1 {
 					if committed {
-						if err := store.Finish(writeCtx, owner, intentID, map[string]any{"response": map[string]any{"status": "completed"}}, records, nil); err != nil {
+						if err := store.Finish(writeCtx, owner, intentID, testsupport.ResponsesResult(), records, nil); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -59,7 +59,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 					cancel()
 					return context.DeadlineExceeded
 				}
-				return store.Finish(writeCtx, owner, intentID, map[string]any{"response": map[string]any{"status": "completed"}}, records, nil)
+				return store.Finish(writeCtx, owner, intentID, testsupport.ResponsesResult(), records, nil)
 			})
 			wantWrites := 2
 			if committed {
@@ -123,7 +123,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 				t.Fatal(err)
 			}
 			tool := responses.Item{Type: responses.ItemFunctionCall, ID: "native-call-item", CallID: "native-call", Name: "exec", Arguments: `{"cmd":"must not be dispatched"}`}
-			if err := store.Finish(t.Context(), owner, toolIntent, map[string]any{"response": map[string]any{"status": "completed"}}, testsupport.NativeResponsesRecords(t, tool), nil); err != nil {
+			if err := store.Finish(t.Context(), owner, toolIntent, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, tool), nil); err != nil {
 				t.Fatal(err)
 			}
 			if settled, err := runtime.settleExpiredProviderCommand(t.Context(), owner, session.ID, "next-input"); err != nil || settled {

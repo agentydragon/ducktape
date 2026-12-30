@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -65,15 +66,11 @@ func (e *ResponseError) Error() string {
 	return fmt.Sprintf("code-mode operation failed: %s", e.Message)
 }
 
-func (e *ResponseError) Evidence() map[string]any {
-	evidence := map[string]any{
-		"status":  "error",
-		"method":  e.Method,
-		"phase":   string(e.Phase),
-		"message": e.Message,
-	}
+// Evidence is the refusal as a cell intent records it.
+func (e *ResponseError) Evidence() *intentrecord.CodeModeHostError {
+	evidence := &intentrecord.CodeModeHostError{Method: e.Method, Phase: string(e.Phase), Message: e.Message}
 	if e.Method == "session/execute" && e.Phase == OperationResponsePhase {
-		evidence["execution_started"] = false
+		evidence.ExecutionStarted = new(false)
 	}
 	return evidence
 }

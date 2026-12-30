@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -50,7 +51,7 @@ func beginWorkingSetFixture(t *testing.T, ctx context.Context, store *Store, ses
 
 func finishWorkingSetFixture(t *testing.T, ctx context.Context, store *Store, owner Owner, id string) {
 	t.Helper()
-	if err := store.Finish(ctx, owner, id, map[string]string{"status": "completed"}, nil, nil); err != nil {
+	if err := store.Finish(ctx, owner, id, testsupport.ResponsesResult(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 }

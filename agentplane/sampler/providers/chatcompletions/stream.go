@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -36,9 +37,14 @@ const (
 )
 
 type Audit struct {
-	ID           string          `json:"id"`
-	FinishReason FinishReason    `json:"finish_reason"`
-	Usage        json.RawMessage `json:"usage,omitempty"`
+	ID           string
+	FinishReason FinishReason
+	Usage        json.RawMessage
+}
+
+// Proto is the stored result of a Chat Completions sampling or compaction intent.
+func (audit Audit) Proto() *intentrecord.ChatCompletionsResult {
+	return &intentrecord.ChatCompletionsResult{Id: audit.ID, FinishReason: string(audit.FinishReason), Usage: audit.Usage}
 }
 
 type chunk struct {

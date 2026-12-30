@@ -211,14 +211,6 @@ func decodeToolInputSchema(parameters json.RawMessage) (toolInputSchema, error) 
 	return schema, nil
 }
 
-// Audit is the stored result of an Anthropic sampling or compaction intent; Response is the message's summary.
-type Audit struct {
-	ContextTokens     *int            `json:"context_tokens"`
-	HTTPStatus        int             `json:"http_status"`
-	ProviderRequestID string          `json:"provider_request_id"`
-	Response          json.RawMessage `json:"response"`
-}
-
 // streamEvent is the evidence of one Messages SSE event, kept as received.
 type streamEvent struct {
 	WireEvent string `json:"wire_event"`

@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -296,13 +297,14 @@ type Session struct {
 	BlockedReason     *string
 }
 
-// IntentPayload is the stored input of a pending intent. Nested effects store their own request protos.
+// IntentPayload is the input of a pending intent: a cell's call, stored as a CellRequest, or a sampling or
+// compaction request, stored as JSON. Nested effects store their own request protos.
 type IntentPayload struct {
 	Kind PendingIntentKind `json:"kind"`
 	// Call is set for cell intents.
-	Call *protocol.ToolInvocation `json:"call,omitempty"`
-	// Dispatched is false for a cell intent recorded only to reject its call.
-	Dispatched *bool `json:"dispatched,omitempty"`
+	Call *protocol.ToolInvocation `json:"-"`
+	// Dispatched is false for a cell intent recorded only to answer its call without running it.
+	Dispatched *bool `json:"-"`
 	// ProviderRequest is set for sampling and compaction intents; its fields are inlined.
 	*ProviderRequest
 }
@@ -335,21 +337,15 @@ type ProviderRequest struct {
 	CompactionControl *providerrequest.CompactionControl `json:"compaction_control,omitempty"`
 }
 
-// IntentResultStatus is the "status" of an intent result the sampler itself writes. Nested
-// effects store remote-reported results that may carry other statuses.
+// IntentResultStatus is a provider attempt's result_status: how the Sampler itself settled it. It is also the
+// "status" of a JSON intent result written before intents stored protos.
 type IntentResultStatus string
 
 const (
-	IntentResultRejected  IntentResultStatus = "rejected"
-	IntentResultAbandoned IntentResultStatus = "abandoned"
+	IntentResultRejected    IntentResultStatus = "rejected"
+	IntentResultAbandoned   IntentResultStatus = "abandoned"
+	IntentResultInterrupted IntentResultStatus = "interrupted"
 )
-
-// RejectedCellResult is the stored result of a cell intent rejected before dispatch.
-type RejectedCellResult struct {
-	Status     IntentResultStatus `json:"status"`
-	Dispatched *bool              `json:"dispatched"`
-	Reason     string             `json:"reason"`
-}
 
 // Intent is a committed remote-effect request and its acknowledged result, if known.
 type Intent struct {
@@ -359,8 +355,8 @@ type Intent struct {
 	Kind           IntentKind
 	// CallID is the model call a cell intent serves; empty for other intents.
 	CallID string
-	// ResultWire is the raw JSON result; nil while unresolved and for an executor intent, whose result is binary.
-	ResultWire []byte
+	// resultJSON and resultProto are the stored result, at most one of them; both nil while unresolved.
+	resultJSON, resultProto []byte
 }
 
 // ProviderAttemptPolicy bounds one logical sampling or compaction step. Budget is the total
@@ -528,7 +524,14 @@ var (
 )
 
 // Dispatch evidence exposes the authorized execution handle, not private content IDs.
+func (request IntentPayload) cellRequest() *intentrecord.CellRequest {
+	return &intentrecord.CellRequest{Call: request.Call.Proto(), Dispatched: request.Dispatched}
+}
+
 func (request IntentPayload) dispatchEvidence(id string) any {
+	if request.Kind == PendingIntentCell {
+		return request.cellRequest()
+	}
 	if request.ProviderRequest == nil {
 		return request
 	}

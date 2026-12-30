@@ -33,7 +33,7 @@ class CommandSnapshot:
 class IntentSnapshot:
     id: str
     request: dict[str, Any]
-    result: dict[str, Any] | None
+    result: intent_record_pb2.ProviderResult | None
     body: dict[str, Any] | None = None
 
 
@@ -49,6 +49,13 @@ class ToolIntentSnapshot:
     id: str
     request: intent_record_pb2.ToolRequest
     result: intent_record_pb2.ToolResult | None
+
+
+@dataclass(frozen=True)
+class CellIntentSnapshot:
+    id: str
+    request: intent_record_pb2.CellRequest
+    result: intent_record_pb2.CellResult | None
 
 
 @dataclass(frozen=True)
@@ -356,7 +363,7 @@ class Store:
         attempts = [intent for intent in intents if intent.request.get("kind") == kind]
         assert len(rows) == len(attempts) == count
         assert {row.id for row in rows} == {intent.id for intent in attempts}
-        assert all(intent.result is not None and intent.result["status"] == "abandoned" for intent in attempts)
+        assert all(intent.result is not None and intent.result.HasField("abandoned") for intent in attempts)
         previous_id = None
         for number, row in enumerate(rows, start=1):
             assert row.kind == kind
@@ -381,27 +388,28 @@ class Store:
             return set(kinds)
 
     async def intents(self) -> list[IntentSnapshot]:
-        """Intents with a JSON or provider-recipe request; executor and tool intents are in `executor_intents` and
-        `tool_intents`."""
+        """Sampling and compaction intents, whose requests are JSON or provider recipes; other kinds are in
+        `executor_intents`, `tool_intents` and `cell_intents`."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
                     text(
                         "SELECT i.id::text, COALESCE(i.request_json,r.request_json)::text AS request, "
-                        "i.result_json::text AS result FROM sampler_intent i "
+                        "i.result_proto AS result FROM sampler_intent i "
                         "LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id "
                         "LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id) "
                         "WHERE i.request_proto IS NULL ORDER BY i.id"
                     )
                 )
             ).all()
-        parsed: list[tuple[str, dict[str, Any], dict[str, Any] | None]] = []
+        parsed: list[tuple[str, dict[str, Any], intent_record_pb2.ProviderResult | None]] = []
         context_heads: list[str] = []
         content_roots: list[str] = []
         for row in rows:
             request = _json(row.request)
             assert request is not None
-            parsed.append((row[0], request, _json(row.result)))
+            result = None if row.result is None else intent_record_pb2.ProviderResult.FromString(row.result)
+            parsed.append((row[0], request, result))
             if request.get("context_id"):
                 context_heads.append(request["context_id"])
             if request.get("profile_id"):
@@ -457,6 +465,25 @@ class Store:
                 id=row.id,
                 request=intent_record_pb2.ToolRequest.FromString(row.request_proto),
                 result=None if row.result_proto is None else intent_record_pb2.ToolResult.FromString(row.result_proto),
+            )
+            for row in rows
+        ]
+
+    async def cell_intents(self) -> list[CellIntentSnapshot]:
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT id::text, request_proto, result_proto FROM sampler_intent "
+                        "WHERE effect_kind='cell' ORDER BY id"
+                    )
+                )
+            ).all()
+        return [
+            CellIntentSnapshot(
+                id=row.id,
+                request=intent_record_pb2.CellRequest.FromString(row.request_proto),
+                result=None if row.result_proto is None else intent_record_pb2.CellResult.FromString(row.result_proto),
             )
             for row in rows
         ]
@@ -559,32 +586,39 @@ class Store:
         assert [entry.cursor for entry in decoded] == list(range(after + 1, min(after + limit, tail) + 1))
         return decoded
 
-    async def provider_calls(self, session_id: str) -> list[ProviderCalls]:
-        """Each intent's `provider_http` journal records, intents in the order of their first record."""
+    async def boundary_payloads(self, session_id: str, boundary: str) -> dict[str, list[Any]]:
+        """Each operation's JSON `boundary` journal records, keyed by the operation's ID, operations in the order of
+        their first record."""
         fragments: dict[str, bytearray] = {}
-        calls: dict[str, ProviderCalls] = {}
+        payloads: dict[str, list[Any]] = {}
         after = 0
         while entries := await self.events(session_id, after, limit=1000):
             after = entries[-1].cursor
             for entry in entries:
                 record = entry.event.boundary_record
-                if not entry.event.HasField("boundary_record") or record.boundary != "provider_http":
+                if not entry.event.HasField("boundary_record") or record.boundary != boundary:
                     continue
                 fragments.setdefault(record.record_id, bytearray()).extend(record.payload)
                 if record.fragment_index + 1 < record.fragment_count:
                     continue
-                payload = json.loads(fragments.pop(record.record_id))
-                call = calls.setdefault(
-                    record.correlation_id, ProviderCalls(intent_id=record.correlation_id, heads=[], continuations=[])
-                )
+                payloads.setdefault(record.correlation_id, []).append(json.loads(fragments.pop(record.record_id)))
+        assert not fragments, f"incomplete {boundary} records {list(fragments)=}"
+        return payloads
+
+    async def provider_calls(self, session_id: str) -> list[ProviderCalls]:
+        """Each intent's `provider_http` journal records, intents in the order of their first record."""
+        calls = []
+        for intent_id, payloads in (await self.boundary_payloads(session_id, "provider_http")).items():
+            call = ProviderCalls(intent_id=intent_id, heads=[], continuations=[])
+            for payload in payloads:
                 if "previous_response_id" in payload:
                     call.continuations.append(payload)
                 elif "http_status" in payload:
                     call.heads.append(payload)
                 else:
                     raise AssertionError(f"unknown provider_http record {payload=}")
-        assert not fragments, f"incomplete provider_http records {list(fragments)=}"
-        return list(calls.values())
+            calls.append(call)
+        return calls
 
 
 async def expire_retry_window(store: Store, command_id: str) -> None:

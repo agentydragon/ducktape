@@ -561,18 +561,10 @@ func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testin
 		t.Fatalf("host binding changed after rejection: binding error=%v", code.Err())
 	}
 	assertToolResultSucceeded(t, store, owner, call.CallID, false)
-	var rejectedResultRaw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent
-		WHERE conversation_id=$1 AND effect_kind='cell'`, owner.ConversationID).Scan(&rejectedResultRaw); err != nil {
-		t.Fatal(err)
-	}
-	var rejectedResult map[string]any
-	if err := json.Unmarshal(rejectedResultRaw, &rejectedResult); err != nil {
-		t.Fatal(err)
-	}
-	hostResponse, ok := rejectedResult["code_mode_host_response"].(map[string]any)
-	if !ok || hostResponse["method"] != "session/execute" || hostResponse["phase"] != string(codemode.OperationResponsePhase) || hostResponse["execution_started"] != false {
-		t.Fatalf("rejection evidence=%+v", rejectedResult["code_mode_host_response"])
+	hostError := storetest.CellResult(t, store, owner.ConversationID).GetOutput().GetHostError()
+	if hostError.GetMethod() != "session/execute" || hostError.GetPhase() != string(codemode.OperationResponsePhase) ||
+		hostError.ExecutionStarted == nil || *hostError.ExecutionStarted {
+		t.Fatalf("rejection evidence=%v", hostError)
 	}
 
 	nextCall := protocol.ToolInvocation{
@@ -655,21 +647,13 @@ func TestHostWaitAndTerminateErrorsAreToolOutputsWithoutLifecycleClaims(t *testi
 			if code.Err() != nil {
 				t.Fatalf("%s error failed its JavaScript binding: %v", test.name, code.Err())
 			}
-			var resultRaw []byte
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent
-				WHERE conversation_id=$1 AND effect_kind='cell'`, owner.ConversationID).Scan(&resultRaw); err != nil {
-				t.Fatal(err)
+			intentResult := storetest.CellResult(t, store, owner.ConversationID)
+			hostError := intentResult.GetOutput().GetHostError()
+			if hostError.GetMethod() != test.method || hostError.GetPhase() != string(codemode.OperationResponsePhase) {
+				t.Fatalf("%s response evidence=%v", test.name, intentResult)
 			}
-			var intentResult map[string]any
-			if err := json.Unmarshal(resultRaw, &intentResult); err != nil {
-				t.Fatal(err)
-			}
-			hostResponse, ok := intentResult["code_mode_host_response"].(map[string]any)
-			if !ok || hostResponse["method"] != test.method || hostResponse["phase"] != string(codemode.OperationResponsePhase) {
-				t.Fatalf("%s response evidence=%+v", test.name, intentResult["code_mode_host_response"])
-			}
-			if _, claimedStarted := hostResponse["execution_started"]; claimedStarted || intentResult["status"] == "terminated" {
-				t.Fatalf("%s error made an unverified lifecycle claim: %+v", test.name, intentResult)
+			if hostError.ExecutionStarted != nil {
+				t.Fatalf("%s error made an unverified lifecycle claim: %v", test.name, intentResult)
 			}
 		})
 	}

@@ -86,10 +86,10 @@ WHERE waiter.datname = current_database()
 A Session whose JavaScript host is gone (Pod replaced, host process restarted) or whose owner
 generation left work behind (lease lost, drain deadline) is not blocked and needs no operator. The
 next owner settles it before its next model step, in one transaction: every unresolved intent is
-abandoned with `remote_outcome: OUTCOME_UNKNOWN` and `automatic_replay: false`; live cells and nonterminal
+abandoned (an executor intent with outcome `OUTCOME_UNKNOWN`) and never replayed; live cells and nonterminal
 process handles become `abandoned`, keeping each handle's last cursor and retained output; the
 model tool call of a lost cell gets a failed output naming the nested calls with unknown outcome;
-a pending provider request is abandoned with `output_committed: false` and continues within its
+a pending provider request is abandoned without committing its output and continues within its
 original step and remaining attempt budget using fresh reset context (its partial stream is not
 an external effect); the JavaScript epoch advances and a model-visible
 notice lists what was abandoned. The `CODE_HOST_LOSS` boundary record names the previous and next
@@ -242,9 +242,8 @@ UIDs. Subsequent calls must authenticate the supplied incarnation; a stale or wr
 Omitting the field preserves the existing fence during this recovery. Ordinary execution initialization
 can automatically adopt a verified new incarnation of the same Environment UID without this operator step.
 
-Recovery preserves every request and boundary record, writes an `abandoned` result with
-`remote_outcome: OUTCOME_UNKNOWN` and `automatic_replay: false` (for an executor intent, outcome
-`OUTCOME_UNKNOWN` with `abandoned`), and completes unanswered model calls with
+Recovery preserves every request and boundary record, writes an `abandoned` result (for an executor intent,
+outcome `OUTCOME_UNKNOWN` with `abandoned`), and completes unanswered model calls with
 an aborted output matching each call ID. It retains provider history and adds a model-visible note
 that remote effects may have occurred and prior `store()` / `load()` values and live-cell handles are
 unavailable to the continuation. It does not kill remote processes or report them exited; their

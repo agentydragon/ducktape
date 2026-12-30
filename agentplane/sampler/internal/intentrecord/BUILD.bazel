@@ -7,7 +7,10 @@ package(default_visibility = ["//agentplane/sampler:__subpackages__"])
 proto_library(
     name = "intent_record_proto",
     srcs = ["intent_record.proto"],
-    deps = ["//agentplane/sampler/internal/executorintent:executor_intent_proto"],
+    deps = [
+        "//agentplane/sampler/internal/executorintent:executor_intent_proto",
+        "@protobuf//:timestamp_proto",
+    ],
 )
 
 go_proto_library(

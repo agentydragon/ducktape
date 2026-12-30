@@ -10,6 +10,7 @@ import (
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/proto"
@@ -166,7 +167,7 @@ func TestSamplingRecoveryOutsideTurnRequiresDispatch(t *testing.T) {
 	if !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("abandonment without dispatch: %v", err)
 	}
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE id=$1 AND result_json IS NULL`, intentID); got != 1 {
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE id=$1 AND result_proto IS NULL`, intentID); got != 1 {
 		t.Fatal("missing dispatch evidence settled the attempt")
 	}
 }
@@ -208,10 +209,7 @@ func TestInterruptSettlementCleansSamplingRecoveryProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{requestID}, map[string]any{
-		"cleanup_complete": true,
-		"status":           "interrupted",
-	}); err != nil {
+	if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{requestID}, &intentrecord.InterruptResult{CleanupComplete: true}); err != nil {
 		t.Fatal(err)
 	}
 	requireSamplingProjectionCleared(t, store, intentID)
@@ -258,13 +256,22 @@ func readSamplingReconciliation(t *testing.T, store *Store, sessionID, intentID 
 }
 
 func TestRecoveryRequiresExplicitEvidenceForUndispatchedCell(t *testing.T) {
+	rejectedCell := func(failure *intentrecord.Failure) proto.Message {
+		return &intentrecord.CellResult{Outcome: &intentrecord.CellResult_Rejected{Rejected: &intentrecord.Rejection{Failure: failure}}}
+	}
+	interruptedCell := func(cleanupComplete bool) proto.Message {
+		return &intentrecord.CellResult{Outcome: &intentrecord.CellResult_Interrupted{
+			Interrupted: &intentrecord.Interrupted{Turn: &intentrecord.InterruptResult{CleanupComplete: cleanupComplete}},
+		}}
+	}
 	for _, tc := range []struct {
 		name string
 		kind IntentKind
-		wire string
-		want recoveryDecision
+		// result is the stored result: a message, a JSON result written before results were protos, or nil.
+		result any
+		want   recoveryDecision
 	}{
-		{"lost reply", IntentCell, "", recoveryDecision{eligible: true}},
+		{"lost reply", IntentCell, nil, recoveryDecision{eligible: true}},
 		{"partial reply", IntentCell, `{"status":`, recoveryDecision{}},
 		{"unknown dispatch", IntentCell, `{"status":"rejected"}`, recoveryDecision{}},
 		{"already dispatched", IntentCell, `{"status":"rejected","dispatched":true}`, recoveryDecision{}},
@@ -275,10 +282,40 @@ func TestRecoveryRequiresExplicitEvidenceForUndispatchedCell(t *testing.T) {
 		{"provider rejection", IntentSampling, `{"status":"rejected"}`, recoveryDecision{eligible: true}},
 		{"interrupt pending", IntentInterrupt, `{"cleanup_complete":false}`, recoveryDecision{eligible: true, interrupted: true}},
 		{"interrupt finished", IntentInterrupt, `{"cleanup_complete":true}`, recoveryDecision{}},
+		{"unknown dispatch proto", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid"}), recoveryDecision{}},
+		{"already dispatched proto", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid", Dispatched: new(true)}), recoveryDecision{}},
+		{
+			"rejected locally proto", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid", Dispatched: new(false)}),
+			recoveryDecision{eligible: true, rejectedCall: "cell", rejectionReason: "invalid"},
+		},
+		{
+			"cell output", IntentCell,
+			&intentrecord.CellResult{Outcome: &intentrecord.CellResult_Output{Output: &intentrecord.CellOutput{Output: []byte(`[]`)}}},
+			recoveryDecision{},
+		},
+		{
+			"provider rejection proto", IntentSampling,
+			&intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Rejected{Rejected: &intentrecord.Rejection{}}},
+			recoveryDecision{eligible: true},
+		},
+		{"interrupted cell pending", IntentCell, interruptedCell(false), recoveryDecision{eligible: true, interrupted: true}},
+		{"interrupted cell finished", IntentCell, interruptedCell(true), recoveryDecision{}},
+		{"interrupt pending proto", IntentInterrupt, &intentrecord.InterruptResult{}, recoveryDecision{eligible: true, interrupted: true}},
+		{"interrupt finished proto", IntentInterrupt, &intentrecord.InterruptResult{CleanupComplete: true}, recoveryDecision{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := classifyPendingResult(&Intent{Kind: tc.kind, ResultWire: []byte(tc.wire), CallID: "cell"})
-			if got != tc.want {
+			intent := &Intent{Kind: tc.kind, CallID: "cell"}
+			switch result := tc.result.(type) {
+			case string:
+				intent.resultJSON = []byte(result)
+			case proto.Message:
+				wire, err := proto.Marshal(result)
+				if err != nil {
+					t.Fatal(err)
+				}
+				intent.resultProto = wire
+			}
+			if got := classifyPendingResult(intent); got != tc.want {
 				t.Fatalf("decision = %+v, want %+v", got, tc.want)
 			}
 		})

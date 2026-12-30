@@ -18,6 +18,7 @@ go_library(
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/content",
+        "//agentplane/sampler/internal/intentrecord",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/internal/tooloutput",
         "//agentplane/sampler/protocol",

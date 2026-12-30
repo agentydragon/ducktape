@@ -553,7 +553,7 @@ func TestReadProviderFinishDistinguishesOpenAndCommittedIntent(t *testing.T) {
 	if err != nil || !state.Open || state.Completed {
 		t.Fatalf("open provider finish readback=%+v err=%v", state, err)
 	}
-	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"response": map[string]any{"status": "completed"}}, nil, nil); err != nil {
+	if err := store.Finish(t.Context(), owner, intentID, testsupport.ResponsesResult(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	state, err = store.ReadProviderFinish(t.Context(), owner, intentID)
@@ -561,10 +561,8 @@ func TestReadProviderFinishDistinguishesOpenAndCommittedIntent(t *testing.T) {
 		t.Fatalf("committed provider finish readback=%+v err=%v", state, err)
 	}
 	for _, status := range []string{"rejected", "failed", "abandoned"} {
-		if _, err := store.DB().ExecContext(t.Context(), `WITH settled AS (
-			UPDATE sampler_intent SET result_json=json_build_object('status',$2::text) WHERE id=$1 RETURNING id
-		) UPDATE sampler_provider_attempt SET result_status=$2::text,has_result_status=TRUE
-		FROM settled WHERE intent_id=settled.id`, intentID, status); err != nil {
+		if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET result_status=$2::text,has_result_status=TRUE
+		WHERE intent_id=$1`, intentID, status); err != nil {
 			t.Fatal(err)
 		}
 		state, err = store.ReadProviderFinish(t.Context(), owner, intentID)
@@ -606,9 +604,9 @@ func TestProviderFinishDoesNotCommitAfterDurableInterrupt(t *testing.T) {
 				t.Fatal(err)
 			}
 			if kind == PendingIntentSampling {
-				err = store.Finish(t.Context(), owner, intentID, map[string]any{"response": map[string]any{"status": "completed"}}, nil, nil)
+				err = store.Finish(t.Context(), owner, intentID, testsupport.ResponsesResult(), nil, nil)
 			} else {
-				err = store.FinishCompaction(t.Context(), owner, intentID, map[string]any{"response": map[string]any{"status": "completed"}}, original, original, nil)
+				err = store.FinishCompaction(t.Context(), owner, intentID, testsupport.ResponsesResult(), original, original, nil)
 			}
 			var interrupt InterruptPendingError
 			if !errors.As(err, &interrupt) {
@@ -668,7 +666,16 @@ func TestCheckRecoveryAllowsOldProviderIntentButBlocksOldNativeIntent(t *testing
 	nativeSession := openSessionForStore(t, store, "")
 	nativeOwner := claim(t, store, nativeSession)
 	admitProviderCommand(t, store, nativeOwner, nativeSession.ID, "old-native-command", false)
-	nativeIntent, _, err := store.Begin(t.Context(), nativeOwner, IntentPayload{Kind: PendingIntentCell}, nil, nil)
+	nativeSampling, _, err := store.Begin(t.Context(), nativeOwner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativeItem := responses.Item{Type: responses.ItemCustomToolCall, CallID: "old-native-call", Name: "exec", Input: "text(1)", ID: "old-native-item"}
+	if err := store.Finish(t.Context(), nativeOwner, nativeSampling, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, nativeItem), nil); err != nil {
+		t.Fatal(err)
+	}
+	nativeCall := protocol.ToolInvocation{Encoding: protocol.ExecEncodingFreeform, CallID: nativeItem.CallID, Name: nativeItem.Name, Input: nativeItem.Input}
+	nativeIntent, _, err := store.Begin(t.Context(), nativeOwner, IntentPayload{Kind: PendingIntentCell, Call: &nativeCall}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -814,20 +821,15 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), providerTestFrame{Delta: "late frame"}, false); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("late provider evidence after abandon: %v", err)
 	}
-	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"status": "complete"}, nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
+	if err := store.Finish(t.Context(), owner, intentID, testsupport.ResponsesResult(), nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("Finish after abandon: %v", err)
 	}
-	var result []byte
 	var due bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json,a.retry_not_before IS NOT NULL FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id=a.intent_id WHERE a.intent_id=$1`, intentID).Scan(&result, &due); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT retry_not_before IS NOT NULL FROM sampler_provider_attempt WHERE intent_id=$1`, intentID).Scan(&due); err != nil {
 		t.Fatal(err)
 	}
-	var resultValue map[string]any
-	if err := json.Unmarshal(result, &resultValue); err != nil {
-		t.Fatal(err)
-	}
-	if resultValue["failure_reason"] != "provider stream stalled" || !due || resultValue["output_committed"] != false {
-		t.Fatalf("stored abandonment=%v due=%v", resultValue, due)
+	if abandoned := intentResultProtoForDB(t, store, intentID, &intentrecord.ProviderResult{}).GetAbandoned(); abandoned.GetFailureReason() != "provider stream stalled" || !due {
+		t.Fatalf("stored abandonment=%v due=%v", abandoned, due)
 	}
 	appendAPBTestJournalThrough(t, store, session.ID, 32)
 	packJournalSuffix(t, store, session.ID)
@@ -1114,7 +1116,7 @@ func TestCompactionRetryRetainsOriginalNativeContext(t *testing.T) {
 	if err != nil || !sameNativeContext(current.Context(), original.Context()) {
 		t.Fatalf("compaction retry changed original context: err=%v", err)
 	}
-	if err := store.FinishCompaction(t.Context(), owner, newID, map[string]any{}, original.Context(), current.Context(), nil); err != nil {
+	if err := store.FinishCompaction(t.Context(), owner, newID, testsupport.ResponsesResult(), original.Context(), current.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_compaction_adoption") != 1 ||
@@ -1266,16 +1268,8 @@ func TestProviderAttemptAbandonedByHostLossKeepsRecoveryFrontier(t *testing.T) {
 	if frontier.FailureReason == "" {
 		t.Fatal("host-loss attempt recorded no failure reason")
 	}
-	var result []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, intentID).Scan(&result); err != nil {
-		t.Fatal(err)
-	}
-	var resultValue map[string]any
-	if err := json.Unmarshal(result, &resultValue); err != nil {
-		t.Fatal(err)
-	}
-	if resultValue["provider_retry_suppressed"] != string(ProviderRetrySuppressionHostLoss) || resultValue["provider_completion_unknown"] != true || resultValue["output_committed"] != false {
-		t.Fatalf("host-loss result=%v", resultValue)
+	if abandoned := intentResultProtoForDB(t, store, intentID, &intentrecord.ProviderResult{}).GetAbandoned(); abandoned.GetRetrySuppression() != intentrecord.ProviderRetrySuppression_PROVIDER_RETRY_SUPPRESSION_HOST_LOSS {
+		t.Fatalf("host-loss result=%v", abandoned)
 	}
 }
 
@@ -1437,11 +1431,14 @@ func TestProviderDrainedAttemptResumesAfterHostLossWithoutSpendingBudget(t *test
 }
 
 func TestProviderResultEvidenceKeepsOpaqueJSON(t *testing.T) {
-	for _, audit := range []string{
-		`{ "response" : {"output":"before\u0000after"} }`,
-		`{ "response" : {"output":"before\ud800after"} }`,
+	for _, response := range []string{
+		`{"output":"before\u0000after"}`,
+		`{"output":"before\ud800after"}`,
 	} {
-		t.Run(audit, func(t *testing.T) {
+		t.Run(response, func(t *testing.T) {
+			audit := &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Responses{
+				Responses: &intentrecord.ResponsesResult{Response: []byte(response)},
+			}}
 			store, session, owner := claimedSession(t)
 			admitProviderCommand(t, store, owner, session.ID, "provider-finish", false)
 			request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
@@ -1449,43 +1446,25 @@ func TestProviderResultEvidenceKeepsOpaqueJSON(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(audit), nil, nil); err != nil {
+			if err := store.Finish(t.Context(), owner, intentID, audit, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			state, err := store.ReadProviderFinish(t.Context(), owner, intentID)
 			if err != nil || state.Open || !state.Completed {
 				t.Fatalf("provider finish readback=%+v err=%v", state, err)
 			}
-			var raw string
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, intentID).Scan(&raw); err != nil {
+			var wire []byte
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_intent WHERE id=$1`, intentID).Scan(&wire); err != nil {
 				t.Fatal(err)
 			}
-			if raw != audit {
-				t.Fatalf("provider result = %q, want %q", raw, audit)
+			stored := &intentrecord.ProviderResult{}
+			if err := proto.Unmarshal(wire, stored); err != nil || string(stored.GetResponses().GetResponse()) != response {
+				t.Fatalf("provider result = %v err=%v, want response %q", stored, err, response)
 			}
-			if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(audit), nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
+			if err := store.Finish(t.Context(), owner, intentID, audit, nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
 				t.Fatalf("settled provider intent finished again: %v", err)
 			}
 		})
-	}
-}
-
-func TestProviderResultKeepsStatusPresenceWithoutProjectingUnknownText(t *testing.T) {
-	store, session, owner := claimedSession(t)
-	admitProviderCommand(t, store, owner, session.ID, "provider-finish", false)
-	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
-	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	const wire = `{ "status" : "unknown\u0000status", "provider_retry_suppressed": "unknown" }`
-	if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(wire), nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id=a.intent_id
-		WHERE a.intent_id=$1 AND result_json::text=$2 AND a.has_result_status
-		  AND a.result_status IS NULL AND NOT a.has_retry_suppression`, intentID, wire); got != 1 {
-		t.Fatal("unknown status lost its presence bit or changed the retained result")
 	}
 }
 

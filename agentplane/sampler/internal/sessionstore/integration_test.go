@@ -483,7 +483,7 @@ func TestResponseEvidenceRejectsLateRecordsForClosedIntent(t *testing.T) {
 			}
 			switch scenario {
 			case "finished":
-				if err := store.Finish(t.Context(), owner, intentID, map[string]any{"response": "complete"}, nil, nil); err != nil {
+				if err := store.Finish(t.Context(), owner, intentID, testsupport.ResponsesResult(), nil, nil); err != nil {
 					t.Fatal(err)
 				}
 			case "abandoned-with-successor":
@@ -526,14 +526,14 @@ func TestStoreIntentJournalBlocksReplayAndPersistsKnownRejection(t *testing.T) {
 		t.Fatalf("pending intent was replayable: %v", err)
 	}
 	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "call-1", Name: "exec", Input: "{}", ID: "item-1"}
-	if err := store.Finish(t.Context(), owner, first, map[string]any{"id": "response-1"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+	if err := store.Finish(t.Context(), owner, first, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, call), nil); err != nil {
 		t.Fatal(err)
 	}
 	second, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Reject(t.Context(), owner, second, &protocol.KnownFailureError{Message: "fixture rejection", Evidence: map[string]any{"code": "invalid_request"}}); err != nil {
+	if err := store.Reject(t.Context(), owner, second, &protocol.KnownFailureError{Message: "fixture rejection", Evidence: &intentrecord.Failure{Reason: "invalid_request"}}); err != nil {
 		t.Fatal(err)
 	}
 	conversation, err := store.Read(t.Context(), owner)
@@ -547,11 +547,7 @@ func TestStoreIntentJournalBlocksReplayAndPersistsKnownRejection(t *testing.T) {
 	if len(items) != 2 || items[1].Type != responses.ItemCustomToolOutput {
 		t.Fatalf("unstarted call output was not durably settled: %#v", items)
 	}
-	result, err := intentResultForDB(t, store, second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result["status"] != "rejected" || result["code"] != "invalid_request" {
+	if result := intentResultProtoForDB(t, store, second, &intentrecord.ProviderResult{}); result.GetRejected().GetFailure().GetReason() != "invalid_request" {
 		t.Fatalf("known rejection result=%v", result)
 	}
 }
@@ -595,7 +591,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	}
 	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "recover-call", Name: "exec", Input: "text(1)", ID: "recover-item"}
 	toolCall := protocol.ToolInvocation{Encoding: protocol.ExecEncodingFreeform, CallID: call.CallID, Name: call.Name, Input: call.Input}
-	if err := store.Finish(t.Context(), owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+	if err := store.Finish(t.Context(), owner, sampling, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, call), nil); err != nil {
 		t.Fatal(err)
 	}
 	cellIntent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell, Call: &toolCall}, nil, nil)
@@ -669,7 +665,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		!proto.Equal(described.GetExecutor(), executor) {
 		t.Fatalf("recovered description lost replacement binding: %v", described)
 	}
-	if err := store.Finish(t.Context(), owner, cellIntent, map[string]any{"late": true}, nil, nil); !errors.As(err, new(*LostOwnershipError)) {
+	if err := store.Finish(t.Context(), owner, cellIntent, testsupport.ResponsesResult(), nil, nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("old owner wrote after recovery: %v", err)
 	}
 	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, cursor, "reviewed evidence", replacementIncarnationUID); !errors.Is(err, protocol.ErrPrecondition) {
@@ -677,11 +673,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	}
 
 	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "remote effects may have occurred")
-	result, err := intentResultForDB(t, store, cellIntent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result["status"] != "abandoned" || result["remote_outcome"] != "OUTCOME_UNKNOWN" || result["automatic_replay"] != false {
+	if result := intentResultProtoForDB(t, store, cellIntent, &intentrecord.CellResult{}); result.GetAbandoned() == nil {
 		t.Fatalf("abandoned cell intent result=%v", result)
 	}
 	if toolResult := intentResultProtoForDB(t, store, toolIntent, &intentrecord.ToolResult{}); toolResult.GetAbandoned() == nil {
@@ -784,7 +776,7 @@ func TestAutomaticRecoveryPreservesKnownRejectedCellResult(t *testing.T) {
 	}
 	call := responses.Item{Type: responses.ItemFunctionCall, CallID: "invalid-cell", Name: "exec", Arguments: `{"cell_id":"native-session","terminate":true}`}
 	toolCall := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, CallID: call.CallID, Name: call.Name, Input: call.Arguments}
-	if err := store.Finish(t.Context(), owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+	if err := store.Finish(t.Context(), owner, sampling, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, call), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.RegisterProcess(t.Context(), owner, "other-process", false); err != nil {
@@ -795,7 +787,7 @@ func TestAutomaticRecoveryPreservesKnownRejectedCellResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	const reason = "wait requires a known live cell_id"
-	if err := store.Reject(t.Context(), owner, cellIntent, &protocol.KnownFailureError{Message: reason, Evidence: map[string]any{"reason": reason, "dispatched": false}}); err != nil {
+	if err := store.Reject(t.Context(), owner, cellIntent, &protocol.KnownFailureError{Message: reason, Evidence: &intentrecord.Failure{Reason: reason, Dispatched: new(false)}}); err != nil {
 		t.Fatal(err)
 	}
 	recovered, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
@@ -805,12 +797,8 @@ func TestAutomaticRecoveryPreservesKnownRejectedCellResult(t *testing.T) {
 	if recovered.Blocked {
 		t.Fatal("known rejected cell remained blocked")
 	}
-	result, err := intentResultForDB(t, store, cellIntent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result["status"] != "rejected" || result["dispatched"] != false || result["reason"] != reason {
-		t.Fatalf("known result changed: %v", result)
+	if failure := intentResultProtoForDB(t, store, cellIntent, &intentrecord.CellResult{}).GetRejected().GetFailure(); failure.Dispatched == nil || *failure.Dispatched || failure.GetReason() != reason {
+		t.Fatalf("known result changed: %v", failure)
 	}
 	newOwner := claim(t, store, session)
 	conversation, err := store.Read(t.Context(), newOwner)
@@ -923,12 +911,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if recovered.Blocked || recovered.Cursor <= blocked.Cursor {
 		t.Fatalf("recovery did not advance same Session: %+v", recovered)
 	}
-	result, err := intentResultForDB(t, store, intentID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result["status"] != "abandoned" || result["remote_outcome"] != "OUTCOME_UNKNOWN" || result["automatic_replay"] != false ||
-		result["provider_completion_unknown"] != true || result["output_committed"] != false {
+	if result := intentResultProtoForDB(t, store, intentID, &intentrecord.ProviderResult{}); result.GetAbandoned() == nil {
 		t.Fatalf("sampling abandonment result=%v", result)
 	}
 	events, err := store.Events(t.Context(), session.ID, blocked.Cursor, 256)
@@ -959,7 +942,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if err != nil || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
 		t.Fatalf("original command outcome=%v err=%v", command.Outcome, err)
 	}
-	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"late": true}, nil, nil); !errors.As(err, new(*LostOwnershipError)) {
+	if err := store.Finish(t.Context(), owner, intentID, testsupport.ResponsesResult(), nil, nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("late provider completion wrote after recovery: %v", err)
 	}
 	newOwner := claim(t, store, session)
@@ -1283,7 +1266,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 			} else {
 				records = []json.RawMessage{json.RawMessage(`{"id":"msg_lost_host","role":"assistant","content":[{"type":"tool_use","id":"lost-host-call","name":"exec","input":{"code":"text(load('x'))"}}],"stop_reason":"tool_use"}`)}
 			}
-			if err := store.Finish(t.Context(), owner, intentID, map[string]any{"id": "response"}, records, nil); err != nil {
+			if err := store.Finish(t.Context(), owner, intentID, testsupport.ResponsesResult(), records, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.Release(t.Context(), owner); err != nil {
@@ -1343,7 +1326,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "uncertain-call", Name: "exec", Input: "text(1)", ID: "uncertain-item"}
-	if err := store.Finish(t.Context(), owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+	if err := store.Finish(t.Context(), owner, sampling, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, call), nil); err != nil {
 		t.Fatal(err)
 	}
 	toolCall := protocol.ToolInvocation{Encoding: protocol.ExecEncodingFreeform, CallID: call.CallID, Name: call.Name, Input: call.Input}
@@ -1630,7 +1613,7 @@ func TestExecutorRebindQueuesNoticeDuringFrozenCompaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishCompaction(ctx, owner, intentID, map[string]any{}, original.Context(), original.Context(), nil); err != nil {
+	if err := store.FinishCompaction(ctx, owner, intentID, testsupport.ResponsesResult(), original.Context(), original.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	compacted, err := store.Read(ctx, owner)
@@ -1733,17 +1716,15 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 			if err != nil || !changed {
 				t.Fatalf("stale pending sampling settlement: blocked=%v changed=%v err=%v", blocked, changed, err)
 			}
-			var retainedRequest, retainedResult []byte
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json, result_json FROM sampler_intent WHERE id=$1`, intentID).
-				Scan(&retainedRequest, &retainedResult); err != nil {
+			var retainedRequest []byte
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, intentID).Scan(&retainedRequest); err != nil {
 				t.Fatal(err)
 			}
-			if string(retainedRequest) != `{"kind":"sampling"}` || !bytes.Contains(retainedResult, []byte(`"automatic_replay":false`)) {
-				t.Fatalf("retained abandoned attempt: request=%s, result=%s", retainedRequest, retainedResult)
+			if string(retainedRequest) != `{"kind":"sampling"}` {
+				t.Fatalf("retained abandoned attempt request=%s", retainedRequest)
 			}
-			result, err := intentResultForDB(t, store, intentID)
-			if err != nil || result["status"] != string(IntentResultAbandoned) || result["output_committed"] != false || result["provider_completion_unknown"] != true {
-				t.Fatalf("abandoned sampling result=%v err=%v", result, err)
+			if result := intentResultProtoForDB(t, store, intentID, &intentrecord.ProviderResult{}); result.GetAbandoned() == nil {
+				t.Fatalf("abandoned sampling result=%v", result)
 			}
 			conversation, err := store.Read(t.Context(), successor)
 			if err != nil {
@@ -1874,7 +1855,7 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 		t.Fatal(err)
 	}
 	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "unrelated-call", Name: "pure", Input: "{}", ID: "unrelated-item"}
-	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+	if err := store.Finish(t.Context(), owner, intentID, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, call), nil); err != nil {
 		t.Fatal(err)
 	}
 	before, err := store.Read(t.Context(), owner)
@@ -2131,7 +2112,7 @@ func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement := responseContextForTest(t, []responses.Item{{Type: responses.ItemCompaction, EncryptedContent: "test-opaque"}})
-	if err := store.FinishCompaction(t.Context(), owner, intent, map[string]any{"response": "completed"}, conversation.Context(), replacement, nil); err != nil {
+	if err := store.FinishCompaction(t.Context(), owner, intent, testsupport.ResponsesResult(), conversation.Context(), replacement, nil); err != nil {
 		t.Fatal(err)
 	}
 	// No FinishCommand call: the context and command outcome must commit together.
@@ -2178,12 +2159,13 @@ func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
 	}
-	var result string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_interrupt WHERE id=$1`, requests[0]).Scan(&result); err != nil {
+	var wire []byte
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_interrupt WHERE id=$1`, requests[0]).Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
-	if result != `{"reason":"target turn ended","status":"not_applied","turn_result":"done"}` {
-		t.Fatalf("unexpected stored late interrupt: %s", result)
+	result := &intentrecord.TurnInterruptResult{}
+	if err := proto.Unmarshal(wire, result); err != nil || result.GetTargetTurnEnded() != intentrecord.TurnResult_TURN_RESULT_DONE {
+		t.Fatalf("unexpected stored late interrupt: %v err=%v", result, err)
 	}
 	response, err := store.GetCommand(t.Context(), session.ID, "interrupt-1")
 	if err != nil {
@@ -2216,10 +2198,7 @@ func TestAcknowledgeCompletedInterruptDoesNotLeaveStalePendingIntent(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{requestID}, map[string]any{
-		"cleanup_complete": true,
-		"status":           "interrupted",
-	}); err != nil {
+	if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{requestID}, &intentrecord.InterruptResult{CleanupComplete: true}); err != nil {
 		t.Fatal(err)
 	}
 	conversation, err := store.Read(t.Context(), owner)
@@ -2234,50 +2213,13 @@ func TestAcknowledgeCompletedInterruptDoesNotLeaveStalePendingIntent(t *testing.
 	}
 }
 
-func TestInterruptOutputRetainsRawJSON(t *testing.T) {
-	store, _, owner := claimedSession(t)
-	for _, output := range []json.RawMessage{json.RawMessage(`"a\u0000b"`), json.RawMessage(`"a\ud800b"`)} {
-		intent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell}, nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
-		if err != nil {
-			t.Fatal(err)
-		}
-		result := map[string]any{"cleanup_complete": true, "output": output}
-		if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{request}, result); err != nil {
-			t.Fatal(err)
-		}
-		for _, row := range []*sql.Row{
-			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result_json IS NOT NULL FROM sampler_interrupt WHERE id=$1`, request),
-			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result_json IS NOT NULL FROM sampler_intent WHERE id=$1`, intent),
-		} {
-			var wire []byte
-			var settled bool
-			if err := row.Scan(&wire, &settled); err != nil {
-				t.Fatal(err)
-			}
-			var got struct {
-				Output json.RawMessage
-			}
-			if err := json.Unmarshal(wire, &got); err != nil || !settled || string(got.Output) != string(output) {
-				t.Fatalf("interrupt result %s settled=%t err=%v, want output %s", wire, settled, err, output)
-			}
-		}
-	}
-}
-
 func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	requestID, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{requestID}, map[string]any{
-		"cleanup_complete": false,
-		"status":           "cleanup_uncertain",
-	}); err != nil {
+	if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{requestID}, &intentrecord.InterruptResult{}); err != nil {
 		t.Fatal(err)
 	}
 	conversation, err := store.Read(t.Context(), owner)
@@ -2287,12 +2229,13 @@ func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
 	if conversation.Pending == nil || conversation.Pending.Kind != PendingIntentInterrupt {
 		t.Fatalf("incomplete interrupt did not persist a blocking intent: %v", conversation.Pending)
 	}
-	var request string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, conversation.Pending.ID).Scan(&request); err != nil {
+	var wire []byte
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_proto FROM sampler_intent WHERE id=$1`, conversation.Pending.ID).Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
-	if want := fmt.Sprintf(`{"kind":"interrupt","requests":[%q]}`, requestID); request != want {
-		t.Fatalf("interrupt intent request = %s, want %s", request, want)
+	request := &intentrecord.InterruptRequest{}
+	if err := proto.Unmarshal(wire, request); err != nil || !slices.Equal(request.InterruptIds, []string{requestID}) {
+		t.Fatalf("interrupt intent request = %v err=%v, want %s", request, err, requestID)
 	}
 	if _, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer()); !errors.As(err, new(*protocol.UnknownEffectError)) {
 		t.Fatalf("incomplete interrupt allowed a new effect: %v", err)
@@ -2336,7 +2279,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 				}
 				if failure {
 					commandID := "first"
-					err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Message: "rejected before dispatch", Evidence: map[string]any{"reason": "rejected before dispatch"}})
+					err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Message: "rejected before dispatch", Evidence: &intentrecord.Failure{Reason: "rejected before dispatch"}})
 				} else {
 					err = store.FinishCommand(t.Context(), owner, session.ID, "first", "done")
 				}
@@ -2351,7 +2294,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 					t.Fatalf("turn settlement left current-generation interrupts pending: %v err=%v", pending, err)
 				}
 				var unresolved int
-				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result_json IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
+				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result_json IS NULL AND result_proto IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
 					t.Fatalf("turn settlement left interrupt rows unresolved: count=%d err=%v", unresolved, err)
 				}
 				for _, commandID := range []string{"interrupt-one", "interrupt-two"} {
@@ -2398,7 +2341,7 @@ func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.Reject(t.Context(), owner, intentID, &protocol.KnownFailureError{Message: "fixture HTTP 429", Evidence: map[string]any{"http_status": 429}}); err != nil {
+			if err := store.Reject(t.Context(), owner, intentID, &protocol.KnownFailureError{Message: "fixture HTTP 429", Evidence: &intentrecord.Failure{Reason: "fixture HTTP 429"}}); err != nil {
 				t.Fatal(err)
 			}
 			observed, err := store.GetSession(t.Context(), session.ID, "")
@@ -2432,7 +2375,7 @@ func TestWorkScansRetainAcceptedInputAfterKnownRejection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.Reject(t.Context(), owner, intent, &protocol.KnownFailureError{Message: "fixture HTTP 429", Evidence: map[string]any{"http_status": 429}}); err != nil {
+			if err := store.Reject(t.Context(), owner, intent, &protocol.KnownFailureError{Message: "fixture HTTP 429", Evidence: &intentrecord.Failure{Reason: "fixture HTTP 429"}}); err != nil {
 				t.Fatal(err)
 			}
 			if ids, err := store.OwnedWork(t.Context(), []string{owner.Token}); err != nil || len(ids) != 0 {
@@ -2576,20 +2519,6 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 	if err != nil || command.Admission.GetEvent().GetCommandAdmitted().GetCommand().GetCommandId() != "stored-command" {
 		t.Fatalf("command identity lost: %v err=%v", command, err)
 	}
-}
-
-func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
-	t.Helper()
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
-		return nil, err
-	}
-	var result map[string]any
-	var err error
-	if result, err = decodeMap(raw); err != nil {
-		return nil, err
-	}
-	return result, nil
 }
 
 // intentResultProtoForDB decodes intent id's binary result into result.
@@ -2916,9 +2845,18 @@ func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "turn-1" {
 		t.Fatalf("turn command=%v err=%v", command, err)
 	}
+	sampling, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := responses.Item{Type: responses.ItemCustomToolCall, CallID: "steering-call", Name: "exec", Input: "text(1)", ID: "steering-item"}
+	if err := store.Finish(t.Context(), owner, sampling, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, item), nil); err != nil {
+		t.Fatal(err)
+	}
+	call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingFreeform, CallID: item.CallID, Name: item.Name, Input: item.Input}
 	// A running cell's unresolved intent still reports the input, so its observation can yield, but
 	// the commands only join once the intent has an outcome.
-	intent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell}, nil, nil)
+	intent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2941,7 +2879,7 @@ func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("drain during a running cell=%v err=%v", drained, err)
 	}
-	if err := store.Finish(t.Context(), owner, intent, map[string]any{"output": "fixture"}, nil, nil); err != nil {
+	if err := store.FinishTool(t.Context(), owner, intent, call, ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "1"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || !drained {
@@ -3054,7 +2992,7 @@ func TestEffortChangeWaitsForTheTurnToEndWhenNoStepFollows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Finish(ctx, owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, answer), nil); err != nil {
+	if err := store.Finish(ctx, owner, sampling, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, answer), nil); err != nil {
 		t.Fatal(err)
 	}
 	admitEffortChange(t, store, session.ID, "effort", "high")
@@ -3087,7 +3025,7 @@ func TestModelChangeAppliesOnlyToSettledToolCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "unanswered-call", Name: "exec", Input: "text(1)", ID: "unanswered-item"}
-	if err := store.Finish(ctx, owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+	if err := store.Finish(ctx, owner, sampling, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, call), nil); err != nil {
 		t.Fatal(err)
 	}
 	admitModelChange(t, store, session.ID, "model", "fixture-model-2")

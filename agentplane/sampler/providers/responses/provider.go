@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -102,7 +103,7 @@ func toolDefinitions(surface protocol.ToolSurface, encoding protocol.ExecEncodin
 func BuildCompactionRequest(params RequestParams, dialect Dialect, encoding protocol.ExecEncoding) (Request, error) {
 	if dialect != DialectLite {
 		reason := "compaction requires a Responses Lite route; standard Responses compaction is not supported"
-		return Request{}, &protocol.KnownFailureError{Message: "Responses " + reason + ".", Evidence: map[string]any{"reason": reason}}
+		return Request{}, &protocol.KnownFailureError{Message: "Responses " + reason + ".", Evidence: &intentrecord.Failure{Reason: reason}}
 	}
 	body, err := BuildRequest(params, dialect, encoding)
 	if err != nil {

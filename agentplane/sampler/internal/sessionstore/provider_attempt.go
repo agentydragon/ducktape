@@ -13,10 +13,13 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func (policy ProviderAttemptPolicy) validate() error {
@@ -112,26 +115,50 @@ func requireLiveProviderAttempt(ctx context.Context, tx *sql.Tx, intentID string
 	return nil
 }
 
-func settleIntentResult(ctx context.Context, tx *sql.Tx, intentID string, resultWire string) error {
-	return writeProviderIntentResult(ctx, tx, intentID, resultWire, false)
+// settleProviderIntent settles an unresolved sampling or compaction intent.
+func settleProviderIntent(ctx context.Context, tx *sql.Tx, intentID string, result *intentrecord.ProviderResult) error {
+	return writeProviderIntentResult(ctx, tx, intentID, result, false)
 }
 
-func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string, resultWire string, overwrite bool) error {
-	control, err := providerResultControl(resultWire)
+// writeProviderIntentResult stores result with the attempt columns that retries and readback read from it.
+func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string, result *intentrecord.ProviderResult, overwrite bool) error {
+	wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(result)
 	if err != nil {
 		return err
 	}
-	params := sqlcdb.SettleProviderIntentParams{
-		ResultStatus: control.status, HasResultStatus: control.hasStatus, HasRetrySuppression: control.retrySuppression != nil,
-		CapacityRetryUntil: control.capacityRetryUntil, Result: resultWire, IntentID: intentID, Overwrite: overwrite,
+	params := sqlcdb.SettleProviderIntentParams{Result: wire, IntentID: intentID, Overwrite: overwrite}
+	var status IntentResultStatus
+	switch outcome := result.GetOutcome().(type) {
+	case *intentrecord.ProviderResult_Responses, *intentrecord.ProviderResult_Anthropic, *intentrecord.ProviderResult_ChatCompletions:
+	case *intentrecord.ProviderResult_Rejected:
+		status = IntentResultRejected
+	case *intentrecord.ProviderResult_Interrupted:
+		status = IntentResultInterrupted
+	case *intentrecord.ProviderResult_Abandoned:
+		status = IntentResultAbandoned
+		abandoned := outcome.Abandoned
+		if abandoned.FailureClass != intentrecord.ProviderFailureClass_PROVIDER_FAILURE_CLASS_UNSPECIFIED {
+			class, err := failureClassOf(abandoned.FailureClass)
+			if err != nil {
+				return err
+			}
+			params.FailureClass = new(string(class))
+		}
+		if abandoned.RetrySuppression != intentrecord.ProviderRetrySuppression_PROVIDER_RETRY_SUPPRESSION_UNSPECIFIED {
+			suppression, err := retrySuppressionOf(abandoned.RetrySuppression)
+			if err != nil {
+				return err
+			}
+			params.RetrySuppression, params.HasRetrySuppression = new(string(suppression)), true
+		}
+		if abandoned.CapacityRetryUntil != nil {
+			params.CapacityRetryUntil = new(abandoned.CapacityRetryUntil.AsTime())
+		}
+	default:
+		return fmt.Errorf("provider result has no outcome %T", outcome)
 	}
-	if control.failureClass != nil {
-		class := string(*control.failureClass)
-		params.FailureClass = &class
-	}
-	if control.retrySuppression != nil {
-		suppression := string(*control.retrySuppression)
-		params.RetrySuppression = &suppression
+	if status != "" {
+		params.ResultStatus, params.HasResultStatus = new(string(status)), true
 	}
 	count, err := sqlcdb.New(tx).SettleProviderIntent(ctx, params)
 	if err != nil {
@@ -143,60 +170,35 @@ func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string,
 	return nil
 }
 
-type providerResultFields struct {
-	status             *string
-	hasStatus          bool
-	failureClass       *ProviderAttemptFailureClass
-	retrySuppression   *ProviderRetrySuppression
-	capacityRetryUntil *time.Time
+var (
+	failureClasses = map[ProviderAttemptFailureClass]intentrecord.ProviderFailureClass{
+		ProviderAttemptTransient:   intentrecord.ProviderFailureClass_PROVIDER_FAILURE_CLASS_TRANSIENT,
+		ProviderAttemptPermanent:   intentrecord.ProviderFailureClass_PROVIDER_FAILURE_CLASS_PERMANENT,
+		ProviderAttemptInterrupted: intentrecord.ProviderFailureClass_PROVIDER_FAILURE_CLASS_INTERRUPTED,
+		ProviderAttemptDraining:    intentrecord.ProviderFailureClass_PROVIDER_FAILURE_CLASS_DRAINING,
+	}
+	retrySuppressions = map[ProviderRetrySuppression]intentrecord.ProviderRetrySuppression{
+		ProviderRetrySuppressionHostLoss:    intentrecord.ProviderRetrySuppression_PROVIDER_RETRY_SUPPRESSION_HOST_LOSS,
+		ProviderRetrySuppressionInterrupted: intentrecord.ProviderRetrySuppression_PROVIDER_RETRY_SUPPRESSION_INTERRUPTED,
+	}
+)
+
+func failureClassOf(class intentrecord.ProviderFailureClass) (ProviderAttemptFailureClass, error) {
+	for name, value := range failureClasses {
+		if value == class {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("unknown provider failure class %v", class)
 }
 
-// providerResultControl extracts the fields that affect retries and readback.
-// Presence of a top-level status matters even if its value isn't a known status.
-func providerResultControl(wire string) (providerResultFields, error) {
-	var value any
-	decoder := json.NewDecoder(bytes.NewBufferString(wire))
-	decoder.UseNumber()
-	var control providerResultFields
-	if err := decoder.Decode(&value); err != nil {
-		return control, err
-	}
-	switch document := value.(type) {
-	case map[string]any:
-		status, exists := document["status"]
-		control.hasStatus = exists
-		if text, ok := status.(string); ok {
-			switch text {
-			case "abandoned", "interrupted", "rejected":
-				control.status = &text
-			}
-		}
-		if text, ok := document["failure_class"].(string); ok {
-			switch class := ProviderAttemptFailureClass(text); class {
-			case ProviderAttemptTransient, ProviderAttemptPermanent, ProviderAttemptInterrupted, ProviderAttemptDraining:
-				control.failureClass = &class
-			}
-		}
-		if text, ok := document["provider_retry_suppressed"].(string); ok {
-			switch suppression := ProviderRetrySuppression(text); suppression {
-			case ProviderRetrySuppressionHostLoss, ProviderRetrySuppressionInterrupted:
-				control.retrySuppression = &suppression
-			}
-		}
-		if text, ok := document["capacity_retry_until"].(string); ok {
-			if deadline, err := time.Parse(time.RFC3339Nano, text); err == nil {
-				control.capacityRetryUntil = &deadline
-			}
-		}
-	case []any:
-		for _, item := range document {
-			if item == "status" {
-				control.hasStatus = true
-				break
-			}
+func retrySuppressionOf(suppression intentrecord.ProviderRetrySuppression) (ProviderRetrySuppression, error) {
+	for name, value := range retrySuppressions {
+		if value == suppression {
+			return name, nil
 		}
 	}
-	return control, nil
+	return "", fmt.Errorf("unknown provider retry suppression %v", suppression)
 }
 
 // providerAttemptResult decodes a provider attempt reader's row; every reader selects the columns of
@@ -212,19 +214,27 @@ func providerAttemptResult(row sqlcdb.CurrentProviderAttemptRow, err error) (*Pr
 		RetryIn: time.Duration(row.RetryInSeconds * float64(time.Second)), Retryable: row.Retryable, Ready: row.Ready,
 		RetrySuppressed: ProviderRetrySuppression(row.RetrySuppression),
 	}
-	resultWire := row.ResultJson
 	var request IntentPayload
 	if err := json.Unmarshal(row.Request, &request); err != nil {
 		return nil, IntentPayload{}, err
 	}
-	if len(resultWire) != 0 && (attempt.FailureClass != "" || attempt.RetrySuppressed != "") {
-		var result struct {
-			FailureReason string `json:"failure_reason"`
+	if attempt.FailureClass != "" || attempt.RetrySuppressed != "" {
+		switch {
+		case row.ResultProto != nil:
+			result := &intentrecord.ProviderResult{}
+			if err := proto.Unmarshal(row.ResultProto, result); err != nil {
+				return nil, IntentPayload{}, fmt.Errorf("decode stored provider result: %w", err)
+			}
+			attempt.FailureReason = result.GetAbandoned().GetFailureReason()
+		case len(row.ResultJson) != 0:
+			var result struct {
+				FailureReason string `json:"failure_reason"`
+			}
+			if err := json.Unmarshal(row.ResultJson, &result); err != nil {
+				return nil, IntentPayload{}, err
+			}
+			attempt.FailureReason = result.FailureReason
 		}
-		if err := json.Unmarshal(resultWire, &result); err != nil {
-			return nil, IntentPayload{}, err
-		}
-		attempt.FailureReason = result.FailureReason
 	}
 	attempt.ProviderRequest = request.ProviderRequest
 	return &attempt, request, nil
@@ -503,11 +513,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			return err
 		}
 		frozenRequest := request.ProviderRequest != nil && request.SourceNativeContextID != "" && len(request.SourceControl) != 0
-		abandoned := map[string]any{
-			"status": IntentResultAbandoned, "provider_completion_unknown": true,
-			"output_committed": false, "automatic_replay": false,
-			"failure_class": failure.Class, "failure_reason": failure.Reason,
-		}
+		abandoned := &intentrecord.ProviderAbandoned{FailureClass: failureClasses[failure.Class], FailureReason: failure.Reason}
 		// Pin one deadline for all transient failures across replica changes. Grant only
 		// the next attempt, so expiry stops retries even when the old attempt budget was larger.
 		window := s.providerRetry.window
@@ -520,18 +526,15 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 				return err
 			}
 			deadline, now := pinned.Deadline, pinned.Now
-			abandoned["capacity_retry_until"] = deadline.UTC()
+			abandoned.CapacityRetryUntil = timestamppb.New(deadline)
 			if now.Before(deadline) && attemptNo < math.MaxInt16 && s.providerRetry.allows(attemptNo) {
 				budget = max(budget, attemptNo+1)
 			} else {
 				budget = attemptNo
 			}
 		}
-		wire, err := marshal(abandoned)
-		if err != nil {
-			return err
-		}
-		if err := settleIntentResult(ctx, tx, intentID, wire); err != nil {
+		result := &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Abandoned{Abandoned: abandoned}}
+		if err := settleProviderIntent(ctx, tx, intentID, result); err != nil {
 			return err
 		}
 		if failure.Class == ProviderAttemptTransient {
@@ -554,7 +557,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 				return err
 			}
 		}
-		abandonedSources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)
+		abandonedSources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, result)
 		if err != nil {
 			return err
 		}

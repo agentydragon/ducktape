@@ -114,14 +114,20 @@ def body_of(intent: IntentSnapshot) -> dict[str, Any]:
 
 def response_of(intent: IntentSnapshot) -> dict[str, Any]:
     assert intent.result is not None, f"provider intent {intent.id} has no result"
-    response = intent.result.get("response")
+    assert intent.result.HasField("anthropic"), f"provider intent {intent.id} did not retain its native response"
+    result = intent.result.anthropic
+    response = json.loads(result.response)
     assert isinstance(response, dict), f"provider intent {intent.id} did not retain its native response"
-    assert intent.result.get("http_status") == 200
-    assert isinstance(intent.result.get("provider_request_id"), str)
-    events = intent.result.get("events")
-    assert isinstance(events, list)
-    assert events
+    assert result.http_status == 200
+    assert result.provider_request_id
     return response
+
+
+async def stream_events(store: Store, session_id: str, intent: IntentSnapshot) -> list[Any]:
+    """The Messages SSE events of a provider intent, as its journal evidence retains them."""
+    evidence = (await store.boundary_payloads(session_id, "provider_anthropic")).get(intent.id)
+    assert evidence, f"provider intent {intent.id} retained no stream events"
+    return [json.loads(payload["wire_event"]) for payload in evidence]
 
 
 def sampling_intents(intents: list[IntentSnapshot]) -> list[IntentSnapshot]:
@@ -250,8 +256,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         call = exec_calls[0]
         assert isinstance(call.get("input"), dict)
         assert isinstance(call["input"].get("code"), str)
-        assert first_request.result is not None
-        first_events = first_request.result["events"]
+        first_events = await stream_events(store, request.session_id, first_request)
         partials = [
             event.get("delta", {}).get("partial_json", "")
             for event in first_events

@@ -1,10 +1,59 @@
 syntax = "proto3";
 // Requests and results of Sampler intents, stored in sampler_intent.request_proto and result_proto by effect_kind
-// and recorded as binary payloads of the intent's History boundary records. Executor intents use executorintent.
-// Tool content stays the JSON its producer wrote.
+// and recorded as binary payloads of the intent's History boundary records. Executor intents use executorintent;
+// sampling and compaction requests stay JSON. TurnInterruptResult is stored in sampler_interrupt.result_proto.
+// Model, provider and tool content stays the JSON its producer wrote.
 package agentplane.sampler.internal.intentrecord;
 
 import "agentplane/sampler/internal/executorintent/executor_intent.proto";
+import "google/protobuf/timestamp.proto";
+
+// ToolCall is a model tool call.
+message ToolCall {
+  // `json` or `freeform` in a well-formed call.
+  string encoding = 1;
+  string call_id = 2;
+  string name = 3;
+  string input = 4;
+  // The transcript record that made the call; 0 when not resolved.
+  int64 source_record = 5;
+}
+
+// CellRequest is a cell intent's request: the model tool call the cell serves.
+message CellRequest {
+  ToolCall call = 1;
+  // False for a cell intent recorded only to answer its call without running it.
+  optional bool dispatched = 2;
+}
+
+message CellResult {
+  oneof outcome {
+    CellOutput output = 1;
+    Rejection rejected = 2;
+    Abandoned abandoned = 3;
+    Interrupted interrupted = 4;
+  }
+}
+
+// CellOutput is the tool result a cell returned to the model.
+message CellOutput {
+  // The tool result's content parts as the model received them, as JSON.
+  bytes output = 1;
+  // Absent means success.
+  optional bool success = 2;
+  // Set only when the caller knows whether the cell was dispatched.
+  optional bool dispatched = 3;
+  // The Code Mode host's refusal of the cell's operation.
+  CodeModeHostError host_error = 4;
+}
+
+message CodeModeHostError {
+  string method = 1;
+  string phase = 2;
+  string message = 3;
+  // False when the host refused session/execute before starting it.
+  optional bool execution_started = 4;
+}
 
 // ToolRequest is a tool a cell invoked through the Code Mode host.
 message ToolRequest {
@@ -58,9 +107,152 @@ message ExitedProcess {
   optional int32 exit_code = 2;
 }
 
+// InterruptRequest is an interrupt intent's request: the turn interrupts it applies.
+message InterruptRequest {
+  repeated string interrupt_ids = 1;
+}
+
+// InterruptResult is how the owner applied a turn interrupt; it is an interrupt intent's result.
+message InterruptResult {
+  // A provider request was in flight; whether the provider completed it is unknown.
+  bool provider_cancelled = 1;
+  // By cell ID.
+  map<string, CellStop> cells = 2;
+  // By process ID.
+  map<string, ProcessStop> processes = 3;
+  // False while a cell, process or delegate may still be running.
+  bool cleanup_complete = 4;
+  string cleanup_error = 5;
+}
+
+message CellStop {
+  oneof outcome {
+    // False when the cell yielded instead of stopping.
+    bool stopped = 1;
+    string error = 2;
+  }
+}
+
+message ProcessStop {
+  oneof outcome {
+    ExitedProcess exited = 1;
+    // The process may still be running.
+    string error = 2;
+  }
+}
+
+// TurnInterruptResult settles a turn interrupt request.
+message TurnInterruptResult {
+  oneof outcome {
+    InterruptResult applied = 1;
+    // The target turn ended first.
+    TurnResult target_turn_ended = 2;
+    // The owner released the Session before it observed the request.
+    OwnerReleased owner_released = 3;
+  }
+}
+
+// TurnResult is how a turn ended.
+enum TurnResult {
+  TURN_RESULT_UNSPECIFIED = 0;
+  TURN_RESULT_DONE = 1;
+  TURN_RESULT_INTERRUPTED = 2;
+  TURN_RESULT_EFFECTS_UNKNOWN = 3;
+  TURN_RESULT_COMPACT = 4;
+  TURN_RESULT_FAILED = 5;
+}
+
+message OwnerReleased {}
+
+// ProviderResult is a sampling or compaction intent's result.
+message ProviderResult {
+  oneof outcome {
+    ResponsesResult responses = 1;
+    AnthropicResult anthropic = 2;
+    ChatCompletionsResult chat_completions = 3;
+    Rejection rejected = 4;
+    ProviderAbandoned abandoned = 5;
+    Interrupted interrupted = 6;
+  }
+}
+
+message ResponsesResult {
+  // The terminal response's summary, as JSON; empty when the stream ended without one.
+  bytes response = 1;
+}
+
+message AnthropicResult {
+  optional int32 context_tokens = 1;
+  int32 http_status = 2;
+  string provider_request_id = 3;
+  // The message's summary, as JSON.
+  bytes response = 4;
+}
+
+message ChatCompletionsResult {
+  string id = 1;
+  string finish_reason = 2;
+  // The provider's usage object, as JSON; empty when it sent none.
+  bytes usage = 3;
+}
+
+// ProviderAbandoned settles a provider attempt whose completion is unknown; its output was not committed and it is
+// never replayed automatically.
+message ProviderAbandoned {
+  ProviderFailureClass failure_class = 1;
+  string failure_reason = 2;
+  // The end of the step's transient retry window.
+  google.protobuf.Timestamp capacity_retry_until = 3;
+  ProviderRetrySuppression retry_suppression = 4;
+}
+
+enum ProviderFailureClass {
+  PROVIDER_FAILURE_CLASS_UNSPECIFIED = 0;
+  PROVIDER_FAILURE_CLASS_TRANSIENT = 1;
+  PROVIDER_FAILURE_CLASS_PERMANENT = 2;
+  PROVIDER_FAILURE_CLASS_INTERRUPTED = 3;
+  PROVIDER_FAILURE_CLASS_DRAINING = 4;
+}
+
+enum ProviderRetrySuppression {
+  PROVIDER_RETRY_SUPPRESSION_UNSPECIFIED = 0;
+  PROVIDER_RETRY_SUPPRESSION_HOST_LOSS = 1;
+  PROVIDER_RETRY_SUPPRESSION_INTERRUPTED = 2;
+}
+
+// Rejection settles an intent with a known failure. The turn's pending model tool calls got outputs saying they
+// were not dispatched.
+message Rejection {
+  Failure failure = 1;
+  repeated UndispatchedCall not_dispatched = 2;
+}
+
+message UndispatchedCall {
+  string call_id = 1;
+  // The content parts the model received, as JSON.
+  bytes output = 2;
+}
+
+// Failure is the evidence of a known failure.
+message Failure {
+  string reason = 1;
+  string error = 2;
+  // The model tool call the failure concerns.
+  ToolCall call = 3;
+  // False when the work was refused before it was dispatched.
+  optional bool dispatched = 4;
+  // The provider result the failure concerns.
+  ProviderResult result = 5;
+  // The provider stream events the failure concerns, each as JSON.
+  repeated bytes events = 6;
+}
+
 // Abandoned settles an intent after its host was lost; its remote effect is unknown and it is never replayed
 // automatically.
 message Abandoned {}
 
 // Interrupted settles an intent that a user interrupt ended; it may have had partial effects.
-message Interrupted {}
+message Interrupted {
+  // How the interrupt was applied; set on the turn's pending intent.
+  InterruptResult turn = 1;
+}

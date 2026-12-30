@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -31,7 +32,7 @@ func seedPendingToolCall(t *testing.T, store *Store, api protocol.APIStyle, mode
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{modelCall}, nil); err != nil {
+	if err := store.Finish(ctx, owner, sampling, testsupport.ResponsesResult(), []json.RawMessage{modelCall}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return owner, sampling
@@ -109,7 +110,7 @@ func TestToolRecordsKeepAbsoluteOrdinalsAcrossRepeatedCompaction(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := store.FinishCompaction(ctx, owner, intent, map[string]any{}, source.Context(), replacement, nil); err != nil {
+				if err := store.FinishCompaction(ctx, owner, intent, testsupport.ResponsesResult(), source.Context(), replacement, nil); err != nil {
 					t.Fatal(err)
 				}
 				return snapshotFixtureRead(t, store, owner)
@@ -208,7 +209,7 @@ func TestParallelToolCallsKeepIndependentDispatchAndOutput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.Finish(ctx, owner, sampling, map[string]any{}, records, nil); err != nil {
+			if err := store.Finish(ctx, owner, sampling, testsupport.ResponsesResult(), records, nil); err != nil {
 				t.Fatal(err)
 			}
 

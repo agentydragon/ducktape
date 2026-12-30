@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/lib/pq"
@@ -36,7 +37,7 @@ func installSnapshotFixtureCompaction(t *testing.T, store *Store, owner Owner) {
 		t.Fatal(err)
 	}
 	replacement := responseContextForTest(t, []responses.Item{{Type: responses.ItemCompaction, EncryptedContent: "fixture-opaque-summary"}})
-	if err := store.FinishCompaction(t.Context(), owner, intentID, map[string]string{"status": "completed"}, source.Context(), replacement, nil); err != nil {
+	if err := store.FinishCompaction(t.Context(), owner, intentID, testsupport.ResponsesResult(), source.Context(), replacement, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -71,7 +72,7 @@ func snapshotFixtureCursor(t *testing.T, store *Store, sessionID string) uint64 
 
 func finishSnapshotFixture(t *testing.T, store *Store, owner Owner, id string, snapshot *ProviderAttemptSnapshot, tokens *int, validate func(protocol.Context) error) error {
 	t.Helper()
-	_, err := store.FinishPreparedSampling(t.Context(), owner, id, snapshot, map[string]string{"status": "completed"},
+	_, err := store.FinishPreparedSampling(t.Context(), owner, id, snapshot, testsupport.ResponsesResult(),
 		[]json.RawMessage{json.RawMessage(snapshotFixtureReply)}, tokens, func(transcript protocol.Context) (*CellHandoff, error) {
 			if validate == nil {
 				return nil, nil
@@ -151,7 +152,7 @@ func TestPreparedSamplingParity(t *testing.T) {
 				if prepared {
 					err = finishSnapshotFixture(t, store, owner, id, snapshot, &tokens, protocol.Context.CheckSettled)
 				} else {
-					err = store.Finish(t.Context(), owner, id, map[string]string{"status": "completed"},
+					err = store.Finish(t.Context(), owner, id, testsupport.ResponsesResult(),
 						[]json.RawMessage{json.RawMessage(snapshotFixtureReply)}, &tokens)
 				}
 				if err != nil {
@@ -405,7 +406,7 @@ func TestPreparedSamplingFinishFences(t *testing.T) {
 func assertOpenSnapshotFixture(t *testing.T, store *Store, sessionID, id string, cursor uint64) {
 	t.Helper()
 	var open bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json IS NULL FROM sampler_intent WHERE id=$1`, id).Scan(&open); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto IS NULL FROM sampler_intent WHERE id=$1`, id).Scan(&open); err != nil {
 		t.Fatal(err)
 	}
 	if got := snapshotFixtureCursor(t, store, sessionID); !open || got != cursor {
@@ -482,7 +483,7 @@ func TestPreparedSamplingCellHandoff(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			next, err := store.FinishPreparedSampling(ctx, owner, id, snapshot, map[string]any{}, []json.RawMessage{json.RawMessage(reply)}, nil, func(transcript protocol.Context) (*CellHandoff, error) {
+			next, err := store.FinishPreparedSampling(ctx, owner, id, snapshot, testsupport.ResponsesResult(), []json.RawMessage{json.RawMessage(reply)}, nil, func(transcript protocol.Context) (*CellHandoff, error) {
 				calls, err := transcript.PendingCalls()
 				if err != nil || len(calls) != 1 || !calls[0].IsModelTool(protocol.ExecEncodingFreeform) {
 					t.Fatalf("pending calls=%v err=%v", calls, err)
@@ -520,7 +521,7 @@ func TestPreparedSamplingCellHandoff(t *testing.T) {
 			}
 			var sameTransaction bool
 			if err := store.DB().QueryRowContext(ctx, `SELECT model.xmin=cell.xmin FROM sampler_intent model, sampler_intent cell
-                WHERE model.id=$1 AND cell.id=$2 AND model.result_json IS NOT NULL AND cell.result_json IS NULL`, id, next.IntentID).Scan(&sameTransaction); err != nil || !sameTransaction {
+                WHERE model.id=$1 AND cell.id=$2 AND model.result_proto IS NOT NULL AND cell.result_proto IS NULL`, id, next.IntentID).Scan(&sameTransaction); err != nil || !sameTransaction {
 				t.Fatalf("settlement and dispatch must commit together: %v", err)
 			}
 			events, err := store.Events(ctx, session.ID, before, 10)
@@ -615,7 +616,7 @@ func TestToolSamplingHandoff(t *testing.T) {
 			if mode == "another-call" {
 				reply = append(reply, json.RawMessage(`{"type":"custom_tool_call","call_id":"second","name":"exec","input":"text(2)"}`))
 			}
-			cell, err := store.FinishPreparedSampling(ctx, owner, id, snapshot, map[string]any{}, reply, new(123), func(transcript protocol.Context) (*CellHandoff, error) {
+			cell, err := store.FinishPreparedSampling(ctx, owner, id, snapshot, testsupport.ResponsesResult(), reply, new(123), func(transcript protocol.Context) (*CellHandoff, error) {
 				calls, err := transcript.PendingCalls()
 				if err != nil || len(calls) == 0 {
 					t.Fatalf("pending calls=%v err=%v", calls, err)
@@ -645,7 +646,7 @@ func TestToolSamplingHandoff(t *testing.T) {
 			case "compact":
 				prepare.Model.AutoCompactTokens = proto.Int32(123)
 			case "dispatch-failed":
-				if _, err := store.DB().ExecContext(ctx, `ALTER TABLE sampler_intent ADD CONSTRAINT reject_open_sampling CHECK (effect_kind <> 'sampling' OR result_json IS NOT NULL)`); err != nil {
+				if _, err := store.DB().ExecContext(ctx, `ALTER TABLE sampler_intent ADD CONSTRAINT reject_open_sampling CHECK (effect_kind <> 'sampling' OR result_proto IS NOT NULL)`); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -713,7 +714,7 @@ func TestToolSamplingHandoff(t *testing.T) {
 			}
 			var sameTransaction bool
 			if err := store.DB().QueryRowContext(ctx, `SELECT cell.xmin=model.xmin FROM sampler_intent cell, sampler_intent model
-    WHERE cell.id=$1 AND model.id=$2 AND cell.result_json IS NOT NULL AND model.result_json IS NULL`, cell.IntentID, model).Scan(&sameTransaction); err != nil || !sameTransaction {
+    WHERE cell.id=$1 AND model.id=$2 AND cell.result_proto IS NOT NULL AND model.result_proto IS NULL`, cell.IntentID, model).Scan(&sameTransaction); err != nil || !sameTransaction {
 				t.Fatalf("separate settlement and dispatch: %v", err)
 			}
 			for i, want := range []string{cell.IntentID, model} {
@@ -722,7 +723,7 @@ func TestToolSamplingHandoff(t *testing.T) {
 					t.Fatalf("handoff progress %d: %v", i, progress)
 				}
 			}
-			if _, err := store.FinishPreparedSampling(ctx, owner, model, started, map[string]any{}, []json.RawMessage{json.RawMessage(snapshotFixtureReply)}, nil, func(protocol.Context) (*CellHandoff, error) { return nil, nil }); err != nil {
+			if _, err := store.FinishPreparedSampling(ctx, owner, model, started, testsupport.ResponsesResult(), []json.RawMessage{json.RawMessage(snapshotFixtureReply)}, nil, func(protocol.Context) (*CellHandoff, error) { return nil, nil }); err != nil {
 				t.Fatal(err)
 			}
 		})

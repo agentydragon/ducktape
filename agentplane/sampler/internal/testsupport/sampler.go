@@ -10,6 +10,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
@@ -87,6 +88,14 @@ func CaptureLogs(t testing.TB) func(message string) map[string]any {
 		t.Fatalf("no log record %q among %d records", message, len(capture.records))
 		return nil
 	}
+}
+
+// ResponsesResult is a successful Responses sampling or compaction result, for tests that settle a provider intent
+// without reading its result.
+func ResponsesResult() *intentrecord.ProviderResult {
+	return &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Responses{
+		Responses: &intentrecord.ResponsesResult{Response: []byte(`{"status":"completed"}`)},
+	}}
 }
 
 // NativeResponsesRecords JSON-encodes provider items for the native context API.

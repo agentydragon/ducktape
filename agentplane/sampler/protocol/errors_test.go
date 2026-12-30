@@ -5,10 +5,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 )
 
 func TestKnownFailureWithoutMessageDoesNotPrintEvidence(t *testing.T) {
-	err := &KnownFailureError{Evidence: map[string]any{"events": []string{"private-sentinel"}}}
+	err := &KnownFailureError{Evidence: &intentrecord.Failure{Events: [][]byte{[]byte("private-sentinel")}}}
 	if strings.Contains(err.Error(), "private-sentinel") {
 		t.Fatalf("failure reason %q leaked evidence", err.Error())
 	}

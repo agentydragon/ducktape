@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/journal/responsesummary"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -205,12 +206,17 @@ type Response struct {
 // ID is the provider's message ID, which a later request on a message thread continues.
 func (r Response) ID() string { return rawString(messageFields(r.Message), "id") }
 
-func (r Response) Audit() (*Audit, error) {
+// Audit is the stored result of an Anthropic sampling or compaction intent, with the message's summary.
+func (r Response) Audit() (*intentrecord.AnthropicResult, error) {
 	summary, err := responsesummary.JSON(r.Message)
 	if err != nil {
 		return nil, fmt.Errorf("summarize Anthropic message: %w", err)
 	}
-	return &Audit{Response: summary, ContextTokens: r.ContextTokens, HTTPStatus: r.HTTPStatus, ProviderRequestID: r.ProviderRequestID}, nil
+	audit := &intentrecord.AnthropicResult{Response: summary, HttpStatus: int32(r.HTTPStatus), ProviderRequestId: r.ProviderRequestID}
+	if r.ContextTokens != nil {
+		audit.ContextTokens = new(int32(*r.ContextTokens))
+	}
+	return audit, nil
 }
 
 func Sample(ctx context.Context, client *http.Client, baseURL, credential string, config *samplerconfig.AnthropicMessages, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Response, error) {

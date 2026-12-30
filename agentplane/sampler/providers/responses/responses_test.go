@@ -15,6 +15,7 @@ import (
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
@@ -95,7 +96,7 @@ func TestProviderKeepsOpaqueLargeJSONNumbersExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(wiretest.MustMarshalJSON(t, audit)), `{"response":{"status":"completed","usage":{"input_tokens":11,"provider_usage":{"cache":9007199254740993},"total_tokens":17}}}`; got != want {
+	if got, want := string(audit.Response), `{"status":"completed","usage":{"input_tokens":11,"provider_usage":{"cache":9007199254740993},"total_tokens":17}}`; got != want {
 		t.Fatalf("audit = %s, want the terminal response summary %s", got, want)
 	}
 	if got := string(wiretest.MustMarshalJSON(t, response.Events)); !strings.Contains(got, `"opaque_sequence":9007199254740993`) {
@@ -138,7 +139,7 @@ func TestProviderRecordsResponseSummariesAndCompletedItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(wiretest.MustMarshalJSON(t, audit)); got != `{"response":{"id":"resp_fixture","model":"fixture-model","status":"completed","usage":{"total_tokens":17}}}` {
+	if got := string(audit.Response); got != `{"id":"resp_fixture","model":"fixture-model","status":"completed","usage":{"total_tokens":17}}` {
 		t.Fatalf("audit = %s, want the terminal response summary", got)
 	}
 	if len(response.Output) != 1 || response.Terminal.ID() != "resp_fixture" || *response.Terminal.TotalTokens() != 17 {
@@ -772,7 +773,7 @@ func TestValidateCompactionPreservesOpaqueProviderRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	records := []json.RawMessage{[]byte(`{"type":"compaction","encrypted_content":"opaque","provider_number":9007199254740993}`)}
-	replacement, err := ValidateCompaction(original, records, &Audit{}, nil, "fixture-compaction")
+	replacement, err := ValidateCompaction(original, records, &intentrecord.ResponsesResult{}, nil, "fixture-compaction")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -803,16 +804,16 @@ func TestValidateCompactionFailureKeepsTransientEvents(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"type":"response.output_item.done","item":{"type":"reasoning","provider_event_marker":"fixture"}}`), &event); err != nil {
 		t.Fatal(err)
 	}
-	audit := &Audit{Response: json.RawMessage(`{"status":"completed","provider_terminal_marker":"fixture"}`)}
+	audit := &intentrecord.ResponsesResult{Response: []byte(`{"status":"completed","provider_terminal_marker":"fixture"}`)}
 	_, err := ValidateCompaction(original, nil, audit, []Event{event}, "fixture-compaction")
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {
 		t.Fatalf("invalid compaction error=%v; want a known rejection", err)
 	}
-	got := string(wiretest.MustMarshalJSON(t, known.Evidence["response"]))
-	if !strings.Contains(got, `"events":[{"type":"response.output_item.done"`) ||
-		!strings.Contains(got, `"provider_event_marker":"fixture"`) || !strings.Contains(got, `"provider_terminal_marker":"fixture"`) {
-		t.Fatalf("compaction failure diagnostics lost transient events or terminal response: %s", got)
+	events, response := known.Evidence.GetEvents(), string(known.Evidence.GetResult().GetResponses().GetResponse())
+	if len(events) != 1 || !strings.Contains(string(events[0]), `"provider_event_marker":"fixture"`) ||
+		!strings.Contains(response, `"provider_terminal_marker":"fixture"`) {
+		t.Fatalf("compaction failure diagnostics lost transient events or terminal response: events=%q response=%s", events, response)
 	}
 }
 

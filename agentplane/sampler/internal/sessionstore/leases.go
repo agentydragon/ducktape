@@ -9,9 +9,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 // settledSetupStates are the setup states in which a block is settleable; see RecoverableSessions in
@@ -105,8 +107,13 @@ func (s *Store) Release(ctx context.Context, owner Owner) error {
 		if err := ownership.Release(ctx, tx, held); err != nil {
 			return err
 		}
-		if err := sqlcdb.New(tx).SettlePendingInterrupts(ctx, `{"status":"not_applied","reason":"owner completed before observing request"}`,
-			owner.ConversationID, int32(owner.Generation)); err != nil {
+		released, err := proto.Marshal(&intentrecord.TurnInterruptResult{
+			Outcome: &intentrecord.TurnInterruptResult_OwnerReleased{OwnerReleased: &intentrecord.OwnerReleased{}},
+		})
+		if err != nil {
+			return err
+		}
+		if err := sqlcdb.New(tx).SettlePendingInterrupts(ctx, released, owner.ConversationID, int32(owner.Generation)); err != nil {
 			return err
 		}
 		return notifyWork(ctx, tx)

@@ -1,7 +1,3 @@
--- name: InsertIntent :exec
-INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_json)
-VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), sqlc.arg(kind)::text, sqlc.arg(request)::text::json);
-
 -- name: InsertProtoIntent :exec
 INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_proto)
 VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), sqlc.arg(kind)::text, sqlc.arg(request)::bytea);
@@ -27,9 +23,6 @@ WITH adopted AS (
 UPDATE sampler_conversation c SET current_adoption_id = a.intent_id FROM adopted a WHERE c.id = a.conversation_id;
 
 -- A raw SQL NULL is the only unresolved state; a JSON null settles the effect.
--- name: SettleOpaqueIntent :execrows
-UPDATE sampler_intent SET result_json = sqlc.arg(wire)::text::json WHERE id = sqlc.arg(intent_id) AND result_json IS NULL AND result_proto IS NULL;
-
 -- name: SettleProtoIntent :execrows
 UPDATE sampler_intent SET result_proto = sqlc.arg(wire)::bytea
 WHERE id = sqlc.arg(intent_id) AND effect_kind = sqlc.arg(kind)::text AND result_json IS NULL AND result_proto IS NULL;
@@ -37,7 +30,7 @@ WHERE id = sqlc.arg(intent_id) AND effect_kind = sqlc.arg(kind)::text AND result
 -- Keep any retained input from an older attempt that differs from its recipe.
 -- name: GetIntent :one
 SELECT i.id, i.conversation_id, i.generation, i.effect_kind, COALESCE(i.request_json, r.request_json) AS request, i.request_proto,
-    i.result_json
+    i.result_json, i.result_proto
 FROM sampler_intent i
 LEFT JOIN sampler_provider_attempt a ON a.intent_id = i.id
 LEFT JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)

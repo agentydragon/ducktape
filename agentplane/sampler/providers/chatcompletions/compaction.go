@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -192,5 +193,5 @@ func (p *CompactionPlan) CheckReduction(result *Context) error {
 }
 
 func rejectCompaction(reason string) error {
-	return &protocol.KnownFailureError{Message: "Chat Completions compaction rejected: " + reason, Evidence: map[string]any{"reason": reason}}
+	return &protocol.KnownFailureError{Message: "Chat Completions compaction rejected: " + reason, Evidence: &intentrecord.Failure{Reason: reason}}
 }

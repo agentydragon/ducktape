@@ -17,9 +17,11 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/google/uuid"
 )
 
@@ -158,8 +160,21 @@ func (s *RecoveryScenario) BeginSampling(ctx context.Context) (string, protocol.
 	return intentID, &sessionstore.ResponseEvidence{Store: s.source.store, Owner: s.owner, IntentID: intentID, ProgressLease: time.Minute}, nil
 }
 
+// FinishSampling settles the sampling intent with a provider's audit: a Responses or Anthropic Response's Audit, or a
+// Chat Completions Result's.
 func (s *RecoveryScenario) FinishSampling(ctx context.Context, intentID string, audit any, records []json.RawMessage, contextTokens *int) error {
-	return s.source.store.Finish(ctx, s.owner, intentID, audit, records, contextTokens)
+	var result *intentrecord.ProviderResult
+	switch audit := audit.(type) {
+	case *intentrecord.ResponsesResult:
+		result = &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Responses{Responses: audit}}
+	case *intentrecord.AnthropicResult:
+		result = &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Anthropic{Anthropic: audit}}
+	case chatcompletions.Audit:
+		result = &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_ChatCompletions{ChatCompletions: audit.Proto()}}
+	default:
+		return fmt.Errorf("unknown provider audit %T", audit)
+	}
+	return s.source.store.Finish(ctx, s.owner, intentID, result, records, contextTokens)
 }
 
 func (s *RecoveryScenario) PendingToolCalls(ctx context.Context) ([]protocol.ToolInvocation, error) {

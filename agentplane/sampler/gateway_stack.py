@@ -91,7 +91,18 @@ async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterato
                             output.write(json.dumps(MessageToDict(entry, preserving_proto_field_name=True)) + "\n")
                         cursor = entries[-1].cursor
                 (directory / "sampler-intents.json").write_text(
-                    json.dumps([asdict(intent) for intent in await store.intents()])
+                    json.dumps(
+                        [
+                            {
+                                "id": intent.id,
+                                "request": intent.request,
+                                "result": None
+                                if intent.result is None
+                                else MessageToDict(intent.result, preserving_proto_field_name=True),
+                            }
+                            for intent in await store.intents()
+                        ]
+                    )
                 )
                 (directory / "sampler-executor-intents.json").write_text(
                     json.dumps(

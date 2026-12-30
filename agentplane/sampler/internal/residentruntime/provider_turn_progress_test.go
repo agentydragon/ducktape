@@ -118,7 +118,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		defer close(streamStopped)
 		var initialLease time.Time
 		if err := store.DB().QueryRowContext(r.Context(), `SELECT a.lease_until FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
-			WHERE s.command_id=$1 AND s.kind='sampling' AND result_json IS NULL`, "long-provider-turn").Scan(&initialLease); err != nil {
+			WHERE s.command_id=$1 AND s.kind='sampling' AND result_proto IS NULL`, "long-provider-turn").Scan(&initialLease); err != nil {
 			t.Errorf("read initial provider attempt lease: %v", err)
 			return
 		}

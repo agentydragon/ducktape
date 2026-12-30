@@ -496,9 +496,7 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
     assert len(snapshots) == 2
     abandoned = snapshots[intent_id].result
     assert abandoned is not None
-    assert abandoned["status"] == "abandoned"
-    assert abandoned["output_committed"] is False
-    assert abandoned["automatic_replay"] is False
+    assert abandoned.HasField("abandoned")
 
 
 async def test_interrupt_admission_survives_unavailable_executor(
@@ -612,8 +610,7 @@ async def test_restart_settles_live_javascript_and_continues(
             assert "store()/load() values has been lost" in json.dumps(exchange.request.body)
             await exchange.send(*response_stream([Message("continued without the cell")], model="test-model").events)
         assert (await turn_completed(stub, SESSION_ID, "lost-cell")).status == event_pb2.TURN_STATUS_COMPLETED
-        intents = [intent for intent in await store.intents() if intent.request.get("kind") == "cell"]
-        assert len(intents) == 1
+        assert len(await store.cell_intents()) == 1
         assert (tmp_path / "cell-effect").read_text() == "x"
         assert await store.events(request.session_id, 0, limit=len(prefix)) == prefix
 
@@ -851,15 +848,15 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
                 assert process.status == "running"
                 session = await store.get_session(request.session_id)
                 assert not session.blocked
-                unknown_intents = [
-                    intent
-                    for intent in await store.intents()
-                    if intent.request.get("call", {}).get("call_id") == "missing-custom"
+                [unknown_intent] = [
+                    intent for intent in await store.cell_intents() if intent.request.call.call_id == "missing-custom"
                 ]
-                assert len(unknown_intents) == 1
-                assert unknown_intents[0].result is not None
-                assert unknown_intents[0].result["success"] is False
-                assert unknown_intents[0].result["dispatched"] is False
+                assert unknown_intent.result is not None
+                output = unknown_intent.result.output
+                assert output.HasField("success")
+                assert not output.success
+                assert output.HasField("dispatched")
+                assert not output.dispatched
                 await exchange.send(*response_stream([Message("continued")], model="test-model").events)
 
             assert (
@@ -1659,10 +1656,20 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
         assert (await turn_completed(stub, SESSION_ID, "view-image")).status == event_pb2.TURN_STATUS_COMPLETED
         # Nested read evidence keeps digests, not the file's bytes.
         file_base64 = base64.b64encode(oversized.getvalue()).decode()
-        assert not [intent for intent in await store.intents() if file_base64 in f"{intent.request}{intent.result}"]
+        assert not [
+            intent
+            for intent in await store.intents()
+            if file_base64 in f"{intent.request}"
+            or (intent.result is not None and file_base64.encode() in intent.result.SerializeToString())
+        ]
         assert not [
             intent
             for intent in await store.tool_intents()
+            if intent.result is not None and file_base64.encode() in intent.result.SerializeToString()
+        ]
+        assert not [
+            intent
+            for intent in await store.cell_intents()
             if intent.result is not None and file_base64.encode() in intent.result.SerializeToString()
         ]
         file_bytes = oversized.getvalue()

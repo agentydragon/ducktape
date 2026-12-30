@@ -515,7 +515,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				json.RawMessage(`{"type":"reasoning","id":"rs_fixture","summary":[],"encrypted_content":"fixture-opaque-reasoning"}`),
 				json.RawMessage(`{"type":"message","id":"msg_fixture","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"Earlier answer"}]}`),
 			}
-			if err := store.Finish(ctx, owner, initial, map[string]any{"status": "completed"}, records, nil); err != nil {
+			if err := store.Finish(ctx, owner, initial, testsupport.ResponsesResult(), records, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.FinishCommand(ctx, owner, session.ID, "initial", sessionstore.TurnDone); err != nil {
@@ -542,7 +542,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := store.FinishCompaction(ctx, owner, compaction, map[string]any{"status": "completed"}, conversation.Context(), compacted, nil); err != nil {
+				if err := store.FinishCompaction(ctx, owner, compaction, testsupport.ResponsesResult(), conversation.Context(), compacted, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -771,7 +771,7 @@ func TestRemovedChatRouteSwitchFollowsContextCompatibilityGroups(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := h.Store.Finish(t.Context(), owner, intent, map[string]any{"status": "completed"},
+			if err := h.Store.Finish(t.Context(), owner, intent, testsupport.ResponsesResult(),
 				[]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"Earlier answer","reasoning_content":"fixture reasoning"}`)}, nil); err != nil {
 				t.Fatal(err)
 			}

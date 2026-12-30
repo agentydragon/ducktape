@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -265,13 +266,13 @@ type samplingSettlement struct {
 // host may take the first call directly, without a second transaction or a second
 // scan of pending calls. An uncertain commit never grants permission to execute.
 func (s *Store) FinishPreparedSampling(ctx context.Context, owner Owner, intentID string, snapshot *ProviderAttemptSnapshot,
-	result any, records []json.RawMessage, contextTokens *int, validate func(protocol.Context) (*CellHandoff, error),
+	result *intentrecord.ProviderResult, records []json.RawMessage, contextTokens *int, validate func(protocol.Context) (*CellHandoff, error),
 ) (*CellDispatch, error) {
 	if validate == nil || snapshot == nil || snapshot.conversation == nil || snapshot.owner != owner || snapshot.intentID != intentID {
 		return nil, protocol.ErrPrecondition
 	}
 	settlement := &samplingSettlement{ProviderAttemptSnapshot: snapshot}
-	err := s.finish(ctx, owner, intentID, result, contextTokens, settlement, nil, func(conversation *Conversation) error {
+	err := s.finish(ctx, owner, intentID, result, contextTokens, settlement, nil, nil, func(conversation *Conversation) error {
 		if err := conversation.appendProviderRecords(records, intentID); err != nil {
 			return &InvalidSamplingContinuationError{Cause: err}
 		}

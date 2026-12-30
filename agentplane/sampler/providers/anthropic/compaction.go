@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
@@ -20,7 +21,7 @@ type CompactionPlan struct {
 func PrepareCompaction(params RequestParams, config *samplerconfig.AnthropicMessages, previousMessageID, restoreEffort string) (*CompactionPlan, error) {
 	if config.GetCompaction() == nil {
 		reason := "Anthropic compaction is not enabled for this route"
-		return nil, &protocol.KnownFailureError{Message: reason + ".", Evidence: map[string]any{"reason": reason}}
+		return nil, &protocol.KnownFailureError{Message: reason + ".", Evidence: &intentrecord.Failure{Reason: reason}}
 	}
 	if params.Context == nil {
 		return nil, errors.New("Anthropic compaction requires a context")
@@ -36,7 +37,7 @@ func PrepareCompaction(params RequestParams, config *samplerconfig.AnthropicMess
 	}
 	if cut == 0 {
 		reason := "no settled prefix remains after keeping recent turns"
-		return nil, &protocol.KnownFailureError{Message: "Anthropic compaction rejected: " + reason, Evidence: map[string]any{"reason": reason}}
+		return nil, &protocol.KnownFailureError{Message: "Anthropic compaction rejected: " + reason, Evidence: &intentrecord.Failure{Reason: reason}}
 	}
 	originalContext := params.Context.Clone().(*Context)
 	prefix := &Context{}
@@ -60,22 +61,19 @@ func PrepareCompaction(params RequestParams, config *samplerconfig.AnthropicMess
 	return &CompactionPlan{Body: body, original: originalContext, cut: cut, restoreEffort: restore}, nil
 }
 
-func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events []json.RawMessage, intentID string) (*Context, error) {
+func (p *CompactionPlan) Apply(records []json.RawMessage, audit *intentrecord.AnthropicResult, events []json.RawMessage, intentID string) (*Context, error) {
 	if p == nil || p.original == nil {
 		return nil, errors.New("Anthropic compaction plan is unavailable")
 	}
 	reject := func(reason string) (*Context, error) {
-		var response any
+		failure := &intentrecord.Failure{Reason: reason}
 		if audit != nil {
-			response = struct {
-				ContextTokens     *int              `json:"context_tokens"`
-				Events            []json.RawMessage `json:"events"`
-				HTTPStatus        int               `json:"http_status"`
-				ProviderRequestID string            `json:"provider_request_id"`
-				Response          json.RawMessage   `json:"response"`
-			}{audit.ContextTokens, events, audit.HTTPStatus, audit.ProviderRequestID, audit.Response}
+			failure.Result = &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Anthropic{Anthropic: audit}}
+			for _, event := range events {
+				failure.Events = append(failure.Events, event)
+			}
 		}
-		return nil, &protocol.KnownFailureError{Message: "Anthropic compaction rejected: " + reason, Evidence: map[string]any{"reason": reason, "response": response}}
+		return nil, &protocol.KnownFailureError{Message: "Anthropic compaction rejected: " + reason, Evidence: failure}
 	}
 	if len(records) != 1 {
 		return reject("compaction must produce exactly one signed compaction message")

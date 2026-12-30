@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 )
 
 // Errors are distinguished by callers at the service boundary.
@@ -24,10 +26,10 @@ func (e *UnknownEffectError) Error() string {
 
 // KnownFailureError records a provider or pre-dispatch rejection whose effect is known.
 // Message is the user-visible failure reason: keep it short, from typed fields plus at most a
-// bounded provider error snippet. Evidence is persisted with the intent and may hold whole
-// provider payloads, so Error never prints it.
+// bounded provider error snippet. Evidence, when set, is persisted with the intent and may hold
+// whole provider payloads, so Error never prints it.
 type KnownFailureError struct {
-	Evidence map[string]any
+	Evidence *intentrecord.Failure
 	Message  string
 }
 

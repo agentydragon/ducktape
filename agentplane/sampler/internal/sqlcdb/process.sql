@@ -61,12 +61,14 @@ VALUES (sqlc.arg(interrupt_id), sqlc.arg(conversation_id), sqlc.arg(generation),
 
 -- name: PendingInterrupts :many
 SELECT id FROM sampler_interrupt
-WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL ORDER BY id;
+WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL
+    AND result_proto IS NULL ORDER BY id;
 
 -- name: HasPendingInterrupt :one
 SELECT EXISTS (
     SELECT 1 FROM sampler_interrupt
     WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL
+        AND result_proto IS NULL
 );
 
 -- A user interrupt ends the current command's retry chain. Keep its attempt ancestry and failure evidence,
@@ -79,21 +81,23 @@ WHERE a.step_id = s.step_id AND s.conversation_id = sqlc.arg(conversation_id) AN
     AND a.retry_not_before IS NOT NULL;
 
 -- name: SetInterruptResult :execrows
-UPDATE sampler_interrupt SET result_json = sqlc.arg(result)::text::json
+UPDATE sampler_interrupt SET result_json = NULL, result_proto = sqlc.arg(result)::bytea
 WHERE id = sqlc.arg(interrupt_id) AND conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation);
 
+-- An interrupt replaces the result of the turn's pending intent, which may already be settled.
 -- name: SetIntentResult :exec
-UPDATE sampler_intent SET result_json = sqlc.arg(result)::text::json WHERE id = sqlc.arg(intent_id);
+UPDATE sampler_intent SET result_json = NULL, result_proto = sqlc.arg(result)::bytea WHERE id = sqlc.arg(intent_id);
 
 -- name: InsertInterruptIntent :exec
-INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_json, result_json)
-VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), 'interrupt', sqlc.arg(request)::text::json,
-    sqlc.arg(result)::text::json);
+INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_proto, result_proto)
+VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), 'interrupt', sqlc.arg(request)::bytea,
+    sqlc.arg(result)::bytea);
 
 -- name: UnresolvedIntents :many
 SELECT id, effect_kind FROM sampler_intent
 WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL AND result_proto IS NULL;
 
 -- name: SettlePendingInterrupts :exec
-UPDATE sampler_interrupt SET result_json = sqlc.arg(result)::text::json
-WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL;
+UPDATE sampler_interrupt SET result_proto = sqlc.arg(result)::bytea
+WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL
+    AND result_proto IS NULL;

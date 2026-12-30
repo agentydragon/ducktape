@@ -52,7 +52,7 @@ func dispatchStoredResponsesRequest(t *testing.T, store *Store, owner Owner, enc
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Finish(t.Context(), owner, requestID, map[string]any{"status": "ok"}, nil, nil); err != nil {
+	if err := store.Finish(t.Context(), owner, requestID, testsupport.ResponsesResult(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	return requestID, wire

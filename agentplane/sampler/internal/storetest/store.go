@@ -150,6 +150,29 @@ func ToolIntents(t *testing.T, store *sessionstore.Store, conversationID string)
 	return intents
 }
 
+// CellResult returns the result of a conversation's only cell intent; nil while it is unresolved.
+func CellResult(t *testing.T, store *sessionstore.Store, conversationID string) *intentrecord.CellResult {
+	t.Helper()
+	var results []*intentrecord.CellResult
+	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
+		var wire []byte
+		if err := rows.Scan(&wire); err != nil {
+			return err
+		}
+		if wire == nil {
+			results = append(results, nil)
+			return nil
+		}
+		result := &intentrecord.CellResult{}
+		results = append(results, result)
+		return proto.Unmarshal(wire, result)
+	}, "SELECT result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='cell'", conversationID)
+	if len(results) != 1 {
+		t.Fatalf("cell intents=%d, want 1", len(results))
+	}
+	return results[0]
+}
+
 // MatchingExecutorIntents returns a conversation's executor intents whose requests match.
 func MatchingExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID string, match func(*executorintent.Request) bool) []ExecutorIntent {
 	t.Helper()
@@ -195,7 +218,7 @@ func AppendModelToolCall(t *testing.T, store *sessionstore.Store, owner sessions
 	} else {
 		item.Input = call.Input
 	}
-	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"output": []responses.Item{item}}, testsupport.NativeResponsesRecords(t, item), nil); err != nil {
+	if err := store.Finish(t.Context(), owner, intentID, testsupport.ResponsesResult(), testsupport.NativeResponsesRecords(t, item), nil); err != nil {
 		t.Fatal(err)
 	}
 }
