@@ -127,10 +127,22 @@ async function launch(scale: number) {
   fs.mkdirSync(join(profile, "Default"));
   fs.copyFileSync(join(assets, "chromium_font_preferences.json"), join(profile, "Default/Preferences"));
   const fonts = join(profile, "fonts.conf");
+  // Keep in step with context.py. Canvas text resolves generic families through fontconfig, whose
+  // system aliases pick DejaVu Sans for monospace.
+  const aliases = [
+    ["serif", "Liberation Serif"],
+    ["sans-serif", "Liberation Sans"],
+    ["monospace", "Liberation Mono"],
+    ["system-ui", "Liberation Sans"],
+  ].map(
+    ([generic, family]) =>
+      `<alias binding="strong"><family>${generic}</family><prefer><family>${family}</family></prefer></alias>`
+  );
   fs.writeFileSync(
     fonts,
     `<fontconfig><include>/etc/fonts/fonts.conf</include>
     <dir>${dirname(join(root, env("DEJAVU")))}</dir><dir>${join(workspace, "testing/frontend_visual/fonts")}</dir>
+    ${aliases.join("")}
     <cachedir>${profile}/font-cache</cachedir></fontconfig>`
   );
   const flags = JSON.parse(fs.readFileSync(join(workspace, "testing/browser/chromium-flags.json"), "utf8")) as {

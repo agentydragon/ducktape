@@ -2,11 +2,14 @@
  * Fixtures for the LLM-request viewer: OpenAI Responses API turns — a text answer, a tool-call
  * round trip, and a failed request.
  */
-export const llmRequests = [
+import type { LlmRequestInfo } from "../../src/lib/schema";
+
+export const llmRequests: LlmRequestInfo[] = [
   {
     // Multi-turn conversation: instructions + user message; text response with cached tokens
     id: 1,
     model: "gpt-4o",
+    api_shape: "responses",
     request_body: {
       model: "gpt-4o",
       instructions:
@@ -59,6 +62,7 @@ export const llmRequests = [
     // Multi-turn with tool calls: input includes previous assistant turn + function call + result
     id: 2,
     model: "gpt-4o",
+    api_shape: "responses",
     request_body: {
       model: "gpt-4o",
       instructions: "You are a security code reviewer. Use the report_issue tool to record each finding.",
@@ -169,6 +173,7 @@ export const llmRequests = [
     // Failed request: no response body, error from upstream
     id: 3,
     model: "gpt-4o-mini",
+    api_shape: "responses",
     request_body: {
       model: "gpt-4o-mini",
       input: [
@@ -186,7 +191,7 @@ export const llmRequests = [
 ];
 
 /** Raw JSON viewer states for the Chat Completions API shape, including an upstream error body. */
-export const llmChatRequests = [
+export const llmChatRequests: LlmRequestInfo[] = [
   {
     id: 4,
     model: "gpt-4o-mini",
@@ -235,7 +240,7 @@ export const llmChatRequests = [
 ];
 
 /** Raw JSON viewer state for an Anthropic Messages request with text and tool blocks. */
-export const llmAnthropicRequests = [
+export const llmAnthropicRequests: LlmRequestInfo[] = [
   {
     id: 6,
     model: "claude-3-7-sonnet-20250219",

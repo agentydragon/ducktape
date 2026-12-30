@@ -16,6 +16,24 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it("draws canvas text in the pinned generic fonts", async () => {
+  await runVisualCase("canvas-fonts", desktop, async (page) => {
+    // Canvas text skips the profile's font preferences, which cover only CSS.
+    const widths = await page.evaluate(() => {
+      const context = document.createElement("canvas").getContext("2d")!;
+      const width = (family: string) => {
+        context.font = "20px " + family;
+        return context.measureText("illustration WWW").width;
+      };
+      return ["serif", "sans-serif", "monospace", "system-ui"].map((generic, index) => [
+        width(generic),
+        width(["Liberation Serif", "Liberation Sans", "Liberation Mono", "Liberation Sans"][index]!),
+      ]);
+    });
+    for (const [generic, pinned] of widths) expect(generic).toBe(pinned);
+  });
+}, 30000);
+
 it("serves the harness from the page's own origin and refuses other requests", async () => {
   vi.stubEnv("PAGE_URL", "https://visual.test/app/");
   await runVisualCase("origin", desktop, async (page) => {

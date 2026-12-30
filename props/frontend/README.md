@@ -15,11 +15,14 @@ critic run counts.
 
 ## Visual render-health tests
 
-`//props/frontend:visual` renders component fixtures from `tests/harness/harness.tsx`, selected by
-cases in `test_visual.py`, and fails on harness/scenario load failures or uncaught page errors.
+Suites in [`visual/`](visual/) each mount one group of components with data from `visual/fixtures/`, so a
+change reruns only the suites that show it. They fail on uncaught page errors and unexpected requests.
 No checked-in baselines: rendered PNGs are reviewed on the PR (<../../devinfra/pr_visuals/README.md>).
-A new scenario needs a harness fixture plus a `test_visual.py` case; filter with
-`--test_filter=DefinitionDetail`.
+To add a scene, mount it in `<suite>.fixture.tsx` and capture it in `<suite>.test.ts`:
+
+```bash
+bazelisk test //props/frontend/visual:visual_file_viewer_test
+```
 
 Issue-overlay colors (TP/FP occurrence, critique match, novel finding) are the Tailwind schemes
 in <src/lib/colors.ts>; semantics in <../docs/SPEC.md>.

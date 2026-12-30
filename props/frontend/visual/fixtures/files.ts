@@ -3,7 +3,9 @@
  * issues graded against that truth. Shared by both FileViewer scenes and, through
  * runs.ts's critic run, by the run-detail scene.
  */
-export const fileContent = {
+import type { FileContentResponse, FpInfo, GradingEdgeInfo, ReportedIssueInfo, TpInfo } from "../../src/lib/schema";
+
+export const fileContent: FileContentResponse = {
   path: "src/auth/login.py",
   content: `"""User authentication module."""
 import hashlib
@@ -31,9 +33,10 @@ def create_session(user_id: int) -> str:
 };
 
 // TPs: Real security issues
-export const tps = [
+export const tps: TpInfo[] = [
   {
     tp_id: "weak-hash-algorithm",
+    created_at: "2025-01-15T10:30:00Z",
     rationale:
       "MD5 is cryptographically broken and should not be used for password hashing. Use bcrypt, scrypt, or Argon2 instead.",
     occurrences: [
@@ -42,15 +45,17 @@ export const tps = [
         note: "Direct MD5 usage for password hashing",
         locations: [{ file: "src/auth/login.py", start_line: 5, end_line: 7, note: "MD5 hash function" }],
         critic_scopes_expected_to_recall: [["security", "cryptography"]],
+        match_file_restriction: null,
       },
     ],
   },
 ];
 
 // FPs: False positives
-export const fps = [
+export const fps: FpInfo[] = [
   {
     fp_id: "hardcoded-expiry",
+    created_at: "2025-01-15T10:30:00Z",
     rationale:
       "The session expiry of 86400 seconds (24 hours) is a reasonable default and is clearly documented in the comment.",
     occurrences: [
@@ -59,13 +64,14 @@ export const fps = [
         note: "This is a reasonable default, not a magic number",
         locations: [{ file: "src/auth/login.py", start_line: 19, end_line: 20 }],
         relevant_files: ["src/config/settings.py"],
+        match_file_restriction: null,
       },
     ],
   },
 ];
 
 // Critique issues from agent
-export const critiqueIssues = [
+export const critiqueIssues: ReportedIssueInfo[] = [
   {
     issue_id: "critique-weak-crypto",
     rationale: "The code uses MD5 for password hashing which is insecure.",
@@ -91,11 +97,11 @@ export const critiqueIssues = [
 ];
 
 // Grading edges
-export const gradingEdges = [
+export const gradingEdges: GradingEdgeInfo[] = [
   {
     critique_issue_id: "critique-weak-crypto",
     target: {
-      kind: "tp" as const,
+      kind: "tp",
       tp_id: "weak-hash-algorithm",
       occurrence_id: "occ-md5-usage",
       credit: 1.0,
@@ -105,7 +111,7 @@ export const gradingEdges = [
   {
     critique_issue_id: "critique-missing-rate-limit",
     target: {
-      kind: "fp" as const,
+      kind: "fp",
       fp_id: "rate-limit-false-positive",
       occurrence_id: "occ-rate-limit",
       credit: 0.0,
