@@ -1408,12 +1408,7 @@ spec:
             sub_mode              = "user_id"
             access_token_validity = "hours=1"
             property_mappings     = local.oidc_property_mappings.openid
-            # Keep the running v7 pod's callback valid until the v8 image has rolled out.
-            # Remove this entry after that rollout; the v8 backend does not serve this path.
-            callback_urls = [
-              "https://cli-proxy-api-admin.allegedly.works/v0/management/callback",
-              "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback",
-            ]
+            callback_urls         = ["https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback"]
           }
           dashboard_desktop = {
             name                  = "dashboard-desktop-oauth2"
