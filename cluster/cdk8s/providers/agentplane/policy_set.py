@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+from uuid import UUID
 
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrants,
@@ -85,6 +86,18 @@ class Rule:
             session=PolicySetSpecForProviderGrantsSession(
                 operations=[PolicySetSpecForProviderGrantsSessionOperations.OPERATION_UNDERSCORE_CREATE],
                 target_identity=PolicySetSpecForProviderGrantsSessionTargetIdentity(self=True),
+            )
+        )
+
+    @staticmethod
+    def send_inbox_message(*, identity_uid: UUID) -> PolicySetSpecForProviderGrants:
+        """Lets the subject send inbox messages to every Session of the Identity `identity_uid`."""
+        return PolicySetSpecForProviderGrants(
+            session=PolicySetSpecForProviderGrantsSession(
+                operations=[
+                    PolicySetSpecForProviderGrantsSessionOperations.OPERATION_UNDERSCORE_SEND_UNDERSCORE_INBOX_UNDERSCORE_MESSAGE
+                ],
+                target_identity=PolicySetSpecForProviderGrantsSessionTargetIdentity(uid=str(identity_uid)),
             )
         )
 

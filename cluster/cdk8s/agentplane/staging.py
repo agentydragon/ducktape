@@ -1449,7 +1449,8 @@ def _add_launch_accounts(chart: Chart, env: Environment) -> None:
 
 
 def _add_preset_identities(chart: Chart, env: Environment) -> None:
-    """The Identities launch presets act as, each bound to its group's PolicySets."""
+    """The Identities launch presets act as, each bound to its group's PolicySets, and the PolicySet that lets its
+    holder message each Identity's Sessions. An Identity's own Sessions message each other without one."""
     for preset_identity in staging_config.preset_identities(env.namespace):
         identity = Identity(
             chart,
@@ -1463,6 +1464,16 @@ def _add_preset_identities(chart: Chart, env: Environment) -> None:
             metadata=ApiObjectMetadata(name=preset_identity.name, namespace=env.namespace),
             spec=git_owned_policy_binding_spec(
                 subject=identity.binding_subject(), policy_sets=preset_identity.policy_sets
+            ),
+        )
+        PolicySet(
+            chart,
+            f"policy-set-{preset_identity.send_to}",
+            metadata=ApiObjectMetadata(name=preset_identity.send_to, namespace=env.namespace),
+            spec=PolicySetSpec(
+                for_provider=PolicySetSpecForProvider(
+                    grants=[Rule.send_inbox_message(identity_uid=preset_identity.uid)]
+                )
             ),
         )
 
