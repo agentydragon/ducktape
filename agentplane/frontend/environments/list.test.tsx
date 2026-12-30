@@ -98,7 +98,8 @@ function specMatching(workspace: string, store: string) {
   };
 }
 
-async function render(
+/** The launch form with a preset picked, its Pod resources and Volumes still collapsed. */
+async function renderCollapsed(
   newEnvironmentDefaults: NewEnvironmentDefaults = UNSET_DEFAULTS,
   identityNames: string[] = [],
   initialVolumes: Volume[] = [],
@@ -177,6 +178,23 @@ async function render(
   );
   await choose(container, "Launch preset", "test-preset");
   return { container, onOpen, volumes: volumes.served, identities: identities.served, inventory: inventory.served };
+}
+
+/** The toggle of a collapsible launch section, named by its title. */
+function section(container: HTMLElement, title: "Pod resources" | "Volumes"): HTMLButtonElement {
+  const toggle = [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((node) =>
+    node.textContent?.startsWith(title)
+  );
+  if (!toggle) throw new Error(`Missing ${title} section`);
+  return toggle;
+}
+
+/** The launch form with both collapsible sections open, as an operator who edits them sees it. */
+async function render(...args: Parameters<typeof renderCollapsed>) {
+  const rendered = await renderCollapsed(...args);
+  for (const title of ["Pod resources", "Volumes"] as const)
+    await act(async () => section(rendered.container, title).click());
+  return rendered;
 }
 
 function input(container: HTMLElement, label: string): HTMLInputElement {
@@ -270,11 +288,31 @@ it("allows an operator to remove the preset's policy set and sends an explicit e
   expect(post).toHaveBeenCalledWith(expect.anything(), expect.any(String), []);
 });
 
+it("starts Pod resources and Volumes collapsed, summarizing their values or what a launch still needs", async () => {
+  const { container } = await renderCollapsed();
+  const resources = section(container, "Pod resources");
+  const volumes = section(container, "Volumes");
+  expect(resources.getAttribute("aria-expanded")).toBe("false");
+  expect(volumes.getAttribute("aria-expanded")).toBe("false");
+  expect(container.querySelector('[role="group"][aria-label="Workspace volume"]')).toBeNull();
+  expect(resources.textContent).toContain("Limits 2 CPU, 8Gi memory");
+  await vi.waitFor(() => expect(volumes.textContent).toContain("New 20.0 GiB workspace volume on durable"));
+  // The preset's values launch without either section opened.
+  await vi.waitFor(() => expect(launchButton(container).disabled).toBe(false));
+
+  await act(async () => volumes.click());
+  await act(async () => volumeSource(container, "Workspace volume", "existing").click());
+  await act(async () => volumes.click());
+  expect(volumes.textContent).toContain("Workspace: Choose a volume to reuse");
+  expect(launchButton(container).disabled).toBe(true);
+});
+
 it("needs CPU and memory, and sends the sizes an operator edits", async () => {
   const { container } = await render();
   await type(input(container, "Name"), "picked");
   await type(input(container, "Memory limit"), "");
   expect(launchButton(container).disabled).toBe(true);
+  expect(section(container, "Pod resources").textContent).toContain("Fill in Memory limit");
   await type(input(container, "Memory limit"), "4Gi");
   await type(input(container, "Ephemeral storage request"), "");
   const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
