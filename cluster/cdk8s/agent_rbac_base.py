@@ -240,9 +240,9 @@ def _add_cluster_roles(chart: Chart) -> None:
         "grafananotificationtemplates",
         "grafanaserviceaccounts",
     )
-    # S3Credentials references a Secret for the secret key, but also publishes the access
-    # key ID in status. Keep credential inventory out of this role. BucketNotification
-    # webhook URLs and AdminScript bodies can embed credentials. Also omit Seaweed and
+    # S3Credentials.status.accessKey is an identifier. Signing requires the secret key
+    # in the Secret named by spec.secretRef. BucketNotification webhook URLs and
+    # AdminScript bodies can embed credentials. Also omit Seaweed and
     # SeaweedCSIDriver: server environment variables and storage class parameters accept
     # arbitrary values.
     seaweed_resources = (
