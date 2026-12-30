@@ -63,23 +63,6 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	return &environmentpb.CreateEnvironmentResponse{Uid: created.GetUid(), Name: created.GetName()}, nil
 }
 
-func (s *Service) mutateEnvironment(
-	ctx context.Context, request environmentRequest, apply func(*management.Access, string, string) error,
-) error {
-	caller, err := managementCaller(ctx)
-	if err != nil {
-		return err
-	}
-	if !s.serviceManagers.Has(caller) {
-		return status.Error(codes.PermissionDenied, "service caller cannot manage environments")
-	}
-	target, err := s.requestTarget(ctx, request)
-	if err != nil {
-		return err
-	}
-	return s.applyMutation(ctx, target, apply)
-}
-
 // controlEnvironment admits a service manager, or an Identity holding operation on the target.
 func (s *Service) controlEnvironment(
 	ctx context.Context, request environmentRequest, operation resourcepb.EnvironmentAccess_Operation,
