@@ -334,9 +334,7 @@ _RENDERED_BRANCH = [
         "max by (repository, source_branch, rendered_branch) (rendered_branch_lag_seconds) > 15 * 60",
         for_="5m",
         labels={"severity": "warning"},
-        summary=(
-            "{{ $labels.rendered_branch }} is {{ $value | humanizeDuration }} behind {{ $labels.source_branch }}"
-        ),
+        summary=("{{ $labels.rendered_branch }} is {{ $value | humanizeDuration }} behind {{ $labels.source_branch }}"),
         description=(
             "The oldest {{ $labels.source_branch }} commit has had no render for that long, so nothing merged since "
             "is deployed. Check the newest `Rendered manifests` run on {{ $labels.source_branch }}: a failed render, "
