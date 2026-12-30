@@ -81,6 +81,7 @@ py_test(
     srcs = ["test_assemble.py"],
     deps = [
         ":assemble",
+        ":conftest",
         "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
