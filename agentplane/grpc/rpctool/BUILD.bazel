@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "rpctool",
     srcs = [
+        "catalog.go",
         "method.go",
         "schema.go",
     ],
@@ -10,14 +11,17 @@ go_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/grpc/actionstatus",
+        "//agentplane/grpc/discovery",
         "//agentplane/proto:action_go_proto",
         "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
         "@build_buf_go_protovalidate//:protovalidate",
+        "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//metadata",
         "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//reflect/protoreflect",
+        "@org_golang_google_protobuf//types/descriptorpb",
         "@org_golang_google_protobuf//types/dynamicpb",
     ],
 )

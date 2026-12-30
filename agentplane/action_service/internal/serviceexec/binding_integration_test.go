@@ -17,6 +17,7 @@ import (
 	test "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpctool"
 	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
@@ -100,7 +101,33 @@ func TestReflectedActions(t *testing.T) {
 	if _, duplicate := before["read_item"]; duplicate {
 		t.Fatal("legacy alias appeared in discovery")
 	}
+	reads, err := rpctool.NewCatalog([]rpctool.Peer{{Group: "inventory", CallerProfile: "self", Conn: conn, Service: linked.FullName()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh := func() *rpctool.Read {
+		t.Helper()
+		if err := reads.Refresh(t.Context(), "inventory"); err != nil {
+			t.Fatal(err)
+		}
+		got := reads.Reads()
+		if len(got) != 1 || got[0].Name != "ReadItem" {
+			t.Fatalf("unexpected read catalog: %v", got)
+		}
+		return got[0]
+	}
+	original := refresh()
 	peer.upgraded.Store(true)
+	current := refresh()
+	if _, err := original.Call(t.Context(), []byte(`{"item_id":"0"}`)); err == nil {
+		t.Fatal("stale binding survived service rollout")
+	}
+	if _, err := current.Call(t.Context(), []byte(`{"item_id":"0","include_private":true}`)); !errors.Is(err, rpctool.ErrInvalidArguments) {
+		t.Fatalf("hidden argument: %v", err)
+	}
+	if _, err := current.Call(t.Context(), []byte(`{"item_id":"0"}`)); err != nil {
+		t.Fatal(err)
+	}
 	ex := discover()
 	actions := ex.Actions()
 	read, save := actions["ReadItem"], actions["PutItem"]
