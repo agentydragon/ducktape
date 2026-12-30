@@ -495,6 +495,7 @@ func actionConnectionDelegation(
 	methods := []string{
 		action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
 		action_servicepb.ActionService_ListActionRequests_FullMethodName,
+		action_servicepb.ActionService_QueryActionRequests_FullMethodName,
 		action_servicepb.ActionService_ListActionRequestHistory_FullMethodName,
 		action_servicepb.ActionService_GetActionRequest_FullMethodName,
 		action_servicepb.ActionService_WatchActionRequest_FullMethodName,
@@ -531,6 +532,7 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 		action_servicepb.ActionService_GetExecutionProfile_FullMethodName,
 		action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
 		action_servicepb.ActionService_ListActionRequests_FullMethodName,
+		action_servicepb.ActionService_QueryActionRequests_FullMethodName,
 		action_servicepb.ActionService_GetActionRequest_FullMethodName,
 		action_servicepb.ActionService_WatchActionRequest_FullMethodName,
 	}

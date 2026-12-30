@@ -68,7 +68,7 @@ service ActionService {
   // is accepted once. A ServiceAccount
   // recreated with the same name retains this existing read and idempotency scope; its UID does not rebind an older
   // request, whose receipt retains the original caller UID. A repeat fails `ALREADY_EXISTS` instead of replaying the
-  // first response; recover a lost response with `ListActionRequests` by key, and never resubmit under a new key.
+  // first response; recover a lost response with `QueryActionRequests` by key, and never resubmit under a new key.
   rpc SubmitActionRequest(SubmitActionRequestRequest) returns (SubmitActionRequestResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -83,6 +83,7 @@ service ActionService {
   // Besides the readers above, this service's own SVID reads every request here without delegation, which is how
   // the Action's EXECUTION_PROFILE_MODE_ACTION_SERVICE profile runs.
   rpc QueryActionRequests(QueryActionRequestsRequest) returns (QueryActionRequestsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
       description: "Find Action requests, newest first, with their arguments, Decision and Execution. Under a caller-identity profile it finds the requests your Identity submitted; under an Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time and idempotency key, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters."

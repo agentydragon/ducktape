@@ -265,6 +265,10 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 			if err != nil || !proto.Equal(read.GetActionRequest().GetDelegatingActor(), receipt.GetDelegatingActor()) || !proto.Equal(read.GetActionRequest().GetConnectionProvenance(), envelope.GetConnection()) {
 				t.Fatalf("recovered service receipt lost its original admission: %v, %v", read, err)
 			}
+			queried, err := edgeClient.QueryActionRequests(readCtx, &action_servicepb.QueryActionRequestsRequest{IdempotencyKey: proto.String(receipt.GetIdempotencyKey())})
+			if err != nil || len(queried.GetActionRequests()) != 1 || queried.GetActionRequests()[0].GetId() != receipt.GetId() {
+				t.Fatalf("the Connection's Identity finds %v, %v by key; want its receipt alone", queried, err)
+			}
 		} else if status.Code(err) != codes.Unauthenticated && status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("service actor admitted ungranted/stale Identity: %v", err)
 		}
@@ -323,6 +327,10 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	listedBySampler, err := sampler.ListActionRequests(sessionCtx, &action_servicepb.ListActionRequestsRequest{})
 	if err != nil {
 		t.Fatalf("Session-delegated idempotency recovery: %v", err)
+	}
+	queriedBySampler, err := sampler.QueryActionRequests(sessionCtx, &action_servicepb.QueryActionRequestsRequest{IdempotencyKey: proto.String("test-sampler-session-submit")})
+	if err != nil || len(queriedBySampler.GetActionRequests()) != 1 || queriedBySampler.GetActionRequests()[0].GetId() != sessionReceipt.GetId() {
+		t.Fatalf("Session-delegated query by key: %v, %v; want the Session receipt alone", queriedBySampler, err)
 	}
 	if _, err := sampler.GetActionRequest(sessionCtx, &action_servicepb.GetActionRequestRequest{RequestId: sessionReceipt.GetId()}); err != nil {
 		t.Fatalf("Session-delegated receipt read: %v", err)
