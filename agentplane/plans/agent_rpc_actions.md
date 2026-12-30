@@ -11,8 +11,6 @@ Remove candidates here as they land.
 
 ## P2: address narrower gaps when a caller needs them
 
-- Environments: accept the suspend and configure operations in PolicyService writes and the Crossplane `PolicySet` once staging
-  pins images that read it.
 - Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
 - [Policy](../policy/api/policy_service.proto): grant listing, expiry updates and their approval belong to the
   [permission request track](task_dag.md#agent_permission_requests--request-and-manage-permissions-on-an-identity).

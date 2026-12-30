@@ -46,6 +46,9 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
   authorize resume. Ordinary ServiceAccount self-resume remains retired. Missing grants are hidden
   as `NOT_FOUND` when the Identity cannot read the target, otherwise `PERMISSION_DENIED`. A matching
   grant can authorize a resume without granting inventory access.
+- Suspend checks the exact target the same way: an Identity needs a matching `environment` rule with `suspend`.
+  The wake-on-send and idle suspend settings need `configure`. A manager may do all three.
+  Missing grants are hidden as for resume.
 - General management requires an exact service SVID explicitly listed as a manager.
   Delegation and a read grant never confer general management. The service records the
   authenticated caller and the request in create intent, so an identical retry can recover

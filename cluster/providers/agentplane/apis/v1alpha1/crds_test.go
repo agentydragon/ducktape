@@ -259,7 +259,7 @@ func checkGrants(t *testing.T, a admission) {
 	check("self", true, environment(resume, self))
 	check("bind-self", true, environment(bind, self))
 	check("read", true, environment([]any{"OPERATION_READ"}, object{"environment": pinned}))
-	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION"}, object{"environment": pinned, "boundIdentity": pinned}))
+	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION", "OPERATION_SUSPEND", "OPERATION_CONFIGURE"}, object{"environment": pinned, "boundIdentity": pinned}))
 	check("multiple-targets", true, environment(resume, object{"environment": pinned}, self))
 
 	check("invalid-host", false, object{"http": object{"hosts": []any{"*example.com"}}})
