@@ -171,6 +171,7 @@ tgarchive/backup/
 /cluster/k8s/nix-cache/kustomization.yaml
 /cluster/k8s/ntfy/kustomization.yaml
 /cluster/k8s/seaweedfs/external-credentials/kustomization.yaml
+/cluster/k8s/session-backup/
 /cluster/k8s/ssh-mcp/kustomization.yaml
 /cluster/k8s/tofu-state/kustomization.yaml
 /cluster/k8s/user-agentydragon/kustomization.yaml

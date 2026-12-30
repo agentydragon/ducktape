@@ -4,8 +4,9 @@ Python cdk8s (`cluster/cdk8s/`) generates resources under two roots
 (`cluster/cdk8s/manifest_roots.py`), mirroring one sub-path layout. A Flux Kustomization
 directory every file of which is generated lives under `cluster/generated`. A directory
 holding a hand-written file under `cluster/k8s` gets its generated files beside it there. A
-hand-written file kept beside its generator and copied into the output counts as generated
-([SOPS secrets](#sops-secrets-in-a-converted-directory)). The exception is an `image-pins` Component, which may be a
+directory whose hand-written inputs have moved beside their generator keeps its
+`cluster/k8s` output path, so Flux's `spec.path` does not change; Git ignores the whole
+directory ([SOPS secrets](#sops-secrets-in-a-converted-directory)). The exception is an `image-pins` Component, which may be a
 `cluster/k8s` directory of its own that a generated directory includes across the roots
 ([the mixed-directory rule](cdk8s_remainder.md#mixed-directory-layout)). A directory is
 never split across the roots, and never nested inside another Kustomization's path or
