@@ -11,8 +11,8 @@ message Action {
     EFFECT_WRITE = 2;
   }
   Effect effect = 1;
-  // TODO: remove when the frontend and policy references use Service/Method names.
-  string name = 2;
+  reserved 2;
+  reserved "name";
   // Required agent-facing help for this RPC.
   string description = 3;
 }

@@ -77,16 +77,16 @@ func TestActionNamesAllowRPCMethodCaseWithoutChangingKeyValidation(t *testing.T)
 	}
 }
 
-func TestAliasesShareOneDiscoveryEntryAndNormalizeConfiguration(t *testing.T) {
+func TestActionNamesRequireExactRPCNames(t *testing.T) {
 	actions := map[string]ActionDefinition{
-		"ReadMailbox": {Aliases: []string{"read_mailbox"}, RPCMethod: "/agentplane.sessions.Dispatcher/ReadMailbox"},
-		"OtherAction": {Aliases: []string{"other_action"}, RPCMethod: "/agentplane.sessions.Dispatcher/OtherAction"},
+		"ReadMailbox": {RPCMethod: "/agentplane.sessions.Dispatcher/ReadMailbox"},
+		"OtherAction": {RPCMethod: "/agentplane.sessions.Dispatcher/OtherAction"},
 	}
 	group := &Group{
-		ActionProfileOverrides: map[string][]string{"read_mailbox": {"caller"}},
-		HiddenActions:          map[string]struct{}{"other_action": {}},
-		DirectTools:            map[string]*string{"read_mailbox": nil},
-		DirectToolProfilePins:  map[string]*string{"read_mailbox": nil},
+		ActionProfileOverrides: map[string][]string{"ReadMailbox": {"caller"}},
+		HiddenActions:          map[string]struct{}{"OtherAction": {}},
+		DirectTools:            map[string]*string{"ReadMailbox": nil},
+		DirectToolProfilePins:  map[string]*string{"ReadMailbox": nil},
 	}
 	offered, err := ApplyActionProfileOverrides(group, actions)
 	if err != nil {
@@ -100,36 +100,26 @@ func TestAliasesShareOneDiscoveryEntryAndNormalizeConfiguration(t *testing.T) {
 		t.Fatalf("canonical definition = %+v", read)
 	}
 	if _, hidden := group.HiddenActions["OtherAction"]; !hidden || len(group.HiddenActions) != 1 {
-		t.Fatalf("hidden aliases were not normalized: %v", group.HiddenActions)
+		t.Fatalf("hidden action changed: %v", group.HiddenActions)
 	}
 	if profile := group.DirectTools["ReadMailbox"]; profile == nil || *profile != "caller" || len(group.DirectTools) != 1 {
 		t.Fatalf("direct tool profile = %v", group.DirectTools)
 	}
-	canonical, resolved, ok := FindAction(offered, "read_mailbox")
-	if !ok || canonical != "ReadMailbox" || resolved.RPCMethod != read.RPCMethod {
-		t.Fatalf("alias resolved to %q, %+v, %v", canonical, resolved, ok)
+	if _, _, ok := FindAction(offered, "read_mailbox"); ok {
+		t.Fatal("legacy alias resolved as a current Action")
 	}
 
-	hiddenAlias := &Group{Available: true, Actions: offered, HiddenActions: map[string]struct{}{"read_mailbox": {}}}
-	if _, _, err := resolve(hiddenAlias, "sessions", "ReadMailbox", false); !errors.Is(err, ErrUnknownAction) {
-		t.Fatalf("hidden alias was newly submittable: %v", err)
-	}
-	if _, historical, err := resolve(hiddenAlias, "sessions", "read_mailbox", true); err != nil || historical.RPCMethod != read.RPCMethod {
-		t.Fatalf("hidden admitted alias lost its RPC route: %+v, %v", historical, err)
+	if _, _, err := resolve(&Group{Available: true, Actions: offered}, "sessions", "read_mailbox", false); !errors.Is(err, ErrUnknownAction) {
+		t.Fatalf("legacy alias remained submittable: %v", err)
 	}
 
-	conflictingProfiles := &Group{ActionProfileOverrides: map[string][]string{
-		"ReadMailbox": {"caller"}, "read_mailbox": {"service"},
-	}}
-	if _, err := ApplyActionProfileOverrides(conflictingProfiles, actions); err == nil {
-		t.Fatal("accepted conflicting profile settings through Action aliases")
+	legacyProfile := &Group{ActionProfileOverrides: map[string][]string{"read_mailbox": {"caller"}}}
+	if _, err := ApplyActionProfileOverrides(legacyProfile, actions); err == nil {
+		t.Fatal("accepted a profile override under a legacy alias")
 	}
-	hiddenDirect := &Group{
-		HiddenActions: map[string]struct{}{"read_mailbox": {}},
-		DirectTools:   map[string]*string{"ReadMailbox": nil},
-	}
-	if _, err := ApplyActionProfileOverrides(hiddenDirect, actions); err == nil {
-		t.Fatal("accepted a direct tool hidden through its RPC alias")
+	legacyDirect := &Group{DirectTools: map[string]*string{"read_mailbox": nil}}
+	if _, err := ApplyActionProfileOverrides(legacyDirect, actions); err == nil {
+		t.Fatal("accepted a direct tool under a legacy alias")
 	}
 }
 

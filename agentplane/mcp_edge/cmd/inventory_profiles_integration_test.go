@@ -28,7 +28,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	callerProfile := "caller-inventory"
 	const serviceProfile = "service-inventory"
 	policy.SeedDatabasePolicySet(t, "inventory", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions("environments", "list"),
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions("environments", "ListEnvironments"),
 		ExecutionProfileId: &callerProfile,
 	}}}}})
 	policy.GrantIdentityPolicy(t, caller, "inventory")
@@ -67,7 +67,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 			"request": map[string]any{
 				"idempotency_key": uuid.NewString(), "execution_profile_id": profile,
 				"title":     "Read one page of Environment inventory",
-				"action":    map[string]string{"group": "environments", "name": "list"},
+				"action":    map[string]string{"group": "environments", "name": "ListEnvironments"},
 				"arguments": map[string]int{"limit": 10},
 			},
 			"respond_with": "receipt",

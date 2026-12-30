@@ -19,7 +19,6 @@ service CatalogService {
   rpc PutItem(PutItemRequest) returns (PutItemResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      name: "save"
       description: "Save an item."
     };
   }

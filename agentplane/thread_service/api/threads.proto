@@ -43,7 +43,6 @@ service ThreadService {
   rpc ReadThreadMessage(ReadThreadMessageRequest) returns (ReadThreadMessageResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      name: "read_message"
       description: "Read one message at a specific revision or omit revision for the latest."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -51,7 +50,6 @@ service ThreadService {
   rpc PostThreadMessage(PostThreadMessageRequest) returns (PostThreadMessageResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      name: "post_message"
       description: "Post to the thread as the calling Identity."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -59,7 +57,6 @@ service ThreadService {
   rpc EditThreadMessage(EditThreadMessageRequest) returns (EditThreadMessageResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      name: "edit_message"
       description: "Replace your own message at the expected revision. Reread on conflict."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;

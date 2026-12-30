@@ -300,11 +300,10 @@ type actionSummary struct {
 	InputSchemaValidation schemaValidationView    `json:"input_schema_validation"`
 }
 
-// Advertise the UID-only form on both direct tools and Action discovery.
-// The Action Service still validates legacy names on queued requests and retries.
+// Advertise the UID-only form on the canonical direct tool and Action discovery entry.
 func toolInputSchema(group string, action *pb.Action) *structpb.Struct {
 	schema := action.GetInputSchema()
-	if group != "sessions" || (action.GetName() != "CreateSession" && action.GetName() != "create") {
+	if group != "sessions" || action.GetName() != "CreateSession" {
 		return schema
 	}
 	schema = proto.CloneOf(schema)

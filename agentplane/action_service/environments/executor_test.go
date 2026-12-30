@@ -27,7 +27,7 @@ import (
 func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
-	list := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-1"})
+	list := requestFor("ListEnvironments", map[string]any{"limit": 7, "page_token": "cursor-1"})
 	list.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY}
 	listOutcome, err := executor.Attempt(t.Context(), list)
 	if err != nil || listOutcome.State != store.ExecutionSucceeded {
@@ -47,7 +47,7 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 		t.Fatalf("ListEnvironments result = %s, want one item and next_page_token", listOutcome.Result)
 	}
 
-	getOutcome, err := executor.Attempt(t.Context(), requestFor("get", map[string]any{
+	getOutcome, err := executor.Attempt(t.Context(), requestFor("GetEnvironment", map[string]any{
 		"environment_uid": "environment-uid-1",
 	}))
 	if err != nil || getOutcome.State != store.ExecutionSucceeded {
@@ -64,7 +64,7 @@ func TestResumeForwardsRecordedCallerExactTargetAndOpaquePrecondition(t *testing
 		Outcome:        environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
-	outcome, err := executor.Attempt(t.Context(), requestFor("resume", map[string]any{
+	outcome, err := executor.Attempt(t.Context(), requestFor("ResumeEnvironment", map[string]any{
 		"environment_uid": "environment-uid-1",
 		"resume_token":    "opaque-generation-bound-token",
 	}))
@@ -117,7 +117,7 @@ func TestResumePreservesRPCStatusAndLifecycleDetails(t *testing.T) {
 			}
 			backend := &serviceexectest.RecordingBackend{T: t, ResumeErr: resumeStatus.Err()}
 			executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc, grpc.ChainUnaryInterceptor(actionstatus.Mark))
-			outcome, err := executor.Attempt(t.Context(), requestFor("resume", map[string]any{
+			outcome, err := executor.Attempt(t.Context(), requestFor("ResumeEnvironment", map[string]any{
 				"environment_uid": "environment-uid-1",
 				"resume_token":    "opaque-generation-bound-token",
 			}))
@@ -139,7 +139,7 @@ func TestResumePreservesRPCStatusAndLifecycleDetails(t *testing.T) {
 func TestServiceProfileResumesTheEnvironmentWithTheAdmittedToken(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
-	request := requestFor("resume", map[string]any{
+	request := requestFor("ResumeEnvironment", map[string]any{
 		"environment_uid": "environment-uid-1", "resume_token": "persisted-token",
 	})
 	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
@@ -169,13 +169,13 @@ func TestServiceProfileCreatesAndDeletes(t *testing.T) {
 	}
 	profile := &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
 	args["preset"] = "forged"
-	spoof := requestFor("create", args)
+	spoof := requestFor("CreateEnvironment", args)
 	spoof.ExecutionProfile = profile
 	if out, err := executor.Attempt(t.Context(), spoof); backend.GotCreate != nil || err == nil && out.State == store.ExecutionSucceeded {
 		t.Fatalf("forwarded an argument the Action omits: %+v, %v", out, err)
 	}
 	delete(args, "preset")
-	create := requestFor("create", args)
+	create := requestFor("CreateEnvironment", args)
 	create.ExecutionProfile = profile
 	out, err := executor.Attempt(t.Context(), create)
 	got := backend.GotCreate
@@ -184,7 +184,7 @@ func TestServiceProfileCreatesAndDeletes(t *testing.T) {
 		got.GetSpec().GetHarnessStoreUid() != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.Preset != nil {
 		t.Fatalf("create: %+v, %v, request %v", out, err, got)
 	}
-	remove := requestFor("delete", map[string]any{"environment_uid": serviceexectest.CommandID})
+	remove := requestFor("DeleteEnvironment", map[string]any{"environment_uid": serviceexectest.CommandID})
 	remove.ExecutionProfile = profile
 	out, err = executor.Attempt(t.Context(), remove)
 	if err != nil || out.State != store.ExecutionSucceeded || backend.GotDelete.GetEnvironmentUid() != serviceexectest.CommandID {
@@ -202,9 +202,9 @@ func volumeArguments() map[string]any {
 func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
-	request := requestFor("create_volume", volumeArguments())
+	request := requestFor("CreateVolume", volumeArguments())
 	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
-	pool := requestFor("get_storage_pool", map[string]any{"name": "builds"})
+	pool := requestFor("GetStoragePool", map[string]any{"name": "builds"})
 	pool.ExecutionProfile = request.ExecutionProfile
 	if outcome, err := executor.Attempt(t.Context(), pool); err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
 		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
@@ -246,8 +246,8 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
-	request := requestFor("get_storage_pool", map[string]any{"name": "builds"})
-	create := requestFor("create_volume", volumeArguments())
+	request := requestFor("GetStoragePool", map[string]any{"name": "builds"})
+	create := requestFor("CreateVolume", volumeArguments())
 	outcome, err := executor.Attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
 		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)

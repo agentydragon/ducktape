@@ -23,7 +23,7 @@ import (
 )
 
 func createRequest() store.ExecutionRequest {
-	return requestFor("create", map[string]any{
+	return requestFor("CreateSession", map[string]any{
 		"session_id": serviceexectest.SessionID, "identity": map[string]string{"uid": "test-identity-uid"},
 		"spec": map[string]any{"cwd": "/workspace", "instructions": "Investigate the child task.", "placement": map[string]any{"environment_hosted": map[string]any{"harness": "HARNESS_CLAUDE", "environment_uid": "environment-uid-1"}}},
 	})
@@ -69,7 +69,7 @@ func TestAttachForwardsOnlyUIDAndGeneration(t *testing.T) {
 	const uid = "33333333-3333-4333-8333-333333333333"
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &dispatcherpb.SessionDispatcherService_ServiceDesc)
-	outcome, err := executor.Attempt(t.Context(), requestFor("attach", map[string]any{"session_id": serviceexectest.SessionID, "expected_generation": "7", "environment_uid": uid}))
+	outcome, err := executor.Attempt(t.Context(), requestFor("AttachSession", map[string]any{"session_id": serviceexectest.SessionID, "expected_generation": "7", "environment_uid": uid}))
 	got := backend.GotAttach
 	if err != nil || outcome.State != store.ExecutionSucceeded || backend.GotGet != nil || got.GetEnvironmentUid() != uid || got.GetExpectedGeneration() != 7 || got.GetSessionId() != serviceexectest.SessionID {
 		t.Fatalf("attach=%v lookup=%v outcome=%+v err=%v", got, backend.GotGet, outcome, err)
@@ -88,7 +88,7 @@ func TestOpenUnknownOutcomeIsNotRetried(t *testing.T) {
 func TestSubmitInputForwardsTheCallerAndDurableCommandIdentity(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &dispatcherpb.SessionDispatcherService_ServiceDesc)
-	outcome, err := executor.Attempt(t.Context(), requestFor("submit_input", map[string]any{
+	outcome, err := executor.Attempt(t.Context(), requestFor("SubmitInput", map[string]any{
 		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "text": "Do the requested work.",
 	}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
@@ -116,7 +116,7 @@ func TestRetainedServiceAccountActionDoesNotReattributeOrReachBackend(t *testing
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &dispatcherpb.SessionDispatcherService_ServiceDesc)
 	uid := serviceexectest.CallerUID
-	request := requestFor("submit_input", map[string]any{})
+	request := requestFor("SubmitInput", map[string]any{})
 	request.Caller = store.ServiceAccountCaller{
 		Account: store.ServiceAccount{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName}, UID: &uid,
 	}
@@ -134,7 +134,7 @@ func TestAnIdentityCallersRequestIsDelegatedAsItsIdentity(t *testing.T) {
 	identity := &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}
 	backend := &serviceexectest.RecordingBackend{T: t, Identity: identity}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &dispatcherpb.SessionDispatcherService_ServiceDesc)
-	request := requestFor("submit_input", map[string]any{
+	request := requestFor("SubmitInput", map[string]any{
 		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "text": "Do the requested work.",
 	})
 	request.Caller = store.IdentityCaller{Identity: store.Identity{Name: identity.GetName(), UID: identity.GetUid()}}
@@ -172,7 +172,7 @@ func TestServiceProfileDispatchesBySessionWithoutEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := requestFor("change_model", map[string]any{
+	request := requestFor("ChangeModel", map[string]any{
 		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "model": "test-model",
 	})
 	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
@@ -200,7 +200,7 @@ func TestQueuedDispatchFactsSurviveTheDirectRead(t *testing.T) {
 		},
 	}}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, &dispatcherpb.SessionDispatcherService_ServiceDesc)
-	outcome, err := executor.Attempt(t.Context(), requestFor("get_dispatch", map[string]any{"command_id": serviceexectest.CommandID}))
+	outcome, err := executor.Attempt(t.Context(), requestFor("GetDispatch", map[string]any{"command_id": serviceexectest.CommandID}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}

@@ -51,24 +51,6 @@ func (g *Group) Register(name string, def catalog.ActionDefinition, run Handler)
 	return nil
 }
 
-// RegisterAlias adds an execution name for an existing Action without publishing another discovery entry.
-func (g *Group) RegisterAlias(alias, canonical string) error {
-	if alias == canonical {
-		return nil
-	}
-	if _, exists := g.handlers[alias]; exists {
-		return fmt.Errorf("duplicate action alias %s", alias)
-	}
-	definition, exists := g.actions[canonical]
-	if !exists {
-		return fmt.Errorf("cannot alias unknown action %s", canonical)
-	}
-	run := g.handlers[canonical]
-	g.handlers[alias] = run
-	g.definitions[alias] = definition
-	return nil
-}
-
 func (g *Group) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.ClientConnInterface) (any, error) {
 	name := r.Action.Name
 	run, ok := g.handlers[name]

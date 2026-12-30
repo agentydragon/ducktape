@@ -33,8 +33,8 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	const callerProfile, serviceProfile = "test-caller", "test-service"
 	policy.SeedDatabasePolicySet(t, "delegate-reads-and-create", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*resourcepb.ActionNames{
-			"environments": {Names: []string{"list", "get"}},
-			"sessions":     {Names: []string{"create"}},
+			"environments": {Names: []string{"ListEnvironments", "GetEnvironment"}},
+			"sessions":     {Names: []string{"CreateSession"}},
 		},
 		ExecutionProfileId: proto.String(callerProfile),
 	}}}}})

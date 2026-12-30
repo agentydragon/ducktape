@@ -24,15 +24,13 @@ service EnvironmentService {
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      name: "create"
-      description: "Create an Environment with an existing acting Identity. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
+      description: "Create an Environment with an existing acting Identity. Independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      name: "list"
       description: "List one page of Environments to choose a Session target. Caller Identity sees bound Environments and those covered by read grants. The Action Service profile can see the inventory with an inventory grant. Pass next_page_token as page_token under the same authority to continue. Empty pages are valid."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
@@ -45,7 +43,6 @@ service EnvironmentService {
   rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      name: "get"
       description: "Refresh an Environment by UID. NOT_FOUND can mean absent, replaced, or outside your visibility."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
@@ -96,7 +93,6 @@ service EnvironmentService {
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      name: "resume"
       description: "Request resume using the UID and resume_token from a fresh environments__GetEnvironment. Acceptance does not mean readiness. After an uncertain reply, refresh the descriptor before deciding whether to resume again."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
@@ -112,7 +108,6 @@ service EnvironmentService {
   rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      name: "delete"
       description: "Begin teardown of a suspended Environment by exact UID. Its retained Volumes become available after teardown."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
