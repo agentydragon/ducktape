@@ -65,3 +65,9 @@ writer to replicated storage placed on a laptop would need fencing first.
 
 One replica on the OVH nodes, `Recreate` strategy, no leader election. Deployment:
 `cluster/cdk8s/roaming_node_controller.py`. Tests: `bbr test //cluster/roaming_node_controller/...`.
+
+## Compatibility
+
+- **Runs:** one instance, namespace `roaming-node-controller` in the ducktape cluster.
+- **Cut:** `on rollout`.
+- **Outside:** the taint and label already on laptop Nodes.

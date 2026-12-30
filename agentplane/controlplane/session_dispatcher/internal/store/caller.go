@@ -34,8 +34,7 @@ type IdentityAttribution struct {
 func (*IdentityAttribution) isAttribution() {}
 
 // Attribution is the verified caller recorded with a row: an *IdentityAttribution or a
-// *ServiceAttribution. A row written only with legacy ServiceAccount or delegated-Identity
-// attribution reads as unattributed (nil) and cannot wake.
+// *ServiceAttribution. Every Session and Dispatch records one.
 type Attribution interface{ isAttribution() }
 
 // Caller is an admitted Dispatcher caller: a ServiceCaller or an IdentityCaller.

@@ -647,12 +647,6 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 		last.Dispatches[1].GetCommandId() != "test-first" || last.NextPageToken != "" || last.Coverage != dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS {
 		t.Fatalf("continued after admission and receipt update: %v", last)
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=999999 WHERE singleton"); err != nil {
-		t.Fatal("advance legacy cursor floor:", err)
-	}
-	if _, err := peers.component.ListSessionDispatches(authoritySVIDContext(t), &dispatcherpb.ListSessionDispatchesRequest{SessionId: id, PageToken: first.NextPageToken}); status.Code(err) != codes.OutOfRange {
-		t.Fatalf("continued below legacy cursor floor: %v", err)
-	}
 	fresh := page("", 0)
 	if len(fresh.Dispatches) != 4 || fresh.Dispatches[0].GetCommandId() != "test-later" || fresh.NextPageToken != "" || fresh.Coverage != dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS {
 		t.Fatalf("fresh retained-row enumeration: %v", fresh)

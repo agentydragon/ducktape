@@ -38,9 +38,10 @@ from tofu_controller.io.fluxcd.contrib.infra import (
     TerraformSpecVars,
 )
 
-from cluster.cdk8s import ducktape_flux, flux, tofu_state
+from cluster.cdk8s import flux, tofu_state
 from cluster.cdk8s.artifact_generators import artifact
 from cluster.cdk8s.flux import artifact_directory
+from cluster.cdk8s.manifest_roots import TF_GITOPS_ROOT
 from cluster.cdk8s.secret_ref import SecretKey
 
 NAMESPACE = "flux-system"
@@ -59,7 +60,7 @@ _RUNNER_RESOURCES = TerraformSpecRunnerPodTemplateSpecResources(
 
 def gitops_module(name: str) -> ArtifactGeneratorSpecArtifacts:
     """The artifact packaging the `tf/gitops/<name>` module, which its `gitops_terraform` CR reads."""
-    return artifact(f"tf-gitops-{name}", f"{ducktape_flux.TF_GITOPS_ROOT}/{name}")
+    return artifact(f"tf-gitops-{name}", f"{TF_GITOPS_ROOT}/{name}")
 
 
 def secret_env(name: str, key: SecretKey) -> TerraformSpecRunnerPodTemplateSpecEnv:

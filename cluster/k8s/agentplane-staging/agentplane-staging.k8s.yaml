@@ -15159,13 +15159,16 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: agentplane-accounts-ducktape-flux-reader
-  namespace: ducktape-flux
+  name: agentplane-accounts-agentplane-policy-reader
+  namespace: agentplane-staging
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: ducktape-flux-reader
+  name: agentplane-policy-reader
 subjects:
+  - kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: finance-agent
     namespace: agentplane-staging-k8s-accounts
@@ -15182,12 +15185,12 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: agentplane-accounts-agentplane-policy-reader
-  namespace: agentplane-staging
+  name: agentplane-accounts-ducktape-flux-reader
+  namespace: ducktape-flux
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: agentplane-policy-reader
+  name: ducktape-flux-reader
 subjects:
   - kind: ServiceAccount
     name: finance-agent
@@ -15551,6 +15554,20 @@ spec:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: send-to-public-coder
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - session:
+          operations:
+            - OPERATION_SEND_INBOX_MESSAGE
+          targetIdentity:
+            uid: a1e481d9-9c78-4a1d-a4f9-a095c8b5eb50
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: haku
@@ -15666,6 +15683,20 @@ spec:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: send-to-haku
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - session:
+          operations:
+            - OPERATION_SEND_INBOX_MESSAGE
+          targetIdentity:
+            uid: c2c9d940-d231-4f35-b7ca-f0e5805cd5a8
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: finance-agent
@@ -15752,6 +15783,20 @@ spec:
         resolve: Always
       ssh-reads:
         resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: send-to-finance-agent
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - session:
+          operations:
+            - OPERATION_SEND_INBOX_MESSAGE
+          targetIdentity:
+            uid: 20d365b2-aeff-46d4-8084-5557be9afb21
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
@@ -17454,6 +17499,10 @@ subjects:
     kind: ServiceAccount
     name: haku
     namespace: haku-sandbox
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: claude-ai
+    namespace: agentplane-staging
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet

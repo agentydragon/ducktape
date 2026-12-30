@@ -192,6 +192,8 @@ visual("test_dispatcher_queued_while_environment_wakes", "both", async (page, ca
   await capture({ checkpoint: "wake_composer_placeholder" });
   await page.getByRole("textbox", { name: "Message" }).fill("Please wake the Environment and continue.");
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  // The Drafts button is marked until the typed text has synced.
+  await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();
   await capture();
 });
 

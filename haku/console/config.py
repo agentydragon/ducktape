@@ -121,9 +121,7 @@ class ConsoleProcessConfig(BaseModel):
 
     # Shared haku-console Postgres database. Required: it holds canonical Operator identity and
     # pending browser login flow state — the console does not run without them. Both stores are
-    # always constructed; migrations are applied once at startup (see app.main). Historical
-    # tool-call and grant tables remain mapped for schema verification and data retention, but the
-    # application has no data readers or writers for them.
+    # always constructed; migrations are applied once at startup (see app.main).
     database_url: SecretStr = Field(
         description="PostgreSQL connection URI, normally postgresql://; the API and migrations select their own drivers."
     )

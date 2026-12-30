@@ -36,14 +36,13 @@ func (s *Service) watchDispatchWorkset(
 	defer endLease()
 
 	active, recent := s.DispatchLimits.GetActive(), s.DispatchLimits.GetRecentPerCategory()
-	resuming := token != ""
 	generation := s.Hub.Generation()
 	var previous *dispatcherpb.DispatchWorkset
 	for {
 		if !s.Hub.Connected() || generation != s.Hub.Generation() {
 			return status.Error(codes.Unavailable, "dispatcher workset updates disconnected")
 		}
-		workset, through, err := s.Store.ReadDispatchWorkset(leaseCtx, sessionID, caller, after, resuming, active, recent)
+		workset, through, err := s.Store.ReadDispatchWorkset(leaseCtx, sessionID, caller, after, active, recent)
 		if err != nil {
 			return watchEnd(ctx, leaseCtx, apiError(err))
 		}
@@ -59,7 +58,7 @@ func (s *Service) watchDispatchWorkset(
 			}
 			previous = workset
 		}
-		after, resuming = through, true
+		after = through
 		select {
 		case <-leaseCtx.Done():
 			return ctx.Err()

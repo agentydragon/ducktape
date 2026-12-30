@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strconv"
-	"strings"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/internal/resumetoken"
@@ -14,13 +12,12 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func dispatchPageDigest(sessionID string, caller store.Caller, frontier int64) [32]byte {
+func dispatchPageDigest(sessionID string, caller store.Caller) [32]byte {
 	scope := sessionWatchDigest(caller)
 	data, _ := json.Marshal(struct {
 		Resource, Session string
 		Scope             [32]byte
-		Frontier          int64
-	}{"session-dispatch-page-v1", sessionID, scope, frontier})
+	}{"session-dispatch-page-v1", sessionID, scope})
 	return resumetoken.Digest(data)
 }
 
@@ -40,28 +37,22 @@ func (s *Service) ListSessionDispatches(ctx context.Context, request *dispatcher
 	if limit == 0 {
 		limit = 25
 	}
-	var cursor store.DispatchPageCursor
+	var before int64
 	if token := request.GetPageToken(); token != "" {
 		if len(token) > 80 {
 			return nil, status.Error(codes.InvalidArgument, "invalid dispatch page token")
 		}
-		high, position, ok := strings.Cut(token, ".")
-		frontier, err := strconv.ParseInt(high, 10, 64)
-		if !ok || err != nil || frontier < 0 {
-			return nil, status.Error(codes.InvalidArgument, "invalid dispatch page token")
-		}
-		before, err := resumetoken.Decode(position, dispatchPageDigest(id, caller, frontier))
+		before, err = resumetoken.Decode(token, dispatchPageDigest(id, caller))
 		if err != nil || before <= 0 {
 			return nil, status.Error(codes.InvalidArgument, "invalid dispatch page token")
 		}
-		cursor = store.DispatchPageCursor{Before: before, Frontier: frontier}
 	}
-	response, next, err := s.Store.ReadDispatchPage(ctx, id, caller, int(limit), cursor)
+	response, next, err := s.Store.ReadDispatchPage(ctx, id, caller, int(limit), before)
 	if err != nil {
 		return nil, apiError(err)
 	}
-	if next.Before != 0 {
-		response.NextPageToken = strconv.FormatInt(next.Frontier, 10) + "." + resumetoken.Encode(next.Before, dispatchPageDigest(id, caller, next.Frontier))
+	if next != 0 {
+		response.NextPageToken = resumetoken.Encode(next, dispatchPageDigest(id, caller))
 	}
 	return response, nil
 }

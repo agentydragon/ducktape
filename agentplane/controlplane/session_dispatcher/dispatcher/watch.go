@@ -106,7 +106,6 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 	if err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
-	resuming := request.GetResumeToken() != ""
 	// Notifications carry the Session ID; only Environment scope needs every key.
 	changed, unsubscribe, err := s.subscribeDispatches(ctx, filter.GetSessionId())
 	if err != nil {
@@ -121,7 +120,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 	first := true
 	for {
 		generation := s.Hub.Generation()
-		batch, err := s.Store.ReadDispatchChanges(leaseCtx, filter, caller, last, resuming)
+		batch, err := s.Store.ReadDispatchChanges(leaseCtx, filter, caller, last)
 		if err != nil {
 			return watchEnd(ctx, leaseCtx, apiError(err))
 		}
@@ -141,8 +140,8 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 				return watchEnd(ctx, leaseCtx, err)
 			}
 		}
-		last, first, resuming = batch.Through, false, true
-		// Keep the durable cursor on reconnect and validate the retained legacy floor.
+		last, first = batch.Through, false
+		// After a listener reconnect, rescan from the durable cursor.
 		if s.Hub.Generation() != generation {
 			continue
 		}

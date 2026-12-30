@@ -22,10 +22,7 @@ func mailboxFixture(t *testing.T, sessionID string) *Store {
 var testMailboxLimits = MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
 
 func testMailboxMessage(key, body string) MailboxMessage {
-	return MailboxMessage{
-		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-		SenderEnvironmentName: "sender-environment", IdempotencyKey: key, Body: body,
-	}
+	return MailboxMessage{SenderIdentityUID: "00000000-0000-4000-8000-00000000b001", IdempotencyKey: key, Body: body}
 }
 
 func ownerCaller() IdentityCaller {
@@ -132,11 +129,6 @@ func TestMailboxSenderQuotaCountsOnlyUnacknowledgedMessages(t *testing.T) {
 	}
 	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("over", "x"), testMailboxLimits, service); !errors.Is(err, ErrMailboxQuota) {
 		t.Fatalf("over quota: %v", err)
-	}
-	renamed := testMailboxMessage("other-label", "x")
-	renamed.SenderIdentityName = "different-label"
-	if _, err := store.AppendMailboxMessage(ctx, "session-quota", renamed, testMailboxLimits, service); !errors.Is(err, ErrMailboxQuota) {
-		t.Fatalf("a new label bypassed the UID quota: %v", err)
 	}
 	// A retry of an accepted message is not new work, even at quota.
 	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("0", "x"), testMailboxLimits, service); err != nil {

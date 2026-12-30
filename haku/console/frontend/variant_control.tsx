@@ -2,7 +2,8 @@ import { SegmentedControl } from "@mantine/core";
 import type { JSX } from "react";
 
 import { ListDetailsIcon, ListIcon } from "./icons";
-import type { PreviewVariant } from "./tool_rendering/vocabulary";
+
+export type PreviewVariant = "compact" | "detailed";
 
 /** Brief↔Full detail selector: a plain list (compact) vs a list-with-detail-lines (detailed). It
  * belongs at the **top** of a card, because switching to Full grows content below it and the

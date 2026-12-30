@@ -53,8 +53,6 @@ export interface LocalCommandSnapshot {
   error: string | null;
   /** How the watch of commands still queued or delivering stands, null while none is watched. */
   dispatchWatch: DispatchWatchStanding | null;
-  /** Sticky warning that an older Dispatcher cursor crossed the retained compatibility floor. */
-  dispatchWatchCoverageLost: boolean;
 }
 
 /** Until a connection applies a checkpoint it stands as connecting, so the commands' states may be out of date. */
@@ -90,7 +88,6 @@ interface WatchCursor {
 interface WatchState extends WatchCursor {
   // Keep the latest cursor in the original fields for older tabs. Only retain siblings of the current partition.
   siblings?: WatchCursor[];
-  coverageLost: boolean;
 }
 interface Outbox {
   pending: Map<string, LocalCommand>;
@@ -237,10 +234,9 @@ export class LocalCommands {
     inputEchoes: [],
     error: null,
     dispatchWatch: null,
-    dispatchWatchCoverageLost: false,
   };
   private copies = new Map<string, LocalCommand | Echo>();
-  private watch: WatchState = { commandIds: [], token: null, coverageLost: false };
+  private watch: WatchState = { commandIds: [], token: null };
   private readonly listeners = new Set<() => void>();
   private channel?: BroadcastChannel;
   readonly ready: Promise<void>;
@@ -319,7 +315,7 @@ export class LocalCommands {
         commands.set(row.commandId, value);
       }
       const texts = new Map(inputs.map(({ commandId, text }) => [commandId, { commandId, text }]));
-      const watch = saved ?? { commandIds: [], token: null, coverageLost: false };
+      const watch = saved ?? { commandIds: [], token: null };
       const data: Outbox = { pending: new Map(commands), echoes: new Map(texts), watch, copies: new Map(this.copies) };
       for (const id of [...commands.keys(), ...texts.keys()]) data.copies.delete(id);
       const result = apply(data);
@@ -348,7 +344,6 @@ export class LocalCommands {
           commands: next,
           inputEchoes,
           error: null,
-          dispatchWatchCoverageLost: this.snapshot.dispatchWatchCoverageLost || data.watch.coverageLost,
         });
       }
       if (changed) {
@@ -542,7 +537,6 @@ export class LocalCommands {
         data.watch = {
           commandIds: canonicalDispatchCommandIds(ids),
           token,
-          coverageLost: latest.coverageLost,
           siblings: [latest, ...siblings].filter(
             (cursor) => cursor.token && filters?.has(JSON.stringify(cursor.commandIds)) && !sameFilter(cursor, ids)
           ),
@@ -557,22 +551,6 @@ export class LocalCommands {
   setDispatchWatch(standing: DispatchWatchStanding | null): void {
     if (this.snapshot.dispatchWatch !== standing) this.publish({ dispatchWatch: standing });
   }
-  async recordDispatchWatchCoverageLoss(ids: readonly string[] = []): Promise<void> {
-    this.publish({ dispatchWatchCoverageLost: true });
-    try {
-      await this.transaction((data) => {
-        data.watch = {
-          ...data.watch,
-          coverageLost: true,
-          token: sameFilter(data.watch, ids) ? null : data.watch.token,
-          siblings: data.watch.siblings?.filter((cursor) => !sameFilter(cursor, ids)),
-        };
-      });
-    } catch (error) {
-      this.reportStorageFailure(error);
-    }
-  }
-
   async observeCommandIds(ids: ReadonlySet<string>): Promise<void> {
     if (!ids.size) return;
     try {

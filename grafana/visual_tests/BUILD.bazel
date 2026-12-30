@@ -23,6 +23,7 @@ py_library(
         "//devinfra/testing:output_writer",
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:context",
+        "//testing/frontend_visual:page_capture",
         "@pypi//playwright",
         "@rules_python//python/runfiles",
     ],

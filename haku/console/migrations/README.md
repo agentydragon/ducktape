@@ -1,7 +1,7 @@
 # Console schema baseline
 
-Revision `0138` creates the current schema on a fresh PostgreSQL database. A database already
-at `0138` applies no DDL or data updates. Before restoring an older backup with this image,
+Revision `0138` is the baseline: it creates the whole schema on a fresh PostgreSQL database, and
+later revisions apply on top. A database already at `0138` runs only the later revisions. Before restoring an older backup with this image,
 use the pre-squash image to upgrade it to `0138`, including revocation of static Agent
 credentials. Never stamp an older database forward. Downgrade-to-base remains unsupported.
 

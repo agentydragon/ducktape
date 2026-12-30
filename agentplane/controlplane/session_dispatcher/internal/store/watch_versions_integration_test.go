@@ -8,8 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 func TestVersionWatchCheckpointWaitsForLowerAllocatedVersion(t *testing.T) {
@@ -23,7 +21,7 @@ func TestVersionWatchCheckpointWaitsForLowerAllocatedVersion(t *testing.T) {
 		}
 	}
 	caller := ServiceCaller{SPIFFEID: peertls.AppURI}
-	before, err := store.ReadDispatchChanges(ctx, filter, caller, 0, false)
+	before, err := store.ReadDispatchChanges(ctx, filter, caller, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +40,7 @@ func TestVersionWatchCheckpointWaitsForLowerAllocatedVersion(t *testing.T) {
 	result := make(chan DispatchChanges, 1)
 	failed := make(chan error, 1)
 	go func() {
-		batch, err := store.ReadDispatchChanges(ctx, filter, caller, before.Through, true)
+		batch, err := store.ReadDispatchChanges(ctx, filter, caller, before.Through)
 		result <- batch
 		failed <- err
 	}()
@@ -99,7 +97,7 @@ func TestVersionWatchSnapshotQueryDoesNotBlockDispatchWriter(t *testing.T) {
 	finished := make(chan result, 1)
 	caller := ServiceCaller{SPIFFEID: peertls.AppURI}
 	go func() {
-		batch, err := store.ReadDispatchChanges(ctx, filter, caller, 0, false)
+		batch, err := store.ReadDispatchChanges(ctx, filter, caller, 0)
 		finished <- result{batch, err}
 	}()
 	for {
@@ -138,40 +136,12 @@ func TestVersionWatchSnapshotQueryDoesNotBlockDispatchWriter(t *testing.T) {
 	}
 	// A read whose snapshot begins after that update must omit the newer row,
 	// rather than emit a frame token beyond its own CaughtUp checkpoint.
-	bounded, err := store.readDispatchChangesThrough(ctx, filter, caller, 0, got.batch.Through, false)
+	bounded, err := store.readDispatchChangesThrough(ctx, filter, caller, 0, got.batch.Through)
 	if err != nil || len(bounded.Changes) != 0 {
 		t.Fatalf("bounded read included post-frontier update: %+v %v", bounded, err)
 	}
-	next, err := store.ReadDispatchChanges(ctx, filter, caller, got.batch.Through, true)
+	next, err := store.ReadDispatchChanges(ctx, filter, caller, got.batch.Through)
 	if err != nil || len(next.Changes) != 1 || next.Changes[0].Version != writtenVersion || next.Changes[0].Dispatch.GetReason() != "test-concurrent-write" {
 		t.Fatalf("next batch missed concurrent write: %+v %v", next, err)
-	}
-}
-
-func TestDispatchReadersPreserveLegacyCursorFloor(t *testing.T) {
-	ctx := t.Context()
-	queue := testStore(t, 5)
-	filter := storeDispatchFilter("test-cursor-floor-session")
-	if _, err := enqueueWithSession(t, queue, ctx, filter.GetSessionId(), environmentUID, input("test-cursor-floor-command", "test-input")); err != nil {
-		t.Fatal(err)
-	}
-	const legacyFloor = int64(96822)
-	if _, err := queue.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=$1 WHERE singleton", legacyFloor); err != nil {
-		t.Fatal("preserve the legacy cursor floor:", err)
-	}
-	caller := ServiceCaller{SPIFFEID: peertls.AppURI}
-	if _, err := queue.ReadDispatchChanges(ctx, filter, caller, legacyFloor-1, true); status.Code(err) != codes.OutOfRange {
-		t.Fatalf("watch cursor below legacy floor: %v", err)
-	}
-	batch, err := queue.ReadDispatchChanges(ctx, filter, caller, legacyFloor, true)
-	if err != nil || batch.Through != legacyFloor || len(batch.Changes) != 0 {
-		t.Fatalf("watch cursor at legacy floor: %+v %v", batch, err)
-	}
-	if _, _, err := queue.ReadDispatchPage(ctx, filter.GetSessionId(), caller, 1, DispatchPageCursor{Before: 1, Frontier: legacyFloor - 1}); status.Code(err) != codes.OutOfRange {
-		t.Fatalf("page cursor below legacy floor: %v", err)
-	}
-	page, _, err := queue.ReadDispatchPage(ctx, filter.GetSessionId(), caller, 1, DispatchPageCursor{})
-	if err != nil || len(page.GetDispatches()) != 1 {
-		t.Fatalf("fresh page did not carry the legacy floor: %+v %v", page, err)
 	}
 }

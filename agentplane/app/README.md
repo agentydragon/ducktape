@@ -180,8 +180,7 @@ with `WatchDispatches`. The stream sends current Dispatch rows, then `CaughtUp`,
 rows and recurring checkpoints. The browser persists the opaque `resumeToken` after completing a fresh snapshot, then after applying
 each incremental frame, and sends it on reconnects with the same effective filter.
 Only the first `CaughtUp` of a fresh snapshot reconciles missing commands; incremental checkpoints leave
-unchanged commands alone. A cursor below the retained legacy floor returns `OUT_OF_RANGE`; the browser
-clears it and takes a fresh snapshot, retaining a visible warning that earlier Dispatcher changes may be unavailable.
+unchanged commands alone.
 A runner admission proves the command reached the runner journal. History supplies evidence of its effect.
 
 While the selected Session has a live Dispatcher workset, the browser checks attempted commands with

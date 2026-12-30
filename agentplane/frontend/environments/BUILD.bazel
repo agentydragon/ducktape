@@ -156,6 +156,7 @@ ts_library(
         "backend.tsx",
         "launch_storage.tsx",
         "list.tsx",
+        "summarized_fields.tsx",
         "volumes.tsx",
     ],
     tsconfig = TSCONFIG,
@@ -182,7 +183,7 @@ ts_library(
         "//agentplane/frontend/actions:policy",
         "//agentplane/frontend/app_config:client",
         "//agentplane/frontend/environments:environment_status",
-        "//agentplane/frontend/identities:summary",
+        "//agentplane/frontend/policy:effective_sets",
         "//agentplane/frontend/policy:watch",
         "//agentplane/frontend/references:links",
         "//agentplane/frontend/sessions:live",
@@ -198,6 +199,7 @@ ts_library(
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
         "//agentplane/proto:volume_pb",
+        "//util/frontend:disclosure",
     ],
 )
 

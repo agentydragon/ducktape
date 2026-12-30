@@ -56,7 +56,6 @@ py_library(
         "//haku/console/identity:agent",
         "//haku/console/identity:operator_identity",
         "//util:sqlalchemy_types",
-        "@ducktape_haku//haku/console:tool_calls",
         "@pypi//sqlalchemy",
     ],
 )
@@ -103,7 +102,7 @@ py_test(
         "//haku/console/identity:operator_identity",
         "//testing:postgres",
         "//testing:postgres_fixtures",
-        "@ducktape_haku//haku/console:tool_calls",
+        "//util:alembic_upgrade",
         "@pypi//alembic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -162,30 +161,6 @@ genrule(
     outs = ["openapi.json"],
     cmd = "$(location :export_schema_bin) > $@",
     tools = [":export_schema_bin"],
-    visibility = ["//haku/console/frontend:__pkg__"],
-)
-
-py_library(
-    name = "export_tool_call_schema",
-    srcs = ["export_tool_call_schema.py"],
-    deps = [
-        "@ducktape_haku//haku/console:tool_calls",
-        "@pypi//pydantic",  # keep: the shared module leaves pydantic to its consumers
-    ],
-)
-
-# Prints the ToolCallRecord JSON Schema for the frontend's declared schema artifact.
-py_binary(
-    name = "export_tool_call_schema_bin",
-    main_module = "haku.console.export_tool_call_schema",
-    deps = [":export_tool_call_schema"],
-)
-
-genrule(
-    name = "tool_call_record_schema",
-    outs = ["tool_call_record.schema.json"],
-    cmd = "$(location :export_tool_call_schema_bin) > $@",
-    tools = [":export_tool_call_schema_bin"],
     visibility = ["//haku/console/frontend:__pkg__"],
 )
 

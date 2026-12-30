@@ -96,6 +96,15 @@ Different runtime (Android via nix-on-droid, not NixOS/home-manager) — see
 | -------- | ------- | ----------------------------------------------- |
 | `pixel6` | Android | Phone, via nix-on-droid — see `droid/README.md` |
 
+## Compatibility
+
+Covers these configs, `ansible/`, and everything installed from `artifact-pins.json`, such as `claude-hook` and the
+`agentplane` CLI.
+
+- **Runs:** the hosts above, the Ansible hosts, and Claude Code web sessions.
+- **Cut:** 7 days after the new version's pin or config lands on `devel`. A host not switched since may break until
+  it is switched.
+
 ## Common Commands
 
 ```bash

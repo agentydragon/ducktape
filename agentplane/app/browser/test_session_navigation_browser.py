@@ -11,10 +11,17 @@ from agentplane.app.browser.session_browser_helpers import recording_requests, s
 from agentplane.app.browser.session_browser_navigation_helpers import Navigation, _seed_navigation_sessions
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_source import ENVIRONMENT, SESSION, ReplicationSource
-from agentplane.app.testing.session_browser import BrowserApp, SessionBrowser, create_browser_session, message_composer
+from agentplane.app.testing.session_browser import (
+    BrowserApp,
+    SessionBrowser,
+    create_browser_session,
+    freeze_page_clock,
+    message_composer,
+)
 from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.frontend.sessions.testing.history_interactions import expect_projected_cursor
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_pb2
@@ -29,6 +36,7 @@ async def test_archived_session_page_survives_deleted_environment_and_reload(
     history: History,
     session_source: ReplicationSource,
     environment: EnvironmentCluster,
+    gateway_service: DispatcherProcess,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     page = review_view.page
@@ -36,7 +44,9 @@ async def test_archived_session_page_survives_deleted_environment_and_reload(
     await create_browser_session(session_dispatcher, session_id, session_source, environment)
     await history.set_attached(session_id, session_source.attached)
     await history.record(session_id, session_source.entries)
-    await environment.remove_environment()
+    # Dispatcher records why the Session failed as whichever it sees first: the deletion, or a delivery
+    # attempt against what remains. Stopped across the deletion, it sees that first.
+    await gateway_service.restart(while_stopped=environment.remove_environment)
     await store.rename(session_id, "Test archived session")
     async with browser_app as (app, ingress):
         await app.login(page)
@@ -66,6 +76,7 @@ async def test_archived_session_page_survives_deleted_environment_and_reload(
         await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
         await expect(page.get_by_role("img", name="Streaming", exact=True)).to_have_count(0)
         await expect(page.get_by_role("img", name="Incomplete", exact=True)).to_have_count(1)
+        await freeze_page_clock(page)
         await page.reload()
         await expect(page).to_have_url(url)
         await expect_projected_cursor(page, session_source.entries[-1].cursor)

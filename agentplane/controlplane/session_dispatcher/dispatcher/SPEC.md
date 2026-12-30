@@ -20,9 +20,8 @@ The database URL comes from the explicit runtime Secret input
   own SVID. Live credential and Identity UID resolution accepts standing credentials with no
   Environment or Pod, so no Environment attachment is required.
 - Request fields never assert caller identity. A service principal carries no fabricated account
-  UID or Pod, and certificate-plus-bearer authentication is refused. Historical Session and Dispatch
-  records attributed only to a ServiceAccount or a delegated Identity stay readable as unattributed
-  and cannot wake.
+  UID or Pod, and certificate-plus-bearer authentication is refused. Every Session and Dispatch record
+  names its creator or actor; a read refuses a row that names neither.
 - Creator/broker identity is retained for provenance, not Session ownership. The exact Identity
   creator may recover only its matching `CreateSession` receipt; that narrow retry authority does not
   grant `GetSession`, command, cancellation or watch access to the resulting Session.
@@ -171,8 +170,8 @@ Acknowledging an entry advances the acknowledgement cursor and keeps the payload
 time-based expiry or total entry cap. Expiring a provider's source data leaves the mailbox copy intact.
 See [mailbox limits and retention](../../../plans/task_dag.md#dispatcher_mailbox_limits--consider-mailbox-entry-limits-and-retention).
 
-`AppendMailboxMessage` is the direct-message path. It accepts sender
-identity, sender idempotency key, and message body, then applies sender access policy and the
+`AppendMailboxMessage` is the direct-message path for Identity callers. It takes the sender
+Identity from the caller, accepts a sender idempotency key and message body, then applies sender access policy and the
 per-sender unacknowledged-message quota. Both paths use the mailbox admission check and append to
 the same cursor sequence.
 
@@ -187,7 +186,7 @@ providers retry their appends. Reads stay available.
   Dispatcher matches Sessions, Dispatches and handoffs to an Environment by UID alone. A name comes from an
   authoritative UID lookup.
   `Session.placement_generation` fences delivery and handoff. Generation starts at one, advances on native handoff
-  and survives Runtime restart. Older servers omit it.
+  and survives Runtime restart.
 - Central sampler V1 keeps today's Environment-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an Environment.
@@ -291,7 +290,7 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   no evidence of Runner admission.
 - WatchDispatches applies the retained Session read scope to current rows, authorizes
   every request, and resumes from an opaque filter-bound version token. The token carries no caller identity;
-  a filter mismatch returns `INVALID_ARGUMENT`, and a cursor below the retained legacy floor returns `OUT_OF_RANGE`.
+  a filter mismatch returns `INVALID_ARGUMENT`.
 - Commands name the Session. Dispatcher resolves the exact placement from its Session record.
 - Queued-command admissions recheck caller, Session existence and target Environment binding in the same
   PostgreSQL transaction that appends work, including internal admissions and privileged backends. A row lock
@@ -309,7 +308,7 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   quiescence and Runtime's admission barrier remain separate.
 - Automatic wake is attempted only when the live Environment has `spec.wakeOnSend: true`. The shared lifecycle service
   rechecks the target UID and retained caller: for an Identity caller, that the Environment acts as that live
-  Identity incarnation under its current `resumePolicy`; an unattributed row is never authorized.
+  Identity incarnation under its current `resumePolicy`.
   `wake_service_callers` is an automatic-only broker grant. An Action-attributed row is assessed
   as its verified service actor through the Dispatcher's exact service broker grant; its effective Identity
   remains in the row attribution for Session authority. These grants do not authorize explicit resume or
@@ -464,10 +463,8 @@ is a decimal string and changes on each row update. Use `GetDispatch` for indivi
 contains up to 25 rows and the maximum is 100.
 
 The first page fixes membership for later admissions. Receipt updates read at each page's snapshot
-do not change the order. The continuation token binds the position and version frontier to the
-Session and read scope. It also carries the retained legacy cursor floor: tokens below that floor
-return `OUT_OF_RANGE` and must restart from the first page. The floor remains fixed after deletion
-readers are retired. An empty `next_page_token` completes the current-row enumeration.
+do not change the order. The continuation token binds the position to the Session and read scope.
+An empty `next_page_token` completes the current-row enumeration.
 `coverage=COVERAGE_RETAINED_DISPATCH_ROWS` includes current Dispatch rows. Absence cannot establish
 that a command was never accepted.
 Older servers return `UNIMPLEMENTED` for the RPC.
@@ -488,9 +485,8 @@ sole authored copy can release it only after a successful read that matches that
 Migration `00024` backfills each Dispatch with a sequence-backed version and installs database triggers
 that assign a fresh version on every later insert or update, including writes from older application
 images. The durable version sequence also distinguishes updates if a command ID is reused. The retained
-Session row supplies ownership and read scope. `dispatch_watch_retention.pruned_through` preserves the
-legacy global cursor floor so older resume tokens remain invalid after deletion readers are retired.
-The floor no longer advances.
+Session row supplies ownership and read scope. Dispatch rows are never deleted, so every resume token stays
+valid.
 
 `WatchDispatches` uses notifications from `postgres/wakeups.Hub` to wake versioned database reads. Each
 notification carries the Session ID; a Session-scoped watch wakes only for its own Session, an Environment-scoped
@@ -503,9 +499,7 @@ durable cursor so commits made during the disconnect are covered.
 
 The request and every response carry an opaque, versioned `resume_token` containing the last version and a
 digest of the request filter, but no principal. Every request performs ordinary authorization. A token used
-with another filter returns `INVALID_ARGUMENT`. If its cursor is below the retained legacy cursor floor,
-the server returns `OUT_OF_RANGE` with resynchronization detail. The global floor is conservative: it can
-require a fresh snapshot even when the filtered scope had no deleted rows before it was recorded.
+with another filter returns `INVALID_ARGUMENT`.
 
 `CaughtUp` marks the checkpoint after the initial snapshot and each incremental read; it can appear more
 than once. Its token carries the read frontier even when changes at that frontier did not match the filter.
@@ -515,9 +509,7 @@ client resumes, advances the token past them.
 
 The App retains the cursor with its locally applied command receipts and effective filter. Reconnects
 resume from that cursor; recurring or resumed `CaughtUp` frames do not imply any unchanged command is
-missing. Only a fresh snapshot reconciles missing receipts. `OUT_OF_RANGE` clears the cursor and starts
-a fresh snapshot, while a visible coverage warning remains because earlier changes below the cursor floor
-are no longer available. The fresh snapshot includes current rows.
+missing. Only a fresh snapshot reconciles missing receipts.
 Callers hold the two cursors separately: `sessions/GetDispatch` answers for one command ID from
 the current row or a typed not-found, and `history_wait/wait_for_turn` advances a History cursor of its own.
 Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
@@ -525,10 +517,9 @@ before checkpointing a fresh snapshot, so an interrupted snapshot repeats missin
 
 **Sequence allocation is not commit order.** Before establishing a checkpoint, the reader takes a brief
 PostgreSQL `SHARE` lock on `dispatch`, so a writer that already allocated a lower version commits before
-the cursor advances. That transaction reads only the indexed version maximum and singleton retention
-floor, then commits. The batch query runs afterward with `version > after AND version <= through` in a
-separate read-only MVCC snapshot, which permits dispatch writers to proceed throughout the query. It
-rechecks the stable legacy floor in the same snapshot as the rows. Updates after the frontier may
+the cursor advances. That transaction reads only the indexed version maximum, then commits. The batch
+query runs afterward with `version > after AND version <= through` in a separate read-only MVCC snapshot,
+which permits dispatch writers to proceed throughout the query. Updates after the frontier may
 coalesce into the next batch.
 No transaction spans a stream send. Frontier transactions remain per stream: Hub wakeups coalesce per
 subscriber and have no shared notification epoch suitable for safely invalidating a replica-wide cache.
@@ -557,8 +548,8 @@ identical filter. An oversized `ListDispatches` gets `INVALID_ARGUMENT`.
 
 The first workset frame on every connection replaces the previous workset. Later replacements follow
 Session-specific Dispatch changes. A PostgreSQL listener interruption ends the stream with
-`UNAVAILABLE`. A resume token is scoped to the workset and Session; a token below the retained
-legacy cursor floor returns `OUT_OF_RANGE`. Clearing the token requests a new current snapshot.
+`UNAVAILABLE`. A resume token is scoped to the workset and Session. Clearing the token requests a new
+current snapshot.
 Omission from a workset gives no evidence that a command was unsent.
 
 ## Session resource

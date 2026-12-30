@@ -1,0 +1,49 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "publish",
+    srcs = ["publish.py"],
+    deps = ["//cluster/cdk8s:manifest_roots"],
+)
+
+py_library(
+    name = "render",
+    srcs = ["render.py"],
+    deps = ["//cluster/cdk8s:manifest_roots"],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//testing:git_repo",
+        "@pypi//pytest",
+    ],
+)
+
+py_test(
+    name = "test_publish",
+    srcs = ["test_publish.py"],
+    deps = [
+        ":conftest",
+        ":publish",
+        "//:conftest",
+        "//testing:git_repo",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_render",
+    srcs = ["test_render.py"],
+    deps = [
+        ":conftest",
+        ":publish",
+        ":render",
+        "//:conftest",
+        "//testing:git_repo",
+        "@pypi//pytest_bazel",
+    ],
+)
