@@ -231,8 +231,9 @@ only migrations already applied everywhere the app runs. Leave newer ones as sep
    - **Goose:** `000NN_baseline.sql`, where `NN` is the last squashed version.
    - **Alembic:** one file with the last squashed `revision` and `down_revision = None`.
    - Keep the history table and lock. Never edit or stamp a live ledger.
-2. Generate the baseline from a fresh database built by the old chain, not by hand. Include what a schema dump
-   leaves out: rows the migrations inserted, grants, publications and extensions.
+2. Write the baseline [for people to read](#readable-baselines), using a dump of a fresh database built by the old
+   chain as the reference, not as the text. Include what a schema dump leaves out: rows the migrations inserted,
+   grants, publications and extensions.
 3. Build one fresh database from the old chain and one from the new. Compare their dumps, ignoring random keys, and
    compare the seeded rows. They must match.
 4. Test a fresh install, and a database at version `NN` that already has rows: startup must change nothing.
@@ -244,6 +245,28 @@ only migrations already applied everywhere the app runs. Leave newer ones as sep
 6. Name the last commit with the old chain in the PR. Restoring an older backup needs it.
 
 Recheck open PRs for new migrations just before pushing.
+
+#### Readable baselines
+
+A baseline is the schema's source code. It should read as if someone had designed the current schema today, not like
+`pg_dump` output or a mechanical translation of it. The comparison in step 3 makes rewriting safe.
+
+- **Group by subject.** Keep each table's columns, constraints, indexes, functions and triggers together, in dependency
+  order. Move a foreign key out of its table only to break a cycle.
+- **Use the short form.** Inline primary keys, `NOT NULL`, `UNIQUE`, `REFERENCES` and `DEFAULT`. Write `CHECK` as a
+  person would: `kind IN ('a', 'b')`, not `((kind = ANY (ARRAY['a'::text, 'b'::text])))`. Drop redundant casts,
+  parentheses, `public.`, `OWNER TO`, `SET` lines and clauses that restate a default.
+- **Remove repetition.** In Alembic, use Python: functions per area, helpers for repeated columns and checks (`_uuid_pk()`,
+  `_timestamptz("created_at")`, `_nonempty("title")`), loops for triggers that differ only by table, and
+  constants for shared enums. In SQL, use domains or shared trigger functions only where the schema already has them.
+  Stop where a helper is harder to read than the lines it replaces.
+- **Don't import live models.** The baseline must not change when the ORM does.
+- **Comment the why** of a surprising constraint or trigger. Leave out the schema's history.
+- **Drop leftovers first.** Unused objects, and names that only reflect history (`haku_0113_...`), go in a normal
+  migration that is `on rollout` before the squash. Don't add code to a baseline just to preserve them.
+
+If step 3 finds a difference, fix the baseline; don't loosen the comparison. An existing baseline that reads like a dump
+is also a candidate: rewrite it in place at the same version, with the same checks.
 
 ### Docs
 
