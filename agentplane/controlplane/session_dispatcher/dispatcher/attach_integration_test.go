@@ -29,6 +29,18 @@ type handoffPeer struct {
 	inspections, restores atomic.Int32
 }
 
+type vanishAfterReservation struct {
+	*authorityInventory
+	lookups atomic.Int32
+}
+
+func (i *vanishAfterReservation) GetEnvironmentSnapshot(ctx context.Context, uid string) (EnvironmentSnapshot, bool, error) {
+	if i.lookups.Add(1) == 2 {
+		return EnvironmentSnapshot{}, false, nil
+	}
+	return i.authorityInventory.GetEnvironmentSnapshot(ctx, uid)
+}
+
 func (p *handoffPeer) InspectHandoff(_ context.Context, req *harnesshostpb.InspectHandoffRequest) (*harnesshostpb.InspectHandoffResponse, error) {
 	if p.inspections.Add(1) != 1 || !proto.Equal(req, p.inspect) {
 		return nil, status.Error(codes.InvalidArgument, "unexpected inspection")
@@ -117,26 +129,42 @@ func attachWithRestoreRetry(t *testing.T, ctx context.Context, queue *store.Stor
 	}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tls)))
 	harnesshostpb.RegisterHarnessHostServer(server, peer)
+	inventory := &vanishAfterReservation{authorityInventory: &authorityInventory{snapshot: destination, identity: testExecutionIdentity()}}
 	service := &Service{
-		Store: queue, DispatcherServices: sets.New(peertls.AppURI), Environments: &authorityInventory{snapshot: destination, identity: testExecutionIdentity()}, IdentityNames: identityNames(testExecutionIdentity()),
+		Store: queue, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory, IdentityNames: identityNames(testExecutionIdentity()),
 		Host: &HarnessHostClient{GatewayTarget: grpcserver.Serve(t, server), GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI), Timeout: 5 * time.Second},
 	}
 	req := &dispatcherpb.AttachSessionRequest{SessionId: id, ExpectedGeneration: 1, EnvironmentUid: destination.UID}
-	if _, err := service.AttachSession(ctx, req); status.Code(err) != codes.Unavailable {
-		t.Fatalf("first restore: %v", err)
+	if _, err := service.AttachSession(ctx, req); status.Code(err) != codes.NotFound {
+		t.Fatalf("destination loss after reservation: %v", err)
+	}
+	row, err := queue.GetSession(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := service.describeSession(ctx, row)
+	if err != nil || reloaded.GetHandoff().GetDestinationEnvironmentUid() != destination.UID ||
+		reloaded.GetHandoff().GetSourceGeneration() != 1 || reloaded.GetHandoff().GetPhase() != dispatcherpb.SessionHandoff_PHASE_RESERVED {
+		t.Fatalf("reloaded pending handoff: %v, %v", reloaded, err)
+	}
+	if inventory.lookups.Load() != 2 || peer.inspections.Load() != 1 || peer.restores.Load() != 0 {
+		t.Fatal("destination loss did not happen after reservation and before restore")
 	}
 	redirect := proto.CloneOf(req)
 	redirect.EnvironmentUid = uuid.NewString()
 	if _, err := service.AttachSession(ctx, redirect); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("redirected pending transfer: %v", err)
 	}
-	var attached *dispatcherpb.Session
-	for range 2 {
-		result, err := service.AttachSession(ctx, req)
-		if err != nil || result.GetSession().GetPlacementGeneration() != 2 || result.GetSession().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != destination.UID {
-			t.Fatalf("retry: %v, %v", result, err)
-		}
-		attached = result.GetSession()
+	if _, err := service.AttachSession(ctx, req); status.Code(err) != codes.Unavailable {
+		t.Fatalf("same-target retry after destination returns: %v", err)
+	}
+	result, err := service.AttachSession(ctx, req)
+	if err != nil || result.GetSession().GetPlacementGeneration() != 2 || result.GetSession().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != destination.UID {
+		t.Fatalf("same-target retry: %v, %v", result, err)
+	}
+	attached := result.GetSession()
+	if _, err := service.AttachSession(ctx, req); err != nil {
+		t.Fatalf("completed retry: %v", err)
 	}
 	if peer.inspections.Load() != 1 || peer.restores.Load() != 2 {
 		t.Fatal("retry replayed completed handoff steps")
