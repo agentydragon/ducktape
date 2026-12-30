@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import pytest_bazel
 from playwright.async_api import Page, Request, Route, expect
 
+from agentplane.app.browser.session_browser_helpers import recording_requests
 from agentplane.app.testing.history_requests import older_page_bound, window_read
 from agentplane.app.testing.session_browser import SessionBrowser, append_items, message_composer
 from agentplane.frontend.sessions.testing.history_interactions import (
@@ -38,18 +39,6 @@ def _openings(requests: list[Request]) -> list[Request]:
     return [
         request for request in requests if isinstance(window_read(request), history_service_pb2.ListSessionTurnsRequest)
     ]
-
-
-def _recording_requests(page: Page) -> list[Request]:
-    """Every request the page makes from now on."""
-    requests: list[Request] = []
-
-    # Playwright cannot register a builtin method such as `list.append` as a handler.
-    def record(request: Request) -> None:
-        requests.append(request)
-
-    page.on("request", record)
-    return requests
 
 
 @dataclass
@@ -102,7 +91,7 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
 
     # Opened now, the session is longer than its opening: older turns are still a page away.
-    requests = _recording_requests(page)
+    requests = recording_requests(page)
     await open_without_saved_history(page)
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
     await expect(page.get_by_text("Window message 129", exact=False)).to_be_visible()
@@ -196,7 +185,7 @@ async def test_a_session_shorter_than_the_eager_load_shows_in_full_without_a_scr
     await expect(history.get_by_role("status")).to_have_count(0)
     assert await history.evaluate("area => area.scrollHeight <= area.clientHeight")
 
-    requests = _recording_requests(page)
+    requests = recording_requests(page)
     await history.hover()
     await page.mouse.wheel(0, -10_000)
     await frames(page)
@@ -217,7 +206,7 @@ async def test_a_long_offline_gap_resumes_the_same_stream_without_losing_the_dra
     document = await page.evaluate_handle("document")
     await expect(page.locator(f'[data-projection-cursor="{source.entries[-1].cursor}"]')).to_have_count(1)
     reached = source.entries[-1].cursor
-    requests = _recording_requests(page)
+    requests = recording_requests(page)
 
     def following(request: Request) -> bool:
         return isinstance(window_read(request), history_service_pb2.FollowSessionRequest)
