@@ -268,7 +268,12 @@ message RuntimeProxy {
 
   // Presence enables Executor for the exact Identity bound to the Environment.
   message IdentityExecutor {
-    // Only Executor methods can be delegated.
+    option (buf.validate.message).cel = {
+      id: "identity_executor.delegated_methods"
+      message: "service_delegation must name Executor methods"
+      expression: "!has(this.service_delegation) || this.service_delegation.methods.size() > 0"
+    };
+    // Only Executor methods can be delegated. Executor has no Action methods, so the grant lists them.
     agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 1;
   }
   IdentityExecutor identity_executor = 11;

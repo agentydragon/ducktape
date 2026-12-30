@@ -4,6 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"buf.build/go/protovalidate"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -37,5 +42,21 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
 				t.Fatal("invalid EnvironmentService delegation was accepted")
 			}
 		})
+	}
+}
+
+// Executor has no Action methods, so an Executor grant delegates only what it lists.
+func TestExecutorDelegationNamesItsMethods(t *testing.T) {
+	executor := func(methods ...string) *environmentsconfig.RuntimeProxy_IdentityExecutor {
+		return &environmentsconfig.RuntimeProxy_IdentityExecutor{ServiceDelegation: &delegationconfig.ServiceDelegation{
+			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+			Methods: methods,
+		}}
+	}
+	if err := protovalidate.Validate(executor("/test.Executor/TestMethod")); err != nil {
+		t.Fatalf("an Executor grant naming a method was refused: %v", err)
+	}
+	if err := protovalidate.Validate(executor()); err == nil {
+		t.Fatal("an Executor grant naming no methods was accepted")
 	}
 }
