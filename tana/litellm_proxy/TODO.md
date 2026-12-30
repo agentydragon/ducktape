@@ -28,14 +28,13 @@ source-faithful to that evidence.
     `gaffer-private/tana/re`
   - if moving the adapter implementation to `gaffer-private`, define how the
     Ducktape image build consumes it without ad-hoc cross-repo state
-- Preserve richer finish reasons instead of returning only `stop` or
-  `tool_calls`.
+- Preserve richer finish reasons in non-streaming responses, which return only
+  `stop` or `tool_calls`. Streaming passes Tana's `finishReason` through.
 - Preserve cache usage metadata:
   - `cachedInputTokens`
   - `cacheCreationInputTokens`
   - provider-specific Anthropic cache creation metadata
 - Tighten tool-choice handling:
-  - `tool_choice: "none"`
   - forced named tool choices
   - legacy OpenAI `function_call`
   - `parallel_tool_calls` behavior
