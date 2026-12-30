@@ -174,13 +174,14 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
 
 ## Generated manifests
 
-Everything under `cluster/generated`, every `*.k8s.yaml` under `cluster/k8s` or
-`cluster/parked`, and files `.gitattributes` marks `linguist-generated=true` there are
-`bb run //cluster/cdk8s:generate_manifests` output: change the generator and regenerate
-(`//cluster/cdk8s:test_generate_manifests` fails on drift). For remote generation and patch retrieval,
-follow <../devinfra/buildbuddy/docs/remote.md#run-repository-writers-remotely-and-retrieve-a-patch>. A directory is under
+Generator output is not committed: everything under `cluster/generated`, every `*.k8s.yaml`
+under `cluster/k8s` or `cluster/parked`, and the generated `kustomization.yaml` files
+`.gitignore` lists. Change the generator and open the PR; CI renders the tree, comments the
+manifest diff, and publishes `devel`'s render to the `rendered` branch Flux deploys
+(<rendered/README.md>). To read a manifest locally, run
+`bb run //cluster/cdk8s:generate_manifests`; Git ignores what it writes. A directory is under
 `cluster/generated` exactly when the generator writes all of it. Layout rules above bind
 generated directories only where the generator has a knob. Invariants over generated
 objects are fleet rules or tests beside the generator, never new `cluster/validation/` tests
-reading committed output (that package keeps whole-graph checks and hand-written-directory
+(that package keeps whole-graph checks over the rendered tree and hand-written-directory
 tests). Conventions: <cdk8s/AGENTS.md>; design and what stays hand-written: <docs/cdk8s.md>.

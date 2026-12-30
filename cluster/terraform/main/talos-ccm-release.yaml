@@ -1,0 +1,35 @@
+# The Talos Cloud Controller Manager's Helm release: one declaration with two readers.
+# talos-ccm.tf renders it as the bootstrap inline manifest, and
+# cluster/cdk8s/talos_cloud_controller_manager.py emits the Flux HelmRelease that manages it
+# afterwards. Both install exactly what is written here.
+chart: talos-cloud-controller-manager
+repository: oci://ghcr.io/siderolabs/charts
+# Pinned so a chart bump cannot silently move defaults under either reader.
+version: 0.5.8
+values:
+  # Pin the CCM metrics/secure port explicitly. The chart's default is not stable across
+  # versions (0.5.4's values.yaml defaults to 10458, but the cluster is on 50258).
+  service:
+    port: 50258
+    containerPort: 50258
+  enabledControllers:
+    - cloud-node
+    - cloud-node-lifecycle
+    - node-csr-approval
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+    - key: node.cloudprovider.kubernetes.io/uninitialized
+      operator: Exists
+      effect: NoSchedule
+  transformations:
+    - name: ovh-nodes
+      nodeSelector:
+        - matchExpressions:
+            - key: topology.kubernetes.io/region
+              operator: In
+              values:
+                - hil
+      features:
+        publicIPDiscovery: true

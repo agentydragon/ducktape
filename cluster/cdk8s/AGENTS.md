@@ -237,10 +237,9 @@ helper, class or indirection.
 
 ## Testing a generator
 
-- **The snapshot is the only pin.** `//cluster/cdk8s:test_generate_manifests` regenerates
-  in memory, asserts every written file (including
-  `cluster/k8s/flux/kustomizations.k8s.yaml`) equals the committed one, and that
-  `cluster/generated` holds nothing else. No keep-lists: data deps carry both trees.
+- **No committed snapshot.** Generated output is not committed; the pull request's
+  rendered-manifests comment shows what a change does to the deployed tree
+  (<../rendered/README.md>).
 - **Invariants live beside the generator**: inspect cdk8s objects directly when their public
   properties expose the behavior under test. Synthesize only when checking serialized output
   or running an external consumer. Whole-environment tests can use

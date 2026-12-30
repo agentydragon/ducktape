@@ -1,14 +1,10 @@
-"""Pinning tests for the cdk8s manifest generators.
+"""Tests of the manifests the cdk8s generator writes (`:synthesized_manifests`).
 
-The generated-output snapshot (STYLE.md § Testing) over every file the generator writes:
-the committed files are the source of truth, and regeneration must reproduce them exactly.
-`GENERATED_ROOT` is closed in the other direction too, so a hand-added or stale file there
-fails; generated files beside hand-written ones under `HAND_WRITTEN_ROOT` or `PARKED_ROOT`
-are pinned only one way.
+Generated output is not committed: CI renders it to the `rendered` branch
+(cluster/rendered/README.md).
 """
 
 import os
-from difflib import unified_diff
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -22,15 +18,8 @@ from python.runfiles import Runfiles
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS
 from cluster.cdk8s.testing.manifests import find_resource
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 type ManifestsByPath = dict[Path, list[dict[str, Any]]]
-
-_REGENERATE = "regenerate with `bb run //cluster/cdk8s:generate_manifests` and commit the result"
-
-
-def _files(root: Path) -> set[str]:
-    return {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
 
 
 @pytest.fixture(scope="module")
@@ -310,50 +299,8 @@ def test_kvm_worker_keeps_privileged_actions_inside_the_guest(
 
 @pytest.fixture(scope="module")
 def checkout(runfiles: Runfiles) -> Path:
-    """The runfiles tree, which holds each committed file the data deps package at its repo path."""
+    """The runfiles tree, which holds the hand-written files the data deps package at their repo paths."""
     return Path(str(runfiles.root() / "ducktape/MODULE.bazel")).parent
-
-
-def test_committed_generated_files_match_the_generator(generated: Path, checkout: Path) -> None:
-    """Generated output need not be committed: Flux deploys CI's render (cluster/rendered/README.md).
-    A file that is committed all the same has a reader in the checkout, so it must not go stale."""
-    generated_files = _files(generated)
-    stale: list[str] = []
-    patch: list[str] = []
-    for relative in sorted(generated_files):
-        committed_path = checkout / relative
-        if not committed_path.is_file():
-            continue
-        before = committed_path.read_text(newline="")
-        after = (generated / relative).read_text(newline="")
-        if before == after:
-            continue
-        stale.append(relative)
-        patch.extend(
-            unified_diff(
-                before.splitlines(keepends=True),
-                after.splitlines(keepends=True),
-                fromfile=f"a/{relative}",
-                tofile=f"b/{relative}",
-            )
-        )
-    # CI uses the pinned generator, so its diff can be applied directly to repair drift.
-    if patch:
-        (undeclared_outputs_dir() / "generated-manifests.patch").write_text("".join(patch))
-
-    committed = {f"{GENERATED_ROOT}/{relative}" for relative in _files(checkout / GENERATED_ROOT)}
-    extra = sorted(committed - generated_files)
-
-    failures = []
-    if stale:
-        failures.append(f"Stale ({_REGENERATE}):\n" + "\n".join(stale))
-    if extra:
-        failures.append(
-            f"Committed under {GENERATED_ROOT} but not written by the generator; delete it, or keep a "
-            "directory holding a hand-written file whole under the hand-written root:\n" + "\n".join(extra)
-        )
-
-    assert not failures, "\n\n".join(failures)
 
 
 def test_tofu_state_cnpg_uses_the_runner_database_and_credentials(documents: list[dict[str, Any]]) -> None:
