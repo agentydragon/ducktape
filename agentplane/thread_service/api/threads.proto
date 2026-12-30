@@ -116,9 +116,12 @@ message SetThreadClosedRequest {
 message SetThreadClosedResponse {}
 
 message ListThreadsRequest {
-  // Exclusive thread ID. Threads are ordered by latest post or edit (creation if empty), then UUID, both descending.
+  // Threads are ordered by latest post or edit (creation if empty), then UUID, both descending.
   string after_thread_id = 1;
-  int32 limit = 2;
+  int32 limit = 2 [
+    (buf.validate.field).int32 = { gte: 0 lte: 100 },
+    (agentplane.proto.agent_field_description) = "Zero or omitted selects 20."
+  ];
   bool include_closed = 3;
 }
 message ListThreadsResponse { repeated Thread threads = 1; }
@@ -150,16 +153,14 @@ message ReadThreadRequest {
     (buf.validate.field).int32 = { gte: 0 lte: 100 },
     (agentplane.proto.agent_field_description) = "Zero or omitted selects 20."
   ];
-  // Unset returns the newest current messages, newest first.
   oneof cursor {
     int64 before_position = 3 [
       (buf.validate.field).int64.gt = 0,
       (agentplane.proto.agent_field_description) = "Copy a returned position to page backward."
     ];
-    // Return revisions in ascending change order, strictly after this number.
     int64 after_change = 4 [
       (buf.validate.field).int64.gte = 0,
-      (agentplane.proto.agent_field_description) = 'Use "0" to start or copy the last returned change to continue.'
+      (agentplane.proto.agent_field_description) = 'Exclusive. Use "0" to start or copy the last returned change to continue.'
     ];
   }
 }
@@ -194,7 +195,7 @@ message PostThreadMessageRequest {
   ];
   string body = 3 [
     (buf.validate.field).string = { min_bytes: 1 max_bytes: 32768 },
-    (agentplane.proto.agent_field_description) = "Nonblank UTF-8 text."
+    (agentplane.proto.agent_field_description) = "Not blank."
   ];
 }
 message PostThreadMessageResponse { Message message = 1; }
@@ -217,7 +218,7 @@ message EditThreadMessageRequest {
   ];
   string body = 5 [
     (buf.validate.field).string = { min_bytes: 1 max_bytes: 32768 },
-    (agentplane.proto.agent_field_description) = "Nonblank UTF-8 text."
+    (agentplane.proto.agent_field_description) = "Not blank."
   ];
 }
 message EditThreadMessageResponse { Message message = 1; }

@@ -25,12 +25,11 @@ import "google/protobuf/empty.proto";
 service SessionDispatcherService {
   option (agentplane.proto.action_group) = "sessions";
 
-  // The destination Session determines ownership. Source authorization happens
-  // asynchronously at the provider. A successful create can still be pending.
+  // Source authorization happens asynchronously at the provider.
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Use caller_identity to watch exactly one source (session, threads, actions or github). The caller must own the receiving Session's inbox. Choose a fresh idempotency_key and reuse the identical request on retry. An absent accepted field means pending. Lifetime is 1 to 30 days, default 7."
+      description: "Use caller_identity to watch exactly one source (session, threads, actions or github). The caller must own the receiving Session's inbox. Choose a fresh idempotency_key and reuse the identical request on retry. An absent accepted field means pending."
     };
   }
   // Operator-only launch helper for the authored Thread trial.
@@ -54,7 +53,7 @@ service SessionDispatcherService {
   rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Use caller_identity as the inbox owner to reset a watch's lifetime to 1 to 30 days from now (default 7). Supply the current version from GetSubscription. On ABORTED, recheck the watch before deciding whether to renew."
+      description: "Use caller_identity as the inbox owner to reset a watch's lifetime, counted from now. Supply the current version from GetSubscription. On ABORTED, recheck the watch before deciding whether to renew."
     };
   }
   rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {
@@ -80,14 +79,14 @@ service SessionDispatcherService {
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Queue a model change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied."
+      description: "Queue a model change for the Session's next turns under a caller-minted command_id. The result is a Dispatcher receipt, not proof that the change was applied."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Queue a reasoning-effort change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied."
+      description: "Queue a reasoning-effort change for the Session's next turns under a caller-minted command_id. The result is a Dispatcher receipt, not proof that the change was applied."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -95,7 +94,7 @@ service SessionDispatcherService {
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__GetDispatch`."
+      description: "Queue an interrupt for exactly the observed turn, named by its opaque turn ID, under a caller-minted command_id. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__GetDispatch`."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -131,11 +130,10 @@ service SessionDispatcherService {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "create"
-      description: "Create a Session with an explicit identity UID and initial spec including placement. Supply your own identity UID even for self. Submit input separately."
+      description: "Create a Session with an initial spec including placement. Submit input separately."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Retry with the same generation and exact destination after an uncertain response.
   rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
@@ -151,7 +149,6 @@ service SessionDispatcherService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Discovers current Sessions, including waiting and failed materialization.
   // Uses retained owner authority and does not contact the environment or History.
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
     option (agentplane.proto.action) = {
@@ -285,7 +282,7 @@ service SessionDispatcherService {
   rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Send a Session inbox message as yourself. Set session_id and message with body, idempotency_key and optional from_session (unverified reply address). Omit sender and Environment fields. Retry with identical input."
+      description: "Send a Session inbox message as yourself. Omit sender and Environment fields. Retry with identical input."
     };
   }
 }
@@ -550,10 +547,9 @@ message SetupThreadSubscriptionResponse {
 }
 
 message CreateSessionRequest {
-  // Caller-minted canonical lowercase nonzero UUID; never deliberately reuse it after deletion.
   string session_id = 1 [
     (buf.validate.field).string.uuid = true,
-    (agentplane.proto.agent_field_description) = "Mint a fresh lowercase, nonzero UUID. Never reuse it after deletion."
+    (agentplane.proto.agent_field_description) = "Mint a fresh nonzero UUID. Never reuse it after deletion."
   ];
   reserved 2, 5;
   reserved "sandbox", "sandbox_uid";
@@ -561,9 +557,9 @@ message CreateSessionRequest {
   optional string setup_script = 4;  // selected only at creation
   reserved 6, 7, 8;
   reserved "environment_hosted", "central_sampler", "initial_executor";
-  // Required Identity UID; Dispatcher ignores the name. A UID other than the target's live Identity
-  // fails creation (FAILED_PRECONDITION); one other than the retained Identity conflicts with an
-  // authorized retry (ALREADY_EXISTS). Naming the Identity does not authorize creation.
+  // A UID other than the target's live Identity fails creation (FAILED_PRECONDITION); one other than
+  // the retained Identity conflicts with an authorized retry (ALREADY_EXISTS). Naming the Identity
+  // does not authorize creation.
   agentplane.proto.Identity identity = 9 [
     (buf.validate.field).required = true,
     (agentplane.proto.agent_field_description) = "Supply the execution Identity UID even for yourself. The name is optional."
@@ -725,12 +721,11 @@ message GetSessionResponse {
 }
 
 message ListSessionsRequest {
-  // Maximum returned Sessions, 1-100; zero selects 50.
   uint32 limit = 1 [
     (buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
     (agentplane.proto.agent_field_description) = "Zero or omitted selects 50."
   ];
-  // Opaque continuation from a previous page. Carries no authority.
+  // Opaque; carries no authority.
   string page_token = 2 [(agentplane.proto.agent_field_description) = "Copy next_page_token from the previous page."];
 }
 
@@ -916,18 +911,18 @@ message MailboxMessage {
   // The sender's Environment UID at append time: taken from a direct workload credential,
   // absent for a delegated sender. An append request leaves every Environment field unset.
   string sender_environment_uid = 9;
-  // Unique per sender and Session mailbox.
-  string idempotency_key = 4;
-  // 1 to 32768 UTF-8 bytes.
-  string body = 5;
-  // The sender's own label for the Session it writes from; nothing verifies it.
-  optional string from_session = 6;
+  string idempotency_key = 4 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "Unique per sender and Session mailbox."
+  ];
+  // At most the Dispatcher's mailbox_message_body_limit_bytes.
+  string body = 5 [(buf.validate.field).string.min_bytes = 1];
+  optional string from_session = 6 [(agentplane.proto.agent_field_description) = "Your own label for the Session you write from, as a reply address. Nothing verifies it."];
 }
 
 message ReadMailboxRequest {
   string session_id = 1 [(buf.validate.field).string.min_len = 1];
   int64 after_cursor = 2 [(buf.validate.field).int64.gte = 0];
-  // 1-100; zero selects 50.
   uint32 limit = 3 [
     (buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
     (agentplane.proto.agent_field_description) = "Zero or omitted selects 50."
@@ -972,8 +967,8 @@ message AppendMailboxEventResponse {
 }
 
 message AppendMailboxMessageRequest {
-  string session_id = 1;
-  MailboxMessage message = 2;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
+  MailboxMessage message = 2 [(buf.validate.field).required = true];
 }
 
 message AppendMailboxMessageResponse {
@@ -1093,8 +1088,10 @@ message CancelSubscriptionResponse {
 message RenewSubscriptionRequest {
   SubscriptionRef subscription = 1 [(buf.validate.field).required = true];
   int64 version = 2 [(buf.validate.field).int64.gt = 0];
-  // From the time of renewal, 1 to 30 days. Defaults to 7.
-  optional int32 lifetime_days = 3 [(buf.validate.field).int32 = {gte: 1, lte: 30}];
+  optional int32 lifetime_days = 3 [
+    (buf.validate.field).int32 = {gte: 1, lte: 30},
+    (agentplane.proto.agent_field_description) = "Days, counted from renewal. 7 when absent."
+  ];
 }
 
 message RenewSubscriptionResponse {
@@ -1103,7 +1100,6 @@ message RenewSubscriptionResponse {
 
 message ListSubscriptionsRequest {
   string session_id = 1 [(buf.validate.field).string.min_len = 1];
-  // Exclusive. Pages hold at most 128 current records in increasing version order.
   int64 after_version = 2 [(buf.validate.field).int64.gte = 0];
   bool include_provider_status = 3 [(agentplane.proto.action_omit) = true];
 }

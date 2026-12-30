@@ -10,6 +10,7 @@ proto_library(
     srcs = ["notifications.proto"],
     visibility = ["//agentplane:__subpackages__"],
     deps = [
+        "//agentplane/proto:action_proto",
         "@protobuf//:timestamp_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
@@ -22,7 +23,10 @@ ts_proto_library(
     proto = ":notifications_proto",
     protoc_gen_options = {"rewrite_imports": "./buf/validate/validate_pb.js:./third_party/protovalidate"},
     visibility = ["//agentplane:__subpackages__"],
-    deps = ["//third_party/protovalidate:validate_pb"],
+    deps = [
+        "//agentplane/proto:action_pb",
+        "//third_party/protovalidate:validate_pb",
+    ],
 )
 
 py_proto_library_with_mypy_stubs(
@@ -39,5 +43,8 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb",
     proto = ":notifications_proto",
     visibility = ["//agentplane:__subpackages__"],
-    deps = ["@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate"],
+    deps = [
+        "//agentplane/proto:action_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+    ],
 )

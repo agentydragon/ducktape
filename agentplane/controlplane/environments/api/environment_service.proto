@@ -42,7 +42,6 @@ service EnvironmentService {
   rpc WatchEnvironments(WatchEnvironmentsRequest) returns (stream WatchEnvironmentsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Select an Environment by UID.
   rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
@@ -120,14 +119,14 @@ service EnvironmentService {
   }
   // Only pool inventory is also available to operators through the browser.
   rpc CreateStoragePool(CreateStoragePoolRequest) returns (CreateStoragePoolResponse);
-  // Identities with storage_pool read can get a pool by name. Keyed recovery requires a service writer.
+  // Requires storage_pool read.
   rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
       description: "Read a storage pool by name. Use its UID for volume allocation."
     };
   }
-  // Lists all pools for a manager or an Identity with storage_pool read.
+  // A manager or an Identity with storage_pool read may list pools.
   rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
@@ -180,17 +179,17 @@ message CreateEnvironmentRequest {
   string acting_identity_uid = 17 [(buf.validate.field).string.min_len = 1];
   // The app's preset this Environment was made from. The controller never resolves it.
   optional string preset = 9 [(agentplane.proto.action_omit) = true];
-  // Whether an incoming message may resume this Environment after suspension.
-  bool wake_on_send = 10;
-  // How long its runner must stay idle before the controller suspends the Environment; absent, never.
+  bool wake_on_send = 10 [(agentplane.proto.agent_field_description) = "Whether an incoming message may resume this Environment after suspension."];
   google.protobuf.Duration idle_suspend_after = 11 [(agentplane.proto.agent_field_description) = "Idle time before suspension, in seconds such as 1800s. Omit to disable automatic suspension."];
 }
 
 // What an Environment runs on. Workspace and harness store are Agentplane Volumes, whatever backend mounts them.
 message EnvironmentSpec {
   WorkspaceSource workspace = 1 [(buf.validate.field).required = true];
-  // Holds Session journals and harness state.
-  string harness_store_uid = 2 [(buf.validate.field).string.uuid = true];
+  string harness_store_uid = 2 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Volume that holds Session journals and harness state."
+  ];
   oneof backend {
     option (buf.validate.oneof).required = true;
     KubernetesPod kubernetes_pod = 3;
@@ -266,9 +265,8 @@ message SetEnvironmentIdentityRequest {
 message SetEnvironmentIdentityResponse {}
 
 message ListEnvironmentsRequest {
-  // Required, bounded to 1..100. Broad readers receive one page of the inventory.
   uint32 limit = 1 [(buf.validate.field).uint32 = { gte: 1 lte: 100 }];
-  // Opaque continuation for a broad reader. An Environment-owned account resolves one candidate.
+  // Opaque. An Environment-owned account resolves one candidate.
   string page_token = 2 [(agentplane.proto.agent_field_description) = "Copy next_page_token from the previous page."];
 }
 
@@ -660,9 +658,9 @@ message EnvironmentDescriptor {
 }
 
 message ResumeEnvironmentRequest {
-  // Opaque precondition for the Environment UID and wake generation observed by Discovery. Required
-  // for ordinary callers. A trusted direct Pod-bound operator broker may omit it to express a new
-  // operator intent; delegated actor authority never enables that path.
+  // Binds the Environment UID and wake generation observed by Discovery. A trusted direct Pod-bound
+  // operator broker may omit it to express a new operator intent; delegated actor authority never
+  // enables that path.
   string resume_token = 2 [(buf.validate.field).string = { min_len: 1 max_len: 2048 }, (agentplane.proto.agent_field_description) = "Copy the opaque token from a fresh environments__GetEnvironment for this UID."];
   string environment_uid = 4 [(buf.validate.field).string.min_len = 1];
 }
@@ -760,7 +758,7 @@ message GetStoragePoolRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
   // Optional. After losing a CreateStoragePool reply, a service writer can supply
   // its original key to match only the pool it created. Readers must omit this
-  // field. The GetStoragePool Action does not expose it.
+  // field.
   string create_idempotency_key = 2 [(agentplane.proto.action_omit) = true];
 }
 message GetStoragePoolResponse { StoragePool pool = 1; }
@@ -777,16 +775,15 @@ message UpdateStoragePoolResponse { StoragePool pool = 1; }
 message DeleteStoragePoolRequest { string uid = 1; }
 message DeleteStoragePoolResponse {}
 
-// Retry with the same UUID and identical request. The claim name is derived from the UUID.
+// The claim name is derived from the UUID.
 message CreateVolumeRequest {
   string uid = 1 [(buf.validate.field).string.uuid = true];
   reserved 2, 3, 4;
   reserved "storage_class";
   int64 capacity_bytes = 5 [
     (buf.validate.field).int64.gt = 0,
-    (agentplane.proto.agent_field_description) = "Positive decimal byte count as a string, e.g. 21474836480 for 20 GiB."
+    (agentplane.proto.agent_field_description) = "Bytes, e.g. 21474836480 for 20 GiB."
   ];
-  // Required for CreateVolume. Supply the exact UID of the storage pool.
   string pool_uid = 6 [(buf.validate.field).string.uuid = true];
   agentplane.proto.VolumePurpose purpose = 7 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];
   agentplane.proto.VolumeLayout layout = 8 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];

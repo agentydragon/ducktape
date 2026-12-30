@@ -340,15 +340,20 @@ proto_library(
     srcs = ["session.proto"],
     visibility = ["//visibility:public"],
     deps = [
+        ":action_proto",
         ":identity_proto",
         "@protobuf//:timestamp_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
 
 py_proto_library_with_mypy_stubs(
     name = "session_pb2",
     visibility = ["//visibility:public"],
-    deps = [":session_proto"],
+    deps = [
+        ":session_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
 )
 
 ts_proto_library(
@@ -356,10 +361,13 @@ ts_proto_library(
     copy_files = False,
     node_modules = "//:node_modules",
     proto = ":session_proto",
+    protoc_gen_options = {"rewrite_imports": "./buf/validate/validate_pb.js:./third_party/protovalidate"},
     visibility = ["//visibility:public"],
     deps = [
+        ":action_pb",
         ":environment_lifecycle_pb",
         ":identity_pb",
+        "//third_party/protovalidate:validate_pb",
     ],
 )
 
@@ -402,8 +410,10 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/proto/session",
     proto = ":session_proto",
     deps = [
+        ":action_go_proto",
         ":environment_lifecycle_go_proto",
         ":identity_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
     ],
 )
 
