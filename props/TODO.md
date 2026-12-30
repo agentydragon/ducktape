@@ -53,7 +53,6 @@
   `PROPS_REGISTRY_*` CI secrets go with it. Leaving it disabled indefinitely is the one
   outcome to avoid — a job that never runs stops being maintained but still looks live.
 
-- Sane story for applying migrations without full `db recreate` (direct `alembic upgrade head`)
 - Bulk specimen sync in `props db sync` from Bazel bundle artifacts (currently one-by-one via `sync-specimen`)
 
 ## Native Execution
