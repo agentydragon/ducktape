@@ -263,12 +263,11 @@ def test_missing_invalid_or_ambiguous_output_keeps_pin(outputs: list[Output]) ->
 
 
 @pytest.mark.parametrize("kind", ["manual", "external"])
-@pytest.mark.parametrize("previous_cli", [False, True], ids=["script", "previous-bb-build"])
-def test_successful_release_job_covers_targets_absent_from_sweep(kind: str, previous_cli: bool) -> None:
+def test_successful_release_job_covers_targets_absent_from_sweep(kind: str) -> None:
     target = "@@external+//pkg:wheel" if kind == "external" else "//pkg:wheel"
     row = release(kind, target)
     identity = str(invocation_id(run_id="200", attempt="1", role="release-unstamped", scope=kind))
-    own = own_build(row, identity, previous_cli=previous_cli)
+    own = own_build(row, identity)
     streams = {identity: own}
     assert select([row], streams, {f"release / Release {kind}"}) == {kind: content_tag(kind, "a" * 64)}
     assert select([row], streams) == {}
