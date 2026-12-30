@@ -12570,33 +12570,6 @@ spec:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: auto-approve-caller-identity
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - autoApprove:
-          callerIdentity: {}
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicyBinding
-metadata:
-  name: auto-approve-caller-identity
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    policySetRefs:
-      - name: auto-approve-caller-identity
-    subject:
-      allIdentities: true
-  referencePolicies:
-    policySets:
-      auto-approve-caller-identity:
-        resolve: Always
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: StoragePool
 metadata:
   name: hdd-local
