@@ -29,8 +29,9 @@ Every change is checked against an independent calculation, never a copy of the 
 - **Distributions:** fund capital-gain and return-of-capital payouts are implemented, or the
   products needing them rejected.
 - **Payments:** per-jurisdiction estimated-payment schedules (federal equal quarters,
-  California's unequal proportions) and the true-up, with the safe-harbor rule only as it
-  sets the amounts; no penalties.
+  California's unequal proportions) in place of `TaxAuthority`'s equal quarters of one
+  aggregate prior-year amount, with the safe-harbor rule only as it sets the amounts; no
+  penalties.
 - **SALT phase-out:** the SALT cap's income phase-out.
 - **NIIT:** net rental income becomes net investment income (`OrdinaryIncome` merges rent with
   wages today); Form 8960 line 9 deductions.
