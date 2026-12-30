@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -492,7 +493,7 @@ func (t *tools) namedReceipt(ctx context.Context, input namedRequest) (*pb.Actio
 		}
 		requestID = id
 	} else {
-		listed, err := t.core.ListActionRequests(ctx, &pb.ListActionRequestsRequest{IdempotencyKey: input.IdempotencyKey})
+		listed, err := t.core.QueryActionRequests(ctx, &pb.QueryActionRequestsRequest{IdempotencyKey: input.IdempotencyKey, FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"id"}}})
 		if err != nil {
 			return nil, requestError(err)
 		}

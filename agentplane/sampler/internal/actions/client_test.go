@@ -42,7 +42,7 @@ type actionsService struct {
 	submitted      *action_servicepb.SubmitActionRequestRequest
 	streams        chan chan *action_servicepb.WatchActionGroupsResponse
 	profileStreams chan chan *action_servicepb.WatchExecutionProfilesResponse
-	listKeys       []string
+	queryKeys      []string
 	watchCalls     int
 	watchRetry     bool
 	watchStarted   chan struct{}
@@ -128,7 +128,7 @@ func (s *actionsService) SubmitActionRequest(ctx context.Context, request *actio
 	}}, nil
 }
 
-func (s *actionsService) ListActionRequests(ctx context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
+func (s *actionsService) QueryActionRequests(ctx context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
 	if err := s.record(ctx); err != nil {
 		return nil, err
 	}
@@ -147,9 +147,9 @@ func (s *actionsService) ListActionRequests(ctx context.Context, request *action
 	}
 	key := request.GetIdempotencyKey()
 	s.mu.Lock()
-	s.listKeys = append(s.listKeys, key)
+	s.queryKeys = append(s.queryKeys, key)
 	s.mu.Unlock()
-	return &action_servicepb.ListActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{{
+	return &action_servicepb.QueryActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{{
 		Id: "018f4e32-6632-7e7f-83dd-7f90ccf84f69", IdempotencyKey: key,
 		State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING,
 	}}}, nil
@@ -256,8 +256,8 @@ func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) 
 		service.submitted.GetAction().GetName() != "run" {
 		t.Errorf("profiled submission was not preserved with its arguments: %v", service.submitted)
 	}
-	if len(service.listKeys) != 1 || service.listKeys[0] != "fixed-key" {
-		t.Errorf("recovery lookup keys = %v, want exactly fixed-key", service.listKeys)
+	if len(service.queryKeys) != 1 || service.queryKeys[0] != "fixed-key" {
+		t.Errorf("recovery lookup keys = %v, want exactly fixed-key", service.queryKeys)
 	}
 	if len(service.records) != 2 {
 		t.Fatalf("authenticated Action RPC count = %d, want Submit and Recover", len(service.records))

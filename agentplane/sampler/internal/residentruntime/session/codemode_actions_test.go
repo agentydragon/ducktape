@@ -176,7 +176,7 @@ func (s *codeModeActionService) GetActionRequest(ctx context.Context, request *p
 	return nil, status.Error(codes.NotFound, "unknown request")
 }
 
-func (s *codeModeActionService) ListActionRequests(ctx context.Context, request *pb.ListActionRequestsRequest) (*pb.ListActionRequestsResponse, error) {
+func (s *codeModeActionService) QueryActionRequests(ctx context.Context, request *pb.QueryActionRequestsRequest) (*pb.QueryActionRequestsResponse, error) {
 	if err := s.recordPeer(ctx); err != nil {
 		return nil, err
 	}
@@ -189,9 +189,9 @@ func (s *codeModeActionService) ListActionRequests(ctx context.Context, request 
 	}
 	receipt := proto.CloneOf(s.requests[key])
 	if receipt == nil {
-		return &pb.ListActionRequestsResponse{}, nil
+		return &pb.QueryActionRequestsResponse{}, nil
 	}
-	return &pb.ListActionRequestsResponse{ActionRequests: []*pb.ActionRequest{receipt}}, nil
+	return &pb.QueryActionRequestsResponse{ActionRequests: []*pb.ActionRequest{receipt}}, nil
 }
 
 func (s *codeModeActionService) WatchActionRequest(request *pb.WatchActionRequestRequest, stream grpc.ServerStreamingServer[pb.WatchActionRequestResponse]) error {

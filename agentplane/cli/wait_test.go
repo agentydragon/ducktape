@@ -117,11 +117,11 @@ func TestWaitWithTimeoutZeroReadsOnce(t *testing.T) {
 
 func TestWaitByKeyResolvesTheIDBeforeSessionAWatch(t *testing.T) {
 	fake, endpoint := newActionFake(t)
-	fake.listRequests = func(_ context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
+	fake.queryRequests = func(_ context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
 		if request.GetIdempotencyKey() != "test-key" {
 			t.Errorf("idempotency key = %q", request.GetIdempotencyKey())
 		}
-		return &action_servicepb.ListActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{
+		return &action_servicepb.QueryActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{
 			receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_RUNNING),
 		}}, nil
 	}
@@ -135,7 +135,7 @@ func TestWaitByKeyResolvesTheIDBeforeSessionAWatch(t *testing.T) {
 		t.Errorf("exit %d, want 0", code)
 	}
 	calls := fake.callLog()
-	if len(calls) != 2 || calls[0].method != "ListActionRequests" || calls[1].method != "WatchActionRequest" {
+	if len(calls) != 2 || calls[0].method != "QueryActionRequests" || calls[1].method != "WatchActionRequest" {
 		t.Errorf("calls = %+v; want key lookup then one watch", calls)
 	}
 }

@@ -110,7 +110,7 @@ describe("ActionRequests", () => {
     await expect(
       listActionRequests(
         undefined,
-        rpcFetch([rpcRoute(ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
+        rpcFetch([rpcRoute(ActionService.method.queryActionRequests, () => ({ actionRequests: [row] }))])
       )
     ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
   });
@@ -122,8 +122,8 @@ describe("ActionRequests", () => {
     const listed = await listActionRequests(
       ActionState.DECISION_PENDING,
       rpcFetch([
-        rpcRoute(ActionService.method.listActionRequests, (request) => {
-          cursors.push(request.cursor || null);
+        rpcRoute(ActionService.method.queryActionRequests, (request) => {
+          cursors.push(request.page.case === "cursor" ? request.page.value : null);
           return pages[cursors.length - 1];
         }),
       ])
@@ -138,7 +138,7 @@ describe("ActionRequests", () => {
     await expect(
       listActionRequests(
         undefined,
-        rpcFetch([rpcRoute(ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
+        rpcFetch([rpcRoute(ActionService.method.queryActionRequests, () => ({ actionRequests: [row] }))])
       )
     ).rejects.toThrow("The Action Service returned an ActionRequest with multiple callers.");
   });

@@ -81,7 +81,7 @@ func readReceipt(ctx context.Context, client action_servicepb.ActionServiceClien
 
 // lookupByKey reads the request submitted under an idempotency key.
 func lookupByKey(ctx context.Context, client action_servicepb.ActionServiceClient, key string) (*action_servicepb.ActionRequest, error) {
-	response, err := client.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{IdempotencyKey: &key})
+	response, err := client.QueryActionRequests(ctx, &action_servicepb.QueryActionRequestsRequest{IdempotencyKey: &key})
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)
 	}

@@ -258,8 +258,8 @@ async def test_pending_action_does_not_block_another_cell(
             cell_id = match[1]
             async with asyncio.timeout(15):
                 while True:
-                    page = await action_fixture.reader.ListActionRequests(
-                        actions_pb.ListActionRequestsRequest(state=[actions_pb.ACTION_STATE_DECISION_PENDING]),
+                    page = await action_fixture.reader.QueryActionRequests(
+                        actions_pb.QueryActionRequestsRequest(states=[actions_pb.ACTION_STATE_DECISION_PENDING]),
                         timeout=5,
                     )
                     if page.action_requests:

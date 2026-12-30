@@ -37,10 +37,10 @@ group, so another service joins as one more group under them.
 | `actions list [GROUP]`                                                                                                                                                                                                | ListActionGroups, flattened to one Action per line                          |
 | `guide [PATH]`                                                                                                                                                                                                        | Read `/index.md` or a listed Markdown path from the docs service.           |
 | `actions submit GROUP/ACTION --title TEXT [--description TEXT] [--arguments JSON\|@FILE\|-] [--key KEY] [--wait [--until decision\|terminal]]`                                                                        | `SubmitActionRequest`, then optional watch                                  |
-| `actions get {ID \| --key KEY}`                                                                                                                                                                                       | `GetActionRequest` or `ListActionRequests` by key                           |
+| `actions get {ID \| --key KEY}`                                                                                                                                                                                       | `GetActionRequest` or `QueryActionRequests` by key                          |
 | `actions result {ID \| --key KEY}`                                                                                                                                                                                    | watch to terminal, then the stored result                                   |
 | `actions wait {ID \| --key KEY} [--until decision\|terminal]`                                                                                                                                                         | `GetActionRequest` and `WatchActionRequest`                                 |
-| `actions requests [--state STATE]...`                                                                                                                                                                                 | `ListActionRequests`, paged                                                 |
+| `actions requests [--state STATE]...`                                                                                                                                                                                 | `QueryActionRequests`, paged                                                |
 | `actions events ID [--after SEQUENCE]`                                                                                                                                                                                | `ListActionRequestEvents`, paged                                            |
 | `actions cancel ID`                                                                                                                                                                                                   | `CancelActionRequest`                                                       |
 | `session-dispatcher create SESSION_UUID [--environment NAME \| --environment-uid ENVIRONMENT_UID] --spec JSON\|@FILE\|- --identity-uid IDENTITY_UID [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcherService.CreateSession` and optional Environment discovery |
@@ -377,7 +377,7 @@ is omitted without it.
   any other failure ends the wait. If the service stays unreachable, exit `3` carries the last receipt
   read on stdout. A receipt in a state the CLI does not know is exit `1`.
 - Waiting is event-driven on the server, never a polling loop in the CLI. `wait --key` first resolves
-  the ID with `ListActionRequests`.
+  the ID with `QueryActionRequests`.
 
 ## Pagination, streams and interruption
 
@@ -406,7 +406,7 @@ receipts. `actions cancel` and
 ## What the CLI relies on in the Action Service
 
 The generated client calls `ActionService.GetActionRequest` for one receipt,
-`ActionService.ListActionRequests` for key lookup and pages, and `ActionService.WatchActionRequest` for
+`ActionService.QueryActionRequests` for key lookup and pages, and `ActionService.WatchActionRequest` for
 waiting. The watch starts with the current receipt, emits changes until `WatchUntil` holds, and ends
 when the client deadline expires. A failed watch can be reopened by request ID without missing a state
 change. The CLI uses the generated gRPC API
