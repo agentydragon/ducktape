@@ -1,0 +1,52 @@
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
+
+package(default_testonly = True)
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+ts_library(
+    name = "tracing_fixture",
+    srcs = ["tracing.fixture.ts"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@opentelemetry/api",
+        "//:node_modules/@opentelemetry/sdk-trace",
+        "//agentplane/frontend/observability:tracing",
+    ],
+)
+
+# The fixture imports no stylesheet, so it has its own page rather than the visual harness's.
+vite_script(
+    name = "tracing_bundle",
+    srcs = [":tracing_fixture"],
+    out = "tracing/bundle.js",
+    development = True,
+    entry_point = "tracing.fixture.js",
+)
+
+ts_visual_test(
+    name = "tracing_test",
+    srcs = ["tracing.test.ts"],
+    assets = [":tracing_bundle"],
+    harness = "tracing/index.html",
+    # Same-origin trace propagation and the OTLP endpoint need a web origin.
+    page_url = "https://agentplane.test:9443/",
+    publishes_screenshots = False,
+    test_rule = agentplane_vitest_test,
+    title = "Agentplane: browser tracing",
+    deps = [
+        ":tracing_fixture",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/node",
+    ],
+)
+
+check_vitest_specs()
