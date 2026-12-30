@@ -57,7 +57,7 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 				// Seed a pre-upgrade notice, then simulate a live-handle change on
 				// every step. Only the historical notice should appear on the wire.
 				if turn == 0 {
-					seedLegacyExecutionSnapshot(t, store, owner, &ExecutionState{})
+					appendTestExecutionSnapshot(t, store, owner, &ExecutionState{})
 				}
 				if err := store.CellResult(t.Context(), owner, fmt.Sprintf("cell-%d", turn), executionstate.CellLive); err != nil {
 					t.Fatal(err)
@@ -137,8 +137,8 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 	}
 }
 
-// Write the native notice and typed control an older sampler would have committed.
-func seedLegacyExecutionSnapshot(t *testing.T, store *Store, owner Owner, state *ExecutionState) *Conversation {
+// Append an execution snapshot to the current contexts without a compaction.
+func appendTestExecutionSnapshot(t *testing.T, store *Store, owner Owner, state *ExecutionState) *Conversation {
 	t.Helper()
 	if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
@@ -147,7 +147,7 @@ func seedLegacyExecutionSnapshot(t *testing.T, store *Store, owner Owner, state 
 		}
 		objects := newContentDB(ctx, tx)
 		if err := conversation.apply(func(native protocol.Context) error {
-			return store.appendExecutionSnapshot(objects, conversation, native, state)
+			return appendExecutionSnapshot(objects, conversation, native, state)
 		}); err != nil {
 			return err
 		}
@@ -188,7 +188,7 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 	if _, err := store.PrepareSamplingContext(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
-	before := seedLegacyExecutionSnapshot(t, store, owner, live)
+	before := appendTestExecutionSnapshot(t, store, owner, live)
 	if err := store.CellResult(ctx, owner, "fixture-cell", executionstate.CellLive); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,6 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 	}
 
 	store = New(postgres.Open(t, dsn), store.operationTimeout, testSettings())
-	store.contextSourceWrites = true
 	store.now = clock
 	compacted := snapshotFixtureRead(t, store, owner)
 	const running = `Active execution handles: {"cells":[{"cell_id":"fixture-cell","status":"live"}],"processes":[{"session_id":42,"status":"running","tty":true,"exit_code":null}]}`
@@ -319,7 +318,7 @@ func TestRecordOriginsDistinguishIdenticalRecordsAndPreserveUnknownKinds(t *test
 	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	before := seedLegacyExecutionSnapshot(t, store, owner, &ExecutionState{Cells: []LiveCell{{ID: "same", Status: executionstate.CellLive}}})
+	before := appendTestExecutionSnapshot(t, store, owner, &ExecutionState{Cells: []LiveCell{{ID: "same", Status: executionstate.CellLive}}})
 	records, err := before.Context().Records()
 	if err != nil {
 		t.Fatal(err)
@@ -380,37 +379,6 @@ func TestRecordOriginsDistinguishIdenticalRecordsAndPreserveUnknownKinds(t *test
 		!sameJSONValue(wire[authoredIndex], wire[snapshotIndex+1]) ||
 		!sameJSONValue(wire[authoredIndex], wire[snapshotIndex+2]) {
 		t.Fatalf("origin changed native provider messages: %s", wire)
-	}
-}
-
-func TestContextSourceWritesCanRollForwardAndBack(t *testing.T) {
-	store, session, owner := claimedSession(t)
-	store.contextSourceWrites = false
-	admitProviderCommand(t, store, owner, session.ID, "before-source-writes", false)
-	legacy := snapshotFixtureRead(t, store, owner)
-	for i := range legacy.Transcript.RecordCount() {
-		if legacy.Transcript.OriginAt(i).Kind != protocol.RecordOriginUnknown {
-			t.Fatal("read-only stage wrote a sourced record")
-		}
-	}
-	if legacy.Transcript.RecordCount() == 0 {
-		t.Fatal("fixture did not persist the legacy records")
-	}
-	store.contextSourceWrites = true
-	live := &ExecutionState{Cells: []LiveCell{{ID: "during-source-writes", Status: executionstate.CellLive}}}
-	seedLegacyExecutionSnapshot(t, store, owner, live)
-	store.contextSourceWrites = false
-	seedLegacyExecutionSnapshot(t, store, owner, &ExecutionState{})
-	after := snapshotFixtureRead(t, store, owner)
-	if after.Transcript.RecordCount() != legacy.Transcript.RecordCount()+2 {
-		t.Fatal("mixed context lost a notice")
-	}
-	index := legacy.Transcript.RecordCount()
-	if origin := after.Transcript.OriginAt(index); origin.Kind != protocol.RecordOriginExecutionSnapshot || origin.ObjectID == "" {
-		t.Fatalf("reader lost the existing source after disabling writes: %+v", origin)
-	}
-	if after.Transcript.OriginAt(index+1).Kind != protocol.RecordOriginUnknown {
-		t.Fatal("disabled writer kept writing sources")
 	}
 }
 

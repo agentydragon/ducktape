@@ -75,7 +75,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := adapter.PrepareCompaction(conversation, session, protocol.SessionAttribution{}, samplersettings.DefaultToolBudgets())
+			plan, err := adapter.PrepareCompaction(conversation, session, protocol.SessionAttribution{}, storetest.Settings().Tools())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,7 +107,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			case "replacement_template":
 				config.ChatCompaction.Replacement.Template = proto.String("<checkpoint>{{.Summary}}</checkpoint>")
 			}
-			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
+			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
 				Models:      map[string]*samplerconfig.Model{session.Model: config},
 				Connections: map[string]*samplerconfig.Connection{config.GetConnection(): connection},
 			})}}

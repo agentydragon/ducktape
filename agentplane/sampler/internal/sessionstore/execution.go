@@ -138,7 +138,7 @@ func (s *Store) recordEnvironmentContext(objects content.ContentWriter, conversa
 		if update == "" {
 			return nil
 		}
-		if s.contextSourceWrites && sourceID == "" {
+		if sourceID == "" {
 			var err error
 			sourceID, err = putRecordObject(objects, EnvironmentUpdateObject{
 				SessionID: session.ID, Before: conversation.EnvironmentContext, After: current,
@@ -147,12 +147,9 @@ func (s *Store) recordEnvironmentContext(objects content.ContentWriter, conversa
 				return err
 			}
 		}
-		var origin protocol.RecordOrigin
-		if sourceID != "" {
-			origin = protocol.RecordOrigin{Kind: protocol.RecordOriginEnvironment, ObjectID: sourceID}
-			if previous != nil {
-				origin.Projection = protocol.RecordProjectionEnvironmentDiff
-			}
+		origin := protocol.RecordOrigin{Kind: protocol.RecordOriginEnvironment, ObjectID: sourceID}
+		if previous != nil {
+			origin.Projection = protocol.RecordProjectionEnvironmentDiff
 		}
 		return state.AddEnvironment([]protocol.ContentPart{{Type: "input_text", Text: update}}, afterCompaction, origin)
 	}); err != nil {

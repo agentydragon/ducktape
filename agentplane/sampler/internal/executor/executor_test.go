@@ -12,10 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
-
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
@@ -1452,7 +1450,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
-		budgets: samplersettings.DefaultToolBudgets(),
+		budgets: storetest.Settings().Tools(),
 		store:   store, owner: owner, cwd: "/tmp", processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(true)
@@ -1501,7 +1499,7 @@ func TestRetainedTerminalOutputCanBeConsumedAfterTakeover(t *testing.T) {
 	if err := store.ProcessResult(t.Context(), successor, "retained", nil, "running", nil, false); !errors.As(err, new(*sessionstore.LostOwnershipError)) {
 		t.Fatalf("successor changed old remote process state: %v", err)
 	}
-	executor := &Executor{budgets: samplersettings.DefaultToolBudgets(), store: store, owner: successor, processLocks: map[string]*sync.Mutex{}, processChanges: &processChangeBroadcaster{}}
+	executor := &Executor{budgets: storetest.Settings().Tools(), store: store, owner: successor, processLocks: map[string]*sync.Mutex{}, processChanges: &processChangeBroadcaster{}}
 	invoked, err := executor.Invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":4242}`))
 	result, _ := invoked.(*unifiedExecResult)
 	if err != nil || result == nil || result.Output != "retained-output" || result.ExitCode == nil || *result.ExitCode != 0 || result.SessionID != nil {

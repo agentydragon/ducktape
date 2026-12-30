@@ -31,9 +31,9 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// testSettings gives a test Store a deployment's provider timing.
+// testSettings gives a test Store a deployment's required limits.
 func testSettings() *samplersettings.Settings {
-	return &samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{})}
+	return &samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{})}
 }
 
 func newTestStoreWithDSN(t testing.TB) (*Store, string) {
@@ -41,7 +41,6 @@ func newTestStoreWithDSN(t testing.TB) (*Store, string) {
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
 	store := New(db, 30*time.Second, testSettings())
-	store.contextSourceWrites = true
 	return store, dsn
 }
 

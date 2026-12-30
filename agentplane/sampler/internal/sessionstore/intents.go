@@ -261,7 +261,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		return nil
 	})
 	if err == nil {
-		s.publishTurnCheckpoint(ctx, settled, "settlement")
+		publishTurnCheckpoint(ctx, settled, "settlement")
 	}
 	return err
 }
@@ -469,7 +469,7 @@ func (s *Store) FinishCompaction(ctx context.Context, owner Owner, intentID stri
 			return err
 		}
 		snapshotObjects := newContentDB(ctx, tx)
-		if err := s.appendExecutionSnapshot(snapshotObjects, conversation, conversation.ActiveContext, state); err != nil {
+		if err := appendExecutionSnapshot(snapshotObjects, conversation, conversation.ActiveContext, state); err != nil {
 			return err
 		}
 		if err := snapshotObjects.Save(); err != nil {

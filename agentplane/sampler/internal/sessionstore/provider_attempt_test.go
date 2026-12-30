@@ -506,7 +506,7 @@ func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
 func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const coalescingSeconds, retrySeconds = 61, 45
-	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
+	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
 		ProviderProgressLeaseCoalescing: durationpb.New(time.Duration(coalescingSeconds) * time.Second),
 		ProviderRetry: &backoffpb.ExponentialBackoff{
 			Initial: durationpb.New(time.Second), Max: durationpb.New(time.Duration(retrySeconds) * time.Second),

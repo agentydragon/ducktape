@@ -1145,7 +1145,6 @@ async def test_chat_completions_compaction(
     tmp_path: Path,
     case: Literal["manual", "automatic", "overlong_input", "context_limit"],
 ) -> None:
-    config.context_source_writes = True
     automatic = case in {"automatic", "overlong_input"}
     overlong = case in {"overlong_input", "context_limit"}
     config.models["test-model"].CopyFrom(

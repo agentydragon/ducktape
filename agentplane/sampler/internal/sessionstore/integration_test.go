@@ -1160,7 +1160,7 @@ func recoverCompactedSession(t *testing.T, store *Store, api protocol.APIStyle, 
 		conversation.ActiveContext = active
 		conversation.ContextTokens = new(42)
 		objects := newContentDB(ctx, tx)
-		if err := store.appendExecutionSnapshot(objects, conversation, active, &ExecutionState{}); err != nil {
+		if err := appendExecutionSnapshot(objects, conversation, active, &ExecutionState{}); err != nil {
 			return err
 		}
 		if err := objects.Save(); err != nil {

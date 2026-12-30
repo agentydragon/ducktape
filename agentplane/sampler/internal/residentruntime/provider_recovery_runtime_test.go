@@ -32,7 +32,7 @@ import (
 )
 
 func providerSamplingSettings(baseURL string, maxLiveSessions int) samplersettings.Settings {
-	return samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
+	return samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(int32(maxLiveSessions)), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second),
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String(baseURL), Auth: testsupport.BearerAuth("fixture-credential")},

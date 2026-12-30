@@ -139,7 +139,7 @@ func persistConversationWithContextRefs(ctx context.Context, tx *sql.Tx, convers
 
 func (s *Store) checkpointConversationContexts(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	store := newContentDB(ctx, tx)
-	transcriptID, err := conversation.storeContext(store, conversation.Transcript, s.contextSourceWrites)
+	transcriptID, err := conversation.storeContext(store, conversation.Transcript)
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func (s *Store) checkpointConversationContexts(ctx context.Context, tx *sql.Tx, 
 	var activeControl []byte
 	var activeID string
 	if conversation.ActiveContext != nil {
-		activeID, err = conversation.storeContext(store, conversation.ActiveContext, s.contextSourceWrites)
+		activeID, err = conversation.storeContext(store, conversation.ActiveContext)
 		if err != nil {
 			return err
 		}

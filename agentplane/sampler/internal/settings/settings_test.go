@@ -869,13 +869,6 @@ func TestDurationSettingsDecodeFromTheFile(t *testing.T) {
 }
 
 func TestBufferLimits(t *testing.T) {
-	legacy, err := newSettings(func(c *samplerconfig.Settings) { c.BufferLimits = nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := legacy.Buffers(); got != (BufferLimits{JournalQueueEvents: 256, WorkingSetBytes: 1 << 20, WorkingSetEntries: 1024}) {
-		t.Fatalf("legacy limits: %+v", got)
-	}
 	configured, err := newSettings(func(c *samplerconfig.Settings) {
 		c.BufferLimits.CodeModeJournalQueueEvents = proto.Int32(2)
 		c.BufferLimits.ContentWorkingSetBytes = proto.Int32(2048)
@@ -901,10 +894,6 @@ func TestBufferLimits(t *testing.T) {
 }
 
 func TestToolBudgets(t *testing.T) {
-	legacy, err := newSettings(func(c *samplerconfig.Settings) { c.ToolBudgets = nil })
-	if err != nil || legacy.Tools() != (ToolBudgets{ForegroundYieldMS: 30000, BackgroundYieldMS: 300000, ViewImageBytes: 32 << 20, PromptImageInputBytes: 1 << 30}) {
-		t.Fatalf("legacy budgets: %+v %v", legacy.Tools(), err)
-	}
 	configured, err := newSettings(func(c *samplerconfig.Settings) {
 		c.ToolBudgets = &samplerconfig.ToolBudgets{ForegroundYieldMs: proto.Int32(350), BackgroundYieldMs: proto.Int32(6000), ViewImageBytes: proto.Int32(2048), PromptImageInputBytes: proto.Int32(4096)}
 	})

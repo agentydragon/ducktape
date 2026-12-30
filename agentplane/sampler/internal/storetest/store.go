@@ -26,9 +26,9 @@ func NewWithDSN(t testing.TB, database *postgres.Database) (*sessionstore.Store,
 	return sessionstore.New(postgres.Open(t, dsn), 30*time.Second, Settings()), dsn
 }
 
-// Settings gives a test Store a deployment's provider timing.
+// Settings gives a test Store a deployment's required limits.
 func Settings() *samplersettings.Settings {
-	return &samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{})}
+	return &samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{})}
 }
 
 func New(t testing.TB, database *postgres.Database) *sessionstore.Store {

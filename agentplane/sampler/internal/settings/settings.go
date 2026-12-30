@@ -91,10 +91,6 @@ type BufferLimits struct {
 
 func (s Settings) Buffers() BufferLimits {
 	b := s.GetBufferLimits()
-	if b == nil {
-		// Settings projected before the buffer limits rollout.
-		return BufferLimits{JournalQueueEvents: 256, WorkingSetBytes: 1 << 20, WorkingSetEntries: 1024}
-	}
 	return BufferLimits{
 		JournalQueueEvents: int(b.GetCodeModeJournalQueueEvents()),
 		WorkingSetBytes:    int(b.GetContentWorkingSetBytes()),
@@ -108,14 +104,7 @@ type ToolBudgets struct {
 	ViewImageBytes, PromptImageInputBytes int
 }
 
-func DefaultToolBudgets() ToolBudgets {
-	return ToolBudgets{ForegroundYieldMS: 30_000, BackgroundYieldMS: 300_000, ViewImageBytes: 32 << 20, PromptImageInputBytes: 1 << 30}
-}
-
 func (s Settings) Tools() ToolBudgets {
 	b := s.GetToolBudgets()
-	if b == nil {
-		return DefaultToolBudgets()
-	}
 	return ToolBudgets{ForegroundYieldMS: uint64(b.GetForegroundYieldMs()), BackgroundYieldMS: uint64(b.GetBackgroundYieldMs()), ViewImageBytes: int(b.GetViewImageBytes()), PromptImageInputBytes: int(b.GetPromptImageInputBytes())}
 }

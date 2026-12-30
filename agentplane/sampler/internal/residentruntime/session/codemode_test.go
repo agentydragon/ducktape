@@ -820,7 +820,7 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 	if call.Name == "wait" {
 		execEncoding = protocol.ExecEncodingFreeform
 	}
-	settings := samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
+	settings := samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String("https://provider.invalid"), Auth: testsupport.BearerAuth("fixture-credential")},
 		},
@@ -1096,7 +1096,7 @@ func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testi
 func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, maxYieldTime time.Duration, acknowledge ...string) (*CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
 	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, maxYieldTime, acknowledge...)
-	return NewCodeModeHost(manager, nil, nil, true, samplersettings.DefaultToolBudgets()), peers, directory
+	return NewCodeModeHost(manager, nil, nil, true, storetest.Settings().Tools()), peers, directory
 }
 
 func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {

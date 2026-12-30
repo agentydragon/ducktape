@@ -14,7 +14,7 @@ import (
 
 // Settings returns a fresh configuration with one Responses model and a local executor.
 func Settings() *samplerconfig.Settings {
-	return WithTimeouts(&samplerconfig.Settings{
+	return WithRequiredLimits(&samplerconfig.Settings{
 		DatabasePool: &databasepool.DatabasePool{MaxOpen: proto.Int32(28), MaxIdle: proto.Int32(16)},
 		Models:       map[string]*samplerconfig.Model{"test-model": ResponsesModel()},
 		Connections: map[string]*samplerconfig.Connection{
@@ -27,15 +27,6 @@ func Settings() *samplerconfig.Settings {
 			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},
 		},
 		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(time.Minute),
-		ToolBudgets: &samplerconfig.ToolBudgets{
-			ForegroundYieldMs: proto.Int32(30_000), BackgroundYieldMs: proto.Int32(300_000),
-			ViewImageBytes: proto.Int32(32 << 20), PromptImageInputBytes: proto.Int32(1 << 30),
-		},
-		BufferLimits: &samplerconfig.BufferLimits{
-			CodeModeJournalQueueEvents: proto.Int32(256),
-			ContentWorkingSetBytes:     proto.Int32(1 << 20),
-			ContentWorkingSetEntries:   proto.Int32(1024),
-		},
 		JournalCodeModeFrames: proto.Bool(false),
 		BackgroundMigrations: &backgroundconfig.Runner{
 			Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second), BatchDelay: durationpb.New(0),
@@ -45,9 +36,9 @@ func Settings() *samplerconfig.Settings {
 	})
 }
 
-// WithTimeouts sets each required timeout and retry setting config leaves unset, so a test that builds
-// Settings by hand states only the timings it is about. database_operation_timeout takes config's rpc_timeout.
-func WithTimeouts(config *samplerconfig.Settings) *samplerconfig.Settings {
+// WithRequiredLimits sets each required timeout, retry setting, buffer limit and tool budget config leaves unset,
+// so a test that builds Settings by hand states only the limits it is about. database_operation_timeout takes config's rpc_timeout.
+func WithRequiredLimits(config *samplerconfig.Settings) *samplerconfig.Settings {
 	for timeout, value := range map[**durationpb.Duration]time.Duration{
 		&config.SetupScriptTimeout: time.Hour, &config.EffectJournalTimeout: 5 * time.Second,
 		&config.ExecutorCleanupTimeout: 5 * time.Second, &config.InterruptCleanupTimeout: 15 * time.Second,
@@ -65,6 +56,19 @@ func WithTimeouts(config *samplerconfig.Settings) *samplerconfig.Settings {
 	if config.ProviderRetry == nil {
 		config.ProviderRetry = &backoffpb.ExponentialBackoff{
 			Initial: durationpb.New(time.Second), Max: durationpb.New(30 * time.Second), Multiplier: proto.Float32(2),
+		}
+	}
+	if config.ToolBudgets == nil {
+		config.ToolBudgets = &samplerconfig.ToolBudgets{
+			ForegroundYieldMs: proto.Int32(30_000), BackgroundYieldMs: proto.Int32(300_000),
+			ViewImageBytes: proto.Int32(32 << 20), PromptImageInputBytes: proto.Int32(1 << 30),
+		}
+	}
+	if config.BufferLimits == nil {
+		config.BufferLimits = &samplerconfig.BufferLimits{
+			CodeModeJournalQueueEvents: proto.Int32(256),
+			ContentWorkingSetBytes:     proto.Int32(1 << 20),
+			ContentWorkingSetEntries:   proto.Int32(1024),
 		}
 	}
 	return config

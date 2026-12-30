@@ -167,24 +167,6 @@ func TestInputCheckpointForHostCheckAndFirstAdvance(t *testing.T) {
 	}
 }
 
-func TestInputCheckpointRespectsDisabledSourceWrites(t *testing.T) {
-	store, session, owner := claimedSession(t)
-	store.contextSourceWrites = false
-	ctx := WithTurnCheckpoint(t.Context(), owner)
-	admitInput(t, store, session.ID, "turn", "start")
-	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
-		t.Fatalf("input: command=%v err=%v", cmd, err)
-	}
-	conversation, err := store.Read(ctx, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	transcript := conversation.Transcript
-	if transcript.RecordCount() == 0 || transcript.OriginAt(transcript.RecordCount()-1).Kind != protocol.RecordOriginUnknown {
-		t.Fatal("checkpoint retained an input origin that was not persisted")
-	}
-}
-
 func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitInput(t, store, session.ID, "turn", "start")
