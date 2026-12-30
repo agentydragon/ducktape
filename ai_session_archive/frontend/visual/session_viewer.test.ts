@@ -115,6 +115,11 @@ for (const [name, viewport] of [
     const kind = (name: string) => sidebar.getByRole("checkbox", { name, exact: true });
     const session = (name: string) => sidebar.getByRole("link", { name });
     const refresh = sidebar.getByRole("button", { name: "Refresh session list" });
+    const expectRefreshed = async () => {
+      await expect(refresh).toBeEnabled();
+      // The button is enabled again before its loading overlay leaves.
+      await expect(refresh.locator(".mantine-Button-loader")).toHaveCount(0);
+    };
     await expect(kind("Main sessions")).toBeChecked();
     await expect(kind("Unknown")).toBeChecked();
     await expect(kind("Guardian")).not.toBeChecked();
@@ -122,7 +127,7 @@ for (const [name, viewport] of [
     await expect(session("Compare two captured versions")).toBeVisible();
     await expect(session("Guardian automation fixture")).toHaveCount(0);
     await expect(session("Inspect a local transcript")).toHaveCount(0);
-    await expect(refresh).toBeEnabled();
+    await expectRefreshed();
     await capture({ target: page.locator("#app") });
     await kind("Guardian").click();
     await expect(kind("Guardian")).toBeChecked();
@@ -130,7 +135,7 @@ for (const [name, viewport] of [
     await expect(kind("Subagents")).toBeChecked();
     await expect(session("Guardian automation fixture")).toBeVisible();
     await expect(session("Inspect a local transcript")).toBeVisible();
-    await expect(refresh).toBeEnabled();
+    await expectRefreshed();
     await capture({ checkpoint: "all_kinds", target: page.locator("#app") });
   });
 }
