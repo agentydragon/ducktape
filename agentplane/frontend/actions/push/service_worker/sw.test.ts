@@ -428,6 +428,23 @@ describe("service worker notifications", () => {
     expect(retracted.actions).toHaveLength(2);
   });
 
+  it.each(["first", "second"])("checks the recorded History RPC on mount %s at display and approval", async (group) => {
+    const { name, args } = rpcInvocation(history.getSessionSummary, { sessionId: "session-1" });
+    const pending = actionRequest({ action: { group, name }, title: "Check progress", arguments: args });
+    pending.rpcMethod = `/${HistoryService.typeName}/${name}`;
+    pending.executionProfile = create(ExecutionProfileSchema, { id: "svc", mode: ExecutionProfileMode.ACTION_SERVICE });
+    const worker = loadWorker({ pending: [pending] });
+    const notice = await show(worker);
+    expect(notice.title).toContain("Read the summary of");
+    expect(notice.body).toContain("Summary of Session session-1");
+    expect(notice.actions).toHaveLength(2);
+
+    pending.rpcMethod = `/other.Service/${name}`;
+    expect((await show(worker)).actions).toBeUndefined();
+    await click(worker, notice.data, "approve");
+    expect(worker.requests.some((request) => request.url === DECIDE_ACTION_REQUEST)).toBe(false);
+  });
+
   const pageToken = "opaque-token";
   it.each<{ group: string; name: string; args: JsonObject; profile: string; change: JsonObject; scope: string }>([
     {

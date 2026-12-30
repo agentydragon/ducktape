@@ -126,6 +126,10 @@ Action shows the generic view of an Action without a renderer, which offers no d
 its compact card. A pending queue then says so above its rows and offers a reload; the full card
 keeps its buttons.
 
+For reflected Actions, the recorded full RPC method selects the renderer and notification read
+checks across mounts. Unknown RPCs require full review. Receipts without an RPC still use their
+original group and Action name.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the Session open. Completed
