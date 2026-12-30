@@ -23,6 +23,7 @@ from grafana.visual_tests.visual_browser import capture_dashboard
 from grafana.visual_tests.visual_harness import grafana_dashboard, record_stage
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.context import FROZEN_NOW_MS, deterministic_browser_context
+from testing.frontend_visual.page_capture import WAIT_TIMEOUT_MS
 
 
 @pytest.mark.asyncio
@@ -51,7 +52,7 @@ async def test_dashboard_visual(test_outputs: BoundTestOutputs) -> None:
                     f"{base_url}/d/{dashboard['uid']}/dashboard?orgId=1&kiosk=1&render=1&fullPageImage=true&from={start}&to={FROZEN_NOW_MS}",
                     wait_until="domcontentloaded",
                 )
-                await expect(page.locator(".react-grid-item").first).to_be_visible()
+                await expect(page.locator(".react-grid-item").first).to_be_visible(timeout=WAIT_TIMEOUT_MS)
                 await asyncio.wait_for(seen.wait(), timeout=20)
                 record_stage("capturing full dashboard")
                 await capture_dashboard(view)
