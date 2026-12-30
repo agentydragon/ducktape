@@ -249,7 +249,7 @@ func TestGitHubSubscriptionCreationKey(t *testing.T) {
 
 func TestSubscriptionReadsUnavailableWhileDisabled(t *testing.T) {
 	db, _ := testStoreWithURL(t, 5)
-	service := &Service{Store: db, DispatcherServices: sets.New(peertls.AppURI)}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: db, DispatcherServices: sets.New(peertls.AppURI)}
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)

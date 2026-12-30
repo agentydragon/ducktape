@@ -126,7 +126,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 		t.Fatal(err)
 	}
 	service := &Service{
-		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI),
+		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), IdentityNames: policy.View().LookupUID,
 		Environments: inventory, Hub: hub, WatchLease: 10 * time.Second,
 		SubscriptionLimits: &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(1), SessionsPerIdentity: proto.Int32(1)},
 		EnvironmentRules:   access.NewIndex(), PolicyReady: func() error { return nil },
@@ -222,7 +222,7 @@ func serveAuthoritySVIDServer(
 	queueStore, databaseURL := testStoreWithURL(t, 10)
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
-		Store:        queueStore,
+		Store: queueStore, IdentityNames: policy.View().LookupUID,
 		Environments: inventory, EnvironmentRules: environmentRules, PolicyReady: func() error { return nil },
 		Hub: hub, WatchLease: 10 * time.Second,
 	}

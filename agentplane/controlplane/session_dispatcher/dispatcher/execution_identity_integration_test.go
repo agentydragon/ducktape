@@ -90,7 +90,7 @@ func serveIdentitySVIDsWithPolicy(
 	queueStore, databaseURL := testStoreWithURL(t, 10)
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
-		Store:        queueStore,
+		Store: queueStore, IdentityNames: policy.View().LookupUID,
 		Environments: inventory, EnvironmentRules: rules, PolicyReady: policyReady, Hub: hub, WatchLease: 10 * time.Second,
 	}
 	for _, change := range configure {

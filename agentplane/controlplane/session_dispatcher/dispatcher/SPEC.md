@@ -191,10 +191,10 @@ providers retry their appends. Reads stay available.
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an Environment.
 - `CreateSession` requires `identity.uid` (`INVALID_ARGUMENT` if absent).
-  [Dispatcher](api.go) fills an omitted Identity name from the placement's live
-  Environment binding, or from the retained execution Identity on an authorized retry.
-  A mismatch fails fresh creation with `FAILED_PRECONDITION` and an authorized
-  retry with `ALREADY_EXISTS`. Naming the Identity grants no authority.
+  [Dispatcher](api.go) matches the Identity by UID and ignores `identity.name`.
+  A UID other than the Environment's fails fresh creation with `FAILED_PRECONDITION`, and one other than
+  the retained execution Identity fails an authorized retry with `ALREADY_EXISTS`. Naming the Identity grants no
+  authority.
   [Creation and retry cases](create_session_identity_integration_test.go).
 - `CreateSession` requires `session_id` to be a canonical lowercase UUID before reading Environment state or recording a
   Session. Exact retries and authorized reads still find the record after its required Environment disappears.
@@ -207,7 +207,7 @@ providers retry their appends. Reads stay available.
   stops. [Admission tests](environment_grants_integration_test.go).
 - An existing `CreateSession` request is a read-only idempotent retry. Before comparing its immutable request,
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
-  Identity creator can recover its receipt only when the retained creator Identity name and UID match. An
+  Identity creator can recover its receipt only when the retained creator Identity UID matches. An
   unauthorized caller gets `NOT_FOUND` without conflict details. The comparison is shared with
   transactional creation and includes the original Environment UID, named Identity, deterministic spec
   bytes and optional setup bytes. Dispatcher requires direct placement UIDs and rejects the retired nested
@@ -230,7 +230,8 @@ providers retry their appends. Reads stay available.
   otherwise the work fails `execution_identity_changed`. A stopped Environment can change its Identity while Sessions
   are retained. Session admission, placement and every command delivery recheck the live Identity;
   retained Sessions keep their recorded Identity and fail their next command after a rebind.
-  `Session.identity` reads that Identity back (absent when the Environment named none), beside
+  `Session.identity` reads that Identity back with its current name, empty once it is deleted (absent when the
+  Environment named none), beside
   `Session.execution_identity`, the execution ServiceAccount.
 - An Identity caller (a workload SVID naming an Identity, admitted under the configured
   `policy_namespace`) is never privileged. A native or central `CreateSession` requires an explicit `bind_session`

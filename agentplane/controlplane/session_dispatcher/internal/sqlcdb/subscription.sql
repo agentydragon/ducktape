@@ -74,7 +74,7 @@ ORDER BY w.subscription_id LIMIT sqlc.arg(row_limit);
 
 -- name: LockSessionSubscription :one
 SELECT w.accepted, p.watched_session_id, p.observed_version, p.observed_status,
-       recipient.execution_identity_name, recipient.execution_identity_uid
+       recipient.execution_identity_uid
 FROM session_subscription p JOIN mailbox_subscription w USING (subscription_id)
 JOIN session_record recipient ON recipient.session_id = w.session_id
 WHERE w.provider = 'sessions' AND w.provider_spiffe_id = sqlc.arg(principal)

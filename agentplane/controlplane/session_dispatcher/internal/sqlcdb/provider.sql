@@ -1,6 +1,6 @@
 -- name: ListProviderSubscriptions :many
 SELECT w.subscription_id::text AS subscription_id, w.source_spec, w.created_at, w.expires_at, (w.accepted IS TRUE)::bool AS accepted,
-    s.execution_identity_name, s.execution_identity_uid
+    s.execution_identity_uid
 FROM mailbox_subscription w JOIN session_record s ON s.session_id = w.session_id
 WHERE w.provider = sqlc.arg(provider) AND w.provider_spiffe_id = sqlc.arg(provider_spiffe_id)
     AND (sqlc.narg(after)::uuid IS NULL OR w.subscription_id > sqlc.narg(after)::uuid)

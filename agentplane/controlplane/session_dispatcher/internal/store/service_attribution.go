@@ -89,7 +89,7 @@ func parseUUID(s string) (*uuid.UUID, error) {
 	return &id, nil
 }
 
-// serviceProof is the service actor columns of a row, nil when NULL.
+// serviceProof is the service actor columns of a row, nil when NULL. Reads leave name unset.
 type serviceProof struct {
 	actor, name                 *string
 	uid, requestID, executionID *uuid.UUID
@@ -103,8 +103,8 @@ func (p serviceProof) attribution(existing Attribution) (Attribution, error) {
 		return nil, errors.New("service actor and workload attribution cannot coexist")
 	}
 	a := &ServiceAttribution{ActorSPIFFEID: *p.actor}
-	if p.name != nil {
-		a.Identity = &identitypb.Identity{Name: *p.name, Uid: uuidText(p.uid)}
+	if p.uid != nil {
+		a.Identity = &identitypb.Identity{Uid: uuidText(p.uid)}
 		a.Action = &ActionCorrelation{RequestID: uuidText(p.requestID), ExecutionID: uuidText(p.executionID)}
 	}
 	if err := validateServiceAttribution(a); err != nil {

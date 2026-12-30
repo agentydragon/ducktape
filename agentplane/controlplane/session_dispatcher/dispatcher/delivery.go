@@ -453,14 +453,14 @@ func (w *DeliveryWorker) executionIdentity(ctx context.Context, environment Envi
 	return reader.GetExecutionIdentity(ctx, environment)
 }
 
-// executionCurrent reports whether the Environment still names the exact Identity incarnation recorded
-// for the Session.
-func (w *DeliveryWorker) executionCurrent(ctx context.Context, session *store.Session, environment EnvironmentSnapshot) (bool, error) {
+// executionCurrent returns the Identity the Environment names now if it is the exact incarnation recorded
+// for the Session, and nil if it is not.
+func (w *DeliveryWorker) executionCurrent(ctx context.Context, session *store.Session, environment EnvironmentSnapshot) (*identitypb.Identity, error) {
 	identity, found, err := w.executionIdentity(ctx, environment)
-	if err != nil {
-		return false, err
+	if err != nil || !found || !store.SameIdentity(identity, session.ExecutionIdentity) {
+		return nil, err
 	}
-	return found && store.SameIdentity(identity, session.ExecutionIdentity), nil
+	return identity, nil
 }
 
 func (w *DeliveryWorker) failExecutionIdentity(ctx context.Context, session *store.Session, head *store.Dispatch, owner store.SessionOwner) error {
@@ -610,7 +610,7 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 		w.backoff(head.SessionID, head.CommandID)
 		return true
 	}
-	if !current {
+	if current == nil {
 		w.retryStorage(ctx, func() error {
 			return w.failExecutionIdentity(ctx, session, head, owner)
 		})
@@ -684,7 +684,7 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 		w.backoff(session.SessionID, key)
 		return true
 	}
-	if !current {
+	if current == nil {
 		w.retryStorage(ctx, func() error {
 			return w.failExecutionIdentity(ctx, session, nil, owner)
 		})
@@ -702,7 +702,8 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 	if claimed == nil || ctx.Err() != nil {
 		return false
 	}
-	callErr := w.Delivery.CreateSession(ctx, environment, session.SessionID, session.Spec, session.SetupScript, session.Execution())
+	// The host records the Identity with its name; the Environment's live Identity supplies it.
+	callErr := w.Delivery.CreateSession(ctx, environment, session.SessionID, session.Spec, session.SetupScript, store.SessionExecution{Identity: current})
 	if callErr != nil {
 		span.SetStatus(otelcodes.Error, "runner Session failed")
 	}
