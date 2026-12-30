@@ -173,7 +173,7 @@ message Settings {
     (buf.validate.field).duration.gt = {}
   ];
 
-  // Older settings omit this block. Each limit defaults independently.
+  // Each limit defaults independently.
   DispatchLimits dispatch_limits = 40;
 }
 

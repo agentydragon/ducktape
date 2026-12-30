@@ -84,7 +84,7 @@ See [rollout with active Sessions](../README.md#rollout-with-active-sessions).
 
 The Sessions database contains [Dispatcher tables](migrations/migrations.go) in `public` and [Environment tables](../environments/internal/recordstore/migrations.go) in [`environment_records`](../environments/internal/recordstore/published.go). Each schema owns its migration lock and Goose ledger. Keep notification channels distinct across the database. Notifications prompt a reread and cannot capture all changes.
 
-Staging retired the source database and both legacy roles after the [record move](https://github.com/agentydragon/ducktape/pull/26806). The published schema is authoritative. Never restore either schema independently or reopen the old source. The handoff preserved workload and claim identities and resumed an existing Session. The [historical cutover](https://github.com/agentydragon/ducktape/blob/847d3be9a4bdaf766d4940208632d1f48fd962d6/agentplane/plans/environment_database.md) used a migration-only image.
+Never restore either schema independently.
 
 1. **Additions.** A new Pod migrates before its Sessions process starts, while old Pods may still
    serve. Keep the migration compatible with both the old and new Sessions versions; the schema
@@ -168,13 +168,11 @@ The Dispatcher reads and writes entries through the `mailbox_item` view. Its sen
 The mailbox splits each entry into immutable bytes or text in `mailbox_content` and a
 `mailbox_delivery` with its Session, cursor, timestamp, subscription matches or sender metadata.
 The view supports reads, appends and the subscription merge.
-The migration copies the table under an exclusive lock and swaps in the view in one transaction.
-Allow space for both copies and their indexes. Reads and appends wait during the copy.
 Acknowledgement advances a mailbox cursor. Session retention deletes the deliveries by cascade
 and reclaims their content.
 
 The mailbox shares event bytes across Sessions when the provider, source event key and exact
-payload all match. It locks the view and its underlying tables during backfill. A digest indexes
+payload all match. A digest indexes
 the tuple and a byte comparison guards against substituting different content. An event key
 can still have different payloads in different mailboxes. Within one mailbox the original
 conflict and subscription merge rules apply. Direct messages always get separate content rows.
@@ -234,12 +232,8 @@ reservation blocks closing and archiving so the Identity cannot be released duri
 restore. If that destination is lost, retain the store and reservation for
 reconciliation; there is no automatic redirection to another host.
 
-### Rollout
-
 For placement-aware Runtime uploads, configure `journal_placement` in History and
-allow its SVID to reach the Dispatcher. Deploy History and every Dispatcher replica
-before starting Runtimes that upload under a placement. Do not roll back to binaries
-that ignore pending handoffs or detached claims.
+allow its SVID to reach the Dispatcher.
 
 ## Optional central sampler
 

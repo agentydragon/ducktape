@@ -90,7 +90,7 @@ successor, so it must cover at least one failed readiness window plus a successo
 VM fixtures set both explicitly.
 
 `control` always serves the Environment Runtime protocol. Its required `security` sets exactly one of `mtls` (TLS
-paths) or `insecure`; there is no default. The deprecated `mode` string (with `tls`) is still read. Cluster and k3s
+paths) or `insecure`; there is no default. Cluster and k3s
 templates select `mtls` with absolute TLS paths:
 
 ```json
@@ -109,8 +109,7 @@ templates select `mtls` with absolute TLS paths:
 Every launch requires a canonical workload `environment.control_uri` whose registration name matches
 the Environment, including in plaintext tests. With `mtls`, Runtime checks the complete server
 certificate URI against that pin, including the credential ID, for both file and Workload API
-credentials. The Environment UID is a separate fence. See the
-[launch upgrade and rollback checks](../../../controlplane/environments/SPEC.md#rolling-upgrade-of-environment-addresses).
+credentials. The Environment UID is a separate fence.
 
 The Environments proxy presents `spiffe://agentplane/runtime-proxy`, and the Controller presents
 `spiffe://agentplane/sandbox-controller` for observe-only state watches. Both directions require mTLS. `ca_file` verifies the local chain and the services the Runtime dials. The optional absolute
@@ -152,8 +151,6 @@ executor connections per Runtime (default 32). Both native and Codex reject exce
 Set `environment.executor.max_outstanding_calls_per_connection` to a positive integer to limit
 running and queued calls on each connection (default 64). Both adapters reject excess calls with
 `ResourceExhausted`. Canceling a caller does not free a slot while its work is still running.
-Leave the key absent in pod and VM settings until all Runtime versions that can read them
-support the field, including rollback images.
 
 The required `environment.executor.transport` sets Runtime's forwarding limits for held `OpenSession`
 streams. Staging renders:
@@ -206,18 +203,8 @@ must be `ws://127.0.0.1:<nonzero port>`. `CODEX_EXEC_SERVER_URL` belongs to Envi
 the harness environment. Lifecycle, recovery and scope are documented in
 [Codex executor isolation](../execution/docs/codex_executor.md).
 
-Version 3 replaces `environment.kind` with explicit `environment.supervision`, moves
-the companion socket under `executor.owner`, and requires `owner` and `placement` for
-every configured executor. Version 2 and version 3 readers reject the other wire version.
-Deploy the matching runner disk, KubeVirt root and ConfigMaps in one cutover.
-The guest root consumes `environment.supervision` in its boot settings and supplies
-`agentplane-commands.slice`.
-
-For the native executor shell rollout, first deploy compatible reader images for the runner disk
-and KubeVirt while the ConfigMaps still omit `executor.shell`. Verify their pins before
-applying ConfigMaps with the field. The images that require the field can roll out once the ConfigMaps
-supply it. To roll back, restore the compatible reader images before removing `executor.shell`, then
-verify fresh Pod and guest executor sessions can open before rolling farther back.
+Deploy the matching runner disk, KubeVirt root and ConfigMaps in one cutover. The guest root
+consumes `environment.supervision` in its boot settings and supplies `agentplane-commands.slice`.
 
 ## Startup and command deadlines
 

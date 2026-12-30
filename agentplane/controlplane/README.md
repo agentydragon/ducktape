@@ -25,7 +25,7 @@ Rehearse mixed versions in isolation, then use dedicated [staging canaries](../.
 - Run a native turn on a shared host, a central turn after a long command and a queued send to a suspended Environment with automatic wake. Check the next input and mailbox delivery after the switch.
 - Compare command IDs, receipts, journal cursors, queue order, process handles, workload UIDs, Runtime boots and Volume pins. Require one generation advance, one debit and one delivery for the wake. Check pending handoffs during database rehearsals. See the [debit rollback test](environments/internal/recordstore/writes_integration_test.go) and [Dispatcher scenario](../system_tests/scenarios/dispatcher.py).
 - Stop on unknown receipts, duplicate effects, stalled delivery, lost output, stale routes or unexpected replacement. Inspect receipts before another send. Stop assigning new calls before draining an endpoint. Keep a compatible replica serving pinned streams until idle. Never force a switch by restarting a workload, quiescing a host or replaying an uncertain command.
-- Record checkpoints, owner and rollback evidence at each switch. Roll back only to a compatible shared-listener build with both APIs, the Runtime Gateway SVID in `gateway_tls`, scoped writers and per-Environment ownership. Retain Environment migrations 18 and 19. A pre-handoff binary can ignore row ownership.
+- Record checkpoints, owner and rollback evidence at each switch.
 
 The [process fixture](environments/testing/serving_fixture/) runs the same
 listener, inventory and atomic wake path. Tests supply Environment records in place
