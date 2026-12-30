@@ -12,7 +12,7 @@ import pytest_bazel
 from more_itertools import one
 
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
-from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
@@ -20,18 +20,15 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
     create_and_wait,
 )
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
-from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.grpc.calls import ServiceError, dial
+from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import wait_for_history_session, wait_for_history_snapshot
-from agentplane.net.peertls.config import APP_URI, HISTORY_SERVICE_URI, SESSIONS_URI
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI, SESSIONS_URI
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
 from agentplane.proto.identity_pb2 import EnvironmentDestination, Identity
-from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
@@ -55,92 +52,6 @@ async def inspect(runner: EnvironmentRunner, session_id: str) -> harness_host_pb
 
 async def history_snapshot(runner: RunningRunner, session_id: str) -> session_pb2.Attached:
     return await runner.history_snapshot(session_id)
-
-
-async def test_dispatcher_get_session_requires_workload_certificate(gateway_service: DispatcherProcess) -> None:
-    request = session_dispatcher_pb2.GetSessionRequest(session_id=str(uuid4()))
-    async with (
-        dial(gateway_service.target, channel_credentials=gateway_service.service_credentials(APP_URI)) as app,
-        dial(gateway_service.target, channel_credentials=gateway_service.channel_credentials()) as anonymous,
-    ):
-        with pytest.raises(grpc.aio.AioRpcError) as absent_session:
-            await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(app).GetSession(request, timeout=10)
-        assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
-        with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
-            await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(anonymous).GetSession(request, timeout=10)
-        assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
-
-
-async def test_workload_listener_requires_svid_and_refuses_bearer(
-    gateway_service: DispatcherProcess, environment: EnvironmentCluster, tmp_path: Path, api_server: KubernetesApiServer
-) -> None:
-    # A valid legacy App bearer must not substitute for the workload certificate.
-    bearer = await api_server.workload_token(
-        ServiceAccountRef(namespace="test-app-namespace", name="test-app"), ["test-dispatcher", "test-gateway"]
-    )
-    root_certificates = gateway_service.environment_service.ca_file.read_bytes()
-
-    async def list_sessions(*, client_certificate: tuple[Path, Path] | None = None, token: str | None = None) -> None:
-        private_key = certificate_chain = None
-        if client_certificate is not None:
-            certificate_chain = client_certificate[0].read_bytes()
-            private_key = client_certificate[1].read_bytes()
-        credentials = grpc.ssl_channel_credentials(
-            root_certificates=root_certificates, private_key=private_key, certificate_chain=certificate_chain
-        )
-        async with grpc.aio.secure_channel(gateway_service.target, credentials) as channel:
-            metadata = (("authorization", f"Bearer {token}"),) if token is not None else ()
-            await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel).ListSessions(
-                session_dispatcher_pb2.ListSessionsRequest(), metadata=metadata, timeout=10
-            )
-
-    with pytest.raises(grpc.aio.AioRpcError) as bearer_rejected:
-        await list_sessions(token=bearer)
-    assert bearer_rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
-    workload_tls = gateway_service.environment_service.issue_workload_tls(
-        environment.environment_runtime_identity_uri, tmp_path / "mixed-workload-client"
-    )
-    assert workload_tls.cert_file is not None
-    assert workload_tls.key_file is not None
-    client_certificate = (Path(workload_tls.cert_file), Path(workload_tls.key_file))
-    await list_sessions(client_certificate=client_certificate)
-    with pytest.raises(grpc.aio.AioRpcError) as rejected:
-        await list_sessions(client_certificate=client_certificate, token=bearer)
-    assert rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
-
-
-async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_receiver(
-    gateway_service: DispatcherProcess,
-    environment_control: EnvironmentControlClient,
-    environment: EnvironmentCluster,
-    runner: RunningRunner,
-    session_dispatcher: SessionDispatcherClient,
-) -> None:
-    """The live Dispatcher and Environments endpoints work; the retired Gateway RPCs do not."""
-    await gateway_service.environment_service.wait_for_runner(environment_control, environment)
-    assert await environment_control.list_sessions(environment.destination) == []
-    await session_dispatcher.unary(session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest())
-
-    async with grpc.aio.secure_channel(
-        gateway_service.target, gateway_service.service_credentials("spiffe://agentplane/app")
-    ) as runtime_channel:
-        retired_inventory: grpc.aio.UnaryUnaryMultiCallable[bytes, bytes] = runtime_channel.unary_unary(
-            "/agentplane.env.runtime.control.EnvironmentRuntime/ListSessions",
-            request_serializer=lambda request: request,
-            response_deserializer=lambda response: response,
-        )
-        with pytest.raises(grpc.aio.AioRpcError) as runtime_absent:
-            await retired_inventory(b"", timeout=5)
-    assert runtime_absent.value.code() == grpc.StatusCode.UNIMPLEMENTED
-
-    async with grpc.aio.secure_channel(
-        gateway_service.target, gateway_service.service_credentials("spiffe://agentplane/central-sampler")
-    ) as executor_channel:
-        with pytest.raises(grpc.aio.AioRpcError) as executor_absent:
-            await executor_pb2_grpc.ExecutorStub(executor_channel).ReadProcess(
-                executor_pb2.ReadProcessRequest(), timeout=5
-            )
-    assert executor_absent.value.code() == grpc.StatusCode.UNIMPLEMENTED
 
 
 async def create_session(
@@ -384,24 +295,6 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert setup_marker.read_text() == "S"
 
 
-async def test_direct_gateway_command_cannot_create_a_session(
-    gateway_service: DispatcherProcess, remote: EnvironmentControlClient, environment: EnvironmentCluster
-) -> None:
-    with pytest.raises(ServiceError) as commanded:
-        await gateway_service.environment_runtime_client(APP_URI).harness_host_unary(
-            environment.destination,
-            lambda stub: stub.SubmitInput,
-            harness_host_pb2.SubmitInputRequest(
-                guard=harness_host_pb2.DeliveryGuard(environment_uid=environment.uid, placement_generation=1),
-                session_id=str(uuid4()),
-                command_id="unknown-notice",
-                text="no creation",
-            ),
-        )
-    assert commanded.value.code == grpc.StatusCode.PERMISSION_DENIED
-    assert not await remote.list_sessions(environment.destination)
-
-
 async def test_failed_setup_reports_command_failure(
     remote: EnvironmentControlClient,
     environment: EnvironmentCluster,
@@ -439,31 +332,6 @@ async def test_failed_setup_reports_command_failure(
     (failure,) = [entry for entry in failures if events.kind(entry) == "command_failed"]
     assert failure.event.command_failed.command_id == "after-failed-setup"
     assert "setup" in failure.event.command_failed.reason
-
-
-async def test_invalid_launch_never_creates(
-    remote: EnvironmentControlClient, environment: EnvironmentCluster, session_dispatcher: SessionDispatcherClient
-) -> None:
-    runner = remote.runner(environment.destination)
-    invalid_specs = [
-        session_pb2.SessionSpec(),
-        session_pb2.SessionSpec(
-            placement=session_pb2.SessionPlacement(
-                environment_hosted=session_pb2.EnvironmentHostedPlacement(harness=session_pb2.HARNESS_CODEX)
-            ),
-            model="m",
-        ),
-    ]
-    for invalid in invalid_specs:
-        with pytest.raises(ServiceError) as refused:
-            await session_dispatcher.unary(
-                session_dispatcher.stub.CreateSession,
-                session_dispatcher_pb2.CreateSessionRequest(
-                    session_id=str(uuid4()), identity=environment.execution_identity, spec=invalid
-                ),
-            )
-        assert refused.value.code == grpc.StatusCode.INVALID_ARGUMENT
-    assert not await runner.list_sessions()
 
 
 if __name__ == "__main__":

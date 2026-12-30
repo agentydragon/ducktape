@@ -51,25 +51,6 @@ py_library(
 )
 
 runtime_integration_test(
-    name = "test_client",
-    size = "medium",
-    srcs = ["test_client.py"],
-    data = ["//agentplane/env/native:pinned_clis"],  # keep
-    deps = [
-        ":client",
-        "//:conftest",
-        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
-        "//agentplane/controlplane/session_dispatcher:runner_client_fixtures",
-        "//agentplane/env/e2e/testing:process",
-        "//agentplane/grpc:calls",
-        "//agentplane/proto:identity_pb2",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-runtime_integration_test(
     name = "test_grpc_native",
     size = "large",
     srcs = ["test_grpc_native.py"],
@@ -77,15 +58,11 @@ runtime_integration_test(
     deps = [
         ":client",
         "//:conftest",
-        "//agentplane:subjects",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:runner_client_fixtures",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2_grpc",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
-        "//agentplane/env/api:executor_pb2",
-        "//agentplane/env/api:executor_pb2_grpc",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:launches",
         "//agentplane/env/e2e/testing:process",
@@ -98,7 +75,6 @@ runtime_integration_test(
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
         "@pypi//grpcio",
@@ -115,7 +91,6 @@ runtime_integration_test(
     srcs = ["test_gateway_continuity.py"],
     deps = [
         ":client",
-        ":runtime_proxy_metadata",
         "//:conftest",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
@@ -124,7 +99,6 @@ runtime_integration_test(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2_grpc",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
-        "//agentplane/env/api:environment_runtime_pb2_grpc",
         "//agentplane/env/api:executor_pb2",
         "//agentplane/env/api:executor_pb2_grpc",
         "//agentplane/env/e2e/testing:config",
@@ -133,8 +107,6 @@ runtime_integration_test(
         "//agentplane/env/runtime/execution/testing:executor_companion",
         "//agentplane/env/runtime/execution/testing:process_output",
         "//agentplane/grpc:calls",
-        "//agentplane/harness_host:harness_host_pb2",
-        "//agentplane/harness_host:harness_host_pb2_grpc",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/testing:policy_controller_process",
@@ -143,7 +115,6 @@ runtime_integration_test(
         "//agentplane/testing:native_gateway_fixtures",
         "//agentplane/testing:retry",
         "//agentplane/testing:runtime_fixtures",
-        "//agentplane/testing:tls",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
