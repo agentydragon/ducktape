@@ -3,7 +3,6 @@ package projection
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -166,10 +165,6 @@ func storePayload(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, plan *pa
 	if chunkCount == plan.prefixChunks {
 		return nil
 	}
-	encoded, err := jsonString(text)
-	if err != nil {
-		return err
-	}
 	return sqlcdb.New(tx).InsertChunk(ctx, sqlcdb.InsertChunkParams{
 		SessionID:       sessionID,
 		ProjectionEpoch: reference.ProjectionEpoch,
@@ -178,23 +173,6 @@ func storePayload(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, plan *pa
 		Field:           field,
 		Generation:      int64(reference.Generation),
 		ChunkIndex:      int64(plan.prefixChunks),
-		Encoded:         []byte(encoded),
 		Content:         []byte(text),
 	})
-}
-
-// jsonString encodes text as the JSON string scalar the previous release reads, which keeps U+0000 where a text
-// column cannot. HTML characters stay literal: a body full of `<` and `&` would otherwise grow sixfold.
-//
-// CLEANUP(added 2026-12-30): Stop writing `text` once staging shows `payload_chunk_content` finished. That release's
-// Goose step runs Background.RequireFinished, drops the trigger and makes `content` NOT NULL; a data PR after it is
-// live drops `text`.
-func jsonString(text string) (string, error) {
-	var encoded strings.Builder
-	encoder := json.NewEncoder(&encoded)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(text); err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(encoded.String(), "\n"), nil
 }
