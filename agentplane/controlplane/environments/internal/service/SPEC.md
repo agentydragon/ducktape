@@ -235,7 +235,7 @@ the Volume. If removal remains unconfirmed, a manager can retry the same Volume 
 five seconds after each delivery while the App stream is open. Each read has a ten-second
 timeout. A failed read ends the stream. Neither diagnostic RPC wakes an Environment.
 
-`GetRuntimeDiagnostics` is the App-only live diagnostic read described in the
+`GetRuntimeDiagnostics` is the reader-scoped live diagnostic read described in the
 [Environments contract](../../SPEC.md#live-runtime-diagnostics). It uses replica-local fenced
 Runtime transport and uncached Environment incarnation checks, separately from inventory and lifecycle
 roles. The read has no wake or mutation effect.

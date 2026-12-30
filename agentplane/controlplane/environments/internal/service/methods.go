@@ -22,8 +22,8 @@ type Callers struct {
 	StoragePoolWriters []string
 }
 
-// Methods admits workload Identities only for inventory and resume. Reading the
-// Identity registration behind an Environment requires a service certificate.
+// Methods admits workload Identities only for inventory, runtime diagnostics and resume.
+// Reading the Identity registration behind an Environment requires a service certificate.
 func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	readers, err := auth.Services(c.Readers)
 	if err != nil {
@@ -93,7 +93,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	return auth.Methods{
 		environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName:         diagnostics,
 		environmentpb.EnvironmentService_WatchEnvironmentResourceSummaries_FullMethodName: diagnostics,
-		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:             diagnostics,
+		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:             inventory,
 		environmentpb.EnvironmentService_WatchRuntimeDiagnostics_FullMethodName:           diagnostics,
 		environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName:           watchers,
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                  inventory,

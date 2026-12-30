@@ -57,8 +57,12 @@ service EnvironmentService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
+  // Callers that can read the Environment; WatchRuntimeDiagnostics stays with the App.
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read an Environment's live Runtime, to debug a worker that does not respond: its harness processes with their state and assigned Sessions, its boot ID, and its lifecycle stage and blockers. Never wakes the Environment: UNAVAILABLE while it is not running. ABORTED when its workload was replaced during the read. NOT_FOUND can mean absent or outside your visibility."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc WatchRuntimeDiagnostics(WatchRuntimeDiagnosticsRequest) returns (stream WatchRuntimeDiagnosticsResponse) {
@@ -372,7 +376,7 @@ message GetEnvironmentByNameResponse {
 
 message GetRuntimeDiagnosticsRequest {
   // A replacement is not followed.
-  string environment_uid = 3;
+  string environment_uid = 3 [(buf.validate.field).string.uuid = true];
 }
 
 message GetRuntimeDiagnosticsResponse {

@@ -31,12 +31,13 @@ Readiness depends on the bound listener, synchronized policy watches and a LISTE
 
 ## Live Runtime diagnostics
 
-`EnvironmentService.GetRuntimeDiagnostics` is a native gRPC read for the exact App service SVID
-(`spiffe://agentplane/app`), which enforces operator authorization at its browser boundary. The App
-serves this procedure over Connect and forwards it on its existing EnvironmentService connection.
-The Controller needs no HTTP listener. Other service roles, workload Identities, bearer credentials and
-delegated envelopes grant no backend access. No new settings or manifest grants are needed. The
-request names an exact Environment UID. Environments reads the Environment uncached
+`EnvironmentService.GetRuntimeDiagnostics` is a native gRPC read for any caller that can read the
+Environment, by the same rule as `GetEnvironment`: a service reader, or an Identity, direct or
+delegated, reading an Environment visible to it. Others get `NOT_FOUND` before any Runtime call. The
+App (`spiffe://agentplane/app`) enforces operator authorization at its browser boundary, serves this
+procedure over Connect and forwards it on its existing EnvironmentService connection. The Controller
+needs no HTTP listener. `WatchRuntimeDiagnostics` stays App-only. The request names an exact
+Environment UID. Environments reads the Environment uncached
 before and after the Runtime call; same-name replacement is `NOT_FOUND`, and a changed workload
 incarnation is `ABORTED`.
 

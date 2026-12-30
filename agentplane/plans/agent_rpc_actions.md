@@ -17,6 +17,9 @@ Egress needs a new endpoint and [Action group](../action_service/README.md#direc
 - History: keep raw frames and projection debugging out of routine tools.
 - Environments: review `SuspendEnvironment`, `SetEnvironmentIdleSuspend` and
   `SetEnvironmentWakeOnSend` separately because other Sessions may share the target.
+  Delegate `GetRuntimeDiagnostics` in `_ENVIRONMENT_SERVICE_DELEGATED_METHODS`
+  (`cluster/cdk8s/agentplane/environment_controller.py`) once staging pins an Environments
+  image whose CEL allowlist names it.
 - Dispatcher: `CloseSession` and `ReopenSession` for worker cleanup after reviewing
   [subscription loss on close](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
   Keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).

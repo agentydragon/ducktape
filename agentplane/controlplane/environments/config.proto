@@ -122,7 +122,7 @@ message EnvironmentService {
   option (buf.validate.message).cel = {
     id: "environment_service.delegatable_methods"
     message: "service_delegation methods must be delegatable EnvironmentService methods"
-    expression: "this.service_delegation.methods.all(method, method in ['/agentplane.environments.v1.EnvironmentService/ListEnvironments', '/agentplane.environments.v1.EnvironmentService/WatchEnvironments', '/agentplane.environments.v1.EnvironmentService/GetEnvironment', '/agentplane.environments.v1.EnvironmentService/GetEnvironmentByName', '/agentplane.environments.v1.EnvironmentService/WatchEnvironment', '/agentplane.environments.v1.EnvironmentService/ResumeEnvironment', '/agentplane.environments.v1.EnvironmentService/GetStoragePool', '/agentplane.environments.v1.EnvironmentService/ListStoragePools'])"
+    expression: "this.service_delegation.methods.all(method, method in ['/agentplane.environments.v1.EnvironmentService/ListEnvironments', '/agentplane.environments.v1.EnvironmentService/WatchEnvironments', '/agentplane.environments.v1.EnvironmentService/GetEnvironment', '/agentplane.environments.v1.EnvironmentService/GetEnvironmentByName', '/agentplane.environments.v1.EnvironmentService/WatchEnvironment', '/agentplane.environments.v1.EnvironmentService/GetRuntimeDiagnostics', '/agentplane.environments.v1.EnvironmentService/ResumeEnvironment', '/agentplane.environments.v1.EnvironmentService/GetStoragePool', '/agentplane.environments.v1.EnvironmentService/ListStoragePools'])"
   };
 
   option (buf.validate.message).cel = {
