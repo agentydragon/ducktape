@@ -5,9 +5,9 @@
 # unrelated PR. This asks the question on a schedule instead. Mechanism, and why N runs
 # rather than two: devinfra/pr_visuals/determinism.py.
 #
-# Deliberately not part of PR CI. N uncached runs of every browser target costs far more
-# than a PR's feedback loop is worth, and "does this race fire 1-in-5" is not a per-PR
-# question.
+# PR CI repeats only the visual tests a PR edits (devinfra/ci/bazel_ci.py). Repeating every
+# browser target there would cost far more than a PR's feedback loop is worth, so this
+# covers the rest, and the races too rare for a few runs to catch.
 name: Visual determinism
 
 on:

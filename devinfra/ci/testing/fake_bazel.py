@@ -32,6 +32,10 @@ def main() -> None:
             tests = os.environ.get("FAKE_TESTS", "//ci:normal_test")
             if tests:
                 print(tests)
+        elif query_arg.endswith("edited-visual-query.txt"):
+            (log_dir / "edited-visual-query.log").write_text(query)
+            print(os.environ.get("FAKE_EDITED_VISUAL_TESTS", ""), end="")
+            raise SystemExit(int(os.environ.get("FAKE_EDITED_VISUAL_EXIT", "0")))
         else:
             raise SystemExit(f"unexpected query file: {query_arg}")
     elif args and args[0] in {"test", "build"}:

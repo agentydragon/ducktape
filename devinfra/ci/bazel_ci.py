@@ -13,14 +13,19 @@ import fnmatch
 import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+# The visual review marks a screenshot unstable when these runs disagree. Three runs catch a race that
+# fires one time in five about half the time; the weekly visual-determinism sweep looks for rarer ones.
+EDITED_VISUAL_TEST_RUNS = 3
 
 
 def _read_json_lockfile(path: Path, *, description: str) -> bytes | None:
@@ -158,6 +163,32 @@ def _quote_labels(path: Path) -> str:
     return " ".join(f'"{label}"' for label in labels)
 
 
+def _source_label(path: str) -> str | None:
+    """Name a checked-out file by its label, or return None outside any Bazel package."""
+    for directory in Path(path).parents:
+        if any((directory / name).is_file() for name in ("BUILD.bazel", "BUILD")):
+            package = "" if directory == Path() else str(directory)
+            return f"//{package}:{Path(path).relative_to(directory)}"
+    return None
+
+
+def _edited_visual_tests(changes: list[tuple[str, str]], temp_dir: Path) -> list[str]:
+    """Find `visual` tests that use a changed file of their own package."""
+    labels = [label for status, path in changes if status != "D" and (label := _source_label(path)) is not None]
+    if not labels:
+        return []
+    packages = sorted({label.partition(":")[0] for label in labels})
+    universe = " ".join(f'"{package}:all"' for package in packages)
+    files = " ".join(f'"{package}:*"' for package in packages)
+    # Filter the packages' own files: naming one that no BUILD file mentions would be a query error.
+    changed = "|".join(re.escape(label) for label in labels)
+    query = temp_dir / "edited-visual-query.txt"
+    query.write_text(
+        f'attr(tags, "\\bvisual\\b", tests(rdeps(set({universe}), filter("^({changed})$", set({files})))))\n'
+    )
+    return _capture(["bazel", "query", f"--query_file={query}"]).splitlines()
+
+
 def _probe(stage: str) -> None:
     """Record runner state, while keeping the probe best-effort."""
     _run(["python3", "devinfra/buildbuddy/ci/runner_probe.py", "snapshot", stage], check=False)
@@ -185,7 +216,9 @@ def _rbe_flags() -> list[str]:
     return flags
 
 
-def _run_bazel(command: str, *, role: str, targets: list[str], check: bool = True) -> subprocess.CompletedProcess[str]:
+def _run_bazel(
+    command: str, *, role: str, targets: list[str], flags: list[str] | None = None, check: bool = True
+) -> subprocess.CompletedProcess[str]:
     """Run one named CI phase with its common Bazel flags."""
     _announce_bazel_command(role)
     return _run(
@@ -195,6 +228,7 @@ def _run_bazel(command: str, *, role: str, targets: list[str], check: bool = Tru
             f"--invocation_id={os.environ[f'{role.upper()}_INVOCATION_ID']}",
             "--keep_going",
             *_rbe_flags(),
+            *(flags or []),
             *targets,
         ],
         check=check,
@@ -207,6 +241,7 @@ class TargetSelection:
     targets: list[str]
     test_query: Path
     source_sha: str
+    edited_visual_tests: list[str] = field(default_factory=list)
     base_sha: str | None = None
     pr_head_sha: str | None = None
     event_base_sha: str | None = None
@@ -255,6 +290,7 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
             targets=["//..."],
             test_query=test_query,
             source_sha=head_sha,
+            edited_visual_tests=_edited_visual_tests(changes, temp_dir),
             base_sha=base,
             pr_head_sha=pr_head,
             event_base_sha=event_base or None,
@@ -343,6 +379,7 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
         targets=[f"--target_pattern_file={affected}"],
         test_query=test_query,
         source_sha=head_sha,
+        edited_visual_tests=_edited_visual_tests(changes, temp_dir),
         base_sha=base,
         pr_head_sha=pr_head,
         event_base_sha=event_base or None,
@@ -398,7 +435,18 @@ def main() -> int:
             if test_target_count == 0:
                 print("No test targets in scope -- skipping bazel test.")
             else:
-                test_rc = _run_bazel("test", role="test", targets=selection.targets, check=False).returncode
+                for label in selection.edited_visual_tests:
+                    print(f"repeating edited visual test {EDITED_VISUAL_TEST_RUNS} times: {label}")
+                test_rc = _run_bazel(
+                    "test",
+                    role="test",
+                    targets=selection.targets,
+                    flags=[
+                        f"--runs_per_test=^{re.escape(label)}$@{EDITED_VISUAL_TEST_RUNS}"
+                        for label in selection.edited_visual_tests
+                    ],
+                    check=False,
+                ).returncode
                 if test_rc == 4 and not selection.full_sweep:
                     print("No runnable tests after tag filtering in the affected set; continuing to build.")
                     test_rc = 0

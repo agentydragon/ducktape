@@ -9,6 +9,9 @@ runs Bazel, and Bazel schedules individual test actions on remote executors. PRs
 targets, while devel pushes and graph-wide changes select the full CI target set. A cached test
 result can satisfy either selection.
 
+A PR runs each `visual` test it edits three times: any that uses a changed file from its own package. If the
+screenshots differ between runs, the visual review shows them as unstable. That doesn't fail CI, but a failing run does.
+
 | Tests                                                                   | Executor and reason                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ordinary tests, including the Agentplane Pod, dispatcher and MCP suites | BuildBuddy-managed executors. These tests run without nested hardware virtualization.                                                                                                                                                                                                                                               |

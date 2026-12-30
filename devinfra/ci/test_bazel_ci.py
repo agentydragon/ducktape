@@ -186,6 +186,33 @@ def test_only_derive_hashes_for_existing_sources(
     assert head[:-1] == base[:-1] + (["--baseHashes", base[-1]] if derive else [])
 
 
+@pytest.mark.parametrize("graph_wide", [False, True])
+def test_pr_repeats_edited_visual_tests(tmp_path: Path, run_ci: RunCI, graph_wide: bool) -> None:
+    package = tmp_path / "workspace/ui/visual"
+    package.mkdir(parents=True)
+    (package / "BUILD.bazel").touch()
+    result = run_ci(
+        {
+            "GITHUB_EVENT_NAME": "pull_request",
+            "PR_HEAD_SHA": "pr-head",
+            "CHANGED_FILE": "ui/visual/defs.bzl" if graph_wide else "ui/visual/scenes/page.test.ts",
+            "FAKE_EDITED_VISUAL_TESTS": "//ui/visual:page.a_test\n//ui/visual:page_b_test\n",
+        }
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    query = (tmp_path / "edited-visual-query.log").read_text()
+    assert '"//ui/visual:all"' in query
+    repeats = [arg for arg in (tmp_path / "test-args.log").read_text().splitlines() if "runs_per_test" in arg]
+    assert repeats == [r"--runs_per_test=^//ui/visual:page\.a_test$@3", r"--runs_per_test=^//ui/visual:page_b_test$@3"]
+
+
+def test_edited_visual_query_failure_fails_ci(tmp_path: Path, run_ci: RunCI) -> None:
+    (tmp_path / "workspace/BUILD.bazel").touch()
+    result = run_ci({"PR_HEAD_SHA": "pr-head", "CHANGED_FILE": "page.test.ts", "FAKE_EDITED_VISUAL_EXIT": "7"})
+    assert result.returncode != 0
+    assert not (tmp_path / "test-args.log").exists()
+
+
 def test_renamed_manifest_still_forces_sweep(tmp_path: Path, run_ci: RunCI) -> None:
     result = run_ci(
         {"PR_HEAD_SHA": "pr-head", "REMOVED_FILE": "package.json", "CHANGED_FILE": "notes.md", "CHANGE_STATUS": "A"}
