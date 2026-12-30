@@ -95,6 +95,14 @@ _GRANTS: dict[str, KubernetesGrant] = {
     "cluster-diagnostics": ClusterRoleBindingGrant(
         role_ref=ClusterRoleRef(kind="ClusterRole", name="cluster-diagnostics-reader")
     ),
+    # These GETs expose the entire object, including any inline cloud-init. Remove the
+    # affected grant before either template starts embedding credentials.
+    "cpap-gateway-read": RoleBindingGrant(
+        namespace="cpap-sync", role_ref=RoleRef(kind="Role", name="cpap-gateway-reader")
+    ),
+    "buildbuddy-kvm-pool-read": RoleBindingGrant(
+        namespace="buildbuddy-executor", role_ref=RoleRef(kind="Role", name="buildbuddy-kvm-pool-reader")
+    ),
     "haku-sandbox-write": RoleBindingGrant(
         namespace="haku-sandbox", role_ref=RoleRef(kind="Role", name="haku-sandbox-admin")
     ),
@@ -139,14 +147,15 @@ SHARED_DIAGNOSTICS = (
     "agentplane-policy-read",
 )
 PUBLIC_INVENTORY = ("public-coder-node-read", "public-coder-cluster-metadata-read")
-HAKU_EXTRAS = ("cluster-diagnostics", "haku-sandbox-write")
+_CLUSTER_DIAGNOSTICS = ("cluster-diagnostics", "cpap-gateway-read", "buildbuddy-kvm-pool-read")
+HAKU_EXTRAS = (*_CLUSTER_DIAGNOSTICS, "haku-sandbox-write")
 # Shared grant membership for PolicySets. Each deployment chart composes these Kubernetes rules with
 # its own rules before materializing the complete PolicySet, then separately materializes controller
 # RBAC from the resolved assignable grants.
 POLICY_SETS = {
     SHARED_DIAGNOSTICS_POLICY: SHARED_DIAGNOSTICS,
     "public-inventory": PUBLIC_INVENTORY,
-    CLUSTER_DIAGNOSTICS_POLICY: ("cluster-diagnostics",),
+    CLUSTER_DIAGNOSTICS_POLICY: _CLUSTER_DIAGNOSTICS,
     "haku-sandbox-write": ("haku-sandbox-write",),
     COINBASE_POLICY: ("coinbase-credentials",),
     OVH_BILLING_POLICY: ("ovh-billing-credentials",),
@@ -280,6 +289,19 @@ def profile_subjects(grant: str) -> tuple[Subject, ...]:
 def role_ref(grant: str) -> k8s.RoleRef:
     ref = _GRANTS[grant].role_ref
     return k8s.RoleRef(api_group=RBAC_GROUP, kind=ref.kind, name=ref.name)
+
+
+def bind_static_role(scope: Construct, grant: str) -> None:
+    """Bind the owning chart's namespaced Role to its static profile subjects."""
+    binding = _GRANTS[grant]
+    assert isinstance(binding, RoleBindingGrant)
+    k8s.KubeRoleBinding(
+        scope,
+        grant,
+        metadata=k8s.ObjectMeta(name=binding.role_ref.name, namespace=binding.namespace),
+        role_ref=role_ref(grant),
+        subjects=[subject.k8s() for subject in profile_subjects(grant)],
+    )
 
 
 def bind_accounts(scope: Construct, namespace: str, accounts: dict[str, Sequence[KubernetesGrant]]) -> None:

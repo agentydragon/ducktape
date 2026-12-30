@@ -143,6 +143,7 @@ py_library(
         "//devinfra/buildbuddy/kvm/x/nixos_worker_qualification:__pkg__",
     ],
     deps = [
+        ":agent_access_profiles",
         ":api_resource",
         ":cilium",
         ":config_format",
@@ -2029,6 +2030,8 @@ py_library(
     name = "cpap_sync",
     srcs = ["cpap_sync.py"],
     deps = [
+        ":agent_access_profiles",
+        ":api_resource",
         ":cilium",
         ":container_resources",
         ":manifest_roots",
@@ -2523,7 +2526,9 @@ py_test(
         ":agent_rbac_base",
         ":agent_rbac_test_support",
         ":agent_shared_rbac",
+        ":buildbuddy_kvm_worker",
         ":conftest",
+        ":cpap_sync",
         ":ducktape_flux",
         ":namespace_access",
         "//cluster/cdk8s/agentplane:egress",
