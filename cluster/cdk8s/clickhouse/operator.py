@@ -1,7 +1,7 @@
 """The Altinity ClickHouse operator: the clickhouse Namespace, the chart's HelmRepository
 and the HelmRelease that installs it, scoped to that one namespace.
 
-`operator-values.sops.yaml`, hand-written beside the generated output, carries the
+`operator-values.sops.yaml`, hand-written beside this generator, carries the
 chart values that must stay encrypted; the HelmRelease reads it through `valuesFrom`.
 """
 
@@ -31,6 +31,7 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy
 NAME = "clickhouse-operator"
 _CHART_NAME = "altinity-clickhouse-operator"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/clickhouse/operator"
+VALUES_SECRET_FILE = "cluster/cdk8s/clickhouse/operator-values.sops.yaml"
 _RESTRICTED_CONTAINER = {
     "allowPrivilegeEscalation": False,
     "capabilities": {"drop": ["ALL"]},

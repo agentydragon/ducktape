@@ -10,7 +10,11 @@ from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.ssh_mcp import config
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/ssh-mcp"
-KEY_FILES = ("keys-agentplane.sops.yaml", "keys-atlas.sops.yaml", "keys.sops.yaml")
+KEY_FILES = (
+    "cluster/cdk8s/ssh_mcp/keys-agentplane.sops.yaml",
+    "cluster/cdk8s/ssh_mcp/keys-atlas.sops.yaml",
+    "cluster/cdk8s/ssh_mcp/keys.sops.yaml",
+)
 
 
 def ssh_mcp(flux_chart: Chart, directory: RenderedDirectory, external_secrets_operator: Kustomization) -> Kustomization:

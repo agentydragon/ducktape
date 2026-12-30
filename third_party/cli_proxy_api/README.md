@@ -16,7 +16,7 @@ bbr build @ducktape_cli_proxy_api//:image
 ```
 
 The image publication roster publishes `cli-proxy-api` to the Forgejo registry.
-The deployment is described in <../../cluster/k8s/cli-proxy-api/README.md>.
+The deployment is described in <../../cluster/cdk8s/cli_proxy_api/README.md>.
 
 ## Codex response headers
 
