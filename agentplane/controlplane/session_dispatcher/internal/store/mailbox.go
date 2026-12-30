@@ -74,16 +74,11 @@ func (MailboxEvent) mailboxContent() {}
 // MailboxMessage is a direct message from a verified sender Identity. The sender's idempotency key
 // is unique per sender and mailbox.
 type MailboxMessage struct {
-	ID                uuid.UUID
-	SenderIdentityUID string
-	// CLEANUP(added 2026-12-30): Remove SenderIdentityName and SenderEnvironmentName in the change that
-	//   stops writing them, once staging runs an image built with this comment (the previous image reads them).
-	// Written for the previous image only; readers name the sender by UID.
-	SenderIdentityName    string
-	SenderEnvironmentName string
-	SenderEnvironmentUID  string
-	IdempotencyKey        string
-	Body                  string
+	ID                   uuid.UUID
+	SenderIdentityUID    string
+	SenderEnvironmentUID string
+	IdempotencyKey       string
+	Body                 string
 	// FromSession is the sender's own unverified label.
 	FromSession *string
 }
@@ -327,8 +322,7 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 		return insertMailboxEntry(ctx, tx, q, mailbox, func(cursor int64) error {
 			return q.InsertMailboxMessage(ctx, sqlcdb.InsertMailboxMessageParams{
 				SessionID: sessionID, Cursor: cursor, Kind: mailboxMessageKind, MessageID: uuid.NewString(),
-				SenderIdentityName: message.SenderIdentityName, SenderIdentityUID: message.SenderIdentityUID,
-				SenderEnvironmentName: message.SenderEnvironmentName, IdempotencyKey: message.IdempotencyKey, Body: message.Body,
+				SenderIdentityUID: message.SenderIdentityUID, IdempotencyKey: message.IdempotencyKey, Body: message.Body,
 				FromSession: ptrString(message.FromSession), SenderEnvironmentUID: message.SenderEnvironmentUID,
 			})
 		})
