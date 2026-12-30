@@ -52,7 +52,7 @@ func policyCreateKey(ctx context.Context, key string) (identitystore.PolicyCreat
 }
 
 func (s *Service) readPolicy(ctx context.Context, kind identitystore.PolicyKind, name, key string) (identitystore.PolicyRecord, error) {
-	if err := s.requireReader(ctx); err != nil {
+	if err := s.requireRecordReader(ctx); err != nil {
 		return identitystore.PolicyRecord{}, err
 	}
 	if err := checkedPolicyName(name); err != nil {
@@ -82,7 +82,7 @@ func (s *Service) GetPolicySet(ctx context.Context, request *policypb.GetPolicyS
 
 // ResolvePolicySetReferences returns only the identities needed to pin a binding's named PolicySets.
 func (s *Service) ResolvePolicySetReferences(ctx context.Context, request *policypb.ResolvePolicySetReferencesRequest) (*policypb.ResolvePolicySetReferencesResponse, error) {
-	if err := s.requireReader(ctx); err != nil {
+	if err := s.requireRecordReader(ctx); err != nil {
 		return nil, err
 	}
 	names := request.GetNames()
@@ -126,6 +126,9 @@ func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPol
 }
 
 func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreatePolicySetRequest) (*policypb.CreatePolicySetResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	canonical := proto.CloneOf(request.GetSpec())
 	if err := checkedPolicySet(request.GetName(), canonical); err != nil {
 		return nil, err
@@ -142,6 +145,9 @@ func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreateP
 }
 
 func (s *Service) CreatePolicyBinding(ctx context.Context, request *policypb.CreatePolicyBindingRequest) (*policypb.CreatePolicyBindingResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	if err := checkedPolicyBinding(request.GetName(), request.GetSpec()); err != nil {
 		return nil, err
 	}
@@ -198,6 +204,9 @@ func createPolicy(ctx context.Context, s *Service, kind identitystore.PolicyKind
 }
 
 func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdatePolicySetRequest) (*policypb.UpdatePolicySetResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	name, err := s.recordName(ctx, identitystore.Set, request.GetName(), request.GetRecordUid())
 	if err != nil {
 		return nil, err
@@ -220,6 +229,9 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 }
 
 func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.UpdatePolicyBindingRequest) (*policypb.UpdatePolicyBindingResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	name, err := s.recordName(ctx, identitystore.Binding, request.GetName(), request.GetRecordUid())
 	if err != nil {
 		return nil, err
@@ -443,6 +455,9 @@ func recordPinnedSubject(record *identitystore.PolicyRecord) error {
 }
 
 func (s *Service) DeletePolicySet(ctx context.Context, request *policypb.DeletePolicySetRequest) (*policypb.DeletePolicySetResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.deletePolicy(ctx, identitystore.Set, request.GetName(), request.GetRecordUid()); err != nil {
 		return nil, err
 	}
@@ -450,6 +465,9 @@ func (s *Service) DeletePolicySet(ctx context.Context, request *policypb.DeleteP
 }
 
 func (s *Service) DeletePolicyBinding(ctx context.Context, request *policypb.DeletePolicyBindingRequest) (*policypb.DeletePolicyBindingResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.deletePolicy(ctx, identitystore.Binding, request.GetName(), request.GetRecordUid()); err != nil {
 		return nil, err
 	}
@@ -492,7 +510,7 @@ func (s *Service) recordName(ctx context.Context, kind identitystore.PolicyKind,
 		return "", policyError(ctx, err)
 	}
 	if name != "" && record.Name != name {
-		return "", identitystore.ErrPolicyChanged
+		return "", policyError(ctx, identitystore.ErrPolicyChanged)
 	}
 	return record.Name, nil
 }
