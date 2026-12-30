@@ -61,11 +61,16 @@ Ways to find them:
   rejecting unknown input in general. If one test does both, keep the current rule and drop the old name. Policy:
   [Removed stays removed](https://github.com/agentydragon/ducktape/blob/devel/STYLE.md#testing).
 - Migrations after the baseline, and finished background migrations.
+- Workarounds for bugs that are gone, ours or upstream: dependency patches, version pins and holds, retries, special
+  cases, disabled features, manual recovery steps. Search for `workaround`, `HACK`, `upstream`, `until`, issue links
+  and `third_party/**/*.patch`; check `upstream-waiting` issues. Version bumps are the best lead: for each dependency,
+  tool, image or chart bumped since the workaround was added, read the changelog for its fix.
+- Debug notes, scripts, extra logging and `debug/` reports for bugs that are fixed.
 - Docs, comments, plans and dashboards that describe any of the above.
 
 "Legacy" is not always ours to remove. Leave upstream protocols' own legacy modes, formats in files or archives that
-outlive a deployment, `third_party/`, `archive/` and `props/specimens/`. Check callers in `agentydragon/gaffer-private`
-too; if you can't read it, say so in the PR.
+outlive a deployment, vendored `third_party/` code (our own patches there are fair game), `archive/` and
+`props/specimens/`. Check callers in `agentydragon/gaffer-private` too; if you can't read it, say so in the PR.
 
 ## 3. Prove the cut has passed
 
@@ -106,6 +111,10 @@ its image's migrations ran. Otherwise read the ledger or the migration Job's res
 
 **Stored data.** Before removing a reader, count rows still in the old form with a read-only query. A column that is
 no longer written can still hold data; say what is lost by dropping it.
+
+**Fixed bugs.** A closed issue is not proof. Find the release or commit with the fix and check that every place the
+workaround serves runs it. Then remove the workaround and run the original reproduction or a test that hits it. If you
+can't reproduce the bug's conditions, open a proposal. A cluster workaround also needs the fixed version `on rollout`.
 
 **Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`.
 
@@ -172,9 +181,9 @@ Recheck open PRs for new migrations just before pushing.
 ### Docs
 
 Rewrite docs, comments and runbooks to describe the present. Delete finished rollout steps, rollback notes for
-versions past the cut, "used to" and "no longer" prose, completed plans and resolved investigations. First move any
-constraint or warning that still applies next to the code it protects. Operator holds in plans stay until the
-operator lifts them.
+versions past the cut, "used to" and "no longer" prose, completed plans, resolved investigations and notes on bugs that
+are gone. First move any constraint or warning that still applies next to the code it protects. If a removal
+settles an `upstream-waiting` issue, link it in the PR. Operator holds in plans stay until the operator lifts them.
 
 ## 5. Open PRs
 
