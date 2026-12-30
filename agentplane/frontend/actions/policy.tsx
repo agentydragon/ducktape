@@ -63,8 +63,7 @@ export function ActionPolicySection({
 function PolicyRow({ effective, position }: { effective: EffectivePolicy; position: number }): JSX.Element {
   const kind = effective.policy?.kind;
   const executionProfileId = effective.policy?.executionProfileId;
-  const asCaller = kind?.case === "callerIdentity";
-  const actions = asCaller ? [] : (kind?.value?.actions ?? []);
+  const actions = kind?.value?.actions ?? [];
   const schema = kind?.case === "argumentSchema" ? kind.value.argumentSchema : undefined;
   const kindName = kind?.case?.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`) ?? "unknown";
   return (
@@ -80,16 +79,12 @@ function PolicyRow({ effective, position }: { effective: EffectivePolicy; positi
           {kindName}
         </Text>
         <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-          {asCaller
-            ? "Runs as the caller"
-            : executionProfileId === undefined
-              ? "Unprofiled requests only"
-              : `Execution profile · ${executionProfileId}`}
+          {executionProfileId === undefined ? "Unprofiled requests only" : `Execution profile · ${executionProfileId}`}
         </Text>
       </Table.Td>
       <Table.Td>
         <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-          {asCaller ? "All Actions" : actions.map(({ group, names }) => `${group}: ${names.join(", ")}`).join(" · ")}
+          {actions.map(({ group, names }) => `${group}: ${names.join(", ")}`).join(" · ")}
         </Text>
         {schema !== undefined && (
           <Box hiddenFrom="sm" mt="xs">

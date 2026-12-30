@@ -441,10 +441,6 @@ func (d *viewDecoder) ruleView(policy *pb.Policy) any {
 		profileID = policy.ExecutionProfileId
 	}
 	switch kind := policy.GetKind().(type) {
-	case *pb.Policy_CallerIdentity:
-		return struct {
-			Type string `json:"type"`
-		}{Type: "caller_identity"}
 	case *pb.Policy_ExactActions:
 		return actionsRule{Type: "exact_actions", Actions: d.actionLists(kind.ExactActions.GetActions()), ExecutionProfileID: profileID}
 	case *pb.Policy_ArgumentSchema:

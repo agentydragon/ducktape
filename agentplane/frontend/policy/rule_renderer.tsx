@@ -63,7 +63,6 @@ function schemaConstraints(schema: JsonObject): string[] {
 }
 
 function actionExecutionProfileScope(policy: ActionPolicy): string {
-  if (policy.evaluator.case === "callerIdentity") return "Any profile that runs as the caller";
   const id = policy.executionProfileId;
   if (id) return `Execution profile · ${id}`;
   return "Unprofiled requests only";
@@ -254,12 +253,6 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       const profileType = policy.executionProfileId ? ` · ${executionProfile}` : "";
       const withProfile = (scope: string) => `${executionProfile}; ${scope}`;
       switch (policy.evaluator.case) {
-        case "callerIdentity":
-          return {
-            type: "Action auto-approval · caller identity",
-            scope: "All Actions running under the caller’s own authority, including writes.",
-            truncated: false,
-          };
         case "exactActions":
           return {
             type: `Action auto-approval · exact Actions${profileType}`,
@@ -444,13 +437,6 @@ function ActionNames({ actions }: { actions: ActionPolicy["actions"] }): JSX.Ele
 function renderActionPolicyDetails(policy: ActionPolicy): JSX.Element | null {
   const actionNames = <ActionNames actions={policy.actions} />;
   switch (policy.evaluator.case) {
-    case "callerIdentity":
-      return (
-        <Detail label="Matching behavior">
-          Matches the resolved execution mode regardless of profile ID. Service and unprofiled requests are excluded.
-          The receiving service still checks the caller’s permissions.
-        </Detail>
-      );
     case "exactActions":
       return (
         <Stack gap="xs">
