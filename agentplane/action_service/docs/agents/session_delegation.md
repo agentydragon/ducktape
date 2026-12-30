@@ -396,9 +396,6 @@ see `agentplane session-dispatcher --help`.
 - To reconcile several commands of one Session, page its receipts newest first with
   `sessions__ListSessionDispatches`, then read exact receipts with `sessions__BatchGetDispatches`.
   A `not_found` result does not show that a command was never accepted.
-- `sessions__CloseSession` takes `session_id`. Close a worker Session once you are done with it: it
-  stops taking input, holds queued commands, cancels its subscriptions and interrupts a running turn.
-  Only the operator can reopen it.
 
 ## Read the outcome at the right level
 

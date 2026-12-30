@@ -187,7 +187,6 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelDispatch",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CloseSession",
     ]
     history_delegation = history["service_delegation"]
     assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
