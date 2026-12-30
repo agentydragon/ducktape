@@ -595,14 +595,3 @@ rec {
     ];
   };
 }
-// lib.optionalAttrs (artifacts ? ws) {
-  ws = mkWheel {
-    pname = "ws";
-    description = "Disposable agent workspaces on the cluster";
-    importsCheck = [ "devinfra.ws.cli" ];
-    entrypointChecks = [ "ws" ];
-    runtimeInputs = [ pkgs.kubectl ];
-    # SYNC: Requires-Dist in the currently pinned ws wheel.
-    propagatedBuildInputs = with python314Packages; [ typer ];
-  };
-}
