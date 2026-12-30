@@ -146,6 +146,11 @@ func TestListRefusesWhatItCannotPage(t *testing.T) {
 		"malformed cursor":       {caller, ListFilter{Cursor: &malformed, Limit: 1}, ErrInvalid},
 		"anchor and cursor":      {caller, ListFilter{AfterID: &foreign.ID, Cursor: &cursor, Limit: 1}, ErrInvalid},
 		"an Action of no group":  {caller, ListFilter{Name: new("test-read"), Limit: 1}, ErrInvalid},
+		"a pending anchor in left-pending order": {
+			otherCaller,
+			ListFilter{AfterID: &foreign.ID, Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING, Limit: 1},
+			ErrInvalid,
+		},
 		"another Identity's": {
 			identityCaller,
 			ListFilter{CallerIdentityUIDs: []string{identityCaller.Identity.UID, successor.Identity.UID}, Limit: 1},
@@ -296,39 +301,66 @@ func TestHistoryListsRequestsThatLeftPendingNewestTransitionFirst(t *testing.T) 
 		})
 		return ids(sorted)
 	}
-	walk := func(page HistoryPage) []uuid.UUID {
-		var seen []uuid.UUID
-		for {
-			requests, next := f.history(t, page)
-			seen = append(seen, ids(requests)...)
-			if next == nil {
-				return seen
+	// History and List in ORDER_LEFT_PENDING read the same order.
+	type pager func(limit int, cursor *string, excludePolicyAllowed bool) ([]ActionRequest, *string)
+	for name, read := range map[string]pager{
+		"History": func(limit int, cursor *string, excludePolicyAllowed bool) ([]ActionRequest, *string) {
+			return f.history(t, HistoryPage{Limit: limit, Cursor: cursor, ExcludeAutoAllowed: excludePolicyAllowed})
+		},
+		"List": func(limit int, cursor *string, excludePolicyAllowed bool) ([]ActionRequest, *string) {
+			return f.listPage(t, operator, ListFilter{
+				Limit: limit, Cursor: cursor, ExcludePolicyAllowed: excludePolicyAllowed,
+				Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING,
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			walk := func(limit int, excludePolicyAllowed bool) []uuid.UUID {
+				var seen []uuid.UUID
+				var cursor *string
+				for {
+					requests, next := read(limit, cursor, excludePolicyAllowed)
+					seen = append(seen, ids(requests)...)
+					if next == nil {
+						return seen
+					}
+					cursor = next
+				}
 			}
-			page.Cursor = next
-		}
+			for _, limit := range []int{1, 2, 4, 5, 100} {
+				if got := walk(limit, false); !slices.Equal(got, newestFirst(all)) {
+					t.Errorf("pages of %d joined to %v, want %v", limit, got, newestFirst(all))
+				}
+			}
+			// A page that ends exactly at the last request has no next page.
+			if page, next := read(5, nil, false); len(page) != 5 || next != nil {
+				t.Errorf("a full last page = %d requests, next %v", len(page), next)
+			}
+			page, next := read(4, nil, false)
+			if next == nil || *next != encodeCursor(pagePosition{At: historyAt(page[3]), ID: page[3].ID}) {
+				t.Errorf("next cursor %v does not end at the last request", next)
+			}
+
+			// Requests a provider allowed are left out before the page fills.
+			withoutAutoAllowed := []ActionRequest{operatorDenied, operatorAllowed, cancelled, autoDenied}
+			if got := walk(2, true); !slices.Equal(got, newestFirst(withoutAutoAllowed)) {
+				t.Errorf("without auto-allowed requests: %v, want %v", got, newestFirst(withoutAutoAllowed))
+			}
+			if page, next := read(4, nil, true); len(page) != 4 || next != nil {
+				t.Errorf("a page filled by the remaining requests = %d requests, next %v", len(page), next)
+			}
+		})
 	}
 
-	for _, limit := range []int{1, 2, 4, 5, 100} {
-		if got := walk(HistoryPage{Limit: limit}); !slices.Equal(got, newestFirst(all)) {
-			t.Errorf("pages of %d joined to %v, want %v", limit, got, newestFirst(all))
-		}
+	// after_id positions by when the anchor left the pending state.
+	leftPending := action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING
+	ordered := newestFirst(all)
+	if got := f.list(t, operator, ListFilter{Order: leftPending, AfterID: &ordered[1]}); !slices.Equal(ids(got), ordered[2:]) {
+		t.Errorf("left pending after the second request = %v, want %v", ids(got), ordered[2:])
 	}
-	// A page that ends exactly at the last request has no next page.
-	if page, next := f.history(t, HistoryPage{Limit: 5}); len(page) != 5 || next != nil {
-		t.Errorf("a full last page = %d requests, next %v", len(page), next)
-	}
-	page, next := f.history(t, HistoryPage{Limit: 4})
-	if next == nil || *next != encodeCursor(pagePosition{At: historyAt(page[3]), ID: page[3].ID}) {
-		t.Errorf("next cursor %v does not end at the last request", next)
-	}
-
-	// Requests a provider allowed are left out before the page fills.
-	withoutAutoAllowed := []ActionRequest{operatorDenied, operatorAllowed, cancelled, autoDenied}
-	if got := walk(HistoryPage{Limit: 2, ExcludeAutoAllowed: true}); !slices.Equal(got, newestFirst(withoutAutoAllowed)) {
-		t.Errorf("without auto-allowed requests: %v, want %v", got, newestFirst(withoutAutoAllowed))
-	}
-	if page, next := f.history(t, HistoryPage{Limit: 4, ExcludeAutoAllowed: true}); len(page) != 4 || next != nil {
-		t.Errorf("a page filled by the remaining requests = %d requests, next %v", len(page), next)
+	// Submission order leaves out what a policy allowed too, and keeps pending requests.
+	if got := f.list(t, operator, ListFilter{ExcludePolicyAllowed: true}); len(got) != len(all) || slices.Contains(ids(got), autoAllowed.ID) {
+		t.Errorf("submission order without policy-allowed requests = %v", ids(got))
 	}
 }
 

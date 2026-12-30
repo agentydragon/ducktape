@@ -311,6 +311,62 @@ py_test(
     ],
 )
 
+filegroup(
+    name = "generator_crds",
+    srcs = [
+        "//cluster/cdk8s/providers/cert_manager:crds",
+        "//cluster/cdk8s/providers/cilium:crds",
+        "//cluster/cdk8s/providers/clickhouse:crds",
+        "//cluster/cdk8s/providers/cnpg:crds",
+        "//cluster/cdk8s/providers/crossplane:crds",
+        "//cluster/cdk8s/providers/external_dns:crds",
+        "//cluster/cdk8s/providers/external_secrets:crds",
+        "//cluster/cdk8s/providers/flux:crds",
+        "//cluster/cdk8s/providers/gateway_api:crds",
+        "//cluster/cdk8s/providers/grafana_operator:crds",
+        "//cluster/cdk8s/providers/keda:crds",
+        "//cluster/cdk8s/providers/kubevirt:crds",
+        "//cluster/cdk8s/providers/kyverno:crds",
+        "//cluster/cdk8s/providers/litellm:crds",
+        "//cluster/cdk8s/providers/prometheus_operator:crds",
+        "//cluster/cdk8s/providers/redis_operator:crds",
+        "//cluster/cdk8s/providers/seaweedfs:crds",
+        "//cluster/cdk8s/providers/source_watcher:crds",
+        "//cluster/cdk8s/providers/tofu_controller:crds",
+        "//cluster/cdk8s/providers/volsync:crds",
+        "//cluster/cdk8s/providers/vpa:crds",
+    ],
+)
+
+py_library(
+    name = "kubeconform_schemas",
+    srcs = ["kubeconform_schemas.py"],
+    deps = ["@pypi//pyyaml"],
+)
+
+py_test(
+    name = "test_kubeconform",
+    srcs = ["test_kubeconform.py"],
+    data = [
+        ":generator_crds",
+        "@kubernetes_json_schema_definitions//file",
+        "@multitool//tools/kubeconform",
+    ],
+    env = {
+        "CORE_DEFINITIONS_RLOCATION": "$(rlocationpath @kubernetes_json_schema_definitions//file)",
+        "CRD_RLOCATIONS": "$(rlocationpaths :generator_crds)",
+    },
+    deps = [
+        ":conftest",
+        ":kubeconform_schemas",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
+)
+
 py_test(
     name = "test_image_automation",
     srcs = ["test_image_automation.py"],

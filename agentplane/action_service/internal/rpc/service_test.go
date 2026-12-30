@@ -262,26 +262,53 @@ func TestHistoryPagesTheDecidedRequestsAndCanLeaveOutThoseAPolicyAllowed(t *test
 	denied := s.decide(t, s.submit(t, s.caller, "test-denied"), store.VerdictDeny)
 	allowed := s.decide(t, s.submit(t, s.caller, "test-allowed"), store.VerdictAllow)
 	s.submit(t, s.caller, "test-pending")
-	history := func(request *action_servicepb.ListActionRequestHistoryRequest) *action_servicepb.ListActionRequestHistoryResponse {
-		t.Helper()
-		page, err := s.client.ListActionRequestHistory(as(t, callerCertificate), request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return page
+	type page struct {
+		ids  []string
+		next *string
 	}
-
-	first := history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(2)})
-	if !slices.Equal(orderedIDs(first.GetActionRequests()), []string{allowed.ID.String(), denied.ID.String()}) || first.NextCursor == nil {
-		t.Errorf("first page: %v", first)
-	}
-	last := history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(2), Cursor: first.NextCursor})
-	if !slices.Equal(orderedIDs(last.GetActionRequests()), []string{auto.ID.String()}) || last.NextCursor != nil {
-		t.Errorf("last page: %v", last)
-	}
-	decidedByOperator := history(&action_servicepb.ListActionRequestHistoryRequest{IncludeAutoAllowed: proto.Bool(false)})
-	if !slices.Equal(orderedIDs(decidedByOperator.GetActionRequests()), []string{allowed.ID.String(), denied.ID.String()}) {
-		t.Errorf("without the requests a policy allowed: %v", decidedByOperator)
+	// ListActionRequestHistory and QueryActionRequests in ORDER_LEFT_PENDING read the same pages.
+	for name, read := range map[string]func(limit *int32, cursor *string, excludePolicyAllowed bool) page{
+		"ListActionRequestHistory": func(limit *int32, cursor *string, excludePolicyAllowed bool) page {
+			t.Helper()
+			request := &action_servicepb.ListActionRequestHistoryRequest{Limit: limit, Cursor: cursor}
+			if excludePolicyAllowed {
+				request.IncludeAutoAllowed = proto.Bool(false)
+			}
+			response, err := s.client.ListActionRequestHistory(as(t, callerCertificate), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return page{orderedIDs(response.GetActionRequests()), response.NextCursor}
+		},
+		"QueryActionRequests": func(limit *int32, cursor *string, excludePolicyAllowed bool) page {
+			t.Helper()
+			request := &action_servicepb.QueryActionRequestsRequest{
+				Limit: limit, Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING.Enum(), ExcludePolicyAllowed: excludePolicyAllowed,
+			}
+			if cursor != nil {
+				request.Page = &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: *cursor}
+			}
+			response, err := s.client.QueryActionRequests(as(t, callerCertificate), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return page{orderedIDs(response.GetActionRequests()), response.NextCursor}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := read(proto.Int32(2), nil, false)
+			if !slices.Equal(first.ids, []string{allowed.ID.String(), denied.ID.String()}) || first.next == nil {
+				t.Errorf("first page: %v", first)
+			}
+			last := read(proto.Int32(2), first.next, false)
+			if !slices.Equal(last.ids, []string{auto.ID.String()}) || last.next != nil {
+				t.Errorf("last page: %v", last)
+			}
+			decidedByOperator := read(nil, nil, true)
+			if !slices.Equal(decidedByOperator.ids, []string{allowed.ID.String(), denied.ID.String()}) {
+				t.Errorf("without the requests a policy allowed: %v", decidedByOperator)
+			}
+		})
 	}
 }
 
@@ -316,6 +343,7 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 		"a query of an unspecified state":            query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED}}),
 		"a query of a state the API does not define": query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{99}}),
 		"a query of an Action of no group":           query(&action_servicepb.QueryActionRequestsRequest{Name: proto.String("test-action")}),
+		"a query order the API does not define":      query(&action_servicepb.QueryActionRequestsRequest{Order: action_servicepb.QueryActionRequestsRequest_Order(99).Enum()}),
 		"a query time before year 1":                 query(&action_servicepb.QueryActionRequestsRequest{CreatedSince: &timestamppb.Timestamp{Seconds: -62135596801}}),
 		"a query cursor the service never gave":      query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: "test-not-a-cursor"}}),
 		"a query after_id that is not a UUID":        query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: "test-not-a-uuid"}}),

@@ -1,6 +1,6 @@
 # gazelle:resolve py vpa_crds //cluster/cdk8s/providers/vpa:verticalpodautoscaler
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 load("//devinfra/python:defs.bzl", "py_library")
 
 cdk8s_import(
@@ -28,4 +28,9 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )

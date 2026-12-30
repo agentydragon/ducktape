@@ -34,9 +34,7 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/infra-drift"
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    # Dedicated source: the shared flux-system GitRepository sparse-checks-out deployment
-    # paths, so its artifact lacks cluster/terraform/. The root also needs a repo-root file,
-    # which sparseCheckout cannot select; the filtered source keeps it out of the shared artifact.
+    # Dedicated source: the shared sources read the rendered branch, which lacks cluster/terraform/.
     source = GitRepository(
         chart,
         "source",
@@ -52,11 +50,9 @@ def chart(app: App) -> Chart:
             interval="10m",
             # The source branch: the rendered branch holds only the Flux source roots.
             ref=GitRepositorySpecRef(branch=ducktape_flux.BRANCH),
-            # This source clones the whole repository history like any other ducktape source, so it
-            # races the same 60s default: it failed `unable to clone ... context deadline exceeded` on
-            # 2026-10-15. Its `ignore` pattern below does not help, because `ignore` filters the
-            # checkout after the fetch, not the transfer. Reasoning in ducktape_flux.CLONE_TIMEOUT.
-            timeout=ducktape_flux.CLONE_TIMEOUT,
+            # The default 60s failed here with `unable to clone ... context deadline exceeded` on
+            # 2026-10-15. `ignore` below does not help: it filters the checkout, not the transfer.
+            timeout="5m",
             url=ducktape_flux.REPOSITORY_URL,
             # `ignore` rather than `sparseCheckout`: nebula.tf's locals read the repo-root
             # nebula-mesh.json, and sparseCheckout takes directories only. Exclude-all then

@@ -48,6 +48,7 @@ VALUES (sqlc.arg(id), sqlc.arg(idempotency_key), sqlc.arg(action_group), sqlc.ar
 ON CONFLICT (caller_identity_uid, idempotency_key) DO NOTHING
 RETURNING *;
 
+-- ListRequests and ListRequestsLeftPending share their filters and differ in order and cursor.
 -- name: ListRequests :many
 SELECT * FROM action_request
 WHERE (sqlc.arg(unrestricted)::boolean
@@ -61,8 +62,34 @@ AND (sqlc.narg(action_group)::text IS NULL OR action_group = sqlc.narg(action_gr
 AND (sqlc.narg(action_name)::text IS NULL OR action_name = sqlc.narg(action_name)::text)
 AND (sqlc.narg(created_since)::timestamptz IS NULL OR created_at >= sqlc.narg(created_since)::timestamptz)
 AND (sqlc.narg(created_before)::timestamptz IS NULL OR created_at < sqlc.narg(created_before)::timestamptz)
+AND (NOT sqlc.arg(exclude_policy_allowed)::boolean OR NOT EXISTS (
+    SELECT 1 FROM action_decision d WHERE d.request_id = action_request.id
+        AND d.verdict = 'allow' AND d.operator_issuer IS NULL
+))
 AND (sqlc.narg(cursor_at)::timestamptz IS NULL OR (created_at, id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
 ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::bigint;
+
+-- name: ListRequestsLeftPending :many
+SELECT * FROM action_request
+WHERE (sqlc.arg(unrestricted)::boolean
+    OR (caller_namespace = sqlc.narg(namespace)::text AND caller_name = sqlc.narg(account)::text)
+    OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
+AND (cardinality(sqlc.arg(states)::text[]) = 0 OR state = ANY(sqlc.arg(states)::text[]))
+AND (sqlc.narg(key_filter)::text IS NULL OR idempotency_key = sqlc.narg(key_filter)::text)
+AND (cardinality(sqlc.arg(caller_identity_uids)::text[]) = 0
+    OR caller_identity_uid = ANY(sqlc.arg(caller_identity_uids)::text[]))
+AND (sqlc.narg(action_group)::text IS NULL OR action_group = sqlc.narg(action_group)::text)
+AND (sqlc.narg(action_name)::text IS NULL OR action_name = sqlc.narg(action_name)::text)
+AND (sqlc.narg(created_since)::timestamptz IS NULL OR created_at >= sqlc.narg(created_since)::timestamptz)
+AND (sqlc.narg(created_before)::timestamptz IS NULL OR created_at < sqlc.narg(created_before)::timestamptz)
+AND (NOT sqlc.arg(exclude_policy_allowed)::boolean OR NOT EXISTS (
+    SELECT 1 FROM action_decision d WHERE d.request_id = action_request.id
+        AND d.verdict = 'allow' AND d.operator_issuer IS NULL
+))
+AND history_at IS NOT NULL
+AND (sqlc.narg(cursor_at)::timestamptz IS NULL OR (history_at, id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
+ORDER BY history_at DESC, id DESC
 LIMIT sqlc.arg(page_size)::bigint;
 
 -- name: Versions :many
