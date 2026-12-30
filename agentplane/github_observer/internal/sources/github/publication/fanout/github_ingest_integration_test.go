@@ -511,7 +511,7 @@ func (g githubFixture) wakeState(t *testing.T, sub githubSubscription) wakeState
 
 func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	g := newGitHubFixture(t)
-	source := g.source(githubmodel.PullRequestSubject{Number: 7})
+	source := g.source(githubmodel.IssueSubject{Number: 7})
 	idle := g.follow(t, source)
 	backedOff := g.followIn(t, "backed-off", source)
 	expired := g.followIn(t, "expired", source)
@@ -527,27 +527,21 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 		postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, later)
 	}
 	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, foreign.ID, later)
-	backoff := g.wakeState(t, backedOff).nextAttempt
-	unaffected := map[string]githubSubscription{"expired": expired, "another App's": foreign}
+	unaffected := map[string]githubSubscription{"backing off": backedOff, "expired": expired, "another App's": foreign}
 	was := map[string]wakeState{}
 	for name, sub := range unaffected {
 		was[name] = g.wakeState(t, sub)
 	}
 
 	before := now()
-	g.deliver(t, "issues", onIssue(8))
+	g.deliver(t, "issues", onIssue(7))
 
-	for name, sub := range map[string]githubSubscription{"idle": idle, "backing off": backedOff} {
-		state := g.wakeState(t, sub)
-		if state.generation != 1 {
-			t.Errorf("%s source generation = %d, want 1", name, state.generation)
-		}
+	woken := g.wakeState(t, idle)
+	if woken.generation != 1 {
+		t.Errorf("idle source generation = %d, want 1", woken.generation)
 	}
-	if next := g.wakeState(t, idle).nextAttempt; next.Before(before) || next.After(time.Now()) {
-		t.Errorf("idle source next attempt = %v, want the moment of the delivery", next)
-	}
-	if next := g.wakeState(t, backedOff).nextAttempt; !next.Equal(backoff) {
-		t.Errorf("a source backing off from a failure was made due at %v, not left at %v", next, backoff)
+	if woken.nextAttempt.Before(before) || woken.nextAttempt.After(time.Now()) {
+		t.Errorf("idle source next attempt = %v, want the moment of the delivery", woken.nextAttempt)
 	}
 	for name, sub := range unaffected {
 		if current := g.wakeState(t, sub); current != was[name] {
@@ -558,11 +552,11 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 
 func TestIngestKeepsAnAlreadyDueSourceDeadline(t *testing.T) {
 	g := newGitHubFixture(t)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	sub := g.follow(t, g.source(githubmodel.IssueSubject{Number: 7}))
 	due := now().Add(-5 * time.Minute)
 	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, due)
 
-	g.deliver(t, "issues", onIssue(8))
+	g.deliver(t, "issues", onIssue(7))
 
 	if got := g.wakeState(t, sub).nextAttempt; !got.Equal(due) {
 		t.Errorf("already-due source moved from %v to %v after a wake", due, got)
@@ -572,6 +566,7 @@ func TestIngestKeepsAnAlreadyDueSourceDeadline(t *testing.T) {
 func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 	g := newGitHubFixture(t)
 	g.follow(t, g.source(githubmodel.IssueSubject{Number: 7}))
+	g.parkFollowers(t)
 	check := observeFanoutWakeups(t, g)
 	delivery := g.delivery("issues", onIssue(7))
 	check("a new delivery", true, func() { g.ingest(t, delivery) })
@@ -588,7 +583,8 @@ func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) {
 	g := newGitHubFixture(t)
 	collect := observeReceiptQueue(t, g.coordinator)
-	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	sub := g.follow(t, g.source(githubmodel.IssueSubject{Number: 7}))
+	g.parkFollowers(t)
 	before := g.wakeState(t, sub)
 	postgres.Exec(t, g.db, `
 		CREATE FUNCTION reject_mailbox_publication() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -629,7 +625,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 		t.Errorf("wake state after publication failure = %+v, want original %+v", after, before)
 	}
 	postgres.Exec(t, g.db, "ALTER TABLE subscription DISABLE TRIGGER reject_mailbox_publication")
-	restarted := New(g.db, g.runner, g.Store, g.mailbox, g.coordinator.publication)
+	restarted := New(g.db, g.runner, g.Store, g.mailbox)
 	retryMetrics := observeReceiptQueue(t, restarted)
 	// A new worker must discover the rollback even though it missed the notification.
 	signals := testwakeups.ListenWakeups(t, g.databaseURL, wakeup.WorkChannel)

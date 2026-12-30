@@ -114,14 +114,6 @@ message SessionDispatcher {
   reserved token_file;
 }
 
-// How a GitHub change wakes subscriptions; see the publication package.
-enum WakeMode {
-  WAKE_MODE_UNSPECIFIED = 0;
-  WAKE_MODE_APP = 1;
-  WAKE_MODE_SHADOW = 2;
-  WAKE_MODE_TARGETED = 3;
-}
-
 // Retention applies whether or not the App is configured; setting `app` enables the source.
 message GitHub {
   option (buf.validate.message).cel = {
@@ -166,8 +158,8 @@ message GitHubRetention {
 
 // The GitHub App. Its api_url and api_version shapes, and its Secrets, are checked in the service's Go validation.
 message GitHubApp {
-  reserved 2;
-  reserved async_receipts;
+  reserved 2, 3;
+  reserved async_receipts, wake_policy;
 
   option (buf.validate.message).cel = {
     id: "github_app.pr_repair_interval"
@@ -190,11 +182,6 @@ message GitHubApp {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
-  // Absent means WAKE_MODE_APP.
-  WakeMode wake_policy = 3 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
   // Trusted GitHub REST API base URL; receives App JWTs and installation tokens. Supports a path prefix (GitHub
   // Enterprise's /api/v3).
   string api_url = 4 [default = "https://api.github.com"];

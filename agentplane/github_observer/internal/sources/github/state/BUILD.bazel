@@ -77,7 +77,6 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/github_observer/internal/sources/github/observation",
-        "//agentplane/github_observer/internal/sources/github/publication",
         "//agentplane/github_observer/internal/sources/github/state/statetest",
         "//agentplane/github_observer/internal/sqlcdb",
         "//agentplane/github_observer/internal/transaction",

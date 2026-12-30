@@ -85,15 +85,3 @@ func (c config) validate() error {
 	}
 	return nil
 }
-
-// wakeMode is the publication mode of app; an absent App or wake_policy means "app".
-func wakeMode(app *observerconfig.GitHubApp) string {
-	switch app.GetWakePolicy() {
-	case observerconfig.WakeMode_WAKE_MODE_SHADOW:
-		return "shadow"
-	case observerconfig.WakeMode_WAKE_MODE_TARGETED:
-		return "targeted"
-	default:
-		return "app"
-	}
-}
