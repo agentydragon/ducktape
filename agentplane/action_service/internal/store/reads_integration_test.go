@@ -472,3 +472,102 @@ func TestFindReturnsTheRequestsTheReaderMaySee(t *testing.T) {
 		t.Errorf("found %+v, %v; want the request as Get reads it", found, err)
 	}
 }
+
+func summaryIDs(summaries []RequestSummary) []uuid.UUID {
+	ids := make([]uuid.UUID, len(summaries))
+	for i, summary := range summaries {
+		ids[i] = summary.ID
+	}
+	return ids
+}
+
+func TestQueryNarrowsTheReadersRequestsAndPagesNewestFirst(t *testing.T) {
+	f := newFixture(t)
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	submit := func(owner Owner, key string, action ActionIdentity, at time.Time) ActionRequest {
+		t.Helper()
+		body := input(key)
+		body.Action = action
+		request := f.submitInput(t, owner, body, Admission{RequestID: uuid.New()})
+		postgres.Exec(t, f.db, `UPDATE action_request SET created_at = $2 WHERE id = $1`, request.ID, at)
+		return request
+	}
+	read := ActionIdentity{Group: "test-group", Name: "test-read"}
+	first := submit(identityCaller, "query-first", read, base)
+	second := submit(identityCaller, "query-second", ActionIdentity{Group: "test-group", Name: "test-write"}, base.Add(time.Minute))
+	third := f.decide(t, submit(identityCaller, "query-third", ActionIdentity{Group: "test-other-group", Name: "test-read"}, base.Add(2*time.Minute)), VerdictDeny)
+	foreign := submit(successor, "query-foreign", read, base.Add(3*time.Minute))
+	group, name := "test-group", "test-read"
+	since, before := base.Add(time.Minute), base.Add(2*time.Minute)
+
+	for label, test := range map[string]struct {
+		principal ReadPrincipal
+		query     Query
+		want      []ActionRequest
+	}{
+		"the caller's own":          {identityCaller, Query{}, []ActionRequest{third, second, first}},
+		"an operator's":             {operator, Query{}, []ActionRequest{foreign, third, second, first}},
+		"by state":                  {identityCaller, Query{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DENIED}}, []ActionRequest{third}},
+		"by group":                  {identityCaller, Query{Group: &group}, []ActionRequest{second, first}},
+		"by Action":                 {identityCaller, Query{Group: &group, Name: &name}, []ActionRequest{first}},
+		"created since, inclusive":  {identityCaller, Query{CreatedSince: &since}, []ActionRequest{third, second}},
+		"created before, exclusive": {identityCaller, Query{CreatedBefore: &before}, []ActionRequest{second, first}},
+	} {
+		test.query.Limit = 10
+		got, next, err := f.Query(t.Context(), test.principal, test.query)
+		want := make([]uuid.UUID, len(test.want))
+		for i, request := range test.want {
+			want[i] = request.ID
+		}
+		if err != nil || !slices.Equal(summaryIDs(got), want) || next != nil {
+			t.Errorf("%s: %v, next %v, %v; want %v alone", label, summaryIDs(got), next, err, want)
+		}
+	}
+
+	got, _, err := f.Query(t.Context(), identityCaller, Query{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DENIED}, Limit: 1})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("the denied request: %v, %v", got, err)
+	}
+	want := RequestSummary{
+		ID: third.ID, Action: third.Action, Title: third.Title, State: action_servicepb.ActionState_ACTION_STATE_DENIED,
+		CreatedAt: base.Add(2 * time.Minute), UpdatedAt: f.get(t, third.ID).UpdatedAt,
+	}
+	if !reflect.DeepEqual(got[0], want) {
+		t.Errorf("summary = %+v, want %+v", got[0], want)
+	}
+
+	var seen []uuid.UUID
+	var cursor *string
+	for pages := 1; ; pages++ {
+		page, next, err := f.Query(t.Context(), identityCaller, Query{Group: &group, Limit: 1, Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen = append(seen, summaryIDs(page)...)
+		if next == nil {
+			if pages != 2 {
+				t.Errorf("two requests took %d pages of one", pages)
+			}
+			break
+		}
+		cursor = next
+	}
+	if !slices.Equal(seen, []uuid.UUID{second.ID, first.ID}) {
+		t.Errorf("pages of one joined to %v", seen)
+	}
+}
+
+func TestQueryRefusesWhatItCannotSelect(t *testing.T) {
+	f := newFixture(t)
+	name, malformed := "test-read", "test-not-a-cursor"
+	for label, query := range map[string]Query{
+		"limit below one":       {},
+		"unknown state":         {States: []action_servicepb.ActionState{99}, Limit: 1},
+		"an Action of no group": {Name: &name, Limit: 1},
+		"malformed cursor":      {Cursor: &malformed, Limit: 1},
+	} {
+		if _, _, err := f.Query(t.Context(), identityCaller, query); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: got %v, want ErrInvalid", label, err)
+		}
+	}
+}

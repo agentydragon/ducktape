@@ -470,6 +470,9 @@ func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.Poli
 			return nil, fmt.Errorf("configure Central Sampler Session delegation: %w", err)
 		}
 	}
+	if options.ActionDelegation, err = actionOwnDelegation(identities); err != nil {
+		return nil, fmt.Errorf("configure Action delegation: %w", err)
+	}
 	if namespaces := c.settings.GetCallerServiceAccountNamespaces(); len(namespaces) > 0 {
 		options.SVID, err = policyworkload.SVIDResolver(policyClient, namespaces, identities)
 		if err != nil {
@@ -540,6 +543,21 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 		rules[method] = rule
 	}
 	return rules.WithServiceDelegation(methods, []auth.ServiceDelegator{{SPIFFEID: peertls.CentralSamplerURI}}, identities)
+}
+
+// actionOwnDelegation grants this service's own SVID the calls its gRPC executor makes on this API, as the caller of
+// an Action request, when a grpc_endpoints peer mounts the Action Service itself.
+func actionOwnDelegation(identities auth.IdentityUIDReader) (auth.Methods, error) {
+	methods := []string{action_servicepb.ActionService_QueryActionRequests_FullMethodName}
+	rules := make(auth.Methods, len(methods))
+	for _, method := range methods {
+		rule, err := auth.Services(nil)
+		if err != nil {
+			return nil, err
+		}
+		rules[method] = rule
+	}
+	return rules.WithServiceDelegation(methods, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities)
 }
 
 // serve answers gRPC on listener, runs the dispatch worker, supervises the MCP groups' sessions, refreshes the linked

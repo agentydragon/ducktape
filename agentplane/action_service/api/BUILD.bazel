@@ -12,6 +12,7 @@ proto_library(
     deps = [
         ":execution_profile_mode_proto",
         ":executor_kind_proto",
+        "//agentplane/proto:action_proto",
         "//agentplane/proto:browser_access_proto",
         "//agentplane/proto:delegation_proto",
         "//agentplane/proto:environment_lifecycle_proto",
@@ -57,6 +58,7 @@ go_proto_library(
         ":executor_kind_proto",
     ],
     deps = [
+        "//agentplane/proto:action_go_proto",
         "//agentplane/proto:browser_access_go_proto",
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
@@ -74,6 +76,7 @@ ts_proto_library(
     deps = [
         ":execution_profile_mode_pb",
         ":executor_kind_pb",
+        "//agentplane/proto:action_pb",
         "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:code_pb",
         "//agentplane/proto:delegation_pb",

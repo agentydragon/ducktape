@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -23,6 +24,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 func requestIDs(requests []*action_servicepb.ActionRequest) []string {
@@ -320,6 +322,58 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	namespace.identities.ReplaceIdentityAndWait(t, successor)
 	if err := s.gate.Recheck(admittedSession); err == nil {
 		t.Fatal("Session watch still admitted after same-name Identity replacement")
+	}
+}
+
+// The executor of an Action this service offers over its own API calls as the request's caller: its own certificate
+// with Action provenance, admitted only on the granted method.
+func TestTheServicesOwnActionsReadAsTheRequestsCaller(t *testing.T) {
+	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
+		methods := []string{action_servicepb.ActionService_QueryActionRequests_FullMethodName}
+		rules := make(auth.Methods, len(methods))
+		var err error
+		if rules[methods[0]], err = auth.Services(nil); err != nil {
+			t.Fatal(err)
+		}
+		options.ActionDelegation, err = rules.WithServiceDelegation(methods,
+			[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, namespace.identities.View())
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	owned := s.submit(t, s.caller, "test-owned")
+	s.submit(t, s.otherCaller, "test-others")
+	caller := &identitypb.Identity{Uid: s.caller.Identity.UID}
+	action := &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{
+		RequestId: uuid.NewString(), ExecutionId: uuid.NewString(),
+	}}
+	delegated := func(certificate string, provenance *delegationpb.Delegation) context.Context {
+		return connectionContext(t, t.Context(), certificate, provenance)
+	}
+	asAction := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: caller}, Provenance: action}
+
+	queried, err := s.client.QueryActionRequests(delegated(actionsCertificate, asAction), &action_servicepb.QueryActionRequestsRequest{})
+	if err != nil || !slices.Equal(summaryIDs(queried.GetActionRequests()), []string{owned.ID.String()}) {
+		t.Fatalf("the caller's query through its Action: %v, %v; want its own request alone", queried, err)
+	}
+	_, err = s.client.ListActionRequests(delegated(actionsCertificate, asAction), &action_servicepb.ListActionRequestsRequest{})
+	wantCode(t, "an Action method the service did not grant itself", err, codes.Unauthenticated)
+	asConnection := &delegationpb.Delegation{
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: caller},
+		Provenance:      &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{ConnectionId: uuid.NewString(), GrantId: uuid.NewString()}},
+	}
+	_, err = s.client.QueryActionRequests(delegated(actionsCertificate, asConnection), &action_servicepb.QueryActionRequestsRequest{})
+	wantCode(t, "the service's own certificate with Connection provenance", err, codes.Unauthenticated)
+	_, err = s.client.QueryActionRequests(as(t, actionsCertificate), &action_servicepb.QueryActionRequestsRequest{})
+	wantCode(t, "the service's own certificate as itself", err, codes.Unauthenticated)
+
+	// Its executor reflects this API to build the Actions it offers; reflection reads no request.
+	api := protoreflect.FullName(action_servicepb.ActionService_ServiceDesc.ServiceName)
+	if _, err := discovery.Files(as(t, actionsCertificate), s.connections, api); err != nil {
+		t.Errorf("the service's own reflection: %v", err)
+	}
+	if _, err := discovery.Files(as(t, edgeCertificate), s.connections, api); status.Code(err) != codes.Unauthenticated {
+		t.Errorf("reflection by a service that reads nothing: %v, want UNAUTHENTICATED", err)
 	}
 }
 

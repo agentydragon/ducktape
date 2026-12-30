@@ -344,6 +344,12 @@ of two continuations: `cursor`, the previous page's `next_cursor` (absent on the
 newest-first order, whatever `state` or `idempotency_key` filter applies. An `after_id` the caller
 does not own fails `NOT_FOUND`.
 
+`QueryActionRequests` is the summary read: no arguments, Decision or Execution, so its results stay
+small when it runs as an Action. It filters by `states`, `group`, `name` (needs `group`), `created_since`
+(inclusive) and `created_before` (exclusive), with the same `limit` and `cursor`. It is the one RPC of
+this API annotated as an Action. A `grpc` group mounting this service on a `grpc_endpoints` peer that
+dials the Action Service itself offers it to agents.
+
 Workflow: list identifiers, fetch one input schema if needed, submit once, then wait/read the
 request ID or resume events. Discovery/read failures cannot submit anything; a wrong caller sees
 the same not-found response as an absent request. Discovery projects no executor configuration,
@@ -630,6 +636,10 @@ Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExe
 no direct service-reader or bearer role, and its effective Identity still needs its own live Action
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before
 enabling it or deploying a sampler client that calls these methods.
+
+The service always admits its own SVID on its own API for the `grpc` executor: reflection, and
+`QueryActionRequests` with Action provenance as the request's caller. Called as itself, that SVID reads
+no request.
 
 These settings require the listener's SPIFFE client trust and default to no service grants.
 Receiver settings no longer accept `reader_accounts` or `connection_delegation_actor`; Connection

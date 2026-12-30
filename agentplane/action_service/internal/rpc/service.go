@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -76,6 +77,18 @@ func limit(field string, value *int32, most int) (*int, error) {
 	return &bound, nil
 }
 
+// instant reads an optional end of a time window; nil leaves that end open.
+func instant(field string, value *timestamppb.Timestamp) (*time.Time, error) {
+	if value == nil {
+		return nil, nil
+	}
+	if err := value.CheckValid(); err != nil {
+		return nil, invalidRequest("%s: %v", field, err)
+	}
+	at := value.AsTime()
+	return &at, nil
+}
+
 func (s *Service) ListActionRequests(ctx context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
 	states, err := requestedStates(request.GetState())
 	if err != nil {
@@ -105,6 +118,38 @@ func (s *Service) ListActionRequests(ctx context.Context, request *action_servic
 		return nil, err
 	}
 	return &action_servicepb.ListActionRequestsResponse{ActionRequests: views, NextCursor: next}, nil
+}
+
+func (s *Service) QueryActionRequests(ctx context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
+	states, err := requestedStates(request.GetStates())
+	if err != nil {
+		return nil, err
+	}
+	query := store.Query{States: states, Group: request.Group, Name: request.Name, Limit: defaultListLimit, Cursor: request.Cursor}
+	bound, err := limit("limit", request.Limit, maxListLimit)
+	if err != nil {
+		return nil, err
+	}
+	if bound != nil {
+		query.Limit = *bound
+	}
+	if query.CreatedSince, err = instant("created_since", request.CreatedSince); err != nil {
+		return nil, err
+	}
+	if query.CreatedBefore, err = instant("created_before", request.CreatedBefore); err != nil {
+		return nil, err
+	}
+	summaries, next, err := s.store.Query(ctx, grpcgate.Admitted(ctx).Principal, query)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]*action_servicepb.ActionRequestSummary, len(summaries))
+	for i, summary := range summaries {
+		if views[i], err = summaryView(summary); err != nil {
+			return nil, err
+		}
+	}
+	return &action_servicepb.QueryActionRequestsResponse{ActionRequests: views, NextCursor: next}, nil
 }
 
 func (s *Service) ListActionRequestHistory(ctx context.Context, request *action_servicepb.ListActionRequestHistoryRequest) (*action_servicepb.ListActionRequestHistoryResponse, error) {

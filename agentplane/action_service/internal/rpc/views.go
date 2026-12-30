@@ -125,6 +125,18 @@ func requestView(request store.ActionRequest) (*action_servicepb.ActionRequest, 
 	return view, nil
 }
 
+func summaryView(summary store.RequestSummary) (*action_servicepb.ActionRequestSummary, error) {
+	if !actionstate.Valid(summary.State) {
+		return nil, fmt.Errorf("%w: state %q", errStoredRequest, summary.State)
+	}
+	return &action_servicepb.ActionRequestSummary{
+		Id: summary.ID.String(), Action: &action_servicepb.ActionIdentity{Group: summary.Action.Group, Name: summary.Action.Name},
+		Title: summary.Title, Description: summary.Description, State: summary.State,
+		CreatedAt: timestamppb.New(summary.CreatedAt), UpdatedAt: timestamppb.New(summary.UpdatedAt),
+		ExecutionProfileId: summary.ExecutionProfileID,
+	}, nil
+}
+
 func requestViews(requests []store.ActionRequest) ([]*action_servicepb.ActionRequest, error) {
 	views := make([]*action_servicepb.ActionRequest, len(requests))
 	for i, request := range requests {
