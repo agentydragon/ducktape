@@ -15,19 +15,25 @@ type RefreshHealth struct {
 	OldestSuccessAge            *time.Duration
 }
 
+type PRHealth struct {
+	Resources     map[string]RefreshHealth
+	PendingPairs  int64
+	OldestPending time.Duration
+}
+
 // PRRefreshHealth reads one database snapshot, without acquiring a refresh
 // lease or the ingress lock. The caller decodes the subscription and applies
 // the same event selection as reconciliation.
 func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 	selected func(uuid.UUID, []byte) (map[githubmodel.EventName]bool, error),
-) (map[string]RefreshHealth, error) {
+) (PRHealth, error) {
 	rows, err := g.queries.RefreshHealth(ctx, appID)
 	if err != nil {
-		return nil, fmt.Errorf("query GitHub PR refresh snapshot: %w", err)
+		return PRHealth{}, fmt.Errorf("query GitHub PR refresh snapshot: %w", err)
 	}
 
 	seen := make(map[RefreshKey]bool)
-	sample := make(map[string]RefreshHealth)
+	sample := PRHealth{Resources: make(map[string]RefreshHealth)}
 	for _, v := range rows {
 		at, id, creation := v.SampledAt, v.ID, v.CreationProto
 		access := AccessKey{AppID: appID, InstallationID: v.InstallationID.Int64, RepositoryID: v.RepositoryID.Int64}
@@ -42,7 +48,7 @@ func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 		grant.ValidUntil, grant.ValidatedInstallationGeneration, grant.InstallationGeneration = v.ValidUntil, v.ValidatedInstallationGeneration, v.Generation
 		events, err := selected(id, creation)
 		if err != nil {
-			return nil, err
+			return PRHealth{}, err
 		}
 		record := func(key RefreshKey, row refreshRow) {
 			if seen[key] {
@@ -50,7 +56,7 @@ func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 			}
 			seen[key] = true
 			resource := key.ResourceName()
-			health := sample[resource]
+			health := sample.Resources[resource]
 			if !g.refreshFresh(key, row, at) || (row.ClaimUntil.Valid && row.ClaimUntil.Time.After(at)) {
 				health.Outstanding++
 			}
@@ -59,11 +65,15 @@ func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 			} else if age := max(0, at.Sub(row.LastSuccessAt.Time)); health.OldestSuccessAge == nil || age > *health.OldestSuccessAge {
 				health.OldestSuccessAge = &age
 			}
-			sample[resource] = health
+			sample.Resources[resource] = health
 		}
 
 		subject.RepositoryID = access.RepositoryID
 		record(access, grant)
+		if !seen[subject] && v.MergeabilityPendingSince.Valid {
+			sample.PendingPairs++
+			sample.OldestPending = max(sample.OldestPending, at.Sub(v.MergeabilityPendingSince.Time))
+		}
 		record(subject, pr)
 		feedback := ReviewRefreshKey{AppID: appID, InstallationID: access.InstallationID, Subject: subject}
 		if events[githubmodel.EventCheckRun] {
