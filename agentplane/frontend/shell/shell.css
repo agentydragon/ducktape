@@ -193,7 +193,12 @@
   }
 
   .agentplane-page-title-name {
-    flex: 1 1 auto;
+    /* A long name must shrink beside its status instead of starting a new row. */
+    flex: 1 1 0;
+  }
+
+  .agentplane-page-title-related {
+    max-width: 45%;
   }
 
   .agentplane-page-title-parent {
