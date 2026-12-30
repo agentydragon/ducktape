@@ -50,7 +50,7 @@ commit, so it reports no check.
   there. Port the edit to the generator, then rerun the publisher with `--replace-hand-edit`.
   The workflow has no input for that flag yet.
 - **Races.** The push is not forced. If the branch moved after the checks, the push fails
-  and the publisher decides again from the new tip, three times at most.
+  and the publisher decides again from the new tip, `--push-attempts` times in all.
 
 ## Image pins
 

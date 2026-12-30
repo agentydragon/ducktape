@@ -50,6 +50,8 @@ permissions:
 
 env:
   SOURCE_COMMIT: ${{ inputs.source_commit || github.sha }}
+  # Author of the rendered commits: the identity GitHub shows for the Actions token.
+  COMMITTER: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
 
 jobs:
   render:
@@ -142,6 +144,7 @@ jobs:
         if: github.event_name == 'push'
         run: >-
           python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
+          --committer "$COMMITTER"
           branch --branch rendered --source "$SOURCE_COMMIT"
 
       - name: Publish the pull request render
@@ -151,6 +154,7 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
         run: >-
           python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
+          --committer "$COMMITTER"
           pull-request --repository "$GITHUB_REPOSITORY" --number "$NUMBER" --head-source "$SOURCE_COMMIT"
 
   # The one check to require. A skipped job passes a required check, so requiring

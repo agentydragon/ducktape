@@ -47,6 +47,7 @@ py_binary(
 py_library(
     name = "pins",
     srcs = ["pins.py"],
+    visibility = ["//cluster/validation:__pkg__"],
 )
 
 py_library(

@@ -30,6 +30,11 @@ def _match(line: str) -> re.Match[str]:
     return match
 
 
+def references(text: str) -> list[str]:
+    """The policy reference of each pin line in `text`, in order."""
+    return [_match(line)["reference"] for line in text.splitlines() if MARKER in line]
+
+
 def read_pins(lines: Iterable[str]) -> dict[str, str]:
     """Policy reference -> value, from lines that each carry a marker."""
     pins: dict[str, str] = {}
@@ -52,9 +57,3 @@ def apply_pins(content: str, pins: Mapping[str, str]) -> str:
         return f"{match['field']}{value}{match['marker']}" + ("\n" if line.endswith("\n") else "")
 
     return "".join(pinned(line) for line in content.splitlines(keepends=True))
-
-
-def without_value(line: str) -> str | None:
-    """The pin line with its value removed, or None for any other line."""
-    match = _PIN_LINE.match(line)
-    return None if match is None else f"{match['field']}{match['marker']}"
