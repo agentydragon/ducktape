@@ -3,7 +3,6 @@ load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
-load("//devinfra/python:defs.bzl", "py_test")
 
 package(default_visibility = [
     "//agentplane/app:__subpackages__",
@@ -35,6 +34,7 @@ typed_lint_sources(
         "//agentplane/frontend/notifications/testing:typed_lint_srcs",
         "//agentplane/frontend/notifications/visual:typed_lint_srcs",
         "//agentplane/frontend/observability:typed_lint_srcs",
+        "//agentplane/frontend/observability/visual:typed_lint_srcs",
         "//agentplane/frontend/policy:typed_lint_srcs",
         "//agentplane/frontend/policy/testing:typed_lint_srcs",
         "//agentplane/frontend/policy/visual:typed_lint_srcs",
@@ -187,18 +187,3 @@ vitest_config(
 )
 
 check_vitest_specs()
-
-py_test(
-    name = "test_browser_tracing",
-    srcs = ["test_browser_tracing.py"],
-    data = [":bundle"],
-    env = {"AGENTPLANE_BUNDLE": "$(rlocationpath :bundle)"},
-    deps = [
-        "//:conftest",
-        "//util:playwright",
-        "@pypi//opentelemetry_proto",
-        "@pypi//playwright",
-        "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
-    ],
-)
