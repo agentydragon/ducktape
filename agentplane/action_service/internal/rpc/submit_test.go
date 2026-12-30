@@ -2,7 +2,9 @@ package rpc
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -185,6 +187,75 @@ grpc_endpoints:
 			t.Errorf("%s = %v", tc.key, got)
 		}
 	}
+}
+
+// A reflected Agentplane service authorizes the Identity itself, so its Actions under the group's caller profile need
+// no policy; under its service profile they still do.
+func TestAgentplaneServiceActionsAsTheCallerNeedNoPolicy(t *testing.T) {
+	settings, err := settingstest.Settings(`action_groups:
+  sessions:
+    title: Test service
+    description: A reflected test service
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Test service, endpoint: test-service, service: agentplane.thread_service.api.threads.ThreadService}
+    caller_profile_id: caller
+    service_profile_id: service
+grpc_endpoints:
+  test-service:
+    target: test-service:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/threads", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
+`, map[string]*actionconfig.ExecutionProfile{
+		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Uses caller authority")},
+		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Uses service authority")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, err := catalog.GeneratedInput("Post a test message", "Post", false, json.RawMessage(`{"type":"object"}`), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post.AllowedProfiles = []string{"caller", "service"}
+	configured.Update("sessions", func(group *catalog.Group) {
+		group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
+			actions := map[string]catalog.ActionDefinition{"post": post}
+			configured.Update("sessions", func(g *catalog.Group) { g.ObservedActions = actions })
+			return actions, nil
+		}
+	})
+	// The fixture's own binding admits the caller and grants nothing here.
+	s := serveWith(t, configured)
+
+	effective, err := s.client.GetActionPolicy(as(t, callerCertificate), &action_servicepb.GetActionPolicyRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates := effective.GetActionPolicy().GetAutoApprovalCandidates()
+	if !slices.ContainsFunc(candidates, func(c *action_servicepb.AutoApprovalCandidate) bool {
+		return proto.Equal(c, &action_servicepb.AutoApprovalCandidate{Group: "sessions", Name: "post", ExecutionProfileId: new("caller")})
+	}) || slices.ContainsFunc(candidates, func(c *action_servicepb.AutoApprovalCandidate) bool { return c.GetExecutionProfileId() == "service" }) {
+		t.Fatalf("candidates = %v; want sessions/post under the caller profile only", candidates)
+	}
+	request := envelope(t, "as-caller", "sessions", "post", map[string]any{})
+	request.ExecutionProfileId = new("caller")
+	request.DecidedOnly = true
+	got, err := s.submitAs(t, callerCertificate, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := got.GetDecision()
+	if got.GetState() != allowed || decision.GetPolicy().GetReasonCode() != action_servicepb.PolicyDecision_REASON_CODE_OWN_IDENTITY || decision.GetPolicy().GetEvidence() != nil {
+		t.Errorf("caller-profile receipt in %v with decision %v; want allowed as its own Identity, with no policy evidence", got.GetState(), decision)
+	}
+	request = envelope(t, "as-service", "sessions", "post", map[string]any{})
+	request.ExecutionProfileId = new("service")
+	request.DecidedOnly = true
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "service profile without a policy", err, codes.PermissionDenied)
 }
 
 func TestPolicyMatchesTheResolvedProfileAndArguments(t *testing.T) {

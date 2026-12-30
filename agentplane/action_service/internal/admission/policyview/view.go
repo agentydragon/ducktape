@@ -88,38 +88,37 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 			}
 		}
 	}
-	// Read the observed roster, without making network calls from policy reads.
-	if callerIdentity {
-		for group, definition := range actions.Groups() {
-			observed := *definition
-			observed.Actions = definition.Actions
-			if definition.ObservedActions != nil {
-				observed.Actions = definition.ObservedActions
-			}
-			if len(observed.Actions) > 0 {
-				var err error
-				observed.Actions, err = catalog.NormalizeActionNames(&observed, observed.Actions)
-				if err != nil {
-					continue
-				}
-				observed.ResolveDirectTools()
-			}
-			if definition.CallerProfileID != "" {
-				if len(observed.Actions) == 0 {
-					continue
-				}
-				for name, action := range observed.Actions {
-					if _, hidden := observed.HiddenActions[name]; !hidden && slices.Contains(action.AllowedProfiles, definition.CallerProfileID) {
-						candidates.Insert(candidate{group, name, definition.CallerProfileID})
-					}
-				}
+	// Read the observed roster, without making network calls from policy reads. Admission approves a reflected group's
+	// Actions under its caller profile without a policy, so they are candidates whatever the bindings hold.
+	for group, definition := range actions.Groups() {
+		if definition.CallerProfileID == "" && !callerIdentity {
+			continue
+		}
+		observed := *definition
+		observed.Actions = definition.Actions
+		if definition.ObservedActions != nil {
+			observed.Actions = definition.ObservedActions
+		}
+		if len(observed.Actions) > 0 {
+			var err error
+			observed.Actions, err = catalog.NormalizeActionNames(&observed, observed.Actions)
+			if err != nil {
 				continue
 			}
-			for name, ids := range observed.ActionProfileOverrides {
-				for _, id := range ids {
-					if profile, ok := actions.Profile(id); ok && profile.GetMode() == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
-						candidates.Insert(candidate{group, name, id})
-					}
+			observed.ResolveDirectTools()
+		}
+		if definition.CallerProfileID != "" {
+			for name, action := range observed.Actions {
+				if _, hidden := observed.HiddenActions[name]; !hidden && slices.Contains(action.AllowedProfiles, definition.CallerProfileID) {
+					candidates.Insert(candidate{group, name, definition.CallerProfileID})
+				}
+			}
+			continue
+		}
+		for name, ids := range observed.ActionProfileOverrides {
+			for _, id := range ids {
+				if profile, ok := actions.Profile(id); ok && profile.GetMode() == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+					candidates.Insert(candidate{group, name, id})
 				}
 			}
 		}

@@ -21,17 +21,16 @@ var storedReasonCodes = [...]struct {
 	text string
 }{
 	{action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE, "policy_set_auto_approve"},
+	{action_servicepb.PolicyDecision_REASON_CODE_OWN_IDENTITY, "own_identity"},
 }
 
-// reasonCodeFromStored reads a stored reason code. A code this release does not name was recorded by a newer one, so it
-// reads as REASON_CODE_UNKNOWN rather than failing the whole request.
-func reasonCodeFromStored(text string) action_servicepb.PolicyDecision_ReasonCode {
+func reasonCodeFromStored(text string) (action_servicepb.PolicyDecision_ReasonCode, bool) {
 	for _, known := range storedReasonCodes {
 		if text == known.text {
-			return known.code
+			return known.code, true
 		}
 	}
-	return action_servicepb.PolicyDecision_REASON_CODE_UNKNOWN
+	return action_servicepb.PolicyDecision_REASON_CODE_UNSPECIFIED, false
 }
 
 func reasonCodeStored(code action_servicepb.PolicyDecision_ReasonCode) (string, bool) {
