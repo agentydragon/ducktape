@@ -47,25 +47,20 @@
     <div id="report-content"></div>
     <noscript>This report uses JavaScript for charts and disclosures.</noscript>
     <script type="module">
-      import { useState } from "react";
       import {
-        Accordion,
         Anchor,
-        Box,
         Code,
         Container,
         Group,
-        SegmentedControl,
         Stack,
         Table,
         Text,
-        TextInput,
         Title,
       } from "@mantine/core";
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "83c15841d6f8e7d444c1953595619908574f27c3880c19f978d03b5bb5175e73";
+        "433c994cba7e189099300410d189895bd7f5e5a99bd3c009284cfec8bab200a0";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -84,8 +79,6 @@
         "/visual-reliability/index.html";
       const link = (href, label) => html`<${Anchor} href=${href}>${label}<//>`;
       const pr = (n) => link(`${gh}/pull/${n}`, `#${n}`);
-      const source = (path, label) =>
-        link(`${gh}/blob/${e.source_devel_commit}/${path}`, label);
       const inv = (id, label) =>
         link(
           "https://app.buildbuddy.io/invocation/" + id,
@@ -108,20 +101,6 @@
             >
           <//>
         <//>`;
-      const disclosure = (label, contents) =>
-        html` <${Accordion}
-          variant="contained"
-          mt="sm"
-          defaultValue=${location.hash && label.startsWith("Earlier") ? label : null}
-          ><${Accordion.Item} value=${label}>
-            <${Accordion.Control}>${label}<//
-            ><${Accordion.Panel}>${contents}<//>
-          <//><//
-        >`;
-      const minutes = (s) =>
-        s == null
-          ? "—"
-          : `${Math.floor(Math.round(s) / 60)}m ${String(Math.round(s) % 60).padStart(2, "0")}s`;
       const header = (title, lede) =>
         html` <header>
           ${link("../", "Ducktape reports")}
@@ -140,9 +119,23 @@
           <//>
         </footer>`;
 
+      const day = (d) =>
+        new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          timeZone: "UTC",
+        });
+      const names = {
+        session_browser: "Session browser tests",
+        pending_state: "Drafts and read marks",
+        random_uuid: "Random UUIDs",
+        action_card_raster: "Action cards",
+        grafana_panels: "Grafana dashboards",
+      };
+
       function Report() {
-        const f = e.visual_operation_failure;
-        const c = e.chart_candidate;
+        const t = e.pr_reviews.total;
+        const pct = (n, of) => Math.round((100 * n) / of);
         return html`<${Container}
           component="main"
           size="73rem"
@@ -150,88 +143,122 @@
           style=${{ overflowWrap: "anywhere" }}
         >
           <${Stack} gap="xl">
-            ${header("Visual reliability", "A visual operation case captured a 2,598 CSS px discrepancy between the mounted editor and its parked placeholder. The visual History index shows many passing records, but all 16 evenly spaced pass records inspected here reused cached results.")}
-            <section id="open-title">
-              <${Title} order=${2}>Qualify editor height before parking<//>
+            ${header(
+              "Visual reliability",
+              `From 23 to 29 December, ${pct(t.any, t.reviews)}% of PR visual reviews (${t.any} of ${t.reviews}) showed a change in a test that is known to drift. Five PRs address the causes. Three merged on 30 December, so this window shows the state before them.`,
+            )}
+            <section>
+              <${Title} order=${2}>PR reviews with a likely false diff<//>
               <${Text} my="sm"
-                >On the failing desktop run, the editor measured 3,372.28 CSS px
-                before scrolling. The parked placeholder measured 774.25 CSS px,
-                against a 1 px tolerance. The test sampled initial height after
-                the editor attached and sampled the placeholder after scrolling.
-                The log leaves open whether the initial read, the last committed
-                editor measurement or the parked geometry was stale.
-                ${inv(f.invocation, "Failed test and log")}<//
+                >Share of each day's reviews, UTC. A review counts when a known
+                drifting test changed and at most four screenshots of its target
+                did. Some of these are real UI changes, so read the share as an
+                upper bound.<//
               >
-              <${Text} my="sm"
-                >#18979 moved the case to the Action-specific harness at
-                <${Code}
-                  >//agentplane/app/frontend/actions:visual_operation_presentation<//
-                >. If the mismatch recurs, sample heights around CodeMirror’s
-                measurement and the ResizeObserver delivery before making
-                readiness wait for a committed geometry. Retain the
-                parked-height, narrow remount and text-selection assertions.
-                ${pr(18979)} ·
-                ${source("agentplane/app/frontend/actions/test_visual_operation_presentation.py#L83", "Current test")}<//
-              >
-              <${Text} my="sm"
-                >One uncached current devel RBE run passed the moved target.
-                Keep the exact geometry check while gathering repeat exposure.
-                ${inv(e.current_source_control.invocation, "Current-source control")}<//
+              <${BarChart}
+                h=${260}
+                data=${e.pr_reviews.daily.map((r) => ({ day: day(r.day), Share: pct(r.any, r.reviews) }))}
+                dataKey="day"
+                unit="%"
+                yAxisProps=${{ domain: [0, 100] }}
+                series=${[{ name: "Share", color: "orange.6" }]}
+                withBarValueLabel
+                aria-label="Daily share of PR reviews with a likely false diff"
+              />
+              <${Text} mt="lg" fw=${600}>Reviews affected, by cause<//>
+              ${table(
+                ["Day", "Reviews", "Any", ...Object.values(names)],
+                e.pr_reviews.daily.map((r) => [
+                  day(r.day),
+                  r.reviews,
+                  r.any,
+                  ...Object.keys(names).map((k) => r[k]),
+                ]),
+                760,
+              )}
+              <${Text} mt="sm" size="sm" c="dimmed"
+                >${t.unpublished} more PRs had no published review. One review
+                can count under several causes. The test with random UUIDs first
+                appears on 28 December.<//
               >
             </section>
             <section>
-              <${Title} order=${2}>Visual History exposure<//>
+              <${Title} order=${2}>Causes and PRs<//>
               <${Text} my="sm"
-                >Across 15 November 00:00 through 22 November 10:00 UTC the
-                BuildBuddy target index recorded 1,127 passes and three failed
-                builds for <${Code}>${e.visual_target}<//>. All three
-                failed-build records lacked a TestResult. The 16 evenly spaced
-                pass records inspected had four cached runs each and zero linked
-                originating TestRunner actions. The window-wide number of fresh
-                runs is unknown.<//
+                >Every run below was uncached. “Drifted” means the same test at
+                the same source produced different images.<//
               >
-              ${disclosure(
-                "Reviewed history records",
-                table(
-                  [
-                    "Tested source",
-                    "Indexed outcome",
-                    "Cached runs",
-                    "Invocation",
-                  ],
-                  e.visual_samples.map((r) => [
-                    r.commit.slice(0, 10),
-                    r.recorded,
-                    r.targets.length ? r.targets[0].cached : "—",
-                    inv(r.invocation),
-                  ]),
-                ),
+              ${table(
+                [
+                  "PR",
+                  "State on 30 Dec",
+                  "Screens",
+                  "Cause",
+                  "Before",
+                  "After",
+                  "Runs",
+                ],
+                e.fixes.map((f) => [
+                  html`<${Text} span style=${{ whiteSpace: "nowrap" }}
+                    >${pr(f.pr)}<//
+                  >`,
+                  f.state,
+                  names[f.cause],
+                  f.why,
+                  f.before,
+                  f.after,
+                  html`<${Group} gap="xs"
+                    >${f.invocations.map((i) => html`<span key=${i}>${inv(i)}</span>`)}<//
+                  >`,
+                ]),
+                900,
+              )}
+              <${Text} mt="sm"
+                >Each PR shows one last diff for the screenshots it settles.
+                Once all have landed, the next two weekly sweeps should list
+                none of these tests. If one returns, reopen its cause.<//
+              >
+            </section>
+            <section>
+              <${Title} order=${2}>Weekly determinism sweep<//>
+              <${Text} my="sm"
+                >Screenshots that differed between five uncached runs of the
+                whole fleet each Sunday. The sweep has failed every week.<//
+              >
+              <${BarChart}
+                h=${240}
+                data=${e.weekly_sweeps.map((r) => ({ day: day(r.day), Drifted: r.drifted }))}
+                dataKey="day"
+                series=${[{ name: "Drifted", color: "blue.6" }]}
+                withBarValueLabel
+                aria-label="Drifting screenshots per weekly sweep"
+              />
+              <${Text} mt="sm"
+                >${`Two fresh batches of ${e.fresh_fleet.batches[0].runs} runs at ${e.fresh_fleet.source} found ${e.fresh_fleet.batches.map((b) => b.drifted).join(" and ")} drifting screenshots among ${e.fresh_fleet.screenshots.toLocaleString("en")}. `}
+                ${link(`${gh}/actions/runs/${e.weekly_sweeps.at(-1).run}`, "Latest sweep")}<//
+              >
+            </section>
+            <section>
+              <${Title} order=${2}>Still open<//>
+              ${table(
+                ["What happens", "Where", "Seen", "Known so far"],
+                e.unexplained.map((u) => [
+                  u.what,
+                  html`<${Code}>${u.test}<//>`,
+                  u.seen,
+                  u.note,
+                ]),
+                760,
               )}
             </section>
             <section>
-              <${Title} order=${2}
-                >Leave the Chart.js patch pending a current reproduction<//
-              >
+              <${Title} order=${2}>Earlier investigations<//>
               <${Text} my="sm"
-                >Spending History still mounts Chart.js 4.5.1. #10753 remains
-                open on its 16 October head. A Git merge simulation against
-                current devel found conflicts in
-                ${c.merge_conflicts.join(", ")}. Start with the current spending
-                chart and a desktop-to-mobile resize or dataset-toggle witness
-                before porting the library patch. Its old green checks cover its
-                original source tree. ${link(c.url, "Chart.js candidate")} ·
-                ${source("finance/plaid/spend/ui/SpendingHistoryChart.tsx", "Current Spending History chart")}<//
+                >The November review covers an editor height mismatch, cached
+                visual History runs and a Chart.js patch. They were not
+                rechecked here. ${link(archive, "November review")}<//
               >
             </section>
-            <section id="history-title">
-              <${Title} order=${2}>Earlier visual investigations<//>
-              <${Text} my="sm"
-                >Scroll framing and capture identity fixes remain in the
-                previous reviewed snapshot with their original measurements.
-                ${link(archive, "9 November review")}<//
-              >
-            </section>
-
             ${footer()}
           <//>
         <//>`;

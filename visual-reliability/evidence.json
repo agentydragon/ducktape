@@ -1,368 +1,192 @@
 {
-  "source_devel_commit": "bfa209746f112ed329ea7ab1f1f3b28ba5f48404",
-  "window_utc": ["2026-11-15T00:00:00Z", "2026-11-22T10:00:00Z"],
-  "previous_report_commit": "62929b186a1d70565121638ad2ad4aa187bd2ba2",
-  "visual_history": {
-    "PASSED": 1127,
-    "FAILED_TO_BUILD": 3
+  "source_devel_commit": "77c96291c3d295957734defcf284f328b32ed718",
+  "window_utc": ["2026-12-23T00:00:00Z", "2026-12-30T00:00:00Z"],
+  "previous_report_commit": "8c7a41ed8799e5c78a5fa0795a4c4d4d6b7b2c30",
+  "pr_reviews": {
+    "definition": "Latest visual review of each PR, by UTC day of its last update. A review counts for a cause when a known drifting test changed and at most 4 screenshots of its target changed. Real UI changes to those screens are not separated out.",
+    "daily": [
+      {
+        "day": "2026-12-23",
+        "reviews": 49,
+        "unpublished": 2,
+        "any": 29,
+        "session_browser": 16,
+        "pending_state": 12,
+        "random_uuid": 0,
+        "action_card_raster": 8,
+        "grafana_panels": 0
+      },
+      {
+        "day": "2026-12-24",
+        "reviews": 78,
+        "unpublished": 7,
+        "any": 64,
+        "session_browser": 58,
+        "pending_state": 14,
+        "random_uuid": 0,
+        "action_card_raster": 8,
+        "grafana_panels": 0
+      },
+      {
+        "day": "2026-12-25",
+        "reviews": 63,
+        "unpublished": 1,
+        "any": 37,
+        "session_browser": 28,
+        "pending_state": 8,
+        "random_uuid": 0,
+        "action_card_raster": 19,
+        "grafana_panels": 2
+      },
+      {
+        "day": "2026-12-26",
+        "reviews": 62,
+        "unpublished": 2,
+        "any": 37,
+        "session_browser": 32,
+        "pending_state": 6,
+        "random_uuid": 0,
+        "action_card_raster": 4,
+        "grafana_panels": 8
+      },
+      {
+        "day": "2026-12-27",
+        "reviews": 101,
+        "unpublished": 15,
+        "any": 87,
+        "session_browser": 82,
+        "pending_state": 17,
+        "random_uuid": 0,
+        "action_card_raster": 15,
+        "grafana_panels": 1
+      },
+      {
+        "day": "2026-12-28",
+        "reviews": 114,
+        "unpublished": 1,
+        "any": 93,
+        "session_browser": 84,
+        "pending_state": 33,
+        "random_uuid": 31,
+        "action_card_raster": 7,
+        "grafana_panels": 3
+      },
+      {
+        "day": "2026-12-29",
+        "reviews": 214,
+        "unpublished": 7,
+        "any": 196,
+        "session_browser": 185,
+        "pending_state": 71,
+        "random_uuid": 56,
+        "action_card_raster": 26,
+        "grafana_panels": 2
+      }
+    ],
+    "total": {
+      "reviews": 681,
+      "unpublished": 35,
+      "any": 543,
+      "session_browser": 485,
+      "pending_state": 161,
+      "random_uuid": 87,
+      "action_card_raster": 87,
+      "grafana_panels": 16
+    }
   },
-  "visual_samples": [
+  "weekly_sweeps": [
+    { "day": "2026-11-08", "drifted": 24, "run": 42449321597 },
+    { "day": "2026-11-15", "drifted": 34, "run": 43679509867 },
+    { "day": "2026-11-22", "drifted": 38, "run": 44987840522 },
+    { "day": "2026-11-29", "drifted": 53, "run": 46227573235 },
+    { "day": "2026-12-06", "drifted": 55, "run": 47611297603 },
+    { "day": "2026-12-13", "drifted": 7, "run": 49069882891 },
+    { "day": "2026-12-20", "drifted": 8, "run": 50583944044 },
+    { "day": "2026-12-27", "drifted": 13, "run": 52060398300 }
+  ],
+  "fresh_fleet": {
+    "source": "b3aadf5a",
+    "targets": 114,
+    "screenshots": 4411,
+    "batches": [
+      { "runs": 3, "drifted": 16 },
+      { "runs": 3, "drifted": 17 }
+    ]
+  },
+  "fixes": [
     {
-      "invocation": "f12f5a92-f648-53fa-9055-50a65f943256",
-      "commit": "b58ac1a969d568ff9e01a20ec5b0d04dff5eabdf",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
+      "pr": 29131,
+      "cause": "session_browser",
+      "why": "Live clock and stream against fixed fixtures, and two backend events in either order",
+      "before": "Archived Session split 8 to 2 over 10 runs, before the last change",
+      "after": "0 drifted: 4 screenshots over 10 runs, archived Session over 25",
+      "invocations": [
+        "ee3b5ff5-14c2-4717-a268-bd8d3e1a011c",
+        "935a6f0d-eef6-4cd4-9816-f473a0cccbee"
       ],
-      "physical_executions": [],
-      "originating_actions": []
+      "state": "merged"
     },
     {
-      "invocation": "5e6edbd5-46b7-5880-800e-ed150db2d93e",
-      "commit": "3d676575f1bd7c2643b78c786ee0ded5360655d6",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
+      "pr": 29132,
+      "cause": "random_uuid",
+      "why": "Random UUIDs drawn in the page",
+      "before": "4 of 4 volume screenshots drifted over 3 runs",
+      "after": "0 of 4 over 3 runs",
+      "invocations": ["ebbb100b-ce09-437d-9c94-7eef2ed87d20"],
+      "state": "merged"
+    },
+    {
+      "pr": 29133,
+      "cause": "pending_state",
+      "why": "Captured before a draft synced or a Thread was marked read",
+      "before": "Still drifted in a 3-run batch without the change",
+      "after": "0 of 144 over 15 runs",
+      "invocations": ["23cf4c81-8e91-45f5-a51d-a367e478755a"],
+      "state": "merged"
+    },
+    {
+      "pr": 29139,
+      "cause": "action_card_raster",
+      "why": "Chromium resized the view for the capture",
+      "before": "28 of 3,302 over 8 runs",
+      "after": "0 of 3,302 over 8 runs",
+      "invocations": [
+        "c0382dcf-d04c-4d2c-a608-032f541d7cad",
+        "beaf9c14-41f6-4b1a-9b9a-71592e0449bf"
       ],
-      "physical_executions": [],
-      "originating_actions": []
+      "state": "open"
     },
     {
-      "invocation": "a4b510d9-f69b-59fd-91d6-ce60163dee17",
-      "commit": "5b01c1e47384fa58dfb22c633a76c870ad4ddfc9",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
+      "pr": 29138,
+      "cause": "grafana_panels",
+      "why": "Captured before every panel had mounted and drawn",
+      "before": "1 of 27 over 6 runs, with half of the change",
+      "after": "0 of 27 over 8 runs; one of the 216 test runs failed for another reason",
+      "invocations": [
+        "fa45fead-6003-4bed-be6f-4bd9f976e1ab",
+        "fcdd40c7-629e-4d33-b7ca-0484c3ebe4d0"
       ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "bce4ca11-0bc5-53d8-9288-da86922e3c8c",
-      "commit": "cb46641b5dd8e8093c9ffe4dbf26ec89f60692d2",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "a3dad0f2-02e4-5fc0-8b9c-67808d434147",
-      "commit": "f8107b10b8004eedaa434518bd33fe52b2d09c7f",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "640ca606-665f-585b-b73d-a002ad7a98f3",
-      "commit": "e60d690106e5305ad02ba6263d6ee792b8f31307",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "8de5a018-3609-5c9e-96dc-8b72093c0cd8",
-      "commit": "aa94b91894e40bfe3a52f32856ab795406a67240",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "317cfbdb-5708-5897-a56c-85001a6f9336",
-      "commit": "1e2296e090c0699a25da8f6d0a737be1cf553a19",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "d7bca046-27f2-5e3d-8d61-c5d30931421a",
-      "commit": "d151d86fe03cb04dc1a8da475073f0320c4aa9df",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "2ae9b461-9d9c-5ad2-bde8-7a60346e315e",
-      "commit": "80394189243e890606b75965d320ce7a1851a0c8",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "999e7184-c480-5b0a-9f15-f9a609bafa08",
-      "commit": "f50bf96595bc19cd510728d44085a3d3c4a9a131",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "4db04c72-d5e8-594d-95e1-020dc95fc904",
-      "commit": "cca5b813ebebc176534cf6a90b8cdf63cfa74772",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "a1e77b00-c81b-5880-8aaf-ea609ad3b314",
-      "commit": "35858585762b4212409dd41fce15d2ce2420ca2d",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "3406740d-4f75-50f4-9c19-0ead89753742",
-      "commit": "ed71ec85b41942af4d12e186a06e2dbc0f2e4199",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "483e129f-7d59-5bb0-9370-dceab3b9a5d4",
-      "commit": "8328718b3961a7020ca46d329897feb17e6bcc9a",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "e2d45507-d02d-508b-9ed0-8c2151774da3",
-      "commit": "f0f83ce82be472d952a2739c31887bd7e2eaea64",
-      "recorded": "PASSED",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 4,
-          "cached": 4,
-          "fresh": 0,
-          "statuses": ["PASSED", "PASSED", "PASSED", "PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "307a5173-f0a2-55b0-9213-13d4fc749cb5",
-      "commit": "01c4854c71a4c60c58dee3a4abd280c03e825643",
-      "recorded": "FAILED_TO_BUILD",
-      "targets": [],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "34361179-522f-5718-8bd6-8e2452e4b0b5",
-      "commit": "b8bf4b3d256024382ccc7d062875b6520e97d3f6",
-      "recorded": "FAILED_TO_BUILD",
-      "targets": [],
-      "physical_executions": [],
-      "originating_actions": []
-    },
-    {
-      "invocation": "8997c1ea-8f5a-5cbf-938e-573cdf5a1e04",
-      "commit": "cbf8551d86c8295e4ba3e7c5ca34eca2dd8390bf",
-      "recorded": "FAILED_TO_BUILD",
-      "targets": [],
-      "physical_executions": [],
-      "originating_actions": []
+      "state": "open"
     }
   ],
-  "visual_target": "//agentplane/app/frontend:visual_history",
-  "chart_candidate": {
-    "url": "https://github.com/agentydragon/ducktape/pull/10753",
-    "state": "OPEN",
-    "headRefOid": "519cd94a3ed4abdb3a82e53c9aa71c564174a2a1",
-    "updatedAt": "2026-10-16T09:32:25Z",
-    "mergeStateStatus": "UNKNOWN",
-    "merge_conflicts": [
-      "MODULE.bazel",
-      "eslint.config.js",
-      "patches/BUILD.bazel"
-    ],
-    "chart_lock_resolution": "4.5.1"
-  },
-  "visual_operation_failure": {
-    "invocation": "eba4738c-26fe-5160-9bf7-7c479b016271",
-    "tested_sha": "f32a59b0aee99fab5eceab04635e4f5ddd95535c",
-    "target": "//agentplane/app/frontend:visual_operation_presentation",
-    "case": "test_action_code_releases_and_remounts_with_current_width[desktop]",
-    "height_difference_css_px": 2598.03125,
-    "tolerance_css_px": 1
-  },
-  "current_source_control": {
-    "invocation": "f75e77ab-c2d4-47cb-9bfe-59e58d4f61b3",
-    "tested_sha": "bfa209746f112ed329ea7ab1f1f3b28ba5f48404",
-    "target": "//agentplane/app/frontend/actions:visual_operation_presentation",
-    "result": "PASSED",
-    "uncached": true
-  }
+  "unexplained": [
+    {
+      "what": "“Outcome unknown” underline is sometimes dotted instead of solid",
+      "test": "test_outstanding_command_conversation[mobile]",
+      "seen": "1 of 43 runs",
+      "note": "Layout and focus are identical. Moving the pointer away again did not change the usual image, and a tap leaves no hover locally."
+    },
+    {
+      "what": "A datasource response body is gone when the test reads it, so the test fails",
+      "test": "kubernetes_runtime_dashboard_visual_test",
+      "seen": "1 of 216 dashboard runs",
+      "note": "A pass/fail flake, not a drifting screenshot."
+    },
+    {
+      "what": "Elements taller than the viewport still use the full-page capture",
+      "test": "TypeScript harness",
+      "seen": "0 of 3,302 over 8 runs",
+      "note": "The mechanism remains, so drift there is possible."
+    }
+  ]
 }
