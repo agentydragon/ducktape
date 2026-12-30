@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -31,13 +32,23 @@ func providerFixture(t *testing.T) (*store.Store, dispatcherpb.SessionDispatcher
 
 func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatcherpb.SessionDispatcherServiceClient) {
 	t.Helper()
+	service := providerService(t)
+	return service.Store, providerClient(t, service, principal)
+}
+
+func providerService(t *testing.T) *Service {
+	t.Helper()
 	queue, url := testStoreWithURL(t, 5)
 	for _, id := range []string{"a", "b", "closed"} {
 		if _, err := createSession(queue, t.Context(), id, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.GitHubObserverURI, peertls.ActionsURI)}
+	return &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.GitHubObserverURI, peertls.ActionsURI)}
+}
+
+func providerClient(t *testing.T, service *Service, principal string) dispatcherpb.SessionDispatcherServiceClient {
+	t.Helper()
 	rule, err := auth.Services([]string{peertls.GitHubObserverURI, peertls.ActionsURI, peertls.ThreadsURI})
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +56,7 @@ func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatche
 	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, ProviderMethods(rule), func(server *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, principal)
-	return queue, dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(conn, principal))
+	return dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(conn, principal))
 }
 
 func providerWatch(t *testing.T, queue *store.Store, session, provider, principal string) string {
@@ -90,6 +101,121 @@ func providerSnapshot(t *testing.T, client dispatcherpb.SessionDispatcherService
 		}
 		rows = append(rows, frame.GetUpsert())
 	}
+}
+
+func TestThreadEditDuringCheckBurst(t *testing.T) {
+	t.Run("before read", func(t *testing.T) { replayCheckBurst(t, true) })
+	t.Run("between read and acknowledgement", func(t *testing.T) { replayCheckBurst(t, false) })
+}
+
+func replayCheckBurst(t *testing.T, editBeforeRead bool) {
+	ctx := t.Context()
+	service := providerService(t)
+	service.DispatcherServices.Insert(peertls.AppURI)
+	queue := service.Store
+	app := appDispatcherClient(t, service)
+	github := providerClient(t, service, peertls.GitHubObserverURI)
+	threads := providerClient(t, service, peertls.ThreadsURI)
+	checks := providerWatch(t, queue, "a", "github", githubAssignment)
+	edits := providerWatch(t, queue, "a", "threads", peertls.ThreadsURI)
+	providerAccept(t, github, checks)
+	start := providerAccept(t, threads, edits)
+	ack := func(through int64) *dispatcherpb.Mailbox {
+		t.Helper()
+		resp, err := app.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{SessionId: "a", ThroughCursor: through})
+		if err != nil || resp.GetMailbox().GetAcknowledged() != through {
+			t.Fatalf("acknowledge through %d: %v %v", through, resp, err)
+		}
+		return resp.Mailbox
+	}
+	inbox := ack(start).MailboxId // Skip the subscription decisions.
+
+	// Pin the arrival times so both runs have the same quiet window regardless of RPC latency.
+	epoch := time.Unix(1700000000, 0)
+	deliver := func(at time.Duration, client dispatcherpb.SessionDispatcherServiceClient, provider, id, key, payload string) int64 {
+		t.Helper()
+		resp, err := client.DeliverProviderObservation(ctx, &dispatcherpb.DeliverProviderObservationRequest{
+			Provider: provider, SubscriptionIds: []string{id}, SourceEventKey: key, Payload: []byte(payload),
+		})
+		if err != nil || len(resp.GetDeliveries()) != 1 || resp.Deliveries[0].Outcome != dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED {
+			t.Fatalf("deliver %s: %v %v", key, resp, err)
+		}
+		cursor := resp.Deliveries[0].Cursor
+		if _, err := queue.DB.ExecContext(ctx, "UPDATE mailbox_delivery SET created_at = $1 WHERE session_id = 'a' AND cursor = $2", epoch.Add(at), cursor); err != nil {
+			t.Fatal(err)
+		}
+		return cursor
+	}
+	debounce := store.NoticeDebounce{Quiet: 2 * time.Second, MaxWait: 10 * time.Second}
+	prepare := func(at time.Duration) *store.MailboxNotice {
+		t.Helper()
+		if _, err := queue.PrepareDueMailboxNotices(ctx, epoch.Add(at), debounce, testStoreCaller()); err != nil {
+			t.Fatal(err)
+		}
+		notice, err := queue.LatestMailboxNotice(ctx, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return notice
+	}
+	wantPrompt := func(notice *store.MailboxNotice, after, through int64) {
+		t.Helper()
+		if notice == nil {
+			t.Fatalf("missing notice for (%d, %d]", after, through)
+		}
+		dispatch, err := queue.GetDispatch(ctx, notice.CommandID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf(`Agentplane inbox notice: {"inbox_id":"%s","acknowledged_at_preparation":%d,"through_at_preparation":%d}`, inbox, after, through)
+		if got := dispatch.Command.GetSubmitInput().GetText(); got != want {
+			t.Fatalf("prompt = %q, want %q", got, want)
+		}
+	}
+	read := func(after int64, keys ...string) int64 {
+		t.Helper()
+		resp, err := app.ReadMailbox(ctx, &dispatcherpb.ReadMailboxRequest{SessionId: "a", AfterCursor: after})
+		if err != nil || len(resp.GetEntries()) != len(keys) {
+			t.Fatalf("read after %d, want %v: %v %v", after, keys, resp, err)
+		}
+		for i, key := range keys {
+			if resp.Entries[i].GetEvent().GetSourceEventKey() != key {
+				t.Fatalf("entry %d = %v, want %q", i, resp.Entries[i], key)
+			}
+		}
+		return resp.Entries[len(keys)-1].Cursor
+	}
+
+	deliver(0, github, "github", checks, "check:build", "build passed")
+	lastCheck := deliver(time.Second, github, "github", checks, "check:test", "tests passed")
+	if early := prepare(2 * time.Second); early != nil {
+		t.Fatalf("second check did not extend the quiet window: %+v", early)
+	}
+	first := prepare(3 * time.Second)
+	wantPrompt(first, start, lastCheck)
+	owner := claimSessionOwner(t, queue, "a")
+	if settled, err := queue.Settle(ctx, first.CommandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.AdmittedState, "", nil); err != nil || settled == nil {
+		t.Fatalf("admit notice: %v %v", settled, err)
+	}
+
+	// The prompt is a snapshot, not an upper bound on the read. Acknowledge
+	// only the entries actually returned, even if a newer one has arrived.
+	edit := func() int64 {
+		return deliver(4*time.Second, threads, "threads", edits, "thread:example:2", "message edited")
+	}
+	if editBeforeRead {
+		edit()
+		ack(read(start, "check:build", "check:test", "thread:example:2"))
+		if next := prepare(6 * time.Second); next == nil || next.CommandID != first.CommandID {
+			t.Fatalf("expected only the original prompt, latest notice: %+v", next)
+		}
+		return
+	}
+	seen := read(start, "check:build", "check:test")
+	correction := edit()
+	ack(seen)
+	wantPrompt(prepare(6*time.Second), seen, correction)
+	ack(read(seen, "thread:example:2"))
 }
 
 func TestThreadProviderIsolation(t *testing.T) {
