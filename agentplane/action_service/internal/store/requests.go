@@ -522,13 +522,18 @@ type ListFilter struct {
 	// AfterID is the last request the reader already has: the page starts after it in newest-first order,
 	// wherever it sits relative to the other filters.
 	AfterID *uuid.UUID
-	// Cursor is the next cursor of the previous page. At most one of AfterID and Cursor is set.
+	// Cursor is the next cursor of the previous page in the same Order. At most one of AfterID and Cursor is set.
 	Cursor *string
+	// Order ORDER_LEFT_PENDING keeps only requests that left the pending state and orders them by when they first
+	// did; any other value orders by submission.
+	Order action_servicepb.QueryActionRequestsRequest_Order
+	// ExcludePolicyAllowed leaves out requests a DecisionProvider allowed before filling the page.
+	ExcludePolicyAllowed bool
 }
 
-// List returns the requests the reader may see, newest first, and the cursor of the next page, which is nil on the
-// last page. A caller sees its own; an operator and a service reader see every owner's. A caller that names another
-// Identity fails ErrPermissionDenied.
+// List returns the requests the reader may see, newest first in filter.Order, and the cursor of the next page, which
+// is nil on the last page. A caller sees its own; an operator and a service reader see every owner's. A caller that
+// names another Identity fails ErrPermissionDenied.
 func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFilter) ([]ActionRequest, *string, error) {
 	scope, err := visibleRequests(principal, filter.States)
 	if err != nil {
@@ -545,19 +550,28 @@ func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFi
 			return nil, nil, fmt.Errorf("%w: Identity %q's requests", ErrPermissionDenied, uid)
 		}
 	}
+	leftPending := filter.Order == action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING
+	orderedAt := func(r requestRow) *time.Time { return &r.CreatedAt }
+	if leftPending {
+		orderedAt = func(r requestRow) *time.Time { return r.HistoryAt }
+	}
 	return s.requestPage(ctx, filter.Limit, filter.Cursor, func(tx *sql.Tx, after *pagePosition) ([]sqlcdb.ActionRequest, error) {
 		if filter.AfterID != nil {
 			anchor, err := readable(ctx, tx, *filter.AfterID, principal)
 			if err != nil {
 				return nil, err
 			}
-			after = &pagePosition{At: anchor.CreatedAt, ID: anchor.ID}
+			at := orderedAt(anchor)
+			if at == nil {
+				return nil, invalid("after_id names a request that has not left the pending state")
+			}
+			after = &pagePosition{At: *at, ID: anchor.ID}
 		}
 		params := sqlcdb.ListRequestsParams{
 			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityUID: scope.IdentityUID,
 			States: scope.States, KeyFilter: filter.IdempotencyKey, CallerIdentityUids: filter.CallerIdentityUIDs,
 			ActionGroup: filter.Group, ActionName: filter.Name, CreatedSince: filter.CreatedSince,
-			CreatedBefore: filter.CreatedBefore, PageSize: int64(filter.Limit) + 1,
+			CreatedBefore: filter.CreatedBefore, ExcludePolicyAllowed: filter.ExcludePolicyAllowed, PageSize: int64(filter.Limit) + 1,
 		}
 		if params.CallerIdentityUids == nil {
 			params.CallerIdentityUids = []string{}
@@ -565,8 +579,11 @@ func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFi
 		if after != nil {
 			params.CursorAt, params.CursorID = &after.At, &after.ID
 		}
+		if leftPending {
+			return sqlcdb.New(tx).ListRequestsLeftPending(ctx, sqlcdb.ListRequestsLeftPendingParams(params))
+		}
 		return sqlcdb.New(tx).ListRequests(ctx, params)
-	}, func(r requestRow) time.Time { return r.CreatedAt })
+	}, func(r requestRow) time.Time { return *orderedAt(r) })
 }
 
 // Versions returns the version of each request the reader may see in one of states, or in any state when states is
