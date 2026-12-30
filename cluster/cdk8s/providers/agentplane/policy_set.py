@@ -123,19 +123,13 @@ def _typed_actions(actions: Mapping[str, Sequence[str]]) -> dict[str, PolicySetS
 
 
 class AutoApproveIf:
-    """`action_auto_approve` rules by policy kind: `caller_identity` (delegated caller authority),
-    `exact_actions` (an Action name allowlist),
+    """`action_auto_approve` rules by policy kind: `exact_actions` (an Action name allowlist),
     `github_repository` (a fixed owner/repository), `github_public_repository` (a live,
     unauthenticated visibility check in place of a fixed owner/repository), and `argument_schema`
     (arguments satisfying a JSON Schema). The schema also defines `home_assistant_entity_control`
     (a Home Assistant service call confined to configured entities and services) -- add a factory
     the day this repo builds one.
     """
-
-    @staticmethod
-    def caller_identity() -> PolicySetSpecForProviderGrants:
-        """Matches any Action running under the caller's own authority."""
-        return Rule.action_auto_approve(policy=PolicySetSpecForProviderGrantsAutoApprove(caller_identity={}))
 
     @staticmethod
     def exact_actions(

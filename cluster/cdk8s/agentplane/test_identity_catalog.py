@@ -89,10 +89,7 @@ def test_every_standing_registration_names_a_rendered_identity(staging_manifests
 
 
 def test_only_reviewed_sets_apply_to_all_identities(staging_manifests: list[dict[str, Any]]) -> None:
-    expected = {
-        "storage-pool-read": [{"readStoragePoolInventory": {}}],
-        "auto-approve-caller-identity": [{"autoApprove": {"callerIdentity": {}}}],
-    }
+    expected = {"storage-pool-read": [{"readStoragePoolInventory": {}}]}
     shared = []
     identities = _names(staging_manifests, "Identity")
     for binding in _of(staging_manifests, "PolicyBinding"):

@@ -467,7 +467,6 @@ def environment(
             route_grant_mode=llm_ingress_config.ROUTE_GRANT_MODE_OBSERVE,
         ),
         egress=EgressProps(
-            basic_grants=(egress.caller_session_rule(CALLER_PROFILE),),
             ca_secret_name=_EGRESS_CA,
             credentials_namespace=CREDENTIALS_NAMESPACE,
             replicas=_ONE_REPLICA,

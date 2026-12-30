@@ -1046,17 +1046,14 @@ proceed independently of the bridge refactor.
 approval, and the called service authorizes it. The operator expects to keep that rule and would
 "make apply automatically via code so we don't have to manually whitelist those things RPC by rpc".
 The Action Service now approves a service group's Actions under its caller profile without a rule
-([execution profiles](../action_service/README.md#execution-profiles)). Policy configuration still
-repeats it: staging binds the `auto-approve-caller-identity` PolicySet to all Identities
-([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test fixture lists Actions in
-[`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py). Remove them once the
-`agentplane-action-service` image pin includes the code; then remove the `callerIdentity` evaluator
-once no stored PolicySet uses it. Receivers delegate their Action methods without a listing
-([`ServiceDelegationFromConfig`](../identity/auth/service.go)); once their images are pinned, cut
-each `service_delegation.methods` list to the methods that are not Actions.
+([execution profiles](../action_service/README.md#execution-profiles)). Remove the `callerIdentity`
+auto-approve evaluator once PolicyService stores no PolicySet that uses it. Receivers delegate their
+Action methods without a listing ([`ServiceDelegationFromConfig`](../identity/auth/service.go)); once
+their images are pinned, cut each `service_delegation.methods` list to the methods that are not
+Actions.
 
-**Exit:** the PolicySet, its binding, `caller_session_rule` and the `callerIdentity` evaluator are
-gone, and each `service_delegation.methods` list names only methods that are not Actions.
+**Exit:** the `callerIdentity` evaluator is gone, and each `service_delegation.methods` list names
+only methods that are not Actions.
 
 #### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service
 

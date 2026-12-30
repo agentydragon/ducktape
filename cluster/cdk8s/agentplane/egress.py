@@ -76,7 +76,7 @@ from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.litellm.credentials import AGENTPLANE_AGENTS_ALL_MODELS_KEY, CHEAP_EXPERIMENTS_KEY
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
-from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
+from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
@@ -265,27 +265,6 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         )
 
 
-def caller_session_rule(caller_profile_id: str) -> PolicySetSpecForProviderGrants:
-    """Auto-approve these Actions under the profile that delegates the caller's verified Identity."""
-    return AutoApproveIf.exact_actions(
-        execution_profile_id=caller_profile_id,
-        actions={
-            "environments": ["GetEnvironment", "ListEnvironments", "ResumeEnvironment"],
-            "history": ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents"],
-            "history_wait": ["wait_for_turn"],
-            "sessions": [
-                "CancelDispatch",
-                "CreateSession",
-                "GetDispatch",
-                "GetSession",
-                "InterruptTurn",
-                "ListSessions",
-                "SubmitInput",
-            ],
-        },
-    )
-
-
 def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[PolicySetSpecForProviderGrants]:
     return [
         Rule.egress(
@@ -313,14 +292,7 @@ def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[P
     ]
 
 
-def _egress_policies(
-    scope: Construct,
-    *,
-    namespace: str,
-    litellm_host: str,
-    litellm_cluster_internal: bool,
-    basic_grants: Sequence[PolicySetSpecForProviderGrants],
-) -> None:
+def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, litellm_cluster_internal: bool) -> None:
     PolicySet(
         scope,
         "egresspolicy-inference-experiments",
@@ -350,11 +322,17 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
         spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.egress(hosts=["*"])])),
     )
+    # `basic` holds what every agent may do, so the UI lists one set rather than one per grant. Every agent may
+    # start Sessions as itself without approval (operator, 2026-12-29).
     PolicySet(
         scope,
         "egresspolicy-basic",
         metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=list(basic_grants))),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                grants=[Rule.create_sessions_as_self(), Rule.bind_sessions_in_own_environments()]
+            )
+        ),
     )
     PolicySet(
         scope,
@@ -658,7 +636,6 @@ class Egress(Construct):
             namespace=env.namespace,
             litellm_host=litellm_host or litellm.SERVICE.fqdn,
             litellm_cluster_internal=litellm_cluster_internal,
-            basic_grants=env.egress.basic_grants,
         )
 
     def add_platform_resources(self) -> None:
