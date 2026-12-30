@@ -1,7 +1,7 @@
 # Prebuilt NixOS KVM worker image
 
 This directory defines the prebuilt NixOS qcow2 guest and KubeVirt
-`containerDisk` used by the [KVM worker pool](../../../../../cluster/k8s/buildbuddy-kvm-worker/README.md).
+`containerDisk` used by the [KVM worker pool](../../../../../cluster/cdk8s/buildbuddy_kvm_worker.md).
 The package and registry repository retain their original spike names.
 Production pins a qualified immutable digest manually; the separate canary
 advertises `kvm-vm-nixos-spike` and takes its pool name from the runtime config disk.

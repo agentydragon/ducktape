@@ -52,4 +52,4 @@ sync writes the way a local filesystem can.
 
 The CSI driver is kept installed for workloads suited to SeaweedFS. Tana now uses
 `emptyDir` for its re-derivable profile rather than the local-path PVC and VolSync
-backup described at the time of this test; see <../cdk8s/tana_mcp.py>.
+backup described at the time of this test; see <../cdk8s/tana_mcp/app.py>.

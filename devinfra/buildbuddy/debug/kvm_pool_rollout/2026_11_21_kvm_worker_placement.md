@@ -2,7 +2,7 @@
 
 Keep `wyrm2` eligible for the production `kvm-vm` pool. Revisit placement if
 guest teardown failures recur enough to affect CI. The
-[pool runbook](../../../../cluster/k8s/buildbuddy-kvm-worker/README.md) owns the
+[pool runbook](../../../../cluster/cdk8s/buildbuddy_kvm_worker.md) owns the
 production configuration and operating procedure.
 
 [PR #18613](https://github.com/agentydragon/ducktape/pull/18613) recorded the

@@ -34,7 +34,7 @@ deletion of root `ezshare.cfg` as a reset mechanism. Zero bytes and timestamp
 
 ## Credentials
 
-- The guest reads the [cluster Secret](../cluster/k8s/cpap-sync/cpap-ezshare.sops.yaml)
+- The guest reads the [cluster Secret](../cluster/cdk8s/cpap-ezshare.sops.yaml)
   at boot into an in-memory NetworkManager profile. Restart the VM after
   rotation. The [wyrm2 profile](../nix/nixos/hosts/wyrm2/default.nix) uses
   a [separate SOPS file](../secrets/shared/cpap-ezshare.yaml).

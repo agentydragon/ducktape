@@ -94,7 +94,7 @@ def create_oauth_router(
 
     # CLEANUP(added 2026-06-29): Remove after Oura and BSC use `/oauth/callback`
     # and their old redirect URIs are deregistered. Their provider config and
-    # migration TODOs are in `cluster/cdk8s/airlock.py`.
+    # migration TODOs are in `cluster/cdk8s/airlock/app.py`.
     @router.get("/callback/{provider_name}", response_model=None)
     async def callback_legacy(
         provider_name: str, request: Request, operator: OperatorSessionDependency

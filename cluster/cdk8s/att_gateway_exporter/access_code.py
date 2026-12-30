@@ -8,5 +8,6 @@ from cluster.cdk8s.secret_ref import SecretRef
 
 NAME = "att-gateway-exporter-secrets"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
-# The Secret `access-code.sops.yaml` defines.
+ACCESS_CODE_FILE = "cluster/cdk8s/att_gateway_exporter/access-code.sops.yaml"
+# The Secret `ACCESS_CODE_FILE` defines.
 ACCESS_CODE = SecretRef(namespace="monitoring", name="att-gateway-exporter-access-code").key("access-code")

@@ -1,6 +1,6 @@
 """The self-hosted ntfy Namespace, PostgreSQL cluster, auth ExternalSecret, and app.
 
-The SOPS-managed source credentials stay hand-written beside the generated manifest
+The SOPS-managed source credentials beside this module are hand-written
 (cluster/docs/cdk8s.md). ESO derives bcrypt users and declarative tokens from those source
 credentials; CNPG generates the app connection Secret and the Deployment reads both derived
 Secrets.
@@ -46,6 +46,7 @@ from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "ntfy"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/ntfy"
+CREDENTIALS_FILE = "cluster/cdk8s/ntfy/credentials.sops.yaml"
 NAMESPACE = NAME
 HOSTNAME = "ntfy.allegedly.works"
 _IMAGE = "binwiederhier/ntfy:v2.38.3"
@@ -59,7 +60,7 @@ ALERTMANAGER_WEBHOOK_TOKEN = ALERTMANAGER_WEBHOOK.key("token")
 SECRET_STORE = "kubernetes-ntfy-secret-store"
 # The ExternalSecrets that derive from the SOPS credentials refresh only OnChange, so changing
 # this value is what re-renders them on a deliberate credential rotation
-# (cluster/k8s/ntfy/README.md). Annotate every such ExternalSecret with it.
+# (README.md). Annotate every such ExternalSecret with it.
 AUTH_GENERATION_ANNOTATION = {"ntfy.ducktape.io/auth-generation": "1"}
 
 

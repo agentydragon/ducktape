@@ -75,7 +75,7 @@ Standing decisions and invariants: <decisions.md>.
       central cdk8s chart once the radio hardware is set up at the new place.
 - [ ] Repoint Talos containerd mirrors (`machine.registries.mirrors` in
       `terraform/main/infrastructure.tf`) at `oci-cache`; machine-config changes reboot nodes,
-      so use the maintenance procedure in <../k8s/oci-cache/README.md> § Node-level pull-through.
+      so use the maintenance procedure in <../cdk8s/oci_cache/README.md> § Node-level pull-through.
 
 - [ ] **Token availability after cluster reprovision**: `authentik-jwt-rotation` checks
       hourly but normally mints only when the stored token has 24 hours or less remaining
@@ -148,9 +148,9 @@ Standing decisions and invariants: <decisions.md>.
 - [ ] Wire `cluster/scripts/check_authentik_login.py` into bootstrap/CI
 - [ ] Proxy outpost HA: shared session storage (1 replica limit, sessions in `/dev/shm`)
 - [ ] Airlock OAuth: add `drive` and `spreadsheets` write scopes (requires new operator consent). The
-      `google-write` provider in <../cdk8s/airlock.py> covers Gmail and calendar-event writes.
+      `google-write` provider in <../cdk8s/airlock/app.py> covers Gmail and calendar-event writes.
 - [ ] Airlock OAuth: add readonly scopes — Photos and Forms (Tasks and Slides are already
-      configured in <../cdk8s/airlock.py>)
+      configured in <../cdk8s/airlock/app.py>)
 - [ ] Proxmox: configure its native OIDC realm against Authentik and remove the Authentik
       forward-proxy provider. Retain the nginx transport relay for upstream TLS,
       reachability, and noVNC/xterm.js WebSockets unless Gateway API is separately proven

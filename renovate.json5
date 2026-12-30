@@ -18,7 +18,10 @@
   // so scan the source manifests for HelmRelease/HelmRepository pins and
   // image references in Helm values.
   flux: {
-    managerFilePatterns: ["/^cluster\\/(k8s|generated)\\/.+\\.ya?ml$/"],
+    managerFilePatterns: [
+      "/^cluster\\/(k8s|generated)\\/.+\\.ya?ml$/",
+      "/^cluster\\/cdk8s\\/buildbuddy_executor\\/helmrelease\\.yaml$/",
+    ],
   },
   // Scan ordinary Kubernetes resources for image references. Flux's
   // ImageUpdateAutomation remains the owner of resources carrying an

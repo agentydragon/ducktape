@@ -17,9 +17,15 @@ py_library(
 py_library(
     name = "zot",
     srcs = ["zot.py"],
+    data = [
+        "config.json",
+        "public-auth-proxy.conf",
+        "puller-credential.sops.yaml",
+    ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",

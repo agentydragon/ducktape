@@ -1,7 +1,7 @@
 """The flux-system Secrets the github-secrets-sync Workspace reads, copied by ESO from
 their canonical external-creds sources.
 
-Hand-written beside the generated output: `ci-age-key.sops.yaml`.
+Hand-written beside this module: `ci-age-key.sops.yaml`.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 
 NAME = "github-secrets-sync-secrets"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
+CI_AGE_KEY_FILE = "cluster/cdk8s/github_secrets_sync/ci-age-key.sops.yaml"
 _NAMESPACE = "flux-system"
 
 

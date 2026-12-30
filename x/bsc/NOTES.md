@@ -104,7 +104,7 @@ application is already subscribed to a plan in the 'fhir-cloud-patient-access-v1
 (Cloud Patient Access)' product."
 
 OAuth client credentials stored at
-<../../cluster/k8s/agents/airlock/bsc-client-credentials.sops.yaml> — SOPS
+<../../cluster/cdk8s/airlock/bsc-client-credentials.sops.yaml> — SOPS
 encrypted, mounted into the airlock deployment as env vars (pattern matches
 plaid/google/oura). Redirect URI registered with BSC:
 `https://airlock.allegedly.works/oauth/callback/bsc`.
@@ -118,7 +118,7 @@ The current [provider](../../airlock/oauth/provider.py),
 [OAuth routes](../../airlock/oauth/routes.py), and
 [provider tests](../../airlock/oauth/test_provider.py) own authorization-code
 exchange and per-router flow state. The BSC provider and credential wiring live
-in [Airlock's deployment configuration](../../cluster/cdk8s/airlock.py).
+in [Airlock's deployment configuration](../../cluster/cdk8s/airlock/app.py).
 BSC tokens remain in the `airlock` namespace without reflector annotations.
 
 **Remaining steps:**
@@ -241,7 +241,7 @@ What logging in _does_ unlock — none of it useful for the `access_denied`:
   `subscribed: true`. Confirms the app is correctly subscribed to Cloud
   Patient Access and that the redirect URI matches what airlock sends. The
   authoritative `client_id` lives in
-  <../../cluster/k8s/agents/airlock/bsc-client-credentials.sops.yaml>; the
+  <../../cluster/cdk8s/airlock/bsc-client-credentials.sops.yaml>; the
   portal HTML value should match the SOPS file (if it doesn't, the deployed
   airlock is using a stale credential).
 

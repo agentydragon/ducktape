@@ -65,7 +65,7 @@ _CARD = ServiceRef(name="cpap-card", port=Port(name="http", number=80), pods=_GU
 _GIT_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="cpap-data-gitlab-writer")
 _WORKDIR = "/workdir"
 _CARD_SECRET = "cpap-ezshare"
-CARD_SECRET_FILE = f"{_CARD_SECRET}.sops.yaml"
+CARD_SECRET_FILE = f"cluster/cdk8s/{_CARD_SECRET}.sops.yaml"
 
 
 def _gateway_vm(chart: Chart) -> VirtualMachine:

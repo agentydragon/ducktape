@@ -25,10 +25,15 @@ py_library(
 py_library(
     name = "cluster",
     srcs = ["cluster.py"],
-    data = ["filer.toml"],
+    data = [
+        "filer.toml",
+        "identities/admin.sops.yaml",
+        "seaweedfs-filer-db-ssd-creds.sops.yaml",
+    ],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         ":endpoints",
+        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",

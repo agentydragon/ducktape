@@ -498,7 +498,7 @@ def _gitlab_git(
 
 def _google_readonly(scope: Construct, *, namespace: str) -> None:
     # The Secret itself arrives by Airlock's ClusterExternalSecret
-    # (cluster/cdk8s/airlock.py).
+    # (cluster/cdk8s/airlock/app.py).
     credential = "google-readonly"
     _present(
         scope,

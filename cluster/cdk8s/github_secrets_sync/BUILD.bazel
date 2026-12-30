@@ -3,6 +3,7 @@ load("//devinfra/python:defs.bzl", "py_library")
 py_library(
     name = "secrets",
     srcs = ["secrets.py"],
+    data = ["ci-age-key.sops.yaml"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s:flux",

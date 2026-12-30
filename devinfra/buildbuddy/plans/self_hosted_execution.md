@@ -4,7 +4,7 @@ Evaluate extra cluster capacity against the [current routes](../../ci/README.md#
 
 ## Ordinary actions
 
-1. Check [the opt-in OCI pilot](https://github.com/agentydragon/ducktape/pull/14471) against the [GitOps owner](../../../cluster/k8s/buildbuddy-executor/helmrelease.yaml) and actual worker capacity. Start on Linux/amd64 workers outside the control plane and exclude roaming nodes. Leave default CI routing unchanged.
+1. Check [the opt-in OCI pilot](https://github.com/agentydragon/ducktape/pull/14471) against the [GitOps owner](../../../cluster/cdk8s/buildbuddy_executor/helmrelease.yaml) and actual worker capacity. Start on Linux/amd64 workers outside the control plane and exclude roaming nodes. Leave default CI routing unchanged.
 2. Run one small test on hosted and candidate executors with the same hosted outer runner. Confirm physical placement by TestRunner worker ID and effective execution properties.
 3. For one expensive daemon compare cold setup, a compatible second run and a different compatible target. Retain only infrastructure under a versioned family key. Record process identity and health, fresh fixture identities and cleanup. Test invalidation, concurrency, eviction, worker restart and unhealthy state against the [reuse contract](../docs/service_reuse.md#three-separate-compatibility-boundaries).
 4. Confirm organization concurrency, cache traffic charges and supported overflow with BuildBuddy. Matching pool names alone cannot prove shared capacity.

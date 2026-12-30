@@ -1,4 +1,4 @@
-"""Flux Kustomizations for the cluster/k8s/oci-cache slice."""
+"""Flux Kustomizations for the oci-cache directory."""
 
 from __future__ import annotations
 

@@ -75,7 +75,6 @@ from cluster.cdk8s import (
     kubectl_passthrough_mcp,
     node_scheduling,
     piraeus_storage,
-    tana_mcp,
 )
 from cluster.cdk8s.agentplane import (
     actions,
@@ -154,6 +153,7 @@ from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRul
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
+from cluster.cdk8s.tana_mcp import app as tana_mcp
 from model_catalog.catalog import (
     ANTHROPIC_API_ROUTES,
     ANTIGRAVITY_GEMINI_FLASH,

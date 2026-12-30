@@ -54,7 +54,7 @@ _SOURCE_PORTS = 4
 class _Path:
     name: str
     # Outside the NodePort and ephemeral ranges. The host firewall admits it from cluster nodes
-    # and not from `world` (cluster/k8s/host-firewall/canary.yaml).
+    # and not from `world` (cluster/cdk8s/host-firewall-canary.yaml).
     udp_port: int
     # Node name to the address its peers dial on this path.
     addresses: dict[str, str]

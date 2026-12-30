@@ -1,0 +1,34 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+py_library(
+    name = "app",
+    srcs = ["app.py"],
+    data = [
+        "bsc-client-credentials.sops.yaml",
+        "google-client-credentials.sops.yaml",
+        "oura-client-credentials.sops.yaml",
+    ],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        "//airlock:settings",
+        "//airlock/oauth:config",
+        "//cluster/cdk8s:config_format",
+        "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:gateway",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:namespaces",
+        "//cluster/cdk8s:public_web_pki",
+        "//cluster/cdk8s:secret_ref",
+        "//cluster/cdk8s:service_ref",
+        "//cluster/cdk8s:vpa_policy",
+        "//cluster/cdk8s/external_secrets:minted_secret",
+        "//cluster/cdk8s/gitlab:image_automation",
+        "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/external_secrets:external_secret",
+        "//cluster/cdk8s/providers/external_secrets:externalsecret",
+        "//util:settings_contract",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+    ],
+)
