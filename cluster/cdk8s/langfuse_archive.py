@@ -34,10 +34,8 @@ NAMESPACE = "llm-archive"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAMESPACE}"
 # IAM identity names are cluster-global; `langfuse-archive` stays claimed in `langfuse`.
 IDENTITY = NAMESPACE
-# CLEANUP(added 2026-12-25): Unused. Follow cluster/docs/runbooks/seaweedfs_s3_retirement.md, one PR
-#   per stage, for its langfuse.py resources: once the Langfuse bucket has reconciled without a grant
-#   for it, remove the S3Credentials; then, once every filer shows the key revoked, the S3Identity
-#   and this name.
+# CLEANUP(added 2026-12-25): Unused. Once every filer shows its key revoked, remove its S3Identity in
+#   langfuse.py and this name (cluster/docs/runbooks/seaweedfs_s3_retirement.md).
 LEGACY_IDENTITY = NAME
 # The PersistentVolume the Borg repository has lived on since 2026-12-16, released by the claim
 # of the same name in `langfuse` (reclaim policy `Retain`) and bound here by name. Recreating it
