@@ -7,21 +7,6 @@ exports_files([".tflint.hcl"])
 
 exports_files(["debug/gitlab_gitaly_storage_bench/gitlab-bench.sh"])
 
-# Single generated files for focused consumers (the Terraform bootstrap's talos-ccm
-# HelmRelease, direct-file validation contracts).
-exports_files(
-    glob(["generated/**"]),
-    visibility = ["//cluster:__subpackages__"],
-)
-
-# The closed-world generated tree (cluster/cdk8s/manifest_roots.py), whole: the parity test
-# fails on any file here the generator does not write.
-filegroup(
-    name = "generated_manifests",
-    srcs = glob(["generated/**"]),
-    visibility = ["//cluster:__subpackages__"],
-)
-
 filegroup(
     name = "parked_yaml_manifests",
     srcs = glob(["parked/**/*.yaml"]),

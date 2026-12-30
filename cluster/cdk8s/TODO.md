@@ -13,15 +13,6 @@ to branches Flux does not read yet. Its README lists what is left before Flux ca
 rendered files; state what it cannot establish about substitutions, secrets, external
 sources and live readiness before relying on it in place of the committed diff.
 
-## Talos CCM bootstrap input
-
-`cluster/terraform/main/talos-ccm.tf` `yamldecode`s the generated
-`cluster/generated/talos-cloud-controller-manager/helmrelease.k8s.yaml` from the checkout,
-the only consumer outside Kubernetes of a generated file. Decide how bootstrap gets the
-chart name, version and values if generated manifests stop being committed on `devel`
-(rendered branch or OCI artifact): for example a Bazel-generated tfvars input, or one
-shared values source both sides read.
-
 ## ESO store/consumer agreement
 
 The [rendered-tree check](../docs/cdk8s.md#sops-secrets-in-a-converted-directory) includes

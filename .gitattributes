@@ -33,52 +33,6 @@ gazelle_python.yaml linguist-generated=true
 gotk-components.yaml linguist-generated=true
 gotk-sync.yaml linguist-generated=true
 
-# cdk8s-generated cluster manifests — `bb run //cluster/cdk8s:generate_manifests` output,
-# pinned to committed content by //cluster/cdk8s:test_generate_manifests. See
-# cluster/docs/cdk8s.md. The `.k8s.yaml` suffix is conventionally cdk8s-only. The
-# central Flux Kustomization chart uses that suffix too; generated `kustomization.yaml`
-# files still need path-scoped lines because that filename is shared with hand-written
-# directories. Every file under cluster/generated is generated.
-cluster/k8s/**/*.k8s.yaml linguist-generated=true
-cluster/parked/**/*.k8s.yaml linguist-generated=true
-cluster/generated/** linguist-generated=true
-cluster/k8s/litellm/app/kustomization.yaml linguist-generated=true
-cluster/k8s/litellm/kustomization.yaml linguist-generated=true
-cluster/k8s/litellm/secrets/kustomization.yaml linguist-generated=true
-cluster/k8s/litellm/keys-tf/kustomization.yaml linguist-generated=true
-cluster/k8s/aiquota/kustomization.yaml linguist-generated=true
-cluster/k8s/cpap-sync/kustomization.yaml linguist-generated=true
-cluster/k8s/authentik/app/kustomization.yaml linguist-generated=true
-cluster/k8s/clickhouse/cluster/kustomization.yaml linguist-generated=true
-cluster/k8s/clickhouse/operator/kustomization.yaml linguist-generated=true
-cluster/k8s/agentplane-staging/kustomization.yaml linguist-generated=true
-cluster/k8s/haku/console/kustomization.yaml linguist-generated=true
-cluster/k8s/haku/mailbox/kustomization.yaml linguist-generated=true
-cluster/k8s/ntfy/kustomization.yaml linguist-generated=true
-cluster/k8s/att-gateway-exporter-secrets/kustomization.yaml linguist-generated=true
-cluster/k8s/external-creds/kustomization.yaml linguist-generated=true
-cluster/k8s/langfuse/kustomization.yaml linguist-generated=true
-cluster/k8s/agents/claude-sandbox-secrets/kustomization.yaml linguist-generated=true
-cluster/k8s/tofu-state/kustomization.yaml linguist-generated=true
-cluster/k8s/seaweedfs/external-credentials/kustomization.yaml linguist-generated=true
-cluster/k8s/github-secrets-sync-secrets/kustomization.yaml linguist-generated=true
-cluster/k8s/monitoring/kustomization.yaml linguist-generated=true
-cluster/k8s/cli-proxy-api/kustomization.yaml linguist-generated=true
-cluster/k8s/matrix/kustomization.yaml linguist-generated=true
-cluster/k8s/user-agentydragon/kustomization.yaml linguist-generated=true
-cluster/k8s/home-switch/kustomization.yaml linguist-generated=true
-cluster/k8s/ssh-mcp/kustomization.yaml linguist-generated=true
-cluster/k8s/agents/alloy-otlp-bearer/kustomization.yaml linguist-generated=true
-cluster/parked/public-coder-agent/backup/kustomization.yaml linguist-generated=true
-cluster/parked/tetragon/kustomization.yaml linguist-generated=true
-cluster/k8s/home-assistant/app/kustomization.yaml linguist-generated=true
-cluster/k8s/nix-cache/kustomization.yaml linguist-generated=true
-cluster/k8s/host-firewall/kustomization.yaml linguist-generated=true
-cluster/k8s/session-backup/kustomization.yaml linguist-generated=true
-cluster/k8s/litellm/crossplane-keys/kustomization.yaml linguist-generated=true
-cluster/k8s/agents/airlock/kustomization.yaml linguist-generated=true
-cluster/k8s/agents/plaid-mcp/kustomization.yaml linguist-generated=true
-cluster/k8s/buildbuddy-kvm-worker/kustomization.yaml linguist-generated=true
 # kubeconform schemas dumped from pinned CRDs (cluster/schemas/BUILD.bazel).
 cluster/schemas/**/*.json linguist-generated=true
 

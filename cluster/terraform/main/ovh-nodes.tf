@@ -466,7 +466,7 @@ locals {
   }
 
   # Kubelet --cloud-provider=external opt-in. The installed talos-CCM
-  # (generated/talos-cloud-controller-manager, configured with `publicIPDiscovery: true` for
+  # (talos-ccm-release.yaml, configured with `publicIPDiscovery: true` for
   # `region=hil`) only acts on nodes whose kubelet was started with
   # `--cloud-provider=external` — that's the flag that makes kubelet apply the
   # `node.cloudprovider.kubernetes.io/uninitialized:NoSchedule` taint at first

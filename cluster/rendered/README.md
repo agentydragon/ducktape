@@ -82,14 +82,9 @@ fails the render, pull request renders included.
 
 `--verify-committed` checks that every file committed under a Flux source root in the source
 commit is in the render with the same content. On `devel` a difference fails the job after
-publishing; on a pull request it is also reported in the comment. It catches two things:
-
-- A hand-written file that no `flux_source_files` target lists, which the render would
-  silently drop from the deploy.
-- A committed generated file that is stale. `//cluster/cdk8s:test_generate_manifests`
-  reports that too.
-
-Files only the render holds are fine: generated output need not be committed.
+publishing; on a pull request it is also reported in the comment. It catches a hand-written
+file that no `flux_source_files` target lists, which the render would silently drop from the
+deploy. Generated output is not committed; Git ignores what the generator writes.
 
 ## Lag
 
@@ -110,5 +105,3 @@ A commit that skips CI stays unrendered until the next push and counts toward th
   `HelmRelease` changes.
 - Every pull request pays for a BuildBuddy runner, including ones that cannot change the
   manifests.
-- `cluster/terraform/main/talos-ccm.tf` and the tests that read committed manifests still
-  need the generated files on `devel` (`cluster/cdk8s/TODO.md`).

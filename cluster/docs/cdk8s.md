@@ -33,10 +33,8 @@ Review generated manifest changes in the PR diff.
 `write_directory` calls), synthesizes every chart of the directory into that file, in chart
 order. A module whose objects belong in another module's directory exports a chart builder
 that directory's writer includes, never a
-second file. Beside it sit only `patches.k8s.yaml`, the strategic-merge patches
-`write_directory` lists under `patches:`, and one file a consumer outside Kubernetes reads:
-`talos-cloud-controller-manager/helmrelease.k8s.yaml`, the lone HelmRelease that
-`cluster/terraform/main/talos-ccm.tf` `yamldecode`s, which takes a single document. The
+second file. Beside it sits only `patches.k8s.yaml`, the strategic-merge patches
+`write_directory` lists under `patches:`. The
 central Flux chart keeps its name, `flux/kustomizations.k8s.yaml`.
 
 1. **No `kustomization.yaml`**, in a generated directory not yet written by
