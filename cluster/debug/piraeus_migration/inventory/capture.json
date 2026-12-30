@@ -1,8 +1,0 @@
-{
-  "kubernetes_snapshot_utc": "2026-10-19T07:08:29Z",
-  "collection_completed_utc": "2026-10-19T07:16:18Z",
-  "source_revision": "882f2c3ce72148cd463aaa86256972e5aac6ec25",
-  "scope": "local host metadata, Kubernetes objects excluding Secrets, bounded authenticated SSH probes",
-  "raw_pod_specs": "private, not committed",
-  "filesystem_units": "wyrm2/LVM bytes"
-}

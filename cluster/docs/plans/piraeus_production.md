@@ -53,12 +53,8 @@ resync limits.
 The deployed Wyrm2 and Rugged pool layouts, including Atlas's storage risks, are
 in [Piraeus host-specific storage](../piraeus.md#nixos-worker-pools).
 
-Remaining; deletions need the owner's approval at the time:
-
-- **Alert** on `tank` and `rpool` free space, which LINSTOR's thin accounting
-  cannot see.
-- **Retirement:** detach and destroy `virtio0`, `virtio2` and `virtio6` after
-  checking their contents and confirming the owner's approval at the time.
+Remaining: **alert** on `tank` and `rpool` free space, which LINSTOR's thin
+accounting cannot see.
 
 ## Atlas reinstall (later, separate decision)
 
