@@ -179,7 +179,7 @@ test only if it still covers current behavior, and don't add one asserting that 
 **Order.** Old and new replicas overlap during a rollout, so a removal can itself need two releases. Stop using a
 column in one PR; drop it in a new migration once that PR is `on rollout`. The same goes for an RPC or setting:
 callers first, then the server. Follow the app's own rollout rules where they need more steps; Haku Console's ORM
-columns take [three releases](https://github.com/agentydragon/ducktape/blob/devel/cluster/k8s/haku/console/README.md#rolling-release-compatibility).
+columns take [three releases](https://github.com/agentydragon/ducktape/blob/devel/cluster/cdk8s/haku/console.md#rolling-release-compatibility).
 Open only the PR that is safe now. Leave a `CLEANUP` tombstone for the next step
 only if it can't go out yet.
 

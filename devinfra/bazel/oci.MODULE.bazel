@@ -165,7 +165,7 @@ oci.pull(
 )
 
 # Stalwart mailserver — base for the haku-mailbox repack (server + stalwart-cli,
-# //cluster/k8s/haku/mailbox/image). To repin:
+# //cluster/cdk8s/haku/mailbox/image). To repin:
 #   crane digest --platform linux/amd64 docker.io/stalwartlabs/stalwart:<tag>
 oci.pull(
     name = "stalwart",

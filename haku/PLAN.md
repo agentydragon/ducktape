@@ -31,7 +31,7 @@ If handoffs prove too slow, design limited elevation (operator, 2026-06-26).
   and revokes each grant, how it expires and how it composes with existing RBAC.
 - Enforce each limit at the credential or service boundary. Show the operator
   each action, grant and reason. Keep operator sources read-only by default.
-- Decide separately whether [mail to the operator](../cluster/k8s/haku/mailbox/README.md#future)
+- Decide separately whether [mail to the operator](../cluster/cdk8s/haku/mailbox/README.md#future)
   warrants standing submission rights. Require a server-enforced recipient allowlist.
   Review [SPF and DMARC](../cluster/cdk8s/external_dns.py), gateway rDNS and inbox
   delivery before enabling submission.

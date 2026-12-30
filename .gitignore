@@ -140,7 +140,8 @@ tgarchive/backup/
 /cluster/parked/**/*.k8s.yaml
 /cluster/k8s/activitywatch/*
 !/cluster/k8s/activitywatch/image-pins/
-/cluster/k8s/agentplane-staging/kustomization.yaml
+/cluster/k8s/agentplane-staging/*
+!/cluster/k8s/agentplane-staging/image-pins/
 /cluster/k8s/agents/airlock/*
 !/cluster/k8s/agents/airlock/image-pins/
 /cluster/k8s/agents/alloy-otlp-bearer/kustomization.yaml

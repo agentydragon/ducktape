@@ -2,11 +2,13 @@
 (haku@allegedly.works), its Postgres store, STARTTLS certificate, public HTTP route and the
 per-public-node SMTP ingress.
 
-Hand-written beside the output: the SOPS Secrets, the `configMapGenerator` inputs and
-`image-pins/kustomization.yaml`, which overrides the Stalwart image's `unset` tag.
+Hand-written beside this module: the admin SOPS Secret and the `configMapGenerator` inputs.
+Hand-written beside the output: `haku-mail-token.sops.yaml` and `image-pins/kustomization.yaml`, which overrides the Stalwart image's `unset` tag.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import k8s
@@ -17,6 +19,7 @@ from cluster.cdk8s.cert_manager.config import LETSENCRYPT_ISSUER
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs, GeneratorOptions
+from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.haku import mailbox_endpoint, namespace
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -41,7 +44,7 @@ _TLS_SECRET = "mx-allegedly-works-tls"
 DATABASE = cluster.PostgresRef.generated(name="haku-mailbox-db", namespace=NAMESPACE)
 _DB_PASSWORD = DATABASE.app_secret.key("password")
 # In-repo repack of stalwartlabs/stalwart with stalwart-cli layered in
-# (//cluster/k8s/haku/mailbox/image) -- upstream ships the CLI only as a distroless image,
+# (//cluster/cdk8s/haku/mailbox/image) -- upstream ships the CLI only as a distroless image,
 # unusable from the pod. Published by the push-images workflow; image-pins/ sets the tag Flux
 # image automation tracks.
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/stalwart:unset"
@@ -51,21 +54,17 @@ _SMTP_PORT = 2525
 HTTP = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8080))
 _IMAP = ServiceRef(name=HTTP.name, port=Port(name="imap", number=1143), pods=HTTP.pods)
 SMTP = ServiceRef(name="smtp", port=Port(name="smtp", number=_SMTP_PORT), pods=HTTP.pods)
-_CONFIG_DIR = "/etc/stalwart"  # where CONFIG_MAP is mounted
+_CONFIG_DIR = "/etc/stalwart"  # where _CONFIG_MAP is mounted
 _INITIALIZE = "initialize.sh"
 _SERVER_CONFIG = "config.json"
 # The provisioning plan: the server's config, the init container's script and the plan it applies.
-CONFIG_MAP = ConfigMapArgs(
-    name="haku-mailbox-config",
-    namespace=NAMESPACE,
-    # The script and the plan's Sieve carry `${...}` that are theirs, not Flux's.
-    options=GeneratorOptions(annotations={"kustomize.toolkit.fluxcd.io/substitute": "disabled"}),
-    files=[_INITIALIZE, _SERVER_CONFIG, "mailbox-plan.ndjson"],
-)
-INGRESS_CONFIG_MAP = ConfigMapArgs(name=_INGRESS_NAME, namespace=NAMESPACE, files=["nginx.conf"])
+_CONFIG_MAP = "haku-mailbox-config"
+_SOURCE_DIR = "cluster/cdk8s/haku/mailbox"
 # No namespace transformer: haku-mail-token.sops.yaml targets flux-system (the rotator's
 # publication point); everything else carries its namespace explicitly.
-SOPS_FILES = ("haku-mailbox-admin.sops.yaml", "haku-mail-token.sops.yaml")
+ADMIN_SECRET_FILE = f"{_SOURCE_DIR}/haku-mailbox-admin.sops.yaml"
+# Stays in `OUTPUT_DIR`: the rotator commits it there by path (cluster/cdk8s/authentik/jwt_roster.py).
+MAIL_TOKEN_FILE = "haku-mail-token.sops.yaml"
 
 
 def _stalwart_resources() -> k8s.ResourceRequirements:
@@ -90,7 +89,7 @@ def _curl_probe(path: str, *, period_seconds: int, failure_threshold: int | None
 
 def _add_store(chart: Chart) -> None:
     # Store for the Stalwart mailserver (data + blobs + search + settings all live in Postgres --
-    # no PVC on the app; see cluster/k8s/haku/mailbox/README.md). OVH-HA CNPG profile per
+    # no PVC on the app; see README.md). OVH-HA CNPG profile per
     # cluster/docs/cnpg_conventions.md: mail must stay OVH-resilient.
     cluster.cluster(
         chart,
@@ -186,8 +185,7 @@ def _add_deployment(chart: Chart) -> None:
                     ],
                     volumes=[
                         k8s.Volume(
-                            name="config",
-                            config_map=k8s.ConfigMapVolumeSource(name=CONFIG_MAP.name, default_mode=0o555),
+                            name="config", config_map=k8s.ConfigMapVolumeSource(name=_CONFIG_MAP, default_mode=0o555)
                         ),
                         k8s.Volume(name="tls", secret=k8s.SecretVolumeSource(secret_name=_TLS_SECRET)),
                         k8s.Volume(name="tmp", empty_dir=k8s.EmptyDirVolumeSource()),
@@ -305,7 +303,7 @@ def _add_smtp_ingress(chart: Chart) -> None:
                         )
                     ],
                     volumes=[
-                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=INGRESS_CONFIG_MAP.name)),
+                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=_INGRESS_NAME)),
                         k8s.Volume(
                             name="tmp",
                             empty_dir=k8s.EmptyDirVolumeSource(
@@ -363,7 +361,7 @@ def chart(app: App) -> Chart:
     # operator-owned provisioning plan), so it sits OUTSIDE Haku's RBAC and OUTSIDE
     # haku-sandbox's egress fence: Haku must not be able to patch the server, edit the
     # whitelist, read the admin/TLS secrets, or touch the CNPG store. Haku is a mail *user* only,
-    # authenticated via its Authentik-issued bearer. See cluster/k8s/haku/mailbox/README.md.
+    # authenticated via its Authentik-issued bearer. See README.md.
     namespaces.namespace(
         chart,
         "namespace",
@@ -437,3 +435,21 @@ def chart(app: App) -> Chart:
         data=[cluster_remote_data("haku-mail-token", "jwt")],
     )
     return chart
+
+
+def config_maps(root: Path) -> list[ConfigMapArgs]:
+    """Copy the config files into `OUTPUT_DIR`; return their `configMapGenerator` entries."""
+
+    def copy(name: str) -> str:
+        return copy_source_file(root, OUTPUT_DIR, f"{_SOURCE_DIR}/{name}")
+
+    return [
+        ConfigMapArgs(
+            name=_CONFIG_MAP,
+            namespace=NAMESPACE,
+            # The script and the plan's Sieve carry `${...}` that are theirs, not Flux's.
+            options=GeneratorOptions(annotations={"kustomize.toolkit.fluxcd.io/substitute": "disabled"}),
+            files=[copy(_INITIALIZE), copy(_SERVER_CONFIG), copy("mailbox-plan.ndjson")],
+        ),
+        ConfigMapArgs(name=_INGRESS_NAME, namespace=NAMESPACE, files=[copy("nginx.conf")]),
+    ]

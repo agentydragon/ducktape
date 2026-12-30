@@ -149,13 +149,13 @@ from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms a
 from cluster.cdk8s.haku import (
     charts as haku_charts,
     flux_kustomizations as haku_flux_kustomizations,
-    mailbox as haku_mailbox,
     namespace as haku_namespace,
     rbac as haku_rbac,
     ui_image_webhook as haku_ui_image_webhook,
     workloads as haku_workloads,
     workspaces as haku_workspaces,
 )
+from cluster.cdk8s.haku.mailbox import app as haku_mailbox
 from cluster.cdk8s.haku_gitlab_ci import runner as haku_gitlab_ci_runner
 from cluster.cdk8s.home_assistant import (
     app as home_assistant_app,
@@ -1931,9 +1931,12 @@ def generate_manifests(root: Path) -> None:
             root,
             haku_mailbox_artifact,
             haku_mailbox.chart,
-            siblings=haku_mailbox.SOPS_FILES,
+            siblings=[
+                copy_source_file(root, haku_mailbox.OUTPUT_DIR, haku_mailbox.ADMIN_SECRET_FILE),
+                haku_mailbox.MAIL_TOKEN_FILE,
+            ],
             components=["./image-pins"],
-            config_map_generator=[haku_mailbox.CONFIG_MAP, haku_mailbox.INGRESS_CONFIG_MAP],
+            config_map_generator=haku_mailbox.config_maps(root),
         ),
         cnpg_kustomization,
         cert_manager_kustomization,
@@ -2235,7 +2238,10 @@ def generate_manifests(root: Path) -> None:
             root,
             haku_console_artifact,
             haku_charts.console_chart,
-            siblings=haku_charts.EXTRA_RESOURCES,
+            siblings=[
+                *(copy_source_file(root, haku_charts.PATH, source) for source in haku_charts.SOPS_FILES),
+                *haku_charts.IMAGE_METADATA_FILES,
+            ],
             components=["./image-pins"],
         ),
         cnpg_kustomization,

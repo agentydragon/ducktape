@@ -58,7 +58,8 @@ from cluster.cdk8s.clickhouse import client as clickhouse
 from cluster.cdk8s.dashboard.endpoint import HOST as DASHBOARD_HOST, SERVICE as DASHBOARD, SPEND_READ_BEARER
 from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.haku import mailbox, mailbox_endpoint
+from cluster.cdk8s.haku import mailbox_endpoint
+from cluster.cdk8s.haku.mailbox import app as mailbox
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.plaid_mcp import db as plaid_db
@@ -812,7 +813,7 @@ def _haku_mailbox(scope: Construct, *, reader: ServiceAccount, namespace: str, c
         credential=credential,
         description=(
             "The Authentik JWT of Haku's mailbox account (haku@allegedly.works on the Stalwart "
-            "server, cluster/k8s/haku/mailbox), rotated by authentik-jwt-rotation and copied "
+            "server, cluster/cdk8s/haku/mailbox), rotated by authentik-jwt-rotation and copied "
             "into this namespace by ESO. It reads and changes the contents of that one mailbox "
             "over JMAP; it cannot send mail or administer the server (haku/docs/security.md)."
         ),

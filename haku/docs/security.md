@@ -175,7 +175,7 @@ the Stalwart provisioning plan) reaches Haku's inbox. Haku is a mail user via
 audience-pinned Authentik OIDC bearer only — no password, no admin credential in its
 reach — and the server is receive-only, so a prompt-injected Haku can manage its mailbox
 but not the server, the whitelist, or any outbound mail (no submission service).
-Source of truth: <../../cluster/k8s/haku/mailbox/SPEC.md>.
+Source of truth: <../../cluster/cdk8s/haku/mailbox/SPEC.md>.
 
 ## Browser-side exfiltration (channel inventory)
 

@@ -26,15 +26,14 @@ PATH = f"{HAND_WRITTEN_ROOT}/haku/console"
 # then the migration converging on its retries behind it.
 TIMEOUT = "20m"
 
-# Hand-written files the root Kustomization lists beside the generated one.
-EXTRA_RESOURCES = (
+SOPS_FILES = (
     # Not read by the console: agentplane-staging copies it with ESO, and its Action Service
-    # links GitHub with it (cluster/k8s/haku/console/README.md).
-    "haku-console-github-mcp-client-credentials.sops.yaml",
-    "routine-launch-token.sops.yaml",
-    "static-metadata.yaml",
-    "image-metadata.yaml",
+    # links GitHub with it (console.md).
+    "cluster/cdk8s/haku/haku-console-github-mcp-client-credentials.sops.yaml",
+    "cluster/cdk8s/haku/routine-launch-token.sops.yaml",
 )
+# Hand-written in `PATH`, because Flux image automation rewrites their tags.
+IMAGE_METADATA_FILES = ("static-metadata.yaml", "image-metadata.yaml")
 
 
 def console_chart(app: App) -> Chart:

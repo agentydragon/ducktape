@@ -9,7 +9,6 @@ rendered_tree(
         "//:flux_source_files",
         "//cluster:flux_source_files",
         "//cluster/k8s:flux_source_files",
-        "//cluster/k8s/agentplane-staging:flux_source_files",
         "//cluster/k8s/flux/flux-system:flux_source_files",
         "//props:flux_source_files",
         "//tf/gitops/agent-machine-access:flux_source_files",

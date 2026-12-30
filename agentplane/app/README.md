@@ -14,7 +14,7 @@ The UI disables archive while it observes unfinished work or unknown activity. I
 History Service, Session membership and materialization from the Dispatcher, and serves History's
 reads to the browser, which folds the Session view from them. It also presents
 Actions, operator decisions and Connection consent. The staging instance lives in
-`cluster/k8s/agentplane-staging/`.
+`cluster/cdk8s/agentplane/`.
 
 EnvironmentService calls, diagnostics included, use the required `environment_service` peer and pin
 `spiffe://agentplane/sandbox-controller`.

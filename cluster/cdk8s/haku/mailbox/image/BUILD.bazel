@@ -11,7 +11,7 @@ oci.pull) and `devinfra/bazel/artifacts.MODULE.bazel` (`stalwart_server` and
 `stalwart_cli` http_archives) — bump them together on Stalwart upgrades.
 
 Load for local testing:
-  bb run //cluster/k8s/haku/mailbox/image:load
+  bb run //cluster/cdk8s/haku/mailbox/image:load
 """
 
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")

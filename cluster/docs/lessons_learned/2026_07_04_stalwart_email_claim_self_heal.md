@@ -2,7 +2,7 @@
 
 ## Symptom
 
-Stalwart (Haku's mailbox, `cluster/k8s/haku/mailbox`) returned 403 at
+Stalwart (Haku's mailbox, `cluster/cdk8s/haku/mailbox`) returned 403 at
 `/jmap/session` for a JWT that authenticated fine — Stalwart's own logs showed
 the token's signature and issuer checked out, but the server never resolved a
 mailbox account for it.
@@ -10,7 +10,7 @@ mailbox account for it.
 ## Root cause (fixed, #2771): the shared `haku` Authentik service account had no `email` attribute
 
 Stalwart's OIDC directory for the `stalwart-haku` provider
-(`cluster/k8s/haku/mailbox/mailbox-plan.ndjson`) sets
+(`cluster/cdk8s/haku/mailbox/mailbox-plan.ndjson`) sets
 `requireScopes: {openid: true, email: true}` and derives the mailbox login
 from the `email`/`preferred_username` claims. The JWT was minted from the
 `haku` Authentik service account (`tf/gitops/agent-machine-access/main.tf`,

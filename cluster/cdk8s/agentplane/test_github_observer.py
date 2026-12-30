@@ -50,9 +50,7 @@ def test_only_staging_github_observer_admits_gateway(staging_manifests: list[dic
 def test_github_credentials_reference_the_staging_secret(
     staging_manifests: list[dict[str, Any]], runfiles: Runfiles
 ) -> None:
-    secret = yaml.safe_load(
-        (runfiles.root() / "ducktape/cluster/k8s/agentplane-staging/github-app.sops.yaml").read_text()
-    )
+    secret = yaml.safe_load((runfiles.root() / "ducktape/cluster/cdk8s/agentplane/github-app.sops.yaml").read_text())
     deployment = find_resource(staging_manifests, "Deployment", github_observer.NAME)
     assert deployment["metadata"]["namespace"] == secret["metadata"]["namespace"]
     server = one(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == github_observer.NAME)

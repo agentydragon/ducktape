@@ -50,7 +50,7 @@ ROTATIONS = Config(
             # cloud-agent vault no longer has a consumer for a Flux-published copy.
         ),
         Rotation(
-            # JWT for haku's mailbox (Stalwart, cluster/k8s/haku/mailbox). The server's OIDC
+            # JWT for haku's mailbox (Stalwart, cluster/cdk8s/haku/mailbox). The server's OIDC
             # directory validates tokens against the dedicated stalwart-haku provider and pins
             # requireAudience to its client_id; haku presents this as an HTTP bearer on JMAP.
             # Same `haku` SA/app-password as the shared service account
@@ -72,7 +72,7 @@ ROTATIONS = Config(
             sops_file=Path("secrets/haku-mail-jwt.yaml"),
             token_field="jwt",
             # Publish as an in-cluster Secret; the haku-mail-token ClusterExternalSecret
-            # (cluster/k8s/haku/mailbox) mirrors it into haku-sandbox for Haku.
+            # (cluster/cdk8s/haku/mailbox) mirrors it into haku-sandbox for Haku.
             k8s_secret=K8sSecretOutput(
                 path=Path("cluster/k8s/haku/mailbox/haku-mail-token.sops.yaml"),
                 name="haku-mail-token",

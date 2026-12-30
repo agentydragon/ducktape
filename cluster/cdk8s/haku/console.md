@@ -1,14 +1,14 @@
-# cluster/k8s/haku/console — Haku console deployment
+# Haku console deployment
 
 Manifests for `haku/console/` (see that directory's README for the app itself). Deploy
 notes here cover only what's specific to running it in-cluster.
 
-The `console.k8s.yaml` and `kustomization.yaml` here are generated from
+The `console.k8s.yaml` and `kustomization.yaml` in `cluster/k8s/haku/console/` are generated from
 `cluster/cdk8s/haku/` (`charts.py` composes the database, migration, console and API proxy
 in one Kustomization, emitted in the central Flux chart; `console_config.py` is the non-secret config
 the `config` ConfigMap carries, rendered and checked through the console's
-own `Settings`). Regenerate per <../../../docs/cdk8s.md>. Hand-written beside them: the SOPS
-Secrets, `image-pins/`, and the two ConfigMaps carrying Flux image markers
+own `Settings`). Regenerate per <../../docs/cdk8s.md>. The SOPS Secrets are
+hand-written beside this file. Hand-written beside the manifests: `image-pins/` and the two ConfigMaps carrying Flux image markers
 (`static-metadata.yaml`, `image-metadata.yaml`).
 
 ## App-owned auth
@@ -78,14 +78,14 @@ unmapped tables, columns, and indexes waiting for their final drop so schema dri
 that release boundary.
 
 Stored values and cross-replica payloads have the analogous adjacent-release rule; the reader/writer
-vocabulary policy remains in <../../../../haku/console/README.md> § Vocabularies across a roll.
+vocabulary policy remains in <../../../haku/console/README.md> § Vocabularies across a roll.
 
 ## `haku-console-github-mcp-client-credentials` belongs to agentplane-staging
 
 The console reads nothing from this SOPS Secret, the pre-registered OAuth client of the GitHub App
 behind GitHub's hosted MCP. `agentplane-staging` copies it with ESO, through a store that reaches
 only this Secret, and its Action Service links GitHub with it
-(<../../agentplane-staging/README.md> § MCP OAuth callbacks); deleting it here breaks that linkage.
+(<../agentplane/staging.md> § MCP OAuth callbacks); deleting it here breaks that linkage.
 Moving it there means re-encrypting it under that namespace, which needs the cluster decryption
 identity (the SOPS MAC covers `metadata.namespace`). The same identity is needed to drop the file's
 leftover Reflector annotations.
