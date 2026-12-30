@@ -427,7 +427,7 @@ visual("test_uid_only_environment_menu_before_inventory", mobile, async (page, c
   await mount(page, "/sessions/" + IDLE_SESSION);
   await page.getByRole("button", { name: "More", exact: true }).click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByText(`Environment: ${readyEnvironment.uid}`, { exact: true })).toBeVisible();
+  await expect(menu.getByText(`Environment: ${readyEnvironment.uid.slice(0, 8)}`, { exact: true })).toBeVisible();
   await capture({ target: menu });
 });
 
