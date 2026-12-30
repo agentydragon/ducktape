@@ -54,7 +54,7 @@ SELECT entity_kind, entity_id, cursor, revision_cursor, pending, state
             AND ((entity_kind = sqlc.arg(item_kind) AND entity_id = ANY(sqlc.arg(item_ids)::text[])) OR (entity_kind = sqlc.arg(command_kind) AND entity_id = ANY(sqlc.arg(command_ids)::text[])));
 
 -- name: PayloadBodies :many
-SELECT content FROM session_view_payload_chunk WHERE session_id = $1 AND projection_epoch = $2 AND owner_cursor = $3 AND owner_id = $4 AND field = $5
+SELECT content, text FROM session_view_payload_chunk WHERE session_id = $1 AND projection_epoch = $2 AND owner_cursor = $3 AND owner_id = $4 AND field = $5
                 AND generation = $6 AND chunk_index < $7 ORDER BY chunk_index;
 
 -- name: PayloadExtents :many

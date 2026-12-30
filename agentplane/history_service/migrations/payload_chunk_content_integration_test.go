@@ -69,14 +69,21 @@ func requireContents(t *testing.T, db *sql.DB, session uuid.UUID, want []string)
 	}
 }
 
-func TestUpgradeFillsChunksStoredWithoutContent(t *testing.T) {
+func TestOlderWritersChunksGetContent(t *testing.T) {
 	db := baselineDB(t)
-	schema, err := Schema(testBackgroundOptions).Provider(db)
-	if err != nil {
+	if err := Schema().Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	// Goose 60 is the release that enqueued `payload_chunk_content`.
-	if _, err := schema.UpTo(t.Context(), 60); err != nil {
+	session := uuid.New()
+	for i, text := range chunkTexts {
+		insertTextChunk(t, db, session, i, jsonText(t, text))
+	}
+	requireContents(t, db, session, chunkTexts)
+}
+
+func TestPayloadChunkContentFillsChunksStoredWithoutIt(t *testing.T) {
+	db := baselineDB(t)
+	if err := Schema().Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	want := append([]string{"already filled", "é😀"}, chunkTexts...)
@@ -98,9 +105,6 @@ func TestUpgradeFillsChunksStoredWithoutContent(t *testing.T) {
 		Migrations: []background.Migration{background.New("payload_chunk_content", payloadChunkContent(3, 100))},
 	}
 	if err := paged.RequireFinished("payload_chunk_content", testBackgroundOptions)(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := schema.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for _, session := range sessions {
