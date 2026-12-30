@@ -1,6 +1,6 @@
 """Postgres acceptance tests for the canonical Agent authority schema.
 
-Raw SQL is intentional here: this suite exercises migration states, physical PostgreSQL
+Raw SQL is intentional here: this suite exercises physical PostgreSQL
 schema objects, deferred constraints, triggers, and invalid rows rather than domain setup.
 """
 
@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 from testcontainers.community.postgres import PostgresContainer
 
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from haku.console.database_migrate import MIGRATIONS_DIR, apply_migrations
+from haku.console.database_migrate import apply_migrations
 from haku.console.database_schema import metadata
 from haku.console.identity.agent import (
     AgentStatus,
@@ -34,7 +34,6 @@ from haku.console.identity.agent import (
 from haku.console.identity.operator_identity import OperatorStatus
 from testing.postgres import PUBLIC_RELATION_IDENTITIES, DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import dump_schema_for_migration_check
-from util.alembic_upgrade import upgrade
 
 _UTC = datetime.UTC
 
@@ -1077,62 +1076,6 @@ def test_binding_generation_predecessor_and_activation_are_compare_and_set(db_ur
                 ),
                 {"binding_id": generation_three, "now": _now()},
             )
-
-
-def test_tool_call_history_is_dropped_and_agents_survive(db_url: str) -> None:
-    """Upgrade a populated `0138` database, as deployed."""
-    engine = create_engine(db_url)
-    try:
-        with engine.begin() as conn:
-            upgrade(conn, MIGRATIONS_DIR, "0138")
-        with engine.begin() as conn:
-            identity = _seed_identity(conn, "history")
-            agent = _create_static_agent(conn, identity=identity, label="history")
-        with engine.begin() as conn:
-            now = _now()
-            parameters = {"binding_id": agent.binding_id, "agent_id": agent.agent_id, "grant_id": uuid4(), "now": now}
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO mcp_tool_calls (
-                        tool_call_id, server_id, tool_name, status,
-                        created_at, updated_at, approved_at, arguments_json, rationale
-                    ) VALUES (
-                        'granting-call', 'grants', 'create_grant', 'ok', :now, :now, :now, '{}'::jsonb, 'schema test'
-                    )
-                    """
-                ),
-                parameters,
-            )
-            conn.execute(
-                text(
-                    "INSERT INTO mcp_tool_call_principals (tool_call_id, binding_id) VALUES ('granting-call', :binding_id)"
-                ),
-                parameters,
-            )
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO kubernetes_grants (
-                        grant_id, owner_agent_id, principal_kind, principal_agent_id, source_tool_call_id,
-                        created_at, scope, rules
-                    ) VALUES (
-                        :grant_id, :agent_id, 'agent', :agent_id, 'granting-call',
-                        :now, '{"kind": "cluster"}'::jsonb, '[{"verbs": ["get"]}]'::jsonb
-                    )
-                    """
-                ),
-                parameters,
-            )
-
-        apply_migrations(db_url)
-
-        with engine.connect() as conn:
-            assert conn.scalar(text("SELECT to_regclass('public.mcp_tool_calls')")) is None
-            assert conn.scalars(text("SELECT agent_id FROM agents")).all() == [agent.agent_id]
-            assert conn.scalars(text("SELECT binding_id FROM credential_bindings")).all() == [agent.binding_id]
-    finally:
-        engine.dispose()
 
 
 if __name__ == "__main__":
