@@ -13,6 +13,16 @@ from devinfra.testing.output_writer import BoundTestOutputs
 from grafana.visual_tests.visual_harness import grafana_dashboard, record_stage
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.context import FROZEN_NOW_MS, deterministic_browser_context
+from testing.frontend_visual.page_capture import WAIT_TIMEOUT_MS
+
+# Grafana mounts a panel once an IntersectionObserver reports it near the viewport. Until then its grid item
+# holds a single non-breaking space.
+_PANELS_MOUNTED_JS = """() => Array.from(document.querySelectorAll(".react-grid-item"))
+    .every(item => item.textContent.trim() !== "")"""
+# A panel with a legend draws its plot only after measuring the legend, later than its query.
+_PLOTS_DRAWN_JS = """() => Array.from(document.querySelectorAll('[data-testid="data-testid panel content"]'))
+    .filter(panel => panel.querySelector('[data-testid^="data-testid VizLegend series"]'))
+    .every(panel => panel.querySelector("canvas, svg"))"""
 
 
 @asynccontextmanager
@@ -20,6 +30,8 @@ async def prometheus_dashboard(
     tmp_path: Path, outputs: BoundTestOutputs, *, title: str, samples: str, start: int, end: int
 ) -> AsyncIterator[tuple[VisualPage, str]]:
     """Yield the overview and its kiosk URL. Check datasource responses after capture."""
+    # A scenario's first assertion waits for Grafana to boot, which exceeds the 5 s default on a busy executor.
+    expect.set_options(timeout=WAIT_TIMEOUT_MS)
     dashboard = json.loads((Runfiles.CreateOrRaise().root() / os.environ["GRAFANA_DASHBOARD_RLOCATION"]).read_text())
     with grafana_dashboard(dashboard, prometheus_samples=(tmp_path, samples)) as base_url:
         async with (
@@ -73,6 +85,7 @@ async def capture_dashboard(view: VisualPage, *, checkpoint: str = "dashboard") 
             "!window.__grafanaSceneContext || !(window.__grafanaRunningQueryCount > 0)", timeout=30000
         )
         await expect(refresh).to_be_visible(timeout=30000)
+        await page.wait_for_function(_PLOTS_DRAWN_JS, timeout=30000)
 
     await wait_for_panels()
     await page.evaluate(
@@ -97,6 +110,7 @@ async def capture_dashboard(view: VisualPage, *, checkpoint: str = "dashboard") 
             break
         await page.set_viewport_size({"width": viewport["width"], "height": height})
         await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        await page.wait_for_function(_PANELS_MOUNTED_JS, timeout=30000)
         await wait_for_panels()
         await view.check(context="dashboard after resize")
     else:
