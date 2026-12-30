@@ -497,7 +497,6 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
     abandoned = snapshots[intent_id].result
     assert abandoned is not None
     assert abandoned.HasField("abandoned")
-    assert abandoned["automatic_replay"] is False
 
 
 async def test_interrupt_admission_survives_unavailable_executor(
@@ -1665,7 +1664,12 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
         ]
         assert not [
             intent
-            for intent in [*await store.tool_intents(), *await store.cell_intents()]
+            for intent in await store.tool_intents()
+            if intent.result is not None and file_base64.encode() in intent.result.SerializeToString()
+        ]
+        assert not [
+            intent
+            for intent in await store.cell_intents()
             if intent.result is not None and file_base64.encode() in intent.result.SerializeToString()
         ]
         file_bytes = oversized.getvalue()

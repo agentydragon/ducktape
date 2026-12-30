@@ -153,18 +153,24 @@ func ToolIntents(t *testing.T, store *sessionstore.Store, conversationID string)
 // CellResult returns the result of a conversation's only cell intent; nil while it is unresolved.
 func CellResult(t *testing.T, store *sessionstore.Store, conversationID string) *intentrecord.CellResult {
 	t.Helper()
-	var wire []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='cell'`, conversationID).Scan(&wire); err != nil {
-		t.Fatal(err)
+	var results []*intentrecord.CellResult
+	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
+		var wire []byte
+		if err := rows.Scan(&wire); err != nil {
+			return err
+		}
+		if wire == nil {
+			results = append(results, nil)
+			return nil
+		}
+		result := &intentrecord.CellResult{}
+		results = append(results, result)
+		return proto.Unmarshal(wire, result)
+	}, "SELECT result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='cell'", conversationID)
+	if len(results) != 1 {
+		t.Fatalf("cell intents=%d, want 1", len(results))
 	}
-	if wire == nil {
-		return nil
-	}
-	result := &intentrecord.CellResult{}
-	if err := proto.Unmarshal(wire, result); err != nil {
-		t.Fatal(err)
-	}
-	return result
+	return results[0]
 }
 
 // MatchingExecutorIntents returns a conversation's executor intents whose requests match.
