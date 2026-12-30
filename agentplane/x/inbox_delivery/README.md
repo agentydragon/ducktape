@@ -76,6 +76,36 @@ Vary the [prompt contents](prior_art.md#experiment-vary-content-before-timing)
 independently. Measure prompts per burst and whether the worker changes
 course before acting. Showing only a CI summary can still hide a correction.
 
+## Generate busy mailboxes
+
+Use the same synthetic arrivals for every policy. Change the seed to sample
+another mailbox, or use `steady` for traffic with more isolated arrivals.
+
+```sh
+bazel run //agentplane/x/inbox_delivery:main_bin -- --generate bursty --entries 2000 --seed 42 > /tmp/bursty.jsonl
+bazel run //agentplane/x/inbox_delivery:main_bin -- --traces < /tmp/bursty.jsonl
+```
+
+[Traffic profiles](traffic.py) approximate arrival timing, pooling all sources.
+To fit them, take the ten longest traces from the seven-day gap export below.
+Split by peak count in a rolling half-open minute: at least 30 entries for
+`bursty`, fewer for `steady`. Start a new episode after a gap of at least 10 s.
+Pool episode sizes within each profile and represent size bins by typical
+counts. For episodes with fewer than eight entries and for larger ones,
+separately histogram the gaps inside each episode. The generator samples
+from these rounded weights and draws uniformly within each gap bin.
+Both profiles use the same pause distribution, capped at 60 s like the export.
+
+Check the fit by generating mailboxes of the original lengths with several
+seeds. Compare peak minutes and prompts per 100 entries under the same
+worker. The generator samples episodes independently and can miss extreme
+bursts. Test a sustained surge separately, for example 75 arrivals in a minute:
+
+```sh
+python3 -c 'import json; print(json.dumps(list(range(0, 60000, 800))))' |
+  bazel run //agentplane/x/inbox_delivery:main_bin -- --traces
+```
+
 ## Replay existing mailboxes
 
 Feed `--traces` one JSON array per mailbox, with nondecreasing integer

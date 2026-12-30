@@ -11,6 +11,7 @@ py_library(
     srcs = ["main.py"],
     deps = [
         ":simulation",
+        ":traffic",
         ":worker",
     ],
 )
@@ -31,9 +32,15 @@ py_test(
     srcs = ["test_replay.py"],
     deps = [
         ":simulation",
+        ":traffic",
         ":worker",
         "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
+)
+
+py_library(
+    name = "traffic",
+    srcs = ["traffic.py"],
 )

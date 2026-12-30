@@ -2,7 +2,23 @@ import pytest
 import pytest_bazel
 
 from agentplane.x.inbox_delivery.simulation import Config, Policy, replay
+from agentplane.x.inbox_delivery.traffic import PROFILES, generate
 from agentplane.x.inbox_delivery.worker import CORRECTION, Decision, Snapshot, evaluate
+
+
+def test_generated_traffic_replays_at_different_burst_densities() -> None:
+    config = Config(Policy.DEBOUNCE)
+    prompts = {}
+    for name, profile in PROFILES.items():
+        arrivals = generate(profile, 2000, seed=42)
+        assert arrivals == generate(profile, 2000, seed=42)
+        assert arrivals[:51] == generate(profile, 51, seed=42)
+        assert arrivals[0] == 0
+        assert arrivals == sorted(arrivals)
+        run = replay(arrivals, config)
+        assert run.acknowledged == 2000
+        prompts[name] = len(run.prompts)
+    assert prompts["bursty"] < prompts["steady"]
 
 
 @pytest.mark.parametrize("policy", list(Policy))

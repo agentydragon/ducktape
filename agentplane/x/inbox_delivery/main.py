@@ -10,6 +10,7 @@ from dataclasses import asdict, replace
 from itertools import accumulate
 
 from agentplane.x.inbox_delivery.simulation import Config, Policy, replay
+from agentplane.x.inbox_delivery.traffic import PROFILES, generate
 from agentplane.x.inbox_delivery.worker import Decision, Snapshot, evaluate
 
 # Rounded relative mailbox arrival times from a single public CI run. No event contents.
@@ -148,6 +149,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--gap-export", action="store_true", help="Read arrival_gaps.sql output from stdin")
+    mode.add_argument("--generate", choices=PROFILES, help="Emit a synthetic mailbox as one --traces input line")
+    parser.add_argument("--entries", type=int, default=2000, help="Entries per generated mailbox")
+    parser.add_argument("--seed", type=int, default=0, help="Random seed for --generate")
     mode.add_argument(
         "--traces", action="store_true", help="Replay one JSON array of arrival times (ms) per stdin line"
     )
@@ -156,7 +160,11 @@ def main() -> None:
     )
     parser.add_argument("--busy-ms", type=int, default=0, help="Worker initially unavailable for this long")
     args = parser.parse_args()
-    if args.gap_export:
+    if args.generate:
+        if args.entries < 1:
+            parser.error("--entries must be positive")
+        print(json.dumps(generate(PROFILES[args.generate], args.entries, args.seed)))
+    elif args.gap_export:
         traces = read_export(sys.stdin.read())
         report_traces(traces)
         if len(traces) > 1:
