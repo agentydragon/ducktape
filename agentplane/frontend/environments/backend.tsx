@@ -1,6 +1,6 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { Group, Input, SegmentedControl, Stack, TextInput } from "@mantine/core";
-import type { JSX } from "react";
+import { Group, Input, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
+import type { JSX, ReactNode } from "react";
 
 import type { EnvironmentPreset } from "../../app/public_config_pb";
 import {
@@ -9,6 +9,7 @@ import {
   KubernetesResourcesSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { VolumeLayout } from "../../proto/volume_pb";
+import { SummarizedFields } from "./summarized_fields";
 
 type Resources = Pick<KubernetesResources, "cpu" | "memory" | "ephemeralStorage">;
 /** What a new Environment runs on. A Pod's sizes stay while the operator looks at a VM. */
@@ -40,10 +41,34 @@ export function specBackend({
 }
 
 const FIELDS = [
-  { key: "cpu", label: "CPU", placeholder: "250m" },
-  { key: "memory", label: "Memory", placeholder: "8Gi" },
-  { key: "ephemeralStorage", label: "Ephemeral storage", placeholder: "Unset" },
+  { key: "cpu", label: "CPU", noun: "CPU", placeholder: "250m" },
+  { key: "memory", label: "Memory", noun: "memory", placeholder: "8Gi" },
+  { key: "ephemeralStorage", label: "Ephemeral storage", noun: "ephemeral storage", placeholder: "Unset" },
 ] as const;
+const BOUNDS = [
+  { bound: "requests", label: "request", heading: "Requests" },
+  { bound: "limits", label: "limit", heading: "Limits" },
+] as const;
+
+/** The sizes a Pod asks for, or the fields still empty that a launch needs. */
+function resourcesSummary(draft: BackendDraft): ReactNode {
+  // What specBackend requires: CPU and memory in both bounds.
+  const missing = BOUNDS.flatMap(({ bound, label }) =>
+    FIELDS.filter(({ key }) => key !== "ephemeralStorage" && !draft[bound][key]).map(
+      (field) => `${field.label} ${label}`
+    )
+  );
+  if (missing.length)
+    return (
+      <Text span inherit c="red">
+        Fill in {missing.join(", ")}
+      </Text>
+    );
+  return BOUNDS.map(({ bound, heading }) => {
+    const sizes = FIELDS.filter(({ key }) => draft[bound][key]).map(({ key, noun }) => `${draft[bound][key]} ${noun}`);
+    return `${heading} ${sizes.join(", ")}`;
+  }).join(" · ");
+}
 
 export function BackendFields({
   value,
@@ -67,23 +92,28 @@ export function BackendFields({
           />
         </div>
       </Input.Wrapper>
-      {value.kind === "pod" &&
-        (["requests", "limits"] as const).map((bound) => (
-          <Group key={bound} gap="xs" align="flex-start">
-            {FIELDS.map(({ key, label, placeholder }) => (
-              <TextInput
-                key={key}
-                label={`${label} ${bound === "requests" ? "request" : "limit"}`}
-                placeholder={placeholder}
-                value={value[bound][key]}
-                onChange={(event) =>
-                  onChange({ ...value, [bound]: { ...value[bound], [key]: event.currentTarget.value.trim() } })
-                }
-                flex="1 1 8rem"
-              />
+      {value.kind === "pod" && (
+        <SummarizedFields title="Pod resources" summary={resourcesSummary(value)}>
+          <Stack gap="xs">
+            {BOUNDS.map(({ bound, label: boundLabel }) => (
+              <Group key={bound} gap="xs" align="flex-start">
+                {FIELDS.map(({ key, label, placeholder }) => (
+                  <TextInput
+                    key={key}
+                    label={`${label} ${boundLabel}`}
+                    placeholder={placeholder}
+                    value={value[bound][key]}
+                    onChange={(event) =>
+                      onChange({ ...value, [bound]: { ...value[bound], [key]: event.currentTarget.value.trim() } })
+                    }
+                    flex="1 1 8rem"
+                  />
+                ))}
+              </Group>
             ))}
-          </Group>
-        ))}
+          </Stack>
+        </SummarizedFields>
+      )}
     </Stack>
   );
 }

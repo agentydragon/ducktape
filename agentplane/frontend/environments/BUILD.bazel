@@ -156,6 +156,7 @@ ts_library(
         "backend.tsx",
         "launch_storage.tsx",
         "list.tsx",
+        "summarized_fields.tsx",
         "volumes.tsx",
     ],
     tsconfig = TSCONFIG,
@@ -198,6 +199,7 @@ ts_library(
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
         "//agentplane/proto:volume_pb",
+        "//util/frontend:disclosure",
     ],
 )
 

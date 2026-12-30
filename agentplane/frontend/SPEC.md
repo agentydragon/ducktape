@@ -540,6 +540,9 @@ the last choices stay visible but cannot be selected.
 
 Choose whether a new Environment **Runs on** a Pod or a VM. A Pod needs CPU and memory requests
 and limits, which a preset fills in; EnvironmentService checks the quantities. A VM has one fixed size.
+**Pod resources** and **Volumes** start collapsed. Collapsed, each shows a one-line summary of
+its values, or names what a launch still needs (an empty CPU or memory field, a pool, a capacity,
+a volume to reuse) in red.
 
 A launch always attaches a workspace and a harness store. For each, choose **Create new**
 in a storage pool or **Use existing**, which offers only volumes whose layout the Pod or VM can mount. Both start on **Create new**;
