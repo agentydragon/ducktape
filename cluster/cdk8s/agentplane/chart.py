@@ -144,11 +144,19 @@ def environment_chart(
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
+    tool_peers = actions.configure_tools(
+        chart,
+        env,
+        history_service.service(env.namespace),
+        session_dispatcher.sessions_service(env.namespace),
+        egress.admin(env.namespace),
+    )
     if env.central_sampler is not None:
         central_sampler_workload.CentralSampler(
             chart,
             "central-sampler",
             env,
+            tool_peers=tool_peers,
             database_url=Database.CENTRAL_SAMPLER.url(chart, namespace=env.namespace),
             placement=node_scheduling.HIL_OVH,
             registry_secret_name=image_automation.GITLAB_PULL_SECRET,
@@ -212,7 +220,11 @@ def environment_chart(
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
     mcp_edge.McpEdge(
-        chart, "mcp-edge", env, database_url=Database.MCP_EDGE.url(chart, namespace=env.namespace)
+        chart,
+        "mcp-edge",
+        env,
+        tool_peers=tool_peers,
+        database_url=Database.MCP_EDGE.url(chart, namespace=env.namespace),
     ).add_platform_resources()
     github_observer.GitHubObserver(
         chart,

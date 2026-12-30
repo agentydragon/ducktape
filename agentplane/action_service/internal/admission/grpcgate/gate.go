@@ -310,6 +310,15 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 			delegated = delegated || strings.HasPrefix(value, auth.DelegatedScheme+" ")
 		}
 		if !delegated {
+			// Reflection grants no principal. QueryActionRequests still needs
+			// the host-specific delegation checked below.
+			if method == discovery.Method && len(md.Get("authorization")) == 0 {
+				if id, err := peertls.PeerIdentity(ctx); err == nil {
+					if (id == peertls.CentralSamplerURI && len(g.sessionDelegation) > 0) || (id == peertls.MCPEdgeURI && len(g.connectionDelegation) > 0) {
+						return Admission{}, nil
+					}
+				}
+			}
 			if _, offered := g.actionDelegation[method]; offered || method == discovery.Method {
 				if id, err := peertls.PeerIdentity(ctx); err == nil && id == peertls.ActionsURI {
 					return g.authenticateOwn(ctx, method)
