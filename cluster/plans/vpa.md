@@ -15,7 +15,7 @@ parallel, including admission-only sizing while HA work proceeds. Use
 Open blocked waves as drafts with the missing condition in title and body.
 
 - **`Initial`** — size compatible singletons and restart-sensitive services at
-  admission. Keep [ntfy](../cdk8s/ntfy.py) free from VPA eviction. Review CDviz
+  admission. Keep [ntfy](../cdk8s/ntfy/app.py) free from VPA eviction. Review CDviz
   and other singletons individually.
 - **`Recreate`** — promote spread, replicated, restart-safe workloads after
   [acceptance checks](#wave-acceptance-and-completion). Review controllers,

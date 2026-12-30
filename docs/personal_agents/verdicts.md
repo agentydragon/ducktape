@@ -72,7 +72,7 @@ all required Kubernetes wiring.
   remain open. Avoid building a broker merely to duplicate token refresh.
   Response policy belongs at the authorization boundary.
 - Keep provider tokens outside agent-readable namespaces.
-  [Airlock](../../cluster/cdk8s/airlock.py) mirrors Google reads to staging
+  [Airlock](../../cluster/cdk8s/airlock/app.py) mirrors Google reads to staging
   egress and writes to Google MCP.
 
 ## Egress and TLS

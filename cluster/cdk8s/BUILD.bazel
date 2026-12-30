@@ -1014,6 +1014,7 @@ py_library(
 py_library(
     name = "claude_sandbox_secrets",
     srcs = ["claude_sandbox_secrets.py"],
+    data = ["claude-web-age-key.sops.yaml"],
     deps = [
         ":agent_rbac_base",
         ":manifest_roots",
@@ -1057,33 +1058,6 @@ py_library(
         "//cluster/cdk8s/gitlab:image_automation",
         "//cluster/cdk8s/monitoring:loki_endpoints",
         "//cluster/cdk8s/providers/cilium:network_policy",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-    ],
-)
-
-py_library(
-    name = "airlock",
-    srcs = ["airlock.py"],
-    deps = [
-        ":config_format",
-        ":container_resources",
-        ":flux",
-        ":gateway",
-        ":manifest_roots",
-        ":namespaces",
-        ":public_web_pki",
-        ":secret_ref",
-        ":service_ref",
-        ":vpa_policy",
-        "//airlock:settings",
-        "//airlock/oauth:config",
-        "//cluster/cdk8s/external_secrets:minted_secret",
-        "//cluster/cdk8s/gitlab:image_automation",
-        "//cluster/cdk8s/providers/cilium:network_policy",
-        "//cluster/cdk8s/providers/external_secrets:external_secret",
-        "//cluster/cdk8s/providers/external_secrets:externalsecret",
-        "//util:settings_contract",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
     ],
@@ -1169,6 +1143,7 @@ py_library(
 py_library(
     name = "aiquota",
     srcs = ["aiquota.py"],
+    data = ["aiquota-api-bearer.sops.yaml"],
     visibility = [
         "//cluster/cdk8s/agentplane:__pkg__",
         "//cluster/cdk8s/dashboard:__pkg__",
@@ -1356,31 +1331,6 @@ py_library(
         ":vpa_policy",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
-    ],
-)
-
-py_library(
-    name = "ntfy",
-    srcs = ["ntfy.py"],
-    visibility = ["//cluster/cdk8s/monitoring:__pkg__"],
-    deps = [
-        ":gateway",
-        ":manifest_roots",
-        ":namespaces",
-        ":pod_policy",
-        ":probes",
-        ":secret_ref",
-        ":service_ref",
-        "//cluster/cdk8s/cnpg:backup",
-        "//cluster/cdk8s/cnpg:cluster",
-        "//cluster/cdk8s/external_secrets:kubernetes_store",
-        "//cluster/cdk8s/monitoring:namespace",
-        "//cluster/cdk8s/providers/external_secrets:external_secret",
-        "//cluster/cdk8s/providers/external_secrets:externalsecret",
-        "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
     ],
 )
 
@@ -1757,7 +1707,6 @@ py_library(
         ":agent_sandbox",
         ":agent_shared_rbac",
         ":aiquota",
-        ":airlock",
         ":alloy_otlp_bearer",
         ":artifact_generators",
         ":attendant",
@@ -1802,7 +1751,6 @@ py_library(
         ":mcp_oauth_state",
         ":metrics_server",
         ":node_feature_discovery",
-        ":ntfy",
         ":nvidia_device_plugin",
         ":nvidia_runtimeclass",
         ":piraeus",
@@ -1832,6 +1780,7 @@ py_library(
         "//cluster/cdk8s/agentplane:generation",
         "//cluster/cdk8s/agentplane:staging",
         "//cluster/cdk8s/agentplane:staging_vpa",
+        "//cluster/cdk8s/airlock:app",
         "//cluster/cdk8s/att_gateway_exporter:access_code",
         "//cluster/cdk8s/att_gateway_exporter:app",
         "//cluster/cdk8s/atuin:server",
@@ -1934,6 +1883,7 @@ py_library(
         "//cluster/cdk8s/monitoring:tempo",
         "//cluster/cdk8s/nix_cache:attic",
         "//cluster/cdk8s/nix_cache:attic_crossplane",
+        "//cluster/cdk8s/ntfy:app",
         "//cluster/cdk8s/oci_cache:flux_kustomizations",
         "//cluster/cdk8s/oci_cache:zot",
         "//cluster/cdk8s/parked:flux_kustomizations",
@@ -2013,6 +1963,7 @@ py_test(
 py_library(
     name = "cpap_sync",
     srcs = ["cpap_sync.py"],
+    data = ["cpap-ezshare.sops.yaml"],
     deps = [
         ":agent_access_profiles",
         ":api_resource",
@@ -2060,10 +2011,10 @@ py_library(
         ":flux",
         ":gateway",
         ":manifest_roots",
-        ":ntfy",
         ":service_ref",
         "//cluster/cdk8s/monitoring:flux_annotations",
         "//cluster/cdk8s/monitoring:grafana_instance",
+        "//cluster/cdk8s/ntfy:app",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/flux:alert",
@@ -2133,6 +2084,7 @@ py_library(
 py_library(
     name = "langfuse",
     srcs = ["langfuse.py"],
+    data = ["langfuse-secrets.sops.yaml"],
     visibility = ["//cluster/cdk8s/gatus:__pkg__"],
     deps = [
         ":flux",

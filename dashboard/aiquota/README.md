@@ -399,4 +399,4 @@ traffic. The integration key is broad by design, so keep it limited to this
 in-cluster path.
 
 The API bearer token is a SOPS-encrypted Kubernetes Secret at
-`cluster/k8s/aiquota/aiquota-api-bearer.sops.yaml`.
+`cluster/cdk8s/aiquota-api-bearer.sops.yaml`.

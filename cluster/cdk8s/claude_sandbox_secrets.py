@@ -1,7 +1,7 @@
 """Credentials delivered into the claude-sandbox namespace
 (cluster/k8s/agents/claude-sandbox-secrets): the external-creds referent ServiceAccount and
 the ExternalSecrets copying approved external credentials in. The SOPS-encrypted Secret beside
-the output stays hand-written.
+this module is hand-written.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from cluster.cdk8s.reflector import mirror_annotations
 
 NAME = "claude-sandbox-secrets"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/claude-sandbox-secrets"
-SOPS_FILES = ("claude-web-age-key.sops.yaml",)
+SOPS_FILES = ("cluster/cdk8s/claude-web-age-key.sops.yaml",)
 _BUILDBUDDY_API_KEY = "buildbuddy-api-key"
 
 

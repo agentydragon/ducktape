@@ -35,11 +35,12 @@ from flux_receiver_crds.io.fluxcd.toolkit.notification import (
     ReceiverSpecType,
 )
 
-from cluster.cdk8s import flux, ntfy
+from cluster.cdk8s import flux
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring import flux_annotations, grafana_instance
+from cluster.cdk8s.ntfy import app as ntfy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.providers.flux.notification import ReceiverResource
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef

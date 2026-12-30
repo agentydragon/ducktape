@@ -6,6 +6,7 @@ load("//grafana/visual_tests:visual_test.bzl", "grafana_dashboard_visual_test")
 py_library(
     name = "access_code",
     srcs = ["access_code.py"],
+    data = ["access-code.sops.yaml"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s:manifest_roots",

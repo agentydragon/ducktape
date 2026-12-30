@@ -23,7 +23,7 @@ at GitHub independently of proxy policy and review all shared uses
 
 Apply the [acceptance tests](personal_data_agent.md#acceptance) to each candidate.
 
-- **Google access.** Review [Airlock](../../cluster/cdk8s/airlock.py)
+- **Google access.** Review [Airlock](../../cluster/cdk8s/airlock/app.py)
   `google` scope sharing per consumer. Compare separate clients and grants for
   independent consent, expiry and rotation. Include Drive Activity. Keep
   read credentials in staging egress and the separate `google-write` grant in

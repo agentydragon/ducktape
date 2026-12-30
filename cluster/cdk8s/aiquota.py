@@ -22,6 +22,7 @@ NAME = "aiquota"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/aiquota"
 NAMESPACE = "cli-proxy-api"  # namespace of the SOPS-managed bearer
 BEARER_SECRET_NAME = "aiquota-api-bearer"
+BEARER_SECRET_FILE = f"cluster/cdk8s/{BEARER_SECRET_NAME}.sops.yaml"
 _BEARER_KEY = "bearer-token"
 
 

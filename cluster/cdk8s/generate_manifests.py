@@ -15,7 +15,6 @@ from cluster.cdk8s import (
     agent_sandbox,
     agent_shared_rbac,
     aiquota,
-    airlock,
     alloy_otlp_bearer,
     attendant,
     attic_provider,
@@ -60,7 +59,6 @@ from cluster.cdk8s import (
     mcp_oauth_state,
     metrics_server,
     node_feature_discovery,
-    ntfy,
     nvidia_device_plugin,
     nvidia_runtimeclass,
     opentofu,
@@ -87,6 +85,7 @@ from cluster.cdk8s import (
 )
 from cluster.cdk8s.activitywatch import app as activitywatch_app
 from cluster.cdk8s.agentplane import gaffer_archive, generation as agentplane_generation, staging, staging_vpa
+from cluster.cdk8s.airlock import app as airlock
 from cluster.cdk8s.artifact_generators import (
     artifact,
     artifact_generators as artifact_generators_factory,
@@ -212,6 +211,7 @@ from cluster.cdk8s.monitoring import (
     tempo,
 )
 from cluster.cdk8s.nix_cache import attic as nix_cache_attic, attic_crossplane
+from cluster.cdk8s.ntfy import app as ntfy
 from cluster.cdk8s.oci_cache import flux_kustomizations as oci_cache_flux_kustomizations, zot as oci_cache_zot
 from cluster.cdk8s.parked import flux_kustomizations as parked_flux_kustomizations
 from cluster.cdk8s.plaid_mcp import component as plaid_mcp_component
@@ -1116,7 +1116,11 @@ def generate_manifests(root: Path) -> None:
             root,
             github_secrets_sync_secrets_artifact,
             app=github_secrets_sync_secrets_app,
-            siblings=["ci-age-key.sops.yaml"],
+            siblings=[
+                copy_source_file(
+                    root, github_secrets_sync_secrets.OUTPUT_DIR, github_secrets_sync_secrets.CI_AGE_KEY_FILE
+                )
+            ],
         ),
         external_secrets_operator_kustomization,
         health_checks=flux.health_checks(github_secrets_sync_secrets_chart, ["ExternalSecret"]),
@@ -1125,7 +1129,9 @@ def generate_manifests(root: Path) -> None:
     flux.flux_kustomization(
         flux_chart,
         ntfy.NAME,
-        write_directory(root, ntfy_artifact, ntfy.chart, siblings=["credentials.sops.yaml"]),
+        write_directory(
+            root, ntfy_artifact, ntfy.chart, siblings=[copy_source_file(root, ntfy.OUTPUT_DIR, ntfy.CREDENTIALS_FILE)]
+        ),
         description="Self-hosted ntfy for Android and cluster alert notifications.",
         timeout="10m",
         depends_on=flux.flux_kustomization_depends_on_many(
@@ -1234,7 +1240,10 @@ def generate_manifests(root: Path) -> None:
             root,
             claude_sandbox_secrets_artifact,
             claude_sandbox_secrets.chart,
-            siblings=claude_sandbox_secrets.SOPS_FILES,
+            siblings=[
+                copy_source_file(root, claude_sandbox_secrets.OUTPUT_DIR, source)
+                for source in claude_sandbox_secrets.SOPS_FILES
+            ],
         ),
         timeout="5m",
         depends_on=flux.flux_kustomization_depends_on_many(
@@ -1440,7 +1449,12 @@ def generate_manifests(root: Path) -> None:
     langfuse_artifact = artifact("langfuse", langfuse.OUTPUT_DIR)
     langfuse.langfuse(
         flux_chart,
-        write_directory(root, langfuse_artifact, langfuse.chart, siblings=["langfuse-secrets.sops.yaml"]),
+        write_directory(
+            root,
+            langfuse_artifact,
+            langfuse.chart,
+            siblings=[copy_source_file(root, langfuse.OUTPUT_DIR, langfuse.SECRETS_FILE)],
+        ),
         cnpg_kustomization,
         valkey_kustomization,
         seaweedfs_operator_kustomization,
@@ -1604,7 +1618,7 @@ def generate_manifests(root: Path) -> None:
         root,
         airlock_artifact,
         airlock.chart,
-        siblings=airlock.SOPS_FILES,
+        siblings=[copy_source_file(root, airlock.OUTPUT_DIR, source) for source in airlock.SOPS_FILES],
         include_copied_components=True,
         config_map_generator=[airlock.CONFIG_MAP],
     )
@@ -1722,7 +1736,7 @@ def generate_manifests(root: Path) -> None:
             cpap_sync_artifact,
             cpap_sync.namespace_chart,
             cpap_sync.chart,
-            siblings=[cpap_sync.CARD_SECRET_FILE],
+            siblings=[copy_source_file(root, cpap_sync.OUTPUT_DIR, cpap_sync.CARD_SECRET_FILE)],
             components=["./image-pins"],
         ),
         timeout="30m",
@@ -1826,7 +1840,13 @@ def generate_manifests(root: Path) -> None:
     att_gateway_access_code_kustomization = flux.flux_kustomization(
         flux_chart,
         att_gateway_access_code.NAME,
-        write_directory(root, att_gateway_access_code_artifact, siblings=["access-code.sops.yaml"]),
+        write_directory(
+            root,
+            att_gateway_access_code_artifact,
+            siblings=[
+                copy_source_file(root, att_gateway_access_code.OUTPUT_DIR, att_gateway_access_code.ACCESS_CODE_FILE)
+            ],
+        ),
         timeout="5m",
         depends_on=[flux.flux_kustomization_depends_on(monitoring_namespace_kustomization)],
         description="AT&T gateway device access code, for the exporter's login-only pages.",
@@ -2023,7 +2043,12 @@ def generate_manifests(root: Path) -> None:
     flux.flux_kustomization(
         flux_chart,
         aiquota.NAME,
-        write_directory(root, aiquota_artifact, aiquota.chart, siblings=[f"{aiquota.BEARER_SECRET_NAME}.sops.yaml"]),
+        write_directory(
+            root,
+            aiquota_artifact,
+            aiquota.chart,
+            siblings=[copy_source_file(root, aiquota.OUTPUT_DIR, aiquota.BEARER_SECRET_FILE)],
+        ),
         description="AIQuota API bearer for the dashboard and its machine consumers.",
         timeout="5m",
         depends_on=flux.flux_kustomization_depends_on_many(

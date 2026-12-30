@@ -16,12 +16,13 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 
-from cluster.cdk8s import goldilocks, node_scheduling, ntfy, piraeus_storage
+from cluster.cdk8s import goldilocks, node_scheduling, piraeus_storage
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
+from cluster.cdk8s.ntfy import app as ntfy
 
 NAME = "monitoring-stack"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/monitoring"

@@ -260,7 +260,7 @@ creation_rules:
   # AIQuota's read-only bearer is also consumed by the local CLI/GNOME clients.
   # Keep the same token as the cluster Secret, but let the configured user
   # identities decrypt it without granting them access to other cluster secrets.
-  - path_regex: cluster/k8s/aiquota/aiquota-api-bearer\.sops\.yaml$
+  - path_regex: cluster/cdk8s/aiquota-api-bearer\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:

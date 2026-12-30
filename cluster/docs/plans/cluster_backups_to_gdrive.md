@@ -32,7 +32,7 @@ and loss of the cluster.
 
 ## Establish Drive access
 
-- Add a dedicated [Airlock provider](../../cdk8s/airlock.py) for
+- Add a dedicated [Airlock provider](../../cdk8s/airlock/app.py) for
   [`drive.file`](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
   Leave `google` and `google-write` grants unchanged. Confirm the operator
   account, quota, registered [callback](../../../airlock/oauth/routes.py)

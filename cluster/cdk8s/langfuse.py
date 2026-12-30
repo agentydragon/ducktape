@@ -1,7 +1,7 @@
 """Langfuse: its namespace, Postgres, S3 bucket, identity and credentials, route,
 queue/cache Valkey and Helm release, and the `langfuse` Flux Kustomization owning them.
 
-Hand-written beside the generated output: `langfuse-secrets.sops.yaml`.
+Hand-written beside this module: `langfuse-secrets.sops.yaml`.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.valkey import valkey_instance
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/langfuse"
+SECRETS_FILE = "cluster/cdk8s/langfuse-secrets.sops.yaml"
 _NAME = "langfuse"
 BUCKET = _NAME
 _NAMESPACE = "langfuse"

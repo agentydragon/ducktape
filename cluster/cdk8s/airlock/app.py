@@ -1,8 +1,7 @@
-"""Airlock's namespace, identity, settings, Deployment, Service, route and ingress policy
-(cluster/k8s/agents/airlock).
+"""Airlock's namespace, identity, settings, Deployment, Service, route and ingress policy.
 
-The SOPS client credentials and `image-pins/kustomization.yaml` remain hand-written beside the
-generated resources. Kustomize hashes the settings ConfigMap and rewrites the Deployment reference.
+The SOPS client credentials beside this module and `image-pins/kustomization.yaml` are
+hand-written. Kustomize hashes the settings ConfigMap and rewrites the Deployment reference.
 """
 
 from __future__ import annotations
@@ -37,9 +36,9 @@ NAME = "airlock"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/airlock"
 PINS_DIR = f"{OUTPUT_DIR}/image-pins"
 SOPS_FILES = (
-    "oura-client-credentials.sops.yaml",
-    "google-client-credentials.sops.yaml",
-    "bsc-client-credentials.sops.yaml",
+    "cluster/cdk8s/airlock/oura-client-credentials.sops.yaml",
+    "cluster/cdk8s/airlock/google-client-credentials.sops.yaml",
+    "cluster/cdk8s/airlock/bsc-client-credentials.sops.yaml",
 )
 SERVICE = ServiceRef(
     name=NAME,
