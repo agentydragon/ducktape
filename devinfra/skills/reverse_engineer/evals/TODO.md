@@ -27,12 +27,12 @@ build-time scrambling and the language-specific recovery angles.
   source: `-literals` (literal obfuscation) and
   `GARBLE_EXPERIMENTAL_CONTROLFLOW=1` (control-flow flattening). Run
   the matrix once the skill documents defeats for these features
-  (per <devinfra/skills/reverse_engineer/TODO.md>).
+  (per <../TODO.md>).
 - **Delta RE eval** — ship `v1_garbled` + an already-RE'd reference for
   v1 + a `v2_garbled` with known protocol changes (added `/v1/note/del`
   endpoint, swapped s-box, rotated key schedule). Agent is asked to
   produce a _diff_, not a full recovery. Exercises
-  <devinfra/skills/reverse_engineer/examples/binary_diff_recipe.sh>.
+  <../examples/binary_diff_recipe.sh>.
 - **Cross-skill ablation** — same specimen, agent given the _wrong_
   skill (e.g. `info_gathering`). Should perform comparable to skill-off;
   sanity-checks that observed gains aren't mere "skill priming".
@@ -52,7 +52,7 @@ build-time scrambling and the language-specific recovery angles.
   vs the skill's generality? Drives where to invest —
   per-specimen-runbook generation vs skill prose. Origin: the 1h
   Sonnet timeout review at
-  <devinfra/skills/reverse_engineer/evals/x/notes/2026_04_29_sonnet_review_haiku.md> showed Sonnet's
+  <x/notes/2026_04_29_sonnet_review_haiku.md> showed Sonnet's
   failure was triage (over-disassembly, no checkpointing,
   cipher-guessing without ground truth) rather than skill knowledge,
   and the hinted arm would isolate that.

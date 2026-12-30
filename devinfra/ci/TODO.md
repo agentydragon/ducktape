@@ -45,10 +45,10 @@ reliable suite and pattern expansion and evidence of complete coverage from Baze
 
 ## Scope the undeclared-outputs download narrower than "every test"
 
-`test:rbe --remote_download_regex=...` in <devinfra/bazel/rbe.bazelrc> forces
+`test:rbe --remote_download_regex=...` in <../bazel/rbe.bazelrc> forces
 every test's `test.outputs/` tree onto the runner, though only visual tests need
 it there. The cost is small and lands only on tests that wrote undeclared
-outputs (<devinfra/docs/bazel_caching.md> § Undeclared test outputs under BwoB),
+outputs (<../docs/bazel_caching.md> § Undeclared test outputs under BwoB),
 but the flag is global where the requirement is not.
 
 Uncosted: a second `bazel test` pass over the visual targets carrying the
