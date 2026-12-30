@@ -112,8 +112,9 @@ independent of materialization and Environment availability. `OPEN` permits comm
 queue. It does not imply an active turn, an attached harness, or a running Environment.
 
 The app's service identity may close, reopen, archive and unarchive a Session. An Identity may
-also call `CloseSession` on its own Sessions and those it has `control` access to. Other Dispatcher
-services receive `PERMISSION_DENIED` on all four operations. Each operation is idempotent.
+also call `CloseSession` and `ReopenSession` on its own Sessions and those it has `control` access to;
+archiving keeps a Session closed against them. Other Dispatcher services receive `PERMISSION_DENIED`
+on all four operations. Each operation is idempotent.
 
 `CLOSED`:
 

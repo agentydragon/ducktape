@@ -260,6 +260,7 @@ class ControlPlane(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelDispatch",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReopenSession",
                 ),
             )
         sessions_settings = config_pb2.Settings(

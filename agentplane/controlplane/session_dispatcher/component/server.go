@@ -204,7 +204,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	if err != nil {
 		return err
 	}
-	closeRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.AppURI})
+	controlRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		return err
 	}
 	methods[discovery.Method] = reflectionRule
-	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
+	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, controlRule))
 
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
 		delegation := auth.ServiceDelegationFromConfig(d)

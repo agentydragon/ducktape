@@ -250,6 +250,9 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		if _, err := ownerClient.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: foreign}); status.Code(err) != codes.NotFound {
 			t.Fatalf("closing another Identity's Session: %v, want NotFound", err)
 		}
+		if _, err := ownerClient.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: foreign}); status.Code(err) != codes.NotFound {
+			t.Fatalf("reopening another Identity's Session: %v, want NotFound", err)
+		}
 	}
 	listed, err := ownerClient.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{})
 	if err != nil || len(listed.GetSessions()) != 1 || listed.GetSessions()[0].GetSessionId() != owned {
@@ -270,8 +273,9 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if err != nil || closed.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
 		t.Fatalf("Identity closing its own Session: %v, %v", closed, err)
 	}
-	if _, err := ownerClient.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: owned}); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("Identity reopening its own Session: %v, want service certificate required", err)
+	reopened, err := ownerClient.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: owned})
+	if err != nil || reopened.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_OPEN {
+		t.Fatalf("Identity reopening its own Session: %v, %v", reopened, err)
 	}
 	if _, err := ownerClient.ArchiveSession(ctx, &dispatcherpb.ArchiveSessionRequest{SessionId: owned}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("Identity archiving its own Session: %v, want service certificate required", err)
