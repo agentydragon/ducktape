@@ -18,7 +18,8 @@ query and recovery properties.
 - The cluster service is described in
   [`session_export/docs/deploy.md`](../session_export/docs/deploy.md), with its
   desired resources in `cluster/cdk8s/claude_session_sync.py`. Pairing with the
-  account is a one-time operator action before the first backfill. Source and
+  account is a one-time operator action before the first backfill. The mirror
+  database has WAL archiving and weekly base backups. Source and
   GitOps configuration establish the intended deployment, not that the live
   service is paired, current, complete, or healthy; this plan keeps that
   operational acceptance open.
@@ -42,8 +43,8 @@ query and recovery properties.
 
 1. Verify the deployed cloud mirror has been paired and backfilled, including
    archived and routine-trigger sessions. Check sync lag and recovery behavior;
-   add alerting and database backup coverage where still missing. Do not infer
-   live health from the checked-in deployment or image pin.
+   add alerting where still missing. Do not infer live health from the checked-in
+   deployment or image pin.
 2. Verify the workstation backup timer and recent successful snapshots on
    `wyrm2`, `rugged`, and `iguana`; prove a representative Claude transcript can
    be restored, and identify any operator machine not covered by these configs.
