@@ -73,7 +73,7 @@ func loadConfig() (config, error) {
 	}
 	var err error
 	// The catalog compiles its Action input schemas within the pattern budget the settings give.
-	if c.actionGroups, err = catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), c.argumentPatternBudget()); err != nil {
+	if c.actionGroups, err = catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles()); err != nil {
 		return config{}, fmt.Errorf("action_groups: %w", err)
 	}
 	if err := c.validate(); err != nil {

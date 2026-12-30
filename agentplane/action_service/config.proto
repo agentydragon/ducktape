@@ -275,7 +275,7 @@ message ActionGroup {
   option (buf.validate.message).cel = {
     id: "action_group.grpc"
     message: "a grpc group offers each annotated method under its caller_profile_id and service_profile_id, with no per-Action settings or direct_tools"
-    expression: "this.executor.executor_kind != 10 || has(this.caller_profile_id) && has(this.service_profile_id) && size(this.actions) == 0 && size(this.direct_tools) == 0"
+    expression: "this.executor.executor_kind != 10 || has(this.caller_profile_id) && has(this.service_profile_id) && size(this.direct_tools) == 0"
   };
   option (buf.validate.message).cel = {
     id: "action_group.hidden_direct_tool"
@@ -300,10 +300,8 @@ message ActionGroup {
   Executor executor = 3 [(buf.validate.field).required = true];
   // Whether the group is offered now.
   bool available = 4 [default = true];
-  map<string, Action> actions = 5 [(buf.validate.field).map.keys.string = {
-    pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
-    max_len: 200
-  }];
+  reserved 5;
+  reserved actions;
   // A grpc or history_wait group offers its Actions under these profiles and makes each a direct tool pinned to the
   // caller.
   string caller_profile_id = 8 [(buf.validate.field).string.min_len = 1];
@@ -431,34 +429,6 @@ message Executor {
   // grpc: the full name of the endpoint's service, such as `agentplane.history.HistoryService`. Its methods carrying
   // `(agentplane.proto.action)` are the group's Actions.
   string service = 14 [(buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"];
-}
-
-// One Action's description and parameter contract.
-message Action {
-  reserved 5, 6;
-  reserved allowed_profiles, direct_tool_profile_id;
-
-  // Some MCP servers write long ones.
-  string description = 1 [(buf.validate.field).required = true, (buf.validate.field).string = {
-    min_len: 1
-    max_len: 20000
-  }];
-  // The JSON Schema a submission's arguments are validated against; execution re-checks the backend's current one.
-  google.protobuf.Struct input_schema = 2;
-  // Display name, as MCP tools carry one.
-  string title = 3;
-  // Advisory: they shape how a client presents the Action as a direct tool, never what the service allows.
-  ToolAnnotations annotations = 4;
-}
-
-// MCP tool behavior hints. A file may spell each by its MCP protocol name (`readOnlyHint`, this field's JSON name) or
-// by its field name.
-message ToolAnnotations {
-  string title = 1;
-  bool read_only_hint = 2;
-  bool destructive_hint = 3;
-  bool idempotent_hint = 4;
-  bool open_world_hint = 5;
 }
 
 // A service-configured authority context that Agents may select on profile-aware Actions.

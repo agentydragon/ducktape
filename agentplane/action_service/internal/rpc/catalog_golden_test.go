@@ -5,7 +5,6 @@ import (
 	"maps"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -128,7 +127,7 @@ grpc_endpoints:
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}

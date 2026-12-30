@@ -27,7 +27,7 @@ func TestGrocyPreviewsUseOnlyPendingRecordedReferences(t *testing.T) {
 		return []*operator_action_servicepb.GrocyReferenceSummary{{Key: "products/11", Name: "Coffee"}}
 	})}}
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
+	s := serveWithPolicyOptions(t, submissionCatalog(t), namespace, namespace.watch(t), nil, previews)
 	request := s.submitPresentedAction(t, "inventory-alias", "products_merge", `{"productIdToKeep":11,"productIdToRemove":22,"product":33}`, "grocy.products_merge", "test-inventory")
 	input := &operator_action_servicepb.GetGrocyReferenceSummariesRequest{RequestId: request.ID.String()}
 	_, err := s.operators.GetGrocyReferenceSummaries(as(t, callerCertificate), input)
