@@ -150,13 +150,19 @@ func TestReflectedActions(t *testing.T) {
 			{"itemId": "1"},
 			{"item_id": "1", "alias": "pear"},
 			{"include_private": true},
+			{"slot": 1, "after_uid": "batch-7"},
 		} {
 			if err := read.Arguments.Validate(t.Context(), args); err == nil {
 				t.Errorf("read schema accepted %v", args)
 			}
 		}
+		for _, args := range []map[string]any{{"slot": 1}, {"alias": "pear", "after_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60"}} {
+			if err := read.CheckArguments(t.Context(), args); err != nil {
+				t.Errorf("read refused %v: %v", args, err)
+			}
+		}
 		withLabel := func(edit func(map[string]any)) map[string]any {
-			l := map[string]any{"batch_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60", "code": "AB1", "shelf": "SHELF_BOTTOM", "overflow_shelf": "SHELF_MIDDLE"}
+			l := map[string]any{"batch_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60", "code": "AB1", "shelf": "SHELF_BOTTOM", "overflow_shelf": "SHELF_MIDDLE", "bin": 2}
 			edit(l)
 			return map[string]any{"display_name": "pear", "quantity": 3, "label": l}
 		}
@@ -169,13 +175,20 @@ func TestReflectedActions(t *testing.T) {
 			withLabel(func(l map[string]any) { delete(l, "code") }),
 			withLabel(func(l map[string]any) { l["shelf"] = "SHELF_MIDDLE" }),
 			withLabel(func(l map[string]any) { l["overflow_shelf"] = "SHELF_BOTTOM" }),
+			withLabel(func(l map[string]any) { delete(l, "bin") }),
+			withLabel(func(l map[string]any) { l["aisle"] = "north" }),
 		} {
 			if err := save.Arguments.Validate(t.Context(), args); err == nil {
 				t.Errorf("write schema accepted %v", args)
 			}
 		}
-		if err := save.CheckArguments(t.Context(), withLabel(func(map[string]any) {})); err != nil {
-			t.Errorf("valid label: %v", err)
+		for _, args := range []map[string]any{
+			withLabel(func(map[string]any) {}),
+			withLabel(func(l map[string]any) { delete(l, "bin"); l["aisle"] = "north" }),
+		} {
+			if err := save.CheckArguments(t.Context(), args); err != nil {
+				t.Errorf("valid label %v: %v", args, err)
+			}
 		}
 		overflow := map[string]any{"item_id": "18446744073709551616"}
 		if err := read.CheckArguments(t.Context(), overflow); !errors.Is(err, catalog.ErrInvalidArguments) {

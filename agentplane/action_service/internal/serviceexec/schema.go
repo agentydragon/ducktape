@@ -38,6 +38,17 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 		rules := proto.CloneOf(proto.GetExtension(opts, validate.E_Field).(*validate.FieldRules))
 		desc := proto.GetExtension(opts, actionpb.E_AgentFieldDescription).(string)
 		prop := object{}
+		// Protovalidate skips an unset field that has presence, and an ignored field at its
+		// zero value, so the schema requires neither. A required oneof is below.
+		optional := f.HasPresence() || rules.HasIgnore()
+		if rules.HasIgnore() {
+			rules.ClearIgnore()
+		}
+		require := func() {
+			if !optional {
+				required = append(required, name)
+			}
+		}
 
 		switch f.Kind() {
 		case protoreflect.MessageKind:
@@ -85,13 +96,14 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			}
 			prop["type"], prop["enum"] = "string", names
 			if !f.IsList() {
-				required = append(required, name)
+				require()
 			}
 		case protoreflect.Uint64Kind:
 			prop["type"], prop["pattern"], prop["maxLength"] = "string", "^(0|[1-9][0-9]*)$", 20
 			if r := rules.GetUint64(); r.HasGt() && r.GetGt() == 0 {
 				prop["pattern"] = "^[1-9][0-9]*$"
 				r.ClearGt()
+				require()
 				if proto.Size(r) == 0 {
 					rules.ClearUint64()
 				}
@@ -110,11 +122,7 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			if r != nil && proto.Size(r) == 0 {
 				rules.ClearUint32()
 			}
-			if !rules.HasIgnore() {
-				required = append(required, name)
-			} else {
-				rules.ClearIgnore()
-			}
+			require()
 		case protoreflect.StringKind:
 			prop["type"] = "string"
 			r := rules.GetString()
@@ -124,11 +132,10 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			}
 			if r.HasMinLen() {
 				prop["minLength"] = r.GetMinLen()
-				if r.GetMinLen() > 0 && !rules.HasIgnore() {
-					required = append(required, name)
+				if r.GetMinLen() > 0 {
+					require()
 				}
 				r.ClearMinLen()
-				rules.ClearIgnore()
 			}
 			if r.GetUuid() {
 				prop["pattern"] = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -140,10 +147,7 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			}
 			if r.GetMinBytes() > 0 || r.GetUuid() {
 				prop["minLength"] = 1
-				// Protovalidate checks a field with presence only when it is set; a required oneof is below.
-				if !f.HasPresence() {
-					required = append(required, name)
-				}
+				require()
 			}
 			if r != nil {
 				r.ClearUuid()
@@ -175,9 +179,7 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			case r.HasGt() && r.GetGt() == 0:
 				prop["pattern"] = "^[1-9][0-9]*$"
 				r.ClearGt()
-				if f.ContainingOneof() == nil {
-					required = append(required, name)
-				}
+				require()
 			case r.HasGte() && r.GetGte() == 0:
 				prop["pattern"] = "^(0|[1-9][0-9]*)$"
 				r.ClearGte()
@@ -196,7 +198,7 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			if r.HasMinItems() {
 				prop["minItems"] = r.GetMinItems()
 				if r.GetMinItems() > 0 {
-					required = append(required, name)
+					require()
 				}
 				r.ClearMinItems()
 			}
