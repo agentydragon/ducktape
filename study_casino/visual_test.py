@@ -102,7 +102,7 @@ def _seed_fixture_state(origin: str) -> None:
     )
     post_json(origin, "/actions/convert", {"client_action_id": "visual-seed-convert", "amount": 100})
     # Ack the changelog so the "what's new" modal doesn't cover every view;
-    # the modal has its own harness-based visual test (//study_casino/frontend:visual, scenario `changelog`).
+    # the modal has its own harness-based visual test (//study_casino/frontend/visual:visual_casino_test, scene `changelog`).
     post_json(
         origin, "/actions/changelog/ack", {"client_action_id": "visual-seed-changelog", "last_id": LATEST_CHANGELOG_ID}
     )

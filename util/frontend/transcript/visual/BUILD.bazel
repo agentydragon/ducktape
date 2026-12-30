@@ -1,0 +1,46 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_suite")
+load("//util/frontend:vitest.bzl", "util_vitest_test")
+
+package(default_testonly = True)
+
+TSCONFIG = "//util/frontend:tsconfig"
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    testonly = False,
+    visibility = ["//util/frontend:__pkg__"],
+)
+
+ts_library(
+    name = "scroll_trace",
+    srcs = ["scroll_trace.ts"],
+    tsconfig = TSCONFIG,
+)
+
+js_library(
+    name = "virtualized_history_scroll_css",
+    srcs = ["virtualized_history_scroll.css"],
+)
+
+ts_visual_suite(
+    suite = "virtualized_history_scroll",
+    test_rule = util_vitest_test,
+    title = "Shared virtualized history",
+    tsconfig = TSCONFIG,
+    deps = [
+        ":scroll_trace",
+        ":virtualized_history_scroll_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//util/frontend/transcript:virtualized_history",
+    ],
+)
+
+check_vitest_specs()

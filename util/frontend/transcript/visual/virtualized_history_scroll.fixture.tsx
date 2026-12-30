@@ -6,7 +6,7 @@ import { type JSX, useState } from "react";
 
 import { VirtualizedHistory, type HistoryItem } from "../virtualized_history";
 
-import "./scroll_trace";
+import { startScrollTrace } from "./scroll_trace";
 import "./virtualized_history_scroll.css";
 
 interface FixtureRow {
@@ -97,4 +97,12 @@ function Harness(): JSX.Element {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Harness />);
+declare global {
+  interface Window {
+    startScrollTrace: typeof startScrollTrace;
+    scrollTrace: ReturnType<typeof startScrollTrace>;
+  }
+}
+window.startScrollTrace = startScrollTrace;
+
+createRoot(document.getElementById("app")!).render(<Harness />);

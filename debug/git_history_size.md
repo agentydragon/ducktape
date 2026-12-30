@@ -87,7 +87,7 @@ before any new delta selection, repack or server-side retention.
   retrievable or validate its replacement, URL, strip prefix and checksum
   against [the specimen](../props/specimens/ducktape/2025-09-03-00/BUILD.bazel).
   Also check Gaffer's Bazel source and patch URLs, Nix lock and CI tool pins.
-- Separate executable pins from [Airlock](../airlock/frontend/harness/harness.tsx)
+- Separate executable pins from [Airlock](../airlock/frontend/visual/oauth_consent.fixture.tsx)
   and [Augur](../finance/augur/api/server_test.py) deployment fixtures,
   historical evidence and image tags. Replacing a deployed tag can change
   the workload. Preserve historical identifiers and a mapping where needed.

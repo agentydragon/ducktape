@@ -55,7 +55,7 @@ backend. The `visual` targets use deterministic fixtures.
 - [`//agentplane/frontend/sessions/visual:visual_history_layout_test`](visual/history_layout.test.ts) checks
   disclosure position and whether long output stays collapsible while reading it, both mid-session
   and following on desktop and phone. For nested tool steps, the shared
-  [viewport test](../../../util/frontend/transcript/test_virtualized_history_scroll.py) isolates
+  [viewport test](../../../util/frontend/transcript/visual/virtualized_history_scroll.test.ts) isolates
   upward wheel scrolling after expansion.
 
 ## Comparing implementations

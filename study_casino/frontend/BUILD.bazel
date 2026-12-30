@@ -1,27 +1,20 @@
-# gazelle:exclude test_visual.py
-
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
-load("//devinfra/js:vite_script.bzl", "vite_script")
-load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
+
+package(default_visibility = ["//study_casino/frontend:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 
-# Hermetic font assets bundled with both the production frontend and the
-# visual-regression test harness. The two woff2 files are latin-subset
-# variable fonts (Playfair Display v40 / Outfit v15, OFL-licensed); fonts.css
-# wires them into @font-face declarations the React component expects. The
-# files live under public/ so Vite copies them to dist/ verbatim during
-# the production build.
-filegroup(
+# Latin-subset variable fonts (Playfair Display v40 and Outfit v15, OFL), which fonts.css declares.
+# The production build copies them from public/ verbatim; visual tests bundle them from here.
+js_library(
     name = "casino_fonts",
     srcs = [
         "public/fonts/Outfit-latin.woff2",
         "public/fonts/PlayfairDisplay-latin.woff2",
         "public/fonts/fonts.css",
     ],
-    visibility = ["//study_casino:__subpackages__"],
 )
 
 js_library(
@@ -275,49 +268,4 @@ vite_bundle(
         ":main",
     ] + glob(["public/**"]),
     visibility = ["//study_casino:__pkg__"],
-)
-
-# Renders the StudyCasino component with mocked state and publishes the
-# screenshot for PR visual review (publishOnly — no checked-in baselines).
-# Python tests in test_visual.py own readiness and capture.
-# Casino fonts above are wired in so the test captures the same typography users see in production.
-
-vite_script(
-    name = "visual_harness_bundle",
-    testonly = True,
-    srcs = [
-        "tests/harness/harness.jsx",
-        ":changelog_modal",
-        ":node_modules/react",
-        ":node_modules/react-dom",
-        ":shared_theme",
-        ":streak_strip",
-        ":study_casino",
-        ":study_view",
-        ":sync",
-    ],
-    out = "tests/harness/dist/harness.js",
-    development = True,
-    entry_point = "tests/harness/harness.jsx",
-)
-
-# BUILD carries a shard count, not a scenario list. Run one with `--test_filter=<scenario>`.
-py_visual_test(
-    name = "visual",
-    size = "small",
-    assets = ["tests/harness/index.html"],
-    font_family = "Outfit",
-    fonts = ":casino_fonts",
-    harness = "tests/harness/dist/harness.js",
-    shard_count = 2,
-    test_deps = [
-        "//testing/frontend_visual:capture",
-        "//testing/frontend_visual:viewports",
-        "@pypi//playwright",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-    test_module = "study_casino.frontend.test_visual",
-    test_srcs = ["test_visual.py"],
-    title = "Study Casino",
 )

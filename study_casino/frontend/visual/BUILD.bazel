@@ -1,0 +1,36 @@
+load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config", "vitest_test_for")
+load("//testing/frontend_visual:ts_visual_test.bzl", "visual_suite")
+
+package(default_testonly = True)
+
+vitest_config(
+    name = "vitest_config",
+    environment = "node",
+)
+
+# Scenes with mocked state, for PR review. The frontend is plain JavaScript, so only the spec is TypeScript.
+visual_suite(
+    entry_point = "casino.fixture.jsx",
+    fixture_deps = [
+        "casino.css",
+        "casino.fixture.jsx",
+        "//study_casino/frontend:casino_fonts",
+        "//study_casino/frontend:changelog_modal",
+        "//study_casino/frontend:node_modules/react",
+        "//study_casino/frontend:node_modules/react-dom",
+        "//study_casino/frontend:shared_theme",
+        "//study_casino/frontend:streak_strip",
+        "//study_casino/frontend:study_casino",
+        "//study_casino/frontend:study_view",
+        "//study_casino/frontend:sync",
+    ],
+    shard_count = 2,
+    suite = "casino",
+    test_rule = vitest_test_for(
+        config = "//study_casino/frontend/visual:vitest_config",
+        tsconfig = "//util/frontend:tsconfig",
+    ),
+    title = "Study Casino",
+)
+
+check_vitest_specs()
