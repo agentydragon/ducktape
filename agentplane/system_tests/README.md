@@ -114,8 +114,8 @@ keep a cluster case only for the part of the contract that crosses these boundar
   exercise CLI and command-box SVIDs, and delete a cert-manager Secret. The command box reads
   through an impersonated Kubernetes account at the real API server. Sharing an account and
   losing it is [TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule](../egress/internal/proxy/gate_test.go);
-  a standing registration and its prune are
-  [test_a_standing_registration_authenticates_its_subject_without_a_pod](../egress/test_proxy.py).
+  a standing registration and its revocation are
+  [TestAStandingWorkloadIsRecordedWithoutASourcePod](../egress/internal/proxy/gate_test.go).
   [Storage](suites/test_pod_storage.py) checks mounts across Pod replacement and volume retention across deletion.
 - [Deletion](scenarios/session_deletion.py), a case of the storage suite, uses admission policy to hold a quiesced Pod.
 - [Dispatcher](#dispatcher-queue-and-replicas): replace the owner after Runtime admission,

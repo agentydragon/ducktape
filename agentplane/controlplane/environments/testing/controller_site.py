@@ -64,20 +64,6 @@ class ControllerSite(EnvironmentSite):
             ),
         )
 
-    async def vm_spec(self) -> pb.EnvironmentSpec:
-        """A VM spec with new Volumes."""
-        return pb.EnvironmentSpec(
-            workspace=pb.WorkspaceSource(
-                volume_uid=await self._volume(
-                    volume_pb2.VOLUME_PURPOSE_WORKSPACE, volume_pb2.VOLUME_LAYOUT_BLOCK_FILESYSTEM
-                )
-            ),
-            harness_store_uid=await self._volume(
-                volume_pb2.VOLUME_PURPOSE_HARNESS_STORE, volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
-            ),
-            kubernetes_vm=pb.KubernetesVm(),
-        )
-
     async def _volume(self, purpose: volume_pb2.VolumePurpose, layout: volume_pb2.VolumeLayout) -> str:
         uid = str(uuid4())
         await self.service.CreateVolume(

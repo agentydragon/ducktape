@@ -183,6 +183,38 @@ func TestAdmittedRequestIsSubstitutedAndLosesItsHopHeaders(t *testing.T) {
 	}
 }
 
+// A standing workload's registration has no owner and no binding: its credential proves the Identity and no Pod, so
+// its decisions name the Identity and no source Pod. Revoking the registration revokes the credential.
+func TestAStandingWorkloadIsRecordedWithoutASourcePod(t *testing.T) {
+	l := newLab(t)
+	upstream := plainUpstream(t, func(http.ResponseWriter, *http.Request) {})
+	l.workload.Record.Holder, l.workload.Record.Binding = nil, nil
+	l.workload.Reregister(t)
+	standing, err := l.proxyCA.Issue(t, l.workload.Issue(t, "dddddddddddddddddddddddddddddddd")).ClientTLSConfig(peertls.EgressProxyURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	standing.NextProtos = []string{"http/1.1"}
+	client := &http.Client{Transport: l.clientTransport(standing, &tls.Config{RootCAs: l.roots})}
+	send := func() int {
+		t.Helper()
+		return l.sendOn(t, client, "GET", portOf(upstream), "/allowed", header("x-api-key", "agentplane-credential-key"), nil).StatusCode
+	}
+	if got := send(); got != http.StatusOK {
+		t.Fatalf("standing workload request=%d", got)
+	}
+	l.workload.Revoke(t)
+	if got := send(); got != http.StatusForbidden {
+		t.Fatalf("revoked standing workload request=%d", got)
+	}
+	records := l.records.all()
+	subject := decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}
+	if len(records) != 2 || records[0].Outcome != decision.Allow || records[0].Subject != subject || records[0].SourcePodUID != nil ||
+		records[1].Outcome != decision.Deny || valueOf(records[1].Reason) != decision.TokenRejected {
+		t.Fatalf("records %+v, want an admission naming %v and no source Pod, then a token-rejected refusal", records, subject)
+	}
+}
+
 func TestPlainRequestsOnOneClientConnectionShareAConnectionID(t *testing.T) {
 	l := newLab(t)
 	upstream := plainUpstream(t, func(http.ResponseWriter, *http.Request) {})

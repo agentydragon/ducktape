@@ -415,7 +415,7 @@ Notification bursts can coalesce to the latest observed view.
 - **Only a JSON request body is held for the decision.** A request whose headers declare anything
   but an uncompressed `application/json` body is decided from its headers and its body streams to
   the upstream as it arrives, so an interactive stream such as plaintext gRPC inside a tunnel works
-  (`test_interactive_grpc_before_eof[h2c]`). A refusal of such a request
+  (`TestInteractiveH2AndH2CTrailersCredentialAndCancellation` in `internal/proxy`). A refusal of such a request
   is sent once its body has been read.
 - This proves local Bazel, remote-cache/execution, BES, and BuildBuddy API clients whose credential
   is request metadata. It does **not** make `bb remote` credentialless: the CLI authenticates its
