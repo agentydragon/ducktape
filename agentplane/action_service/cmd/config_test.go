@@ -151,6 +151,16 @@ func TestActionGroupsAreReadFromTheFileWithTheirKeysAsWritten(t *testing.T) {
 	}
 }
 
+func TestRetiredStaticActionsCannotPopulateTheCatalog(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+testActionGroups+"    actions: {read: {description: Read}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.actionGroups.Resolve(t.Context(), "test-group", "read"); !errors.Is(err, catalog.ErrUnknownAction) {
+		t.Fatalf("Resolve before discovery = %v, want unknown Action", err)
+	}
+}
+
 func TestWithoutActionGroupsNoActionResolves(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
 	if err != nil {
@@ -372,7 +382,6 @@ action_groups:
 		"no service":         strings.Replace(grpcGroup, "      service: agentplane.thread_service.api.threads.ThreadService\n", "", 1),
 		"no service profile": strings.Replace(grpcGroup, "    service_profile_id: broker\n", "", 1),
 		"swapped profiles":   strings.Replace(strings.Replace(grpcGroup, "caller_profile_id: self", "caller_profile_id: broker", 1), "service_profile_id: broker", "service_profile_id: self", 1),
-		"static actions":     testActionGroups + "    actions: {read: {description: Read}}\n",
 		"unused endpoint":    grpcGroup[:strings.Index(grpcGroup, "action_groups:\n")],
 		"foreign caller":     strings.Replace(grpcGroup, peertls.ActionsURI, peertls.AppURI, 1),
 	} {
