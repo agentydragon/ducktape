@@ -27,6 +27,7 @@ from agentplane.app.testing.session_browser import (
     BrowserApp,
     SessionBrowser,
     create_browser_session,
+    freeze_page_clock,
     message_composer,
     scripted_runner,
 )
@@ -135,6 +136,7 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await app.login(page)
         opened = await source.opened.get()
         opened.replay.set()
+        await freeze_page_clock(page)
         await page.goto(f"{ingress.url}/#/sessions/{session}")
         await expect_projected_cursor(page, source.entries[-1].cursor)
         await expect(page.get_by_text("Projected browser prefix", exact=True)).to_be_visible()
@@ -271,6 +273,8 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_session(
     def record_request(request: Request) -> None:
         requests.append(request)
 
+    await freeze_page_clock(page)
+    await page.reload()
     page.on("request", record_request)
 
     def event_read_requested_after(cursor: int) -> bool:
@@ -292,6 +296,8 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_session(
     await expect(page.get_by_text("Test retained prefix and debug ready", exact=True)).to_be_visible()
     draft = message_composer(page)
     await draft.fill("Draft survives debug inspection")
+    # The button is marked until the draft syncs, and the capture shows it beside the drawer.
+    await expect(page.get_by_role("button", name="Drafts", exact=True)).to_be_visible()
     assert not any(request.url.endswith("/ReadSessionObservations") for request in requests)
     await open_debug_history(page)
     dialog = page.get_by_role("dialog", name="Chronological debug")

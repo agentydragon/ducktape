@@ -22,6 +22,7 @@ from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
 
 ENVIRONMENT = "test-replication-environment"
 SESSION = "test-replication-session"
+SOURCE_EPOCH = 1_700_000_000
 
 
 @dataclass
@@ -57,7 +58,7 @@ class ReplicationSource:
 
     def append(self, event: event_pb2.Event) -> event_log_pb2.EventEntry:
         cursor = len(self.entries) + 1
-        event.at.FromSeconds(1_700_000_000 + cursor)
+        event.at.FromSeconds(SOURCE_EPOCH + cursor)
         entry = event_log_pb2.EventEntry(
             cursor=cursor,
             origin=event_log_pb2.EventOrigin(source_id="test-retained-runner-source", sequence=cursor),

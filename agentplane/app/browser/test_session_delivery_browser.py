@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
 from uuid import UUID
@@ -18,7 +17,7 @@ from agentplane.app.browser.session_browser_helpers import click_evidence, wait_
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_source import ENVIRONMENT
-from agentplane.app.testing.session_browser import SessionBrowser, message_composer
+from agentplane.app.testing.session_browser import SessionBrowser, freeze_page_clock, message_composer
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
@@ -245,12 +244,11 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
 ) -> None:
     session_browser = review_session_browser
     page, source = session_browser.page, session_browser.source
-    uuid_namespace = "83"
-    # Composer draft revisions are command IDs, so pin its writer UUID sequence before mounting.
+    # A composer's first command ID is its writer UUID with version 8 and the last eight digits zeroed.
+    # Count only in those digits: how many UUIDs the page draws before the composer mounts varies.
     await page.add_init_script(
         """(() => {
-            const uuidNamespace = __UUID_NAMESPACE__;
-            const sequenceKey = `agentplane-test-session-browser-uuid-sequence:${uuidNamespace}`;
+            const sequenceKey = "agentplane-test-session-browser-uuid-sequence";
             let nextId = Number(sessionStorage.getItem(sequenceKey) ?? "1");
             const originalNow = Date.now.bind(Date);
             Date.now = () => {
@@ -261,15 +259,13 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
                 configurable: true,
                 writable: true,
                 value: () => {
-                    const id =
-                        `${uuidNamespace}${String(nextId).padStart(6, "0")}-0000-4000-8000-` +
-                        String(nextId).padStart(12, "0");
+                    const id = "83000000-0000-4000-8000-" + String(nextId).padStart(12, "0");
                     nextId += 1;
                     sessionStorage.setItem(sequenceKey, String(nextId));
                     return id;
                 },
             });
-        })();""".replace("__UUID_NAMESPACE__", json.dumps(uuid_namespace))
+        })();"""
     )
     await page.reload()
     await session_browser.start_replay()
@@ -279,9 +275,7 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     await composer.press("Enter")
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
-    # The first revision of a composer writer drawn from the pinned sequence. Which draw it is depends
-    # on what ran before the session page mounted, which loads on demand.
-    assert re.fullmatch(rf"{uuid_namespace}\d{{6}}-0000-8000-8000-000000000000", command.command_id)
+    assert command.command_id == "83000000-0000-8000-8000-000000000000"
     assert command.HasField("submit_input")
     assert command.submit_input.text == "Test input from the real browser"
     await expect_pending_message_bubble(page, command.submit_input.text)
@@ -323,7 +317,8 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
         await history.get_by_role("button", name="Show original command").click()
     assert (await read.value).ok
     await expect(history.get_by_text(command.submit_input.text, exact=True)).to_be_visible()
-    await review_view.capture(label="Retained command after reload")
+    # Only the dialog: the page behind it shows the source's age and the spinner by the live receipt's clock.
+    await review_view.capture(label="Retained command after reload", target=history)
     assert source.runner.commands.empty()
 
 
@@ -390,6 +385,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         # Restart across deletion so Dispatcher sees the removed Environment before it
         # can attempt delivery against an incarnation that is still stopping.
         await gateway_service.restart(while_stopped=environment.remove_environment)
+        await freeze_page_clock(page)
         await page.reload()
         for command_id, original in zip(ids, originals, strict=True):
             row = page.locator(f'[data-command-id="{command_id}"]')
@@ -417,11 +413,8 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                 drafts = json_format.ParseDict(listing.json(), app_service_pb2.ListDraftsResponse())
                 remaining = {draft.revision_id for draft in drafts.drafts}.intersection(ids)
                 assert not remaining, f"Sent inputs still have saved drafts: {remaining}"
-        # The draft count can clear before the local store's last write settles. Allow its sync hint
-        # while still requiring that no other unsent drafts remain in the picker.
-        await page.get_by_role(
-            "button", name=re.compile(r"^Drafts(?:: Saved on this device · waiting to sync)?$")
-        ).wait_for(state="visible")
+        # No unsent draft remains in the picker, and the local store's last write has settled.
+        await expect(page.get_by_role("button", name="Drafts", exact=True)).to_be_visible(timeout=30_000)
         await review_view.capture(label="Transferred command delivery after reload")
         assert attempted.empty()
         assert source.runner.commands.empty()
