@@ -2,7 +2,7 @@
 Service, pull credentials and the CiliumNetworkPolicy that is the whole access control for
 anonymous requests. The proxy's source and image build live in //cluster/proxies/loki_read_proxy.
 
-The image tag is the placeholder "unset"; the hand-written `PINS_DIR` Component, which the
+The image tag is the placeholder "unset"; the `PINS_DIR` Component, which the
 directory includes across the roots, overrides it via Flux's image-automation marker.
 """
 

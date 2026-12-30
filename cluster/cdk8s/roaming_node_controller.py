@@ -2,7 +2,7 @@
 is silent (see //cluster/roaming_node_controller). Its RBAC, pull credential and the
 CiliumNetworkPolicy confining its egress to the API server.
 
-The image tag is the placeholder "unset"; the hand-written `PINS_DIR` Component overrides it
+The image tag is the placeholder "unset"; the `PINS_DIR` Component overrides it
 via Flux's image-automation marker.
 """
 

@@ -1,7 +1,7 @@
 """Airlock's namespace, identity, settings, Deployment, Service, route and ingress policy.
 
-The SOPS client credentials beside this module and `image-pins/kustomization.yaml` are
-hand-written. Kustomize hashes the settings ConfigMap and rewrites the Deployment reference.
+The SOPS client credentials beside this module are hand-written. Kustomize hashes the
+settings ConfigMap and rewrites the Deployment reference.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCr
 
 from airlock.oauth.config import OAuth2ProviderConfig, OAuthConfig, TokenSecretConfig
 from airlock.settings import Settings
-from cluster.cdk8s import namespaces, public_web_pki
+from cluster.cdk8s import image_pins, namespaces, public_web_pki
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -48,8 +48,9 @@ SERVICE = ServiceRef(
 _SESSION = SecretRef(namespace=NAME, name="airlock-session-secret").key("session-secret")
 _OIDC = SecretRef(namespace=NAME, name="airlock-oidc-config")
 _SECRET_WRITER = "secret-writer"
-# image-pins/ overrides the tag and copies it into AIRLOCK_IMAGE_TAG.
+# image-pins/ overrides the tag and copies it into IMAGE_TAG_VARIABLE.
 _PLACEHOLDER_TAG = "unset"
+IMAGE_TAG_VARIABLE = image_pins.TagVariable(deployment="airlock", container="airlock", name="AIRLOCK_IMAGE_TAG")
 _CONFIG_MOUNT = "/etc/airlock"
 _CONFIG_FILE = "config.yaml"
 
@@ -187,7 +188,7 @@ def _deployment(chart: Chart) -> None:
                             image_pull_policy="Always",
                             ports=[SERVICE.k8s_container_port()],
                             env=[
-                                k8s.EnvVar(name="AIRLOCK_IMAGE_TAG", value=_PLACEHOLDER_TAG),
+                                k8s.EnvVar(name=IMAGE_TAG_VARIABLE.name, value=_PLACEHOLDER_TAG),
                                 k8s.EnvVar(name="CONFIG_PATH", value=f"{_CONFIG_MOUNT}/config.yaml"),
                                 public_web_pki.SSL_CERT_FILE,
                                 _OIDC.key("client-id").env_var("AIRLOCK_OIDC_CLIENT_ID"),

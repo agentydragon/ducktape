@@ -10,7 +10,7 @@ from pathlib import Path
 from cdk8s import App, Chart
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 
-from cluster.cdk8s import flux
+from cluster.cdk8s import flux, image_pins
 from cluster.cdk8s.agentplane import egress
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import copy_source_file, write_app
@@ -24,10 +24,12 @@ class ManifestLayout:
 
     # The Flux Kustomization's description.
     flux_description: str
-    # The root Kustomization's directory and the hand-written image-pins Component it
+    # The root Kustomization's directory and the image-pins Component it
     # includes, repo-relative (manifest_roots.py).
     output_dir: str
     image_pins: str
+    # The ImagePolicies of the images the environment runs (gitlab/image_automation.py).
+    pinned_images: Sequence[str]
     delivery_output_dir: str
     # Repo-relative files copied into `output_dir`, which the root Kustomization lists beside the generated one.
     extra_resources: Sequence[str]
@@ -59,6 +61,16 @@ def write_environment_manifests(
     and its `image_pins` Component. Returns the environment's chart so the per-environment
     Flux factory can build health checks from these same objects.
     """
+    image_pins.write_component(
+        root,
+        layout.image_pins,
+        *layout.pinned_images,
+        # Agentplane's part of an environment Pod or VM (environment_pod.py, environment_vm.py).
+        image_fields=[
+            image_pins.ImageField(kind="ConfigMap", path=f"data/{key}")
+            for key in ("pod_tools", "runner_disk", "egress_sidecar", "vm_root")
+        ],
+    )
     app = App()
     chart = build(app)
     for build_more in more_charts:

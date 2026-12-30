@@ -1,6 +1,6 @@
 """Daily CPAP card sync to GitLab, KubeVirt gateway, HTTP Service and egress policy.
 
-Hand-written beside the generated output: the card's SOPS Secret, and `image-pins/`, whose
+Hand-written beside this module: the card's SOPS Secret. The `image-pins/` Component's
 image-automation markers override this chart's placeholder image tags
 (cluster/cdk8s/AGENTS.md § the `:tag` Setters marker).
 """

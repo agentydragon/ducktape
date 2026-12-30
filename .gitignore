@@ -133,62 +133,11 @@ tgarchive/backup/
 
 # cdk8s generator output (`bb run //cluster/cdk8s:generate_manifests`). CI renders it to the
 # `rendered` branch (cluster/rendered/README.md); only files with a reader in the checkout are
-# committed. Generated `kustomization.yaml` files share their name with hand-written ones, so
-# each is listed.
+# committed. Under cluster/k8s those are its top-level files and Flux's bootstrap manifests.
 /cluster/generated/
-/cluster/k8s/**/*.k8s.yaml
+/cluster/k8s/*
+!/cluster/k8s/*.*
+!/cluster/k8s/flux/
+/cluster/k8s/flux/*.k8s.yaml
 /cluster/parked/**/*.k8s.yaml
-/cluster/k8s/activitywatch/*
-!/cluster/k8s/activitywatch/image-pins/
-/cluster/k8s/agentplane-staging/*
-!/cluster/k8s/agentplane-staging/image-pins/
-/cluster/k8s/agents/airlock/*
-!/cluster/k8s/agents/airlock/image-pins/
-/cluster/k8s/agents/alloy-otlp-bearer/
-/cluster/k8s/agents/claude-sandbox-secrets/
-/cluster/k8s/agents/plaid-mcp/*
-!/cluster/k8s/agents/plaid-mcp/image-pins/
-/cluster/k8s/agents/tana-mcp/*
-!/cluster/k8s/agents/tana-mcp/image-pins/
-/cluster/k8s/aiquota/
-/cluster/k8s/att-gateway-exporter-secrets/
-/cluster/k8s/authentik/
-/cluster/k8s/buildbuddy-executor/
-/cluster/k8s/buildbuddy-kvm-worker/
-/cluster/k8s/cli-proxy-api/*
-!/cluster/k8s/cli-proxy-api/image-pins/
-/cluster/k8s/clickhouse/
-/cluster/k8s/cpap-sync/*
-!/cluster/k8s/cpap-sync/image-pins/
-/cluster/k8s/external-creds/
-/cluster/k8s/github-secrets-sync-secrets/
-/cluster/k8s/haku/console/kustomization.yaml
-/cluster/k8s/haku/mailbox/*
-!/cluster/k8s/haku/mailbox/image-pins/
-/cluster/k8s/home-assistant/*
-!/cluster/k8s/home-assistant/app/
-/cluster/k8s/home-assistant/app/*
-!/cluster/k8s/home-assistant/app/image-pins/
-/cluster/k8s/home-switch/
-/cluster/k8s/host-firewall/
-/cluster/k8s/langfuse/
-/cluster/k8s/litellm/app/kustomization.yaml
-/cluster/k8s/litellm/crossplane-keys/
-/cluster/k8s/litellm/keys-tf/
-/cluster/k8s/litellm/kustomization.yaml
-/cluster/k8s/litellm/secrets/
-/cluster/k8s/llm-archive/kustomization.yaml
-/cluster/k8s/matrix/
-/cluster/k8s/monitoring/
-/cluster/k8s/nix-cache/*
-!/cluster/k8s/nix-cache/image-pins/
-/cluster/k8s/ntfy/
-/cluster/k8s/oci-cache/
-/cluster/k8s/seaweedfs/cluster/
-/cluster/k8s/seaweedfs/external-credentials/
-/cluster/k8s/session-backup/
-/cluster/k8s/ssh-mcp/*
-!/cluster/k8s/ssh-mcp/image-pins/
-/cluster/k8s/tofu-state/
-/cluster/k8s/user-agentydragon/
 /cluster/parked/tetragon/kustomization.yaml

@@ -11,8 +11,8 @@ hold secrets Haku may not read.
 The API and static shell are separate Deployments so a frontend-only image update never
 restarts operator authentication or background maintenance. Both images carry the
 `unset` placeholder tag image-pins/ overrides (cluster/docs/cdk8s.md); the API's own tag also
-reaches the Settings panel through the hand-written `image-metadata.yaml` ConfigMap, which
-carries the Flux marker a generated file cannot.
+reaches the Settings panel through the `image-metadata` ConfigMap (charts.py), whose value
+Flux image automation sets.
 """
 
 from __future__ import annotations
@@ -92,12 +92,12 @@ _STATIC = service_ref.ServiceRef(
     pods=service_ref.Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", "haku-console-static"),)),
     target_port=8081,
 )
-# Hand-written siblings carrying Flux image-automation markers: the static image's tag,
+# ConfigMaps whose values Flux image automation sets (charts.py): the static image's tag,
 # projected as a file so /api/deployment reports the frontend revision without a
 # frontend-only release rolling the API, and the API image's own tag as an env var.
 STATIC_METADATA_CONFIG_MAP = "static-metadata"
 IMAGE_METADATA_CONFIG_MAP = "image-metadata"
-_IMAGE_TAG_KEY = "image-tag"
+IMAGE_TAG_KEY = "image-tag"
 _STATIC_METADATA_DIR = "/etc/haku-console/static-metadata"
 _AUTHENTIK = "https://auth.allegedly.works"
 
@@ -189,7 +189,7 @@ class Console(Construct):
         return dict(
             [
                 ("SSL_CERT_FILE", EnvValue.from_value(public_web_pki.CA_FILE)),
-                (env_name(Settings, "image_tag"), EnvValue.from_config_map(image_metadata, _IMAGE_TAG_KEY)),
+                (env_name(Settings, "image_tag"), EnvValue.from_config_map(image_metadata, IMAGE_TAG_KEY)),
                 # Capability tier: the launch-routine action. The console builds both the fire
                 # URL and the claude.ai/code deep-link from this routine (trigger) id; the bearer
                 # lives only in this namespace, so Haku cannot read it.
@@ -209,7 +209,7 @@ class Console(Construct):
                 (env_name(Settings, "public_base_url"), EnvValue.from_value(PUBLIC_BASE_URL)),
                 (
                     env_name(Settings, "static_image_tag_file"),
-                    EnvValue.from_value(f"{_STATIC_METADATA_DIR}/{_IMAGE_TAG_KEY}"),
+                    EnvValue.from_value(f"{_STATIC_METADATA_DIR}/{IMAGE_TAG_KEY}"),
                 ),
                 *database_env(self).items(),
                 # Operator browser login: the console authenticates the operator itself

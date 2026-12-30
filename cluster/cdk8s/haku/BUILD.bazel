@@ -83,6 +83,7 @@ py_library(
         ":database",
         ":migration",
         "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:image_pins",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s/cnpg:health",

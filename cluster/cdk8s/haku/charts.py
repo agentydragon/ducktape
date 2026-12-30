@@ -7,10 +7,12 @@ retries until its preconditions hold (migration.py).
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from cdk8s import App, Chart
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
-from cluster.cdk8s import namespaces
+from cluster.cdk8s import image_pins, namespaces
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.haku import console
@@ -32,8 +34,6 @@ SOPS_FILES = (
     "cluster/cdk8s/haku/haku-console-github-mcp-client-credentials.sops.yaml",
     "cluster/cdk8s/haku/routine-launch-token.sops.yaml",
 )
-# Hand-written in `PATH`, because Flux image automation rewrites their tags.
-IMAGE_METADATA_FILES = ("static-metadata.yaml", "image-metadata.yaml")
 
 
 def console_chart(app: App) -> Chart:
@@ -50,6 +50,39 @@ def console_chart(app: App) -> Chart:
     Migration(chart, "migration")
     Console(chart, "console")
     return chart
+
+
+def write_image_metadata(root: Path) -> list[str]:
+    """Write the ConfigMaps that tell the console which images it runs; return their file names.
+
+    Image automation sets each tag in the same commit as image-pins/, so the pods a release rolls
+    out read the tag they were built from. They report the desired state: a static endpoint may
+    still be rolling to the tag shown.
+    """
+    image_pins.write_yaml(
+        root / PATH / "static-metadata.yaml",
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {
+                "name": console.STATIC_METADATA_CONFIG_MAP,
+                "namespace": NAMESPACE,
+                # The API reads the projected file, so a static-only release does not restart it.
+                "annotations": {"reloader.stakater.com/ignore": "true"},
+            },
+            "data": {console.IMAGE_TAG_KEY: image_pins.tag("haku-console-static")},
+        },
+    )
+    image_pins.write_yaml(
+        root / PATH / "image-metadata.yaml",
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": console.IMAGE_METADATA_CONFIG_MAP, "namespace": NAMESPACE},
+            "data": {console.IMAGE_TAG_KEY: image_pins.tag("haku-console")},
+        },
+    )
+    return ["static-metadata.yaml", "image-metadata.yaml"]
 
 
 def haku_console(

@@ -1,7 +1,7 @@
 """The central ActivityWatch server: aw-server behind a read-only proxy and a bearer-gated
 write/read proxy, with its storage, Services, routes and network policy.
 
-The aw-server image tag is the placeholder "unset"; the hand-written
+The aw-server image tag is the placeholder "unset"; the
 cluster/k8s/activitywatch/image-pins/kustomization.yaml overrides it at `kustomize build` time
 via Flux's image-automation marker. Hand-written beside this module: the nginx configs
 the directory's `configMapGenerator` renders and the two SOPS token Secrets.

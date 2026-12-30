@@ -3,7 +3,7 @@ the config volume and its VolSync backup, pull
 credentials, metrics token, route, the backup mover's egress policy, and the ServiceMonitor and
 PrometheusRule.
 
-The component installer's image tag is the placeholder "unset"; the hand-written
+The component installer's image tag is the placeholder "unset"; the
 `cluster/k8s/home-assistant/app/image-pins/kustomization.yaml` overrides it at
 `kustomize build` time via Flux's image-automation markers. Hand-written beside this
 module: the config sources and the SOPS Secrets.
@@ -32,7 +32,7 @@ from volsync_replicationsource_crds.backube.volsync import (
     ReplicationSourceSpecTrigger,
 )
 
-from cluster.cdk8s import node_scheduling, piraeus_storage, public_web_pki
+from cluster.cdk8s import image_pins, node_scheduling, piraeus_storage, public_web_pki
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -408,6 +408,7 @@ def chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
+    image_pins.write_component(root, f"{_OUTPUT_DIR}/image-pins", "homeassistant-component-installer")
     write_kustomization(
         root / _OUTPUT_DIR,
         resources=[

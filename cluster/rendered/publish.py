@@ -42,6 +42,10 @@ class BranchMovedError(Exception):
     """The push was rejected, as when another writer moved the branch after its tip was read."""
 
 
+class MissingPinsError(Exception):
+    """The branch that holds the image pins does not exist, so the render would deploy seeds."""
+
+
 class DivergedSourceError(Exception):
     """The source commit and the last rendered source are not on one line of history."""
 
@@ -233,6 +237,11 @@ def _publish_branch_once(
     carry_pins_under: str | None,
 ) -> Published | Skipped:
     tip = _remote_branch_tip(repo, remote, branch)
+    if tip is None and carry_pins_under is not None:
+        raise MissingPinsError(
+            f"{remote} has no {branch}, the only home of the image pins under {carry_pins_under}. "
+            f"Push the last rendered commit back to {branch}, then rerun."
+        )
     if tip is not None:
         previous = _previous_source(repo, tip, carry_pins_under=carry_pins_under)
         if previous is None:
