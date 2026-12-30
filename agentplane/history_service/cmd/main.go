@@ -51,7 +51,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"go.opentelemetry.io/otel"
@@ -91,7 +90,7 @@ func openDatabase(ctx context.Context, databaseURL string, maxOpen, maxIdle int)
 
 // run serves on the configured addresses, authenticating workload certificates through PolicyService.
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.databaseURL, migrations.Schema().Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Schema(c.backgroundMigrations()).Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
 		return err
 	}
 	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
@@ -167,7 +166,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	defer migrationDB.Close()
-	migrationRunner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(c.settings.GetBackgroundMigrations()))
+	migrationRunner, err := migrations.Background.Runner(migrationDB, c.backgroundMigrations())
 	if err != nil {
 		return fmt.Errorf("configure History background migrations: %w", err)
 	}
@@ -263,7 +262,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	options = append(options, grpc.Creds(security))
 	server := grpc.NewServer(append(options, grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	statspb.RegisterJournalStatsServiceServer(server, stats.History(readDB))
-	schemaVersions, err := migrations.Schema().Provider(readDB)
+	schemaVersions, err := migrations.Schema(c.backgroundMigrations()).Provider(readDB)
 	if err != nil {
 		return fmt.Errorf("configure History migration status: %w", err)
 	}
@@ -364,7 +363,7 @@ func main() {
 		os.Exit(2)
 	}
 	if slices.Contains(os.Args[1:], "--migrate-only") {
-		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Schema().Up,
+		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Schema(c.backgroundMigrations()).Up,
 			migrate.WithMigrationTimeout(c.migrationTimeout()))
 		if err != nil {
 			slog.Error("History Service migration failed", "error", err)
