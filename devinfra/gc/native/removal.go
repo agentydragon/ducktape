@@ -127,8 +127,7 @@ func lockBase(base *os.File) (*os.File, error) {
 		lock.Close()
 		return nil, errors.New("Bazel lock is not a singly linked owned regular file")
 	}
-	// The byte range and lock family must match Bazel's lock, including
-	// when a server from the Python implementation's era is still running.
+	// The byte range and lock family must match Bazel's own lock.
 	record := unix.Flock_t{Type: unix.F_WRLCK, Whence: io.SeekStart, Len: 1}
 	if err := unix.FcntlFlock(lock.Fd(), unix.F_SETLK, &record); err != nil {
 		lock.Close()

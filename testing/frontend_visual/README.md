@@ -1,6 +1,17 @@
-# Python visual tests
+# Visual tests
 
 Run on RBE through `bbr` or PR CI. [PR review policy](../../devinfra/pr_visuals/README.md#review-policy)
+
+## TypeScript suites
+
+[`ts_visual_suite`](ts_visual_test.bzl) pairs `<suite>.fixture.ts[x]`, which runs in Chromium and
+mounts components in `#app`, with the Playwright spec `<suite>.test.ts`. The fixture puts its typed
+API on `window`; the spec calls it with `page.evaluate`, then drives and captures the page through
+[`visual`](visual_page.ts). Give each component its own suite, so a change reruns only the suites
+that mount it. Set `page_url` for a page that needs a web origin.
+[Example suites](../../agentplane/frontend/AGENTS.md#adding-a-visual-test)
+
+The rest of this page is about Python tests.
 
 ## Responsibilities
 

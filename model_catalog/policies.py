@@ -7,7 +7,6 @@ from model_catalog.catalog import (
     ANTIGRAVITY_ROUTES,
     BASALT_ROUTES,
     CHATGPT_MESSAGES_ROUTES,
-    GEMINI_EMBEDDING_ALIAS,
     GEMINI_EMBEDDING_ROUTES,
     GEMINI_FLASH_LITE,
     GEMINI_ROUTES,
@@ -20,10 +19,8 @@ from model_catalog.catalog import (
     OPENAI_API_ROUTES,
     SERVED_ROUTES,
     Route,
-    RouteAlias,
 )
 
-EMBEDDING_ROUTES: tuple[Route | RouteAlias, ...] = (GEMINI_EMBEDDING_ALIAS, *GEMINI_EMBEDDING_ROUTES)
 CHEAP_EXPERIMENTS_ROUTES = (
     *GEMINI_ROUTES,
     *GEMINI_EMBEDDING_ROUTES,
@@ -43,7 +40,7 @@ class ModelLaneRoutes:
     An empty fallback tuple means this lane has no configured fallback.
     """
 
-    allowed: tuple[Route | RouteAlias, ...]
+    allowed: tuple[Route, ...]
     fallbacks: tuple[Route, ...] = ()
 
     def __post_init__(self) -> None:
@@ -60,7 +57,7 @@ KEY_MODEL_LANES = {
     "openai_api_client_models": ModelLaneRoutes(allowed=OPENAI_API_ROUTES),
     "codex_client_models": ModelLaneRoutes(allowed=CHATGPT_MESSAGES_ROUTES, fallbacks=(GPT6_LUNA_MESSAGES,)),
     "claude_client_models": ModelLaneRoutes(allowed=ANTHROPIC_SUBSCRIPTION_ROUTES),
-    "embedding_client_models": ModelLaneRoutes(allowed=EMBEDDING_ROUTES),
+    "embedding_client_models": ModelLaneRoutes(allowed=GEMINI_EMBEDDING_ROUTES),
     "gemini_client_models": ModelLaneRoutes(allowed=GEMINI_ROUTES, fallbacks=(GEMINI_FLASH_LITE,)),
     "antigravity_client_models": ModelLaneRoutes(allowed=ANTIGRAVITY_ROUTES),
     "basalt_chat_client_models": ModelLaneRoutes(allowed=BASALT_ROUTES),

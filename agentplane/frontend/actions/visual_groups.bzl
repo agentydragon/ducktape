@@ -2,9 +2,8 @@
 
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
-load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test", "visual_bundle")
 
 # Group, renderer module, exported map, owning Bazel target, browser shards.
 _GROUPS = [
@@ -38,7 +37,7 @@ def visual_group_bundles():
                 "installActionVisuals(new Map([%s]));" % binding,
             ],
         )
-        agentplane_visual_bundle(
+        visual_bundle(
             name = group + "_bundle",
             entry_point = entry,
             output_dir = group,
@@ -47,7 +46,7 @@ def visual_group_bundles():
     for directory in [group for group, _, _, _, _ in _GROUPS] + ["card", "operation"]:
         copy_file(
             name = directory + "_index",
-            src = "//agentplane/frontend/testing:visual_index_html",
+            src = "//testing/frontend_visual:visual_index_html",
             out = directory + "/index.html",
         )
 

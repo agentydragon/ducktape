@@ -1,6 +1,7 @@
 # GitHub GraphQL quota exhaustion
 
-[#5213 remains open](https://github.com/agentydragon/ducktape/issues/5213#issuecomment-6736471593).
+[#5213](https://github.com/agentydragon/ducktape/issues/5213) was closed on 2026-12-29 without
+attributing the consumer. Reopen it if the quota is exhausted again.
 The [proxy and host recorder](../../README.md) are parked. Start with
 [account samples and coverage](acceptance_monitoring.md). Identify the UTC
 interval, reset, account and clients in use before choosing any new capture.

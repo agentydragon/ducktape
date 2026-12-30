@@ -134,7 +134,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	served[dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName] = appOnly
-	service := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, dispatcherDatabase.Clone(t)), 10)
+	service := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, dispatcherDatabase.Clone(t)), 10, identities.LookupUID)
 	service.DispatcherServices = sets.New(peertls.ActionsURI, peertls.AppURI)
 	service.WatchLease = 10 * time.Second
 	service.MailboxNoticeDebounce.MaxWait = time.Minute

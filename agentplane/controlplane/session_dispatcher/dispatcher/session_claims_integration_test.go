@@ -55,7 +55,7 @@ func newClaimsFixture(t *testing.T, client identityclaims.Claims, identity auth.
 	inventory := &authorityInventory{snapshot: environment, identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
 	observed := &observingClaims{Claims: client}
 	claims := NewSessionClaims(observed, queueStore, claimTimeout, claimTimeout)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory, Claims: claims}
+	service := &Service{IdentityNames: identityNames(inventory.identity), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory, Claims: claims}
 	return &claimsFixture{service: service, store: queueStore, inventory: inventory, environment: environment, identity: identity, claims: claims, observed: observed}
 }
 

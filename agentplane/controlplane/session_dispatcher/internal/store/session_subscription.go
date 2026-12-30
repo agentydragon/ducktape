@@ -45,7 +45,7 @@ func (s *Store) DeliverSessionSnapshot(ctx context.Context, sessionID, id string
 		if err != nil || target.Version <= watch.ObservedVersion {
 			return err
 		}
-		recipient := &identitypb.Identity{Name: watch.ExecutionIdentityName.String, Uid: watch.ExecutionIdentityUID.String()}
+		recipient := &identitypb.Identity{Uid: watch.ExecutionIdentityUID.String()}
 		var previous *dispatcherpb.SessionStatus
 		if watch.ObservedVersion != 0 {
 			previous = new(dispatcherpb.SessionStatus)

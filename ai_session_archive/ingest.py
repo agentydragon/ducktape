@@ -127,7 +127,7 @@ class SnapshotIngestor:
         available_snapshot_ids = {snapshot.id for snapshot in snapshots}
         if snapshots:
             # Make the latest names visible before a potentially long historical transcript import.
-            self._codex_metadata.process_snapshot(snapshots[-1], refresh_completed=True)
+            self._codex_metadata.process_snapshot(snapshots[-1])
             self._codex_metadata.project_titles(allow_index_only=False)
 
         snapshot_states = self._inventory.states(available_snapshot_ids)
@@ -168,7 +168,7 @@ class SnapshotIngestor:
                 key = (root.harness.value, str(root.path))
                 if key not in configured:
                     db.add(SessionRootRow(machine_id=self._source.machine_id, harness=key[0], root_path=key[1]))
-            # A legacy importer can publish content while a newer importer has staged it.
+            # An importer that stopped after another one published the same content leaves its stage.
             db.execute(
                 delete(FileVersionImportRow).where(
                     FileVersionImportRow.session_id.in_(

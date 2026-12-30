@@ -18,8 +18,10 @@ import (
 
 // Session notifications carry only a routing key, never Session data or instructions.
 func sessionWatchKey(caller store.Caller) string {
+	// CLEANUP(added 2026-12-30): The migration that drops session_record.execution_identity_name recreates
+	//   version_session_write() without the identity:<name>:<UID> notification 00083 keeps for the previous image.
 	if identity, ok := caller.(store.IdentityCaller); ok && len(identity.AdditionalOwners) == 0 {
-		return "identity:" + identity.Identity.GetName() + ":" + identity.Identity.GetUid()
+		return "identity:" + identity.Identity.GetUid()
 	}
 	return "all"
 }
@@ -70,7 +72,7 @@ func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stre
 			return s.Store.SessionsAfter(ctx, last, caller)
 		},
 		rowFrame: func(session *store.Session) (*dispatcherpb.WatchSessionsResponse, int64, error) {
-			resource, err := DescribeSession(session)
+			resource, err := s.describeSession(ctx, session)
 			return &dispatcherpb.WatchSessionsResponse{Frame: &dispatcherpb.WatchSessionsResponse_Session{Session: resource}}, session.Version, err
 		},
 		caughtUp: func() *dispatcherpb.WatchSessionsResponse {

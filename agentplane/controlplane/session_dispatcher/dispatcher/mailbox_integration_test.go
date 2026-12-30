@@ -24,15 +24,16 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// identityNames names the given Identities by UID, as the Identity view does.
-func identityNames(identities ...auth.Identity) func(string) (auth.Identity, bool, error) {
+// identityNames names the given Identities by UID, as the Identity view does; others read as deleted.
+func identityNames(identities ...*identitypb.Identity) func(string) (auth.Identity, bool, error) {
 	return func(uid string) (auth.Identity, bool, error) {
 		for _, identity := range identities {
-			if identity.UID == uid {
-				return identity, true, nil
+			if identity.GetUid() == uid {
+				return auth.Identity{Name: identity.GetName(), UID: uid}, true, nil
 			}
 		}
 		return auth.Identity{}, false, nil
@@ -57,7 +58,7 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	sender := auth.Identity{Name: "test-sender", UID: "00000000-0000-4000-8000-00000000b001"}
+	sender := &identitypb.Identity{Name: "test-sender", Uid: "00000000-0000-4000-8000-00000000b001"}
 	service := &Service{
 		Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
 		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour},
@@ -111,14 +112,14 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 		t.Fatalf("message from a service caller: %v", err)
 	}
 	sent, err := queueStore.AppendMailboxMessage(ctx, session, store.MailboxMessage{
-		SenderIdentityUID: sender.UID, IdempotencyKey: "k1", Body: "hello", FromSession: &label,
+		SenderIdentityUID: sender.GetUid(), IdempotencyKey: "k1", Body: "hello", FromSession: &label,
 	}, service.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 	if err != nil || sent.Cursor != 2 {
 		t.Fatalf("append message: %v %v", sent, err)
 	}
 	// The sender's name comes from the Identity view by UID.
 	if entry := nextEntry(); entry.GetMessage().GetBody() != "hello" || entry.GetMessage().GetFromSession() != label ||
-		entry.GetMessage().GetSender().GetName() != sender.Name || entry.GetMessage().GetSender().GetUid() != sender.UID {
+		!proto.Equal(entry.GetMessage().GetSender(), sender) {
 		t.Fatalf("live message frame: %v", entry)
 	}
 

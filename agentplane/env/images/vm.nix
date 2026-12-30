@@ -333,7 +333,7 @@ in
   };
 
   systemd.services.agentplane-home-prepare = {
-    description = "Move the VM home onto the persistent state volume";
+    description = "Create the VM home on the persistent state volume";
     requires = [
       "state.mount"
       "state-workspaces.mount"
@@ -351,7 +351,7 @@ in
       RemainAfterExit = true;
       User = agentUser;
       Group = agentUser;
-      ExecStart = "${prepareHome} ${workspaceDir}/.home ${stateDir}/home";
+      ExecStart = "${prepareHome} ${stateDir}/home";
     };
   };
 

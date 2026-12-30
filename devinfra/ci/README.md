@@ -78,6 +78,12 @@ and `claude-hook` still publish with `nixPackage: false`.
 
 See [pin selection and its evidence requirements](docs/publish_planning.md#pin-selection).
 
+## Compatibility
+
+- **Runs:** the GitHub workflows, always from `devel` or a PR.
+- **Cut:** for a changed build command line that [pin sync](pin_publication.py) must recognize, 32 first-parent
+  `devel` commits after the change. `publication_source` looks back no further.
+
 ## Release refs
 
 Release tags use `release/<component>/sha256-<hash>`. If a component needs a

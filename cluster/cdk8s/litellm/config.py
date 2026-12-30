@@ -10,14 +10,12 @@ from model_catalog.catalog import (
     EmbeddingLimits,
     Provider,
     Route,
-    RouteAlias,
     shape_mode,
 )
 
 
-def model_entry(entry: Route | RouteAlias) -> dict:
+def model_entry(route: Route) -> dict:
     """Project a served route into LiteLLM's schema without choosing its identity."""
-    route = entry.target if isinstance(entry, RouteAlias) else entry
     upstream = route.upstream
     binding = UPSTREAM_BINDINGS[upstream]
     params: dict = {"model": route.upstream_id}
@@ -71,7 +69,7 @@ def model_entry(entry: Route | RouteAlias) -> dict:
             # LiteLLM get_max_tokens() uses max_tokens as the legacy fallback
             # for max_output_tokens. Both come from one declaration.
             info.update(max_output_tokens=limits.max_output_tokens, max_tokens=limits.max_output_tokens)
-    return {"model_name": entry.id, "litellm_params": params, "model_info": info}
+    return {"model_name": route.id, "litellm_params": params, "model_info": info}
 
 
 def main_proxy_config() -> dict:

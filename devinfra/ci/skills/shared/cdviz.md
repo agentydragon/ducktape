@@ -52,10 +52,8 @@ for d in 15 16 17; do
 done
 ```
 
-**Fork heads:** a fork PR's skipped `CI` `pull_request` run outranked the trusted-fork
-result until migration `003_ci_feedback_absent_gates.sql` (#20523, live 2026-11-27).
-The view recomputes from raw events, so older windows are corrected too. To classify
-forks, use `workflow_run.head_repository`: every PR triggers the trusted-fork workflow,
+**Fork heads:** a fork PR's skipped `CI` `pull_request` run does not hold its gates
+pending; the trusted-fork result counts. To classify forks, use `workflow_run.head_repository`: every PR triggers the trusted-fork workflow,
 so its presence does not identify a fork.
 
 ### Required gates, webhook delivery and rerun leads

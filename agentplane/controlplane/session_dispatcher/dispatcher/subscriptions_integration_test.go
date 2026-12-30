@@ -48,7 +48,7 @@ func TestThreadSubscriptionSetup(t *testing.T) {
 		t.Fatalf("retry: %v %v", again, err)
 	}
 	list, err := db.ListProviderSubscriptions(ctx, "threads", uuid.NullUUID{}, 10, store.ServiceCaller{SPIFFEID: peertls.ThreadsURI})
-	if err != nil || len(list) != 1 || !proto.Equal(list[0].Identity, peers.owner) {
+	if err != nil || len(list) != 1 || !store.SameIdentity(list[0].Identity, peers.owner) {
 		t.Fatalf("assignment: %v %v", list, err)
 	}
 }
@@ -249,7 +249,7 @@ func TestGitHubSubscriptionCreationKey(t *testing.T) {
 
 func TestSubscriptionReadsUnavailableWhileDisabled(t *testing.T) {
 	db, _ := testStoreWithURL(t, 5)
-	service := &Service{Store: db, DispatcherServices: sets.New(peertls.AppURI)}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: db, DispatcherServices: sets.New(peertls.AppURI)}
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)

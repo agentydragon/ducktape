@@ -328,26 +328,5 @@ def test_cilium_policy_rules_nonempty(cluster: ParsedCluster) -> None:
     assert not errors, "\n".join(errors)
 
 
-def test_no_legacy_agent_diagnostic_rbac(cluster: ParsedCluster, k8s_dir: Path) -> None:
-    """The delivered cluster has no implicit Kyverno-generated agent readers."""
-    # Suspended owners retain their grants. The two bootstrap roots are outside the Flux graph.
-    owners = cluster.flux_kust_resources(include_suspended=True)
-    for root in ("flux/flux-system", "flux/ducktape-flux"):
-        owners[root] = asyncio.run(run_kustomize_build(k8s_dir / root))
-
-    retired = {
-        ("ClusterPolicy", "generate-agent-diagnostics-readers"),
-        ("ClusterRole", "kyverno-background-controller-rolebindings"),
-        ("RoleBinding", "agent-readable-metadata"),
-        ("RoleBinding", "agent-readable-logs"),
-    }
-    assert not [
-        (owner, resource.kind, resource.namespace, resource.name)
-        for owner, resources in owners.items()
-        for resource in resources
-        if (resource.kind, resource.name) in retired
-    ]
-
-
 if __name__ == "__main__":
     pytest_bazel.main()

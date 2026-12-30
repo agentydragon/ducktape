@@ -14,7 +14,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // fakePolicy serves each WatchIdentities call from the next scripted session; closing a session ends its stream.
@@ -205,22 +204,15 @@ func TestWaitCurrentEndsWithItsContext(t *testing.T) {
 	}
 }
 
-func TestCacheTreatsDeletingAndUIDlessIdentitiesAsGone(t *testing.T) {
+func TestCacheTreatsUIDlessIdentitiesAsGone(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
-	deleting := identity("deleting-agent", "uid-deleting")
-	deleting.DeletionTimestamp = timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	session := open(fake)
-	send(session, opening(identity("live-agent", "uid-live"), deleting, identity("uidless-agent", ""))...)
+	send(session, opening(identity("live-agent", "uid-live"), identity("uidless-agent", ""))...)
 	waitFor(t, "the opening", func() bool { _, err := cache.List(); return err == nil })
 	listed, _ := cache.List()
 	if len(listed) != 1 || listed[0].Name != "live-agent" {
 		t.Fatalf("listed = %v", listed)
 	}
-	// An upsert that starts deletion removes a live Identity.
-	starting := identity("live-agent", "uid-live")
-	starting.DeletionTimestamp = deleting.DeletionTimestamp
-	send(session, upsert(starting))
-	waitFor(t, "the deletion", func() bool { _, ok, _ := cache.Lookup("live-agent"); return !ok })
 }
 
 func TestWaitForUIDFollowsReplacementAndHonorsCancellation(t *testing.T) {
@@ -334,16 +326,12 @@ func TestGetIdentityUIDReadsThroughOnlyWhenTheCurrentViewMisses(t *testing.T) {
 	if uid, ok, err := cache.GetIdentityUID(context.Background(), "cached-agent"); err != nil || !ok || uid != "uid-cached" || fake.getCount() != 0 {
 		t.Fatalf("hit: %q %v %v after %d reads, want uid-cached without reading", uid, ok, err, fake.getCount())
 	}
-	deleting := identity("deleting-agent", "uid-deleting")
-	deleting.DeletionTimestamp = timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	fake.store(identity("just-created-agent", "uid-just-created"), deleting)
+	fake.store(identity("just-created-agent", "uid-just-created"))
 	if uid, ok, err := cache.GetIdentityUID(context.Background(), "just-created-agent"); err != nil || !ok || uid != "uid-just-created" {
 		t.Fatalf("created ahead of the watch: %q %v %v, want uid-just-created", uid, ok, err)
 	}
-	for _, name := range []string{"deleting-agent", "absent-agent"} {
-		if _, ok, err := cache.GetIdentityUID(context.Background(), name); err != nil || ok {
-			t.Fatalf("%s: %v %v, want not found", name, ok, err)
-		}
+	if _, ok, err := cache.GetIdentityUID(context.Background(), "absent-agent"); err != nil || ok {
+		t.Fatalf("absent-agent: %v %v, want not found", ok, err)
 	}
 	close(session)
 	open(fake)

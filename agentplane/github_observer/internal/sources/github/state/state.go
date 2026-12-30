@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
@@ -219,11 +218,10 @@ type State struct {
 	// freshness is how long a validation or a subject refresh stays good.
 	freshness    time.Duration
 	mergeability backoff.Backoff
-	publication  publication.Adapter
 }
 
-func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, mergeability backoff.Backoff, publication publication.Adapter) *State {
-	return &State{db: db, queries: sqlcdb.New(db), runner: runner, freshness: freshness, mergeability: mergeability, publication: publication}
+func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, mergeability backoff.Backoff) *State {
+	return &State{db: db, queries: sqlcdb.New(db), runner: runner, freshness: freshness, mergeability: mergeability}
 }
 
 // Freshness is the lifetime of a shared observation. Branch followers schedule

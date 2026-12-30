@@ -428,12 +428,8 @@ async def test_cdviz_webhook_ingestion_and_dashboards(tmp_path: Path, test_outpu
             _run_migration(client, migration_future.result(), network_name)
             with psycopg.connect(owner_url, autocommit=True) as owner:
                 source = root / "ducktape/cluster/cdk8s/cdviz"
-                baseline = (source / "001_ci_feedback.sql").read_text()
-                owner.execute(baseline)
-                owner.execute(baseline.replace("FUNCTION cdviz.ci_feedback(", "FUNCTION cdviz.ci_feedback_baseline("))
-                owner.execute((source / "002_ci_feedback_optimization.sql").read_text())
-                owner.execute((source / "003_ci_feedback_absent_gates.sql").read_text())
-                owner.execute((source / "004_ci_feedback_policy_history.sql").read_text())
+                owner.execute((source / "ci_feedback.sql").read_text())
+                owner.execute((source / "ci_feedback_reference.sql").read_text())
                 grants = (root / "ducktape/cluster/cdk8s/cdviz/grants.sql").read_text()
                 owner.execute(grants)
                 owner.execute("CALL cdviz.apply_retention(INTERVAL '90 days')")

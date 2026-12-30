@@ -481,7 +481,7 @@ func TestPRWebhookCoverageMatchesTheStoredTransition(t *testing.T) {
 }
 
 func TestPollSupersedesQueuedPRStateWithoutDroppingRawActions(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	ctx := t.Context()
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	open := observation.PullRequest{

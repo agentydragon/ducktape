@@ -561,10 +561,9 @@ message CreateSessionRequest {
   optional string setup_script = 4;  // selected only at creation
   reserved 6, 7, 8;
   reserved "environment_hosted", "central_sampler", "initial_executor";
-  // Required Identity UID, optional name. Dispatcher fills the name from the target's live
-  // Identity on creation and the retained Identity on retry. A mismatch fails creation
-  // (FAILED_PRECONDITION) or conflicts with an authorized retry (ALREADY_EXISTS).
-  // Naming the Identity does not authorize creation.
+  // Required Identity UID; Dispatcher ignores the name. A UID other than the target's live Identity
+  // fails creation (FAILED_PRECONDITION); one other than the retained Identity conflicts with an
+  // authorized retry (ALREADY_EXISTS). Naming the Identity does not authorize creation.
   agentplane.proto.Identity identity = 9 [
     (buf.validate.field).required = true,
     (agentplane.proto.agent_field_description) = "Supply the execution Identity UID even for yourself. The name is optional."
@@ -664,7 +663,8 @@ message Session {
   int64 placement_generation = 17;
   reserved 15;
   reserved "execution_identity";
-  // The exact Identity incarnation this Session executes as.
+  // The exact Identity incarnation this Session executes as, with its current name (empty once it is
+  // deleted).
   agentplane.proto.Identity identity = 16;
 }
 

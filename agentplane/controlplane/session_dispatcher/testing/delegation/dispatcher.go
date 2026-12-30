@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -29,12 +30,12 @@ import (
 
 // Start serves Session creation and lookup, without a delivery worker. The caller supplies the
 // Environment inventory used for admission.
-func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, ca *peertlstesting.CA, environments dispatcher.EnvironmentSnapshotReader) string {
+func Start(t *testing.T, databaseURL string, identities *identitycache.Cache, ca *peertlstesting.CA, environments dispatcher.EnvironmentSnapshotReader) string {
 	t.Helper()
 	if err := migrate.Run(t.Context(), databaseURL, migrations.Up); err != nil {
 		t.Fatal(err)
 	}
-	handler := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, databaseURL), 10)
+	handler := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, databaseURL), 10, identities.LookupUID)
 	handler.DispatcherServices = sets.New(peertls.AppURI)
 	handler.Environments = environments
 	handler.EnvironmentRules = access.NewIndex()

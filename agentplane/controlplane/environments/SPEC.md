@@ -308,50 +308,6 @@ another transport. No per-Environment control Service is created.
   defining the launch volume itself cannot start.
 - A ConfigMap of that name that the Environment does not own starts nothing.
 
-### Rolling upgrade of Environment addresses
-
-The [Runtime launch reader](../../env/runtime/docs/config.md) requires the issued control URI.
-The URI pins a credential. Kubernetes coordinates remain a backend concern.
-Check these gates before deploying a runner disk that requires it. Image pins in Git alone cannot
-establish which binaries and launch files a restart will use.
-
-1. Confirm the controller in every active and restartable Sessions replica writes URI-only launches
-   ([#28424](https://github.com/agentydragon/ducktape/pull/28424)). Before that writer runs,
-   Pod and KubeVirt runner disks must already read URIs
-   ([#28311](https://github.com/agentydragon/ducktape/pull/28311)). Include the Pod and VM setup,
-   running workloads, recovery and rollback candidates. Updating the setup leaves running
-   workloads on their original disks.
-2. Decode `binaryData["launch.pb"]` in each owned launch ConfigMap as `agentplane.env.Launch`.
-   Check the Environment name and UID, the exact issued `environment.control_uri` including credential
-   ID and the absence of retired Environment tag 1. Check the actual mounted file too. A Pod projection
-   can lag, and restarting the service in a VM can reuse its boot-time launch disk. Wait for
-   projection or boot a fresh VMI under the URI writer as needed.
-3. For suspended, deleting and recovering Environments, verify the controller will regenerate
-   the file after issuance and before compute starts, including a restart to seal. Pending issuance
-   can leave the old file intact. Keep a dual reader wherever an old or unverified input can
-   still reach Runtime, including a checkpoint restore. Never patch an immutable input in place.
-4. To roll back, restore dual-reader runner disks first. Verify the mounted pin and authenticated
-   Runtime startup after reconciliation. Keep the URI writer until no URI-required Runtime can
-   start or restart. Recheck inputs after any writer rollback. A namespace-only reader cannot
-   start with URI-only files.
-
-Executor addresses roll out independently. Upgrade Runtime, History ingress and the sampler's
-retained configuration reader before enabling a sampler writer that omits the namespace and
-owner. Include recovery images and retained checkpoints when checking support for exact name
-and UID. The gateway checks the live assignment before returning a replacement incarnation.
-Runtime checks the destination and incarnation. Old destinations must carry both the namespace
-and a matching owner. Runtime derives the expected namespace from the launch URI. Neither
-field selects an Identity. Roll back only to samplers that can start without
-`environment_namespace` (#28424 or later).
-Python `EnvironmentControlClient` callers must supply resolved proxy endpoints. Resolve any
-`{namespace}` template from deployment settings before constructing the client. Destinations
-never select the endpoint.
-
-Roll back the sampler writer before its readers. Keep the readers until affected Sessions and
-journals retire or undergo the [coordinated sampler migration](../../sampler/README.md#running).
-Only that migration changes retained executor addresses and their local protection bindings
-together. Leave History journals and immutable checkpoint inputs intact.
-
 ## Deletion
 
 - A deleted Environment whose runner ever started keeps its Pod or VM until its `Quiesced`
@@ -414,9 +370,7 @@ status grace. It is False with `NeverConnected`, `ConnectionLost` or `WorkloadNo
 A new owner discovers published incarnations from the initial cache list and opens new watches.
 No observation or idle elapsed time survives takeover. Suspension and deletion conservatively
 require sealing published incarnations that have not already been recorded quiesced. Controller
-memory cannot prove that a Runtime never admitted work. Suspension can skip sealing a
-previously published VM launcher when Kubernetes atomically accepts deletion of its exact
-unassigned version. The last unsealed published incarnation remains in status when its Pod
+memory cannot prove that a Runtime never admitted work. The last unsealed published incarnation remains in status when its Pod
 disappears, so deletion can restart a runner against retained journals.
 A replacement route is published before calling its incarnation-fenced Quiesce. Persisted quiesce attempts and retry
 deadlines survive takeover; only a fresh matching quiesced snapshot or an acknowledged Quiesce RPC

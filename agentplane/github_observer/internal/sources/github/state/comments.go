@@ -159,7 +159,7 @@ func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence 
 		if tally.changed == 0 {
 			return nil
 		}
-		return g.publication.Publish(ctx, tx, key.AppID, publication.ForSubject(publication.Subject(key.Subject)))
+		return publication.Publish(ctx, tx, key.AppID, publication.ForSubject(publication.Subject(key.Subject)))
 	})
 	if err == nil {
 		tally.record(ctx)

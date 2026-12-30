@@ -65,7 +65,7 @@ must stay allowlisted in the Plaid dashboard.
 
 Only a successful `/accounts/get` response with an explicit account list reconciles membership;
 omitted IDs become detached, while missing or invalid account data leaves membership unchanged.
-Legacy rows remain unknown until a complete listing succeeds. `accounts.updated_at` records the
+Membership is unknown until an Item's first complete listing succeeds. `accounts.updated_at` records the
 last listing that returned that account, and a later listing restores membership only for that exact
 Plaid account ID.
 
@@ -105,14 +105,11 @@ including fields the envelope model does not know.
   snapshot, or success after its successor is admitted. API receipts serialize on that lock too:
   a late response is audited as `ok_superseded` or `error_superseded` according to Plaid's
   outcome, retaining its payload without invalidating a successor's holdings capture.
-- This fence applies to upgraded writers. During an image rollout, an old web process or an
-  already-running CronJob can still write after its two-hour run is recovered. Complete coverage
-  begins only when the Deployment uses the fenced image and every Job created from an older
-  CronJob template is terminal, with no retry Pod left to start. Inspect Job templates as well
-  as active Pods: an old Job can retry with its original image after the CronJob pin changes. The
-  `/item/webhook/update` API call is outside the database transaction; the rollout must keep the
-  configured webhook URL the same across overlapping writers so a late call cannot restore an
-  older URL.
+- **Gotcha:** an old Job can retry with its original image after the CronJob pin changes. A
+  changed fence covers every writer only when no older web Pod is left and all Jobs from an older
+  template are terminal, with no retry Pod left to start. Inspect Job templates as well as active
+  Pods. The `/item/webhook/update` API call is outside the database transaction: overlapping
+  writers must use the same webhook URL, so that a late call cannot restore an older one.
 - The daily CronJob is the missed-webhook backstop and also refreshes accounts, holdings,
   investment transactions (the only date-window read) and liabilities.
 - Transactions webhooks are configured per Item; other products may differ.

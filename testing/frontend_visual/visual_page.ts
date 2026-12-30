@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-interface Viewport {
+export interface Viewport {
   width: number;
   height: number;
   scale: number;
@@ -133,20 +133,17 @@ async function launch(scale: number) {
   const profile = fs.mkdtempSync(join(env("TEST_TMPDIR"), "profile-"));
   fs.mkdirSync(join(profile, "Default"));
   fs.copyFileSync(join(assets, "chromium_font_preferences.json"), join(profile, "Default/Preferences"));
-  const fonts = join(profile, "fonts.conf");
-  fs.writeFileSync(
-    fonts,
-    `<fontconfig><include>/etc/fonts/fonts.conf</include>
-    <dir>${dirname(join(root, env("DEJAVU")))}</dir><dir>${join(workspace, "testing/frontend_visual/fonts")}</dir>
-    <cachedir>${profile}/font-cache</cachedir></fontconfig>`
-  );
   const flags = JSON.parse(fs.readFileSync(join(workspace, "testing/browser/chromium-flags.json"), "utf8")) as {
     containerBase: string[];
     deterministicExtra: string[];
   };
   const context = await chromium.launchPersistentContext(profile, {
     executablePath: join(root, env("CHROME")),
-    env: { ...process.env, FONTCONFIG_FILE: fonts },
+    env: {
+      ...process.env,
+      FONTCONFIG_FILE: join(workspace, "testing/frontend_visual/fonts/fonts.conf"),
+      XDG_CACHE_HOME: profile,
+    },
     args: [
       ...flags.containerBase,
       ...flags.deterministicExtra,
@@ -157,6 +154,17 @@ async function launch(scale: number) {
   const browser = context.browser();
   if (!browser) throw new Error("Chromium did not expose the profile browser");
   return { browser, assets, root };
+}
+
+/** The harness page, or a file beside it, that `url` names on the page's own origin. */
+function harnessFile(harness: string, pageUrl: string, url: string): string | null {
+  const page = new URL(pageUrl);
+  const { origin, pathname } = new URL(url);
+  const directory = page.pathname.slice(0, page.pathname.lastIndexOf("/") + 1);
+  if (origin !== page.origin || !pathname.startsWith(directory)) return null;
+  if (pathname === page.pathname) return harness;
+  const file = join(dirname(harness), pathname.slice(directory.length));
+  return fs.existsSync(file) ? file : null;
 }
 
 /** Where to capture `clip`, in document coordinates: inside the viewport if it fits, so Playwright doesn't resize it.
@@ -223,9 +231,13 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
     const errors: Error[] = [];
     page.on("pageerror", (e) => errors.push(e));
     page.setDefaultTimeout(15000);
+    const harness = join(root, env("HARNESS_PATH"));
+    const pageUrl = process.env.PAGE_URL;
     await page.route("**/*", (route) => {
       const url = route.request().url();
       if (url.startsWith("file:")) return route.continue();
+      const file = pageUrl && harnessFile(harness, pageUrl, url);
+      if (file) return route.fulfill({ path: file });
       errors.push(new Error("Unexpected request: " + url));
       return route.abort();
     });
@@ -234,7 +246,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       (!process.env.VISUAL_TRACE_CAPTURE_NAME || process.env.VISUAL_TRACE_CAPTURE_NAME === caseId);
     if (trace) await context.tracing.start({ screenshots: true, snapshots: true, title: caseId });
     try {
-      await page.goto(pathToFileURL(join(root, env("HARNESS_PATH"))).href);
+      await page.goto(pageUrl ?? pathToFileURL(harness).href);
       await body(
         page,
         async ({ checkpoint, label, target, include, clearHover } = {}) => {

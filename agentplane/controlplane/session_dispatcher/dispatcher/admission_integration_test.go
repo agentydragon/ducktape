@@ -37,7 +37,7 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	if _, err := createSession(queueStore, admitted(t), session, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI, peertls.GitHubObserverURI)}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI, peertls.GitHubObserverURI)}
 	rule, err := auth.Services([]string{peertls.AppURI, peertls.GitHubObserverURI})
 	if err != nil {
 		t.Fatal(err)

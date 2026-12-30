@@ -334,19 +334,6 @@ func (r *Reconciler) quiesceBeforeStop(ctx context.Context, environment *environ
 	if runtimeUID == "" || runtimeUID != string(pod.UID) {
 		return nil, nil
 	}
-	if pod == w.launcher && pod.Spec.NodeName == "" {
-		// Older controllers could publish an unassigned launcher. Delete that exact
-		// version before halting: if the scheduler bound it first, the delete
-		// conflicts and the next reconcile must seal it. Kubernetes will not bind
-		// a Pod once deletion has begun.
-		if err := r.Kube.deleteUnscheduled(ctx, pod); err != nil {
-			return nil, err
-		}
-		if attempt := environment.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == runtimeUID {
-			environment.Status.QuiesceAttempt = nil
-		}
-		return nil, nil
-	}
 	if !environmentQuiescing(environment) {
 		if held := r.holdSuspend(environment, runtimeUID); held != nil {
 			return held, nil

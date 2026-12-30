@@ -26,8 +26,7 @@ func migrateJournalSchema(ctx context.Context, db *sql.DB) error {
 		goose.WithTableName(journalMigrationTableName),
 		goose.WithDisableGlobalRegistry(true),
 		goose.WithGoMigrations(
-			goose.NewGoMigration(8, &goose.GoFunc{RunTx: applyJournalBaseline}, nil),
-			goose.NewGoMigration(9, &goose.GoFunc{RunTx: dropHarnessFailureBackfill}, nil),
+			goose.NewGoMigration(9, &goose.GoFunc{RunTx: applyJournalBaseline}, nil),
 		),
 		goose.WithLogger(gooseZapLogger{logger: zap.L().Sugar()}),
 	)
@@ -54,14 +53,5 @@ func applyJournalBaseline(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("expected an empty journal: version=%d occupied=%t", version, occupied)
 	}
 	_, err := tx.ExecContext(ctx, journalSchema)
-	return err
-}
-
-// Every append since the baseline keeps the harness failure checkpoint
-// current, so nothing scans the journal for it.
-func dropHarnessFailureBackfill(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `DROP INDEX event_entry_kind_cursor;
-DROP TABLE harness_failure_backfill;
-ALTER TABLE checkpoint DROP COLUMN harness_failure_through_cursor;`)
 	return err
 }

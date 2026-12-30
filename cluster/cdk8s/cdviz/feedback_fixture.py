@@ -186,9 +186,9 @@ def assert_equivalent(connection: psycopg.Connection, now: datetime) -> None:
         bounds = (now - timedelta(minutes=start), now - timedelta(minutes=end))
         difference = connection.execute(
             "(SELECT * FROM cdviz.ci_feedback(%s, %s) "
-            "EXCEPT ALL SELECT * FROM cdviz.ci_feedback_baseline(%s, %s)) "
+            "EXCEPT ALL SELECT * FROM cdviz.ci_feedback_reference(%s, %s)) "
             "UNION ALL "
-            "(SELECT * FROM cdviz.ci_feedback_baseline(%s, %s) "
+            "(SELECT * FROM cdviz.ci_feedback_reference(%s, %s) "
             "EXCEPT ALL SELECT * FROM cdviz.ci_feedback(%s, %s))",
             bounds * 4,
         ).fetchall()

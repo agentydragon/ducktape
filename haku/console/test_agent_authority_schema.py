@@ -23,7 +23,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from haku.console.database_migrate import MIGRATIONS_DIR, apply_migrations
-from haku.console.database_schema import UNMAPPED_COLUMNS_PENDING_DROP, metadata
+from haku.console.database_schema import metadata
 from haku.console.identity.agent import (
     AgentStatus,
     ClientRegistrationKind,
@@ -562,18 +562,6 @@ def _create_static_agent(conn: Connection, *, identity: IdentityIds, label: str,
     return StaticAgent(reservation_id=reservation_id, agent_id=agent_id, binding_id=binding_id)
 
 
-def _not_awaiting_its_drop(name: str | None, type_: str, parent_names: dict[str, str | None]) -> bool:
-    """Hide the columns an expand/contract has unmapped but not yet dropped.
-
-    Each exists in the database and in no ORM class, which is otherwise exactly the difference this
-    comparison is for — so each is named in `UNMAPPED_COLUMNS_PENDING_DROP` beside the comment
-    that says when it goes, and everything else still has to match exactly.
-    """
-    if type_ == "column":
-        return (parent_names["table_name"], name) not in UNMAPPED_COLUMNS_PENDING_DROP
-    return True
-
-
 def _enum_values(engine: Engine) -> dict[str, tuple[str, ...]]:
     with engine.connect() as conn:
         rows = conn.execute(
@@ -594,10 +582,9 @@ def _enum_values(engine: Engine) -> dict[str, tuple[str, ...]]:
 
 def test_fresh_baseline_matches_sqlalchemy_metadata(db_url: str) -> None:
     """Exact in both directions: every name the migrations create is mapped, and every name the ORM
-    maps exists. Only the names awaiting their drop are excluded, so a column left behind by a
-    half-finished expand/contract fails here rather than living on unmapped."""
+    maps exists."""
     with _migrated_engine(db_url) as engine, engine.connect() as conn:
-        context = MigrationContext.configure(conn, opts={"compare_type": True, "include_name": _not_awaiting_its_drop})
+        context = MigrationContext.configure(conn, opts={"compare_type": True})
         assert compare_metadata(context, metadata) == []
 
 

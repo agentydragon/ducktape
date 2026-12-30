@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Visual harness</title>
+    <link rel="stylesheet" href="./bundle.css" />
+    <style>
+      /* Deterministic screenshots: Mantine transitions and the streaming badge's pulse are off. */
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0s !important;
+        animation-delay: 0s !important;
+        transition-duration: 0s !important;
+        transition-delay: 0s !important;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Fixtures mount the component under test here. -->
+    <div id="app"></div>
+    <script src="./bundle.js"></script>
+  </body>
+</html>

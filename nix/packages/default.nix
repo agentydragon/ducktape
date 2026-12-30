@@ -536,23 +536,6 @@ rec {
 // lib.optionalAttrs (artifacts ? aw-importer) {
   inherit aw-importer;
 }
-// lib.optionalAttrs (artifacts ? workspace-gc) {
-  workspace-gc-python = mkWheel {
-    pname = "workspace-gc";
-    description = "Reclaim stale Git worktrees, branches, and Bazel output bases";
-    importsCheck = [ "devinfra.gc.workspace_gc" ];
-    entrypointChecks = [ "workspace-gc" ];
-    # SYNC: requires in //devinfra/gc:workspace_gc_wheel.
-    propagatedBuildInputs = with python314Packages; [
-      httpx
-      humanize
-      pygit2
-      rich
-      tabulate
-      typer
-    ];
-  };
-}
 // lib.optionalAttrs (artifacts ? workspace-gc-native) (
   let
     native = mkBinaryArtifact {

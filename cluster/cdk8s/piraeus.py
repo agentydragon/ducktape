@@ -521,9 +521,8 @@ def cluster_chart(app: App) -> Chart:
                 "nfsServer": {"enabled": False},
             },
             "linstorSatelliteConfigurations": [
-                # This selector becomes eligible only after the target rebuild config
-                # adds piraeus-ready=true following data evacuation and disk wipe.
-                # source.hostDevices lets Piraeus initialize the entire data device.
+                # source.hostDevices lets Piraeus initialize the entire data device. Label a node
+                # piraeus-ready=true only after its data is evacuated and the device is wiped.
                 _satellite_configuration(
                     "ssd-first-node",
                     _FIRST_NODE_SELECTOR,
@@ -532,8 +531,6 @@ def cluster_chart(app: App) -> Chart:
                     satellite_cpu="400m",
                     satellite_memory="576Mi",
                 ),
-                # Keep both the hostname and readiness label in the native selector.
-                # The source device is initialized only after a later cutover adds the label.
                 _satellite_configuration(
                     "ssd-ovh-ns104952",
                     _NEXT_NODE_SELECTOR,
@@ -542,8 +539,6 @@ def cluster_chart(app: App) -> Chart:
                     satellite_cpu="150m",
                     satellite_memory="576Mi",
                 ),
-                # Keep both the hostname and readiness label in the native selector.
-                # The source device is initialized only after a later cutover adds the label.
                 _satellite_configuration(
                     "ssd-ovh-ns104963",
                     _THIRD_NODE_SELECTOR,
@@ -554,8 +549,8 @@ def cluster_chart(app: App) -> Chart:
                 ),
                 _satellite_configuration(
                     "ssd-optiplex",
-                    # The raw partition is Talos-owned. This selector remains inert
-                    # until its parent disk and 112GiB size are verified after reimage.
+                    # The raw partition is Talos-owned. After a reimage, verify its parent disk
+                    # and 112GiB size before labeling the node.
                     _OPTIPLEX_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("ssd", _OPTIPLEX_DATA_DEVICE)],
@@ -565,8 +560,6 @@ def cluster_chart(app: App) -> Chart:
                 # Keep the longer external-command wait scoped to this HDD satellite.
                 _satellite_configuration(
                     "hdd-ovh-ns103656",
-                    # This remains inert until the operator enables piraeus-ready after
-                    # the worker's HDD has been wiped and its physical acceptance is complete.
                     _HDD_FIRST_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("hdd", _HDD_FIRST_NODE_DATA_DEVICE)],
@@ -576,8 +569,6 @@ def cluster_chart(app: App) -> Chart:
                 ),
                 _satellite_configuration(
                     "hdd-ovh-ns103711",
-                    # This remains inert until the old HDD is wiped and its physical
-                    # layout is accepted; piraeus-ready is enabled only afterward.
                     _HDD_NEXT_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("hdd", _HDD_NEXT_NODE_DATA_DEVICE)],
@@ -587,8 +578,6 @@ def cluster_chart(app: App) -> Chart:
                 ),
                 _satellite_configuration(
                     "hdd-ovh-ns102453",
-                    # This remains inert until the old HDD is wiped and its physical
-                    # layout is accepted; piraeus-ready is enabled only afterward.
                     _HDD_LAST_NODE_SELECTOR,
                     _TALOS_SATELLITE_POD_TEMPLATE,
                     [_storage_pool("hdd", _HDD_LAST_NODE_DATA_DEVICE)],

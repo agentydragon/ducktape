@@ -109,7 +109,7 @@ func sessionWatchHub(t *testing.T, databaseURL, name string) *wakeups.Hub {
 
 func sessionWatchService(queueStore *store.Store, hub *wakeups.Hub) *Service {
 	return &Service{
-		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: hub, WatchLease: time.Minute,
+		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: hub, WatchLease: time.Minute, IdentityNames: identityNames(testExecutionIdentity()),
 	}
 }
 

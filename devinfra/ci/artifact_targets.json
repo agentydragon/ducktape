@@ -1,10 +1,5 @@
 {
   "pins": {
-    "workspace-gc": {
-      "target": "//devinfra/gc:workspace_gc_wheel",
-      "filename": "workspace_gc-0.1.0-py3-none-any.whl",
-      "release": "workspace-gc"
-    },
     "workspace-gc-native": {
       "target": "//devinfra/gc/native:release_binary",
       "filename": "workspace-gc-native",
@@ -112,10 +107,6 @@
     }
   },
   "releases": {
-    "workspace-gc": {
-      "tests": "//devinfra/gc/...",
-      "nixPackage": true
-    },
     "workspace-gc-native": {
       "tests": "//devinfra/gc/native:native_test",
       "nixPackage": true
