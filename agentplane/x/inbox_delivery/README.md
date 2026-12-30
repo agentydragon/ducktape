@@ -5,6 +5,9 @@ Can we wake a quiet worker immediately without spamming it during CI? Try the
 inputs before changing Dispatcher. These experiments are offline. They require
 no GitHub account, model or running Agentplane services.
 
+See [what other agents show](prior_art.md) for a separate comparison of
+cursor-only notices, summaries and full text.
+
 ```sh
 bazel run //agentplane/x/inbox_delivery:main_bin
 bbr test --config=rbe //agentplane/x/inbox_delivery:test_replay
