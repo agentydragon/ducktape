@@ -25,7 +25,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecSourceRe
 from cluster.cdk8s import agent_access_profiles as access, namespaces
 from cluster.cdk8s.flux import DUCKTAPE_SOURCE, NAMESPACE, Kustomization, flux_kustomization
 from cluster.cdk8s.generation import write_charts
-from cluster.cdk8s.manifest_roots import FLUX_SOURCE_ROOTS, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.plaid_mcp import finance_config
 
@@ -39,21 +39,6 @@ BRANCH = "devel"
 # writes its pins there. The hand-written bootstrap source names it too
 # (cluster/k8s/flux/flux-system/gotk-sync.yaml).
 RENDERED_BRANCH = "rendered"
-# `GitRepository.spec.timeout` for every source of this repository: the `ducktape` source below,
-# `drift_watch`'s, `flux_image_automation_ghcr`'s and the hand-written bootstrap source, which carries the
-# same 5m in cluster/k8s/flux/flux-system/gotk-sync.yaml. Measured on 2026-10-15: a bare clone is ~519 MB and
-# takes ~60 seconds, which is the default timeout, so each fetch races its deadline and usually loses.
-# `source-controller` then reports `GitOperationFailed: failed to checkout and determine revision: ... context
-# deadline exceeded` and keeps serving the last artifact it stored, which stops every generated artifact and
-# direct Kustomization from advancing with no PR at fault and nothing else saying so.
-#
-# Narrowing `sparseCheckout` does not help: it filters the checked-out working tree, not what git transfers,
-# and this CRD (source-controller v1.9.5) has no partial or shallow clone field. The history is the cost
-# (~233 MB deleted `augur`, ~121 MB deleted `adgn`, 74 revisions of MODULE.bazel.lock ~130 MB); slimming it is
-# the durable fix, and this value only makes the clone fit until then. 5m is an order of magnitude over the
-# measurement while still bounding one attempt. It is unrelated to the 2m-30m `Kustomization.spec.timeout`s,
-# which bound an apply.
-CLONE_TIMEOUT = "5m"
 _FINANCE_READER_SECRET = "finance-agent-flux"
 _FINANCE_SOURCE = "finance-agent"
 _SPEND_POLICY_APPLIER = "plaid-spend-config-applier"
@@ -128,9 +113,6 @@ def chart(app: App) -> Chart:
         metadata=k8s.ObjectMeta(name=_SPEND_POLICY_APPLIER, namespace=NAMESPACE),
         automount_service_account_token=False,
     )
-    # Intentionally sparse, like flux-system's public-repository source: the source roots
-    # the ArtifactGenerator consumes, and the paths public Kustomizations read directly,
-    # including the suspended ones' under the parked tree.
     GitRepository(
         chart,
         "source",
@@ -138,14 +120,7 @@ def chart(app: App) -> Chart:
         # The `github` Receiver (cluster/generated/flux-webhook) reconciles this source within seconds of
         # every push, so polling is only the net for a lost delivery. flux-system's source carries the
         # same interval (cluster/k8s/flux/flux-system/gotk-sync.yaml); keep the two in step.
-        spec=GitRepositorySpec(
-            interval="30m",
-            timeout=CLONE_TIMEOUT,
-            ref=GitRepositorySpecRef(branch=RENDERED_BRANCH),
-            # sparseCheckout accepts directories.
-            sparse_checkout=[f"{root}/" for root in FLUX_SOURCE_ROOTS],
-            url=REPOSITORY_URL,
-        ),
+        spec=GitRepositorySpec(interval="30m", ref=GitRepositorySpecRef(branch=RENDERED_BRANCH), url=REPOSITORY_URL),
     )
     # Only the two public control-plane CRDs in this namespace. In particular no access to
     # the controller-only SOPS key Secret, ConfigMaps, Pods, logs, exec, or writes.

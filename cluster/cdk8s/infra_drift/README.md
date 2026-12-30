@@ -98,18 +98,10 @@ Two failure modes to expect:
 
 ## Source: why a dedicated GitRepository
 
-The shared `flux-system` GitRepository sparse-checks-out only deployment paths:
-
-```text
-sparseCheckout: [cluster/k8s/, props/deploy/, tf/gitops/]
-```
-
-`cluster/terraform/` is not among them, so the runner's checkout has no such
-directory and the plan dies with
-`terraform path not found: stat …/cluster/terraform/main`. The repository owns
-`gotk-sync.yaml` despite its generated header, but adding the directory there
-would enlarge the shared artifact. `infra-drift-source` is scoped to what this
-plan reads.
+The shared Flux sources read the `rendered` branch, which holds only deployment
+files. `cluster/terraform/` is not among them, so the plan would die with
+`terraform path not found: stat …/cluster/terraform/main`. `infra-drift-source`
+reads `devel` and is scoped to what this plan reads.
 
 It uses `ignore`, not `sparseCheckout`, because `sparseCheckout` takes
 directories and this root reads a repo-root **file** (`nebula-mesh.json`).
