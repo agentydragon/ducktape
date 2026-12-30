@@ -1,6 +1,15 @@
 import { useQueries } from "@tanstack/react-query";
 import type { Thread } from "../../thread_service/api/threads_pb";
-import { type Context, createContext, type ReactNode, type JSX, useCallback, useState, useEffect } from "react";
+import {
+  type Context,
+  createContext,
+  useContext,
+  type ReactNode,
+  type JSX,
+  useCallback,
+  useState,
+  useEffect,
+} from "react";
 import { type SessionNotices, useSessionNotices } from "../notifications/session_notices";
 import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import {
@@ -63,7 +72,6 @@ interface IndexState {
   subscribe: () => () => void;
   confirmClose: ReadonlySet<string>;
   setOpenThread: (thread: { id: string; uid: string } | undefined) => void;
-  setLinkedSession: (session: string | undefined) => void;
   notices: SessionNotices;
   candidates: readonly Session[];
   items: readonly { thread: Thread; preview: string }[];
@@ -102,7 +110,6 @@ function useIndexDetails(): IndexState {
 
   // A direct URL may open a Thread outside the loaded index pages.
   const [openThread, setOpenThread] = useState<{ id: string; uid: string }>();
-  const [linkedSession, setLinkedSession] = useState<string>();
   const identities = new Set(active ? items.map(({ thread }) => thread.agent?.uid).filter(Boolean) : []);
   if (openThread) identities.add(openThread.uid);
   const sessions = useSessionInventory();
@@ -129,20 +136,11 @@ function useIndexDetails(): IndexState {
       if (status?.admission !== Admission.CLOSED) confirmClose.add(id);
     }
   }
-  if (linkedSession) {
-    linked.add(linkedSession);
-    if (
-      openThread &&
-      sessions?.sessions?.find((s) => s.sessionId === linkedSession)?.status?.admission !== Admission.CLOSED
-    )
-      confirmClose.add(openThread.id);
-  }
   const notices = useSessionNotices([...linked]);
   return {
     subscribe,
     confirmClose,
     setOpenThread,
-    setLinkedSession,
     notices,
     candidates,
     items,
@@ -181,4 +179,20 @@ export function ThreadIndexProvider({ children }: { children: ReactNode }): JSX.
       {children}
     </IndexDetails.Provider>
   );
+}
+
+// Prefer current attachments. A single stopped or declined subscription still explains delivery failures.
+export function useThreadSessions(id: string, uid: string | undefined): Session[] {
+  const details = useContext(IndexDetails);
+  if (!uid || !details) return [];
+  const current: Session[] = [];
+  const stopped: Session[] = [];
+  for (const session of details.candidates) {
+    if (session.identity?.uid !== uid) continue;
+    const matches = details.subscriptions.get(session.sessionId)?.filter((sub) => attachedID(sub) === id);
+    if (!matches?.length) continue;
+    if (matches.some((sub) => !deliveryStopped(sub) && sub.accepted !== false)) current.push(session);
+    else stopped.push(session);
+  }
+  return current.length || stopped.length !== 1 ? current : stopped;
 }
