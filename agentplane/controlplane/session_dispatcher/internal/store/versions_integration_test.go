@@ -90,7 +90,7 @@ func TestDispatchVersionCheckpointWaitsForEarlierSequenceWriter(t *testing.T) {
 		t.Fatal("acquire stable checkpoint table lock:", err)
 	}
 	var stableCheckpoint int64
-	if err := checkpointTx.QueryRowContext(ctx, "SELECT GREATEST(COALESCE((SELECT max(version) FROM dispatch_record),0),COALESCE((SELECT pruned_through FROM dispatch_watch_retention WHERE singleton),0))").Scan(&stableCheckpoint); err != nil {
+	if err := checkpointTx.QueryRowContext(ctx, "SELECT COALESCE(max(version), 0) FROM dispatch_record").Scan(&stableCheckpoint); err != nil {
 		t.Fatal("read stable checkpoint:", err)
 	}
 	if stableCheckpoint != secondVersion || rowsAtOrBelowVersion(t, ctx, checkpointTx, stableCheckpoint) != 2 {

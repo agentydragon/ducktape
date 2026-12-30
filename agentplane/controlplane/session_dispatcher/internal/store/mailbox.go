@@ -279,13 +279,6 @@ func appendMailboxEvent(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mail
 // AppendMailboxMessage appends a direct message from a verified sender. A retry under the same
 // sender and idempotency key with the same body and label returns the existing entry.
 func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, message MailboxMessage, limits MailboxLimits, caller Caller) (*MailboxEntry, error) {
-	return s.AppendMailboxMessageWithLookup(ctx, sessionID, message, limits, caller, nil)
-}
-
-// AppendMailboxMessageWithLookup resolves labels for new service messages only.
-// The lookup must be local because it runs under the same lock as replay and quota checks.
-// A workload already has both labels from its authenticated credential.
-func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID string, message MailboxMessage, limits MailboxLimits, caller Caller, lookup func() (string, string, error)) (*MailboxEntry, error) {
 	if err := requireServiceCaller(caller); err != nil {
 		return nil, err
 	}
@@ -327,12 +320,6 @@ func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID st
 				return nil, ErrMailboxEntryConflict
 			}
 			return existing, nil
-		}
-		if lookup != nil {
-			message.SenderIdentityName, message.SenderEnvironmentName, err = lookup()
-			if err != nil {
-				return nil, err
-			}
 		}
 		if message.SenderIdentityName == "" || (message.SenderEnvironmentUID != "" && message.SenderEnvironmentName == "") {
 			return nil, errors.New("missing verified sender labels")

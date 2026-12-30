@@ -24,7 +24,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -35,12 +34,6 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour}, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}, DispatcherServices: sets.New(peertls.AppURI)}
-	service.LookupSenderIdentity = func(uid string) (auth.Identity, bool, error) {
-		return auth.Identity{Name: "sender", UID: uid}, true, nil
-	}
-	service.LookupSenderEnvironment = func(uid string) (string, bool, error) {
-		return "sender-environment", uid == "sender-environment-uid", nil
-	}
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -82,23 +75,17 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 		t.Fatalf("live event frame: %v", entry)
 	}
 	label := "sender-session"
-	sent, err := client.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{SessionId: session, Message: &dispatcherpb.MailboxMessage{
-		Sender:               &identitypb.Identity{Name: "sender", Uid: "00000000-0000-4000-8000-00000000b001"},
-		SenderEnvironmentUid: "sender-environment-uid",
-		IdempotencyKey:       "k1", Body: "hello", FromSession: &label,
-	}})
-	if message := sent.GetEntry().GetMessage(); err != nil || sent.GetEntry().GetCursor() != 2 || message.GetMessageId() == "" ||
-		message.GetSenderEnvironmentName() != "sender-environment" || message.GetSenderEnvironmentUid() != "sender-environment-uid" {
-		t.Fatalf("append message: %v %v", sent, err)
+	if _, err := client.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{SessionId: session, Message: &dispatcherpb.MailboxMessage{
+		IdempotencyKey: "k1", Body: "hello", FromSession: &label,
+	}}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("message from a service caller: %v", err)
 	}
-	// A retry from another Environment of the same Identity recovers the
-	// original message without changing its sender labels.
-	replayed, err := client.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{SessionId: session, Message: &dispatcherpb.MailboxMessage{
-		Sender:               &identitypb.Identity{Uid: sent.GetEntry().GetMessage().GetSender().GetUid()},
-		SenderEnvironmentUid: "new-box", IdempotencyKey: "k1", Body: "hello", FromSession: &label,
-	}})
-	if err != nil || !proto.Equal(replayed, sent) {
-		t.Fatalf("cross-Environment receipt: %v %v", replayed, err)
+	sent, err := queueStore.AppendMailboxMessage(ctx, session, store.MailboxMessage{
+		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
+		IdempotencyKey: "k1", Body: "hello", FromSession: &label,
+	}, service.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
+	if err != nil || sent.Cursor != 2 {
+		t.Fatalf("append message: %v %v", sent, err)
 	}
 	if entry := nextEntry(); entry.GetMessage().GetBody() != "hello" || entry.GetMessage().GetFromSession() != label {
 		t.Fatalf("live message frame: %v", entry)
@@ -124,7 +111,7 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	if err != nil || current.GetStatus().GetMailbox().GetAcknowledged() != 2 || current.GetStatus().GetUnacknowledgedCount() != 0 {
 		t.Fatalf("mailbox status: %v %v", current, err)
 	}
-	sentMessage, err := client.GetMailboxMessage(ctx, &dispatcherpb.GetMailboxMessageRequest{MessageId: sent.GetEntry().GetMessage().GetMessageId()})
+	sentMessage, err := client.GetMailboxMessage(ctx, &dispatcherpb.GetMailboxMessageRequest{MessageId: sent.Content.(store.MailboxMessage).ID.String()})
 	if err != nil || !sentMessage.GetMessage().GetAcknowledged() || sentMessage.GetMessage().GetSessionId() != session {
 		t.Fatalf("sent message status: %v %v", sentMessage, err)
 	}
@@ -235,87 +222,6 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	}
 	if acknowledged := next(); acknowledged.GetUnacknowledgedCount() != 0 || acknowledged.GetMailbox().GetAcknowledged() != 1 {
 		t.Fatalf("after the acknowledgement: %v", acknowledged)
-	}
-}
-
-func TestServiceMailboxSenderUIDs(t *testing.T) {
-	ctx := admitted(t)
-	const session = "test-service-sender"
-	s, _ := testStoreWithURL(t, 5)
-	if _, err := createSession(s, ctx, session, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
-		t.Fatal(err)
-	}
-	const senderUID = "00000000-0000-4000-8000-00000000b001"
-	service := &Service{
-		Store: s, DispatcherServices: sets.New(peertls.AppURI),
-		MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 1},
-		LookupSenderIdentity: func(uid string) (auth.Identity, bool, error) {
-			return auth.Identity{Name: "sender", UID: senderUID}, uid == senderUID, nil
-		},
-		LookupSenderEnvironment: func(uid string) (string, bool, error) {
-			return "sender-box", uid == "box-uid", nil
-		},
-	}
-	send := func(sender *identitypb.Identity, name, uid, key string) (*dispatcherpb.MailboxEntry, error) {
-		response, err := service.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{
-			SessionId: session, Message: &dispatcherpb.MailboxMessage{
-				Sender: sender, SenderEnvironmentName: name, SenderEnvironmentUid: uid,
-				IdempotencyKey: key, Body: "hello",
-			},
-		})
-		return response.GetEntry(), err
-	}
-	uid := &identitypb.Identity{Uid: senderUID}
-	named := &identitypb.Identity{Name: "sender", Uid: senderUID}
-	wrong := &identitypb.Identity{Name: "wrong", Uid: senderUID}
-	service.DispatcherServices.Delete(peertls.AppURI)
-	if _, err := send(uid, "", "box-uid", "k"); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("unprivileged sender: %v", err)
-	}
-	service.DispatcherServices.Insert(peertls.AppURI)
-	if _, err := send(&identitypb.Identity{Name: "sender"}, "", "box-uid", "k"); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("missing sender UID: %v", err)
-	}
-	for _, name := range []string{"", "sender-box"} {
-		if _, err := send(named, name, "", "k"); status.Code(err) != codes.InvalidArgument {
-			t.Fatalf("missing Environment UID with label %q: %v", name, err)
-		}
-	}
-	for _, tc := range []struct {
-		sender    *identitypb.Identity
-		name, uid string
-	}{
-		{wrong, "", "box-uid"},
-		{uid, "wrong", "box-uid"},
-		{named, "sender-box", "replaced"},
-		{&identitypb.Identity{Name: "sender", Uid: "replaced"}, "", "box-uid"},
-	} {
-		if _, err := send(tc.sender, tc.name, tc.uid, "k"); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("mismatched sender %v: %v", tc, err)
-		}
-	}
-	first, err := send(uid, "", "box-uid", "k")
-	if err != nil || first.GetCursor() != 1 || !proto.Equal(first.GetMessage().GetSender(), named) ||
-		first.GetMessage().GetSenderEnvironmentName() != "sender-box" || first.GetMessage().GetSenderEnvironmentUid() != "box-uid" {
-		t.Fatalf("attribution: %v %v", first, err)
-	}
-	if _, err := send(named, "sender-box", "box-uid", "other"); status.Code(err) != codes.ResourceExhausted {
-		t.Fatalf("quota: %v", err)
-	}
-	service.LookupSenderIdentity, service.LookupSenderEnvironment = nil, nil
-	for _, ref := range []*identitypb.Identity{uid, named} {
-		if retry, err := send(ref, "sender-box", "box-uid", "k"); err != nil || !proto.Equal(first, retry) {
-			t.Fatalf("retained retry: %v %v", retry, err)
-		}
-	}
-	if retry, err := send(uid, "", "different-box", "k"); err != nil || !proto.Equal(first, retry) {
-		t.Fatalf("cross-Environment retry: %v %v", retry, err)
-	}
-	if _, err := send(wrong, "", "box-uid", "k"); status.Code(err) != codes.AlreadyExists {
-		t.Fatalf("conflicting sender: %v", err)
-	}
-	if _, err := send(uid, "wrong", "box-uid", "k"); status.Code(err) != codes.AlreadyExists {
-		t.Fatalf("conflicting Environment label: %v", err)
 	}
 }
 

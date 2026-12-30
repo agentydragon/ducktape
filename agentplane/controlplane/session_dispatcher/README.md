@@ -100,8 +100,7 @@ up to two connections per replica.
 
 ### Dispatch retention
 
-Environment deletion retains the original commands. Watch and page cursors below
-`dispatch_watch_retention.pruned_through` require a fresh snapshot.
+Environment deletion retains the original commands.
 
 The [Dispatcher schema](migrations/00077_baseline.sql) stores numeric protobuf enums
 and typed service proofs. Sessions and dispatches record `service_spiffe_id` and, for
