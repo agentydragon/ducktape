@@ -10,6 +10,4 @@ from haku.console.identity.config import AccessProfile, ConsoleConfigFile
 
 
 def config() -> ConsoleConfigFile:
-    return ConsoleConfigFile(
-        access_profiles=[AccessProfile(id="manual-review")], default_access_profile_id="manual-review"
-    )
+    return ConsoleConfigFile(access_profiles=[AccessProfile(id="manual-review")])
