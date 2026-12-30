@@ -92,8 +92,9 @@ replacing newer text. Editing a published message stays separate from new-messag
 Session rows on Home, the sidebar and Environment pages open the inspector at `/sessions/:sessionId`.
 A Thread row opens the messenger. Inspect Session and Back to Thread switch between the linked views.
 Back to Thread shows the operator’s saved title or, like the messenger, the agent’s name for an untitled Thread.
-Opening a Thread URL in a fresh tab also shows Inspect Session for each current subscription
-to that Thread, even if the Thread is outside the loaded list.
+Thread URLs contain only the Thread ID. The messenger discovers attached Sessions from subscriptions,
+even outside the loaded Thread list. A single Session’s status precedes the title; with multiple
+Sessions, each status sits beside its Inspect Session link.
 The inspector hides direct message input while checking subscriptions. With a current or pending
 Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
 the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.

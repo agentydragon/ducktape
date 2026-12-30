@@ -271,7 +271,9 @@ function sessionInventoryFrames(sessionFixtures: SessionInventoryState) {
         placementGeneration: 1n,
         identity:
           frontendConfigFlags.has("authoredThreads") &&
-          [IDLE_SESSION, ARCHIVED_SESSION].includes(session.metadata.sessionId)
+          [frontendConfigFlags.has("runningThread") ? RUNNING_SESSION : IDLE_SESSION, ARCHIVED_SESSION].includes(
+            session.metadata.sessionId
+          )
             ? { name: "public-coder", uid: "demo-coder" }
             : session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION
               ? { name: "environment-policy-identity", uid: "identity-environment-policy-identity" }

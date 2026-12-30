@@ -41,22 +41,14 @@ export function useThreadAttachment(session: string): ThreadAttachment | undefin
   return attachment;
 }
 
-export function BackToThread({
-  session,
-  id,
-  agentName,
-}: {
-  session: string;
-  id: string;
-  agentName?: string;
-}): JSX.Element {
+export function BackToThread({ id, agentName }: { id: string; agentName?: string }): JSX.Element {
   const { rows } = useOperatorThreadStates();
   const title = rows?.get(id)?.title || agentName || "Thread";
   return (
     <Anchor
       size="sm"
       component={Link}
-      to={threadPath(id, session)}
+      to={threadPath(id)}
       aria-label="Back to Thread"
       title="Back to Thread"
       style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
@@ -114,6 +106,16 @@ export function useDelivery(id: string, session: string): ThreadDelivery {
   const [observed, setObserved] = useState(false);
   const [caughtUp, setCaughtUp] = useState(false);
   const status = useOptionalStreamStatus("Thread delivery", connection);
+  // Discovery can replace or detach a Session without remounting the conversation.
+  const [target, setTarget] = useState(session);
+  if (session !== target) {
+    setTarget(session);
+    setConnection(null);
+    setDelivery(undefined);
+    setCurrentSession(undefined);
+    setObserved(false);
+    setCaughtUp(false);
+  }
   useEffect(() => {
     if (!session) return;
     let expiry: number | undefined;
@@ -127,7 +129,6 @@ export function useDelivery(id: string, session: string): ThreadDelivery {
         setDelivery(undefined);
         return;
       }
-      sessionStorage.setItem("agentplane:authored:session:" + id, session);
       const stopped = deliveryStopped(current);
       setCurrentSession(!stopped && current.accepted !== false ? session : undefined);
       setDelivery(
