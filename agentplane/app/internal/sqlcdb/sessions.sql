@@ -1,5 +1,5 @@
 -- name: GetSession :one
-SELECT id, expires_at, absolute_expires_at, payload::text,
+SELECT id, expires_at, absolute_expires_at, pending_logins,
        operator_issuer, operator_subject, operator_username,
        access_token, access_token_expires_at, refresh_token
 FROM operator_browser_session WHERE id = $1;
@@ -21,14 +21,14 @@ WHERE id IN (SELECT id FROM candidate);
 
 -- name: InsertPending :exec
 INSERT INTO operator_browser_session
-(id, expires_at, absolute_expires_at, payload) VALUES ($1, $2, $3, $4);
+(id, expires_at, absolute_expires_at, pending_logins) VALUES ($1, $2, $3, $4);
 
 -- name: DeleteSession :execrows
 DELETE FROM operator_browser_session WHERE id = $1;
 
 -- name: InsertSession :exec
 INSERT INTO operator_browser_session
-(id, expires_at, absolute_expires_at, payload, operator_issuer, operator_subject,
+(id, expires_at, absolute_expires_at, pending_logins, operator_issuer, operator_subject,
  operator_username, access_token, access_token_expires_at, refresh_token)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10);
 
@@ -36,13 +36,13 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10);
 DELETE FROM operator_browser_session WHERE expires_at <= $1;
 
 -- name: LockSession :one
-SELECT id, expires_at, absolute_expires_at, payload::text,
+SELECT id, expires_at, absolute_expires_at, pending_logins,
        operator_issuer, operator_subject, operator_username,
        access_token, access_token_expires_at, refresh_token
 FROM operator_browser_session WHERE id = $1 FOR UPDATE;
 
--- name: SetPayload :exec
-UPDATE operator_browser_session SET payload = $2 WHERE id = $1;
+-- name: SetPendingLogins :exec
+UPDATE operator_browser_session SET pending_logins = $2 WHERE id = $1;
 
 -- name: SessionExpiry :one
 SELECT expires_at FROM operator_browser_session WHERE id = $1;

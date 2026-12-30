@@ -137,20 +137,3 @@ func assertNotCreated(t *testing.T, db *sql.DB, table string) {
 		t.Fatalf("unexpected table %s exists", table)
 	}
 }
-
-func TestSessionPayloadAcceptsLegacyWritesAndEscapedNUL(t *testing.T) {
-	db := openDatabase(t)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, db, `INSERT INTO operator_browser_session (id, expires_at, absolute_expires_at, payload)
-		VALUES ('pending', now(), now(), '{}'::jsonb)`)
-	const payload = `{"attempt":{"state":"a\u0000b\ud800"}}`
-	var got string
-	if err := db.QueryRowContext(t.Context(), `UPDATE operator_browser_session SET payload=$1::json WHERE id='pending' RETURNING payload::text`, payload).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if got != payload {
-		t.Fatalf("payload = %q, want %q", got, payload)
-	}
-}
