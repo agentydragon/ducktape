@@ -1,5 +1,6 @@
--- Keep the feedback semantics of 001 while reducing intermediate row widths and
--- evaluating each head only against its own events.
+-- Source clocks and raw conclusions deliberately bypass the upstream aggregate views,
+-- which discard transitions and map skipped checks to cancellation. Each check transition
+-- uses the policy observed at that time, including changes to the policy itself.
 CREATE OR REPLACE FUNCTION cdviz.ci_feedback(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
     repository text, head_sha text, pr text, branch text,
@@ -13,6 +14,7 @@ LANGUAGE sql STABLE AS $$
 WITH lake AS MATERIALIZED (
     -- Decode each GitHub payload once, and retain only fields used below.
     SELECT timestamp AS event_at, predicate, gh.action,
+        payload #> '{customData,ci_policy}' AS ci_policy,
         gh.pull_request #>> '{head,sha}' AS pr_sha, gh.pull_request ->> 'number' AS pr_number,
         gh.pull_request #>> '{head,ref}' AS pr_branch,
         gh.pull_request ->> 'created_at' AS pr_created_at, gh.pull_request ->> 'updated_at' AS pr_updated_at,
@@ -42,26 +44,36 @@ WITH lake AS MATERIALIZED (
         completed_at text, started_at text, conclusion text)
     WHERE timestamp >= p_from - interval '1 day' AND timestamp <= p_to
 ), recent_policy AS MATERIALIZED (
-    -- Most selections have a recent policy replay. Limit the first search so a
-    -- chunk without any policy does not have to scan its entire history.
+    -- Look just before the window first. Most windows have a recent poll.
     SELECT payload #> '{customData,ci_policy}' AS data, timestamp AS observed_at
     FROM cdviz.cdevents_lake
-    WHERE timestamp <= p_to AND timestamp > p_to - interval '1 hour'
+    WHERE timestamp <= p_from AND timestamp > p_from - interval '1 hour'
         AND payload #> '{customData,ci_policy}' IS NOT NULL
     ORDER BY timestamp DESC LIMIT 1
-), policy AS MATERIALIZED (
-    -- Fall back to all older history if there is no recent replay: historical
-    -- selections and interrupted polls still use the latest available policy.
+), policy_snapshots AS (
     SELECT * FROM recent_policy
     UNION ALL
     (SELECT payload #> '{customData,ci_policy}' AS data, timestamp AS observed_at
         FROM cdviz.cdevents_lake
-        WHERE timestamp <= p_to - interval '1 hour'
+        WHERE timestamp <= p_from - interval '1 hour'
             AND payload #> '{customData,ci_policy}' IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM recent_policy)
         ORDER BY timestamp DESC LIMIT 1)
+    UNION ALL
+    SELECT ci_policy, event_at FROM lake WHERE ci_policy IS NOT NULL AND event_at > p_from
+), policies AS MATERIALIZED (
+    SELECT observed_at, COALESCE((data ->> 'supported')::boolean, false) AS supported,
+        ARRAY(SELECT DISTINCT name FROM jsonb_array_elements_text(data -> 'contexts') AS name ORDER BY name) AS contexts
+    FROM policy_snapshots
+), policy_diffs AS (
+    SELECT *, lag(contexts) OVER w AS previous_contexts, lag(supported) OVER w AS previously_supported
+    FROM policies WINDOW w AS (ORDER BY observed_at)
+), policy_periods AS MATERIALIZED (
+    -- A repeated poll updates recency without creating another status transition.
+    SELECT observed_at, lead(observed_at) OVER (ORDER BY observed_at) AS next_change, supported, contexts
+    FROM policy_diffs WHERE contexts IS DISTINCT FROM previous_contexts OR supported IS DISTINCT FROM previously_supported
 ), required AS (
-    SELECT DISTINCT jsonb_array_elements_text(data -> 'contexts') AS name FROM policy
+    SELECT DISTINCT unnest(contexts) AS name FROM policy_periods
 ), pr_events AS (
     SELECT DISTINCT repo, pr_sha AS sha,
         pr_number AS pr_number,
@@ -119,6 +131,17 @@ WITH lake AS MATERIALIZED (
     SELECT repo, run_id, name, COALESCE(attempt, '1') AS attempt, min(event_at) AS first_finished_at
     FROM jobs WHERE predicate = 'finished'
     GROUP BY repo, run_id, name, COALESCE(attempt, '1')
+), absent AS MATERIALIZED (
+    -- A run that completed without a job for a gate never produced that gate. Its
+    -- earlier requested/in_progress rows must stop marking the gate pending: a fork
+    -- head's skipped `CI` pull_request run otherwise outranks the trusted-fork run
+    -- that produced the real result. Cancellation keeps its own handling below.
+    SELECT DISTINCT r.repo, r.sha, c.name, r.id::bigint AS run_id,
+        COALESCE(r.attempt::integer, 1) AS attempt, r.event_at AS at
+    FROM runs r JOIN workflow_contexts c ON c.repo = r.repo AND c.workflow = r.name
+    LEFT JOIN finished_jobs j ON j.repo = r.repo AND j.run_id = r.id AND j.name = c.name
+        AND j.attempt = COALESCE(r.attempt, '1')
+    WHERE r.action = 'completed' AND r.conclusion IS DISTINCT FROM 'cancelled' AND j.run_id IS NULL
 ), check_events AS MATERIALIZED (
     SELECT DISTINCT j.repo, j.sha, j.name, j.run_id::bigint AS run_id,
         COALESCE(j.attempt::integer, 1) AS attempt,
@@ -155,40 +178,59 @@ WITH lake AS MATERIALIZED (
     SELECT h.head_id, e.name, e.run_id, e.attempt, e.at, e.status, e.priority
     FROM numbered_heads h JOIN check_events e ON e.repo = h.repo AND e.sha = h.sha
         AND e.at >= h.at AND e.at <= LEAST(COALESCE(h.replaced_at, p_to), p_to)
+), head_absent AS MATERIALIZED (
+    SELECT h.head_id, a.name, a.run_id, a.attempt, a.at
+    FROM numbered_heads h JOIN absent a ON a.repo = h.repo AND a.sha = h.sha
+        AND a.at >= h.at AND a.at <= LEAST(COALESCE(h.replaced_at, p_to), p_to)
 ), points AS (
     SELECT head_id, at AS point_at FROM head_events
     UNION
+    SELECT head_id, at FROM head_absent
+    UNION
+    SELECT h.head_id, p.observed_at
+    FROM numbered_heads h JOIN policy_periods p
+        ON p.observed_at BETWEEN h.at AND LEAST(COALESCE(h.replaced_at, p_to), p_to)
+    UNION
     SELECT head_id, LEAST(COALESCE(replaced_at, p_to), p_to) FROM numbered_heads
+), policy_gates AS MATERIALIZED (
+    SELECT p.observed_at, p.next_change, p.supported, cardinality(p.contexts) AS required_count, r.name
+    FROM policy_periods p LEFT JOIN LATERAL unnest(p.contexts) AS r(name) ON true
 ), point_status AS (
     -- Select the same run/attempt/event precedence as the former lateral lookup,
     -- but join on head and gate instead of rescanning all events for every point.
-    SELECT DISTINCT ON (p.head_id, p.point_at, r.name)
-        p.head_id, p.point_at, r.name, e.status
-    FROM points p LEFT JOIN required r ON true
-    LEFT JOIN head_events e ON e.head_id = p.head_id AND e.name = r.name AND e.at <= p.point_at
-    ORDER BY p.head_id, p.point_at, r.name, e.run_id DESC, e.attempt DESC, e.at DESC, e.priority DESC
+    SELECT DISTINCT ON (p.head_id, p.point_at, policy.name)
+        p.head_id, p.point_at, policy.name, e.status,
+        COALESCE(policy.required_count, 0) AS required_count, COALESCE(policy.supported, false) AS supported
+    FROM points p LEFT JOIN policy_gates policy ON policy.observed_at <= p.point_at
+        AND (policy.next_change > p.point_at OR policy.next_change IS NULL)
+    LEFT JOIN head_events e ON e.head_id = p.head_id AND e.name = policy.name AND e.at <= p.point_at
+        AND NOT EXISTS (
+            SELECT 1 FROM head_absent a WHERE a.head_id = e.head_id AND a.name = e.name
+                AND a.run_id = e.run_id AND a.attempt = e.attempt AND a.at <= p.point_at
+        )
+    ORDER BY p.head_id, p.point_at, policy.name, e.run_id DESC, e.attempt DESC, e.at DESC, e.priority DESC
 ), samples AS MATERIALIZED (
-    SELECT h.*, p.point_at, count(p.status)::integer AS observed,
+    SELECT p.head_id, p.point_at, p.required_count, p.supported, count(p.status)::integer AS observed,
         count(*) FILTER (WHERE p.status = 'green')::integer AS greens,
         count(*) FILTER (WHERE p.status = 'red')::integer AS reds,
         count(*) FILTER (WHERE p.status = 'cancelled')::integer AS cancels,
         count(*) FILTER (WHERE p.status = 'unknown')::integer AS unknowns,
         string_agg(p.name, ', ' ORDER BY p.name)
             FILTER (WHERE p.status IS NULL OR p.status NOT IN ('green', 'red', 'cancelled')) AS missing
-    FROM numbered_heads h JOIN point_status p ON p.head_id = h.head_id
-    GROUP BY h.head_id, h.repo, h.sha, h.pr_number, h.head_branch, h.at,
-        h.start_clock, h.replaced_at, h.ambiguous, p.point_at
+    FROM point_status p
+    GROUP BY p.head_id, p.point_at, p.required_count, p.supported
 ), history AS (
-    SELECT repo, sha, pr_number, head_branch, at, start_clock, replaced_at, ambiguous,
-        min(point_at) FILTER (WHERE reds > 0 AND NOT ambiguous
-            AND COALESCE((SELECT (data ->> 'supported')::boolean FROM policy), false)) AS red_at,
-        min(point_at) FILTER (WHERE greens = (SELECT count(*) FROM required)
-            AND greens > 0 AND NOT ambiguous
-            AND COALESCE((SELECT (data ->> 'supported')::boolean FROM policy), false)) AS green_at
-    FROM samples GROUP BY repo, sha, pr_number, head_branch, at, start_clock, replaced_at, ambiguous
+    SELECT h.*,
+        CASE WHEN NOT h.ambiguous THEN v.red_at END AS red_at,
+        CASE WHEN NOT h.ambiguous THEN v.green_at END AS green_at
+    FROM numbered_heads h JOIN (
+        SELECT head_id,
+            min(point_at) FILTER (WHERE reds > 0 AND supported) AS red_at,
+            min(point_at) FILTER (WHERE greens = required_count AND greens > 0 AND supported) AS green_at
+        FROM samples GROUP BY head_id
+    ) v USING (head_id)
 ), latest AS (
-    SELECT DISTINCT ON (repo, sha, pr_number, at) * FROM samples
-    ORDER BY repo, sha, pr_number, at, point_at DESC
+    SELECT DISTINCT ON (head_id) * FROM samples ORDER BY head_id, point_at DESC
 )
 SELECT h.repo, h.sha, h.pr_number, h.head_branch, h.at, h.start_clock, h.replaced_at,
     h.red_at, h.green_at,
@@ -196,17 +238,15 @@ SELECT h.repo, h.sha, h.pr_number, h.head_branch, h.at, h.start_clock, h.replace
         WHEN h.green_at IS NOT NULL THEN 'green' END,
     extract(epoch FROM (LEAST(h.red_at, h.green_at) - h.at)),
     extract(epoch FROM (h.red_at - h.at)), extract(epoch FROM (h.green_at - h.at)),
-    CASE WHEN h.ambiguous OR NOT COALESCE((SELECT (data ->> 'supported')::boolean FROM policy), false)
-            OR (SELECT count(*) FROM required) = 0 THEN 'unknown'
+    CASE WHEN h.ambiguous OR NOT l.supported OR l.required_count = 0 THEN 'unknown'
         WHEN l.reds > 0 THEN 'red'
-        WHEN l.greens = (SELECT count(*) FROM required) THEN 'green'
+        WHEN l.greens = l.required_count THEN 'green'
         WHEN h.replaced_at <= p_to THEN 'superseded'
         WHEN l.unknowns > 0 THEN 'unknown'
         WHEN l.cancels > 0 THEN 'cancelled' ELSE 'pending' END,
-    l.observed, (SELECT count(*)::integer FROM required),
+    l.observed, l.required_count,
     CASE WHEN h.ambiguous THEN 'ambiguous PR head order' ELSE l.missing END,
-    (SELECT observed_at FROM policy),
+    (SELECT max(observed_at) FROM policies WHERE observed_at <= l.point_at),
     'https://github.com/' || h.repo || '/commit/' || h.sha
-FROM history h JOIN latest l
-    ON l.repo = h.repo AND l.sha = h.sha AND l.pr_number IS NOT DISTINCT FROM h.pr_number AND l.at = h.at;
+FROM history h JOIN latest l USING (head_id);
 $$;

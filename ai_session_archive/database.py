@@ -178,25 +178,12 @@ class CodexTitleCandidateRow(Base):
     field: Mapped[str] = mapped_column(String(20), nullable=False)
     value: Mapped[str] = mapped_column(String, nullable=False)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    # No FK: backfill must not acquire source-row locks while holding the machine
-    # lock. Older metadata writers lock the snapshot before their trigger runs.
+    # No FK: its check would lock the snapshot row while the trigger holds the machine lock.
     snapshot_id: Mapped[str] = mapped_column(String(64), nullable=False)
     __table_args__ = (
         CheckConstraint("field IN ('title', 'session_kind')", name="ck_codex_title_candidates_field"),
         Index("idx_codex_title_candidates_machine_native", "machine_id", "native_session_id"),
     )
-
-
-class CodexTitleBackfillRow(Base):
-    """Retained migration state for existing databases and older importer rollback."""
-
-    __tablename__ = "codex_title_backfill"
-
-    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="RESTRICT"), primary_key=True)
-    snapshot_id: Mapped[str | None] = mapped_column(String(64))
-    native_session_id: Mapped[str | None] = mapped_column(String)
-    latest_snapshot_seeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    complete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class FileVersionRow(Base):

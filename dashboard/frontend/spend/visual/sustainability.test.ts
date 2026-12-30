@@ -4,7 +4,7 @@ import { vi } from "vitest";
 
 import { visual } from "../../../../testing/frontend_visual/visual_page";
 import { deferred } from "../../../../util/frontend/testing/deferred";
-import { desktop, expectFitsWidth, expectTooltip, phone } from "./page_checks";
+import { desktop, expectFitsWidth, expectTooltip, fitViewportToPage, phone } from "./page_checks";
 import type {} from "./sustainability.fixture";
 import { onlyWindow, serveWindows, type Scenario } from "./sustainability_data";
 
@@ -289,6 +289,7 @@ for (const viewport of viewports) {
     await expect(gaugeOf(page)).toContainText("4.5%");
     await expect(gaugeOf(page)).toContainText("$56,262");
     await expect(text(page.getByRole("region", { name: "Spending in this window" }), "$12,200")).toBeVisible();
+    await fitViewportToPage(page);
     await hoverCenter(historyOf(page).getByRole("img", { name: WITH_TAXES }));
     await expect(page.getByRole("tooltip", { name: "History ending October 14, 2026" })).toContainText(
       "Provisional point: a reversal is unverified"

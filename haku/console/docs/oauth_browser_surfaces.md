@@ -1,8 +1,8 @@
 # OAuth browser surfaces
 
-The Console no longer accepts MCP OAuth authorization or callback requests and no longer serves
-the browser Agent-enrollment ceremony those requests initiated. Existing Agent and OAuth credential
-records remain durable; Operators can inspect Agents and change eligible access profiles in Settings.
+The Console's only OAuth flow is Operator login; it issues no Agent credentials. Agent and OAuth
+credential records are durable history; Operators can inspect Agents and change eligible access
+profiles in Settings.
 
 | Surface                 | Owner           | Reason                                                                                            |
 | ----------------------- | --------------- | ------------------------------------------------------------------------------------------------- |

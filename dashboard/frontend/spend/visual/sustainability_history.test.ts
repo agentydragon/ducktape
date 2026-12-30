@@ -3,7 +3,7 @@ import { expect } from "playwright/test";
 import { vi } from "vitest";
 
 import { visual } from "../../../../testing/frontend_visual/visual_page";
-import { desktop, expectFitsWidth, expectTooltip, narrowPhone, phone } from "./page_checks";
+import { desktop, expectFitsWidth, expectTooltip, fitViewportToPage, narrowPhone, phone } from "./page_checks";
 import { dashboard, type Scenario } from "./sustainability_data";
 import type {} from "./sustainability_history.fixture";
 
@@ -51,6 +51,7 @@ for (const viewport of [desktop, phone, narrowPhone]) {
   visual(`sustainability-shared-history-tooltip-${viewport.width}`, viewport, async (page, capture) => {
     const { history, canvas } = await openHistory(page, "single_point");
     const tooltip = page.getByRole("tooltip", { name: "History ending October 14, 2026" });
+    await fitViewportToPage(page);
     await canvas.hover();
     await expectTooltip(tooltip);
     for (const [xFraction, yFraction] of [

@@ -1,30 +1,18 @@
 Props Alembic migrations
 =======================
 
-20261017000000 is the squashed, frozen final schema through the former chain's
-last revision of the same name. A database already at that revision applies no
-DDL or data changes. An older deployed database must first upgrade with an image
-containing the old chain; never stamp it forward to hide missing migrations.
+20261017000000 is the baseline: the whole schema as explicit Alembic/SQLAlchemy
+definitions, including functions, triggers, materialized views, constraints, RLS
+policies, grants, evaluator role setup and default privileges. A fresh database gets
+a new agent-role salt and a populated (empty) examples view.
 
-The baseline uses explicit Alembic/SQLAlchemy definitions for the final schema, without intermediate tables or
-historical data rewrites. It preserves functions, triggers, materialized views,
-constraints, RLS policies, grants, evaluator role setup and default privileges.
-Fresh databases get a new agent-role salt and a populated (empty) examples view.
-Downgrade-to-base retains the original baseline's destructive public-schema drop;
-it is not a route back to an intermediate revision. No deployed DB is reset.
+A database below the baseline must first upgrade with code from before the squash,
+aada581044.
+Never stamp it forward to hide missing migrations. Downgrade-to-base drops the public
+schema.
 
-The baseline includes startup_failed in the run status enum. For a local database or backup
-at 20260926000000, run the pre-squash image through 20261017000000 before switching.
+test_schema_baseline checks that an at-head upgrade preserves the schema dump, object
+OIDs and salt, using only an isolated PostgreSQL testcontainer.
 
-Dumps are independent test evidence, not migration code.
-
-Provenance: schema-only CI artifact from the original chain at f481072738,
-BuildBuddy invocation 529ec531-065b-5cdc-b113-51a1b6d56572,
-//props/db/migrations:test_schema_baseline, test.outputs/props_schema.sql.
-The original test compared a normalized dump digest against that independent
-capture. The current test checks that an at-head upgrade preserves the schema
-dump, object OIDs and salt, using only an isolated PostgreSQL testcontainer.
-
-Future schema changes are ordinary child revisions. The squash equivalence check
-is landing evidence, not a requirement to freeze this schema forever. Specimen
+Schema changes are ordinary child revisions. Specimen
 snapshots are not part of this migration tree.

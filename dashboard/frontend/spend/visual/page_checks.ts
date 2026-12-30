@@ -17,6 +17,15 @@ export async function expectTooltip(tooltip: Locator): Promise<void> {
   await inViewport(tooltip);
 }
 
+/** Grows the viewport to the page before a hover opens a tooltip.
+ *
+ * A capture taller than the viewport resizes it, which can move the chart from under the pointer.
+ */
+export async function fitViewportToPage(page: Page): Promise<void> {
+  const [width, height] = await page.evaluate(() => [window.innerWidth, document.documentElement.scrollHeight]);
+  await page.setViewportSize({ width, height });
+}
+
 /** Opens a Mantine accordion item. The mount turns its height transition off. */
 export async function openDisclosure(control: Locator): Promise<void> {
   await control.click();

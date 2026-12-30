@@ -247,19 +247,16 @@ py_library(
 )
 
 py_test(
-    name = "test_capture_migration",
+    name = "test_migrations",
     size = "medium",
-    srcs = ["test_capture_migration.py"],
+    srcs = ["test_migrations.py"],
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
         ":link_store",
-        ":models",
         "//:conftest",
-        "//util:alembic_upgrade",
         "//util:db_url",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],

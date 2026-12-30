@@ -1,4 +1,4 @@
-"""The console's CNPG Postgres: the distributed approval ledger for MCP tool calls.
+"""The console's CNPG Postgres: Operator and Agent identity, and Operator login flows.
 
 This shares the `haku-console` Kustomization with the migration Job and the console
 workloads that read the `<cluster>-app` Secret CNPG mints, so nothing orders them behind

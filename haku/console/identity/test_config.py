@@ -8,14 +8,10 @@ from pydantic import ValidationError
 
 from haku.console.identity.config import ConsoleConfigFile
 
-_CONFIG = {"access_profiles": [{"id": "manual"}], "default_access_profile_id": "manual"}
 
-
-def test_profile_catalog_rejects_duplicates_and_missing_default() -> None:
+def test_profile_catalog_rejects_duplicates() -> None:
     with pytest.raises(ValidationError):
-        ConsoleConfigFile.model_validate({**_CONFIG, "access_profiles": [{"id": "manual"}, {"id": "manual"}]})
-    with pytest.raises(ValidationError):
-        ConsoleConfigFile.model_validate({**_CONFIG, "default_access_profile_id": "missing"})
+        ConsoleConfigFile.model_validate({"access_profiles": [{"id": "manual"}, {"id": "manual"}]})
 
 
 if __name__ == "__main__":

@@ -45,11 +45,7 @@ func TestCommandSocketRejectsOtherProcess(t *testing.T) {
 }
 
 func TestCommandTimeoutArgs(t *testing.T) {
-	defaults := DefaultCommandTimeouts()
-	if len(defaults.Args()) != 0 {
-		t.Fatal("default policy changed rollback argv")
-	}
-	for _, want := range []CommandTimeouts{defaults, {Startup: 41 * time.Second, Message: 250 * time.Millisecond, Fence: 2 * time.Minute}} {
+	for _, want := range []CommandTimeouts{DefaultCommandTimeouts(), {Startup: 41 * time.Second, Message: 250 * time.Millisecond, Fence: 2 * time.Minute}} {
 		var got CommandTimeouts
 		flags := flag.NewFlagSet("command-helper", flag.ContinueOnError)
 		got.BindFlags(flags)

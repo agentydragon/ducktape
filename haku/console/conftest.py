@@ -75,7 +75,7 @@ class StubOAuth:
 def console_settings(migrated_db_url: str, tmp_path: Path, **overrides: Any) -> Settings:
     """Load the same profile catalog for TestClient and real HTTP server tests."""
     config = tmp_path / "console_default.yaml"
-    config.write_text("access_profiles: [{id: no_auto_approval}]\ndefault_access_profile_id: no_auto_approval\n")
+    config.write_text("access_profiles: [{id: no_auto_approval}]\n")
     defaults: dict[str, Any] = {
         "config_file": config,
         "haku_ui_url": "https://haku-ui.test",

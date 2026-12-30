@@ -131,7 +131,7 @@ func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fe
 			}
 		}
 		if changed {
-			return g.publication.Publish(ctx, tx, commit.AppID, publication.Changes{
+			return publication.Publish(ctx, tx, commit.AppID, publication.Changes{
 				CIEvent: event, Revisions: []publication.Revision{{RepositoryID: commit.Subject.RepositoryID, SHA: lease.HeadSHA}},
 			})
 		}
@@ -208,7 +208,7 @@ func (g *State) CompleteReviews(ctx context.Context, lease RefreshLease, fence A
 			return err
 		}
 		if changed {
-			return g.publication.Publish(ctx, tx, review.AppID, publication.ForSubject(publication.Subject(review.Subject)))
+			return publication.Publish(ctx, tx, review.AppID, publication.ForSubject(publication.Subject(review.Subject)))
 		}
 		return nil
 	})
@@ -305,7 +305,7 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence A
 			}
 			changes.Bases = changes.Subjects
 		}
-		return g.publication.Publish(ctx, tx, fence.Key.AppID, changes)
+		return publication.Publish(ctx, tx, fence.Key.AppID, changes)
 	})
 	if err == nil && tally != nil {
 		tally.record(ctx)

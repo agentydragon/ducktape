@@ -12,14 +12,12 @@ from model_catalog.catalog import (
     ANTHROPIC_SUBSCRIPTION_ROUTES,
     CHATGPT_RESPONSES,
     CHATGPT_RESPONSES_ROUTES,
-    GEMINI_EMBEDDING_ALIAS,
     GEMINI_EMBEDDING_ROUTES,
     HIDDEN_ALIASES,
     SERVED_ROUTES,
     EmbeddingLimits,
     Model,
     Route,
-    RouteAlias,
     TokenLimits,
 )
 from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LANES
@@ -28,10 +26,8 @@ from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LAN
 def test_catalog_has_unique_ids_and_aliases_reference_served_routes() -> None:
     by_id = {route.id: route for route in SERVED_ROUTES}
     assert len(by_id) == len(SERVED_ROUTES)
-    for alias in (*HIDDEN_ALIASES, GEMINI_EMBEDDING_ALIAS):
+    for alias in HIDDEN_ALIASES:
         assert by_id[alias.target.id] == alias.target
-    assert GEMINI_EMBEDDING_ALIAS.target == GEMINI_EMBEDDING_ROUTES[0]
-    assert GEMINI_EMBEDDING_ALIAS.id not in {route.id for route in GEMINI_EMBEDDING_ROUTES}
 
 
 def test_staging_picker_does_not_widen_its_key() -> None:
@@ -88,13 +84,12 @@ def test_unknown_limits_are_not_invented_or_published(publish_limits: bool) -> N
         assert not {"max_input_tokens", "max_output_tokens", "max_tokens"} & model_entry(route)["model_info"].keys()
 
 
-@pytest.mark.parametrize("entry", [*GEMINI_EMBEDDING_ROUTES, GEMINI_EMBEDDING_ALIAS])
-def test_embedding_input_aliases_follow_the_declaration_without_output_limits(entry: Route | RouteAlias) -> None:
-    original = model_entry(entry)
+@pytest.mark.parametrize("route", GEMINI_EMBEDDING_ROUTES)
+def test_embedding_input_aliases_follow_the_declaration_without_output_limits(route: Route) -> None:
+    original = model_entry(route)
     assert "truncate" not in original["litellm_params"]
-    route = entry.target if isinstance(entry, RouteAlias) else entry
     changed = replace(route, model=replace(route.model, limits=EmbeddingLimits(max_input_tokens=12345)))
-    projected = model_entry(replace(entry, target=changed) if isinstance(entry, RouteAlias) else changed)
+    projected = model_entry(changed)
     assert projected["model_name"] == original["model_name"]
     assert projected["litellm_params"] == original["litellm_params"]
     assert projected["model_info"] == {"mode": "embedding", "max_input_tokens": 12345, "max_tokens": 12345}
@@ -110,7 +105,7 @@ def test_published_limit_kinds_must_match_the_route_mode() -> None:
 
 
 def test_missing_display_name_is_not_prettified_from_a_slug() -> None:
-    route = next(route for route in SERVED_ROUTES if isinstance(route, Route))
+    route = SERVED_ROUTES[0]
     with pytest.raises(ValueError, match="no display name"):
         _ = replace(route, model=Model("unknown-model")).display_name
 

@@ -27,11 +27,6 @@ data "aws_route53_zone" "zone" {
 }
 
 # Domain registration — delegate to Route 53 nameservers
-import {
-  to = aws_route53domains_registered_domain.allegedly_works
-  id = "allegedly.works"
-}
-
 resource "aws_route53domains_registered_domain" "allegedly_works" {
   domain_name = local.domain
 

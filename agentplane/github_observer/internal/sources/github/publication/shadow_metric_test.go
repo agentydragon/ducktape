@@ -8,23 +8,17 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
-func TestShadowCountersSeparateRoutingPredictions(t *testing.T) {
+func TestShadowCounterRecordsPredictionAndMatch(t *testing.T) {
 	reader := metrics.Global(t)
-	Adapter{Mode: "shadow"}.ObservePage(t.Context(), true, false)
-	Adapter{Mode: "targeted"}.ObservePage(t.Context(), false, true)
+	ObservePage(t.Context(), false, true)
+	const name = "agentplane_github_observer_event_shadow_pages_total"
 	export := metrics.Collect(t, reader)
-	for name, candidate := range map[string]bool{
-		"agentplane_github_observer_shadow_pages_total":       true,
-		"agentplane_github_observer_event_shadow_pages_total": false,
-	} {
-		sum, ok := export[name].Data.(metricdata.Sum[int64])
-		if !ok || len(sum.DataPoints) != 1 {
-			t.Fatalf("%s: want one counter point, got %v", name, export[name].Data)
-		}
-		point := sum.DataPoints[0]
-		want := attribute.NewSet(attribute.Bool("candidate", candidate), attribute.Bool("matched", !candidate))
-		if point.Value != 1 || !point.Attributes.Equals(&want) {
-			t.Errorf("%s: got %v, want one page with %v", name, point, want)
-		}
+	sum, ok := export[name].Data.(metricdata.Sum[int64])
+	if !ok || len(sum.DataPoints) != 1 {
+		t.Fatalf("want one counter point, got %v", export[name].Data)
+	}
+	want := attribute.NewSet(attribute.Bool("candidate", false), attribute.Bool("matched", true))
+	if point := sum.DataPoints[0]; point.Value != 1 || !point.Attributes.Equals(&want) {
+		t.Errorf("got %v, want one page with %v", point, want)
 	}
 }

@@ -102,9 +102,6 @@ def github_secrets_sync_secrets(
         NAME,
         directory,
         wait=None,
-        # CLEANUP: restore pruning after ESO owns flux-system/github-secrets-sync-pat
-        # and the old SOPS inventory entry has been retired safely.
-        prune=False,
         timeout="2m",
         depends_on=flux_kustomization_depends_on_many(external_secrets_operator),
         health_checks=health_checks,

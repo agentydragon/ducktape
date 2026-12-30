@@ -33,11 +33,7 @@ func (d CommandTimeouts) Validate() error {
 }
 
 // Args and BindFlags carry the policy to both execution-service subprocess modes.
-// Keep the original argv for images using the rollout defaults.
 func (d CommandTimeouts) Args() []string {
-	if d == DefaultCommandTimeouts() {
-		return nil
-	}
 	return []string{"--command-startup", d.Startup.String(), "--command-message", d.Message.String(), "--command-fence", d.Fence.String()}
 }
 

@@ -10,7 +10,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
@@ -253,8 +252,8 @@ func TestHistoricalCIFactsMatchLatePRAssociationAcrossWorkerRestart(t *testing.T
 	g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(commitA), labelled("association"))
 
 	// Recreate the source objects as a restarted worker would; its only state is the committed database.
-	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability, publication.Adapter{})
-	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox, publication.Adapter{})
+	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability)
+	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox)
 	g.reconcileAll(t, sub)
 	g.requireDelivered(t, "failure", "success", "association")
 
@@ -324,13 +323,14 @@ func TestCIDeliveriesWithTheirOwnSubjectReferencesAssociateCommits(t *testing.T)
 }
 
 func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
-	g := routedFixture(t, "shadow")
+	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"completed"}})
 	// The subject's history of commits is longer than a page, and predates the subscription.
 	for i := range DeliveryPageSize + 2 {
 		g.deliver(t, "pull_request", withAction("synchronize"), onPullRequest(7), atCommit(fmt.Sprintf("%040x", i)))
 	}
 	sub := g.follow(t, source)
+	g.parkFollowers(t)
 	g.deliver(t, "check_run", withAction("created"), atCommit(fmt.Sprintf("%040x", 1)), labelled("not completed"))
 	for i := range DeliveryPageSize + 2 {
 		g.deliver(t, "check_run", withAction("completed"), atCommit(fmt.Sprintf("%040x", 1)), labelled(fmt.Sprint("check run ", i)))

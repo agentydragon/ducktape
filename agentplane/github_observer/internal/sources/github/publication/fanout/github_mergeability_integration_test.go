@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	githubtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
@@ -220,7 +219,7 @@ func TestPendingMergeabilityRetrySurvivesStateReconstructionAndKeepsLastResult(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability, publication.Adapter{})
+	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability)
 	reconstructed, err := g.state.Subject(t.Context(), sub.Subject)
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +259,7 @@ func TestUnknownRetryAttemptSurvivesReacquireWebhookAndResetsOnRefChange(t *test
 	g.assertPullRequestRetry(t, sub, 5*time.Second, 1)
 
 	// Process restart preserves both the pending deadline and the tuple's next retry step.
-	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability, publication.Adapter{})
+	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability)
 	lease, err := g.state.Acquire(t.Context(), sub.Subject)
 	if lease != nil || err != nil {
 		t.Fatalf("refresh before pending deadline = %v, %v; want no lease", lease, err)

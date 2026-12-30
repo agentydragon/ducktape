@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -18,13 +16,12 @@ type Coordinator struct {
 	subscriptions *subscriptionstore.Store
 	// mailbox receives the events the Session Dispatcher stores for each Session.
 	mailbox        mailbox.Appender
-	publication    publication.Adapter
 	receiptMetrics *receiptMetrics
 	passMetrics    *passMetrics
 }
 
-func New(db *sql.DB, runner *transaction.Runner, subscriptions *subscriptionstore.Store, mailbox mailbox.Appender, publisher publication.Adapter) *Coordinator {
-	return &Coordinator{db: db, runner: runner, subscriptions: subscriptions, mailbox: mailbox, publication: publisher}
+func New(db *sql.DB, runner *transaction.Runner, subscriptions *subscriptionstore.Store, mailbox mailbox.Appender) *Coordinator {
+	return &Coordinator{db: db, runner: runner, subscriptions: subscriptions, mailbox: mailbox}
 }
 
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }

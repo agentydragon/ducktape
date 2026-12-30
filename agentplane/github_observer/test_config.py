@@ -68,10 +68,7 @@ def _violations(settings: config_pb2.Settings) -> set[str]:
             _settings(
                 github=config_pb2.GitHub(
                     app=config_pb2.GitHubApp(
-                        app_id=1,
-                        wake_policy=config_pb2.WAKE_MODE_TARGETED,
-                        freshness=Duration(seconds=900),
-                        pr_repair_interval=Duration(seconds=900),
+                        app_id=1, freshness=Duration(seconds=900), pr_repair_interval=Duration(seconds=900)
                     )
                 )
             ),
@@ -109,7 +106,7 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             id="another dispatcher server",
         ),
         pytest.param(
-            _settings(github=config_pb2.GitHub(app=config_pb2.GitHubApp(wake_policy=config_pb2.WAKE_MODE_SHADOW))),
+            _settings(github=config_pb2.GitHub(app=config_pb2.GitHubApp(freshness=Duration(seconds=900)))),
             "required",
             id="App setting without app_id",
         ),

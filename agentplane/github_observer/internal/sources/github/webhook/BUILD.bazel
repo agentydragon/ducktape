@@ -32,7 +32,6 @@ go_test(
     deps = [
         "//agentplane/github_observer:config_go_proto",
         "//agentplane/github_observer/internal/mailbox/testing",
-        "//agentplane/github_observer/internal/sources/github/publication",
         "//agentplane/github_observer/internal/sources/github/publication/fanout",
         "//agentplane/github_observer/internal/sources/github/state",
         "//agentplane/github_observer/internal/subscriptionstore",

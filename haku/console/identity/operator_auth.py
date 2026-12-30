@@ -353,9 +353,6 @@ async def callback(request: Request) -> Response:
         "operator_id": str(identity.operator_id),
         "identity_id": str(identity.identity_id),
         "username": username,
-        # CLEANUP(added 2026-11-07): Remove after the minimum supported rollback image no longer
-        # requires this field to accept newly issued session cookies.
-        "browser_session_id": secrets.token_urlsafe(32),
         # An absolute deadline signed into the payload itself, so the authorization cannot outlive
         # Authentik reauthentication however the cookie's own lifetime is managed. `/auth/me`
         # reports it, so the shell can warn instead of letting a background request fail.

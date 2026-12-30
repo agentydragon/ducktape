@@ -12266,7 +12266,6 @@ data:
     github:
       app:
         app_id: 5188971
-        wake_policy: WAKE_MODE_TARGETED
         api_url: https://api.github.com/
         request_timeout: 5s
         api_version: "2022-11-28"
