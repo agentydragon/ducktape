@@ -188,6 +188,15 @@ export async function runVisualCase(caseId: string, viewport: Viewport, body: Vi
     const asset = (name: string) => fs.readFileSync(join(assets, name), "utf8");
     await context.addInitScript(`(() => { ${asset("frozen_clock.js")} frozenClock(1738411200000);
 window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
+    // Pages show some UUIDs they mint. Count in session storage, so a reloaded page mints new ones.
+    await context.addInitScript(() => {
+      crypto.randomUUID = () => {
+        const next = Number(sessionStorage.getItem("visual-uuid-count") ?? "0") + 1;
+        sessionStorage.setItem("visual-uuid-count", String(next));
+        // The composer names its drafts by a UUID without its last digits, so those can't hold the count.
+        return `${next.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+      };
+    });
     const page = await context.newPage();
     const errors: Error[] = [];
     page.on("pageerror", (e) => errors.push(e));
