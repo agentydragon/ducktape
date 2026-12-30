@@ -14,7 +14,8 @@
 # option is not supported on this plan. Please upgrade to Enterprise" — so we
 # go straight to active. The required check contexts were verified as
 # exact matches against real PR heads (`bazel-ci / Test & Build`,
-# `Lint and syntax checks`, and `Build artifacts + imports check`),
+# `Lint and syntax checks`, `Build artifacts + imports check`, and
+# `rendered-manifests / Result`),
 # and the bypass actors match the previously-active main-only ruleset, so the
 # active config is proven.
 #
@@ -104,6 +105,11 @@ resource "github_repository_ruleset" "default_branch_protection" {
       }
       required_check {
         context = "Build artifacts + imports check"
+      }
+      # render-manifests.yml's gate job, named `rendered-manifests` by both of its
+      # callers (rendered-manifests.yml and trusted-fork-pr-ci.yml).
+      required_check {
+        context = "rendered-manifests / Result"
       }
       strict_required_status_checks_policy = false
     }
