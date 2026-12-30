@@ -36,8 +36,8 @@ export async function attachments(sessionId: string, signal?: AbortSignal): Prom
   }
 }
 
-export function deliveryStopped(s: MailboxSubscription): boolean {
-  return s.cancelled || (!!s.expiresAt && Number(s.expiresAt.seconds) * 1000 <= Date.now());
+export function deliveryStopped(s: MailboxSubscription, now: number = Date.now()): boolean {
+  return s.cancelled || (!!s.expiresAt && Number(s.expiresAt.seconds) * 1000 <= now);
 }
 
 export function currentAttachment(items: MailboxSubscription[]): MailboxSubscription | undefined {

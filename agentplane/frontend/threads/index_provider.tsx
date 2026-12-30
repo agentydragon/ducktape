@@ -12,16 +12,13 @@ import {
 } from "react";
 import { type SessionNotices, useSessionNotices } from "../notifications/session_notices";
 import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
-import {
-  type Session,
-  type MailboxSubscription,
-  SessionStatus_Admission as Admission,
-} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import type { Session, MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { useThreadInventory } from "./inventory";
 import { useSessionInventory } from "../sessions/live";
 import { attachedID, deliveryStopped } from "../thread_sessions/attachments";
+import { selectThreadAttachments, type ThreadAttachmentSelection } from "./attachment_selection";
 import { readThread } from "./client";
 
 // One watch per candidate Session, independent of how many loaded Threads share its Identity.
@@ -74,7 +71,7 @@ interface IndexState {
   setOpenThread: (thread: { id: string; uid: string } | undefined) => void;
   notices: SessionNotices;
   candidates: readonly Session[];
-  items: readonly { thread: Thread; preview: string }[];
+  items: readonly { thread: Thread; preview: string; attachments: ThreadAttachmentSelection }[];
   subscriptions: ReadonlyMap<string, MailboxSubscription[]>;
   report: (session: string, items: MailboxSubscription[] | null) => void;
 }
@@ -100,17 +97,9 @@ function useIndexDetails(): IndexState {
       queryFn: ({ signal }: { signal: AbortSignal }) => readPreview(thread.threadId, signal),
     })),
   });
-  const items = threads.map((thread, i) => ({
-    thread,
-    preview:
-      thread.lastChange === 0n
-        ? "No messages yet"
-        : (previews[i]?.data ?? (previews[i]?.error ? "Preview unavailable" : "")),
-  }));
-
   // A direct URL may open a Thread outside the loaded index pages.
   const [openThread, setOpenThread] = useState<{ id: string; uid: string }>();
-  const identities = new Set(active ? items.map(({ thread }) => thread.agent?.uid).filter(Boolean) : []);
+  const identities = new Set(active ? threads.map((thread) => thread.agent?.uid).filter(Boolean) : []);
   if (openThread) identities.add(openThread.uid);
   const sessions = useSessionInventory();
   const candidates = (sessions?.sessions ?? []).filter((s) => identities.has(s.identity?.uid));
@@ -123,18 +112,31 @@ function useIndexDetails(): IndexState {
       return next;
     });
   }, []);
+  const now = Date.now();
+  const items = threads.map((thread, i) => ({
+    thread,
+    preview:
+      thread.lastChange === 0n
+        ? "No messages yet"
+        : (previews[i]?.data ?? (previews[i]?.error ? "Preview unavailable" : "")),
+    attachments: selectThreadAttachments(thread.threadId, thread.agent?.uid, candidates, subscriptions, now),
+  }));
+
   // One mailbox watch per linked Session across both lists and the open conversation.
-  const visible = new Set(active ? threads.map((thread) => thread.threadId) : []);
-  if (openThread) visible.add(openThread.id);
   const linked = new Set<string>();
   const confirmClose = new Set<string>();
-  for (const { sessionId, status } of candidates) {
-    for (const sub of subscriptions.get(sessionId) ?? []) {
-      const id = attachedID(sub);
-      if (!id || !visible.has(id) || deliveryStopped(sub) || sub.accepted === false) continue;
-      linked.add(sessionId);
-      if (status?.admission !== Admission.CLOSED) confirmClose.add(id);
-    }
+  function registerAttachments(id: string, attachments: ThreadAttachmentSelection) {
+    for (const { sessionId } of attachments.current) linked.add(sessionId);
+    if (attachments.confirmClose) confirmClose.add(id);
+  }
+  if (active) {
+    for (const { thread, attachments } of items) registerAttachments(thread.threadId, attachments);
+  }
+  if (openThread) {
+    registerAttachments(
+      openThread.id,
+      selectThreadAttachments(openThread.id, openThread.uid, candidates, subscriptions, now)
+    );
   }
   const notices = useSessionNotices([...linked]);
   return {
@@ -181,18 +183,8 @@ export function ThreadIndexProvider({ children }: { children: ReactNode }): JSX.
   );
 }
 
-// Prefer current attachments. A single stopped or declined subscription still explains delivery failures.
 export function useThreadSessions(id: string, uid: string | undefined): Session[] {
   const details = useContext(IndexDetails);
   if (!uid || !details) return [];
-  const current: Session[] = [];
-  const stopped: Session[] = [];
-  for (const session of details.candidates) {
-    if (session.identity?.uid !== uid) continue;
-    const matches = details.subscriptions.get(session.sessionId)?.filter((sub) => attachedID(sub) === id);
-    if (!matches?.length) continue;
-    if (matches.some((sub) => !deliveryStopped(sub) && sub.accepted !== false)) current.push(session);
-    else stopped.push(session);
-  }
-  return current.length || stopped.length !== 1 ? current : stopped;
+  return selectThreadAttachments(id, uid, details.candidates, details.subscriptions, Date.now()).messenger;
 }

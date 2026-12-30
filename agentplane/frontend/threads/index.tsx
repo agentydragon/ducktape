@@ -17,7 +17,8 @@ import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive } from "../sessions/live";
 import { sessionDisplayStatus, sessionActivityFresh } from "../sessions/session_status";
 import { AuthoredDraftBadge, SessionStatusIndicator } from "../sessions/session_status_indicator";
-import { attachedID, deliveryStopped, threadPath } from "../thread_sessions/attachments";
+import { threadPath } from "../thread_sessions/attachments";
+import type { ThreadAttachmentSelection } from "./attachment_selection";
 import { IndexDetails } from "./index_provider";
 import { ReadProgress, ReadFailure } from "./read_state";
 import { ThreadActions, LifecycleFailure } from "./lifecycle";
@@ -32,7 +33,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   const inventory = useThreadInventory();
   const details = useContext(IndexDetails);
   if (!details) throw new Error("Thread index requires ThreadIndexProvider");
-  const { subscribe, candidates, items, subscriptions, notices } = details;
+  const { subscribe, items, notices } = details;
   useEffect(() => (active ? subscribe() : undefined), [subscribe, active]);
   const live = useRequiredSessionsLive();
   const hasNextPage = inventory?.more;
@@ -56,22 +57,10 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     return () => observer.disconnect();
   }, [active, hasNextPage, expand, items.length]);
 
-  function indicators(thread: Thread) {
-    const matching = (past: boolean) =>
-      candidates.filter(({ sessionId }) =>
-        subscriptions
-          .get(sessionId)
-          ?.some(
-            (sub) =>
-              attachedID(sub) === thread.threadId &&
-              (past ? sub.accepted && deliveryStopped(sub) : sub.accepted !== false && !deliveryStopped(sub))
-          )
-      );
-    const current = matching(false);
+  function indicators(thread: Thread, { current, indicator }: ThreadAttachmentSelection) {
     const badge = unread(thread);
-    if (!current.length) {
-      const past = matching(true);
-      if (past.length && past.every((s) => s.status?.archived)) {
+    if (indicator !== "sessions") {
+      if (indicator === "archived") {
         return [
           <SessionStatusIndicator
             key="archived"
@@ -82,7 +71,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           />,
         ];
       }
-      const label = past.length ? "Session link inactive" : "No confirmed session link";
+      const label = indicator === "inactive" ? "Session link inactive" : "No confirmed session link";
       return [
         <IconWithBadges key="unlinked" upperStart={badge} upperEnd={<AuthoredDraftBadge id={thread.threadId} />}>
           <span
@@ -126,9 +115,9 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   );
   const rows = (
     <>
-      {items.map(({ thread, preview }) => {
+      {items.map(({ thread, preview, attachments }) => {
         const path = threadPath(thread.threadId);
-        const [leading, ...more] = indicators(thread);
+        const [leading, ...more] = indicators(thread, attachments);
         const at = thread.lastActivityAt ?? thread.createdAt;
         const activity = at && (
           <Text component="span" size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
