@@ -68,3 +68,17 @@ it("pairs viewport and element screenshots with pre-capture diagnostics", async 
     });
   }
 }, 30000);
+
+it("mints the same UUIDs in every run, and new ones after a reload", async () => {
+  const runs: string[][] = [];
+  for (const run of ["first", "second"]) {
+    await runVisualCase(run, desktop, async (page) => {
+      const mint = () => page.evaluate(() => crypto.randomUUID());
+      const minted = [await mint(), await mint()];
+      await page.reload();
+      runs.push([...minted, await mint()]);
+    });
+  }
+  expect(new Set(runs[0]).size).toBe(3);
+  expect(runs[1]).toEqual(runs[0]);
+}, 30000);
