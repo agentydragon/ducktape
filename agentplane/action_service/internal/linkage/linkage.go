@@ -196,12 +196,12 @@ func notify(ctx context.Context, tx *sql.Tx) error {
 	return postgres.Notify(ctx, tx, UpdatesChannel, "")
 }
 
-// scopesJSON is scopes as a JSON column holds them: a list, never null.
-func scopesJSON(scopes []string) ([]byte, error) {
+// scopeList is scopes as their columns hold them: a list, never NULL.
+func scopeList(scopes []string) []string {
 	if scopes == nil {
-		scopes = []string{}
+		return []string{}
 	}
-	return json.Marshal(scopes)
+	return scopes
 }
 
 // Linkages are the linkages of the configured servers, by server ID, and when one of them next changes with no commit:
@@ -243,15 +243,11 @@ func (a *Authority) views(ctx context.Context, tx *sql.Tx, serverIDs []string) (
 	}
 	found := map[string]*stored{}
 	for _, link := range rows {
-		serverID, scopes := link.ServerID, link.Scopes
-		row := stored{linked: link.Linked, expiresAt: link.ExpiresAt, failureAction: link.RefreshFailureAction, failureError: link.RefreshFailureError, retryAt: link.RefreshRetryAt}
+		row := stored{scopes: link.Scopes, linked: link.Linked, expiresAt: link.ExpiresAt, failureAction: link.RefreshFailureAction, failureError: link.RefreshFailureError, retryAt: link.RefreshRetryAt}
 		if link.RefreshFailureCount.Valid {
 			row.failures = &link.RefreshFailureCount.Int32
 		}
-		if err := json.Unmarshal(scopes, &row.scopes); err != nil {
-			return nil, nil, fmt.Errorf("stored scopes of MCP server %s: %w", serverID, err)
-		}
-		found[serverID] = &row
+		found[link.ServerID] = &row
 	}
 	at := time.Now()
 	views := make([]*operator_action_servicepb.McpServerLinkage, len(serverIDs))
@@ -318,13 +314,9 @@ func (a *Authority) Disconnect(ctx context.Context, serverID string) (*operator_
 	if err != nil {
 		return nil, err
 	}
-	scopes, err := scopesJSON(server.GetScopes())
-	if err != nil {
-		return nil, err
-	}
 	var views []*operator_action_servicepb.McpServerLinkage
 	err = a.transaction(ctx, func(tx *sql.Tx) error {
-		if err := sqlcdb.New(tx).SetScopes(ctx, serverID, scopes); err != nil {
+		if err := sqlcdb.New(tx).SetScopes(ctx, serverID, scopeList(server.GetScopes())); err != nil {
 			return err
 		}
 		// The linkage's token_state_id is set NULL by its foreign key.

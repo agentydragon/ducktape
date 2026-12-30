@@ -550,8 +550,8 @@ message McpServer {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Those a link may request; empty takes them from the server's metadata.
-  repeated string scopes = 10;
+  // Those a link may request; empty takes them from the server's metadata. Each is an RFC 6749 scope-token.
+  repeated string scopes = 10 [(buf.validate.field).repeated.items.string.pattern = "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$"];
   // The RFC 8707 resource requested where the server's protected resource metadata names none that covers the
   // server; absent requests the server's URL.
   string resource = 11;

@@ -45,18 +45,14 @@ func TestBaselineKeepsOpaqueValues(t *testing.T) {
 	}
 	seed(t, db)
 	const raw = `{ "value" : "before\u0000after\ud800" }`
-	const scopes = `[ "scope\u0000value" ]`
 	postgres.Exec(t, db, `UPDATE action_request SET arguments=$1`, raw)
 	postgres.Exec(t, db, `INSERT INTO action_execution(id,request_id,state,created_at,result)
 		SELECT '00000000-0000-0000-0000-000000000002',id,'succeeded',now(),$1 FROM action_request`, raw)
-	postgres.Exec(t, db, `INSERT INTO mcp_server_linkage(server_id,server_url,revision,scopes)
-		VALUES ('retained','https://example.test',1,$1)`, scopes)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM action_request WHERE arguments::text=$1`, raw) != 1 ||
-		postgres.Count(t, db, `SELECT count(*) FROM action_execution WHERE result::text=$1`, raw) != 1 ||
-		postgres.Count(t, db, `SELECT count(*) FROM mcp_server_linkage WHERE scopes::text=$1`, scopes) != 1 {
+		postgres.Count(t, db, `SELECT count(*) FROM action_execution WHERE result::text=$1`, raw) != 1 {
 		t.Fatal("plain JSON payloads changed")
 	}
 }
