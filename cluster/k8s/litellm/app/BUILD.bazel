@@ -14,11 +14,4 @@ filegroup(
     ],
 )
 
-# Diagnostics read the deployed configuration format, not the cdk8s implementation.
-filegroup(
-    name = "proxy_manifest",
-    srcs = ["app.k8s.yaml"],
-    visibility = ["//cluster/debug/litellm_probe:__pkg__"],
-)
-
 flux_source_files()
