@@ -53,7 +53,7 @@ Set `funding_accounts` to map Plaid accounts to ledger accounts. Unmapped accoun
 ## Run against a Plaid mirror
 
 Set the variable named by `source.database_url_env` to a read-only PostgreSQL URL. For the
-cluster mirror, use the [Plaid read-only role](../../cluster/k8s/agents/plaid-mcp/README.md#storage)
+cluster mirror, use the [Plaid read-only role](../../cluster/cdk8s/plaid_mcp/README.md#storage)
 and the `DATABASE_URL` key of `plaid-mcp/plaid-mcp-db-readonly`. For an authorized local session,
 keep `kubectl -n plaid-mcp port-forward svc/plaid-mcp-db-rw 15432:5432` running and direct
 the connection to the local forward. Keep credentials out of the command line and YAML.

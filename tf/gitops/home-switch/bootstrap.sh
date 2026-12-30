@@ -2,7 +2,7 @@
 # Prepares the home switch for tf/gitops/home-switch, once per factory reset: puts the cluster-CA
 # certificate on api-ssl, which the Terraform verifies, and sets a fresh random password
 # on the full-access `tofu` user, creating it if needed. The password goes SOPS-encrypted into
-# cluster/k8s/home-switch/tofu-password.sops.yaml for you to commit; re-running rotates it.
+# cluster/cdk8s/monitoring/tofu-password.sops.yaml for you to commit; re-running rotates it.
 #
 # Run from the repository (direnv loaded) on a home-LAN host with kubectl access. SSH asks for the
 # switch admin's password once.
@@ -15,7 +15,7 @@ admin="${1:-admin}"
 switch="${2:-192.168.1.100}"
 lan_cidr="192.168.1.0/24"
 # Secret name: keep in sync with data.kubernetes_secret_v1.tofu in main.tf.
-password_file="$(git rev-parse --show-toplevel)/cluster/k8s/home-switch/tofu-password.sops.yaml"
+password_file="$(git rev-parse --show-toplevel)/cluster/cdk8s/monitoring/tofu-password.sops.yaml"
 
 tmp=$(mktemp -d)
 ssh_opts=(-o ControlMaster=auto -o "ControlPath=$tmp/ssh" -o ControlPersist=60)

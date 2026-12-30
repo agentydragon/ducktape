@@ -532,7 +532,7 @@ def bootstrap_caches_cmd(
         Path | None,
         typer.Option(
             help="Directory of mounted per-cache signing keys (filename = cache name; "
-            "cluster/k8s/nix-cache/cache-keys.sops.yaml), supplied on creation instead of "
+            "cluster/cdk8s/nix_cache/cache-keys.sops.yaml), supplied on creation instead of "
             "a server-generated key. A cache missing from the directory still gets one generated."
         ),
     ] = None,

@@ -25,6 +25,7 @@ from cluster.cdk8s.monitoring.namespace import NAMESPACE
 
 NAME = "monitoring-stack"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/monitoring"
+GRAFANA_ADMIN_PASSWORD_FILE = "cluster/cdk8s/monitoring/grafana-admin-password.sops.yaml"
 _HELM_REPOSITORY = "prometheus-community"
 
 # The flag replaces node-exporter's list instead of adding to it. The first lines are the

@@ -13,7 +13,7 @@ terraform {
   }
 }
 
-# K8s Secret holding the Authentik bootstrap token (cluster/k8s/authentik/app/bootstrap-token.sops.yaml).
+# K8s Secret holding the Authentik bootstrap token (cluster/cdk8s/authentik/bootstrap-token.sops.yaml).
 data "kubernetes_secret" "authentik_bootstrap" {
   metadata {
     name      = "authentik-bootstrap"

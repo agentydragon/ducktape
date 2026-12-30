@@ -1,7 +1,7 @@
 """HTTPRoutes for the apps behind Authentik's embedded proxy outpost, rendered into
 `cluster/k8s/authentik/proxy-routes`: each host goes Gateway -> authentik-server (the outpost
 authenticates) -> the provider's backend, as configured in the app's blueprint under
-`cluster/k8s/authentik/app/blueprints/`.
+`cluster/cdk8s/authentik/blueprints/`.
 
 haku-console and the Agentplane app own their OAuth and use direct HTTPRoutes in their own
 namespaces.

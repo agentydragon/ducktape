@@ -5,8 +5,8 @@ PrometheusRule.
 
 The component installer's image tag is the placeholder "unset"; the hand-written
 `cluster/k8s/home-assistant/app/image-pins/kustomization.yaml` overrides it at
-`kustomize build` time via Flux's image-automation markers. Hand-written beside the generated
-output: the config sources and the SOPS Secrets.
+`kustomize build` time via Flux's image-automation markers. Hand-written beside this
+module: the config sources and the SOPS Secrets.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_assistant.db import DATABASE
 from cluster.cdk8s.home_assistant.namespace import NAMESPACE
@@ -379,7 +379,7 @@ def chart(app: App) -> Chart:
         )
     _metrics_token(chart)
     # Fixed names preserve Reloader updates for these mounted files.
-    config_dir = Runfiles.CreateOrRaise().root() / "ducktape" / _OUTPUT_DIR
+    config_dir = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/home_assistant"
     configuration = ConfigMap(
         chart,
         "configuration",
@@ -412,8 +412,8 @@ def write_manifests(root: Path) -> None:
         root / _OUTPUT_DIR,
         resources=[
             write_charts(root, _OUTPUT_DIR, chart),
-            "break-glass-credentials.sops.yaml",
-            "home-location.sops.yaml",
+            copy_source_file(root, _OUTPUT_DIR, "cluster/cdk8s/home_assistant/break-glass-credentials.sops.yaml"),
+            copy_source_file(root, _OUTPUT_DIR, "cluster/cdk8s/home_assistant/home-location.sops.yaml"),
         ],
         components=["./image-pins"],
     )

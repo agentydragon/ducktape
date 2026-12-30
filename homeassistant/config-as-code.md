@@ -3,7 +3,7 @@
 ## Current ownership
 
 - [cdk8s](../cluster/cdk8s/home_assistant/app.py) mounts
-  [`configuration.yaml`](../cluster/k8s/home-assistant/app/configuration.yaml.conf)
+  [`configuration.yaml`](../cluster/cdk8s/home_assistant/configuration.yaml.conf)
   from a ConfigMap via `subPath`. Verify the pod restarted after file changes.
   The [init container](provisioner/components/install.py) installs pinned
   components including OIDC and Dreo and preserves mutable configuration.
@@ -12,7 +12,7 @@
   user and its token, and the owner's token for ha-mcp.
   ESO supplies the reader's password and copies each token to its consumer.
   On a fresh volume, HA rejects forwarded requests until the provider
-  configures proxy trust. [Caddy](../cluster/k8s/home-assistant/app/Caddyfile)
+  configures proxy trust. [Caddy](../cluster/cdk8s/home_assistant/Caddyfile)
   omits forwarding headers for the bootstrap API paths on the full Service
   DNS name from the pod subnet. HA sees these calls as loopback, including
   after setup. The public hostname and short Service name retain forwarding.

@@ -11,7 +11,7 @@ from testing.postgres import PostgresDatabaseTemplate
 
 
 def test_runtime_holdings_reads_and_payload_boundary(postgres_admin_url: str) -> None:
-    grants = (Runfiles.CreateOrRaise().root() / "ducktape/cluster/k8s/agents/plaid-mcp/readonly-role.sql").read_text()
+    grants = (Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/plaid_mcp/readonly-role.sql").read_text()
     with PostgresDatabaseTemplate(postgres_admin_url, "plaidmcp") as database:
         engine = create_engine(database.url)
         try:

@@ -4,7 +4,7 @@ Local/operator-only: derives each cache's public key from its SOPS-encrypted
 private key, so it needs cluster-secret SOPS decrypt access — an operator's age
 key, not a machine-level one (see AGENTS.md § SOPS). Deliberately not bundled
 into the attic-jwt-rotation container image (see rotate.py's module docstring);
-run this by hand after cluster/k8s/nix-cache/cache-keys.sops.yaml changes.
+run this by hand after cluster/cdk8s/nix_cache/cache-keys.sops.yaml changes.
 """
 
 import json
@@ -37,7 +37,7 @@ def _public_key(secret_keypair: str) -> str:
 @app.command()
 def sync(
     sops_file: Annotated[Path, typer.Option(help="SOPS-encrypted Secret carrying the per-cache signing keys")] = Path(
-        "cluster/k8s/nix-cache/cache-keys.sops.yaml"
+        "cluster/cdk8s/nix_cache/cache-keys.sops.yaml"
     ),
     pubkeys_file: Annotated[
         Path, typer.Option(help="Output consumed by nix/nixos/modules/attic-substituter.nix and CI")

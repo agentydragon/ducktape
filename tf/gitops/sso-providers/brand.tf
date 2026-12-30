@@ -1,5 +1,5 @@
 # Domain-matched brand for allegedly.works. It sets no `flow_authentication`, so Authentik falls
-# back to `default-authentication-flow`; cluster/k8s/authentik/app/blueprints/users.yaml patches
+# back to `default-authentication-flow`; cluster/cdk8s/authentik/blueprints/users.yaml patches
 # that flow's stages.
 
 resource "authentik_brand" "allegedly_works" {

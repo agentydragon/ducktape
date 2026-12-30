@@ -1,8 +1,8 @@
 """Authentik itself, rendered into `cluster/k8s/authentik/app`: the Helm release, its host
 ConfigMap, the public HTTPRoute, the server's ingress policy and both PodMonitors.
 
-Also its `kustomization.yaml`, listing this file beside the hand-written SOPS Secrets and
-rendering every hand-written `blueprints/*.yaml` into the `sso-blueprints` ConfigMap.
+Also its `kustomization.yaml`, listing this file and the SOPS Secrets copied from beside this
+module. Every hand-written `blueprints/*.yaml` goes into the `sso-blueprints` ConfigMap.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from cluster.cdk8s.authentik import db
 from cluster.cdk8s.authentik.db import NAMESPACE
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
@@ -307,7 +307,7 @@ def _pod_monitor(chart: Chart) -> None:
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     # The data dependency includes every blueprint in the source directory.
-    blueprints = Runfiles.CreateOrRaise().root() / f"ducktape/{OUTPUT_DIR}/blueprints"
+    blueprints = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/authentik/blueprints"
     ConfigMap(
         chart,
         "blueprints",
@@ -325,5 +325,11 @@ def chart(app: App) -> Chart:
 def write_manifests(root: Path) -> None:
     write_kustomization(
         root / OUTPUT_DIR,
-        resources=[write_charts(root, OUTPUT_DIR, chart), *(f"{secret}.sops.yaml" for secret in _SOPS_SECRETS)],
+        resources=[
+            write_charts(root, OUTPUT_DIR, chart),
+            *(
+                copy_source_file(root, OUTPUT_DIR, f"cluster/cdk8s/authentik/{secret}.sops.yaml")
+                for secret in _SOPS_SECRETS
+            ),
+        ],
     )

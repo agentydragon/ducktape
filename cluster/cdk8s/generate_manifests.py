@@ -873,7 +873,9 @@ def generate_manifests(root: Path) -> None:
                 module=home_switch_module,
                 agentplane_ssh_public_key=ssh_config.switch_agent_public_key,
             ),
-            siblings=[monitoring_home_switch.TOFU_PASSWORD_FILE],
+            siblings=[
+                copy_source_file(root, monitoring_home_switch.OUTPUT_DIR, monitoring_home_switch.TOFU_PASSWORD_FILE)
+            ],
         ),
         # Health-checks the Terraform too, so a plan awaiting approval also shows as this
         # Kustomization not Ready.
@@ -1207,7 +1209,12 @@ def generate_manifests(root: Path) -> None:
         flux_chart,
         # The SOPS sibling turns on Flux decryption.
         write_directory(
-            root, monitoring_stack_artifact, app=monitoring_stack_app, siblings=["grafana-admin-password.sops.yaml"]
+            root,
+            monitoring_stack_artifact,
+            app=monitoring_stack_app,
+            siblings=[
+                copy_source_file(root, monitoring_stack.OUTPUT_DIR, monitoring_stack.GRAFANA_ADMIN_PASSWORD_FILE)
+            ],
         ),
         monitoring_namespace_kustomization,
         monitoring_crds_kustomization,
@@ -1924,9 +1931,9 @@ def generate_manifests(root: Path) -> None:
         root,
         nix_cache_artifact,
         nix_cache_attic.chart,
-        siblings=["jwt-token.sops.yaml", "cache-keys.sops.yaml"],
+        siblings=[copy_source_file(root, nix_cache_attic.OUTPUT_DIR, source) for source in nix_cache_attic.SOPS_FILES],
         components=["./image-pins"],
-        config_map_generator=[nix_cache_attic.SERVER_CONFIG_MAP, nix_cache_attic.ROTATORS_CONFIG_MAP],
+        config_map_generator=[nix_cache_attic.server_config_map(root), nix_cache_attic.ROTATORS_CONFIG_MAP],
     )
     nix_cache_kustomization = flux.flux_kustomization(
         flux_chart,
