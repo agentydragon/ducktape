@@ -62,6 +62,9 @@ screenshot identities and CAS digests without downloading image blobs. Missing o
 incomplete runs and differing screenshot bytes are reported; diagnostics are not
 compared as screenshots. Failed attempts do not supply a successful run's outputs.
 
+The [`visual_stability` skill](visual_stability/SKILL.md) finds and fixes screenshots that drift. Its PRs carry
+the `visual-stability` label and `#visual-stability` in their commits.
+
 ## Retention
 
 The publisher never deletes. Shared images must outlive every retained review that
