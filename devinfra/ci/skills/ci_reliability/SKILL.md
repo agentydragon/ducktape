@@ -11,9 +11,9 @@ a flaky test. Distinguish observed intermittent outcomes, sustained regressions,
 infrastructure failures, and source patterns that are only hypotheses.
 
 A screenshot that differs between passing runs is a flake too. Follow
-[visual flakes](references/visual.md) for its leads, causes and proof. Rank both
-kinds in one list by the PRs they disrupted. Don't add up their headline metrics:
-a false red blocks a merge, a false diff costs review time.
+[visual flakes](references/visual.md) for its leads, causes and proof. Keep the two
+kinds apart in metrics, rankings and reports: a false red blocks a merge, a false
+diff costs review time.
 
 Test implementations and architecture are in scope: synchronization, fixtures,
 setup/teardown, shared resources, target structure, parallelism, execution placement
@@ -26,6 +26,7 @@ rankings, log signatures and successful retries are starting points, not diagnos
 Fetch the canonical [gh-pages branch](https://github.com/agentydragon/ducktape/tree/gh-pages)
 into an isolated worktree. Read the complete `reliability/index.html`, its
 `manifest.json`, and relevant `evidence.json` records before selecting a new sample.
+For visual flakes, read the same files in `visual-reliability/`.
 If the first report is still under review, inspect its PR and label it unmerged.
 Use earlier commits when needed to recover prior diagnoses and experiments.
 
@@ -357,8 +358,9 @@ python3 "$SKILL_DIR/scripts/publish.py" --kind reliability --source "$DEVEL_SHA"
   --report "$REPORT" --evidence "$EVIDENCE" --out "$HISTORY"
 ```
 
-Visual flakes were last reported in `visual-reliability/`. Read it until
-`reliability/` has a visual section.
+Visual flakes have their own report, `visual-reliability/`. Publish it the same way
+with `--kind visual-reliability`. Link the two reports to each other, and put a cause
+that produces both kinds of flake in each, with its own effect.
 
-This skill owns `reliability/` and keeps the remaining unknowns and the next
-useful observation in its report.
+This skill owns `reliability/` and `visual-reliability/` and keeps the remaining
+unknowns and the next useful observation in each report.

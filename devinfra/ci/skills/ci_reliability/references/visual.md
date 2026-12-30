@@ -27,7 +27,7 @@ showing the rare image to every PR. Several full sweeps at once can overload the
 then is a load finding, not a drifting screenshot.
 
 **Headline metric:** PR visual reviews with a likely false diff, out of all published reviews, by UTC day. It is an
-upper bound, because some of those changes are real. Report it beside the false-red metric, never added to it.
+upper bound, because some of those changes are real. It leads the `visual-reliability/` report.
 
 ## Find the cause
 
