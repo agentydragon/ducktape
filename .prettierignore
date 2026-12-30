@@ -21,13 +21,6 @@ x/claude_commands_old/**
 # Flux-generated GitOps manifests
 cluster/k8s/flux/flux-system/**
 
-# cdk8s synthesis owns these committed snapshots. Formatting them after generation
-# makes the snapshot test fail and obscures the authored construct.
-cluster/k8s/**/*.k8s.yaml
-cluster/parked/**/*.k8s.yaml
-cluster/generated/**
-cluster/k8s/ssh-mcp/kustomization.yaml
-
 # The retired Python thread fold generated these golden vectors; internal/sessionfold/golden_test.go holds the Go fold to them.
 agentplane/history_service/internal/sessionfold/golden.json
 
@@ -47,9 +40,6 @@ agentplane/mcp_edge/internal/mcpserver/tools.json
 
 # kubeconform schemas dumped from pinned CRDs (cluster/schemas/BUILD.bazel)
 cluster/schemas/**
-
-# Root kustomization.yaml - prettier mangles the resources list
-cluster/k8s/kustomization.yaml
 
 # Helm chart templates - Go/Jinja templating, not valid YAML
 cluster/charts/**/templates/**

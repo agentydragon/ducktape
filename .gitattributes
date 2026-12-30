@@ -71,7 +71,5 @@ nix/artifact-pins.json rules-lint-ignored=true
 ansible/roles/legacy_*/** rules-lint-ignored=true
 tana/export/references/** rules-lint-ignored=true
 
-cluster/k8s/activitywatch/kustomization.yaml linguist-generated=true
-
 # Tracked unified patches contain diff context that looks like whitespace to diff --check.
 third_party/cli_proxy_api/patches/*.patch whitespace=-space-before-tab,-blank-at-eol,-blank-at-eof
