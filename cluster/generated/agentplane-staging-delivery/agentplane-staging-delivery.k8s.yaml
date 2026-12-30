@@ -760,7 +760,8 @@ data:
       active: 1024
       recent_per_category: 20
       filter_commands: 1000
-    mailbox_notice_batchable_quiet: 5s
+    mailbox_notice_batchable_quiet: 15s
+    mailbox_notice_batchable_max_wait: 30s
 immutable: false
 ---
 apiVersion: cilium.io/v2
