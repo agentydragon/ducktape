@@ -3,7 +3,7 @@ persisted counts and exact intermediate arithmetic."""
 
 from decimal import Decimal
 from fractions import Fraction
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
@@ -51,6 +51,12 @@ class Currency(BaseModel):
 
 
 USD = Currency(code="USD", quantum=Decimal("0.01"))
+
+
+def usd(quanta: Any) -> float:
+    """Currency quanta as dollars; a polars column or row hands the count back untyped."""
+    return int(quanta) / 100
+
 
 MIN_COUNT = -(1 << 63)
 MAX_COUNT = (1 << 63) - 1

@@ -27,7 +27,7 @@ from finance.augur.sim.income import (
 )
 from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import MarketPath, Series
-from finance.augur.sim.money import USD
+from finance.augur.sim.money import USD, usd
 from finance.augur.sim.results import RejectedAction, Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
@@ -45,11 +45,6 @@ ALICE, PAYROLL, IRS, LANDLORD = AgentId("alice"), AgentId("payroll"), AgentId("i
 FEDERAL, CALIFORNIA = JurisdictionId("federal_us"), JurisdictionId("california")
 VTI = SecurityKey(symbol=SecuritySymbol("vti"))
 IXUS = SecurityKey(symbol=SecuritySymbol("ixus"))
-
-
-def usd(quanta: Any) -> float:
-    """Currency quanta as dollars; a polars column or row hands the count back untyped."""
-    return int(quanta) / 100
 
 
 def wage(annual: int) -> Decimal:

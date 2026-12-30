@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
 
 import polars as pl
 import pytest
@@ -16,6 +15,7 @@ from finance.augur.sim.fixed_point import round_currency_amount
 from finance.augur.sim.ids import AgentId, LiabilityId, PropertyId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath
+from finance.augur.sim.money import usd
 from finance.augur.sim.property import Housing, ScheduledPurchase
 from finance.augur.sim.property_tax import PropertyTaxPolicy
 from finance.augur.sim.results import Rollout
@@ -29,11 +29,6 @@ from finance.augur.sim.world import World
 
 QUANTUM = Decimal("0.01")
 ALICE, SELLER, BANK = AgentId("alice"), AgentId("seller"), AgentId("bank")
-
-
-def usd(quanta: Any) -> float:
-    """Currency quanta as dollars; a polars column or row hands the count back untyped."""
-    return int(quanta) / 100
 
 
 def cents(value: float) -> float:

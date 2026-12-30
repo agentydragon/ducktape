@@ -16,21 +16,10 @@ import pytest_bazel
 from finance.augur.dates import DAYS_PER_MONTH
 from finance.augur.model.series import IssuerId
 from finance.augur.x.models.bayes_mint_streams import BayesianMintStreamsPriors, fit_bayesian_mint_streams_prior
+from finance.augur.x.models.bayes_test_helpers import price_observation
 from finance.augur.x.models.private_equity_fit import PriceObservation, ValuationObservation
 
 _BASE = dt.date(2020, 1, 1)
-
-
-def _price(observed_at: dt.date, price_usd_per_share: float, sigma: float = 0.08) -> PriceObservation:
-    return PriceObservation(
-        type="price_observation",
-        issuer_id=IssuerId("synthetic"),
-        observed_at=observed_at,
-        kind="tender_price",
-        price_usd_per_share=price_usd_per_share,
-        uncertainty_log_sigma=sigma,
-        source_id="test",
-    )
 
 
 def _primary(
@@ -121,7 +110,7 @@ def _synthetic_mint_streams_data(
     for k in range(n_tender_prices):
         m = max(1, round((k + 1) * horizon_months / (n_tender_prices + 1)))
         log_price = grid_log_v[m] - grid_log_shares[m] + tender_discount + rng.gauss(0.0, 0.05)
-        prices.append(_price(_date_at_months(m), math.exp(log_price)))
+        prices.append(price_observation(_date_at_months(m), math.exp(log_price)))
 
     return prices, valuations
 
@@ -166,7 +155,7 @@ def test_too_few_primary_events_raises() -> None:
 
     # One primary, two tenders.
     valuations = [_primary(_date_at_months(12), 1.2e10, 1e9)]
-    prices = [_price(_date_at_months(6), 100.0), _price(_date_at_months(18), 120.0)]
+    prices = [price_observation(_date_at_months(6), 100.0), price_observation(_date_at_months(18), 120.0)]
     with pytest.raises(ValueError, match=">= 2 primary valuation_observations"):
         fit_bayesian_mint_streams_prior(prices, valuations)
 

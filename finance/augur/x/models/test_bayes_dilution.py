@@ -16,21 +16,10 @@ import pytest_bazel
 from finance.augur.dates import DAYS_PER_MONTH
 from finance.augur.model.series import IssuerId
 from finance.augur.x.models.bayes_dilution import BayesianDilutionPriors, fit_bayesian_dilution_prior
-from finance.augur.x.models.private_equity_fit import PriceObservation, ValuationObservation
+from finance.augur.x.models.bayes_test_helpers import price_observation
+from finance.augur.x.models.private_equity_fit import ValuationObservation
 
 _BASE = dt.date(2020, 1, 1)
-
-
-def _price(observed_at: dt.date, price_usd_per_share: float, sigma: float = 0.08) -> PriceObservation:
-    return PriceObservation(
-        type="price_observation",
-        issuer_id=IssuerId("synthetic"),
-        observed_at=observed_at,
-        kind="tender_price",
-        price_usd_per_share=price_usd_per_share,
-        uncertainty_log_sigma=sigma,
-        source_id="test",
-    )
 
 
 def _valuation(observed_at: dt.date, valuation_usd: float, sigma: float = 0.08) -> ValuationObservation:
@@ -60,7 +49,7 @@ def _synthetic(*, r_true: float, monthly_drift: float, n: int = 8, months_step: 
         v = v0 * math.exp(monthly_drift * t)
         shares = shares0 * (1.0 + r_true) ** (t / 12.0)
         valuations.append(_valuation(observed_at, v))
-        prices.append(_price(observed_at, v / shares))
+        prices.append(price_observation(observed_at, v / shares))
     return prices, valuations
 
 
@@ -125,7 +114,7 @@ def test_priors_are_overridable() -> None:
 
 
 def test_too_few_observations_raises() -> None:
-    one_price = [_price(_BASE, 10.0)]
+    one_price = [price_observation(_BASE, 10.0)]
     one_val = [_valuation(_BASE, 1.0e10)]
     with pytest.raises(ValueError, match="needs >= 2 price and >= 2 valuation"):
         fit_bayesian_dilution_prior(one_price, one_val)
