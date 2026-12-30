@@ -12,7 +12,7 @@ credentials Haku uses only through reviewed, operator-gated surfaces.
   browser-side exfiltration bounds.
 - <docs/oauth_browser_surfaces.md> — Operator-login and third-party OAuth document boundaries.
 - <../docs/security.md> — threat model and security invariants.
-- <../../cluster/k8s/haku/console/README.md> — canonical for deployment topology, static/API
+- <../../cluster/cdk8s/haku/console.md> — canonical for deployment topology, static/API
   routing, migration Jobs, rollout, OAuth/client bootstrap, credentials, placement.
 - <frontend/README.md> — SPA module map and frontend build/test.
 

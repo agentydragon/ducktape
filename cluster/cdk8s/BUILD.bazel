@@ -992,6 +992,7 @@ py_library(
 py_library(
     name = "alloy_otlp_bearer",
     srcs = ["alloy_otlp_bearer.py"],
+    data = ["alloy-otlp-bearer.sops.yaml"],
     deps = [
         ":manifest_roots",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
@@ -1210,6 +1211,17 @@ py_library(
         "//cluster/cdk8s/providers/flux:imageupdateautomation",
         "@pypi//cdk8s",
         "@pypi//constructs",
+    ],
+)
+
+py_library(
+    name = "image_pins",
+    srcs = ["image_pins.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        "//cluster/cdk8s/gitlab:image_automation",
+        "@pypi//cdk8s",
+        "@pypi//pydantic",
     ],
 )
 
@@ -1698,6 +1710,7 @@ py_library(
         ":ha_mcp",
         ":headlamp",
         ":hubble_ui",
+        ":image_pins",
         ":keda",
         ":kube_api_proxy",
         ":kube_system",
@@ -1786,12 +1799,12 @@ py_library(
         "//cluster/cdk8s/grocy:user_perms",
         "//cluster/cdk8s/haku:charts",
         "//cluster/cdk8s/haku:flux_kustomizations",
-        "//cluster/cdk8s/haku:mailbox",
         "//cluster/cdk8s/haku:namespace",
         "//cluster/cdk8s/haku:rbac",
         "//cluster/cdk8s/haku:ui_image_webhook",
         "//cluster/cdk8s/haku:workloads",
         "//cluster/cdk8s/haku:workspaces",
+        "//cluster/cdk8s/haku/mailbox:app",
         "//cluster/cdk8s/haku_gitlab_ci:runner",
         "//cluster/cdk8s/home_assistant:app",
         "//cluster/cdk8s/home_assistant:backup",
@@ -2125,6 +2138,7 @@ py_library(
     deps = [
         ":helm",
         ":image_automation",
+        ":image_pins",
         ":manifest_roots",
         ":terraform",
         "//cluster/cdk8s/providers/flux:helmrelease",

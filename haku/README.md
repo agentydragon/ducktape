@@ -13,7 +13,6 @@ deployment configuration and operator-controlled boundaries.
   [run procedure entrypoint](runtime/claude_web_env/run.md) ·
   [Agentplane preset](../cluster/cdk8s/agentplane/staging_config.py)
 - [Trusted Console](console/README.md) · [iframe containment](console/docs/containment.md)
-- [Cluster wiring](../cluster/cdk8s/haku/) · [manifests](../cluster/k8s/haku/) ·
-  [mailbox](../cluster/k8s/haku/mailbox/README.md) (`haku@allegedly.works`)
+- [Cluster wiring](../cluster/cdk8s/haku/) · [mailbox](../cluster/cdk8s/haku/mailbox/README.md) (`haku@allegedly.works`)
 - [Runtime options](plans/runtime_options.md) · [parked Managed Agents](runtime/x/managed_agent/README.md)
 - [CLI delivery](plans/haku_tooling_delivery.md) · [deferred CI caching](plans/ci_warm_bazel_server.md)

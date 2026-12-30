@@ -1,0 +1,63 @@
+# gazelle:ignore
+
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "app",
+    srcs = ["app.py"],
+    data = [
+        "config.json",
+        "haku-mail-token.sops.yaml",
+        "haku-mailbox-admin.sops.yaml",
+        "initialize.sh",
+        "mailbox-plan.ndjson",
+        "nginx.conf",
+    ],
+    visibility = [
+        "//cluster/cdk8s:__pkg__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
+    deps = [
+        "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:gateway",
+        "//cluster/cdk8s:generation",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:namespaces",
+        "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:secret_ref",
+        "//cluster/cdk8s:service_ref",
+        "//cluster/cdk8s/cert_manager:config",
+        "//cluster/cdk8s/cnpg:backup",
+        "//cluster/cdk8s/cnpg:cluster",
+        "//cluster/cdk8s/gitlab:image_automation",
+        "//cluster/cdk8s/haku:mailbox_endpoint",
+        "//cluster/cdk8s/haku:namespace",
+        "//cluster/cdk8s/providers/cert_manager:certificate",
+        "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/external_secrets:external_secret",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+    ],
+)
+
+py_test(
+    name = "test_app",
+    srcs = ["test_app.py"],
+    data = [
+        "nginx.conf",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":app",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//more_itertools",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)

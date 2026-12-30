@@ -288,7 +288,7 @@ STAGING_VM_RESOURCES = env_config.GuestResources(
     ),
 )
 _WEB_PUSH_SECRET = "agentplane-staging-web-push-vapid"
-_WEB_PUSH_SECRET_FILE = "web-push-vapid.sops.yaml"
+_WEB_PUSH_SECRET_FILE = "cluster/cdk8s/agentplane/web-push-vapid.sops.yaml"
 _GITHUB_MCP_CLIENT_SECRET = "haku-console-github-mcp-client-credentials"
 _LITELLM_KEY_SECRET = "litellm-key-agentplane-staging"
 _ANTHROPIC_API_KEY_SECRET = "agentplane-staging-anthropic-api-key"
@@ -679,8 +679,29 @@ LAYOUT = ManifestLayout(
     ),
     output_dir=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}",
     image_pins=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}/image-pins",
+    pinned_images=(
+        "agentplane-action-service",
+        "agentplane-app",
+        "agentplane-central-sampler",
+        "agentplane-control-plane",
+        "agentplane-egress-proxy",
+        "agentplane-egress-sidecar",
+        "agentplane-environment-vm",
+        "agentplane-frontend",
+        "agentplane-github-observer",
+        "agentplane-history-service",
+        "agentplane-llm-ingress",
+        "agentplane-mcp-edge",
+        "agentplane-policy-controller",
+        "agentplane-runner-disk",
+        "agentplane-runtime-gateway",
+        "agentplane-sandbox",
+        "agentplane-sandbox-build",
+        "agentplane-thread-service",
+        "environment-tools",
+    ),
     delivery_output_dir=f"{GENERATED_ROOT}/{STAGING_NAMESPACE}-delivery",
-    extra_resources=(_WEB_PUSH_SECRET_FILE, "github-app.sops.yaml"),
+    extra_resources=(_WEB_PUSH_SECRET_FILE, "cluster/cdk8s/agentplane/github-app.sops.yaml"),
 )
 
 
@@ -1358,7 +1379,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             ),
         )
     # The GitHub App's pre-registered OAuth client, whose SOPS source stays in haku-console
-    # (cluster/k8s/haku/console/README.md): the id rides an env var, the secret a mounted file.
+    # (cluster/cdk8s/haku/console.md): the id rides an env var, the secret a mounted file.
     ExternalSecret(
         chart,
         "github-mcp-client-external-secret",

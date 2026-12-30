@@ -3,7 +3,7 @@ the gateway's LAN, Service, ServiceMonitor and the "Home gateway" dashboard
 (`home_gateway.py` beside this module). Also the CronJob running the image's syslog
 reconciler, which keeps the gateway sending its firewall log to alloy-syslog.
 
-The image tag is a placeholder; the hand-written `PINS_DIR` Component sets it via Flux's
+The image tag is a placeholder; the `PINS_DIR` Component sets it via Flux's
 image-automation marker.
 """
 

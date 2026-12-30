@@ -13,6 +13,7 @@ from cluster.rendered.publish import (
     DivergedSourceError,
     FileChange,
     HandEditedBranchError,
+    MissingPinsError,
     Published,
     PullRequestRender,
     Skipped,
@@ -193,6 +194,15 @@ def test_pin_new_to_the_branch_takes_the_source_value(source_repository: SourceR
     _publish(source_repository, tmp_path, newer, _pin("fake-seed"), carry_pins=True)
 
     assert _branch_file(source_repository) == _pin("fake-seed")
+
+
+def test_missing_branch_is_not_created_from_seeds(source_repository: SourceRepository, tmp_path: Path) -> None:
+    source = source_repository.commit({"fake_generator.py": "one\n"})
+
+    with pytest.raises(MissingPinsError):
+        _publish(source_repository, tmp_path, source, _pin("fake-seed"), carry_pins=True)
+
+    assert not git(source_repository.origin, "branch", "--list", _BRANCH).strip()
 
 
 def test_pin_bump_on_the_current_render_needs_no_new_render(

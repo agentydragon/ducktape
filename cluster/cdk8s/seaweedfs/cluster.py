@@ -111,7 +111,7 @@ TENANTS = {
     "gatus",  # gatus/app.py
     "gitlab",  # gitlab/dependencies.py
     "haku-console",  # haku/database.py
-    "haku-mailbox",  # haku/mailbox.py
+    "haku-mailbox",  # haku/mailbox/app.py
     "home-assistant",  # home_assistant/backup.py
     "langfuse",  # langfuse.py
     "litellm",  # litellm/database.py

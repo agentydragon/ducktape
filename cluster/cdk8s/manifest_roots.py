@@ -1,15 +1,13 @@
 """The repo-relative trees local Flux Kustomization directories live in.
 
 A directory every file of which the cluster generator writes lives under `GENERATED_ROOT`,
-which is not committed (cluster/rendered/README.md). A directory with a
-hand-written file committed in place (a SOPS secret, an `image-pins` component, a
-hand-written `kustomization.yaml`) lives under `HAND_WRITTEN_ROOT`, generated files beside it.
-So does one whose inputs have moved beside their generator (`generation.copy_source_file`):
-its output path stays, so Flux's `spec.path` does not change. A Kustomization's
-directory is never split across the two; one whose only hand-written file would be its
-`image-pins` Component lives under `GENERATED_ROOT` and includes the Component, a directory
-of its own under `HAND_WRITTEN_ROOT`, across the roots (cluster/docs/cdk8s_remainder.md
-§ Mixed-directory layout).
+which is not committed (cluster/rendered/README.md). `HAND_WRITTEN_ROOT` holds Flux's own
+hand-written bootstrap manifests, and the output of directories that once had a hand-written
+file: their path stays, so Flux's `spec.path` does not change. It also holds every
+`image-pins` Component (image_pins.py), because Flux image automation writes only there. A
+directory under `GENERATED_ROOT` includes its Component across the roots
+(cluster/docs/cdk8s_remainder.md § Mixed-directory layout). A Kustomization's directory is
+never split across the two.
 
 Dependency-free so `cluster/validation` can walk both without loading cdk8s.
 """

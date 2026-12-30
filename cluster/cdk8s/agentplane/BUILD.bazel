@@ -920,6 +920,7 @@ py_library(
         ":egress",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:generation",
+        "//cluster/cdk8s:image_pins",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
     ],
@@ -998,6 +999,10 @@ py_library(
 py_library(
     name = "staging",
     srcs = ["staging.py"],
+    data = [
+        "github-app.sops.yaml",
+        "web-push-vapid.sops.yaml",
+    ],
     visibility = [
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane/testing:__pkg__",
@@ -1237,7 +1242,7 @@ py_test(
     size = "medium",
     srcs = ["test_github_observer.py"],
     data = [
-        "//cluster/k8s/agentplane-staging:github-app.sops.yaml",
+        "github-app.sops.yaml",
         "@nodejs_linux_amd64//:bin/node",
     ],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
@@ -1389,8 +1394,8 @@ py_library(
         "//cluster/cdk8s/dashboard:endpoint",
         "//cluster/cdk8s/external_creds:app",
         "//cluster/cdk8s/external_secrets:single_secret_store",
-        "//cluster/cdk8s/haku:mailbox",
         "//cluster/cdk8s/haku:mailbox_endpoint",
+        "//cluster/cdk8s/haku/mailbox:app",
         "//cluster/cdk8s/home_assistant:app",
         "//cluster/cdk8s/monitoring:mimir",
         "//cluster/cdk8s/plaid_mcp:db",

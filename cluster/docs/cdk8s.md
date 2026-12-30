@@ -87,8 +87,6 @@ Kustomization that owns it through `generation.namespace_chart`.
 - Native configuration sources (app configs, SQL, blueprints). Fixed-name maps are
   built with cdk8s `ConfigMap`; keep `configMapGenerator` where its content hash drives
   references or rollout behavior, with a hand-written `kustomization.yaml` when needed.
-- `image-pins/` Components and the ConfigMaps whose data carries a `$imagepolicy` marker
-  (§ Live image automation).
 
 Open work is in <../cdk8s/PLAN.md>; file-specific treatment and mixed-directory
 mechanism findings are in <cdk8s_remainder.md>.
@@ -134,13 +132,12 @@ targets. Unknown references and namespaces remain outside its proof. It does not
 establish reference existence.
 Whole-tree validation work is tracked in <../cdk8s/TODO.md>.
 
-A `configMapGenerator` input (`cluster/k8s/haku/mailbox/nginx.conf`)
-stays hand-written the same way: the generated `kustomization.yaml` carries the
+A `configMapGenerator` input (`cluster/cdk8s/haku/mailbox/nginx.conf`)
+sits beside its generator module, which copies it into the output directory
+(`generation.copy_source_file`). The generated `kustomization.yaml` carries the
 generator entry (`flux.ConfigMapArgs`), keeping kustomize's content-hash
 name suffix and reference rewriting, and the construct mounting it references the
-entry's `name`. The input may instead sit beside its generator module, which copies it
-into the output directory (`generation.copy_source_file`), so the directory can live
-under `cluster/generated`. Content
+entry's `name`. Content
 rendered in Python goes into the same entry as a `data` mapping (aiquota's `config.toml`);
 serialization converts its entries into Kustomize's `literals` list.
 Kustomize rewrites a generated name only into fields it knows; a custom resource's
@@ -166,19 +163,17 @@ bytes; whichever writes second silently wins.
 
 ### Live image automation
 
-Flux rewrites marker comments in Git. Synthesis drops comments, so
-cdk8s emits the placeholder tag `unset` and references a hand-written
-`image-pins/kustomization.yaml` Component. Kustomize applies its
-[`newTag` pin](container-images.md#adding-a-new-container-image) to matching
-images across the output.
+Flux rewrites marker comments in Git. Synthesis drops comments, so the manifests carry
+the placeholder tag `unset`. [`image_pins.py`](../cdk8s/image_pins.py) writes an
+`image-pins/kustomization.yaml` Component with the markers. Kustomize applies its
+[`newTag` pin](container-images.md#adding-a-new-container-image) to matching images across
+the output. The generator writes the seed tag `unpinned`; the real values live only on the
+`rendered` branch ([image pins](../rendered/README.md#image-pins)).
 
-- [Airlock](../k8s/agents/airlock/image-pins/kustomization.yaml) copies the tag
-  into `AIRLOCK_IMAGE_TAG`. Within a Component, `images` runs before `replacements`.
-- Haku console reads tags from hand-written ConfigMaps with their own markers
-  for the [API](../k8s/haku/console/image-metadata.yaml) and
-  [static shell](../k8s/haku/console/static-metadata.yaml).
-- KubeVirt `containerDisk` images need an explicit transformer path.
-  See [cpap-sync](../k8s/cpap-sync/image-pins/kustomizeconfig).
+- `TagVariable` copies the tag into a container's environment, as
+  [Airlock](../cdk8s/airlock/app.py) does.
+- Haku console reads tags from [ConfigMaps with their own markers](../cdk8s/haku/charts.py).
+- An image field in a custom resource or ConfigMap needs an `ImageField`.
 
 ## CRD bindings
 

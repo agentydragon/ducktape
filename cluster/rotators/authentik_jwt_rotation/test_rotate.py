@@ -140,7 +140,7 @@ def probed_rotation(tmp_path: Path) -> Rotation:
         sops_file=sops_file,
         token_field="token",
         k8s_secret=K8sSecretOutput(
-            path=tmp_path / "cluster/k8s/agents/alloy-otlp-bearer/alloy-otlp-bearer.sops.yaml",
+            path=tmp_path / "cluster/cdk8s/alloy-otlp-bearer.sops.yaml",
             name="alloy-otlp-bearer",
             namespace="flux-system",
             token_key="token",

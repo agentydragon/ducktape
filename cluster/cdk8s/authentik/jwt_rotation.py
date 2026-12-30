@@ -5,7 +5,7 @@ cluster/rotators/authentik_jwt_rotation.
 
 `ROTATIONS` is the rotator's own `Config`, rendered into the hash-suffixed ConfigMap the job
 mounts. It only names each output: the rotator alone writes the SOPS files and the published
-Secret manifests. The image tag is the placeholder "unset"; the hand-written `PINS_DIR`
+Secret manifests. The image tag is the placeholder "unset"; the `PINS_DIR`
 Component, which the kustomization includes across the roots, overrides it at
 `kustomize build` time via Flux's image-automation marker (cluster/cdk8s/AGENTS.md § the
 `:tag` Setters marker).

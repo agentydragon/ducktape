@@ -19,30 +19,20 @@ class K8sSecretOutput(BaseModel):
 
     Lets a rotation feed an in-cluster consumer (Flux decrypts + applies the
     Secret) without that consumer ever touching SOPS. The `path` lives under
-    `cluster/k8s/` so the `.sops.yaml` cluster catch-all rule encrypts stringData
+    `cluster/cdk8s/` so the `.sops.yaml` cluster catch-all rule encrypts stringData
     for Flux + admin. The token's `exp` epoch is written alongside so consumers
     that need a monotonic "the token changed" signal (e.g. a Terraform write-only
     `*_wo_version`) have one without decrypting the token.
 
-    Adding a `k8s_secret` is a TWO-file change and the rotator only writes one
-    of them: it commits `path`, but nothing teaches any kustomization to
-    reference it. Two constraints bite in opposite directions --
-
-    - reference the path before the first mint and `kustomize build` fails for
-      the whole namespace (missing resource), and
-    - leave it unreferenced after the first mint and `test_no_orphaned_files`
-      goes red on `devel`, since the CronJob commits straight to the shared
-      branch.
-
-    So there is no safe window to defer the wiring into: satisfy both in one
-    change. Committing an encrypted seed placeholder at `path` alongside the
-    resource line does that -- the file exists for `kustomize build`, is
-    referenced from the start, and the first run overwrites it (a stale
-    `expires_unencrypted` forces the mint). That is exactly the failure mode
-    `probe` exists to catch: "a seed placeholder never overwritten".
+    Adding a `k8s_secret` takes two changes and the rotator only makes one: it
+    commits `path`, but the owning cdk8s generator must copy that file into its
+    output. Generation fails while the file is missing, so commit an encrypted
+    seed placeholder at `path` with the generator change. The first run
+    overwrites it (a stale `expires_unencrypted` forces the mint). `probe`
+    catches a seed placeholder that was never overwritten.
     """
 
-    path: Path = Field(description="Repo-relative path for the Secret manifest (under cluster/k8s/, *.sops.yaml)")
+    path: Path = Field(description="Repo-relative path for the Secret manifest (under cluster/cdk8s/, *.sops.yaml)")
     name: str
     namespace: str
     token_key: str = Field(default="jwt", description="stringData key for the JWT")

@@ -12,7 +12,7 @@
 # Token sources, in order:
 #   1. DUCKTAPE_OTEL_BEARER_TOKEN (web_env.sh SOPS decrypt — needs after_env)
 #   2. the alloy-otlp-bearer Secret mirrored into this session's sandbox
-#      namespace (rotator-published; see cluster/k8s/agents/alloy-otlp-bearer/)
+#      namespace (rotator-published; see cluster/cdk8s/alloy_otlp_bearer.py)
 # Neither available -> the forwarder keeps 503ing until a later launch writes
 # the file; telemetry loss only, sessions unaffected.
 set -uo pipefail

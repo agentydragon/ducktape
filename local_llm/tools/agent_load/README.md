@@ -17,7 +17,7 @@ then checks that decode recovers. Written to tune Basalt on Wyrm2; results live 
 
 Set `BASALT_IMAGE` to the full GitLab image reference from the
 [Basalt build](../../../.github/workflows/basalt-image.yml) or combine the
-Basalt `name` and `newTag` in the [Flux pins](../../../cluster/k8s/ollama/image-pins/kustomization.yaml)
+Basalt `name` and `newTag` in the [Flux pins](https://github.com/agentydragon/ducktape/blob/rendered/cluster/k8s/ollama/image-pins/kustomization.yaml)
 with a colon. Verify the image is available on Wyrm2 before interrupting service.
 
 [Basalt](../../../cluster/cdk8s/inference/README.md#basalt) reserves both GPUs. During an approved maintenance window, let active generations finish, suspend the `ollama` Flux

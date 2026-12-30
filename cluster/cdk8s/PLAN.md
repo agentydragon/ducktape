@@ -12,14 +12,15 @@ live in [the design](../docs/cdk8s.md) and [AGENTS.md](AGENTS.md).
 These are recommendations for subsequent implementation PRs. Updating this plan does
 not approve a new abstraction, resource owner, authorization grant, or deployment.
 
-### Deferred: decide image-pin and dependency-update ownership
+### Deferred: decide dependency-update ownership
 
-The pin and update ownership policy is unresolved. Renovate reads third-party image pins
-written as one string literal in the generator's Python (`renovate.json5`, `cdk8s_image`).
-It does not see Helm chart versions, or images written any other way; those updates come
-from the `update_deps` skill. `# renovate:` source annotations are one possible approach
-for them, not an approved direction. Decide how image pins, source pins, generated output,
-and update automation fit together before extending Renovate further.
+[`image_pins.py`](image_pins.py) and the `rendered` branch own Flux-tracked image pins.
+Renovate reads third-party image pins written as one string literal in the generator's
+Python (`renovate.json5`, `cdk8s_image`). It does not see Helm chart versions, or images
+written any other way; those updates come from the `update_deps` skill. Ownership of those
+pins is unresolved. `# renovate:` source annotations are one possible approach, not an
+approved direction. Decide how source pins, generated output, and update automation fit
+together before extending Renovate further.
 
 Done: the chosen policy identifies each pin's source of truth, update owner, and generated
 output path without creating two writers.
@@ -100,15 +101,10 @@ checkout, and new abstractions demonstrate their value on actual callers.
 
 ### Finish layout only where it simplifies ownership
 
-Keep mixed directories colocated under `cluster/k8s` under the current rule. Move a
-whole directory to `cluster/generated` when all its files are generator-owned.
-A smaller hand-written tree is useful visibility, not an end in itself.
-
-Image-pin Components already cross the roots under the
-[documented exception](../docs/cdk8s_remainder.md#mixed-directory-layout). Other
-hand-written siblings stay colocated; cross-root SOPS composition remains undecided.
-Do not create per-app Secret Kustomizations, copy ciphertext, change image automation,
-or change resource ownership merely to make a directory qualify as generated.
+Hand-written inputs sit beside their generator, which copies them into the output. Output
+paths under `cluster/k8s` stay as they are: moving one changes a live `spec.path`.
+Do not create per-app Secret Kustomizations or change resource ownership merely to move
+a directory to `cluster/generated`.
 
 ## Gates and completion
 

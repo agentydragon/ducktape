@@ -169,7 +169,7 @@
       "registries": ["gitlab"]
     },
     "stalwart": {
-      "target": "//cluster/k8s/haku/mailbox/image:image",
+      "target": "//cluster/cdk8s/haku/mailbox/image:image",
       "registries": ["gitlab"]
     },
     "cpap-sync": {

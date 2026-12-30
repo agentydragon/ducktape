@@ -3,7 +3,7 @@
 OAuth-state DSN, the public HTTPRoute, and the `grocy-mcp-config` settings file the directory's
 `kustomization.yaml` renders.
 
-The server's image tag is the placeholder "unset"; the hand-written `PINS_DIR` Component,
+The server's image tag is the placeholder "unset"; the `PINS_DIR` Component,
 which each household's kustomization includes across the roots, overrides it at
 `kustomize build` time via Flux's image-automation marker (cluster/cdk8s/AGENTS.md § the
 `:tag` Setters marker).
@@ -20,7 +20,7 @@ from cdk8s_plus_34 import k8s
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from cluster.cdk8s import node_scheduling, public_web_pki
+from cluster.cdk8s import image_pins, node_scheduling, public_web_pki
 from cluster.cdk8s.authentik import app as authentik  # `app` is the cdk8s App parameter here
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
@@ -229,6 +229,7 @@ def household_chart(app: App, *, household: str) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
+    image_pins.write_component(root, PINS_DIR, "grocy-mcp-oidc-server")
     for household in grocy.HOUSEHOLDS:
         directory = output_dir(household)
         write_kustomization(

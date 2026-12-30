@@ -64,9 +64,8 @@ concrete authoring seam.
 
 - **Other generators:** `flux/flux-system` belongs to Flux bootstrap. Its YAML is not
   missing hand-written-to-cdk8s work.
-- **SOPS and image automation:** ciphertext stays with SOPS/key holders or its rotator;
-  `image-pins` and Haku's `{image,static}-metadata.yaml` stay bot-owned. cdk8s owns
-  references/composition. Zero hand-written YAML is not an appropriate target for them.
+- **SOPS and image automation:** ciphertext stays with SOPS/key holders or its rotator.
+  Image automation owns the pin values, on the `rendered` branch; cdk8s writes everything else.
 - **Project-owned deployments:** `props/deploy` and `x/loom/wayback/deploy` retain raw
   resources and suspended, unwired Flux declarations. Haku's managed-agent package has a
   suspended node in the generated chart. Keep it in the adoption inventory and convert as
@@ -79,8 +78,8 @@ concrete authoring seam.
 
 ## Mixed-directory layout
 
-**Rule: only image pins cross the roots.** A directory whose only
-hand-written file is an `image-pins` Component lives under `cluster/generated`. The
+**Rule: only image pins cross the roots.** The `image-pins` Component of a directory under
+`cluster/generated` is not inside that directory. The
 Component stays under `cluster/k8s`, inside image automation's writable checkout and
 `update.path`, as a directory of its own (`cluster/k8s/grocy/mcp-image-pins`) at no
 sub-path a generated directory occupies, so no directory is split across the roots. The

@@ -1,8 +1,3 @@
 load("//cluster/rendered:defs.bzl", "flux_source_files")
 
-exports_files(
-    ["haku/mailbox/nginx.conf"],
-    visibility = ["//cluster/cdk8s/haku:__pkg__"],
-)
-
 flux_source_files()

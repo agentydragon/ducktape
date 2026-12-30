@@ -48,6 +48,7 @@ from cluster.cdk8s import (
     ha_mcp,
     headlamp,
     hubble_ui,
+    image_pins,
     keda,
     kube_api_proxy,
     kube_system,
@@ -149,13 +150,13 @@ from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms a
 from cluster.cdk8s.haku import (
     charts as haku_charts,
     flux_kustomizations as haku_flux_kustomizations,
-    mailbox as haku_mailbox,
     namespace as haku_namespace,
     rbac as haku_rbac,
     ui_image_webhook as haku_ui_image_webhook,
     workloads as haku_workloads,
     workspaces as haku_workspaces,
 )
+from cluster.cdk8s.haku.mailbox import app as haku_mailbox
 from cluster.cdk8s.haku_gitlab_ci import runner as haku_gitlab_ci_runner
 from cluster.cdk8s.home_assistant import (
     app as home_assistant_app,
@@ -860,6 +861,7 @@ def generate_manifests(root: Path) -> None:
         timeout="5m",
         depends_on=flux.flux_kustomization_depends_on_many(kyverno_kustomization),
     )
+    tofu_controller_release.write_runner_tag(root)
     tofu_controller_artifact = artifact(
         "tofu-controller", tofu_controller_release.OUTPUT_DIR, tofu_controller_release.PINS_DIR
     )
@@ -1023,6 +1025,7 @@ def generate_manifests(root: Path) -> None:
         kyverno_kustomization,
         seaweedfs_operator_kustomization,
     )
+    image_pins.write_component(root, website.PINS_DIR, "website")
     website_artifact = artifact("website", website.OUTPUT_DIR, website.PINS_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -1114,7 +1117,10 @@ def generate_manifests(root: Path) -> None:
         flux_chart,
         alloy_otlp_bearer.NAME,
         write_directory(
-            root, alloy_otlp_bearer_artifact, alloy_otlp_bearer.chart, siblings=[f"{alloy_otlp_bearer.NAME}.sops.yaml"]
+            root,
+            alloy_otlp_bearer_artifact,
+            alloy_otlp_bearer.chart,
+            siblings=[copy_source_file(root, alloy_otlp_bearer.OUTPUT_DIR, alloy_otlp_bearer.SECRET_FILE)],
         ),
         retry_interval=None,
         wait=None,
@@ -1160,6 +1166,7 @@ def generate_manifests(root: Path) -> None:
             seaweedfs_operator_kustomization,
         ),
     )
+    image_pins.write_component(root, inference_app.PINS_DIR, "basalt")
     inference_app_artifact = artifact("ollama-app", inference_app.OUTPUT_DIR, inference_app.PINS_DIR)
     inference_app.inference(
         flux_chart,
@@ -1477,6 +1484,7 @@ def generate_manifests(root: Path) -> None:
         seaweedfs_operator_kustomization,
         external_secrets_operator_kustomization,
     )
+    image_pins.write_component(root, f"{langfuse_archive.OUTPUT_DIR}/image-pins", "llm-archive")
     llm_archive_artifact = artifact(langfuse_archive.NAMESPACE, langfuse_archive.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -1613,6 +1621,7 @@ def generate_manifests(root: Path) -> None:
         # The GrafanaDashboard and GrafanaDatasource CRDs.
         depends_on=flux.flux_kustomization_depends_on_many(grafana_operator_kustomization),
     )
+    image_pins.write_component(root, f"{activitywatch_app.OUTPUT_DIR}/image-pins", "aw-server")
     activitywatch_artifact = artifact("activitywatch", activitywatch_app.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -1630,6 +1639,7 @@ def generate_manifests(root: Path) -> None:
         timeout="5m",
         depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
     )
+    image_pins.write_component(root, airlock.PINS_DIR, "airlock", tag_variable=airlock.IMAGE_TAG_VARIABLE)
     airlock_artifact = artifact("airlock", airlock.OUTPUT_DIR, airlock.PINS_DIR)
     airlock_directory = write_directory(
         root,
@@ -1650,6 +1660,7 @@ def generate_manifests(root: Path) -> None:
             flux.flux_kustomization_depends_on(cert_manager_environment_kustomization),
         ],
     )
+    image_pins.write_component(root, authentik_jwt_rotation.PINS_DIR, "authentik-jwt-rotation")
     authentik_jwt_rotation_artifact = artifact(
         "authentik-jwt-rotation", authentik_jwt_rotation.OUTPUT_DIR, authentik_jwt_rotation.PINS_DIR
     )
@@ -1665,6 +1676,7 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         cert_manager_environment_kustomization,
     )
+    image_pins.write_component(root, loki_read_proxy.PINS_DIR, "loki-read-proxy")
     loki_read_proxy_artifact = artifact("loki-read-proxy", loki_read_proxy.OUTPUT_DIR, loki_read_proxy.PINS_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -1674,6 +1686,7 @@ def generate_manifests(root: Path) -> None:
         depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
         description="Read-only namespace-filtering Loki query proxy so Haku can read logs for allowlisted namespaces without touching Loki (auth_enabled:false) directly.",
     )
+    image_pins.write_component(root, roaming_node_controller.PINS_DIR, "roaming-node-controller")
     roaming_node_controller_artifact = artifact(
         "roaming-node-controller", roaming_node_controller.OUTPUT_DIR, roaming_node_controller.PINS_DIR
     )
@@ -1707,6 +1720,7 @@ def generate_manifests(root: Path) -> None:
         mcp_oauth_state_kustomization,
         monitoring_crds_kustomization,
     )
+    image_pins.write_component(root, f"{cli_proxy_api.OUTPUT_DIR}/image-pins", "cli-proxy-api")
     cli_proxy_api_artifact = artifact("cli-proxy-api", cli_proxy_api.OUTPUT_DIR)
     cli_proxy_api.cli_proxy_api(
         flux_chart,
@@ -1744,6 +1758,14 @@ def generate_manifests(root: Path) -> None:
             monitoring_mimir_kustomization,
         ),
     )
+    image_pins.write_component(
+        root,
+        f"{cpap_sync.OUTPUT_DIR}/image-pins",
+        "cpap-sync",
+        "cpap-gateway",
+        "vm-image-restart",
+        image_fields=[image_pins.CONTAINER_DISK],
+    )
     cpap_sync_artifact = artifact("cpap-sync", cpap_sync.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -1764,6 +1786,7 @@ def generate_manifests(root: Path) -> None:
             cert_manager_environment_kustomization,
         ),
     )
+    image_pins.write_component(root, claude_session_sync.PINS_DIR, "claude-session-sync")
     claude_session_sync_artifact = artifact(
         "claude-session-sync", claude_session_sync.OUTPUT_DIR, claude_session_sync.PINS_DIR
     )
@@ -1774,6 +1797,7 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         seaweedfs_operator_kustomization,
     )
+    image_pins.write_component(root, attendant.PINS_DIR, "attendant-runtime", "attendant-providers")
     attendant_artifact = artifact(attendant.NAME, attendant.OUTPUT_DIR, attendant.PINS_DIR)
     attendant.attendant(
         flux_chart,
@@ -1797,6 +1821,7 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, flux_image_automation_forgejo_artifact, gitlab_image_automation.chart),
         flux_image_automation_ghcr_kustomization,
     )
+    image_pins.write_component(root, buildbuddy_queue_observer.PINS_DIR, "buildbuddy-queue-observer")
     buildbuddy_queue_observer_artifact = artifact(
         buildbuddy_queue_observer.NAME, buildbuddy_queue_observer.OUTPUT_DIR, buildbuddy_queue_observer.PINS_DIR
     )
@@ -1816,6 +1841,7 @@ def generate_manifests(root: Path) -> None:
         platform_sessions_kustomization,
         piraeus_cluster_kustomization,
     )
+    image_pins.write_component(root, session_archive.PINS_DIR, "ai-session-archive-importer", "ai-session-archive-web")
     session_archive_artifact = artifact(
         session_archive.NAME,
         session_archive.OUTPUT_DIR,
@@ -1836,6 +1862,9 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         sso_providers_kustomization,
         forgejo_image_automation_kustomization,
+    )
+    image_pins.write_component(
+        root, github_exporter_app.PINS_DIR, "github-graphql-rate-exporter", "rendered-branch-lag-exporter"
     )
     github_exporter_artifact = artifact("github-exporter", github_exporter_app.OUTPUT_DIR, github_exporter_app.PINS_DIR)
     flux.flux_kustomization(
@@ -1868,6 +1897,7 @@ def generate_manifests(root: Path) -> None:
         depends_on=[flux.flux_kustomization_depends_on(monitoring_namespace_kustomization)],
         description="AT&T gateway device access code, for the exporter's login-only pages.",
     )
+    image_pins.write_component(root, att_gateway_exporter_app.PINS_DIR, "att-gateway-exporter")
     att_gateway_exporter_artifact = artifact(
         "att-gateway-exporter", att_gateway_exporter_app.OUTPUT_DIR, att_gateway_exporter_app.PINS_DIR
     )
@@ -1924,6 +1954,7 @@ def generate_manifests(root: Path) -> None:
             cert_manager_environment_kustomization,
         ),
     )
+    image_pins.write_component(root, f"{haku_mailbox.OUTPUT_DIR}/image-pins", "stalwart")
     haku_mailbox_artifact = artifact("haku-mailbox", haku_mailbox.OUTPUT_DIR)
     haku_flux_kustomizations.haku_mailbox(
         flux_chart,
@@ -1931,9 +1962,9 @@ def generate_manifests(root: Path) -> None:
             root,
             haku_mailbox_artifact,
             haku_mailbox.chart,
-            siblings=haku_mailbox.SOPS_FILES,
+            siblings=[copy_source_file(root, haku_mailbox.OUTPUT_DIR, source) for source in haku_mailbox.SOPS_FILES],
             components=["./image-pins"],
-            config_map_generator=[haku_mailbox.CONFIG_MAP, haku_mailbox.INGRESS_CONFIG_MAP],
+            config_map_generator=haku_mailbox.config_maps(root),
         ),
         cnpg_kustomization,
         cert_manager_kustomization,
@@ -1962,6 +1993,7 @@ def generate_manifests(root: Path) -> None:
             "SeaweedFS S3 bucket."
         ),
     )
+    image_pins.write_component(root, matrix_user_provisioner.PINS_DIR, "matrix-user-provisioner")
     matrix_user_provisioner_artifact = artifact(
         "matrix-user-provisioner", matrix_user_provisioner.OUTPUT_DIR, matrix_user_provisioner.PINS_DIR
     )
@@ -1973,6 +2005,7 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         matrix_kustomization,
     )
+    image_pins.write_component(root, f"{nix_cache_attic.OUTPUT_DIR}/image-pins", "attic-jwt-rotation")
     nix_cache_artifact = artifact("nix-cache", nix_cache_attic.OUTPUT_DIR)
     nix_cache_directory = write_directory(
         root,
@@ -1997,6 +2030,7 @@ def generate_manifests(root: Path) -> None:
     )
     sdr_artifact = artifact("sdr", f"{PARKED_ROOT}/sdr")
     parked_flux_kustomizations.sdr(flux_chart, sdr_artifact, external_secrets_operator_kustomization)
+    image_pins.write_component(root, f"{ssh_mcp_generation.OUTPUT_DIR}/image-pins", "ssh-mcp")
     ssh_mcp_artifact = artifact("ssh-mcp", ssh_mcp_generation.OUTPUT_DIR)
     ssh_mcp_generation.ssh_mcp(
         flux_chart,
@@ -2012,6 +2046,7 @@ def generate_manifests(root: Path) -> None:
         ),
         external_secrets_operator_kustomization,
     )
+    image_pins.write_component(root, google_mcp.PINS_DIR, "google-mcp")
     google_mcp_artifact = artifact("google-mcp", google_mcp.OUTPUT_DIR, google_mcp.PINS_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -2020,6 +2055,9 @@ def generate_manifests(root: Path) -> None:
         description="Gmail/Calendar MCP backend for Agentplane staging.",
         timeout="5m",
         depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
+    )
+    image_pins.write_component(
+        root, study_casino_app.PINS_DIR, "study-casino", tag_variable=study_casino_app.IMAGE_TAG_VARIABLE
     )
     study_casino_artifact = artifact("study-casino", study_casino_app.OUTPUT_DIR, study_casino_app.PINS_DIR)
     study_casino_kustomization = study_casino_app.study_casino(
@@ -2099,6 +2137,7 @@ def generate_manifests(root: Path) -> None:
         # bootstrap-never-converges: the Job's retries (no TTL) run from apply and Flux never recreates it.
         depends_on=flux.flux_kustomization_depends_on_many(grocy_vallejo_kustomization),
     )
+    image_pins.write_component(root, ha_mcp.PINS_DIR, "mcp-oauth-facade")
     ha_mcp_artifact = artifact("ha-mcp", ha_mcp.OUTPUT_DIR, ha_mcp.PINS_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -2150,6 +2189,12 @@ def generate_manifests(root: Path) -> None:
         crossplane_litellm_provider_kustomization,
         litellm_kustomization,
     )
+    image_pins.write_component(
+        root,
+        buildbuddy_provider.PINS_DIR,
+        "crossplane-provider-buildbuddy",
+        image_fields=[image_pins.CROSSPLANE_PACKAGE],
+    )
     buildbuddy_provider_artifact = artifact(
         buildbuddy_provider.NAME, buildbuddy_provider.OUTPUT_DIR, buildbuddy_provider.PINS_DIR
     )
@@ -2162,6 +2207,12 @@ def generate_manifests(root: Path) -> None:
             cert_manager_environment_kustomization,
         ),
         description="Install the BuildBuddy provider after Crossplane and its registry credentials are ready.",
+    )
+    image_pins.write_component(
+        root,
+        crossplane_provider_agentplane.PINS_DIR,
+        "crossplane-provider-agentplane",
+        image_fields=[image_pins.CROSSPLANE_PACKAGE],
     )
     crossplane_provider_agentplane_artifact = artifact(
         crossplane_provider_agentplane.NAME,
@@ -2178,6 +2229,12 @@ def generate_manifests(root: Path) -> None:
         ),
         depends_on=(crossplane_litellm_provider_kustomization, cert_manager_environment_kustomization),
         description="Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.",
+    )
+    image_pins.write_component(
+        root,
+        home_assistant_provider.PINS_DIR,
+        "crossplane-provider-homeassistant",
+        image_fields=[image_pins.CROSSPLANE_PACKAGE],
     )
     ha_provider_artifact = artifact(
         home_assistant_provider.NAME, home_assistant_provider.OUTPUT_DIR, home_assistant_provider.PINS_DIR
@@ -2196,6 +2253,9 @@ def generate_manifests(root: Path) -> None:
         wait=False,
         depends_on=flux.flux_kustomization_depends_on_many(ha_provider, home_assistant_kustomization),
         description="Adopt Home Assistant only after its API, credentials and Crossplane provider are ready.",
+    )
+    image_pins.write_component(
+        root, attic_provider.PINS_DIR, "crossplane-provider-attic", image_fields=[image_pins.CROSSPLANE_PACKAGE]
     )
     attic_provider_artifact = artifact(attic_provider.NAME, attic_provider.OUTPUT_DIR, attic_provider.PINS_DIR)
     attic_provider_kustomization = crossplane.provider_kustomization(
@@ -2228,6 +2288,7 @@ def generate_manifests(root: Path) -> None:
         haku_rbac_kustomization,
         external_secrets_operator_kustomization,
     )
+    image_pins.write_component(root, f"{haku_charts.PATH}/image-pins", "haku-console", "haku-console-static")
     haku_console_artifact = artifact("haku-console", haku_charts.PATH)
     haku_charts.haku_console(
         flux_chart,
@@ -2235,7 +2296,10 @@ def generate_manifests(root: Path) -> None:
             root,
             haku_console_artifact,
             haku_charts.console_chart,
-            siblings=haku_charts.EXTRA_RESOURCES,
+            siblings=[
+                *(copy_source_file(root, haku_charts.PATH, source) for source in haku_charts.SOPS_FILES),
+                *haku_charts.write_image_metadata(root),
+            ],
             components=["./image-pins"],
         ),
         cnpg_kustomization,

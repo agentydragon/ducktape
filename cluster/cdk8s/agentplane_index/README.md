@@ -13,8 +13,8 @@ it and Flux no longer scans or updates it. Before restoring the deployment, run
 `registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-index`. Restore the entry in
 `devinfra/ci/image_targets.json` if automatic publication is wanted. For automatic tag
 tracking, also add `agentplane-index` to `GITLAB_IMAGES` in
-`gitlab/image_automation.py` and an `agentplane-index-image-pins` Component with
-an `$imagepolicy` marker, then include the Component in the regenerated deployment artifact.
+`gitlab/image_automation.py` and an `agentplane-index-image-pins` Component
+(`image_pins.write_component`), then include the Component in the regenerated deployment artifact.
 Otherwise, replace the workers' `:unset` image tag with the published tag before deploying.
 
 `workers.py` deploys one single-repository index worker

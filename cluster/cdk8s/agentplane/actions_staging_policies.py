@@ -1,6 +1,6 @@
 """Staging-only Action Service policy objects: standing caller Identities, reviewed PolicySets,
 and their bindings; also what their boxes may reach (egress) and read (the Coinbase key). See
-cluster/k8s/agentplane-staging/README.md § Action policies -- Environment-subject bindings are written
+cluster/cdk8s/agentplane/staging.md § Action policies -- Environment-subject bindings are written
 by the integration app at runtime and are never checked in here.
 """
 

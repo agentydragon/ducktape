@@ -452,10 +452,6 @@ def monthly_last(series: pl.DataFrame) -> pl.DataFrame:
     return out
 
 
-def read_fred_series(evidence_dir: Path, source: EvidenceSource) -> pl.DataFrame:
-    return fred_series_frame(source_bytes(evidence_dir, source), source)
-
-
 @dataclass(frozen=True)
 class MonthlyLevel:
     month: date  # first day of the calendar month the observation falls in

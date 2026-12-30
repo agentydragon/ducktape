@@ -3,7 +3,7 @@
 their Services, ServiceMonitors, token ExternalSecrets and the quota Grafana dashboard
 (`github_api_quotas.py` beside this module).
 
-Our own exporters' image tags are placeholders; the hand-written `PINS_DIR` Component,
+Our own exporters' image tags are placeholders; the `PINS_DIR` Component,
 which the kustomization includes across the roots, sets them via Flux's image-automation markers.
 """
 

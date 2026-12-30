@@ -68,22 +68,6 @@ class EpisodeData(BaseModel):
     rewards: list[float]
 
 
-class StepData(BaseModel):
-    """Log entry for step data"""
-
-    timestamp: datetime = Field(default_factory=datetime.now)
-    model: str
-    environment: str
-    run_num: int
-    episode_num: int
-    step_num: int
-    state: Any  # Can be list or ndarray
-    action: int
-    reward: float
-    done: bool
-    truncated: bool
-
-
 class SummaryData(BaseModel):
     """Experiment summary data"""
 
@@ -160,7 +144,6 @@ class ExperimentLogger:
 
         # Create different log files
         self.episode_log = self.log_dir / "episodes.jsonl"
-        self.step_log = self.log_dir / "steps.jsonl"
         self.summary_log = self.log_dir / "summary.json"
 
         # Track experiment start time
@@ -184,24 +167,6 @@ class ExperimentLogger:
 
         async with aiofiles.open(self.episode_log, "a") as f:
             await f.write(episode_data.model_dump_json() + "\n")
-
-    async def log_step(self, model: str, env_name: str, run_num: int, episode_num: int, step_num: int, step: Step):
-        """Log individual step data (optional, for detailed analysis)."""
-        step_data = StepData(
-            model=model,
-            environment=env_name,
-            run_num=run_num,
-            episode_num=episode_num,
-            step_num=step_num,
-            state=step.state.tolist() if isinstance(step.state, np.ndarray) else step.state,
-            action=step.action,
-            reward=step.reward,
-            done=step.done,
-            truncated=step.truncated,
-        )
-
-        async with aiofiles.open(self.step_log, "a") as f:
-            await f.write(step_data.model_dump_json() + "\n")
 
     async def log_summary(self, all_runs: list[Run]):
         """Log experiment summary."""

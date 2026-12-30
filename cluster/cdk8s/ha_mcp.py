@@ -4,7 +4,7 @@ and the ConfigMap/Deployment/Service/CiliumNetworkPolicy/ServiceMonitor for the 
 cdk8s generates all of it, so the Namespace, credentials and app share one directory
 (cluster/docs/cdk8s.md).
 
-The facade container's image tag is a deliberate placeholder ("unset") -- the hand-written
+The facade container's image tag is a deliberate placeholder ("unset") -- the
 `PINS_DIR` Component, which the directory includes across the roots, overrides it at
 `kustomize build` time via Flux's image-automation marker. The ha-mcp container's own
 image is pinned by digest directly and isn't Flux-managed.
