@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
@@ -48,10 +49,18 @@ func Start(t *testing.T, databaseURL string, identities *identitycache.Cache, ca
 		dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName: rule,
 		dispatcherpb.SessionDispatcherService_GetSession_FullMethodName:    rule,
 	}
-	methods, err = methods.WithServiceDelegation(
-		[]string{dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName},
-		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
-	)
+	delegatedOnly, err := auth.Services(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range auth.ActionMethods(&dispatcherpb.SessionDispatcherService_ServiceDesc) {
+		if _, ok := methods[method]; !ok {
+			methods[method] = delegatedOnly
+		}
+	}
+	methods, err = methods.WithConfiguredDelegation(&delegationconfig.ServiceDelegation{
+		DirectTools: new(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: new(peertls.ActionsURI)}},
+	}, identities, &dispatcherpb.SessionDispatcherService_ServiceDesc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +69,7 @@ func Start(t *testing.T, databaseURL string, identities *identitycache.Cache, ca
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI})
+	methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI, peertls.MCPEdgeURI})
 	if err != nil {
 		t.Fatal(err)
 	}
