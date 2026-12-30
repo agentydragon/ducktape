@@ -18386,6 +18386,40 @@ metadata:
 rules:
   - apiGroups:
       - ""
+    resourceNames:
+      - shared-diagnostics
+    resources:
+      - serviceaccounts
+    verbs:
+      - impersonate
+  - apiGroups:
+      - ""
+    resourceNames:
+      - public-coder
+    resources:
+      - serviceaccounts
+    verbs:
+      - impersonate
+  - apiGroups:
+      - ""
+    resourceNames:
+      - finance-agent
+    resources:
+      - serviceaccounts
+    verbs:
+      - impersonate
+  - apiGroups:
+      - ""
+    resourceNames:
+      - haku
+    resources:
+      - serviceaccounts
+    verbs:
+      - impersonate
+  - apiGroups:
+      - ""
+    resourceNames:
+      - claude-ai
     resources:
       - serviceaccounts
     verbs:
