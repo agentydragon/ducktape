@@ -49,6 +49,17 @@ class TestRequireGitops:
         assert result.ok, result.stdout
         assert result.passed == 0, result.stdout
 
+    def test_reloader_is_exempt(self, require_gitops_policy: Path):
+        # Reloader runs in the `reloader` namespace; a stale kube-system exemption
+        # let its rolling-restart patches through as PolicyViolation audit events.
+        result = apply_policy(
+            require_gitops_policy,
+            manifest("deployment_require_gitops.yaml"),
+            userinfo_path=manifest("userinfo_reloader.yaml"),
+        )
+        assert result.ok, result.stdout
+        assert result.passed == 0, result.stdout
+
 
 if __name__ == "__main__":
     pytest_bazel.main()
