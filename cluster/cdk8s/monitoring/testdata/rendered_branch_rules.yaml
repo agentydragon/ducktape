@@ -1,0 +1,56 @@
+rule_files:
+  - rendered-branch-alerts.yaml
+evaluation_interval: 1m
+tests:
+  - name: a render that arrives within the deploy window does not alert
+    interval: 1m
+    input_series:
+      - series: rendered_branch_lag_seconds{repository="fake-owner/fake-repo",source_branch="fake-source",rendered_branch="fake-rendered"}
+        values: 0 60 120 180 240 300 360 0x20
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: RenderedBranchStale
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: RenderedBranchLagMissing
+        exp_alerts: []
+
+  - name: a commit left unrendered fires once the lag has stayed over the limit
+    interval: 1m
+    input_series:
+      - series: rendered_branch_lag_seconds{repository="fake-owner/fake-repo",source_branch="fake-source",rendered_branch="fake-rendered"}
+        values: 0+60x30
+    alert_rule_test:
+      # The lag passes 15 minutes at 16m; the alert holds for 5 minutes more.
+      - eval_time: 20m
+        alertname: RenderedBranchStale
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: RenderedBranchStale
+        exp_alerts:
+          - exp_labels:
+              repository: fake-owner/fake-repo
+              source_branch: fake-source
+              rendered_branch: fake-rendered
+              severity: warning
+            exp_annotations:
+              summary: fake-rendered is 21m 0s behind fake-source
+              description: "The oldest fake-source commit has had no render for that long, so nothing merged since is deployed. Check the newest `Rendered manifests` run on fake-source: a failed render, a publisher that stopped on a hand edit of fake-rendered, or a run that never started. A commit that skipped CI stays unrendered until the next push.\n"
+
+  - name: a metric that stops arriving fires the missing alert
+    interval: 1m
+    input_series:
+      - series: rendered_branch_lag_seconds{repository="fake-owner/fake-repo",source_branch="fake-source",rendered_branch="fake-rendered"}
+        values: 0 0 stale
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RenderedBranchLagMissing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RenderedBranchLagMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: No rendered-branch lag sample for 15 minutes
+              description: "`RenderedBranchStale` cannot fire without it. Check the `rendered-branch-lag-exporter` Deployment in `monitoring` and its logs; it fails a scrape when GitHub refuses it or when none of the newest commits on the rendered branch carries a `Rendered-From` trailer.\n"

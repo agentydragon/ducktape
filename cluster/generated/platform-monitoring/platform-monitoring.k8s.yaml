@@ -908,6 +908,33 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
+  name: rendered-branch-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: rendered-branch
+      rules:
+        - alert: RenderedBranchStale
+          annotations:
+            description: |
+              The oldest {{ $labels.source_branch }} commit has had no render for that long, so nothing merged since is deployed. Check the newest `Rendered manifests` run on {{ $labels.source_branch }}: a failed render, a publisher that stopped on a hand edit of {{ $labels.rendered_branch }}, or a run that never started. A commit that skipped CI stays unrendered until the next push.
+            summary: "{{ $labels.rendered_branch }} is {{ $value | humanizeDuration }} behind {{ $labels.source_branch }}"
+          expr: max by (repository, source_branch, rendered_branch) (rendered_branch_lag_seconds) > 15 * 60
+          for: 5m
+          labels:
+            severity: warning
+        - alert: RenderedBranchLagMissing
+          annotations:
+            description: |
+              `RenderedBranchStale` cannot fire without it. Check the `rendered-branch-lag-exporter` Deployment in `monitoring` and its logs; it fails a scrape when GitHub refuses it or when none of the newest commits on the rendered branch carries a `Rendered-From` trailer.
+            summary: No rendered-branch lag sample for 15 minutes
+          expr: absent_over_time(rendered_branch_lag_seconds[15m])
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
   name: roaming-node-alerts
   namespace: monitoring
 spec:

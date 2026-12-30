@@ -324,6 +324,39 @@ _GITHUB_QUOTA = [
     ),
 ]
 
+# Flux deploys from the rendered branch, so a render that never arrives stops deploys
+# without any Flux object failing (cluster/rendered/README.md § Lag).
+_RENDERED_BRANCH = [
+    Rule.alert(
+        "RenderedBranchStale",
+        # A deploy takes about 3 minutes, and about 6 behind a burst of merges, where
+        # only the newest pending render runs.
+        "max by (repository, source_branch, rendered_branch) (rendered_branch_lag_seconds) > 15 * 60",
+        for_="5m",
+        labels={"severity": "warning"},
+        summary=("{{ $labels.rendered_branch }} is {{ $value | humanizeDuration }} behind {{ $labels.source_branch }}"),
+        description=(
+            "The oldest {{ $labels.source_branch }} commit has had no render for that long, so nothing merged since "
+            "is deployed. Check the newest `Rendered manifests` run on {{ $labels.source_branch }}: a failed render, "
+            "a publisher that stopped on a hand edit of {{ $labels.rendered_branch }}, or a run that never started. "
+            "A commit that skipped CI stays unrendered until the next push.\n"
+        ),
+    ),
+    Rule.alert(
+        "RenderedBranchLagMissing",
+        # The exporter answers 502 when GitHub fails or no recent rendered commit names a
+        # source, so a missing sample covers a dead exporter and a branch it cannot read.
+        "absent_over_time(rendered_branch_lag_seconds[15m])",
+        labels={"severity": "warning"},
+        summary="No rendered-branch lag sample for 15 minutes",
+        description=(
+            "`RenderedBranchStale` cannot fire without it. Check the `rendered-branch-lag-exporter` Deployment in "
+            "`monitoring` and its logs; it fails a scrape when GitHub refuses it or when none of the newest commits "
+            "on the rendered branch carries a `Rendered-From` trailer.\n"
+        ),
+    ),
+]
+
 _GROCY_MCP = [
     Rule.alert(
         "GrocyMcpNoTools",
@@ -613,6 +646,7 @@ def chart(app: App) -> Chart:
         ("grocy-mcp-alerts", [group("grocy-mcp", _GROCY_MCP)]),
         ("io-pressure-alerts", [group("io-pressure", _IO_PRESSURE)]),
         ("mcp-auth-alerts", [group("mcp-auth", _MCP_AUTH)]),
+        ("rendered-branch-alerts", [group("rendered-branch", _RENDERED_BRANCH)]),
         (
             "roaming-node-alerts",
             [
