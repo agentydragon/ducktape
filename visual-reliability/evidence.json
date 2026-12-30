@@ -1,7 +1,7 @@
 {
-  "source_devel_commit": "77c96291c3d295957734defcf284f328b32ed718",
+  "source_devel_commit": "5ae3f9ba72cbfec93b024cfb9cce0d777dd99cee",
   "window_utc": ["2026-12-23T00:00:00Z", "2026-12-30T00:00:00Z"],
-  "previous_report_commit": "8c7a41ed8799e5c78a5fa0795a4c4d4d6b7b2c30",
+  "previous_report_commit": "53f2ecc2c88876ee32e930fd84028988ac0d7dc2",
   "pr_reviews": {
     "definition": "Latest visual review of each PR, by UTC day of its last update. A review counts for a cause when a known drifting test changed and at most 4 screenshots of its target changed. Real UI changes to those screens are not separated out.",
     "daily": [
@@ -95,22 +95,60 @@
     }
   },
   "weekly_sweeps": [
-    { "day": "2026-11-08", "drifted": 24, "run": 42449321597 },
-    { "day": "2026-11-15", "drifted": 34, "run": 43679509867 },
-    { "day": "2026-11-22", "drifted": 38, "run": 44987840522 },
-    { "day": "2026-11-29", "drifted": 53, "run": 46227573235 },
-    { "day": "2026-12-06", "drifted": 55, "run": 47611297603 },
-    { "day": "2026-12-13", "drifted": 7, "run": 49069882891 },
-    { "day": "2026-12-20", "drifted": 8, "run": 50583944044 },
-    { "day": "2026-12-27", "drifted": 13, "run": 52060398300 }
+    {
+      "day": "2026-11-08",
+      "drifted": 24,
+      "run": 42449321597
+    },
+    {
+      "day": "2026-11-15",
+      "drifted": 34,
+      "run": 43679509867
+    },
+    {
+      "day": "2026-11-22",
+      "drifted": 38,
+      "run": 44987840522
+    },
+    {
+      "day": "2026-11-29",
+      "drifted": 53,
+      "run": 46227573235
+    },
+    {
+      "day": "2026-12-06",
+      "drifted": 55,
+      "run": 47611297603
+    },
+    {
+      "day": "2026-12-13",
+      "drifted": 7,
+      "run": 49069882891
+    },
+    {
+      "day": "2026-12-20",
+      "drifted": 8,
+      "run": 50583944044
+    },
+    {
+      "day": "2026-12-27",
+      "drifted": 13,
+      "run": 52060398300
+    }
   ],
   "fresh_fleet": {
     "source": "b3aadf5a",
     "targets": 114,
     "screenshots": 4411,
     "batches": [
-      { "runs": 3, "drifted": 16 },
-      { "runs": 3, "drifted": 17 }
+      {
+        "runs": 3,
+        "drifted": 16
+      },
+      {
+        "runs": 3,
+        "drifted": 17
+      }
     ],
     "combined": {
       "prs": [29131, 29132, 29133, 29138, 29139],
@@ -185,7 +223,7 @@
         "1b9ac2b3-3755-4a09-9a09-385a7289b211",
         "5e152656-a2cc-4467-bb65-728f8e1ead2a"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "pr": 29165,
@@ -197,7 +235,7 @@
         "29aa021e-9b04-446b-93fb-685d3d77b02a",
         "de72a6fa-6de5-462a-9e56-66bedaa6eef1"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "pr": 29168,
@@ -210,7 +248,7 @@
         "18a67faa-2a60-434a-92c7-f8fb784344fa",
         "93961332-d5fa-4238-8c3b-09f02d1d4032"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "pr": 29170,
@@ -223,7 +261,7 @@
         "a88e845d-f213-4ee8-b9ed-d3b02ac68ccc",
         "bacf0f91-427b-46c0-bda3-cde3d80e8f14"
       ],
-      "state": "open"
+      "state": "merged"
     }
   ],
   "unexplained": [
@@ -245,5 +283,17 @@
       "seen": "0 of 3,302 over 8 runs",
       "note": "The mechanism remains, so drift there is possible."
     }
-  ]
+  ],
+  "after_fixes": {
+    "definition": "Latest review of each PR updated in the period, against devel baselines. Lone: at most 4 screenshots of a target changed.",
+    "since_utc": "2026-12-30T10:00:00Z",
+    "until_utc": "2026-12-30T13:00:00Z",
+    "reviews": 41,
+    "published": 39,
+    "compared": 34,
+    "screenshots_compared": 48969,
+    "lone_changed": 28,
+    "unexplained": 0,
+    "changed_in": [29238, 29257, 29259, 29262, 29273]
+  }
 }

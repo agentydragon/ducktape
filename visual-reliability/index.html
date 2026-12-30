@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "6cbabb31a560b168e1e0e9e299a146c4b70538193f68b0f8c86e397c4fab351a";
+        "c15544898804f842f479dca7cf68533544513b0a54123dc888debe3a69dc24c0";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -141,6 +141,7 @@
 
       function Report() {
         const t = e.pr_reviews.total;
+        const a = e.after_fixes;
         const pct = (n, of) => Math.round((100 * n) / of);
         return html`<${Container}
           component="main"
@@ -151,7 +152,7 @@
           <${Stack} gap="xl">
             ${header(
               "Visual reliability",
-              `From 23 to 29 December, ${pct(t.any, t.reviews)}% of PR visual reviews (${t.any} of ${t.reviews}) showed a change in a test that is known to drift. Five PRs that address the causes merged on 30 December, so this window shows the state before them. With all five, ${e.fresh_fleet.combined.drifted} of ${e.fresh_fleet.combined.screenshots.toLocaleString("en")} screenshots still drifted over ${e.fresh_fleet.combined.runs} runs, down from ${e.fresh_fleet.batches.map((b) => b.drifted).join(" and ")}. Four more PRs are open for those two and some rarer cases.`,
+              `From 23 to 29 December, ${pct(t.any, t.reviews)}% of PR visual reviews (${t.any} of ${t.reviews}) showed a change in a test that is known to drift. All nine PRs that address the causes merged on 30 December, after this window. In the first three hours after the last merge, none of ${a.compared} comparable reviews showed unexplained drift. That is early evidence, and the 3 January sweep is the next full check.`,
             )}
             <section>
               <${Title} order=${2}>PR reviews with a likely false diff<//>
@@ -189,6 +190,20 @@
               >
             </section>
             <section>
+              <${Title} order=${2}>After the nine fixes<//>
+              <${Text} my="sm"
+                >${`From 10:00 to 13:00 UTC on 30 December, ${a.reviews} PRs had a new or updated review. ${a.compared} of them had screenshots to compare, ${a.screenshots_compared.toLocaleString("en")} in all. ${a.lone_changed} screenshots were the kind of small change that used to mean drift. Every one appears only in five PRs: `}
+                ${a.changed_in.map((n, i) => html`<span key=${n}>${i ? ", " : ""}${pr(n)}</span>`)}.
+                They change the page title bar and count badges, or carry those
+                changes. Where two PRs carry the same change, their new images
+                are identical.<//
+              >
+              <${Text}
+                >Three hours is a short sample. The next daily passes will
+                repeat this check.<//
+              >
+            </section>
+            <section>
               <${Title} order=${2}>Causes and PRs<//>
               <${Text} my="sm"
                 >Every run below was uncached. “Drifted” means the same test at
@@ -222,11 +237,8 @@
                 900,
               )}
               <${Text} mt="sm"
-                >The merged PRs each showed one last diff for the screenshots
-                they settled. Of the open ones, only the Spend chart PR changes
-                a usual image. Once all have landed, the next two weekly sweeps
-                should list none of these tests. If one returns, reopen its
-                cause.<//
+                >All nine have landed, so the next two weekly sweeps should list
+                none of these tests. If one returns, reopen its cause.<//
               >
             </section>
             <section>

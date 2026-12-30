@@ -12,9 +12,9 @@ report snapshots. The [report index](index.html) links each review and its obser
 
 - **Latency (21–27 December UTC)** [Time to green](latency/index.html) reached 304 / 778 seconds at median and p90 across 1,832 greens. [Merged and open changes](latency/index.html#rollout) · [PR timelines](latency/index.html#startup) · [20 interventions](latency/index.html#opportunities) · [Two-minute scenarios](latency/index.html#two-minutes) · [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
 
-- **Reliability (21–27 December UTC)** [The weekly report](reliability/index.html) identifies 15 verified same-revision recoveries among 2,252 heads and six shard recoveries in a 70-head sample. [Rollout and open PRs](reliability/index.html#rollout) · [Test fixes](reliability/index.html#fixes) · [Checks at merge](reliability/index.html#merges) · [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
+- **Reliability (23–29 December UTC)** [The weekly report](reliability/index.html) finds 18 same-commit recoveries among 2,804 PR heads. Bazel's retry rescued a test in 123 of 2,225 PR test runs. [Test fixes](reliability/index.html#fixes) · [Checks at merge](reliability/index.html#merges) · [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
 
-- **Visual reliability (23–29 December UTC):** [report](visual-reliability/index.html). 80% of PR visual reviews showed a change in a test that is known to drift. Five PRs address the causes. [Evidence](visual-reliability/evidence.json) · [Manifest](visual-reliability/manifest.json)
+- **Visual reliability (23–29 December UTC):** [report](visual-reliability/index.html). 80% of PR visual reviews showed a change in a test that is known to drift. Nine merged PRs address the causes. [Evidence](visual-reliability/evidence.json) · [Manifest](visual-reliability/manifest.json)
 
 - **Upstream patches and issues:** [reviewed inventory](upstream-patches/index.html), with 33 reviewed items, the merged Gazelle 2.5.1 pins, and measured Grocy and Ruff workaround checks.
 
