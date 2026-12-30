@@ -73,8 +73,7 @@ debugging the upstream registry. Direct pushes bypass agent definition tracking.
 
 ## Specimens
 
-`props/specimens/` (formerly a [separate repository](https://github.com/agentydragon/specimens)):
-per-snapshot directories whose `BUILD.bazel` (`specimen_targets()`) sets slug, code source and
+`props/specimens/`: per-snapshot directories whose `BUILD.bazel` (`specimen_targets()`) sets slug, code source and
 train/valid/test split, plus issue YAMLs (true and false positives). Direnv sets
 `ADGN_PROPS_SPECIMENS_ROOT`. Format: <specimens/docs/authoring_guide.md>.
 
