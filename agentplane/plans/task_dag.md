@@ -1051,11 +1051,12 @@ repeats it: staging binds the `auto-approve-caller-identity` PolicySet to all Id
 ([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test fixture lists Actions in
 [`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py). Remove them once the
 `agentplane-action-service` image pin includes the code; then remove the `callerIdentity` evaluator
-once no stored PolicySet uses it.
+once no stored PolicySet uses it. Receivers delegate their Action methods without a listing
+([`ServiceDelegationFromConfig`](../identity/auth/service.go)); once their images are pinned, cut
+each `service_delegation.methods` list to the methods that are not Actions.
 
 **Exit:** the PolicySet, its binding, `caller_session_rule` and the `callerIdentity` evaluator are
-gone. Receivers still list delegated methods one by one; that is
-[`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
+gone, and each `service_delegation.methods` list names only methods that are not Actions.
 
 #### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service
 
