@@ -79,16 +79,16 @@ concrete authoring seam.
 
 ## Mixed-directory layout
 
-**Rule: image pins cross the roots; nothing else does.** A directory whose only
+**Rule: only image pins cross the roots.** A directory whose only
 hand-written file is an `image-pins` Component lives under `cluster/generated`. The
 Component stays under `cluster/k8s`, inside image automation's writable checkout and
 `update.path`, as a directory of its own (`cluster/k8s/grocy/mcp-image-pins`) at no
 sub-path a generated directory occupies, so no directory is split across the roots. The
 generated `kustomization.yaml` names it as a relative `components:` entry, and the
 directory's artifact copies it at its repo path after the generated directories.
-`cluster/cdk8s/grocy` is the instance. A directory holding SOPS ciphertext or another
-hand-written file keeps colocation under `cluster/k8s`; moving SOPS Secrets across the
-roots is an open design decision.
+`cluster/cdk8s/grocy` is the instance. SOPS ciphertext and other hand-written
+inputs move beside their generator, which copies them into the output directory
+([SOPS secrets](cdk8s.md#sops-secrets-in-a-converted-directory)).
 
 Mechanism findings from the 2026-09-24 investigation, at kustomize-controller v1.9.5,
 `fluxcd/pkg/kustomize` v1.35.6, source-watcher v2.2.4, image-automation-controller
@@ -122,8 +122,7 @@ directories by the check named; recheck the others before relying on them.
   the recorded experiment verified the local-config object was omitted from output.
 
 Alternatives already considered: separate Secret Flux nodes add owners/readiness edges;
-ciphertext copying adds regeneration on rotation; exempting SOPS makes the generated
-tree mixed; composition only in artifacts makes checkout rendering differ from deployment.
+composition only in artifacts makes checkout rendering differ from deployment.
 Moving secrets out of Git is a separate lifecycle migration. Reading bot tags into
 synthesis adds regeneration to every image bump; postBuild adds interpolation hazards;
 bot-writing generated files breaks writer ownership; Bazel image digests would replace

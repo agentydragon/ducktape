@@ -1,7 +1,7 @@
 # Workstation archive decision
 
 2026-10-25 survey · [Importer and browser](../README.md) ·
-[Capture, exclusions, retention and restore](../../cluster/k8s/session-backup/README.md)
+[Capture, exclusions, retention and restore](../../cluster/cdk8s/session_backup/README.md)
 
 Keep append-only Restic repositories per host. Index retained versions in
 Postgres via [snapshot JSON](https://restic.readthedocs.io/en/stable/075_scripting.html)

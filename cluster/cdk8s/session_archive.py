@@ -27,7 +27,7 @@ from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPostgresql
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
 from ai_session_archive.web_settings import WebSettings
-from cluster.cdk8s import cilium, disruption_budget, node_scheduling, pod_policy, probes, public_web_pki, session_backup
+from cluster.cdk8s import cilium, disruption_budget, node_scheduling, pod_policy, probes, public_web_pki
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import (
@@ -43,10 +43,11 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.session_backup import app as session_backup_app
 from util.settings_contract import env_name
 
 NAME = "ai-session-archive"
-NAMESPACE = session_backup.NAMESPACE
+NAMESPACE = session_backup_app.NAMESPACE
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/ai-session-archive-image-pins"
 HOSTNAME = "ai-session-archive.allegedly.works"
@@ -254,7 +255,8 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                                     env=[
                                         DATABASE.app_secret.key("uri").env_var("DATABASE_URL"),
                                         k8s.EnvVar(
-                                            name="RESTIC_REPOSITORY", value=f"rest:{session_backup.SERVER.url}/{host}"
+                                            name="RESTIC_REPOSITORY",
+                                            value=f"rest:{session_backup_app.SERVER.url}/{host}",
                                         ),
                                         k8s.EnvVar(name="RESTIC_CACHE_DIR", value="/tmp/restic-cache"),
                                     ],
@@ -305,7 +307,7 @@ def _network_policies(chart: Chart) -> None:
         ingress=[],
         egress=[
             cilium.dns_egress(resolves=["*"]),
-            session_backup.SERVER.egress(),
+            session_backup_app.SERVER.egress(),
             DATABASE.rw.k8s_egress(same_namespace=True),
         ],
     )

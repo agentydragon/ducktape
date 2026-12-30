@@ -1,7 +1,7 @@
 # AI session archive
 
 [Owner browser](https://ai-session-archive.allegedly.works) ·
-[Backup and restore](../cluster/k8s/session-backup/README.md) ·
+[Backup and restore](../cluster/cdk8s/session_backup/README.md) ·
 [Design survey](docs/design.md) · [Publication measurements](debug/import_performance/README.md)
 
 **Retention lives in Restic.** Before discarding the derived Postgres index,
@@ -31,7 +31,7 @@ bb run //ai_session_archive:ingest_cli -- --claude-root /.claude --codex-root /.
 - `--credentials-file` selects the machine’s REST credentials and repository
   password from backup YAML. Unset `RESTIC_REST_USERNAME`, `RESTIC_REST_PASSWORD`,
   `RESTIC_PASSWORD` and `RESTIC_PASSWORD_FILE` in this mode.
-- [Cluster scheduling, identity and credential handoff](../cluster/k8s/session-backup/README.md#archive-projection-and-browser).
+- [Cluster scheduling, identity and credential handoff](../cluster/cdk8s/session_backup/README.md#archive-projection-and-browser).
 
 ## Progress and retry
 

@@ -11,7 +11,7 @@
 Secrets are age-encrypted YAML files committed to git (`*.sops.yaml`). Flux
 decrypts them using the cluster age key (`sops-age-cluster-secrets` in `flux-system`).
 
-Files in `cluster/k8s/**/*.sops.yaml` contain app credentials, API keys, and
+Files in `cluster/{cdk8s,k8s}/**/*.sops.yaml` contain app credentials, API keys, and
 infrastructure tokens. Files in `secrets/*.yaml` contain infrastructure secrets
 (Nebula CA, cluster age keypair, legacy auth keys).
 
@@ -39,7 +39,7 @@ authorized to encrypt new files to a rule's recipients without being authorized
 to decrypt the existing cluster Flux secrets. A successful `sops -e` therefore
 does not prove that `sops <existing-cluster-file>` will work.
 
-When editing an existing `cluster/k8s/**/*.sops.yaml`, confirm that the active
+When editing an existing `cluster/{cdk8s,k8s}/**/*.sops.yaml`, confirm that the active
 identity can decrypt it before changing metadata or values. If it cannot, do not
 raw-edit the file or attempt to recover the cluster key from Kubernetes in an
 ordinary encrypt-only shell; use a scoped distribution mechanism such as ESO for
@@ -50,8 +50,10 @@ the SOPS edit.
 
 ```bash
 # Create a new SOPS-encrypted secret
-sops cluster/k8s/<app>/secrets/my-secret.sops.yaml
+sops cluster/cdk8s/<app>/my-secret.sops.yaml
 ```
+
+Then list it in the generator ([SOPS secrets](cdk8s.md#sops-secrets-in-a-converted-directory)).
 
 SOPS uses `.sops.yaml` creation rules to determine which age keys encrypt the
 file based on its path. Commit and push — Flux deploys automatically.
@@ -73,7 +75,7 @@ Enforced at PR time by `test_sops_secrets_have_decryption_block` in `//cluster/v
 ## Rotating Credentials
 
 1. Get new credential from external service
-2. `sops cluster/k8s/<path>.sops.yaml` — edit the value
+2. `sops cluster/{cdk8s,k8s}/<path>.sops.yaml` — edit the value
 3. Commit + push; Flux deploys; Stakater Reloader restarts affected pods
 
 ## Rotating the Cluster Age Key
@@ -81,7 +83,7 @@ Enforced at PR time by `test_sops_secrets_have_decryption_block` in `//cluster/v
 1. Generate: `age-keygen -o /dev/stdout`
 2. Update `secrets/shared/cluster-secrets-age.yaml` with new keypair
 3. Update `.sops.yaml` with new public key
-4. Re-encrypt all cluster secrets: `for f in $(find cluster/k8s -name '*.sops.yaml'); do sops updatekeys "$f"; done`
+4. Re-encrypt all cluster secrets: `for f in $(find cluster/cdk8s cluster/k8s -name '*.sops.yaml'); do sops updatekeys "$f"; done`
 5. Redeploy the k8s secret: `cd terraform/main && tofu apply -target=kubernetes_secret.sops_age_cluster_secrets`
 6. Commit + push
 

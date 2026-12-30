@@ -74,7 +74,6 @@ from cluster.cdk8s import (
     route53_domain_delegation,
     seaweedfs_csi,
     session_archive,
-    session_backup,
     talos_cloud_controller_manager,
     tana_mcp,
     terraform,
@@ -229,6 +228,7 @@ from cluster.cdk8s.seaweedfs import (
     pr_visuals_bucket as seaweedfs_pr_visuals_bucket,
     public_s3 as seaweedfs_public_s3,
 )
+from cluster.cdk8s.session_backup import app as session_backup_app
 from cluster.cdk8s.snapshot_controller import flux_kustomizations as snapshot_controller_flux_kustomizations
 from cluster.cdk8s.ssh_mcp import backend as ssh_mcp_backend, config as ssh_mcp_config, generation as ssh_mcp_generation
 from cluster.cdk8s.study_casino import app as study_casino_app
@@ -1381,14 +1381,14 @@ def generate_manifests(root: Path) -> None:
         monitoring_crds_kustomization,
         health_checks=flux.health_checks(monitoring_alloy_chart, ["HelmRelease", "DaemonSet"]),
     )
-    session_backup_artifact = artifact("session-backup", session_backup.OUTPUT_DIR)
-    session_backup_kustomization = session_backup.session_backup(
+    session_backup_artifact = artifact("session-backup", session_backup_app.OUTPUT_DIR)
+    session_backup_kustomization = session_backup_app.session_backup(
         flux_chart,
         write_directory(
             root,
             session_backup_artifact,
-            functools.partial(session_backup.chart, importer=session_archive.IMPORTER),
-            siblings=["rest-server-auth.sops.yaml"],
+            functools.partial(session_backup_app.chart, importer=session_archive.IMPORTER),
+            siblings=[copy_source_file(root, session_backup_app.OUTPUT_DIR, session_backup_app.REST_SERVER_AUTH_FILE)],
         ),
         piraeus_cluster_kustomization,
     )
