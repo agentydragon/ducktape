@@ -110,12 +110,16 @@ class ReviewTest(BaseModel):
     merge_base_sha: str | None = None
     baseline_fallback: bool | None = None
     baseline_configuration: str | None = None
+    # CI repeated some of the reviewed tests. `--runs_per_test` changes the configuration ID of every
+    # target in the invocation, so a different ID no longer says anything about the images.
+    repeated_tests: bool = False
 
     @property
     def configuration_changed(self) -> bool:
         """The compared baseline was built with other Bazel settings, which may have changed the images too."""
         return (
-            self.configuration is not None
+            not self.repeated_tests
+            and self.configuration is not None
             and self.baseline_configuration is not None
             and self.configuration != self.baseline_configuration
         )

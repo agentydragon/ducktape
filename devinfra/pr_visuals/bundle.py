@@ -410,6 +410,13 @@ def build_bundle(
     shutil.copyfile(Path(__file__).with_name("gallery_sort.js"), bundle / "gallery_sort.js")
     shutil.copyfile(Path(__file__).with_name("gallery_slider.css"), bundle / "gallery_slider.css")
     shutil.copyfile(Path(__file__).with_name("gallery_slider.js"), bundle / "gallery_slider.js")
+    repeated_tests = any(
+        result.run is not None and result.run > 1
+        for test in tests
+        for asset in test.assets
+        for variant in asset.variants
+        for result in variant.results
+    )
     for test in tests:
         target_dir = bundle / "tests" / test.slug
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -466,6 +473,7 @@ def build_bundle(
             merge_base_sha=base_sha,
             baseline_fallback=baseline.fallback if baseline is not None else None,
             baseline_configuration=baseline.metadata.configuration if baseline is not None else None,
+            repeated_tests=repeated_tests,
         )
         (target_dir / "metadata.json").write_text(review_test.model_dump_json(indent=2, exclude_none=True) + "\n")
         page = review_test_page_data(review_test, asset_base="", page_url="", shared_asset_base="../../../../")
