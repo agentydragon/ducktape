@@ -167,7 +167,7 @@ func (s *Service) GetAction(ctx context.Context, request *action_servicepb.GetAc
 func (s *Service) ListExecutionProfiles(context.Context, *action_servicepb.ListExecutionProfilesRequest) (*action_servicepb.ListExecutionProfilesResponse, error) {
 	response := &action_servicepb.ListExecutionProfilesResponse{}
 	for _, profile := range s.catalog.Profiles() {
-		response.ExecutionProfiles = append(response.ExecutionProfiles, profile.Proto())
+		response.ExecutionProfiles = append(response.ExecutionProfiles, profile)
 	}
 	return response, nil
 }
@@ -177,7 +177,7 @@ func (s *Service) GetExecutionProfile(_ context.Context, request *action_service
 	if !found {
 		return nil, status.Error(codes.NotFound, "unknown execution profile")
 	}
-	return &action_servicepb.GetExecutionProfileResponse{ExecutionProfile: profile.Proto()}, nil
+	return &action_servicepb.GetExecutionProfileResponse{ExecutionProfile: profile}, nil
 }
 
 // catalogMask applies after authorization and before comparing watched views.

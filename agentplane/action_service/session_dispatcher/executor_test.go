@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
@@ -176,7 +175,7 @@ func TestServiceProfileDispatchesBySessionWithoutEnvironment(t *testing.T) {
 	request := requestFor("change_model", map[string]any{
 		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "model": "test-model",
 	})
-	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
 	outcome, err := executor.Attempt(t.Context(), request)
 	want := &dispatcherpb.ChangeModelRequest{SessionId: serviceexectest.SessionID, CommandId: serviceexectest.CommandID, Model: "test-model"}
 	if err != nil {
@@ -238,7 +237,7 @@ func TestSessionExecutionProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for action := range executor.Actions() {
-		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
+		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}

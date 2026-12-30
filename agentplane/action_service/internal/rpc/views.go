@@ -98,7 +98,7 @@ func requestView(request store.ActionRequest) (*action_servicepb.ActionRequest, 
 		Arguments: arguments, Title: request.Title, Description: request.Description,
 		State: request.State, Version: request.Version,
 		CreatedAt: timestamppb.New(request.CreatedAt), UpdatedAt: timestamppb.New(request.UpdatedAt),
-		Decision: decision, Execution: execution, ExecutionProfile: request.ExecutionProfile.Proto(),
+		Decision: decision, Execution: execution, ExecutionProfile: request.ExecutionProfile,
 		PresentationContract: request.PresentationContract,
 	}
 	if attribution := request.Attribution; attribution != nil {

@@ -10,52 +10,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 )
 
-type Mode string
-
-const (
-	CallerIdentity Mode = "caller_identity"
-	ActionService  Mode = "action_service"
-	// Unknown represents a stored mode this process cannot execute.
-	Unknown Mode = "unknown"
-)
-
-func (m Mode) Known() bool {
-	return m == CallerIdentity || m == ActionService
-}
-
-// Profile holds non-secret authority metadata. Settings supply the ID as the map key. Requests retain a
-// snapshot of the selected profile, including its ID, when they are admitted.
-type Profile struct {
-	ID          string `json:"id"`
-	Mode        Mode   `json:"mode"`
-	Description string `json:"description"`
-}
-
-// ModeFromProto maps an API or settings mode to its Mode; an unspecified or unrecognized mode is Unknown.
-func ModeFromProto(mode action_servicepb.ExecutionProfileMode) Mode {
-	switch mode {
-	case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY:
-		return CallerIdentity
-	case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE:
-		return ActionService
-	}
-	return Unknown
-}
-
-func (p *Profile) Proto() *action_servicepb.ExecutionProfile {
-	if p == nil {
-		return nil
-	}
-	var mode action_servicepb.ExecutionProfileMode
-	switch p.Mode {
-	case CallerIdentity:
-		mode = action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY
-	case ActionService:
-		mode = action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE
-	}
-	return &action_servicepb.ExecutionProfile{
-		Id: p.ID, Description: p.Description, Mode: mode,
-	}
+// Known reports whether this release can run an Action under mode. A stored profile from a newer release may carry
+// a mode it cannot.
+func Known(mode action_servicepb.ExecutionProfileMode) bool {
+	return mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY ||
+		mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE
 }
 
 // SelectID resolves an Action's profile from its catalog allowlist. A nil

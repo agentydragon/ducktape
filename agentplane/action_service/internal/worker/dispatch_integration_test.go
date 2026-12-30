@@ -16,6 +16,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestAnAllowedRequestRunsOnceAndItsOutcomeIsRecorded(t *testing.T) {
@@ -56,10 +58,16 @@ func TestStoredProfileFieldsRemainReadableWithoutDispatchingUnknownModes(t *test
 	f := newFixture(t)
 	known := f.allowed(t, "known-profile-mode")
 	future := f.allowed(t, "future-profile-mode")
-	for id, mode := range map[uuid.UUID]string{known: "caller_identity", future: "future_mode"} {
-		if _, err := f.db.ExecContext(t.Context(), `UPDATE action_request SET execution_profile = jsonb_build_object(
-			'id', 'stored-profile', 'mode', $2::text, 'description', 'Reviewed authority',
-			'future_field', 'from a newer release') WHERE id = $1`, id, mode); err != nil {
+	for id, mode := range map[uuid.UUID]action_servicepb.ExecutionProfileMode{
+		known: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, future: 99,
+	} {
+		stored, err := proto.Marshal(&action_servicepb.ExecutionProfile{Id: "stored-profile", Mode: mode, Description: "Reviewed authority"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A field a newer release added.
+		stored = protowire.AppendString(protowire.AppendTag(stored, 99, protowire.BytesType), "from a newer release")
+		if _, err := f.db.ExecContext(t.Context(), `UPDATE action_request SET execution_profile_proto = $2 WHERE id = $1`, id, stored); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,11 +75,11 @@ func TestStoredProfileFieldsRemainReadableWithoutDispatchingUnknownModes(t *test
 	e := &executor{step: succeed}
 	run(t, f.Store, e, testTiming(), f.dispatches(t))
 	accepted := f.Await(t, known, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
-	if got := accepted.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+	if got := accepted.ExecutionProfile; got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 		t.Fatalf("known mode with additive field = %v", got)
 	}
 	refused := f.Await(t, future, action_servicepb.ActionState_ACTION_STATE_FAILED)
-	if got := refused.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED || got.GetId() != "stored-profile" {
+	if got := refused.ExecutionProfile; got.GetMode() != 99 || got.GetId() != "stored-profile" {
 		t.Fatalf("future profile receipt = %v", got)
 	}
 	if got := dispatchtest.ErrorKind(t, refused); got != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED {

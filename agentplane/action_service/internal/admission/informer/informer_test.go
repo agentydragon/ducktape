@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -190,16 +190,16 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	provider := policies.NewProvider(nil)
 	for _, check := range []struct {
 		subject auth.Identity
-		profile *executionprofile.Profile
+		profile *action_servicepb.ExecutionProfile
 		model   string
 		allowed bool
 	}{
 		{legacy, nil, "approved", true},
-		{legacy, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "approved", false},
+		{legacy, &action_servicepb.ExecutionProfile{Id: "caller", Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY}, "approved", false},
 		{profiled, nil, "approved", false},
-		{profiled, &executionprofile.Profile{ID: "other", Mode: executionprofile.CallerIdentity}, "approved", false},
-		{profiled, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "other", false},
-		{profiled, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "approved", true},
+		{profiled, &action_servicepb.ExecutionProfile{Id: "other", Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY}, "approved", false},
+		{profiled, &action_servicepb.ExecutionProfile{Id: "caller", Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY}, "other", false},
+		{profiled, &action_servicepb.ExecutionProfile{Id: "caller", Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY}, "approved", true},
 	} {
 		// Profile-shaped arguments must have no effect on the policy's selection.
 		arguments := map[string]any{"model": check.model, "execution_profile_id": "caller"}

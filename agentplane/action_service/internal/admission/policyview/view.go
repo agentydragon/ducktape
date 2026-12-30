@@ -20,7 +20,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
@@ -118,7 +117,7 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 			}
 			for name, ids := range observed.ActionProfileOverrides {
 				for _, id := range ids {
-					if profile, ok := actions.Profile(id); ok && profile.Mode == executionprofile.CallerIdentity {
+					if profile, ok := actions.Profile(id); ok && profile.GetMode() == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 						candidates.Insert(candidate{group, name, id})
 					}
 				}

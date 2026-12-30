@@ -8,7 +8,6 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
@@ -87,9 +86,9 @@ func (g *Group) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.C
 
 func (g *Group) Actions() map[string]catalog.ActionDefinition { return g.actions }
 
-func (g *Group) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
+func (g *Group) SupportsExecutionProfile(action string, mode action_servicepb.ExecutionProfileMode) bool {
 	_, ok := g.actions[action]
-	return ok && (mode == executionprofile.CallerIdentity || (mode == executionprofile.ActionService && g.connections.Service != nil))
+	return ok && (mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY || (mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE && g.connections.Service != nil))
 }
 
 func (g *Group) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
@@ -130,9 +129,9 @@ func Attempt[Backend any](
 
 func (g *Group) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, grpc.ClientConnInterface, error) {
 	if profile := request.ExecutionProfile; profile != nil {
-		switch profile.Mode {
-		case executionprofile.CallerIdentity:
-		case executionprofile.ActionService:
+		switch profile.GetMode() {
+		case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY:
+		case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE:
 			return ctx, g.connections.Service, nil
 		default:
 			return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")

@@ -30,7 +30,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
@@ -226,7 +225,7 @@ func sandboxExecutors(
 }
 
 type executionProfileSupport interface {
-	SupportsExecutionProfile(action string, mode executionprofile.Mode) bool
+	SupportsExecutionProfile(action string, mode action_servicepb.ExecutionProfileMode) bool
 }
 
 // offer gives a group the Actions its executor declares, checks its profile modes, and catches a direct tool the
@@ -247,7 +246,7 @@ func offer(key string, group *catalog.Group, executor interface {
 		for name, action := range offered {
 			for _, id := range action.AllowedProfiles {
 				profile, found := groups.Profile(id)
-				if !found || !profiled.SupportsExecutionProfile(name, profile.Mode) {
+				if !found || !profiled.SupportsExecutionProfile(name, profile.GetMode()) {
 					return fmt.Errorf("ActionGroup %s Action %s does not support execution profile %s", key, name, id)
 				}
 			}
@@ -398,12 +397,12 @@ func (s *serviceSnapshot) attempt(ctx context.Context, groups *catalog.Catalog, 
 	return s.handlers.Attempt(ctx, request)
 }
 
-func supportsAuthority(groups *catalog.Catalog, def catalog.ActionDefinition, profile *executionprofile.Profile) bool {
+func supportsAuthority(groups *catalog.Catalog, def catalog.ActionDefinition, profile *action_servicepb.ExecutionProfile) bool {
 	if profile == nil {
 		return def.AllowedProfiles == nil
 	}
-	current, ok := groups.Profile(profile.ID)
-	return ok && current.Mode == profile.Mode && slices.Contains(def.AllowedProfiles, profile.ID)
+	current, ok := groups.Profile(profile.GetId())
+	return ok && current.GetMode() == profile.GetMode() && slices.Contains(def.AllowedProfiles, profile.GetId())
 }
 
 func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {

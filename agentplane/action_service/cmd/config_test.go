@@ -77,7 +77,7 @@ func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if profile, found := c.actionGroups.Profile("broker"); !found || profile.ID != "broker" {
+	if profile, found := c.actionGroups.Profile("broker"); !found || profile.GetId() != "broker" {
 		t.Fatalf("profile = %+v, found = %v", profile, found)
 	}
 }

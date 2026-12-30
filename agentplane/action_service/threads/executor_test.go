@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	test "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
@@ -40,7 +40,7 @@ func TestRetryAsOriginalCaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	for action := range executor.Actions() {
-		if executor.SupportsExecutionProfile(action, executionprofile.ActionService) || !executor.SupportsExecutionProfile(action, executionprofile.CallerIdentity) {
+		if executor.SupportsExecutionProfile(action, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE) || !executor.SupportsExecutionProfile(action, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY) {
 			t.Fatalf("invalid authority for %s", action)
 		}
 	}

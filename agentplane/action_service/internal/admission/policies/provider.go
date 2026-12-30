@@ -9,7 +9,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 )
@@ -62,7 +61,7 @@ func NewProvider(visibility Visibility) *Provider {
 }
 
 // Decide walks the bindings, then each binding's sets, then each set's policies, and allows on the first match.
-func (p *Provider) Decide(ctx context.Context, bindings []Binding, action store.ActionIdentity, profile *executionprofile.Profile, arguments map[string]any, aliases ...string) Decision {
+func (p *Provider) Decide(ctx context.Context, bindings []Binding, action store.ActionIdentity, profile *action_servicepb.ExecutionProfile, arguments map[string]any, aliases ...string) Decision {
 	var declined []string
 	for _, binding := range bindings {
 		for _, set := range binding.PolicySets {

@@ -200,21 +200,23 @@ type ActionRequestInput struct {
 	IdempotencyKey string
 	Action         ActionIdentity
 	// ExecutionProfile is nil for unprofiled Actions and a non-secret snapshot for profiled Actions.
-	ExecutionProfile *executionprofile.Profile
+	ExecutionProfile *action_servicepb.ExecutionProfile
 	// Arguments is a JSON object.
 	Arguments   json.RawMessage
 	Title       string
 	Description *string
 }
 
-func validateExecutionProfile(p executionprofile.Profile, requireKnownMode bool) error {
-	if err := validateKey("execution profile ID", p.ID); err != nil {
+// validateExecutionProfile checks a profile snapshot. A stored one may carry a mode from a newer release, which the
+// worker refuses to run.
+func validateExecutionProfile(p *action_servicepb.ExecutionProfile, requireKnownMode bool) error {
+	if err := validateKey("execution profile ID", p.GetId()); err != nil {
 		return err
 	}
-	if p.Mode == "" || requireKnownMode && !p.Mode.Known() {
-		return invalid("unknown execution profile mode %q", p.Mode)
+	if requireKnownMode && !executionprofile.Known(p.GetMode()) {
+		return invalid("unknown execution profile mode %v", p.GetMode())
 	}
-	if p.Description == "" {
+	if p.GetDescription() == "" {
 		return invalid("profile description is required")
 	}
 	return nil
@@ -281,7 +283,7 @@ type ActionRequest struct {
 	IdempotencyKey        string
 	Action                ActionIdentity
 	// ExecutionProfile is nil for unprofiled Actions and otherwise pins the selected authority context.
-	ExecutionProfile *executionprofile.Profile
+	ExecutionProfile *action_servicepb.ExecutionProfile
 	// Arguments is a JSON object, as submitted.
 	Arguments   json.RawMessage
 	Title       string
@@ -384,7 +386,7 @@ type ExecutionRequest struct {
 	// ExecutionID is the UUID of the durable action_execution row, not its lease token.
 	ExecutionID      uuid.UUID
 	Action           ActionIdentity
-	ExecutionProfile *executionprofile.Profile
+	ExecutionProfile *action_servicepb.ExecutionProfile
 	// Arguments is a JSON object.
 	Arguments json.RawMessage
 	Caller    Caller
@@ -511,7 +513,7 @@ func (i ActionRequestInput) Validate() error {
 		return invalid("arguments must be a JSON object")
 	}
 	if i.ExecutionProfile != nil {
-		if err := validateExecutionProfile(*i.ExecutionProfile, true); err != nil {
+		if err := validateExecutionProfile(i.ExecutionProfile, true); err != nil {
 			return err
 		}
 	}
