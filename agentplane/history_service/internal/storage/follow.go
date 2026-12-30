@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
@@ -246,7 +247,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 	if after >= start || (len(view.followed()) == 0 && !view.sendsWindow()) {
 		return page, nil
 	}
-	request := pageRequest{limit: limits.Entries, kinds: kinds, view: view.filter}
+	request := pageRequest{limit: limits.Entries, maxBytes: math.MaxInt, kinds: kinds, view: view.filter}
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
@@ -299,7 +300,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 		more := false
 		if window.first <= window.last && len(window.kinds) > 0 {
 			budget.startRun(window.first)
-			if entries, more, err = windowEntries(ctx, s.options.BlockReadLimits, tx, sessionID, window, request, limits.Entries, budget); err != nil {
+			if entries, more, err = windowEntries(ctx, s.options.BlockReadLimits, tx, sessionID, window, request, limits.Entries, math.MaxInt, budget); err != nil {
 				return err
 			}
 		}
