@@ -76,6 +76,14 @@ Writer rollout by vocabulary:
 - **Required field added to an existing shape** — a narrowing, not an extension: expand–migrate–contract
   plus a constraint making the old writer fail rather than write a permanently misread row.
 
+## Compatibility
+
+- **Runs:** one instance, namespace `haku-console` in the ducktape cluster. API and static shell roll separately.
+- **Cut:** `fast`, once both are on the new version. Until then
+  [adjacent releases overlap](#vocabularies-across-a-roll).
+- **Keep:** Agent identities, credentials and authority records. The
+  [historical tool-call data](#historical-tool-call-data) is expendable: the owner approved deleting it.
+
 ## Test
 
 ```bash
