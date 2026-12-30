@@ -13,7 +13,7 @@ visual("test_session_title_bar_desktop_and_phone", "both", async (page, capture)
   const details = title.locator(".agentplane-page-title-details:visible");
   await expect(details).toHaveText("ready-environment · Claude");
   const environment = title.getByRole("link", { name: "ready-environment" });
-  await expect(environment).toHaveAttribute("href", "/environments/ready-environment");
+  await expect(environment).toHaveAttribute("href", "#/environments/ready-environment");
   await capture({ target: page.locator(".agentplane-topbar") });
   const viewport = page.viewportSize()!;
   if (viewport.width < 600) {

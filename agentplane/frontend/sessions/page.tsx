@@ -146,7 +146,11 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     materialization === SessionStatus_Materialization.UNKNOWN;
   const showConversation = !materializationUnconfirmed || Boolean(sessionItem?.summary.projectionEpoch);
   const harnessName = harnessLabel(harness);
-  const environmentRef = target ? <EnvironmentLink uid={target} recordedName={environmentLabel} /> : environmentLabel;
+  const environmentRef = environment ? (
+    <EnvironmentLink uid={environment.uid} recordedName={environmentLabel} />
+  ) : (
+    environmentLabel
+  );
   const details = sessionItem?.historical ? (
     "Historical transcript · read only"
   ) : (
