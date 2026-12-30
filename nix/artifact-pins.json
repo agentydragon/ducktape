@@ -193,8 +193,8 @@
       "sha256": "a5WF+JTmSan0wSnB1YULfBgn00S81kfIGPXuDxm5wVI="
     },
     "skill-ci_reliability": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-64fda5dcb7fa/ci_reliability.skill",
-      "sha256": "ZP2l3Lf6FEhlmygRqgIWfr4btb2gcj5iWl0w4h1XwQI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-4091eb6eac47/ci_reliability.skill",
+      "sha256": "QJHrbqxH3S/7dtpiNpO2q6v5Q5UGvZ+/5WdzpT8mf18="
     },
     "cpap-gateway-health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-a43f99107e58/cpap_gateway_health-0.1.0-py3-none-any.whl",
