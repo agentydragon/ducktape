@@ -1,7 +1,6 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -121,19 +120,6 @@ func marshal(value any) (string, error) {
 	}
 	encoded, err := json.Marshal(value)
 	return string(encoded), err
-}
-
-func decodeMap(raw []byte) (map[string]any, error) {
-	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
-		return nil, nil
-	}
-	var value map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	return value, nil
 }
 
 // pendingIntentColumns decodes the nullable ID/kind pair used by conversation readers.
