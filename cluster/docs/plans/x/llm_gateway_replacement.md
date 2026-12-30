@@ -19,8 +19,8 @@ The comparison omits the optional features below.
 | Must                    | What to verify                                                                                                                                                                                                                                        |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | M1 Endpoints            | Internal workloads can use the in-cluster service and external clients can use the public HTTPS endpoint. Account for both in a migration.                                                                                                            |
-| M2 Models               | Keep ChatGPT/Codex through CLIProxyAPI, direct Anthropic and Gemini, Ollama chat and embeddings, and Rugged's OpenAI-compatible route. Check the caller's model picker, allowlist and actual request.                                                 |
-| M3 Upstream auth        | Keep subscription OAuth and refresh with CLIProxyAPI, provider keys for direct APIs, bearer auth where required and in-cluster Ollama access. Keep upstream credentials separate from scoped client keys.                                             |
+| M2 Models               | Keep ChatGPT/Codex through CLIProxyAPI, direct Anthropic and Gemini (chat and embeddings) and Basalt's OpenAI-compatible routes. Check the caller's model picker, allowlist and actual request.                                                       |
+| M3 Upstream auth        | Keep subscription OAuth and refresh with CLIProxyAPI, provider keys for direct APIs, bearer auth where required and in-cluster Basalt access. Keep upstream credentials separate from scoped client keys.                                             |
 | M4 ChatGPT subscription | Exercise both Codex Responses and Claude Code Messages, including CLIProxyAPI tool-call translation. Test the `chatgpt-sub/oai-responses/*` and `chatgpt-sub/ant-messages/*` lanes separately.                                                        |
 | M5 Evaluation           | Preserve run attribution for Loom Gym and planned [skills evaluation traffic](https://github.com/agentydragon/ducktape/issues/4999), including callers that use provider keys directly.                                                               |
 | M6 Client APIs          | Serve POST requests to `/v1/responses`, `/v1/chat/completions`, `/v1/messages` and `/v1/embeddings`, plus GET `/v1/models`. Check inbound requests independently of the route's upstream wire format.                                                 |
@@ -31,7 +31,7 @@ The comparison omits the optional features below.
 | M11 BuildBuddy          | Deliver the live-test key to BuildBuddy as `OPENAI_API_KEY`. Reseal on either client key rotation or BuildBuddy public-key ID change. Check a real invocation separately from in-cluster Secret delivery.                                             |
 | M12 Traces              | Retain [structured traces](#trace-fields-and-paths) in one in-cluster store through a node outage. Keep prompt and output bodies out of gateway logs and Loki.                                                                                        |
 | M13 Monitoring          | Keep authenticated Prometheus scrapes working through the ServiceMonitor.                                                                                                                                                                             |
-| M14 Health              | Keep startup, readiness, liveness and Gatus checks responsive during model requests. Preserve the lightweight check. Inference probes can evict the resident Ollama model.                                                                            |
+| M14 Health              | Keep startup, readiness, liveness and Gatus checks responsive during model requests. Preserve the lightweight check. Inference probes can evict the resident Basalt model.                                                                            |
 | M15 Availability        | Keep routes and keys usable during a home-site outage. Check both gateway replicas, failover of key storage, backups and recovery.                                                                                                                    |
 
 - **S1** Support an opt-in [traced Claude subscription route](https://github.com/agentydragon/ducktape/issues/4997)
@@ -75,7 +75,7 @@ Compare to the [historical caller list][callers] and check both repositories for
 - Include [Loom Gym](../../../../x/loom/gym/agent_eval.py), its Kubernetes job and skills
   evaluation tools. Separate probes, benchmarks, statusline display, recovery jobs,
   [Haku Runtime C](../../../../haku/plans/runtime_options.md#runtime-c--provider-agnostic-self-hosted-loop)
-  and parked manifests from deployed inference clients. Check direct Ollama access separately.
+  and parked manifests from deployed inference clients. Check direct Basalt access separately.
 - Trace [key ownership](../../../cdk8s/litellm/crossplane_keys.py) through ESO and
   [BuildBuddy delivery](../../../cdk8s/litellm/buildbuddy_crossplane.py). Review
   [client key rotation](../../../cdk8s/litellm/README.md#rotating-client-supplied-keys)

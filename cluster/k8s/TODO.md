@@ -82,9 +82,10 @@ investigated; the observed use may be a leak rather than a working set.
 
 ## SecurityContext
 
-Talos enforces baseline Pod Security Standards through PSA. Explicit Deployment
-`securityContext` remains defense in depth; low urgency. Add it to grocy-sf, grocy-vallejo,
-proxmox-proxy, tana-mcp, props, and atuin.
+Talos enforces baseline Pod Security Standards through PSA. Explicit `securityContext`
+remains defense in depth; low urgency. The grocy, proxmox-proxy, tana-mcp and atuin server
+Pods set only the `RuntimeDefault` seccomp profile. Add container-level `securityContext` to
+them, and cover props before it is deployed again.
 
 ## SeaweedFS operator keeps `Bucket` placement rules after delete
 
@@ -95,10 +96,7 @@ Investigation and version-specific evidence: [Bucket placement cleanup](../debug
 - [ ] After deleting a placement-pinned bucket, remove its stale filer rule with
       `fs.configure -locationPrefix=/buckets/<name>/ -delete -apply` in `weed shell`.
 - [ ] Before making `placement` explicit on every `Bucket`, verify how a new path rule affects
-      existing objects. This needs a placement field on the wrapper in
-      `cluster/cdk8s/providers/seaweedfs/bucket.py`. Attic's SSD move is tracked in
-      [#26402](https://github.com/agentydragon/ducktape/issues/26402); the throwaway bucket
-      test confirmed only that new filer writes reached SSD volumes.
+      existing objects.
 
 ## SeaweedFS: per-bucket I/O on each volume server
 
@@ -138,11 +136,12 @@ Gateways. The gateway-layer selector remains deferred until Cilium [#42159](http
 is fixed and built-in `default` and `flux-system` route namespaces can receive selector
 labels. Then switch listeners to `from: Selector` and remove the now-redundant denylist.
 
-## Haku `haku-ui` / workloads pipe — hardening follow-ups
+## OpenTofu state locks after node loss
 
-- [ ] Consider bounded Terraform `tfstate.lockTimeout` retries, then failure-test runner
-      node loss. PostgreSQL keepalives detect dead runner sessions in about two minutes;
-      RCA and recovery matrix:
+- [ ] Consider a bounded `spec.tfstate.lockTimeout` on the tofu-controller `Terraform`
+      resources (Crossplane Workspaces already plan with `-lock-timeout=5m`), then
+      failure-test runner node loss. PostgreSQL keepalives detect dead runner sessions in
+      about two minutes. RCA and recovery matrix:
       `cluster/docs/lessons_learned/2026_07_11_tofu_pg_orphaned_session_lock.md`.
 
 ## Ship atlas's host journal to Loki
@@ -183,10 +182,8 @@ owned by [the Alloy operations note](../cdk8s/monitoring/docs/alloy.md).
       [#8567](https://github.com/agentydragon/ducktape/issues/8567) selects a valid loopback
       scrape topology; remove temporary ServiceMonitor and alert disables in
       `cluster/cdk8s/monitoring/stack.py` and verify all control-plane nodes.
-- [ ] Verify VolSync's post-rendered ServiceMonitor has no local-file credential fields and
-      is scraped by Alloy. If the chart still emits `bearerTokenFile`, remove it in the
-      post-render patch or use an upstream values knob; consider arbitrary file access only
-      after reviewing the broader Alloy-container read scope.
+- [ ] Verify Alloy scrapes VolSync's ServiceMonitor (`up{namespace="volsync-system"}` in
+      Mimir). It authenticates from a Secret reference (`cluster/cdk8s/volsync.py`).
 - [ ] Re-evaluate the file-access setting if Alloy mounts any Secret.
 
 ## Jobs, CronJobs and init containers: when do they rerun?

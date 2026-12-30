@@ -285,11 +285,10 @@ def _server(scope: Construct, *, storage: s3.PrivateBucket) -> None:
     #   Deployment, and under `Recreate` it can run while the old pod still serves, so it can succeed against
     #   the old database and create nothing. That happened on 2026-12-19: the Job ran 04:06:20-04:06:24, the
     #   new pod started at 04:06:54, and the new database had no caches until the Job was deleted by hand and
-    #   recreated. Any database swap or cold start can repeat it. Replace the one-shot Job with a declarative
-    #   reconciler of the caches that retries until the server is ready, such as a Crossplane/OpenTofu
-    #   `Workspace` over Attic's `/_api/v1/cache-config/<name>` (no Attic provider exists; searched
-    #   2026-12-19). The auth token is the open part: Attic accepts only a JWT signed by the server's secret.
-    #   Until then, order this Job after the Deployment's readiness.
+    #   recreated. Any database swap or cold start can repeat it. Replace the one-shot Job with `Cache`
+    #   objects of our Attic provider (cluster/providers/attic, configured in `attic_crossplane.py`),
+    #   which retries until the server is ready; an operator has to adopt the live caches. Until then,
+    #   order this Job after the Deployment's readiness.
     k8s.KubeJob(
         scope,
         "candidate-bootstrap",

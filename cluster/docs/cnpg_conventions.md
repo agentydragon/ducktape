@@ -192,11 +192,6 @@ Parked clusters (retained in Git; R2/R3 bind again on revival):
 - `wayback-archive-db` (<../../x/loom/wayback/deploy/>): OVH-HA shape,
   retained in the parked Wayback package, outside the active Flux root.
 
-The retired Haku dispatch database source has been removed. Its Flux owner remains
-suspended with pruning disabled and `deletionPolicy: Orphan` while any retained CNPG
-state receives a separate disposition review; this source cleanup does not delete live
-database resources or PVCs.
-
 ## TODO
 
 - [ ] Set up off-site backups for Proxmox-single clusters (see "CNPG Backup

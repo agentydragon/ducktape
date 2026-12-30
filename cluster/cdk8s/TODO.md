@@ -54,8 +54,9 @@ live Secret existence or service readiness.
 ## Lightweight settings imports
 
 Move remaining deployment schemas and their required submodels out of service runtime
-modules, updating all callers. Follow the application-owned
-`agentplane/llm_ingress/settings.py` pattern. Inspect transitive imports too: a settings
+modules, updating all callers. Follow the application-owned schema pattern:
+`cluster/rotators/authentik_jwt_rotation/config.py` for Python, a `config.proto` such as
+`agentplane/llm_ingress/config.proto` for Agentplane services. Inspect transitive imports too: a settings
 module importing runtime helpers still pulls those runtimes into synthesis.
 
 Done: synthesis imports the deployment contract without importing service runtimes.

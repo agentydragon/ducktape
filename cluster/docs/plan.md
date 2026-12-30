@@ -147,8 +147,8 @@ Standing decisions and invariants: <decisions.md>.
 - [ ] Re-enable MFA (TOTP/WebAuthn) once device enrollment is set up
 - [ ] Wire `cluster/scripts/check_authentik_login.py` into bootstrap/CI
 - [ ] Proxy outpost HA: shared session storage (1 replica limit, sessions in `/dev/shm`)
-- [ ] Airlock OAuth: upgrade Google scopes (requires new operator consent) — `calendar`, `gmail.send`,
-      `gmail.compose`, `drive`, `spreadsheets`
+- [ ] Airlock OAuth: add `drive` and `spreadsheets` write scopes (requires new operator consent). The
+      `google-write` provider in <../cdk8s/airlock.py> covers Gmail and calendar-event writes.
 - [ ] Airlock OAuth: add readonly scopes — Photos and Forms (Tasks and Slides are already
       configured in <../cdk8s/airlock.py>)
 - [ ] Proxmox: configure its native OIDC realm against Authentik and remove the Authentik
@@ -159,8 +159,6 @@ Standing decisions and invariants: <decisions.md>.
 - [ ] OpenClaw: narrow the `trustedProxies` source from `10.0.0.0/8` to the
       Authentik outpost source(s); the shared gateway config already uses native
       `trusted-proxy` auth and an `agentydragon` user allowlist.
-- [ ] Ollama: per-user auth (Authentik JWTs or LiteLLM proxy)
-- [ ] LiteLLM: `ollama/` provider drops `tool_calls` — use `openai-chat` variants for now
 - [ ] ActivityWatch: replace the static egress-substituted read bearer with a
       rotator-issued short-lived token. Keep the current static bearer until the
       rotator handoff is designed.
@@ -207,7 +205,7 @@ State backend record: <decisions.md> § "OpenTofu State Backend".
 
 ### CNPG Backup Strategy
 
-Scope: single-instance Proxmox CNPG clusters (`firecrawl`, `inventree`, `tandoor`) and
+Scope: single-instance Proxmox CNPG clusters (`firecrawl`, `inventree`, `tandoor`, all parked) and
 SeaweedFS-hosted backups. `matrix-db` and `props-db` are outside this gap after moving
 to 2-instance OVH-HA clusters (<cnpg_conventions.md> § Current Compliance).
 
@@ -226,7 +224,7 @@ to 2-instance OVH-HA clusters (<cnpg_conventions.md> § Current Compliance).
 
 **Priority 2 -- Application services**:
 
-- [ ] Ollama, Grafana, Alertmanager, GitLab, Tempo, Langfuse, Headlamp
+- [ ] Grafana, Alertmanager, GitLab, Tempo, Langfuse, Headlamp
 
 **Priority 3 -- Remaining**:
 
@@ -243,8 +241,8 @@ The June 2026 SeaweedFS eviction and DNS race is documented in
 <lessons_learned/2026_06_19_seaweedfs_descheduler_dns_race_crashloop.md>. Finish its
 remaining follow-ups:
 
-- [ ] Set a CNPG resource-request convention so database pods leave BestEffort
-      (<cnpg_conventions.md>).
+- [ ] Set resource requests on the CNPG Clusters that still run BestEffort, following
+      <cnpg_conventions.md> § "Changing database requests".
 - [ ] Generalize the existing `stateful-infra` PriorityClass where needed.
 - [ ] Review `cdk8s/descheduler.py`; measure before changing utilization or PVC filters.
 - [ ] Add SeaweedFS self-FQDN init-wait protection for involuntary restarts.
