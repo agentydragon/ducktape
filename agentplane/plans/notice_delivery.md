@@ -57,6 +57,39 @@ today's eligibility checks, including the in-flight guard and wake policy. Reche
 new entries even after a response. Only explicit acknowledgement advances the handled
 prefix.
 
+## What a new harness needs
+
+Start with a harness we cannot modify. **Candidate minimum:** the adapter can submit ordinary
+text to the intended conversation, possibly only between requests. Validate this before
+requiring even a busy/idle signal. Compare the [native protocols](../docs/common_protocol.md#harness-differences-remain-evidence)
+with at least one unrelated harness using only its public API. Record what happens to a second
+message while busy: accepted, refused, deferred or unknown. Can the adapter safely serialize
+requests using completion of its own call? If it needs another signal, identify exactly why.
+
+For example, Pi's [prompt API](https://github.com/earendil-works/pi/blob/6549fef836a13f6e9e8a073761c809616e5dd19a/packages/coding-agent/docs/rpc-commands.md#prompt)
+rejects a plain prompt while streaming. An adapter can ask for `followUp` to queue it until
+the agent stops. A [successful reply](https://github.com/earendil-works/pi/blob/6549fef836a13f6e9e8a073761c809616e5dd19a/packages/coding-agent/docs/rpc.md#run-lifecycle)
+can mean it was only queued. Keep this choice inside the adapter.
+
+- **Ordinary input only.** Use the [existing Dispatcher path](../controlplane/session_dispatcher/dispatcher/README.md#contract).
+  Keep the inbox, timers, command receipts and wake checks outside the harness. For a serial API,
+  queue behind the outstanding call. Distinguish a definite refusal from an uncertain send;
+  reconcile the original command before retrying. The agent still needs a way to read and
+  acknowledge the inbox, for example through tools. Sending the notice proves neither.
+- **Optional activity.** A host may report an active turn or idleness. Test scheduling with
+  that hint removed from the start and lost mid-turn. Unknown must still permit normal delivery
+  under the existing timing and admission rules. No adapter needs to expose its queue, echo
+  individual messages, identify turns or reveal model requests for this path.
+- **Cooperative sampler.** The central sampler can check which commands made it into a request
+  and recheck pending work at a safe boundary. Keep that optimization local. A harness without
+  those observations must never wait for them.
+
+Run the [busy PR replay](#test-whether-workers-act-on-updates) against a serial fake with no
+activity events. Hold one call open, queue a notice, release the call and verify delivery in
+order. Add another entry just after the worker reads. Verify a later notice reaches the worker
+without a turn callback, including after Dispatcher restart. Measure delivery and handling
+from outside the harness; mark unobservable model steps unknown.
+
 ## Coalesce before tuning timers
 
 1. While we know the model has had no chance to process the previous notice, keep collecting

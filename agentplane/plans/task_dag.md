@@ -1787,7 +1787,7 @@ flowchart TD
     RUNNER_BUSY_TRACKING -. related .-> AGENT_RESUME_NOTICE
     ENVIRONMENT_SUSPEND_MODES_DESIGN[Decision: distinct suspend modes, section 4] -. multi-mode notice .-> AGENT_RESUME_NOTICE
     RUNNER_BUSY_TRACKING[Unscheduled: the runner counts terminals and background processes as busy]
-    SESSION_ACTIVITY_STREAM[Design: establish turn activity across harnesses]
+    SESSION_ACTIVITY_STREAM[Design: ordinary input with optional activity hints]
     SAMPLER_NOTICE_DELIVERY_DESIGN[Design: identify an opportunity to process a notice]
     SESSION_ACTIVITY_STREAM --> SAMPLER_NOTICE_DELIVERY_DESIGN
     SAMPLER_NOTICE_DELIVERY_DESIGN --> CI_WAKE_PACING[Compare batching on busy PRs]
@@ -1962,7 +1962,10 @@ Schedule implementation only after review.
 
 ### `SESSION_ACTIVITY_STREAM` — schedule inbox notices by Session idleness
 
-**Design first.** Map [turn observations](notice_delivery.md) for Codex, Claude and the central sampler.
+**Design first.** Find the [minimum input API](notice_delivery.md#what-a-new-harness-needs)
+for an unmodified harness. Try ordinary messages alone, including a serial caller. Check a
+third harness beyond Codex and Claude before requiring turn visibility. Demonstrate delivery
+with no activity feed and after losing an optional feed.
 Compare [current inbox timing](../controlplane/session_dispatcher/dispatcher/README.md#contract)
 with one minute of Session idleness capped at ten minutes from the first pending entry.
 Decide whether Dispatcher can use [host observations](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
@@ -1973,8 +1976,8 @@ and how notices progress when activity is unknown. Keep Environment suspension o
 **Design after the activity survey.** Compare timing ordinary input notices with delivering pending work
 at a safe sampler turn boundary. Start with coalescing while a notice is queued or the agent
 has had no chance to act. Define that opportunity using queued input, model turns and tool waits.
-Admission alone cannot establish progress. Keep entries durable, acknowledgements explicit
-and wake authority unchanged.
+Keep request-level cooperation local to the sampler. Admission alone cannot establish progress.
+Keep entries durable, acknowledgements explicit and wake authority unchanged.
 
 Review deterministic burst, idle-agent and restart cases with a bounded fallback when signals
 are late or lost. Keep [generic idleness](#session_activity_stream--schedule-inbox-notices-by-session-idleness)
@@ -2089,7 +2092,7 @@ flowchart TD
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
-    SESSION_ACTIVITY_STREAM[Design: establish turn activity across harnesses, section 7]
+    SESSION_ACTIVITY_STREAM[Design: ordinary input with optional activity hints, section 7]
     THREAD_READ_POLICY[Blocked: ServiceAccount archive reads, section 3]
 ```
 
