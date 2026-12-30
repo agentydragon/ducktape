@@ -29,7 +29,6 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 from agentplane.action_service import config_pb2
 from agentplane.action_service.api import executor_kind_pb2
 from agentplane.action_service.catalog import SERVICE_BY_GROUP
-from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -278,7 +277,7 @@ def configure_tools(
 
 
 def _service_action_groups(groups: Mapping[str, ServiceActionGroupProps]) -> dict[str, config_pb2.ActionGroup]:
-    """Each group offers every Action under both of its profiles."""
+    """Only history waits offer caller execution."""
     description = "Uses the authority selected for the Action. See its allowed execution profiles."
     result = {}
     for group_key, group_props in groups.items():
@@ -301,7 +300,7 @@ def _service_action_groups(groups: Mapping[str, ServiceActionGroupProps]) -> dic
                 )
             ),
             available=True,
-            caller_profile_id=group_props.caller_profile_id,
+            caller_profile_id=group_props.caller_profile_id if group_key == HISTORY_WAIT_GROUP else None,
             service_profile_id=group_props.service_profile_id,
         )
     return result
@@ -428,11 +427,6 @@ class Actions(Construct):
                         for endpoint in sorted({group.executor.endpoint for group in service_groups.values()})
                     },
                     # The Actions group runs this service's Actions as their caller through its own executor.
-                    service_delegation=delegation_pb2.ServiceDelegation(
-                        actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
-                    )
-                    if props.actions is not None
-                    else None,
                 )
             ),
             path="/etc/agentplane-actions/settings.yaml",

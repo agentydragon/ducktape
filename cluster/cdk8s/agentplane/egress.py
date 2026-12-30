@@ -593,9 +593,7 @@ class Egress(Construct):
             # The egress_admin group's Action Service profile reads every caller's decisions.
             admin_grpc_service_callers=[APP_URI, *([ACTIONS_URI] if env.actions.egress_admin is not None else [])],
             # The egress groups run their Actions as their caller through the Action Service.
-            service_delegation=delegation_pb2.ServiceDelegation(
-                direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
-            )
+            service_delegation=delegation_pb2.ServiceDelegation(direct_tools=True)
             if actions.egress_service_delegation_enabled(env)
             else None,
             ca_cert="/etc/agentplane-egress/ca/tls.crt",

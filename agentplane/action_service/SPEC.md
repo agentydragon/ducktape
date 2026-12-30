@@ -244,10 +244,8 @@ resolved sets and effective rules. These diagnostics come from the same current 
 admission; the Action Service does not persist a readiness condition. It never judges a binding's
 `expiresAt`: the Policy Controller deletes an expired binding.
 
-An Identity's request for an Action of a group with a `caller_profile_id`, under that profile, is allowed
-at admission without a rule: such a group reflects an Agentplane service, which authorizes the Identity
-itself. Its Decision has reason `OWN_IDENTITY` and no evidence. Discovery includes each such
-Action/profile pair among the auto-approval candidates whatever the caller's bindings hold.
+Caller-profile history waits are allowed at admission without a rule: History authorizes the
+Identity itself. The Decision has reason `OWN_IDENTITY` and no evidence.
 
 For rules listing Actions, a string `policy.executionProfileId` matches that exact resolved
 profile ID. A null or omitted selector matches only unprofiled requests. Within that scope, `exact_actions` matches a listed Action by name; `argument_schema`
@@ -477,9 +475,8 @@ another principal. Ambiguous mutation replies end as `execution_unknown` without
 
 Reflection compiles annotated unary methods into bindings shared by discovery and dispatch.
 Sampler and MCP Edge call those methods directly as the agent. Only an explicit
-`service_profile_id` selection can submit a new reflected Action. The worker retains
-`caller_profile_id` to execute outstanding requests against the original method and
-authority. Hand-written history waits still support both profiles. A service request
+`service_profile_id` selection can submit a new reflected Action. Drain outstanding caller RPCs before upgrading the worker;
+it rejects retired authority without switching principals. Hand-written history waits still support both profiles. A service request
 must match the policy's profile ID, Action and arguments for automatic approval.
 A request with no matching rule waits for an operator
 unless the caller required a policy decision. The decision covers that request's Action, arguments

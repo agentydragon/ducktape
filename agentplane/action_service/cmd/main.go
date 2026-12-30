@@ -48,7 +48,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 
 	// Aliased: agentplane/net/listener is also `listener`.
@@ -239,7 +238,7 @@ func offer(key string, group *catalog.Group, executor interface {
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
-	if group.CallerProfileID != "" {
+	if group.ServiceProfileID != "" || group.CallerProfileID != "" {
 		profiled, supportsProfiles := executor.(executionProfileSupport)
 		if !supportsProfiles {
 			return fmt.Errorf("ActionGroup %s configures execution profiles, but its executor does not support them", key)
@@ -281,7 +280,7 @@ func reflectedSchemaCache(c config, key string, group *catalog.Group, name proto
 			if err != nil {
 				return nil, err
 			}
-			handlers := serviceexec.NewGroup(endpoint.connections)
+			handlers := serviceexec.NewGroup(serviceexec.Connections{Service: endpoint.connections.Service})
 			if err := handlers.AddUnaryMethods(svc, c.argumentPatternBudget()); err != nil {
 				return nil, err
 			}
@@ -289,7 +288,7 @@ func reflectedSchemaCache(c config, key string, group *catalog.Group, name proto
 			if err := offer(key, &current, handlers, c.actionGroups); err != nil {
 				return nil, err
 			}
-			return &serviceSnapshot{actions: current.Actions, handlers: handlers, legacyCallerID: group.CallerProfileID}, nil
+			return &serviceSnapshot{actions: current.Actions, handlers: handlers}, nil
 		},
 	}
 }
@@ -297,10 +296,9 @@ func reflectedSchemaCache(c config, key string, group *catalog.Group, name proto
 type serviceSnapshot struct {
 	// Only the worker may use the configured caller profile to finish
 	// already-admitted requests. Never add it back to discovery.
-	legacyCallerID string
-	files          *descriptorpb.FileDescriptorSet
-	actions        map[string]catalog.ActionDefinition
-	handlers       *serviceexec.Group
+	files    *descriptorpb.FileDescriptorSet
+	actions  map[string]catalog.ActionDefinition
+	handlers *serviceexec.Group
 }
 
 // TODO: Measure whether caching saves enough validator construction to justify it.
@@ -394,7 +392,7 @@ func (s *serviceSnapshot) supportsAuthority(groups *catalog.Catalog, def catalog
 	if !ok || current.GetMode() != profile.GetMode() {
 		return false
 	}
-	return slices.Contains(def.AllowedProfiles, profile.GetId()) || (s.legacyCallerID != "" && s.legacyCallerID == profile.GetId() && profile.GetMode() == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY)
+	return slices.Contains(def.AllowedProfiles, profile.GetId())
 }
 
 func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
@@ -462,9 +460,7 @@ func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.Poli
 			return nil, fmt.Errorf("configure Central Sampler Session delegation: %w", err)
 		}
 	}
-	if options.ActionDelegation, err = actionOwnDelegation(c.settings.GetServiceDelegation(), identities); err != nil {
-		return nil, fmt.Errorf("configure Action delegation: %w", err)
-	}
+
 	if namespaces := c.settings.GetCallerServiceAccountNamespaces(); len(namespaces) > 0 {
 		options.SVID, err = policyworkload.SVIDResolver(policyClient, namespaces, identities)
 		if err != nil {
@@ -535,25 +531,6 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 		rules[method] = rule
 	}
 	return rules.WithServiceDelegation(methods, []auth.ServiceDelegator{{SPIFFEID: peertls.CentralSamplerURI}}, identities)
-}
-
-// actionOwnDelegation grants delegation's actors this API's Action methods, which this service's gRPC executor calls
-// when a grpc_endpoints peer mounts the Action Service itself: as the caller of an Action request, or as itself, which
-// the gate admits as a reader of every request. Absent delegation grants none.
-func actionOwnDelegation(delegation *delegationconfig.ServiceDelegation, identities auth.IdentityUIDReader) (auth.Methods, error) {
-	if delegation == nil {
-		return nil, nil
-	}
-	config := auth.ServiceDelegationFromConfig(delegation, &action_servicepb.ActionService_ServiceDesc)
-	rules := make(auth.Methods, len(config.Methods))
-	for _, method := range config.Methods {
-		rule, err := auth.Services(nil)
-		if err != nil {
-			return nil, err
-		}
-		rules[method] = rule
-	}
-	return rules.WithServiceDelegation(config.Methods, config.Actors, identities)
 }
 
 // serve answers gRPC on listener, runs the dispatch worker, supervises the MCP groups' sessions, refreshes the linked
@@ -648,11 +625,17 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("gRPC endpoint %s: %w", name, err)
 		}
 		defer service.Close()
-		delegated, err := dialDelegated(peer)
-		if err != nil {
-			return fmt.Errorf("gRPC endpoint %s: %w", name, err)
+		var delegated *grpc.ClientConn
+		for _, group := range c.actionGroups.Groups() {
+			if binding, ok := group.Executor.(catalog.ServiceBinding); ok && binding.Endpoint == name && binding.Kind == action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT {
+				delegated, err = dialDelegated(peer)
+				if err != nil {
+					return fmt.Errorf("history wait endpoint %s: %w", name, err)
+				}
+				defer delegated.Close()
+				break
+			}
 		}
-		defer delegated.Close()
 		endpoints[name] = grpcEndpoint{
 			connections: serviceexec.Connections{Delegated: delegated, Service: service}, timeout: requestTimeout(peer),
 		}

@@ -274,8 +274,8 @@ message ServicePeer {
 message ActionGroup {
   option (buf.validate.message).cel = {
     id: "action_group.grpc"
-    message: "a grpc group requires service_profile_id and the legacy caller_profile_id for draining requests, with no per-Action settings or direct_tools"
-    expression: "this.executor.executor_kind != 10 || has(this.caller_profile_id) && has(this.service_profile_id) && size(this.direct_tools) == 0"
+    message: "a grpc group requires service_profile_id, with no per-Action settings or direct_tools"
+    expression: "this.executor.executor_kind != 10 || has(this.service_profile_id) && size(this.direct_tools) == 0"
   };
   option (buf.validate.message).cel = {
     id: "action_group.hidden_direct_tool"
@@ -302,8 +302,7 @@ message ActionGroup {
   bool available = 4 [default = true];
   reserved 5;
   reserved actions;
-  // history_wait offers both profiles. GRPC admits only explicit service requests;
-  // caller_profile_id identifies already-admitted requests the worker may drain.
+  // Only history_wait uses a caller profile. GRPC ignores this field on old settings.
   string caller_profile_id = 8 [(buf.validate.field).string.min_len = 1];
   string service_profile_id = 9 [(buf.validate.field).string.min_len = 1];
 

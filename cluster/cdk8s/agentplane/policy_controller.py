@@ -150,9 +150,7 @@ class PolicyController(Construct):
             binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
             watch_write_timeout=duration_pb2.Duration(seconds=5),
             # The policy group runs its Actions' reads as their caller.
-            service_delegation=delegation_pb2.ServiceDelegation(
-                direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
-            )
+            service_delegation=delegation_pb2.ServiceDelegation(direct_tools=True)
             if env.actions.policy is not None
             else None,
         )

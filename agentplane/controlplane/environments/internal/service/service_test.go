@@ -490,8 +490,9 @@ func TestAdminActionsRefuseDelegatedIdentityAndBindersOnlyRebind(t *testing.T) {
 		t.Fatal(err)
 	}
 	delegation := auth.ServiceDelegationFromConfig(&delegationconfig.ServiceDelegation{
-		Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
-	}, &environmentpb.EnvironmentService_ServiceDesc)
+		Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+		Methods: auth.ActionMethods(&environmentpb.EnvironmentService_ServiceDesc),
+	})
 	if methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities); err != nil {
 		t.Fatal(err)
 	}

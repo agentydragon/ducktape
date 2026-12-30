@@ -25,8 +25,9 @@ func TestActionDelegatedIdentityReadsRecordsAndWritesNone(t *testing.T) {
 	agent := testIdentity("delegated-agent")
 	service, methods, _ := newTestService(t, []string{peertls.AppURI}, []string{peertls.AppURI}, agent, policySet("base"))
 	delegation := auth.ServiceDelegationFromConfig(&delegationconfig.ServiceDelegation{
-		Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
-	}, &policypb.PolicyService_ServiceDesc)
+		Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+		Methods: auth.ActionMethods(&policypb.PolicyService_ServiceDesc),
+	})
 	methods, err := methods.WithServiceDelegation(delegation.Methods, delegation.Actors, service)
 	if err != nil {
 		t.Fatal(err)

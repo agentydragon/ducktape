@@ -196,10 +196,8 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.HasField("service_delegation")
-    assert [actor.spiffe_id for actor in receiver.service_delegation.actors] == [ACTIONS_URI]
-    assert list(receiver.service_delegation.methods) == [
-        "/agentplane.environments.v1.EnvironmentService/WatchEnvironment"
-    ]
+    assert receiver.service_delegation.direct_tools
+    assert not receiver.service_delegation.actors
     assert controller_settings.runner_security.HasField("mtls")
     assert not any(
         doc["kind"] == "Service" and doc["metadata"]["name"] == environment_controller.NAME for doc in staging_manifests
@@ -218,7 +216,7 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     receiver = controller_settings.environment_service
     assert peer.HasField("tls")
     assert receiver.HasField("service_delegation")
-    assert peer.tls.client_uri in {actor.spiffe_id for actor in receiver.service_delegation.actors}
+    assert not receiver.service_delegation.actors
     certificate = find_resource(staging_manifests, "Certificate", "controlplane-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")

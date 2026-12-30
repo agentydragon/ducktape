@@ -283,7 +283,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	if _, _, err := groups.Resolve(t.Context(), "threads", "ReadThread"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Fatalf("removed method: %v", err)
 	}
-	// New offers are service-only. Existing receipts can still drain.
+	// Neither the offer nor the worker accepts legacy caller authority.
 	current := observed.Current(t.Context())
 	if len(current.DirectTools) != 0 || !slices.Equal(current.Actions["FetchThread"].AllowedProfiles, []string{"svc"}) {
 		t.Fatalf("unexpected RPC offer: %v", current.DirectTools)
@@ -295,8 +295,8 @@ func TestReflectedActionRefresh(t *testing.T) {
 	}
 	self, _ := groups.Profile("self")
 	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "FetchThread"}, RPCMethod: before.RPCMethod, ExecutionProfile: self}
-	if !snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], self) {
-		t.Fatal("caller mode unexpectedly unavailable")
+	if snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], self) {
+		t.Fatal("retired caller mode still available")
 	}
 	rejected := func() {
 		t.Helper()
@@ -305,16 +305,17 @@ func TestReflectedActionRefresh(t *testing.T) {
 			t.Fatalf("expected rejection before invocation: %+v %v", outcome, err)
 		}
 	}
+	req.ExecutionProfile, _ = groups.Profile("svc")
 	rejected()
-	// Neither side of a local/unary substitution may inherit an approval.
 	req.RPCMethod = ""
 	rejected()
 	req.RPCMethod = snapshot.actions["FetchThread"].RPCMethod
-	acceptedCanonical, err := snapshot.attempt(t.Context(), groups, req)
-	if err != nil || acceptedCanonical.Error == nil || acceptedCanonical.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE {
-		t.Fatalf("current RPC name with its stored RPC pin was rejected: %+v %v", acceptedCanonical, err)
+	if !snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], req.ExecutionProfile) {
+		t.Fatal("service authority unavailable")
 	}
-	req.Action.Name = "FetchThread"
+	req.ExecutionProfile = self
+	rejected()
+	req.ExecutionProfile, _ = groups.Profile("svc")
 	remote := snapshot
 	snapshot = &serviceSnapshot{actions: map[string]catalog.ActionDefinition{"FetchThread": {AllowedProfiles: []string{"self"}}}}
 	rejected()

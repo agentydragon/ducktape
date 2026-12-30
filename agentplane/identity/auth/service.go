@@ -53,25 +53,17 @@ type ServiceDelegator struct {
 type ServiceDelegationConfig struct {
 	Actors  []ServiceDelegator
 	Methods []string
+	Direct  bool
 }
 
-// ServiceDelegationFromConfig is the runtime form of a `service_delegation` settings block. Its actors may call the
-// methods it lists and every Action method of services: an Action runs as its caller only through delegation, so a
-// service that offers one need not list it, and its handler alone decides what the Identity may do.
-func ServiceDelegationFromConfig(settings *delegationconfig.ServiceDelegation, services ...*grpc.ServiceDesc) ServiceDelegationConfig {
+// ServiceDelegationFromConfig grants service actors only the listed methods.
+// Direct tools have their own host and provenance checks.
+func ServiceDelegationFromConfig(settings *delegationconfig.ServiceDelegation) ServiceDelegationConfig {
 	actors := make([]ServiceDelegator, 0, len(settings.GetActors()))
 	for _, actor := range settings.GetActors() {
 		actors = append(actors, ServiceDelegator{SPIFFEID: actor.GetSpiffeId()})
 	}
-	methods := slices.Clone(settings.GetMethods())
-	for _, service := range services {
-		for _, method := range ActionMethods(service) {
-			if !slices.Contains(methods, method) {
-				methods = append(methods, method)
-			}
-		}
-	}
-	return ServiceDelegationConfig{Actors: actors, Methods: methods}
+	return ServiceDelegationConfig{Actors: actors, Methods: slices.Clone(settings.GetMethods()), Direct: settings.GetDirectTools() || settings.GetDirectReads()}
 }
 
 // ActionMethods are the full names of service's methods with the `(agentplane.proto.action)` option. Its descriptor
@@ -112,14 +104,25 @@ func ReflectionCallers(settings *delegationconfig.ServiceDelegation, callers ...
 // WithConfiguredDelegation extends existing Action delegation with distinct
 // actor/provenance pairs on the annotated unary methods. The two hosts never gain service access.
 func (m Methods) WithConfiguredDelegation(settings *delegationconfig.ServiceDelegation, identities IdentityUIDReader, services ...*grpc.ServiceDesc) (Methods, error) {
-	config := ServiceDelegationFromConfig(settings, services...)
+	config := ServiceDelegationFromConfig(settings)
 	methods, err := m.WithServiceDelegation(config.Methods, config.Actors, identities)
 	if err != nil || (!settings.GetDirectReads() && !settings.GetDirectTools()) {
 		return methods, err
 	}
 	for _, svc := range services {
 		for _, name := range actionMethods(svc, !settings.GetDirectTools()) {
-			grants := methods[name].serviceDelegation.actors
+			rule, ok := methods[name]
+			if !ok {
+				return nil, fmt.Errorf("direct method %q is not served", name)
+			}
+			if !slices.Contains(config.Methods, name) {
+				rule, err = rule.withDelegationGrants(make(map[string]delegatorGrant, 2), identities)
+				if err != nil {
+					return nil, err
+				}
+				methods[name] = rule
+			}
+			grants := rule.serviceDelegation.actors
 			for _, actor := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI} {
 				if _, exists := grants[actor]; exists {
 					return nil, fmt.Errorf("overlapping direct tool grant for %s on %s", actor, name)
@@ -131,10 +134,12 @@ func (m Methods) WithConfiguredDelegation(settings *delegationconfig.ServiceDele
 	return methods, nil
 }
 
-// Validate checks the actors. A settings block may list no methods when its service's Action methods are all its
-// actors call.
+// Validate permits direct hosts without a separate service delegation grant.
 func (c ServiceDelegationConfig) Validate() error {
 	if len(c.Actors) == 0 {
+		if c.Direct && len(c.Methods) == 0 {
+			return nil
+		}
 		return fmt.Errorf("service delegation requires actors")
 	}
 	return validateDelegators(c.Actors)
@@ -199,7 +204,7 @@ func validateDelegators(actors []ServiceDelegator) error {
 // AllowServiceDelegationFrom grants only service actors, independently of direct
 // callers. The effective caller always remains an Identity.
 func (r Rule) AllowServiceDelegationFrom(actors []ServiceDelegator, identities IdentityUIDReader) (Rule, error) {
-	if (!r.admitsIdentityCallers() && r.kind != ruleServices) || identities == nil || len(actors) == 0 {
+	if len(actors) == 0 {
 		return Rule{}, fmt.Errorf("service delegation requires a service or Identity-admitting rule, Identity reader and actors")
 	}
 	if err := validateDelegators(actors); err != nil {
@@ -208,6 +213,13 @@ func (r Rule) AllowServiceDelegationFrom(actors []ServiceDelegator, identities I
 	grants := make(map[string]delegatorGrant, len(actors))
 	for _, actor := range actors {
 		grants[actor.SPIFFEID] = delegatorGrant{connectionProvenance: actor.ConnectionProvenance}
+	}
+	return r.withDelegationGrants(grants, identities)
+}
+
+func (r Rule) withDelegationGrants(grants map[string]delegatorGrant, identities IdentityUIDReader) (Rule, error) {
+	if (!r.admitsIdentityCallers() && r.kind != ruleServices) || identities == nil {
+		return Rule{}, fmt.Errorf("service delegation requires a service or Identity-admitting rule and Identity reader")
 	}
 	r.serviceDelegation = &serviceDelegationPolicy{actors: grants, identities: identities}
 	return r, nil

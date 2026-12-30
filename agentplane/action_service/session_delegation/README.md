@@ -17,7 +17,7 @@ service on it; `history_wait` runs a hand-written wait against History.
 execution, holds the worker lease and classifies RPC failures. The Session Dispatcher checks the
 Environment and execution Identity when a command requires it.
 
-Call annotated unary RPCs directly as the agent through Code Mode, MCP Edge or the CLI. New reflected Actions require an explicit service profile. For existing work and history waits, each endpoint has two connections: `caller_identity` calls carry the delegation envelope, and
+Call annotated unary RPCs directly as the agent through Code Mode, MCP Edge or the CLI. New reflected Actions require an explicit service profile. Only History waits need two connections: `caller_identity` calls carry the delegation envelope, and
 `action_service` calls use the Actions SVID alone.
 
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
