@@ -3507,6 +3507,7 @@
        "updatedAt": "2026-01-02T03:05:00.999999Z",
        "execution": {
         "id": "00000000-0000-0000-0000-0000000000e1",
+        "result": {},
         "state": "EXECUTION_STATE_SUCCEEDED",
         "createdAt": "2026-01-02T03:04:06.120000Z",
         "startedAt": "2026-01-02T03:04:07.000005Z",
