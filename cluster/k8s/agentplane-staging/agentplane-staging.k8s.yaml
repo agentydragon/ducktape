@@ -3796,6 +3796,9 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/threads
       reconcile_timeout: 30s
+    service_delegation:
+      actors:
+        - spiffe_id: spiffe://agentplane/actions
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -11230,6 +11233,9 @@ data:
           key_file: /run/agentplane/workload-tls/tls.key
           client_uri: spiffe://agentplane/actions
         request_timeout: 40s
+    service_delegation:
+      actors:
+        - spiffe_id: spiffe://agentplane/actions
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -15308,6 +15314,46 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-cpap-gateway-reader
+  namespace: cpap-sync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cpap-gateway-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-buildbuddy-kvm-pool-reader
+  namespace: buildbuddy-executor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: buildbuddy-kvm-pool-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: public-coder

@@ -17,6 +17,21 @@ visual("test_thread_title_bar_desktop_and_phone", "both", async (page, capture) 
   await capture({ target: page.locator(".agentplane-topbar") });
 });
 
+visual("test_marking_a_thread_read_keeps_the_title_in_place", desktop, async (page) => {
+  await page.evaluate(() => {
+    window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads");
+    window.authoredThreadsVisual.holdReadMarks(true);
+  });
+  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  const link = page.locator(".agentplane-page-title-bar").getByRole("link", { name: "Inspect Session" });
+  const progress = page.locator(".authored-read-progress");
+  await expect(progress).toHaveCount(2);
+  const marking = await link.boundingBox();
+  await page.evaluate(() => window.authoredThreadsVisual.holdReadMarks(false));
+  await expect(progress).toHaveCount(0);
+  expect(await link.boundingBox()).toEqual(marking);
+});
+
 // The Drafts button is marked until the typed text has synced.
 async function expectDraftSynced(page: Page) {
   await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();

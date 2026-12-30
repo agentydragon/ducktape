@@ -305,6 +305,20 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	t.Cleanup(func() { _ = delegatedConnection.Close() })
 	delegatedRequest := resumeRequest(target, initialGeneration+1)
 	eventuallyResumeOutcome(t, delegatedClient, delegatedRequest, environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING)
+	// The settings list only ResumeEnvironment; the service's other Action methods are delegated too. A read serves the
+	// Identity, and creating still requires a direct service caller.
+	callCtx, cancel = callContext(t)
+	got, err := delegatedClient.GetEnvironment(callCtx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+	cancel()
+	if err != nil || got.GetEnvironment().GetUid() != target.GetUid() {
+		t.Fatalf("delegated GetEnvironment = %v, %v; want the Identity's Environment", got, err)
+	}
+	callCtx, cancel = callContext(t)
+	_, err = delegatedClient.CreateEnvironment(callCtx, &environmentpb.CreateEnvironmentRequest{Name: "test-delegated-create", ActingIdentityUid: policyIdentity.UID})
+	cancel()
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("delegated CreateEnvironment returned %v, want PermissionDenied", err)
+	}
 
 	// The readiness check and delegated authorization both follow the replica-local policy watch health.
 	second.server.policyHealth.RecordFailure("policysets", errors.New("injected policy watch failure"))

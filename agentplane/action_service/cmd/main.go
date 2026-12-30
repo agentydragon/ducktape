@@ -48,6 +48,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 
 	// Aliased: agentplane/net/listener is also `listener`.
@@ -470,7 +471,7 @@ func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.Poli
 			return nil, fmt.Errorf("configure Central Sampler Session delegation: %w", err)
 		}
 	}
-	if options.ActionDelegation, err = actionOwnDelegation(identities); err != nil {
+	if options.ActionDelegation, err = actionOwnDelegation(c.settings.GetServiceDelegation(), identities); err != nil {
 		return nil, fmt.Errorf("configure Action delegation: %w", err)
 	}
 	if namespaces := c.settings.GetCallerServiceAccountNamespaces(); len(namespaces) > 0 {
@@ -545,20 +546,23 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 	return rules.WithServiceDelegation(methods, []auth.ServiceDelegator{{SPIFFEID: peertls.CentralSamplerURI}}, identities)
 }
 
-// actionOwnDelegation grants this service's own SVID the calls its gRPC executor makes on this API when a
-// grpc_endpoints peer mounts the Action Service itself: as the caller of an Action request, or as itself, which the
-// gate admits as a reader of every request.
-func actionOwnDelegation(identities auth.IdentityUIDReader) (auth.Methods, error) {
-	methods := []string{action_servicepb.ActionService_QueryActionRequests_FullMethodName}
-	rules := make(auth.Methods, len(methods))
-	for _, method := range methods {
+// actionOwnDelegation grants delegation's actors this API's Action methods, which this service's gRPC executor calls
+// when a grpc_endpoints peer mounts the Action Service itself: as the caller of an Action request, or as itself, which
+// the gate admits as a reader of every request. Absent delegation grants none.
+func actionOwnDelegation(delegation *delegationconfig.ServiceDelegation, identities auth.IdentityUIDReader) (auth.Methods, error) {
+	if delegation == nil {
+		return nil, nil
+	}
+	config := auth.ServiceDelegationFromConfig(delegation, &action_servicepb.ActionService_ServiceDesc)
+	rules := make(auth.Methods, len(config.Methods))
+	for _, method := range config.Methods {
 		rule, err := auth.Services(nil)
 		if err != nil {
 			return nil, err
 		}
 		rules[method] = rule
 	}
-	return rules.WithServiceDelegation(methods, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities)
+	return rules.WithServiceDelegation(config.Methods, config.Actors, identities)
 }
 
 // serve answers gRPC on listener, runs the dispatch worker, supervises the MCP groups' sessions, refreshes the linked

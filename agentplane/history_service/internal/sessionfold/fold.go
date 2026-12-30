@@ -534,6 +534,7 @@ func (f *folder) fold(entry *eventlogpb.EventEntry) error {
 			if item, err = f.complete(cursor, completed.GetItemId(), historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT, tool.GetOutput()); err != nil {
 				return err
 			}
+			item.OutputPartsJSON = tool.GetOutputPartsJson()
 			item.Completion = ToolCompletion{Succeeded: tool.GetSucceeded()}
 		default:
 			return &ObservationNotUnderstoodError{cursor, "item_completed.outcome"}
@@ -640,6 +641,7 @@ func (f *folder) reconcile(entry *eventlogpb.EventEntry) error {
 					return err
 				}
 				item, err = f.complete(cursor, item.ItemID, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT, content.GetOutput())
+				item.OutputPartsJSON = content.GetOutputPartsJson()
 			} else {
 				item, err = f.complete(cursor, item.ItemID, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT, content.GetText())
 			}

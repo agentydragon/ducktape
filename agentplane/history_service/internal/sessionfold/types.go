@@ -89,6 +89,7 @@ type Item struct {
 	Text            *PayloadRef
 	Arguments       *PayloadRef
 	Output          *PayloadRef
+	OutputPartsJSON bool
 	Completion      Completion
 	Recovery        *eventpb.RecoveryDisposition
 	RecoveryReason  *string

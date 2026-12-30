@@ -132,12 +132,15 @@ approval and its eventual execution retain the selected context.
 `GetAction` lists the IDs accepted for that Action. In `caller_identity` mode the backend checks the
 authenticated caller. In `action_service` mode Actions uses its workload SVID.
 
+An Identity's request for an Action of a group with a `caller_profile_id`, under that profile, needs no
+rule: the Action Service allows it at admission, and the called Agentplane service decides what that
+Identity may do. This is the lasting rule for Agentplane's own RPCs: any agent may call any of them as
+itself without approval. The Decision has reason `OWN_IDENTITY` and no policy evidence.
+
 A bound `autoApprove: {callerIdentity: {}}` auto-approves any Action whose resolved execution **mode**
 is `caller_identity`, including writes and future Actions. It takes no Action list or profile ID.
 The backend still authorizes the caller. In staging the `auto-approve-caller-identity` PolicySet is
-bound to all live Identities. This is the lasting rule for Agentplane's own RPCs: any agent may call
-any of them as itself without approval, and the called service decides what that Identity may do.
-Service and unprofiled requests need separate rules.
+bound to all live Identities. Service and unprofiled requests need separate rules.
 
 Rules listing Actions match the resolved profile ID, Action and arguments. For these rules a null
 or omitted `policy.executionProfileId` matches only unprofiled requests.
@@ -467,7 +470,9 @@ An `EXECUTOR_KIND_GRPC` group names a `grpc_endpoints` key and a service's full 
 and description are the group's own, so one service can be mounted as several groups, on one endpoint
 or several. Its Actions are the service's annotated unary methods, reflected on each read, and each
 allows the group's `caller_profile_id` and `service_profile_id`: the service must accept both
-authorities, and refuses what neither grants. The group takes no per-Action settings. The service
+authorities, and refuses what neither grants. A receiver's `service_delegation` covers its Action
+methods without listing them ([`ServiceDelegationFromConfig`](../identity/auth/service.go)), so a new Action
+needs no delegation setting. The group takes no per-Action settings. The service
 needs no `action_group`, but the App's renderers find a service's Actions by that key
 ([`rpc.ts`](../frontend/actions/rpc.ts)), so a group under another key shows recorded JSON. A
 `history_wait` group names its History endpoint the same way.
@@ -640,9 +645,9 @@ no direct service-reader or bearer role, and its effective Identity still needs 
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before
 enabling it or deploying a sampler client that calls these methods.
 
-The service always admits its own SVID on its own API for the `grpc` executor: reflection, and
-`QueryActionRequests` with Action provenance as the request's caller or, under an Action Service profile, as
-itself, a reader of every request.
+The service always admits its own SVID to reflection on its own API, for the `grpc` executor. When
+`service_delegation` names that SVID, it also admits it to each Action method: with Action provenance as the
+request's caller or, under an Action Service profile, as itself, a reader of every request.
 
 These settings require the listener's SPIFFE client trust and default to no service grants.
 Receiver settings no longer accept `reader_accounts` or `connection_delegation_actor`; Connection

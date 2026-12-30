@@ -32,6 +32,11 @@ on:
         required: false
         type: string
         default: ""
+      replace_hand_edit:
+        description: "Publish over a rendered branch tip that is not a render; only for a devel render"
+        required: false
+        type: boolean
+        default: false
       render:
         description: "False reports a passing Result without rendering, for an author the caller does not trust"
         required: false
@@ -43,7 +48,7 @@ on:
 # push replaces its older render.
 concurrency:
   group: rendered-manifests-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  cancel-in-progress: ${{ github.event.pull_request.number != null }}
 
 permissions:
   contents: read
@@ -94,7 +99,7 @@ jobs:
         uses: ./.github/actions/bb-remote
         with:
           run_from_commit: ${{ steps.source.outputs.sha }}
-          script: python3 -m cluster.rendered.render ${{ github.event_name != 'push' && '--with-first-parent' || '' }}
+          script: python3 -m cluster.rendered.render ${{ github.event.pull_request.number != null && '--with-first-parent' || '' }}
 
       # The tars are artifacts of the outer runner invocation, which bb names only in its log.
       - name: Download rendered trees
@@ -159,14 +164,16 @@ jobs:
       # `bb run`: Bazel supplies the publisher's dependencies and the process runs here,
       # where the write token and the history clone are.
       - name: Publish the rendered branch
-        if: github.event_name == 'push'
+        if: github.event.pull_request.number == null
+        env:
+          REPLACE_HAND_EDIT: ${{ inputs.replace_hand_edit && '--replace-hand-edit' || '' }}
         run: >-
           bb run //cluster/rendered:publish_bin --
           --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
-          branch --branch rendered --source "$SOURCE_COMMIT" --carry-pins-under cluster/k8s
+          branch --branch rendered --source "$SOURCE_COMMIT" --carry-pins-under cluster/k8s $REPLACE_HAND_EDIT
 
       - name: Publish the pull request render
-        if: github.event_name != 'push'
+        if: github.event.pull_request.number != null
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}

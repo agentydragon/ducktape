@@ -47,7 +47,6 @@ py_test(
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     shard_count = 1,
-    tags = ["visual"],
     deps = [
         ":conftest",
         "//:conftest",
@@ -112,7 +111,6 @@ py_test(
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     shard_count = 1,
-    tags = ["visual"],
     deps = [
         ":conftest",
         ":session_browser_helpers",
@@ -142,7 +140,6 @@ py_test(
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     shard_count = 1,
-    tags = ["visual"],
     deps = [
         ":conftest",
         "//:conftest",

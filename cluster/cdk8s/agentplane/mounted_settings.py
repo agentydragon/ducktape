@@ -19,6 +19,7 @@ from cluster.cdk8s.agentplane.github_observer import CONFIG_FILE_ENV as GITHUB_O
 from cluster.cdk8s.agentplane.history_service import CONFIG_FILE_ENV as HISTORY_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.llm_ingress import CONFIG_FILE_ENV as LLM_INGRESS_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.mcp_edge import CONFIG_FILE_ENV as MCP_EDGE_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.threads import CONFIG_FILE_ENV as THREADS_CONFIG_FILE_ENV
 from cluster.cdk8s.testing.manifests import mounted_config_text, mounted_config_yaml
 
 type Document = dict[str, Any]
@@ -80,3 +81,7 @@ def policy_controller(docs: Sequence[Document]) -> Document:
 
 def sessions(docs: Sequence[Document]) -> Document:
     return mounted_config_yaml(docs, "controlplane", "controlplane", SESSIONS_CONFIG_FILE_ENV)
+
+
+def threads(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "threads", "threads", THREADS_CONFIG_FILE_ENV)

@@ -154,6 +154,7 @@ func ItemFromEntity(e *historypb.SessionViewEntity) (Item, error) {
 	if item.Arguments, err = payloadRef(v.ArgumentsRef); err != nil {
 		return Item{}, err
 	}
+	item.OutputPartsJSON = v.OutputPartsJson
 	if item.Output, err = payloadRef(v.OutputRef); err != nil {
 		return Item{}, err
 	}

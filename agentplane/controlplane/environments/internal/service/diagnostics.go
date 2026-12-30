@@ -8,7 +8,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc"
@@ -23,7 +22,8 @@ type RuntimeDiagnostics interface {
 }
 
 // GetRuntimeDiagnostics reads live process and lifecycle evidence without waking or
-// mutating the environment. The App checks operator authority at its browser boundary.
+// mutating the environment, for a caller that can read the Environment. The App checks
+// operator authority at its browser boundary.
 func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmentpb.GetRuntimeDiagnosticsRequest) (*environmentpb.GetRuntimeDiagnosticsResponse, error) {
 	diagnostics, err := s.readRuntimeDiagnostics(ctx, request)
 	if err != nil {
@@ -33,13 +33,8 @@ func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmen
 }
 
 func (s *Service) readRuntimeDiagnostics(ctx context.Context, request environmentRequest) (*environmentpb.RuntimeDiagnostics, error) {
-	admission, err := auth.Admitted(ctx)
-	if err != nil {
+	if _, err := s.environmentDescriptor(ctx, request.GetEnvironmentUid()); err != nil {
 		return nil, err
-	}
-	service, ok := admission.(auth.ServiceAdmission)
-	if !ok || service.Caller.SPIFFEID != peertls.AppURI {
-		return nil, status.Error(codes.PermissionDenied, "Runtime diagnostics require the App service peer")
 	}
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {

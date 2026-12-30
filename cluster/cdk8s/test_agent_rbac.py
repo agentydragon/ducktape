@@ -10,7 +10,14 @@ import pytest
 import pytest_bazel
 from cdk8s import App
 
-from cluster.cdk8s import agent_namespace_rbac, agent_rbac_base, agent_shared_rbac, ducktape_flux
+from cluster.cdk8s import (
+    agent_namespace_rbac,
+    agent_rbac_base,
+    agent_shared_rbac,
+    buildbuddy_kvm_worker,
+    cpap_sync,
+    ducktape_flux,
+)
 from cluster.cdk8s.agent_rbac_test_support import BoundRole, Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import egress, mounted_settings, staging
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
@@ -52,6 +59,8 @@ def static_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, A
     for build in (
         agent_rbac_base.chart,
         agent_shared_rbac.chart,
+        buildbuddy_kvm_worker.chart,
+        cpap_sync.chart,
         haku_rbac.chart,
         ducktape_flux.chart,
         plaid_db.chart,
@@ -187,12 +196,24 @@ def test_finance_spend_policy_role_is_named_get_only(rendering: Rendering) -> No
     assert rendering.rbac.bound({role}) == {Permission("plaid-mcp", "", "secrets", "get", "plaid-spend-policy")}
 
 
+def test_vm_diagnostics_only_read_named_objects(rendering: Rendering) -> None:
+    assert rendering.rbac.rules("Role", "cpap-gateway-reader", "cpap-sync") == {
+        Permission("cpap-sync", "kubevirt.io", resource, "get", "cpap-gateway")
+        for resource in ("virtualmachines", "virtualmachineinstances")
+    }
+    assert rendering.rbac.rules("Role", "buildbuddy-kvm-pool-reader", "buildbuddy-executor") == {
+        Permission("buildbuddy-executor", "pool.kubevirt.io", "virtualmachinepools", "get", "buildbuddy-kvm-worker")
+    }
+
+
 def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namespace_readers: set[BoundRole]) -> None:
     # Inspect the native bindings. An additional
     # binding or an accidental promotion to a ClusterRoleBinding must be visible here.
     shared = {
         *namespace_readers,
         BoundRole("ClusterRole", "cluster-diagnostics-reader", None),
+        BoundRole("Role", "cpap-gateway-reader", "cpap-sync"),
+        BoundRole("Role", "buildbuddy-kvm-pool-reader", "buildbuddy-executor"),
         BoundRole("Role", "agent-haku-console-metadata-reader", "haku-console"),
         BoundRole("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
         BoundRole("Role", "ducktape-flux-reader", "ducktape-flux"),

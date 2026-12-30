@@ -115,3 +115,26 @@ resource "github_repository_ruleset" "default_branch_protection" {
     }
   }
 }
+
+# The rendered-manifests branch (cluster/rendered/README.md). Its two writers, the CI
+# publisher and Flux image automation, both push fast-forward, so nobody bypasses this:
+# a force push or a deletion would discard image pins that live only on this branch.
+# `rendered-pr/<n>` branches are force-pushed and deleted by design and stay unprotected.
+resource "github_repository_ruleset" "rendered_branch_protection" {
+  name        = "rendered-branch-protection"
+  repository  = "ducktape"
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["refs/heads/rendered"]
+      exclude = []
+    }
+  }
+
+  rules {
+    deletion         = true
+    non_fast_forward = true
+  }
+}

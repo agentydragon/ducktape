@@ -159,6 +159,29 @@ py_library(
 )
 
 py_library(
+    name = "browser_timing",
+    srcs = ["browser_timing.py"],
+    data = ["browser_timing.js"],
+    deps = [
+        "@pypi//playwright",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_browser_timing",
+    size = "small",
+    srcs = ["test_browser_timing.py"],
+    deps = [
+        ":browser_timing",
+        "//:conftest",
+        "//util:playwright",
+        "@pypi//playwright",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
     name = "history_probe",
     srcs = ["history_probe.py"],
     data = ["history_probe.js"],
@@ -191,6 +214,7 @@ py_library(
     deps = [
         ":browser_certificate",
         ":browser_diagnostics",
+        ":browser_timing",
         ":go_app",
         ":history",
         ":history_probe",

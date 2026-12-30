@@ -83,9 +83,14 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"environments__ListEnvironments", "environments__GetEnvironment", "sessions__CreateSession"} {
+	// The Action Service approves every Action under a caller profile without a rule, so the policy's short list does
+	// not narrow the tools: the receiving service authorizes each call.
+	for _, name := range []string{
+		"environments__ListEnvironments", "environments__GetEnvironment", "sessions__CreateSession",
+		"sessions__SubmitInput", "sessions__GetSession", "sessions__GetDispatch", "sessions__CancelDispatch", "sessions__InterruptTurn",
+	} {
 		if !toolListed(catalog.Tools, name) {
-			t.Fatalf("missing granted tool %q in %v", name, toolNames(catalog.Tools))
+			t.Fatalf("missing caller-profile tool %q in %v", name, toolNames(catalog.Tools))
 		}
 	}
 	definition := callToolJSON(t, session, "get_action", map[string]any{
@@ -95,14 +100,6 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	for _, tool := range catalog.Tools {
 		if tool.Name == "sessions__CreateSession" {
 			checkSessionReferenceSchema(t, tool.InputSchema)
-		}
-	}
-	for _, name := range []string{
-		"sessions__SubmitInput", "sessions__GetSession", "sessions__GetDispatch",
-		"sessions__CancelDispatch", "sessions__InterruptTurn",
-	} {
-		if toolListed(catalog.Tools, name) {
-			t.Fatalf("ungranted tool %q in %v", name, toolNames(catalog.Tools))
 		}
 	}
 

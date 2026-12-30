@@ -60,11 +60,14 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 	}
 
 	eventsRequest := requestFor("read_session_events", map[string]any{
-		"session_id": serviceexectest.SessionID, "after_cursor": maxCursor, "limit": 1000,
+		"session_id": serviceexectest.SessionID, "after_cursor": maxCursor, "limit": 1000, "max_bytes": 65536,
 	})
 
 	events, err := executor.Attempt(t.Context(), eventsRequest)
-	wantRequest := &historypb.ReadSessionEventsRequest{SessionId: serviceexectest.SessionID, Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: ^uint64(0)}, Limit: 1000}
+	wantRequest := &historypb.ReadSessionEventsRequest{
+		SessionId: serviceexectest.SessionID, Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: ^uint64(0)},
+		Limit: 1000, MaxBytes: 65536,
+	}
 	if err != nil || events.State != store.ExecutionSucceeded || !proto.Equal(backend.GotReadEvents, wantRequest) {
 		t.Fatalf("events outcome=%+v error=%v request=%v, want %v", events, err, backend.GotReadEvents, wantRequest)
 	}

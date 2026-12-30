@@ -29,6 +29,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 from agentplane.action_service import config_pb2
 from agentplane.action_service.api import executor_kind_pb2
 from agentplane.action_service.catalog import SERVICE_BY_GROUP
+from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -333,6 +334,12 @@ class Actions(Construct):
                         endpoint: _peer(*endpoints[endpoint], _ENDPOINT_TIMEOUT_SECONDS)
                         for endpoint in sorted({group.executor.endpoint for group in service_groups.values()})
                     },
+                    # The Actions group runs this service's Actions as their caller through its own executor.
+                    service_delegation=delegation_pb2.ServiceDelegation(
+                        actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+                    )
+                    if props.actions is not None
+                    else None,
                 )
             ),
             path="/etc/agentplane-actions/settings.yaml",

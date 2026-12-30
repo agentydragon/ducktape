@@ -8,8 +8,8 @@ PolicyService Identity view has completed its first snapshot, so a caller authen
 refused as UNAVAILABLE; a later PolicyService outage does not change it.
 
 An Identity can read and control its own Sessions. A [session_access](../../policy/client/sessionaccess/README.md)
-grant can extend that scope to another exact execution Identity. Control includes closing admission;
-only the app can reopen or archive. Reopening refuses a Session whose Environment was deleted or whose
+grant can extend that scope to another exact execution Identity. Control includes closing and reopening
+admission; only the app can archive. Reopening refuses a Session whose Environment was deleted or whose
 HarnessStore is being deleted, since Environments lets a closed Session's store go. The Dispatcher filters by execution Identity before pagination,
 rechecks watch scope before each send, and checks cross-Identity control before wake and delivery.
 Revocation fails queued commands; a command already claimed may run. Receipts keep the original
@@ -52,8 +52,8 @@ contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
   settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` against [`config.proto`](config.proto) and its
   protovalidate rules; unknown keys are logged and ignored. The database URL comes from the
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
-  `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
-  methods. Environments owns its own roles and delegation settings.
+  `dispatcher_service_delegation` policy scopes each service actor to the Dispatcher's Action
+  methods and the RPC methods it lists. Environments owns its own roles and delegation settings.
 - `internal/environmentinventory/`: a `WatchEnvironments` inventory and uncached EnvironmentService reads, with
   Identity lookups through the PolicyService view. Sessions accesses the local Environment API.
 - `dispatcher/`: durable admission, watch, delivery, guarded wake and scheduling ownership.

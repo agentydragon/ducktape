@@ -48,8 +48,8 @@ commit, so it reports no check.
 - **Order.** The publisher only moves the branch to a source commit that descends from the
   last rendered one. A rerun of an older push is skipped.
 - **Hand edits.** A tip without the trailer is a break-glass edit, and publishing stops
-  there. Port the edit to the generator, then rerun the publisher with `--replace-hand-edit`.
-  The workflow has no input for that flag yet.
+  there. Port the edit to the generator, then run the `Rendered manifests` workflow by hand
+  on `devel` with `replace_hand_edit`, which passes `--replace-hand-edit`.
 - **Races.** The push is not forced. If the branch moved after the checks, the push fails
   and the publisher decides again from the new tip, `--push-attempts` times in all.
 
@@ -89,10 +89,8 @@ comment. A difference means either stale committed manifests, which
 ## Not done yet
 
 - Flux deploys from `devel`, whose pins no longer move, so a new image does not reach the
-  cluster until the `flux-system` and `ducktape-flux` sources read `rendered`. Before that:
-  watch the image automation commit a pin to `rendered` and the next render keep it, give
-  the workflow an input for `--replace-hand-edit`, and protect the branch against deletion
-  and force-pushes.
+  cluster until the `flux-system` and `ducktape-flux` sources read `rendered`. Before that,
+  watch the image automation commit a pin to `rendered` and the next render keep it.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.

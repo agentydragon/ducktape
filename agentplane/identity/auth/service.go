@@ -4,16 +4,21 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
 // ServicePrincipal is a verified first-party peer. It proves neither an agent
@@ -48,18 +53,48 @@ type ServiceDelegationConfig struct {
 	Methods []string
 }
 
-// ServiceDelegationFromConfig is the runtime form of a `service_delegation` settings block.
-func ServiceDelegationFromConfig(settings *delegationconfig.ServiceDelegation) ServiceDelegationConfig {
+// ServiceDelegationFromConfig is the runtime form of a `service_delegation` settings block. Its actors may call the
+// methods it lists and every Action method of services: an Action runs as its caller only through delegation, so a
+// service that offers one need not list it, and its handler alone decides what the Identity may do.
+func ServiceDelegationFromConfig(settings *delegationconfig.ServiceDelegation, services ...*grpc.ServiceDesc) ServiceDelegationConfig {
 	actors := make([]ServiceDelegator, 0, len(settings.GetActors()))
 	for _, actor := range settings.GetActors() {
 		actors = append(actors, ServiceDelegator{SPIFFEID: actor.GetSpiffeId()})
 	}
-	return ServiceDelegationConfig{Actors: actors, Methods: settings.GetMethods()}
+	methods := slices.Clone(settings.GetMethods())
+	for _, service := range services {
+		for _, method := range ActionMethods(service) {
+			if !slices.Contains(methods, method) {
+				methods = append(methods, method)
+			}
+		}
+	}
+	return ServiceDelegationConfig{Actors: actors, Methods: methods}
 }
 
+// ActionMethods are the full names of service's methods with the `(agentplane.proto.action)` option. Its descriptor
+// is registered with the generated code that declares service.
+func ActionMethods(service *grpc.ServiceDesc) []string {
+	found, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service.ServiceName))
+	if err != nil {
+		panic(err)
+	}
+	descriptors := found.(protoreflect.ServiceDescriptor).Methods()
+	var methods []string
+	for i := range descriptors.Len() {
+		method := descriptors.Get(i)
+		if proto.HasExtension(method.Options(), actionpb.E_Action) {
+			methods = append(methods, fmt.Sprintf("/%s/%s", service.ServiceName, method.Name()))
+		}
+	}
+	return methods
+}
+
+// Validate checks the actors. A settings block may list no methods when its service's Action methods are all its
+// actors call.
 func (c ServiceDelegationConfig) Validate() error {
-	if len(c.Actors) == 0 || len(c.Methods) == 0 {
-		return fmt.Errorf("service delegation requires actors and methods")
+	if len(c.Actors) == 0 {
+		return fmt.Errorf("service delegation requires actors")
 	}
 	return validateDelegators(c.Actors)
 }

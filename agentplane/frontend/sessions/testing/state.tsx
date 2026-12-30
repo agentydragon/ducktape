@@ -199,6 +199,10 @@ export function sessionListFixture({
             (metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN),
           deliveryBlocker: sessionInit.status?.deliveryBlocker,
           wakeAssessment: sessionInit.status?.wakeAssessment,
+          detached: sessionInit.status?.detached,
+          acceptsDetachedInput: sessionInit.status?.acceptsDetachedInput,
+          hasNativeContinuation: sessionInit.status?.hasNativeContinuation,
+          harnessStoreUid: sessionInit.status?.harnessStoreUid,
           activity:
             sessionInit.status !== undefined && Object.hasOwn(sessionInit.status, "activity")
               ? sessionInit.status.activity
@@ -214,6 +218,7 @@ export function sessionListFixture({
           createdAt: sessionInit.createdAt,
           updatedAt: sessionInit.updatedAt,
           identity: sessionInit.identity,
+          handoff: sessionInit.handoff,
         });
   const summaryInit = {
     sessionId,

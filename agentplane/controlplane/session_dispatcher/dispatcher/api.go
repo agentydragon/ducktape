@@ -179,11 +179,29 @@ func (s *Service) namedIdentity(ctx context.Context, identity *identitypb.Identi
 // describeSession is DescribeSession with the execution Identity's current name.
 func (s *Service) describeSession(ctx context.Context, row *store.Session) (*dispatcherpb.Session, error) {
 	session, err := DescribeSession(row)
-	if err != nil || session.Identity == nil {
+	if err != nil {
 		return session, err
 	}
-	session.Identity, err = s.namedIdentity(ctx, session.Identity)
-	return session, err
+	if session.Identity != nil {
+		session.Identity, err = s.namedIdentity(ctx, session.Identity)
+		if err != nil {
+			return nil, err
+		}
+	}
+	handoff, err := s.Store.ReadHandoff(ctx, row.SessionID, row.PlacementGeneration)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, apiError(err)
+	}
+	if handoff != nil {
+		phase := dispatcherpb.SessionHandoff_PHASE_RESERVED
+		if handoff.Completed {
+			phase = dispatcherpb.SessionHandoff_PHASE_COMPLETED
+		}
+		session.Handoff = &dispatcherpb.SessionHandoff{
+			SourceGeneration: handoff.Generation, DestinationEnvironmentUid: handoff.DestinationUID, Phase: phase,
+		}
+	}
+	return session, nil
 }
 
 func identityKey(id *identitypb.Identity) reader.Identity {

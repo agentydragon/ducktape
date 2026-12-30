@@ -825,7 +825,7 @@ flowchart LR
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     SERVICE_CALLER_METHOD_MAP -. related service grants for both authorities .-> ACTION_GRPC_BRIDGE_THIN
     AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
-    OWN_IDENTITY_RPC_APPROVAL[Unscheduled: approve own-Identity Agentplane RPCs in code]
+    OWN_IDENTITY_RPC_APPROVAL[Rollout: approve own-Identity Agentplane RPCs in code]
     OWN_IDENTITY_DIRECT_RPC_DESIGN[Decision, unscheduled: own-Identity RPCs without the Action Service]
     OWN_IDENTITY_RPC_APPROVAL -. related per-RPC delegation lists .-> SERVICE_CALLER_METHOD_MAP
     VM_STARTUP_LATENCY[Later: measure production VM startup]
@@ -925,14 +925,16 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
 ### `SERVICE_CALLER_METHOD_MAP` — one map of callers to RPCs
 
 **Candidate; operator, 2026-12-28.** [Environments settings](../controlplane/environments/config.proto)
-hold a separate caller list for nearly every permission, so exposing an RPC to Actions often adds a
-setting in proto, Go and [cdk8s](../../cluster/cdk8s/agentplane/environment_controller.py). Replace
-the lists with a map from caller to allowed gRPC methods.
+hold a separate caller list for nearly every permission, so granting a service caller an RPC often
+adds a setting in proto, Go and [cdk8s](../../cluster/cdk8s/agentplane/environment_controller.py).
+Replace the lists with a map from caller to allowed gRPC methods. Delegation to Actions needs no
+entry: each receiver's `service_delegation` covers its Action methods
+([`ServiceDelegationFromConfig`](../identity/auth/service.go)).
 
 - Keep methods a service calls with its own authority separate from methods it calls on behalf of
   an Identity. The second kind still checks that Identity's grants.
-- Let each service declare which RPCs support delegation. Refuse unknown or non-delegatable methods
-  at startup. The server already [expands its lists per method](../controlplane/environments/internal/service/methods.go);
+- A method's `action` annotation marks it delegatable; `service_delegation.methods` adds the
+  others. Refuse unknown methods at startup. The server already [expands its lists per method](../controlplane/environments/internal/service/methods.go);
   remove the handler checks that repeat them.
 - Some lists are not method access. `wake_service_callers` names accepted requesters, and `service_operators` feeds the lifecycle
   policy. Decide each separately.
@@ -940,8 +942,8 @@ the lists with a map from caller to allowed gRPC methods.
 Start with Environments. Policy, History, Sampler and Dispatcher have smaller versions. Settings
 files outlive a rollout, so add the map, move writers, then remove the lists.
 
-**Exit:** delegating an existing delegatable RPC to Actions changes one settings entry. Denied
-callers, unknown methods and direct use of a delegated-only method are tested.
+**Exit:** granting a service caller an existing RPC changes one settings entry. Denied callers,
+unknown methods and direct use of a delegated-only method are tested.
 
 ### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
 
@@ -1040,17 +1042,21 @@ proceed independently of the bridge refactor.
 
 #### `OWN_IDENTITY_RPC_APPROVAL` — approve own-Identity Agentplane RPCs in code
 
-**Unscheduled; operator, 2026-12-30.** Any agent may call any Agentplane RPC as itself without
+**Rollout; operator, 2026-12-30.** Any agent may call any Agentplane RPC as itself without
 approval, and the called service authorizes it. The operator expects to keep that rule and would
 "make apply automatically via code so we don't have to manually whitelist those things RPC by rpc".
-Today policy configuration supplies it: staging binds the `auto-approve-caller-identity` PolicySet
-to all Identities ([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test
-fixture lists Actions one by one in [`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py).
-Only Agentplane's service groups offer the `caller_identity` profile.
+The Action Service now approves a service group's Actions under its caller profile without a rule
+([execution profiles](../action_service/README.md#execution-profiles)). Policy configuration still
+repeats it: staging binds the `auto-approve-caller-identity` PolicySet to all Identities
+([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test fixture lists Actions in
+[`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py). Remove them once the
+`agentplane-action-service` image pin includes the code; then remove the `callerIdentity` evaluator
+once no stored PolicySet uses it. Receivers delegate their Action methods without a listing
+([`ServiceDelegationFromConfig`](../identity/auth/service.go)); once their images are pinned, cut
+each `service_delegation.methods` list to the methods that are not Actions.
 
-**Exit:** the Action Service approves those Actions without a policy rule; the PolicySet, its
-binding and `caller_session_rule` are gone. Receivers still list delegated methods one by one; that
-is [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
+**Exit:** the PolicySet, its binding, `caller_session_rule` and the `callerIdentity` evaluator are
+gone, and each `service_delegation.methods` list names only methods that are not Actions.
 
 #### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service
 
