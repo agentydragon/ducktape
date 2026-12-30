@@ -110,7 +110,9 @@ under `page_token`.
 
 Use `sessions__ListSessions` (Action `sessions/ListSessions`) to find Dispatcher records,
 including waiting and failed Sessions. Pass `next_page_token` back as `page_token` under the same
-authority. For a known Session UUID, go straight to the exact read.
+authority. For a known Session UUID, go straight to the exact read. To find retained Sessions by the
+Environment they ran in, including a deleted one, use `history__FindSessions`; read several known
+Sessions' summaries at once with `history__BatchGetSessionSummaries`.
 
 History independently filters retained turns by the recorded Identity. An exact lookup can return `NOT_FOUND` for an
 absent or inaccessible target. Each service answers its own Actions, so a
@@ -357,6 +359,9 @@ see `agentplane session-dispatcher --help`.
   input's admission and the entries settling it. Continue read-only reconciliation and inspect any
   observed effects; never send the uncertain work again under a new ID. A refused read, an elapsed
   wait, or a failed page read leaves the outcome unresolved.
+- To reconcile several commands of one Session, page its receipts newest first with
+  `sessions__ListSessionDispatches`, then read exact receipts with `sessions__BatchGetDispatches`.
+  A `not_found` result does not show that a command was never accepted.
 
 ## Read the outcome at the right level
 

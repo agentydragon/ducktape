@@ -172,6 +172,8 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSession",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessions",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetDispatch",
+        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/BatchGetDispatches",
+        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessionDispatches",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox",
@@ -191,6 +193,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert history_delegation["methods"] == [
         "/agentplane.history_service.HistoryService/ReadSessionEvents",
         "/agentplane.history_service.HistoryService/ListSessionTurns",
+        "/agentplane.history_service.HistoryService/ReadEventBodies",
         "/agentplane.history_service.HistoryService/FollowSession",
         "/agentplane.history_service.HistoryService/ReadSessionObservations",
         "/agentplane.history_service.HistoryService/GetSessionSummary",

@@ -31,8 +31,14 @@ message ReadItemRequest {
     option (buf.validate.oneof).required = true;
     uint64 item_id = 1;
     string alias = 2;
+    // A uint32 outside a oneof is required.
+    uint32 slot = 4;
   }
   bool include_private = 3 [(agentplane.proto.action_omit) = true];
+  string after_uid = 5 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
 }
 
 message ReadItemResponse {
@@ -60,6 +66,11 @@ message Label {
   string code = 2 [(buf.validate.field).string = {min_bytes: 1, pattern: "^[A-Z]{2}[0-9]$"}];
   Shelf shelf = 3 [(buf.validate.field).enum = {defined_only: true, not_in: [0, 2]}];
   Shelf overflow_shelf = 4 [(buf.validate.field).enum = {in: [1, 2]}];
+  oneof placement {
+    option (buf.validate.oneof).required = true;
+    uint32 bin = 5;
+    string aisle = 6;
+  }
 }
 
 message PutItemResponse {

@@ -50,8 +50,11 @@ service EnvironmentService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Discovers a live, caller-visible Environment by name. Use the returned UID for exact requests.
   rpc GetEnvironmentByName(GetEnvironmentByNameRequest) returns (GetEnvironmentByNameResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Find a live Environment by name. Use the returned UID for every other request. NOT_FOUND can mean absent or outside your visibility."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
@@ -360,7 +363,7 @@ message WatchEnvironmentIdentityRecordRequest {
 }
 
 message GetEnvironmentByNameRequest {
-  string name = 1;
+  string name = 1 [(buf.validate.field).string.min_len = 1];
 }
 
 message GetEnvironmentByNameResponse {

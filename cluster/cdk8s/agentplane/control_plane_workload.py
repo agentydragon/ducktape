@@ -245,6 +245,8 @@ class ControlPlane(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSession",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessions",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetDispatch",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/BatchGetDispatches",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessionDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox",
