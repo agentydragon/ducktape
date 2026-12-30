@@ -92,9 +92,6 @@ The `auto_approve` evaluator `caller_identity` selects by resolved execution mod
 It accepts no Action list or profile ID. Other evaluators require a nonempty Action list.
 An approval does not grant access to resources checked by the receiving service.
 
-Roll out PolicyService and the relevant readers before writing these bindings.
-Older readers do not recognize the new subject and cannot grant it to an Identity.
-
 Operator grants use `GrantIdentityPolicyBinding`. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
@@ -122,8 +119,8 @@ does not know, so a retired owner can never read as an unowned grant.
 owner. Before restoring an older backup or serving another catalog, confirm that is still true:
 such a record blocks catalog reads, watches and the deletion of its Identity.
 
-Workload credential verification already requests exact typed proof and keeps the legacy
-reply for older verifiers. Pod, VMI, Certificate and Secret coordinates retain their
+Workload credential verification returns the acting Identity UID and, for an Environment runner,
+the Environment UID. Pod, VMI, Certificate and Secret coordinates retain their
 Kubernetes meaning.
 
 `RevokeIdentityPolicyBinding` removes an Identity-owned grant, after checking the live Identity UID,
@@ -164,15 +161,13 @@ The Crossplane provider uses ordinary reader and writer permissions. It keys `Cr
 by its object's UID and passes the recorded Identity UID to `DeleteIdentity`. The same deletion
 checks apply to every authorized writer.
 
-### UID-only client rollout
+### Selection by UID
 
-Upgrade every PolicyService replica before switching Actions, the condition reporters,
-claim owners and the Crossplane provider to UID-only requests. During rollback, restore the
-previous clients first. Older servers require names on some of these calls. A rejected
-claim sync leaves the previous claims in place, and Action box cleanup must keep using
+Actions, the condition reporters, claim owners and the Crossplane provider select Identities by
+UID. A rejected claim sync leaves the previous claims in place, and Action box cleanup uses
 the exact registration, Pod and credential IDs.
 
-PolicyService checks any supplied legacy name against the selected UID. It retains
+PolicyService checks any supplied name against the selected UID. It retains
 registration names and namespaces for Kubernetes lookups and resolves Identity names from
 live records for new registrations. A standing declaration that supplies both an Identity
 name and an explicit UID must match the same live record before creation.
@@ -241,14 +236,12 @@ registration owner in its configured namespaces. It emits an empty subject when 
 has no record and reconfirms the subject periodically for the downstream reader check.
 It also reports whether the issuer marked the current registration generation ready. The
 Environment controller watches while issuance is pending and rechecks the binding through
-`EnsureWorkloadRegistration` on readiness. The scheduled retry covers lost events and
-older PolicyService replicas that omit the readiness field.
+`EnsureWorkloadRegistration` on readiness. The scheduled retry covers lost events.
 
 Workload registrations live in the controller's PostgreSQL database and are served through
 PolicyService as typed rows. A verified certificate's full URI selects the registration UID
 through the issuance ledger. PolicyService reads the live registration and its acting Identity
-by UID. Environment watches use the Environment UID across registration changes; legacy name
-notifications also wake readers during a rolling update. With `kubernetes.workload_issuance` set, the
+by UID. Environment watches use the Environment UID across registration changes. With `kubernetes.workload_issuance` set, the
 controller hosts the
 [workload-identity issuer](../identity/credentials/README.md) for the registrations of those
 namespaces. It is their status's only writer, and the only creator of Certificates for
@@ -291,14 +284,11 @@ use `GetIdentity` for a record missing from their watch or call
 `ListPolicySetNames` for a sorted snapshot.
 
 An Identity selector compares the binding's stored `identity_uid` foreign key. It never resolves or
-falls back to the subject name. The old name selector's field number and JSON name are reserved;
-the UID selector uses a new field number so mixed-version clients and servers fail closed during rollout.
+falls back to the subject name.
 The typed `spec.subject.identity.uid` is the only RPC representation of a binding's subject UID.
 Every stored binding decode checks it against `identity_uid`; an `allIdentities`
-subject requires a null column. The redundant `subject_identity_uid` response field is retired with
-its number and name reserved. New clients use the typed subject when reading older servers; an older
-client may lack a binding reference in its display when connected to a new server, while
-`DeleteIdentity` independently checks references and refuses the deletion on the server.
+subject requires a null column. `DeleteIdentity`
+independently checks references and refuses the deletion.
 The server revalidates the service certificate at admission, before each stream frame, and while
 idle; an expired or refused certificate ends the stream.
 
