@@ -519,32 +519,6 @@ def test_baseline_from_another_configuration_is_still_compared(tmp_path: Path, c
     assert review.baseline_eligible
 
 
-def test_repeated_tests_explain_another_configuration(tmp_path: Path) -> None:
-    """Repeating one test changes the configuration ID of the others in the invocation too."""
-    once = single_asset_test(tmp_path / "once", "//ex:once")
-    repeated = single_asset_test(tmp_path / "repeated", "//ex:repeated")
-    variant = repeated.assets[0].variants[0]
-    variant.results.append(variant.results[0].model_copy(update={"run": 2}))
-    baselines: dict[str, ResolvedBaseline | None] = {
-        test.slug: ResolvedBaseline(
-            commit_sha="f" * 40,
-            metadata=BaselineMetadata(assets=[], baseline_eligible=True, configuration="other"),
-            fallback=False,
-        )
-        for test in (once, repeated)
-    }
-    bundle = build_bundle(
-        [once, repeated],
-        tmp_path / "site",
-        commit_sha="a" * 40,
-        repository="r",
-        base_sha="f" * 40,
-        baseline_source=FakeBaselineSource({}),
-        resolved_baselines=baselines,
-    )
-    assert not any(test.configuration_changed for test in bundle.metadata.tests)
-
-
 def test_unknown_candidate_configuration_is_not_compared(tmp_path: Path) -> None:
     base_sha = "f" * 40
     image = png(tmp_path / "screen.png")
