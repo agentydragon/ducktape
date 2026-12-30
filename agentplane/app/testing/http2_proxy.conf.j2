@@ -4,7 +4,16 @@ error_log /dev/stderr info;
 worker_shutdown_timeout 10ms;
 events { worker_connections 1024; }
 http {
-    access_log /dev/stdout;
+    # One line per finished request. It was received at `finished - seconds`.
+    log_format timing escape=json '{"finished":$msec,"seconds":$request_time,"upstream_connect_seconds":"$upstream_connect_time",'
+        '"upstream_header_seconds":"$upstream_header_time","status":$status,"method":"$request_method","path":"$uri",'
+        '"request_id":"$request_id"}';
+    access_log /dev/stdout timing;
+    # Match a pending draft request to App's auth and session phases. Login clients send their own ID.
+    map $uri $auth_trace {
+        ~/(ListDrafts|WriteDraft)$ $request_id;
+        default $http_x_agentplane_auth_trace;
+    }
     client_body_temp_path /tmp/client_temp;
     proxy_temp_path /tmp/proxy_temp;
     server {
@@ -24,6 +33,7 @@ http {
             proxy_http_version 1.1;
             proxy_set_header Host $http_host;
             proxy_set_header Connection "";
+            proxy_set_header X-Agentplane-Auth-Trace $auth_trace;
             proxy_buffering off;
             proxy_read_timeout 75s;
         }

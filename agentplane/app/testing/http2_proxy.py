@@ -48,7 +48,7 @@ async def http2_proxy(
     # Each case owns its TLS origin, App upstream and connection drops.
     log_id = f"{certificate.port}-{uuid4().hex}"
     async with AsyncExitStack() as stack:
-        # Keep Docker start and stop off the event loop serving the mock OIDC provider and browser proxy.
+        # Keep Docker start and stop off the event loop serving the mock OIDC provider.
         containers = ExitStack()
         stack.push_async_callback(asyncio.to_thread, containers.close)
         port = certificate.port
