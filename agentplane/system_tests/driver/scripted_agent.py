@@ -58,7 +58,9 @@ class ScriptedAgent:
         return cls(agent=agent, model=upstream.model(environment.uid, harness))
 
     async def rpc(self, group: str, method: str, arguments: dict[str, Any]) -> dict:
-        return json.loads(await self._command("rpc", group, method, json.dumps(arguments)))
+        result = json.loads(await self._command("rpc", group, method, json.dumps(arguments)))
+        assert isinstance(result, dict), result
+        return result
 
     async def run(self, *args: str) -> action_service_pb2.ActionRequest:
         return json_format.Parse(await self._command(*args), action_service_pb2.ActionRequest())

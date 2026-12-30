@@ -173,6 +173,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             responses = [line for line in output.splitlines() if line.startswith("{")]
             assert len(responses) == 1, output
             result = json.loads(responses[0])
+            assert isinstance(result, dict), output
             if error:
                 assert result["error"]["code"] == error, output
             else:
