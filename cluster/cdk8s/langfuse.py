@@ -18,7 +18,6 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecUpgradeStrategyName,
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
-from seaweed_s3identity_crds.com.seaweedfs.seaweed import S3IdentitySpecReclaimPolicy
 
 from cluster.cdk8s import langfuse_archive, langfuse_clickhouse_retention, namespaces, node_scheduling
 from cluster.cdk8s.clickhouse import client
@@ -85,17 +84,6 @@ def _storage(scope: Construct) -> s3.PrivateBucket:
         secret_name="langfuse-seaweedfs-credentials",
         key_fields=s3.SecretKeyFields(access_key="s3-access-key-id", secret_key="s3-secret-access-key"),
         additional_read_write_identities=[langfuse_archive.IDENTITY],
-    )
-
-
-def _legacy_archive_identity(scope: Construct) -> None:
-    """The archiver's retired identity, staged for deletion (see `langfuse_archive.LEGACY_IDENTITY`)."""
-    s3.identity(
-        scope,
-        "archive-identity",
-        name=langfuse_archive.LEGACY_IDENTITY,
-        namespace=_NAMESPACE,
-        reclaim_policy=S3IdentitySpecReclaimPolicy.DELETE,
     )
 
 
@@ -285,7 +273,6 @@ def chart(app: App) -> Chart:
         storage_size=Size.gibibytes(1),
     )
     _helm_release(chart, storage=storage)
-    _legacy_archive_identity(chart)
     langfuse_clickhouse_retention.retention(chart, credentials=_CLICKHOUSE_CREDENTIALS)
     return chart
 
