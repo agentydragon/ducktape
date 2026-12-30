@@ -33,8 +33,7 @@ _REPOSITORY_SECRET = "home-assistant-config-restic-tenant"
 
 
 def _repository(scope: Construct) -> None:
-    """Compose the operator-owned S3 credentials with the existing SOPS-managed Restic fields
-    without changing the old rollback Secret during the handoff."""
+    """Compose the operator-owned S3 credentials with the SOPS-managed Restic fields."""
     reader = k8s.KubeServiceAccount(
         scope, "secret-reader-sa", metadata=k8s.ObjectMeta(name=_SECRET_READER, namespace=NAMESPACE)
     )

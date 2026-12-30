@@ -291,9 +291,7 @@ cluster reader covers those rules without selecting the same Role names.
 
 The [cdk8s RBAC tests](../cdk8s/test_agent_rbac.py) compare static and managed namespace
 coverage, check each static Haku identity against the managed Haku grant, and assert explicit
-denials. The [cluster integration test](../validation/test_cluster_integration.py) checks
-rendered manifests for the absence of the retired Kyverno generator, its dedicated ClusterRole,
-and its old binding names.
+denials.
 
 These tests establish declared Kubernetes RBAC. Verify effective API access and admission with
 the credentials of each affected identity. Check egress and Action policy separately.
