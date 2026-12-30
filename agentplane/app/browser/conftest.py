@@ -1,5 +1,6 @@
 """Register the browser suites' real App, scripted Environment, and shard-local services."""
 
+import gc
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -51,6 +52,15 @@ from agentplane.history_service.testing.fixtures import (
 from agentplane.testing.kubernetes_apiserver import control_plane
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server
 from testing.postgres_fixtures import database_clones, database_names
+
+
+def pytest_collection_finish() -> None:
+    """Keep full garbage collections from rescanning every imported module.
+
+    The browser's proxy serves on the test's event loop, so a collection stalls every request the page has out.
+    """
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.fixture(scope="session")
