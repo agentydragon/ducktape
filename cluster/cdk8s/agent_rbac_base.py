@@ -226,8 +226,9 @@ def _add_cluster_roles(chart: Chart) -> None:
         "standingworkloadregistrations",
         "storagepools",
     )
-    # GrafanaServiceAccount reports the token Secret's name and namespace. Other kinds
-    # such as GrafanaDatasource and GrafanaContactPoint accept inline credentials.
+    # GrafanaServiceAccount reports the token Secret's name and namespace. Grafana,
+    # GrafanaDatasource and GrafanaContactPoint can carry inline passwords or tokens in
+    # config, secureJsonData or receiver settings. GrafanaManifest can embed those objects.
     grafana_resources = (
         "grafanaalertrulegroups",
         "grafanadashboards",
@@ -239,7 +240,11 @@ def _add_cluster_roles(chart: Chart) -> None:
         "grafananotificationtemplates",
         "grafanaserviceaccounts",
     )
-    # Keep scripts, workload configuration and credentials out of the storage inventory.
+    # S3Credentials.status.accessKey is an identifier. Signing requires the secret key
+    # in the Secret named by spec.secretRef. BucketNotification webhook URLs and
+    # AdminScript bodies can embed credentials. Also omit Seaweed and
+    # SeaweedCSIDriver: server environment variables and storage class parameters accept
+    # arbitrary values.
     seaweed_resources = (
         "bucketlifecyclepolicies",
         "buckets",
@@ -252,6 +257,22 @@ def _add_cluster_roles(chart: Chart) -> None:
         "seaweedbackups",
         "seaweedrestores",
     )
+    # RBAC returns the entire object, including status. Keep these out of diagnostics
+    # even when the current deployment uses Secret references:
+    # - VirtualMachine, VirtualMachineInstance and VirtualMachinePool can include cloud-init
+    #   user data. DataVolume accepts literal HTTP extraHeaders, including Authorization.
+    # - KEDA ScaledObject trigger metadata can contain connection strings. Barman ObjectStore
+    #   allows literal sidecar environment variables.
+    # - SecretStore and ClusterSecretStore allow literal webhook and Vault headers.
+    #   ClusterExternalSecret can embed values in the target Secret template.
+    # - VolSync ReplicationSource and ReplicationDestination expose mover logs in
+    #   status.latestMoverStatus.logs, bypassing namespace restrictions on Pod logs.
+    #
+    # Also omit resources with open-ended configuration that could embed credentials:
+    # ClickHouseInstallation and ClickHouseKeeperInstallation (config files and Pod
+    # templates), CiliumEnvoyConfig (inline Envoy resources), CDI (component patches)
+    # and Piraeus LinstorCluster, LinstorSatelliteConfiguration and LinstorSatellite
+    # (patches and properties independent of the TLS and passphrase Secret references).
     diagnostics_read_grants: tuple[tuple[str, tuple[str, ...]], ...] = (
         # keep-sorted start
         ("", core_api_resources),
