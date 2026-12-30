@@ -44,7 +44,7 @@ class SessionHTTP:
                 sessions.append(SessionMetadata.model_validate(frame["upsert"]))
         raise AssertionError("Session metadata watch ended before caught_up")
 
-    async def list_sessions(self, *, environment: str | None = None) -> list[SessionMetadata]:
+    async def list_sessions(self, *, environment_uid: str | None = None) -> list[SessionMetadata]:
         sessions: list[SessionMetadata] = []
         for metadata in await self.metadata():
             summary = await rpc(
@@ -56,7 +56,6 @@ class SessionHTTP:
             if summary.status_code == httpx.codes.NOT_FOUND:
                 continue
             summary.raise_for_status()
-            history_environment = summary.json()["summary"].get("environmentName")
-            if environment is None or history_environment == environment:
+            if environment_uid is None or summary.json()["summary"].get("environmentUid") == environment_uid:
                 sessions.append(metadata)
         return sessions

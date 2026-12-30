@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
@@ -18,9 +17,6 @@ import (
 )
 
 const maxSummaries = 200
-
-// likeEscaper makes text match itself in a LIKE pattern.
-var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 func (r *Reader) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
 	sessionID, err := parseSessionID(request.GetSessionId())
@@ -60,21 +56,9 @@ func (r *Reader) BatchGetSessionSummaries(ctx context.Context, request *historyp
 
 // FindSessions reads a bounded page ordered by Session ID.
 func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
-	var name string
-	var p sqlcdb.FindSessionsParams
-	switch environment := request.GetEnvironment().(type) {
-	case *historypb.FindSessionsRequest_EnvironmentName:
-		name = environment.EnvironmentName
-		p.ExactName = &name
-	case *historypb.FindSessionsRequest_EnvironmentNameContains:
-		name = likeEscaper.Replace(environment.EnvironmentNameContains)
-		p.PartialName = &name
-	case *historypb.FindSessionsRequest_EnvironmentUid:
-		name = environment.EnvironmentUid
-		p.ExactUID = &name
-	}
-	if name == "" {
-		return nil, invalid("a non-empty environment name or UID match is required")
+	p := sqlcdb.FindSessionsParams{EnvironmentUID: request.GetEnvironmentUid()}
+	if p.EnvironmentUID == "" {
+		return nil, invalid("an environment UID is required")
 	}
 	limit := request.GetLimit()
 	if limit < 1 || limit > maxSummaries {
@@ -100,11 +84,7 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 			response.NextAfterSessionId = response.Sessions[limit-1].SessionId
 			break
 		}
-		found := &historypb.SessionEnvironment{SessionId: row.ID.String(), EnvironmentUid: row.EnvironmentUID}
-		if row.EnvironmentName != nil {
-			found.EnvironmentName = *row.EnvironmentName
-		}
-		response.Sessions = append(response.Sessions, found)
+		response.Sessions = append(response.Sessions, &historypb.SessionEnvironment{SessionId: row.ID.String(), EnvironmentUid: row.EnvironmentUID})
 	}
 	return response, nil
 }
@@ -123,7 +103,7 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 		summary := &historypb.SessionSummary{
 			SessionId: sessionID.String(), CommittedCursor: uint64(row.LastCursor), FoldedThrough: uint64(row.ThroughCursor.Int64),
 			FirstEventAt: timestamp(row.FirstEventAt), LastEventAt: timestamp(row.LastEventAt), LastModelActivityAt: timestamp(row.LastModelActivityAt), IdleSince: timestamp(row.IdleSince),
-			EnvironmentName: row.EnvironmentName, EnvironmentUid: row.EnvironmentUID, ProjectionEpoch: row.ProjectionEpoch,
+			EnvironmentUid: row.EnvironmentUID, ProjectionEpoch: row.ProjectionEpoch,
 		}
 		if row.LastTurnStatus.Valid {
 			summary.LastTurnStatus = new(eventpb.TurnStatus(row.LastTurnStatus.Int64))

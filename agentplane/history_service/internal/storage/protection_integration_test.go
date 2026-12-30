@@ -21,7 +21,7 @@ func protectionFixture(t *testing.T, events []*eventlogpb.EventEntry) (*Store, S
 	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SamplerServiceActor: testSamplerSPIFFEID, SettleDeltas: true})
 	journal := SamplerJournal{
 		SessionID: uuid.New(), Writer: ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Source: events[0].Origin.SourceId,
-		Identity: Identity{UID: uuid.NewString()}, Executor: Environment{Name: "executor", UID: uuid.NewString()},
+		Identity: Identity{UID: uuid.NewString()}, Executor: Environment{UID: uuid.NewString()},
 	}
 	if _, err := store.BindServiceWriter(t.Context(), journal.SessionID, journal.Writer, journal.Executor, &journal.Identity); err != nil {
 		t.Fatal(err)
@@ -47,21 +47,15 @@ func entryDigests(t *testing.T, events []*eventlogpb.EventEntry) [][]byte {
 	return digests
 }
 
-func TestJournalProtectionPinsUIDWithOptionalName(t *testing.T) {
+func TestJournalProtectionPinsTheExecutorUID(t *testing.T) {
 	events := repackTestEntries(4)
 	store, journal, storeID := protectionFixture(t, events)
 	ctx := t.Context()
-	journal.Executor.Name = "old-label"
-	_, err := store.SamplerJournalStatus(ctx, journal)
-	if err != nil {
-		t.Fatalf("an old label changed journal access: %v", err)
-	}
-	journal.Executor.Name = ""
 	if _, _, err := store.ProtectPrefix(ctx, journal, storeID, 0, entryDigests(t, events)); err != nil {
-		t.Fatalf("UID-only prefix protection: %v", err)
+		t.Fatalf("prefix protection: %v", err)
 	}
 	journal.Executor.UID = uuid.NewString()
-	_, err = store.SamplerJournalStatus(ctx, journal)
+	_, err := store.SamplerJournalStatus(ctx, journal)
 	assertError(t, err, ErrNotFound)
 }
 

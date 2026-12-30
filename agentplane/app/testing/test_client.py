@@ -74,7 +74,7 @@ def test_session_view_preserves_typed_or_historical_harness(
         attachment["historicalHarness"] = historical_harness
     view = session_view_from_proto_json(
         {"sessionId": str(uuid4()), "createdAt": "2026-11-04T00:00:00Z"},
-        {"attached": attachment, "environmentName": "worker", "environmentUid": "uid"},
+        {"attached": attachment, "environmentUid": "uid"},
     )
     assert view.harness == want
 

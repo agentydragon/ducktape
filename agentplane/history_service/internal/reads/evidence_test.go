@@ -25,7 +25,7 @@ const (
 // delta that cites none.
 func foldedFrames(t *testing.T, f fixture) uuid.UUID {
 	t.Helper()
-	sessionID := f.session(t, f.history, environmentName("evidence-"),
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("evidence-"),
 		native(1, firstFrame), native(2, secondFrame), turnStarted(3), replyStarted(4, 1, 2), replyDelta(5, "hello"))
 	f.fold(t, sessionID)
 	return sessionID
@@ -97,7 +97,7 @@ func TestAnObservationWithoutNativeFramesHasNone(t *testing.T) {
 func TestALinkToAnEntryWithoutANativeFrameCarriesNoEntry(t *testing.T) {
 	f := newFixture(t)
 	// The reply cites cursor 1, which is the turn's start.
-	sessionID := f.session(t, f.history, environmentName("linked-"), turnStarted(1), replyStarted(2, 1))
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("linked-"), turnStarted(1), replyStarted(2, 1))
 	f.fold(t, sessionID)
 
 	frames := nativeFrames(t, f, &historypb.ReadNativeFramesRequest{
@@ -114,7 +114,7 @@ func TestAFrameSettledBeforeTheFoldForgetsItsLinkIsUnavailable(t *testing.T) {
 	settling := storage.NewStore(f.db, storage.Options{SettleDeltas: true})
 	// 1-2 start, 3-6 two chunk pairs, 7-8 completion; the fold links chunk 4 to its frame 3.
 	span := spans.ClaudeText([]string{"Hel", "lo"}, spans.TextOptions{}).Entries
-	sessionID := f.session(t, settling, environmentName("settled-"), span[:6]...)
+	sessionID := f.session(t, settling, uniqueEnvironmentUID("settled-"), span[:6]...)
 	f.fold(t, sessionID)
 	f.appendTo(t, settling, sessionID, span[6:]...)
 
@@ -132,7 +132,7 @@ func TestAFrameSettledBeforeTheFoldForgetsItsLinkIsUnavailable(t *testing.T) {
 func TestANativeFrameBeyondTheRetainedHistoryIsUnavailable(t *testing.T) {
 	f := newFixture(t)
 	beyond := uint64(1<<53 + 9)
-	sessionID := f.session(t, f.history, environmentName("beyond-"), replyStarted(1, beyond))
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("beyond-"), replyStarted(1, beyond))
 	f.fold(t, sessionID)
 
 	frames := nativeFrames(t, f, &historypb.ReadNativeFramesRequest{
@@ -146,7 +146,7 @@ func TestANativeFrameBeyondTheRetainedHistoryIsUnavailable(t *testing.T) {
 
 func TestANativeFrameWithAnUnsettledMissingEntryIsNotServed(t *testing.T) {
 	f := newFixture(t)
-	sessionID := f.session(t, f.history, environmentName("missing-frame-"), native(1, firstFrame), native(2, secondFrame), replyStarted(3, 2))
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("missing-frame-"), native(1, firstFrame), native(2, secondFrame), replyStarted(3, 2))
 	f.fold(t, sessionID)
 	if _, err := f.db.Exec("DELETE FROM session_event WHERE session_id = $1 AND cursor = 2", sessionID); err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestANativeFrameWithAnUnsettledMissingEntryIsNotServed(t *testing.T) {
 func TestEvidenceNamesOnlyWhatTheFoldHolds(t *testing.T) {
 	f := newFixture(t)
 	sessionID := foldedFrames(t, f)
-	unfolded := f.session(t, f.history, environmentName("unfolded-"), turnStarted(1))
+	unfolded := f.session(t, f.history, uniqueEnvironmentUID("unfolded-"), turnStarted(1))
 	for _, test := range []struct {
 		name      string
 		sessionID uuid.UUID
@@ -203,7 +203,7 @@ func TestFramesOfAnObservationTheEntityWasNotFoldedFromAreNotFound(t *testing.T)
 
 func TestAFoldFromAnAttachmentAloneHasNoSourceToServeEvidenceFrom(t *testing.T) {
 	f := newFixture(t)
-	sessionID := f.session(t, f.history, environmentName("attached-"))
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("attached-"))
 	feed := &historypb.SessionFeedState{Attached: &sessionpb.Attached{SessionId: sessionID.String()}}
 	if err := f.history.RecordFeedState(t.Context(), sessionID, feed); err != nil {
 		t.Fatal(err)
@@ -249,7 +249,7 @@ func TestNativeFramePaginationKeepsItsLimitAcrossSmallStorageBatches(t *testing.
 		entries = append(entries, native(sequence, fmt.Sprintf("native frame %d", sequence)))
 	}
 	entries = append(entries, replyStarted(uint64(len(entries)+1), sequences...))
-	sessionID := f.session(t, f.history, environmentName("maximum-evidence-page-"), entries...)
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("maximum-evidence-page-"), entries...)
 	f.fold(t, sessionID)
 
 	request := &historypb.ReadNativeFramesRequest{

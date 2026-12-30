@@ -12,6 +12,7 @@ from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.replication_source import ENVIRONMENT
 from agentplane.app.testing.session_browser import SessionBrowser, message_composer
 from agentplane.app.testing.session_test_support import SessionHTTP
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.frontend.sessions.testing.history_interactions import expect_projected_cursor
@@ -104,7 +105,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
 
 
 async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
-    session_browser: SessionBrowser, store: SessionHTTP
+    session_browser: SessionBrowser, store: SessionHTTP, environment: EnvironmentCluster
 ) -> None:
     page = session_browser.page
     await session_browser.start_replay()
@@ -118,7 +119,7 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
         and request.headers.get("content-type") == "application/connect+proto"
         for request in requests
     ), "missing binary Connect request for WatchSessionMetadata"
-    (session,) = await store.list_sessions(environment=ENVIRONMENT)
+    (session,) = await store.list_sessions(environment_uid=environment.uid)
     await store.rename(session.id, "Test rename from another replica")
     await expect(sidebar.get_by_text("Test rename from another replica", exact=True)).to_be_visible()
     await expect(sidebar.get_by_text("Browser session", exact=True)).to_have_count(0)

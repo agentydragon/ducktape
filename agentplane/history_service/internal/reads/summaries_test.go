@@ -3,7 +3,6 @@ package reads
 import (
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,8 +16,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// environmentName is an Environment name no other test's Sessions have.
-func environmentName(prefix string) string { return prefix + uuid.NewString()[:8] }
+// uniqueEnvironmentUID is an Environment UID no other test's Sessions have.
+func uniqueEnvironmentUID(prefix string) string { return prefix + uuid.NewString()[:8] }
 
 func idsOf(sessionIDs ...uuid.UUID) []string {
 	ids := make([]string, len(sessionIDs))
@@ -50,11 +49,11 @@ func startedAt(after time.Duration) *eventlogpb.EventEntry {
 
 func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 	f := newFixture(t)
-	environment := environmentName("folded-")
+	environment := uniqueEnvironmentUID("folded-")
 	folded := f.session(t, f.history, environment, startedAt(20*time.Minute))
 	f.fold(t, folded)
 	// Committed after the fold ran, so the fold lags it.
-	lagging := f.session(t, f.history, environmentName("lagging-"), startedAt(30*time.Minute))
+	lagging := f.session(t, f.history, uniqueEnvironmentUID("lagging-"), startedAt(30*time.Minute))
 
 	summaries := batch(t, f, idsOf(folded, lagging)...)
 
@@ -65,8 +64,8 @@ func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 	if !got.FirstEventAt.AsTime().Equal(testOrigin.Add(20 * time.Minute)) {
 		t.Fatalf("first event at %v", got.FirstEventAt.AsTime())
 	}
-	if got.GetEnvironmentName() != environment {
-		t.Fatalf("environment name = %q, want %q", got.GetEnvironmentName(), environment)
+	if got.GetEnvironmentUid() != environment {
+		t.Fatalf("environment UID = %q, want %q", got.GetEnvironmentUid(), environment)
 	}
 	lag := summaries[lagging.String()]
 	if lag.ProjectionEpoch != nil || lag.FoldedThrough != 0 || lag.CommittedCursor != 1 || lag.FirstEventAt != nil {
@@ -76,7 +75,7 @@ func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 
 func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 	f := newFixture(t)
-	sessionID := f.session(t, f.history, environmentName("columns-"))
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("columns-"))
 	moment := func(seconds int) time.Time { return testOrigin.Add(time.Duration(seconds) * time.Second) }
 	if _, err := f.db.Exec(`UPDATE session_history_summary SET first_event_at = $2, last_event_at = $3,
 		last_model_activity_at = $4, idle_since = $5, last_turn_status = $6 WHERE session_id = $1`,
@@ -97,7 +96,7 @@ func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 
 func TestSummaryPreservesUnknownPlacementFields(t *testing.T) {
 	f := newFixture(t)
-	id := f.session(t, f.history, environmentName("legacy-"))
+	id := f.session(t, f.history, uniqueEnvironmentUID("legacy-"))
 	central := &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "uid"}
 	central.ProtoReflect().SetUnknown([]byte{0xa0, 6, 7})
 	attached, err := proto.Marshal(&sessionpb.Attached{Spec: &sessionpb.SessionSpec{
@@ -133,7 +132,7 @@ func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 		{name: "ended", attached: attached, ended: true, wantStatus: historypb.FeedStatus_FEED_STATUS_ENDED, wantCursor: 3},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			sessionID := f.session(t, f.history, environmentName("feed-"))
+			sessionID := f.session(t, f.history, uniqueEnvironmentUID("feed-"))
 			if _, err := f.db.Exec(`UPDATE session_history_summary SET attached = $2, ended = $3 WHERE session_id = $1`,
 				sessionID, test.attached, test.ended); err != nil {
 				t.Fatal(err)
@@ -157,10 +156,10 @@ func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 func TestABatchReadLeavesOutSessionsWithoutHistory(t *testing.T) {
 	f := newFixture(t)
 	named := []uuid.UUID{
-		f.session(t, f.history, environmentName("named-"), harnessStarted(1)),
-		f.session(t, f.history, environmentName("named-"), harnessStarted(1)),
+		f.session(t, f.history, uniqueEnvironmentUID("named-"), harnessStarted(1)),
+		f.session(t, f.history, uniqueEnvironmentUID("named-"), harnessStarted(1)),
 	}
-	f.session(t, f.history, environmentName("unnamed-"), harnessStarted(1))
+	f.session(t, f.history, uniqueEnvironmentUID("unnamed-"), harnessStarted(1))
 
 	summaries := batch(t, f, append(idsOf(named...), named[0].String(), uuid.NewString())...)
 
@@ -214,34 +213,13 @@ func findIDs(t *testing.T, f fixture, request *historypb.FindSessionsRequest) []
 	}
 	var ids []string
 	for _, found := range response.Sessions {
-		if found.EnvironmentName == "" {
-			t.Fatalf("session %s has no environment name", found.SessionId)
+		if found.GetEnvironmentUid() != request.EnvironmentUid {
+			t.Fatalf("session %s has environment UID %q, want %q", found.SessionId, found.GetEnvironmentUid(), request.EnvironmentUid)
 		}
 		ids = append(ids, found.SessionId)
 	}
 	slices.Sort(ids)
 	return ids
-}
-
-func TestSessionsAreFoundByTheNameOfTheEnvironmentThatWroteThem(t *testing.T) {
-	f := newFixture(t)
-	unique := uuid.NewString()[:8]
-	// Text with LIKE wildcards must match only itself.
-	wildcards := f.session(t, f.history, "wild_%-"+unique)
-	f.session(t, f.history, "wildXY-"+unique)
-	plain := f.session(t, f.history, "plain-"+unique)
-
-	exact := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: "plain-" + unique}})
-	wrongCase := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: "PLAIN-" + unique}})
-	partial := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{EnvironmentNameContains: "LAIN-" + unique}})
-	literal := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{EnvironmentNameContains: strings.ToUpper("ild_%-" + unique)}})
-
-	if !slices.Equal(exact, []string{plain.String()}) || len(wrongCase) != 0 || !slices.Equal(partial, exact) {
-		t.Fatalf("exact %v, exact in another case %v, partial %v; want only %s", exact, wrongCase, partial, plain)
-	}
-	if !slices.Equal(literal, []string{wildcards.String()}) {
-		t.Fatalf("a name containing wildcards found %v, want only %s", literal, wildcards)
-	}
 }
 
 func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
@@ -251,7 +229,7 @@ func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
 		sessionID := []uuid.UUID{first, second}[index]
 		writer := storage.ServiceWriter{SPIFFEID: "spiffe://agentplane/test-history-writer"}
 		if _, err := f.history.BindServiceWriter(t.Context(), sessionID, writer,
-			storage.Environment{Name: "same-name", UID: environmentUID}, nil); err != nil {
+			storage.Environment{UID: environmentUID}, nil); err != nil {
 			t.Fatal(err)
 		}
 		summary, err := f.reader.GetSessionSummary(t.Context(), &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
@@ -261,41 +239,30 @@ func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
 		if got := summary.GetEnvironmentUid(); got != environmentUID {
 			t.Errorf("summary UID = %q, want %q", got, environmentUID)
 		}
-		for _, request := range []*historypb.FindSessionsRequest{
-			{Environment: &historypb.FindSessionsRequest_EnvironmentUid{EnvironmentUid: environmentUID}},
-		} {
-			if found := findIDs(t, f, request); !slices.Equal(found, []string{sessionID.String()}) {
-				t.Errorf("FindSessions(%v) = %v, want only %s", request, found, sessionID)
-			}
+		if found := findIDs(t, f, &historypb.FindSessionsRequest{EnvironmentUid: environmentUID}); !slices.Equal(found, []string{sessionID.String()}) {
+			t.Errorf("FindSessions(%q) = %v, want only %s", environmentUID, found, sessionID)
 		}
 	}
 }
 
-func TestFindingSessionsNeedsANonEmptyName(t *testing.T) {
+func TestFindingSessionsNeedsAnEnvironmentUID(t *testing.T) {
 	f := newFixture(t)
-	for name, request := range map[string]*historypb.FindSessionsRequest{
-		"no match":       {},
-		"empty exact":    {Environment: &historypb.FindSessionsRequest_EnvironmentName{}},
-		"empty contains": {Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{}},
-		"empty UID":      {Environment: &historypb.FindSessionsRequest_EnvironmentUid{}},
-	} {
-		if _, err := f.reader.FindSessions(t.Context(), request); !errors.Is(err, storage.ErrInvalidArgument) {
-			t.Errorf("%s: %v, want ErrInvalidArgument", name, err)
-		}
+	if _, err := f.reader.FindSessions(t.Context(), &historypb.FindSessionsRequest{Limit: 1}); !errors.Is(err, storage.ErrInvalidArgument) {
+		t.Errorf("no environment UID: %v, want ErrInvalidArgument", err)
 	}
 }
 
 func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
 	f := newFixture(t)
-	name := environmentName("paged-")
+	environmentUID := uniqueEnvironmentUID("paged-")
 	owner := storage.Identity{UID: uuid.NewString()}
 	if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history
- (id,last_cursor,environment_name,execution_identity_uid)
- SELECT gen_random_uuid(),0,$1,$2 FROM generate_series(1,$3)`, name, owner.UID, maxSummaries+1); err != nil {
+ (id,last_cursor,environment_uid,execution_identity_uid)
+ SELECT gen_random_uuid(),0,$1,$2 FROM generate_series(1,$3)`, environmentUID, owner.UID, maxSummaries+1); err != nil {
 		t.Fatal(err)
 	}
 	reader := f.reader.WithReadScope(storage.OwnedByIdentity(owner))
-	req := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: name}}
+	req := &historypb.FindSessionsRequest{EnvironmentUid: environmentUID}
 	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("unpaged search: %v", err)
 	}
