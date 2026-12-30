@@ -183,7 +183,8 @@
    "no_opinion"
   ],
   "reason_code": [
-   "policy_set_auto_approve"
+   "policy_set_auto_approve",
+   "own_identity"
   ],
   "unknown_outcome_reason": [
    "execution_outcome_unknown",
