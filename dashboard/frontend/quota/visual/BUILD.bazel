@@ -1,0 +1,64 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//dashboard/frontend/quota:vitest.bzl", "aiquota_vitest_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_suite")
+
+package(default_testonly = True)
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    testonly = False,
+    visibility = ["//dashboard/frontend/quota:__pkg__"],
+)
+
+# Views of the scenarios that the CLI and GNOME tests also render, built by the Python that serves them.
+DATA = [
+    "banked_resets",
+    "meter",
+    "scenes",
+]
+
+genrule(
+    name = "data",
+    outs = [name + ".json" for name in DATA],
+    cmd = "$(execpath //dashboard/aiquota/testing:export_web_fixtures_bin) $(RULEDIR)",
+    tools = ["//dashboard/aiquota/testing:export_web_fixtures_bin"],
+)
+
+[
+    js_library(
+        name = name + "_json",
+        srcs = [name + ".json"],
+        tags = ["no-lint"],
+    )
+    for name in DATA
+]
+
+ts_visual_suite(
+    shard_count = 4,
+    suite = "quota",
+    test_rule = aiquota_vitest_test,
+    title = "aiquota dashboard",
+    tsconfig = "//dashboard/frontend/quota:tsconfig",
+    deps = [
+        ":banked_resets_json",
+        ":meter_json",
+        ":scenes_json",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//dashboard/frontend:event_stream",
+        "//dashboard/frontend/quota:app",
+        "//dashboard/frontend/quota:board",
+        "//dashboard/frontend/quota:board_css",
+        "//dashboard/frontend/quota:dashboard",
+        "//dashboard/frontend/quota:page_css",
+        "//dashboard/frontend/quota:schema",
+        "//util/frontend:deferred_test_utils",
+    ],
+)
+
+check_vitest_specs()

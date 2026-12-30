@@ -278,6 +278,7 @@ ts_library(
         "//agentplane/frontend/sessions:__pkg__",
         "//agentplane/frontend/testing:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
+        "//dashboard/frontend/quota/visual:__pkg__",
         "//dashboard/frontend/spend:__subpackages__",
         "//dashboard/frontend/visual:__pkg__",
         "//finance/augur/frontend:__pkg__",
