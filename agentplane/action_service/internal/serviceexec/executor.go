@@ -77,18 +77,9 @@ func (g *Group) SupportsExecutionProfile(action string, mode action_servicepb.Ex
 	return ok && (mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY || (mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE && g.connections.Service != nil))
 }
 
+// Attempt distinguishes authority selection failures from ambiguous errors after dispatch.
 func (g *Group) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	return Attempt(ctx, request, g.selectExecution, g.dispatch)
-}
-
-// Attempt keeps failures selecting authority separate from errors after dispatch,
-// when an unclassified failure may mean the operation took effect.
-func Attempt[Backend any](
-	ctx context.Context, request store.ExecutionRequest,
-	selectBackend func(context.Context, store.ExecutionRequest) (context.Context, Backend, error),
-	dispatch func(context.Context, store.ExecutionRequest, Backend) (any, error),
-) (store.ExecutionOutcome, error) {
-	backendContext, peers, err := selectBackend(ctx, request)
+	backendContext, conn, err := g.selectExecution(ctx, request)
 	if err != nil {
 		var refused *Refusal
 		if errors.As(err, &refused) {
@@ -96,12 +87,9 @@ func Attempt[Backend any](
 		}
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, err.Error()), nil
 	}
-	result, err := dispatch(backendContext, request, peers)
+	result, err := g.dispatch(backendContext, request, conn)
 	var refused *Refusal
-	var outcomeError *OutcomeError
 	switch {
-	case errors.As(err, &outcomeError):
-		return outcomeError.Outcome, nil
 	case errors.As(err, &refused):
 		return worker.Failed(refused.Kind, refused.Message), nil
 	case errors.Is(err, catalog.ErrInvalidArguments):

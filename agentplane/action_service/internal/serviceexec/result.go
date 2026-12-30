@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -17,12 +16,6 @@ type Refusal struct {
 	Kind    action_servicepb.ExecutionErrorKind
 	Message string
 }
-
-type OutcomeError struct {
-	Outcome store.ExecutionOutcome
-}
-
-func (e *OutcomeError) Error() string { return "executor returned a terminal execution outcome" }
 
 func (r *Refusal) Error() string { return r.Message }
 
@@ -42,11 +35,8 @@ func ReadFailure(source string, err error) error {
 	return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "%s read failed: %s", source, status.Convert(err).Code())
 }
 
-// RPCReadResult preserves the owning RPC's response and classifies read failures without exposing backend error detail.
-func RPCReadResult(source string, response proto.Message, err error) (any, error) {
-	if err == nil {
-		return ProtoResult(response)
-	}
+// rpcReadFailure classifies read failures without exposing backend error detail.
+func rpcReadFailure(source string, err error) error {
 	var kind action_servicepb.ExecutionErrorKind
 	switch status.Code(err) {
 	case codes.NotFound:
@@ -56,7 +46,7 @@ func RPCReadResult(source string, response proto.Message, err error) (any, error
 	case codes.InvalidArgument, codes.OutOfRange:
 		kind = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS
 	default:
-		return nil, ReadFailure(source, err)
+		return ReadFailure(source, err)
 	}
-	return nil, Refuse(kind, "%s read failed: %s", source, status.Code(err))
+	return Refuse(kind, "%s read failed: %s", source, status.Code(err))
 }
