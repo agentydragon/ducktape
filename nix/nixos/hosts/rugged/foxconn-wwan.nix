@@ -79,15 +79,15 @@ let
   # FCC unlock + RF calibration for ModemManager fcc-unlock.d.
   # Called by MM with: <script> <dbus-path> <port1> [<port2> ...]
   #
-  # CLEANUP(added 2026-04-30): Drop the closed-source FoxFlss binary once nixpkgs
-  #   ships libqmi >= 1.38.0 (currently 1.36.0). Upstream MM's
-  #   fcc-unlock.available.d/105b script does the job via
-  #   `qmicli --fox-set-fcc-authentication` over the FOX service (0xE3),
-  #   which is confirmed working on this SDX72 — qmicli --fox-get-firmware-version
-  #   returned FDE2.F0.0.0.1.2.TO.003.062. At that point the foxflss derivation,
-  #   its /opt/foxconn/data symlinks, and the dispatcher script all collapse
-  #   into a one-liner. Remove this when libqmi 1.38+ lands.
-  #   See nix/debug/rugged/hw/modem.md TODO list.
+  # CLEANUP(added 2026-04-30): Drop the closed-source FoxFlss binary once a
+  #   packaged ModemManager ships an FCC unlock script for the SDX72
+  #   (105b:e11d). The pinned libqmi 1.38.0 has the tool for it,
+  #   `qmicli --fox-set-fcc-authentication` over the FOX service (0xE3), which
+  #   this modem answers (--fox-get-firmware-version returned
+  #   FDE2.F0.0.0.1.2.TO.003.062). ModemManager 1.24.2 and main (checked
+  #   2026-12-30) still ship fcc-unlock.available.d/105b for the SDX55 only.
+  #   Test an unlock on Rugged before removing the foxflss derivation, its
+  #   /opt/foxconn/data symlinks and the dispatcher script.
   # Watchdog: see foxflss_watchdog.py and the file's docstring for rationale.
   # Listens to MM state changes and runs FoxFlss when the modem is stuck FCC-locked.
   watchdogScript = pkgs.writers.writePython3 "foxflss-watchdog" {
