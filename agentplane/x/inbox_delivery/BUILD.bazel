@@ -1,0 +1,39 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_binary(
+    name = "main_bin",
+    main_module = "agentplane.x.inbox_delivery.main",
+    deps = [":main"],
+)
+
+py_library(
+    name = "main",
+    srcs = ["main.py"],
+    deps = [
+        ":simulation",
+        ":worker",
+    ],
+)
+
+py_library(
+    name = "simulation",
+    srcs = ["simulation.py"],
+)
+
+py_library(
+    name = "worker",
+    srcs = ["worker.py"],
+    deps = [":simulation"],
+)
+
+py_test(
+    name = "test_replay",
+    srcs = ["test_replay.py"],
+    deps = [
+        ":simulation",
+        ":worker",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

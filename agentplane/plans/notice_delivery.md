@@ -91,3 +91,6 @@ fails this test even if it read the inbox.
 Compare wakes, notices per model request, delay to the first opportunity and delay to action
 against today's delivery. Aim for immediate attention to failures, reviews and merges at the
 first available opportunity. Report missed work separately from duplicate delivery.
+
+Run the [timing experiments and worker replay](../x/inbox_delivery/README.md) to compare
+prompt volume with the time to read a correction. The scheduler gets no urgency labels.

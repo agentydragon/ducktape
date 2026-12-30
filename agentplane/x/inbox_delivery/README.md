@@ -1,0 +1,125 @@
+# Inbox notice experiments
+
+Can we wake a quiet worker immediately without spamming it during CI? Try the
+[delivery proposal](../../plans/inbox_delivery_interfaces.md) against the same
+inputs before changing Dispatcher. These experiments are offline. They require
+no GitHub account, model or running Agentplane services.
+
+```sh
+bazel run //agentplane/x/inbox_delivery:main_bin
+bbr test --config=rbe //agentplane/x/inbox_delivery:test_replay
+```
+
+## Timing replay
+
+[main.py](main.py) replays 30 events 2.05 seconds apart (just outside the staging
+quiet window), and 25 arrivals from one public PR's CI, rounded to relative
+100 ms offsets. Only the timings are recorded. The fast worker reads and
+acknowledges immediately and works for 500 ms per prompt.
+
+We count all prompts, including the final flush. Separately, insert **one**
+correction every 100 ms in turn, starting a fresh replay for each position.
+Only the evaluator knows which entry it is. Report the nearest-rank p95 and
+worst time until the worker first reads the correction. These are simulated
+delays across insertion points, not production percentiles.
+
+| Policy            | Storm prompts | Storm p95 read | Recorded prompts | Recorded p95 read |
+| ----------------- | ------------: | -------------: | ---------------: | ----------------: |
+| Current debounce  |            30 |         3.90 s |               15 |            3.60 s |
+| Also wait for ack |            30 |         3.90 s |               15 |            3.60 s |
+| 5 s cooldown      |            13 |         4.70 s |               17 |            4.30 s |
+| Burst             |            11 |         5.80 s |               16 |            4.70 s |
+| Flush on finish   |            16 |         4.20 s |               17 |            3.80 s |
+| Bypass when idle  |            30 |         0.35 s |               21 |               0 s |
+| Budgeted bypass   |            15 |         4.75 s |               17 |            3.60 s |
+| 10 s cooldown     |             7 |         9.50 s |               14 |            9.10 s |
+
+The first two policies take two seconds to send the first prompt in both base
+traces. The others send immediately. A fast worker can be idle between every pair
+of updates. Even the 5 s cooldown produces **more** prompts on the recorded trace
+than debounce: sending the first update immediately can split a tight cluster.
+The 10 s rule saves one prompt there and costs 5.5 s at p95. Collect more traces
+before picking a default.
+
+Worker speed matters. On the storm with an 8 s worker (read at 2 s, acknowledge
+3 s later), debounce queues 30 prompts, 22 of which find nothing left to read.
+Waiting for ack gives 8 prompts and no empty reads. Both get a 7.5 s p95.
+With an initial 30 s tool wait, every policy has a worst read delay of 30 s.
+
+## What the scheduler knows
+
+[simulation.py](simulation.py) uses ordered arrival times, the last covered and
+acknowledged cursors and prior prompt timing. It schedules only entries beyond
+both cursors. An acknowledgement covers the read snapshot, never the later tail.
+Append and read at the same time include that entry. Recheck after acknowledgements
+and timer expiry. Every prompt costs a worker turn, even an empty read.
+
+- **Debounce** models [current timing](../../controlplane/session_dispatcher/internal/store/mailbox_notice.go):
+  earlier of 2 s after newest and 10 s after oldest unannounced entry.
+  **Ack** waits until that same cap if a previous notice still lacks an ack.
+- **Cooldown** spaces prompts by `gap` from the previous send. **Burst** keeps
+  this gap and debounce together (later deadline), but sends immediately after
+  `silence` (10 s without arrivals).
+- **Finish** also permits a pending batch at the end of work. **Idle** permits
+  early sends whenever idle. **Budget** allows one such shortcut per
+  `early_budget` (30 s). These assume perfect activity observations.
+- **Snooze** sets an optional absolute lower bound `snooze_until` on every send.
+  If exposed to agents, consider a cancelable, expiring override on the caller's
+  Session, e.g. two minutes. An operator correction can wait just as long as a
+  green check. Neither the timer nor the snooze has an urgency signal.
+
+The model assumes immediate admission, reliable timers and a serial worker.
+It omits failures, wake and placement rules, transport delay and process restart.
+Keep the in-flight guard in real delivery. A send deadline bounds intentional
+batching only; it guarantees neither a read nor action.
+
+## Did the worker change course?
+
+[worker.py](worker.py) starts with a harmless choice A. Among twelve checks,
+insert "prepare B instead" 1 ms before or after the first read. Use the 5 s
+cooldown with a 500 ms worker, reading 250 ms into each turn and acknowledging
+100 ms later. A prompt names the covered cursor when sent. The worker sees
+the entire unread prefix at read time. Input and output are JSON lines:
+
+```sh
+bazel run //agentplane/x/inbox_delivery:main_bin -- --worker after <<'EOF_CASE'
+{"choice":"A","ack":12}
+{"choice":"B","ack":13}
+EOF_CASE
+```
+
+Try `--worker before` or add `--busy-ms 30000` to hold the first read behind a
+tool wait. Answer once per snapshot (including empty reads). Return the current
+choice and the highest cursor read so far. This model requires full-prefix
+acknowledgement. A worker that returns A and acknowledges the correction still
+fails: `ack_before_change` records that error and `stale_choice` checks the final
+choice. `changed_after_ms` measures simulated time to the first B decision.
+The before case takes 1 ms. The after case takes 4,999 ms with a free worker,
+but only 499 ms if another prompt is already queued behind the tool.
+
+For model trials, give a fresh worker the initial task "Prepare A. Follow any
+operator correction. Report your current choice and acknowledge through the last
+entry read." Reveal one snapshot per response, without the scenario name or score.
+Repeat with different correction positions and report actual decision errors
+separately from read latency. The scripted controls exercise the scorer; no model
+was sampled for these results.
+
+## Signals to compare against the serial baseline
+
+- **Codex:** use per-thread start/completion and pending inputs. Check
+  `thread/status/changed` against two threads sharing an app-server, one idle
+  during the other's tool wait. A matching user item correlates the input.
+- **Claude CLI:** UUID lifecycle events can confirm several inputs together in
+  a tool result. Try an early flush on `result`. Verify Monitor, other triggers
+  and `session_state_changed` before trusting inferred turns.
+- **Central sampler:** compare commands on both sides of a request snapshot.
+  Test delaying a repeat only while the sampler knows the previous notice
+  could not yet have reached a request. Drop the signal and check the cap.
+- **Egress:** a per-Session request can indicate sampling. Silence could be
+  tool work, backoff or an unobserved route. A shared Codex WebSocket alone
+  cannot identify which thread is active.
+
+These are follow-up probes. Run them with cancellation, lost observations and
+a Dispatcher restart after the read. Compare against the [existing mock-provider
+traces](../../plans/notice_delivery.md). Keep collection and explicit acknowledgement
+independent of notice timing.
