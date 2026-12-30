@@ -30,6 +30,16 @@ from testing.frontend_visual.capture import VisualPage
 pytest_plugins = ("util.playwright", "dashboard.frontend.spend.testing.spend_page")
 
 
+async def fit_viewport_to_page(page: Page, width: int) -> None:
+    """Grow the viewport to the page before opening a hover tooltip.
+
+    A capture taller than the viewport resizes it, which can move the chart from under the pointer.
+    """
+    await page.set_viewport_size(
+        {"width": width, "height": await page.evaluate("document.documentElement.scrollHeight")}
+    )
+
+
 @pytest.fixture(scope="module")
 def component_url(runfiles: Runfiles) -> Iterator[str]:
     directory = runfiles.root() / "ducktape/dashboard/frontend/spend/harness"
@@ -272,6 +282,7 @@ async def test_sustainability_shared_history_tooltip_dates(
     history = page.get_by_role("region", name="Spending and funding history")
     canvas = history.get_by_role("img", name="Annual funding including taxes by day")
     await expect(canvas).to_be_visible()
+    await fit_viewport_to_page(page, width)
     bounds = await canvas.bounding_box()
     assert bounds is not None
     await canvas.hover(position={"x": bounds["width"] / 2, "y": bounds["height"] / 2})
@@ -615,6 +626,7 @@ async def test_sustainability_provisional_reversal_keeps_estimate_and_marks_hist
     history = page.get_by_role("region", name="Spending and funding history")
     canvas = history.get_by_role("img", name="Annual funding including taxes by day")
     await expect(canvas).to_be_visible()
+    await fit_viewport_to_page(page, width)
     bounds = await canvas.bounding_box()
     assert bounds is not None
     await canvas.hover(position={"x": bounds["width"] / 2, "y": bounds["height"] / 2})
