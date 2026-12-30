@@ -15,7 +15,7 @@ const databaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL=postgres://user:
 const (
 	wakeBudget    = "wake_budget: {attempts_per_caller: 2, window: 90s, deadline: 45s}\n"
 	databasePool  = "database_pool: {max_open: 8, max_idle: 4}\n"
-	durationsFile = "watch_lease: 300s\nmailbox_notice_quiet: 2s\nmailbox_notice_batchable_quiet: 5s\nmailbox_notice_max_wait: 10s\n" +
+	durationsFile = "watch_lease: 300s\nmailbox_notice_quiet: 2s\nmailbox_notice_batchable_quiet: 15s\nmailbox_notice_batchable_max_wait: 30s\nmailbox_notice_max_wait: 10s\n" +
 		"harness_host_request_timeout: 10s\nwatch_write_timeout: 5s\n"
 	requiredFile      = wakeBudget + withoutWakeBudget
 	withoutWakeBudget = databasePool + durationsFile + `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}

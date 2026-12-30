@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-var testNoticeDebounce = NoticeDebounce{Quiet: 10 * time.Second, MaxWait: time.Minute}
+var testNoticeDebounce = NoticeDebounce{Quiet: 10 * time.Second, MaxWait: time.Minute, BatchableMaxWait: time.Minute}
 
 func appendTestMessage(t *testing.T, store *Store, sessionID, key string) {
 	t.Helper()

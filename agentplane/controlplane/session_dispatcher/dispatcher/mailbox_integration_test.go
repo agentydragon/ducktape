@@ -61,7 +61,7 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	sender := &identitypb.Identity{Name: "test-sender", Uid: "00000000-0000-4000-8000-00000000b001"}
 	service := &Service{
 		Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
-		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour},
+		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour, BatchableMaxWait: 2 * time.Hour},
 		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
 		IdentityNames:         identityNames(sender), EnvironmentNames: environmentNames(),
 	}
@@ -167,7 +167,7 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 	}
 	worker := &MailboxNoticeWorker{
 		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI},
-		Debounce: store.NoticeDebounce{Quiet: 20 * time.Millisecond, MaxWait: time.Second},
+		Debounce: store.NoticeDebounce{Quiet: 20 * time.Millisecond, MaxWait: time.Second, BatchableMaxWait: time.Second},
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -212,7 +212,7 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	service := &Service{
 		Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
 		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
-		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour},
+		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour, BatchableMaxWait: 2 * time.Hour},
 	}
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
@@ -338,7 +338,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 		}
 	}
 	checkSender(false, false)
-	if _, err := queueStore.PrepareDueMailboxNotices(ctx, time.Now().Add(time.Minute), store.NoticeDebounce{MaxWait: time.Second}, store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
+	if _, err := queueStore.PrepareDueMailboxNotices(ctx, time.Now().Add(time.Minute), store.NoticeDebounce{MaxWait: time.Second, BatchableMaxWait: time.Second}, store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
 		t.Fatal(err)
 	}
 	checkSender(true, false)
@@ -381,7 +381,7 @@ func TestMailboxWatchesAsApp(t *testing.T) {
 	}
 	service := &Service{
 		Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
-		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour},
+		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour, BatchableMaxWait: 2 * time.Hour},
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
