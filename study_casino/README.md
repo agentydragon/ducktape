@@ -35,6 +35,9 @@ expiry, whichever comes first. Logout requires a same-origin POST to `/auth/logo
   `ActionRejectedError` returns 409 with structured rule detail.
 - Preserve `client_reported` game events (before 2026-05-07) and
   `legacy_client_sync` ledger rows. Keep historical literals readable.
+- Token amounts in `prize_log`, `game_events` and `ledger_events` are never
+  rescaled. Multiply by 1.2 (recorded before [changelog](changelog.py) entry 1)
+  or 0.6 (between entries 1 and 2) to compare them with current prices.
 - [Game rules](game_rules.json) include wheel and symbol order.
   [Replay](rng.py) requires that order, stored seeds and RNG call audits,
   and the matching versioned RNG secret outside the database.
