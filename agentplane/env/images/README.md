@@ -47,9 +47,9 @@ has one, so a disk holding data but no recognized signature is formatted too
 ([why that is accepted](../../controlplane/environments/docs/vm_environments.md#guest-and-storage)).
 
 `systemd.tmpfiles` owns the mounted workspace directory's `agent:agent` ownership, setgid mode and
-default ACL. Before Environment Runtime starts, a separate service runs as `agent` and moves an
-existing `/state/workspaces/.home` to `/state/home`, or creates the canonical home with mode `0700`.
-The state PVC is mounted before this move, and a collision fails closed without merging either tree.
+default ACL. Before Environment Runtime starts, a separate service runs as `agent` and
+creates `/state/home` with mode `0700` if it is absent. The state PVC is mounted first. Startup fails
+if the path is a symlink or not a directory.
 
 ## Ducktape development image
 
