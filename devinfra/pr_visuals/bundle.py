@@ -198,15 +198,6 @@ def collect_visual_tests(
     return tests
 
 
-def _comparable_baseline(test: CollectedVisualTest, baseline: ResolvedBaseline | None) -> bool:
-    return bool(
-        baseline is not None
-        and baseline.metadata.comparison_profile == "bazel-configuration-exact-v1"
-        and test.configuration
-        and baseline.metadata.configuration == test.configuration
-    )
-
-
 def _requires_pixel_comparison(asset: CollectedAsset, baseline_asset: ReviewAsset | None) -> bool:
     return bool(
         baseline_asset is not None
@@ -224,9 +215,8 @@ def required_candidate_pixels(
         return required
     for test in tests:
         baseline = baselines[test.slug]
-        if not _comparable_baseline(test, baseline):
+        if baseline is None or not test.configuration:
             continue
-        assert baseline is not None
         baseline_by_identity = {_asset_identity(asset): asset for asset in baseline.metadata.assets}
         if len(baseline_by_identity) != len(baseline.metadata.assets):
             raise ValueError(f"{test.target_label}: duplicate identities in baseline metadata")
@@ -438,23 +428,13 @@ def build_bundle(
                 if resolved_baselines is not None
                 else resolve_baseline(test.slug, base_sha, baseline_source)
             )
-            if baseline is not None and not _comparable_baseline(test, baseline):
-                issues.append(
-                    ReviewIssue(
-                        message="The baseline and candidate configurations cannot be compared under bazel-configuration-exact-v1."
-                    )
-                )
-                comparable = False
-                assets = [
-                    _review_asset(asset, "unstable" if len(asset.variants) > 1 else None) for asset in test.assets
-                ]
-            elif baseline is None:
+            if baseline is not None and comparable:
+                assets = _classify_test_assets(test, baseline, baseline_source, output_root)
+            else:
                 assets = [
                     _review_asset(asset, "unstable" if len(asset.variants) > 1 else "new" if comparable else None)
                     for asset in test.assets
                 ]
-            else:
-                assets = _classify_test_assets(test, baseline, baseline_source, output_root)
         else:
             assets = [_review_asset(asset, "unstable" if len(asset.variants) > 1 else None) for asset in test.assets]
         for asset in test.assets:
@@ -485,6 +465,7 @@ def build_bundle(
             base_sha=(baseline.commit_sha if baseline is not None else base_sha) if comparable else None,
             merge_base_sha=base_sha,
             baseline_fallback=baseline.fallback if baseline is not None else None,
+            baseline_configuration=baseline.metadata.configuration if baseline is not None else None,
         )
         (target_dir / "metadata.json").write_text(review_test.model_dump_json(indent=2, exclude_none=True) + "\n")
         page = review_test_page_data(review_test, asset_base="", page_url="", shared_asset_base="../../../../")

@@ -17,6 +17,7 @@
     </header>
     <main>
       {% if issues %}<div role="alert"><strong>Incomplete visual results</strong>{{ issue_list(issues) }}</div>{% endif %}
+      {% if configuration_changed %}<p>The baseline used different Bazel settings, so a change here may come from the settings.</p>{% endif %}
       {% if notices %}<details><summary>Retries and execution notices</summary>{{ issue_list(notices) }}</details>{% endif %}
       {% for asset in assets if asset.classification == "unstable" %}
       <figure id="{{ asset.path }}">

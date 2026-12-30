@@ -117,12 +117,7 @@ def _add_test(
                 "candidate_sha256": digest,
             }
         )
-    metadata = {
-        "assets": baseline_assets,
-        "baseline_eligible": True,
-        "comparison_profile": "bazel-configuration-exact-v1",
-        "configuration": "gallery",
-    }
+    metadata = {"assets": baseline_assets, "baseline_eligible": True, "configuration": "gallery"}
     prefix = f"reviews-test-outputs/{BASE_SHA}/tests/{slug}/"
     baseline_objects[f"{prefix}metadata.json"] = json.dumps(metadata).encode()
     return CollectedVisualTest(label, slug, title, assets, "gallery", [])

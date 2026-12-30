@@ -87,7 +87,6 @@ class ReviewAsset(BaseModel):
 class BaselineMetadata(BaseModel):
     assets: list[ReviewAsset]
     baseline_eligible: bool = False
-    comparison_profile: str | None = None
     configuration: str | None = None
 
 
@@ -106,11 +105,20 @@ class ReviewTest(BaseModel):
     baseline_eligible: bool = False
     issues: list[ReviewIssue] = Field(default_factory=list)
     notices: list[ReviewIssue] = Field(default_factory=list)
-    comparison_profile: str = "bazel-configuration-exact-v1"
     configuration: str | None = None
     base_sha: str | None = None
     merge_base_sha: str | None = None
     baseline_fallback: bool | None = None
+    baseline_configuration: str | None = None
+
+    @property
+    def configuration_changed(self) -> bool:
+        """The compared baseline was built with other Bazel settings, which may have changed the images too."""
+        return (
+            self.configuration is not None
+            and self.baseline_configuration is not None
+            and self.configuration != self.baseline_configuration
+        )
 
     def image_digests(self) -> Iterator[str]:
         """Yield every shared PNG referenced by this test's metadata."""

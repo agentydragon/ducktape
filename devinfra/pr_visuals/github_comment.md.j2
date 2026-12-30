@@ -32,6 +32,11 @@
 > {{ target_count }} target{% if target_count != 1 %}s{% endif %} used the latest devel baseline{% if baselines | length != 1 %}s{% endif %} ({% if baselines %}{% for baseline in baselines %}<code>{{ baseline }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}an unavailable commit{% endif %}) because the PR base published none. Diffs there may include devel drift, not just this PR's changes.
 {%- endmacro %}
 
+{% macro configuration_changed(target_count) -%}
+> [!WARNING]
+> {{ target_count }} changed target{% if target_count != 1 %}s{% endif %} used different Bazel settings from the baseline. Diffs there may come from the settings, not just this PR's UI changes.
+{%- endmacro %}
+
 {% macro no_base(test_count, page_url, url, tests) -%}
 <p>{{ test_count }} Bazel test target{% if test_count != 1 %}s{% endif %} produced visual artifacts. <a href="{{ page_url }}">Open visual review</a>.</p>
 <ul>

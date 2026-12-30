@@ -84,11 +84,11 @@ stable targets are eligible. If neither exists, screenshots are new. Structured 
 baselines use their own namespace. See [retention planning](retention.md) for the guard
 against older filename-based bundle and pointer namespaces.
 
-The `bazel-configuration-exact-v1` comparison profile allows comparisons only for
-one known, equal configuration ID on both sides. A missing, changed, or ambiguous
-configuration is shown as non-comparable. The opaque ID is execution provenance,
-not part of a screenshot's identity; this conservative profile can reject two
-semantically equivalent configurations.
+Any Bazel flag change gives the candidate a new configuration ID. The review still
+compares its screenshots, and warns when a changed target's baseline used another
+configuration, because the settings themselves may have changed the image. The opaque
+ID is execution provenance, not part of a screenshot's identity. A candidate whose
+configuration is missing or ambiguous is not compared.
 
 Metadata retains structured case ID, optional checkpoint, role, and the result
 provenance of every image variant. The collector selects confirmed successful final

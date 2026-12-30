@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
 import pytest
 import pytest_bazel
@@ -414,6 +414,16 @@ def test_comment_shows_fallback_baseline_and_handles_dimension_change() -> None:
     assert "stale baseline" in body
     assert "baseline/a.png" in body
     assert "diff/a.png" not in body
+
+
+@pytest.mark.parametrize(("classification", "warned"), [("modified", True), ("unchanged", False)])
+def test_comment_warns_about_baseline_configuration_only_for_changes(
+    classification: Literal["modified", "unchanged"], warned: bool
+) -> None:
+    test = review_test(comment_asset(path="a.png", label="a", classification=classification)).model_copy(
+        update={"configuration": "new", "baseline_configuration": "old"}
+    )
+    assert ("different Bazel settings" in _comment_body([test])) == warned
 
 
 def test_new_assets_get_previews_without_modified_assets() -> None:
