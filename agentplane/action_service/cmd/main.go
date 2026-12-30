@@ -368,7 +368,7 @@ func (s *schemaCache) Execute(ctx context.Context, request store.ExecutionReques
 }
 
 func (s *serviceSnapshot) attempt(ctx context.Context, groups *catalog.Catalog, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	_, def, ok := catalog.FindAction(s.actions, request.Action.Name)
+	def, ok := s.actions[request.Action.Name]
 	if !ok {
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown service action"), nil
 	}

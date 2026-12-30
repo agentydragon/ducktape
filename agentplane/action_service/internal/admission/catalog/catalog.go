@@ -33,8 +33,6 @@ const maxKeyLength = 200
 
 // ActionDefinition is one Action's description and parameter contract.
 type ActionDefinition struct {
-	// CanonicalName is the sole discovery, admission, and execution key for this Action.
-	CanonicalName         string
 	Description           string
 	PresentationContract  string
 	PresentationBindingID string
@@ -282,34 +280,16 @@ func resolve(g *Group, group, action string, includeHidden bool) (*Group, Action
 		return nil, ActionDefinition{}, ErrUnavailable
 	}
 	var definition ActionDefinition
-	var canonical string
 	if known {
-		canonical, definition, known = FindAction(g.Actions, action)
-	}
-	if known {
-		if hiddenAction(g.HiddenActions, canonical) && !includeHidden {
+		definition, known = g.Actions[action]
+		if _, hidden := g.HiddenActions[action]; hidden && !includeHidden {
 			known = false
 		}
 	}
 	if !known {
 		return nil, ActionDefinition{}, fmt.Errorf("%w %s/%s", ErrUnknownAction, group, action)
 	}
-	definition.CanonicalName = canonical
 	return g, definition, nil
-}
-
-// FindAction resolves an exact discovery key.
-func FindAction(actions map[string]ActionDefinition, name string) (string, ActionDefinition, bool) {
-	if definition, ok := actions[name]; ok {
-		definition.CanonicalName = name
-		return name, definition, true
-	}
-	return "", ActionDefinition{}, false
-}
-
-func hiddenAction(hidden map[string]struct{}, name string) bool {
-	_, ok := hidden[name]
-	return ok
 }
 
 // New builds the catalog the `action_groups` and `execution_profiles` settings describe. protovalidate has checked
@@ -409,39 +389,34 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	}
 }
 
-// NormalizeActionNames validates that configured Action names exactly match the executor's offered Actions.
-func NormalizeActionNames(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
-	canonicalActions := make(map[string]ActionDefinition, len(actions))
-	for name, definition := range actions {
+// ValidateActionNames validates that configured Action names exactly match the executor's offered Actions.
+func ValidateActionNames(group *Group, actions map[string]ActionDefinition) error {
+	for name := range actions {
 		if !IsActionName(name) {
-			return nil, fmt.Errorf("executor offered invalid Action name %q", name)
+			return fmt.Errorf("executor offered invalid Action name %q", name)
 		}
-		definition.CanonicalName = name
-		canonicalActions[name] = definition
 	}
 
 	for name := range group.HiddenActions {
-		if _, offered := canonicalActions[name]; !offered {
-			return nil, fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
+		if _, offered := actions[name]; !offered {
+			return fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
 		}
 	}
 
 	for name := range group.DirectTools {
-		if _, offered := canonicalActions[name]; !offered {
-			return nil, fmt.Errorf("direct_tools names Action %s that this executor does not offer", name)
+		if _, offered := actions[name]; !offered {
+			return fmt.Errorf("direct_tools names Action %s that this executor does not offer", name)
 		}
 		if _, isHidden := group.HiddenActions[name]; isHidden {
-			return nil, fmt.Errorf("direct_tools names hidden Action %s", name)
+			return fmt.Errorf("direct_tools names hidden Action %s", name)
 		}
 	}
-	return canonicalActions, nil
+	return nil
 }
 
 // ApplyGroupProfiles validates the roster and assigns the service group's profiles to every Action.
 func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
-	var err error
-	actions, err = NormalizeActionNames(group, actions)
-	if err != nil {
+	if err := ValidateActionNames(group, actions); err != nil {
 		return nil, err
 	}
 	if group.CallerProfileID == "" {

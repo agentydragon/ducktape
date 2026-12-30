@@ -448,7 +448,7 @@ func TestSubscriptionRPCNamesAreCanonicalAndRejectLegacyNames(t *testing.T) {
 		if _, duplicate := actions[tc.legacy]; duplicate {
 			t.Errorf("%s appeared as a duplicate discovery Action", tc.legacy)
 		}
-		if _, _, found := catalog.FindAction(actions, tc.legacy); found {
+		if _, found := actions[tc.legacy]; found {
 			t.Errorf("legacy %s resolved as an Action", tc.legacy)
 		}
 	}
@@ -460,7 +460,7 @@ func TestSubscriptionRPCNamesAreCanonicalAndRejectLegacyNames(t *testing.T) {
 		if !offered || !strings.HasSuffix(definition.RPCMethod, "/"+tc.rpc) {
 			t.Errorf("%s = %+v, want canonical Action", tc.rpc, definition)
 		}
-		if _, _, found := catalog.FindAction(actions, tc.legacy); found {
+		if _, found := actions[tc.legacy]; found {
 			t.Errorf("legacy %s resolved as an Action", tc.legacy)
 		}
 	}

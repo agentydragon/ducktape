@@ -95,7 +95,7 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 		t.Fatalf("discovery contains aliases as duplicate Actions: %v", offered)
 	}
 	read, exists := offered["ReadMailbox"]
-	if !exists || read.CanonicalName != "ReadMailbox" || !slices.Equal(read.AllowedProfiles, []string{"caller"}) {
+	if !exists || !slices.Equal(read.AllowedProfiles, []string{"caller"}) {
 		t.Fatalf("canonical definition = %+v", read)
 	}
 	if _, hidden := group.HiddenActions["OtherAction"]; !hidden || len(group.HiddenActions) != 1 {
@@ -106,7 +106,7 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 	if profile := group.DirectTools["ReadMailbox"]; profile == nil || *profile != "caller" || len(group.DirectTools) != 1 {
 		t.Fatalf("direct tool profile = %v", group.DirectTools)
 	}
-	if _, _, ok := FindAction(offered, "read_mailbox"); ok {
+	if _, ok := offered["read_mailbox"]; ok {
 		t.Fatal("legacy alias resolved as a current Action")
 	}
 

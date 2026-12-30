@@ -398,8 +398,7 @@ func (e *Executor) offer(tools map[string]tool) {
 	for name, tool := range tools {
 		offered[name] = binding.WithPresentation(name, tool.definition)
 	}
-	actions, err := catalog.NormalizeActionNames(group, offered)
-	if err != nil {
+	if err := catalog.ValidateActionNames(group, offered); err != nil {
 		e.retryAt, e.discovered = time.Time{}, now
 		e.withdraw(action_servicepb.McpUnavailableReason_MCP_UNAVAILABLE_REASON_INVALID_CATALOG.Enum(), err.Error())
 		return
@@ -415,7 +414,7 @@ func (e *Executor) offer(tools map[string]tool) {
 			e.withdraw(action_servicepb.McpUnavailableReason_MCP_UNAVAILABLE_REASON_DISCOVERY_FAILED.Enum(), "MCP catalog expired")
 		}
 	})
-	e.actions = actions
+	e.actions = offered
 	e.available = true
 	if e.availableSince.IsZero() {
 		e.availableSince = now
