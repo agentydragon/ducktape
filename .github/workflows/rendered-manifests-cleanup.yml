@@ -1,0 +1,23 @@
+# Deletes `rendered-pr/<number>` when its pull request closes. pull_request_target, so the
+# token can delete the branch for a fork's pull request too; no pull request code runs.
+name: Rendered manifests cleanup
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  remove-branch:
+    name: Remove the rendered pull request branch
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REF: heads/rendered-pr/${{ github.event.pull_request.number }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/$REF" --silent; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/$REF"
+          fi

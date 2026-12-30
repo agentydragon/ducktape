@@ -56,6 +56,27 @@ jobs:
     secrets:
       BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
 
+  # Same check as rendered-manifests.yml gives a same-repository pull request.
+  rendered-manifests:
+    needs: [fork-context]
+    if: needs.fork-context.outputs.source_commit != ''
+    uses: ./.github/workflows/render-manifests.yml
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      source_commit: ${{ needs.fork-context.outputs.source_commit }}
+      pr_head_sha: ${{ github.event.pull_request.head.sha }}
+      allow_unsafe_pr_checkout: true
+      # The publisher holds a write token, so it runs devel's code, never the fork's.
+      publisher_ref: devel
+      # Only an author who runs without review gets a render. A reviewer approving
+      # another fork's CI run authorises the run, not committing its output to our
+      # branches and its text to a bot comment (as in pr-visuals-publish.yml).
+      render: ${{ needs.fork-context.outputs.environment == '' }}
+    secrets:
+      BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+
   nix-wheel-check:
     needs: [fork-context]
     if: needs.fork-context.outputs.source_commit != ''
