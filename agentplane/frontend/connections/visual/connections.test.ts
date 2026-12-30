@@ -1,32 +1,25 @@
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
-import {
-  appMount,
-  inViewport,
-  scrollIntoView,
-  visual,
-  desktop,
-  mobile,
-} from "../../../../testing/frontend_visual/visual_page";
+import { inViewport, scrollIntoView, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import type {} from "./connections.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.connections.mountApp(route));
 async function openSettings(page: Page) {
-  if (page.viewportSize()!.width < 600) await page.getByRole("button", { name: "Toggle navigation" }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.evaluate(() => window.connections.mountSettings());
+}
+async function openConsent(page: Page) {
+  await page.evaluate(() => window.connections.mountConsent("test-only-opaque-handle"));
 }
 const BOUND_CONNECTION = "10000000-0000-4000-8000-000000000001";
 async function reconnect(page: Page) {
-  await mount(page, "/connection-enrollments/test-only-opaque-handle");
+  await openConsent(page);
   await page.locator('select[name="connection"]').selectOption({ index: 1 });
   await page.locator('select[name="identity"]').selectOption({ value: "operator-assistant" });
   await expect(page.locator("[data-reconnect-review]")).toBeVisible();
 }
 visual("test_external_caller_grants", "both", async (page, capture) => {
-  await mount(page, "/");
   await openSettings(page);
   await page.getByRole("button", { name: "View grants", exact: true }).first().click();
   const grants = page.getByRole("region", { name: "Grants for personal" });
@@ -42,7 +35,6 @@ visual("test_external_caller_grants", "both", async (page, capture) => {
 });
 
 visual("test_connections_settings_modal_connections", "both", async (page, capture) => {
-  await mount(page, "/");
   await openSettings(page);
   await expect(page.locator("[data-connection-id]").first()).toBeVisible();
   if (page.viewportSize()!.width < 600) {
@@ -54,7 +46,6 @@ visual("test_connections_settings_modal_connections", "both", async (page, captu
 });
 
 visual("test_connection_identity_rebind_confirmation", "both", async (page, capture) => {
-  await mount(page, "/");
   await openSettings(page);
   const picker = page.getByRole("combobox", { name: "Identity for Claude desktop" });
   await picker.click();
@@ -74,7 +65,6 @@ visual("test_connection_identity_rebind_confirmation", "both", async (page, capt
 });
 
 visual("test_connection_unlink_confirmation", "both", async (page, capture) => {
-  await mount(page, "/");
   await openSettings(page);
   const row = page.locator(`[data-connection-id="${BOUND_CONNECTION}"]`);
   await row.getByRole("button", { name: "Unlink", exact: true }).click();
@@ -90,7 +80,6 @@ visual("test_connection_unlink_confirmation", "both", async (page, capture) => {
 });
 
 visual("test_connection_rename_editing", "both", async (page, capture) => {
-  await mount(page, "/");
   await openSettings(page);
   const name = page.locator(`[data-connection-id="${BOUND_CONNECTION}"]`).getByRole("textbox", { name: "Client name" });
   await expect(name).toHaveValue("Claude desktop");
@@ -103,11 +92,10 @@ visual("test_connection_rename_editing", "both", async (page, capture) => {
 });
 
 visual("test_oauth_clients_update_while_settings_stays_open", desktop, async (page, capture) => {
-  await mount(page, "/");
   await openSettings(page);
   const name = page.locator(`[data-connection-id="${BOUND_CONNECTION}"]`).getByRole("textbox", { name: "Client name" });
   await expect(name).toHaveValue("Claude desktop");
-  await page.evaluate(() => window.connections.publishFlag("connectionRenamed"));
+  await page.evaluate(() => window.connections.renameConnection());
   await expect(name).toHaveValue("Updated OAuth client");
   await capture({ checkpoint: "oauth_clients_live_rename" });
 });
@@ -135,7 +123,7 @@ visual("test_consent_reconnect_decision_phone", mobile, async (page, capture) =>
 });
 
 visual("test_consent", "both", async (page, capture) => {
-  await mount(page, "/connection-enrollments/test-only-opaque-handle");
+  await openConsent(page);
   await expect(page.locator('select[name="identity"]')).toBeVisible();
   await capture({ target: page.locator("#app") });
 });

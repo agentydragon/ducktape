@@ -1,16 +1,12 @@
 import { expect } from "playwright/test";
-import type { Page, Locator } from "playwright";
+import type { Locator } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual } from "../../../../testing/frontend_visual/visual_page";
 import type {} from "./policy_inventory.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.grants.mountApp(route));
-async function openSettings(page: Page) {
-  if (page.viewportSize()!.width < 600) await page.getByRole("button", { name: "Toggle navigation" }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
-}
+const mount = appMount((route) => window.grants.mountRoute(route));
 async function openPolicySet(section: Locator, name: string) {
   await section.getByRole("button", { name, exact: true }).first().click();
   const details = section.page().getByRole("dialog", { name: "Policy set: " + name });
@@ -88,8 +84,7 @@ visual("test_thread_form_dense_identity_grants", "both", async (page, capture) =
 
 visual("test_connection_dense_caller_grants", "both", async (page, capture) => {
   await page.evaluate(() => window.grants.addRealisticPolicyGrants());
-  await mount(page, "/");
-  await openSettings(page);
+  await page.evaluate(() => window.grants.mountConnections());
   await page.getByRole("button", { name: "View grants", exact: true }).first().click();
   const section = page.getByRole("region", { name: "Grants for personal" });
   await expect(section.getByText("personal-coder-grants")).toBeVisible();

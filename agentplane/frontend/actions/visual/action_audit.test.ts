@@ -13,13 +13,13 @@ import type {} from "./action_audit.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-async function actions(page: Page, ...flags: Parameters<Window["audit"]["setFlag"]>[0][]) {
+async function actions(page: Page, ...flags: Parameters<Window["audit"]["actionFlags"]["set"]>[0][]) {
   if (!flags.length) flags.push("pendingActions");
   await page.evaluate((flags) => {
     const a = window.audit;
-    for (const flag of flags) a.setFlag(flag);
+    for (const flag of flags) a.actionFlags.set(flag);
     if (flags.includes("actionsWaiting")) a.ageOutage(6000);
-    a.mountApp("/actions");
+    a.mountActions("/actions");
   }, flags);
   await expect(page.locator("#app > *").first()).toBeAttached();
 }
@@ -166,7 +166,7 @@ visual("test_action_request_audit_details", "both", async (page, capture) => {
       },
       null
     );
-    window.audit.mountApp("/actions/" + id);
+    window.audit.mountActions("/actions/" + id);
   }, id);
   const toggle = page.getByRole("button", { name: "ready-environment ·" });
   await expect(toggle).toHaveCount(1);

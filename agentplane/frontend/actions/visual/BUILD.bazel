@@ -102,7 +102,19 @@ agentplane_visual_bundle(
 agentplane_ts_visual_test(
     suite = "action_presentation",
     title = "action presentation",
-    deps = ["//agentplane/frontend/testing:visual_app"],
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//agentplane/frontend/actions:requests",
+        "//agentplane/frontend/actions:sidebar",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/actions/rendering:index",
+        "//agentplane/frontend/actions/testing:action_routes",
+        "//agentplane/frontend/shell:sidebar_css",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:page_frame",
+    ],
 )
 
 agentplane_ts_visual_test(
@@ -110,6 +122,7 @@ agentplane_ts_visual_test(
     title = "action approvals",
     deps = [
         "//agentplane/frontend/actions/testing:action_fixtures",
+        "//agentplane/frontend/actions/testing:action_routes",
         "//agentplane/frontend/testing:visual_app",
     ],
 )
@@ -118,15 +131,37 @@ agentplane_ts_visual_test(
     suite = "action_audit",
     title = "action audit",
     deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/actions:detail",
+        "//agentplane/frontend/actions:history",
+        "//agentplane/frontend/actions:page",
+        "//agentplane/frontend/actions:requests",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/actions/rendering:index",
         "//agentplane/frontend/actions/testing:action_fixtures",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/actions/testing:action_routes",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:page_frame",
     ],
 )
 
 agentplane_ts_visual_test(
     suite = "mcp_servers",
     title = "mcp servers",
-    deps = ["//agentplane/frontend/testing:visual_app"],
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//agentplane/frontend/actions/mcp:mcp_servers",
+        "//agentplane/frontend/actions/testing:mcp_routes",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:page_frame",
+    ],
 )
 
 ts_library(

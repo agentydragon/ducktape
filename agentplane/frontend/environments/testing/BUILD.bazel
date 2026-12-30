@@ -65,3 +65,83 @@ ts_library(
         "//agentplane/proto:session_pb",
     ],
 )
+
+ts_library(
+    name = "environment_screens",
+    srcs = ["environment_screens.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":launch_routes",
+        ":volume_routes",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/connections/testing:connection_fixtures",
+        "//agentplane/frontend/environments:environment_page",
+        "//agentplane/frontend/environments:list",
+        "//agentplane/frontend/references:paths",
+        "//agentplane/frontend/sessions/testing:model_routes",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+    ],
+)
+
+ts_library(
+    name = "environment_routes",
+    srcs = ["environment_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":environment_inventory",
+        ":environment_status_fixtures",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/identities/testing:identities",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:scene_flags",
+    ],
+)
+
+ts_library(
+    name = "environment_states",
+    srcs = ["environment_states.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":environment_inventory",
+        ":environment_status_fixtures",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/identities/testing:identities",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/proto:kubernetes_pb",
+    ],
+)
+
+ts_library(
+    name = "launch_routes",
+    srcs = ["launch_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/policy/testing:policies",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "volume_routes",
+    srcs = ["volume_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":environment_inventory",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:scene_flags",
+        "//agentplane/proto:volume_pb",
+    ],
+)

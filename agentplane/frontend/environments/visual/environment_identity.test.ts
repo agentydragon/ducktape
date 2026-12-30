@@ -8,7 +8,7 @@ vi.setConfig({ testTimeout: 30000 });
 
 async function identityPanel(page: Page, state: "ready" | "suspended") {
   await page.evaluate(
-    (state) => window.identityControls.mountApp("/environments/" + state + "-environment?tab=status"),
+    (state) => window.identityControls.mountRoute("/environments/" + state + "-environment?tab=status"),
     state
   );
   return page.getByRole("region", { name: "Environment identity" });
@@ -78,7 +78,7 @@ visual("test_stop_state_changes_during_save_keeps_refusal_visible", desktop, asy
   await capture({ target: panel, checkpoint: "identity_race_refusal" });
 });
 
-const mount = appMount((route) => window.identityControls.mountApp(route));
+const mount = appMount((route) => window.identityControls.mountRoute(route));
 async function openIdentity(page: Page, name: string) {
   await mount(page, "/identities/" + name);
   await expect(page.getByRole("tab", { name: "Policy sets" })).toBeVisible();
@@ -132,7 +132,7 @@ visual("test_identities_list", "both", async (page, capture) => {
 });
 
 visual("test_identities_list_last_seen", mobile, async (page, capture) => {
-  await page.evaluate(() => window.identityControls.setFlag("identityStreamDropped"));
+  await page.evaluate(() => window.identityControls.identityFlags.set("identityStreamDropped"));
   await page.evaluate(() => window.identityControls.ageOutage(10000));
   await mount(page, "/identities");
   const table = page.getByRole("table", { name: "Identities" });

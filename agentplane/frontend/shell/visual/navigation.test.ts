@@ -31,7 +31,7 @@ async function expectMatchingComposerControls(page: Page) {
   expect(new Set(sizes).size).toEqual(1);
 }
 async function capturePausedClaudeHarnessPicker(page: Page, capture: Capture, route: string) {
-  await page.evaluate((value) => window.navigationVisual.set(value), "claudePaused" as const);
+  await page.evaluate(() => window.navigationVisual.modelFlags.set("claudePaused"));
   await mount(page, route);
   await expect(page.locator('[role="option"][data-combobox-disabled]').first()).toBeAttached();
   await page.getByRole("button", { name: "New session", exact: true }).click();
@@ -250,7 +250,7 @@ visual("test_system_status_page", "both", async (page, capture, viewport) => {
 });
 
 visual("test_system_status_waiting", mobile, async (page, capture) => {
-  await page.evaluate((value) => window.navigationVisual.set(value), "healthChecksWaiting" as const);
+  await page.evaluate(() => window.navigationVisual.systemFlags.set("healthChecksWaiting"));
   await page.evaluate((value) => window.navigationVisual.ageOutage(value), 10000);
   await mount(page, "/system");
   await expect(page.getByRole("status", { name: "Waiting for Health checks" })).toContainText(
@@ -317,8 +317,8 @@ visual("test_mobile_navigation_drawer_sessions_provisioning_phone", mobile, asyn
 });
 
 visual("test_mobile_navigation_drawer_sessions_disconnected_phone", mobile, async (page, capture) => {
-  await page.evaluate((value) => window.navigationVisual.set(value), "sessionStreamDropped" as const);
-  await page.evaluate((value) => window.navigationVisual.set(value), "notificationStreamDropped" as const);
+  await page.evaluate(() => window.navigationVisual.sessionFlags.set("sessionStreamDropped"));
+  await page.evaluate(() => window.navigationVisual.notificationFlags.set("notificationStreamDropped"));
   await page.evaluate((value) => window.navigationVisual.ageOutage(value), 10000);
   await openPhoneDrawer(page);
   await expect(page.locator('[data-connection="degraded"]').first()).toBeVisible();
@@ -380,7 +380,7 @@ visual("test_mobile_drawer_covers_jump_to_latest", mobile, async (page, capture)
 });
 
 visual("test_disconnected_sessions_tooltip", "both", async (page, capture) => {
-  await page.evaluate((value) => window.navigationVisual.set(value), "sessionStreamDropped" as const);
+  await page.evaluate(() => window.navigationVisual.sessionFlags.set("sessionStreamDropped"));
   await page.evaluate((value) => window.navigationVisual.ageOutage(value), 10000);
   await mount(page, "/");
   const indicator = page.locator('[data-connection][aria-label*="reconnecting"]');
@@ -418,8 +418,8 @@ visual("test_composer_more_menu", "both", async (page, capture) => {
 });
 
 visual("test_uid_only_environment_menu_before_inventory", mobile, async (page, capture) => {
-  await page.evaluate((value) => window.navigationVisual.set(value), "centralSamplerEnabled" as const);
-  await page.evaluate((value) => window.navigationVisual.set(value), "inventoryWaiting" as const);
+  await page.evaluate(() => window.navigationVisual.modelFlags.set("centralSamplerEnabled"));
+  await page.evaluate(() => window.navigationVisual.environmentFlags.set("inventoryWaiting"));
   await page.evaluate((args) => window.navigationVisual.centralSamplerOnEnvironment(...args), [
     IDLE_SESSION,
     readyEnvironment.name,

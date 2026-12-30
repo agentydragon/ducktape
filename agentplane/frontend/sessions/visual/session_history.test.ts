@@ -11,10 +11,10 @@ import {
   mobile,
   waitForStable,
 } from "../../../../testing/frontend_visual/visual_page";
-import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../testing/session_ids";
+import { IDLE_SESSION, RUNNING_SESSION } from "../testing/session_ids";
 
 vi.setConfig({ testTimeout: 90000 });
-const mount = appMount((route) => window.sessionHistoryVisual.mountApp(route));
+const mount = appMount((route) => window.sessionHistoryVisual.mountSessionScreen(route));
 async function expandToolSteps(page: Page) {
   const steps = page.locator(".transcript-step-details");
   await expect(steps.first()).toBeVisible();
@@ -83,85 +83,6 @@ async function openToolRun(page: Page) {
   await openRun(page);
   await expandToolSteps(page);
 }
-for (const [id0, screen] of [["session-switch", { width: 828, height: 866, scale: 1.25 }]] as const) {
-  visual("test_switching_to_short_session_keeps_history_compact" + "[" + id0 + "]", screen, async (page, capture) => {
-    await page.evaluate(() => window.sessionHistoryVisual.shortSessionSwitchHistory());
-    await mount(page, "/sessions/" + UNNAMED_STOPPED_SESSION);
-    const warmupHistory = page.getByRole("region", { name: "Session history", exact: true });
-    await expect(warmupHistory.locator("[data-history-row-key]")).toHaveCount(7);
-    await expect(warmupHistory).toHaveAttribute("data-layout-settled", "true");
-    await waitForStable(page);
-    const wideWidth = Math.round(await warmupHistory.evaluate((element) => element.clientWidth));
-    await warmupHistory.evaluate((element) => {
-      (element as HTMLElement).style.overflowY = "scroll";
-    });
-    await expect(warmupHistory).toHaveAttribute("data-layout-settled", "true");
-    await waitForStable(page);
-    const narrowWidth = Math.round(await warmupHistory.evaluate((element) => element.clientWidth));
-    const warmupRows: { key: string; height: number }[] = await warmupHistory
-      .locator("[data-history-row-key]")
-      .evaluateAll((rows) =>
-        rows.map((row) => {
-          const rect = row.getBoundingClientRect();
-          return { key: row.getAttribute("data-history-row-key")!, height: rect.height };
-        })
-      );
-    const heights = new Map(warmupRows.map((row: { key: string; height: number }) => [row.key, row.height] as const));
-    expect(heights.size).toEqual(7);
-    for (const key of ["lifecycle:visual-lifecycle-before", "lifecycle:visual-lifecycle-after"] as const) {
-      await page.evaluate((args) => window.sessionHistoryVisual.rememberHistoryRowHeight(...args), [
-        IDLE_SESSION,
-        wideWidth,
-        key,
-        heights.get(key)!,
-      ] as const);
-    }
-    for (const [key, height] of heights) {
-      await page.evaluate((args) => window.sessionHistoryVisual.rememberHistoryRowHeight(...args), [
-        IDLE_SESSION,
-        narrowWidth,
-        key,
-        height,
-      ] as const);
-    }
-    await mount(page, "/sessions/" + RUNNING_SESSION);
-    const sessionName = page.getByRole("textbox", { name: "Session name", exact: true });
-    await expect(sessionName).toHaveValue("Running session");
-    const history = page.getByRole("region", { name: "Session history", exact: true });
-    await expect(history).toHaveAttribute("data-layout-settled", "true");
-    const probe = await page.evaluateHandle(() => window.startSwitchProbe());
-    const targetSession = page
-      .locator(".agentplane-sidebar-list-row[role='button']")
-      .filter({ hasText: "Short session arriving" });
-    await expect(targetSession).toBeVisible();
-    await targetSession.click();
-    await expect(sessionName).toHaveValue("Short session arriving");
-    await expect(history.locator("[data-history-row-key]")).toHaveCount(7);
-    await expect(history).toHaveAttribute("data-layout-settled", "true");
-    await waitForStable(page);
-    const rowKeys: string[] = await history
-      .locator("[data-history-row-key]")
-      .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-history-row-key")!));
-    expect(new Set(rowKeys)).toEqual(new Set(heights.keys()));
-    await capture();
-    const samples: Record<string, number>[] = await probe.evaluate((stop) => stop());
-    const final = samples.at(-1)!;
-    expect(samples.some((sample) => sample.rowCount === 0)).toBeTruthy();
-    expect(final.contentHeight < final.clientHeight).toBeTruthy();
-    expect(final.contentHeight < 450).toBeTruthy();
-    const transientGeometry = samples.filter(
-      (sample) =>
-        sample.rowCount === 7 &&
-        (sample.rowSpan > 450 ||
-          sample.scrollHeight > sample.clientHeight + 1 ||
-          sample.historyScrollTop > 1 ||
-          sample.windowScrollY > 1 ||
-          sample.documentScrollTop > 1)
-    );
-    expect(transientGeometry).toHaveLength(0);
-  });
-}
-
 visual("test_single_tool_expansion_reserves_height", "both", async (page, capture) => {
   await mount(page, "/sessions/" + RUNNING_SESSION);
   const row = page.locator('[data-session-anchor="7"]');

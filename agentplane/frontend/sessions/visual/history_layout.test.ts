@@ -8,7 +8,7 @@ import { IDLE_SESSION } from "../testing/session_ids";
 import { scrollIntoToolOutput, toolCallIn, readAt, wheel, frames, holdingStill } from "./history_gestures";
 
 vi.setConfig({ testTimeout: 90000 });
-const mount = appMount((route) => window.historyLayoutVisual.mountApp(route));
+const mount = appMount((route) => window.historyLayoutVisual.mountSessionScreen(route));
 async function summaryLabelLeft(heading: Locator) {
   const label = heading.locator(".ui-disclosure-summary-content");
   await expect(label).toBeVisible();

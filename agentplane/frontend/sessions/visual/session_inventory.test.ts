@@ -5,7 +5,7 @@ import type {} from "./session_inventory.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.inventory.mountApp(route));
+const mount = appMount((route) => window.inventory.mountRoute(route));
 
 visual("test_sessions", desktop, async (page, capture) => {
   await mount(page, "/");
@@ -37,22 +37,21 @@ visual("test_sessions_provisioning", desktop, async (page, capture) => {
 });
 
 visual("test_sessions_updates_disconnected", desktop, async (page, capture) => {
-  await page.evaluate(() => window.inventory.setFlag("sessionDatabaseDisconnected"));
+  await page.evaluate(() => window.inventory.sessionFlags.set("sessionDatabaseDisconnected"));
   await mount(page, "/");
   await expect(page.locator('[data-connection="stale"]').first()).toBeAttached();
   await capture({ target: page.locator("#app") });
 });
 
 visual("test_sessions_watch_stale", desktop, async (page, capture) => {
-  await page.evaluate(() => window.inventory.setFlag("watchStale"));
-  await page.evaluate(() => window.inventory.ageOutage(90000));
+  await page.evaluate(() => window.inventory.dropEnvironmentWatches());
   await mount(page, "/");
   await expect(page.locator('[data-connection="stale"]').first()).toBeAttached();
   await capture({ target: page.locator("#app") });
 });
 
 visual("test_session_list_waiting", desktop, async (page, capture) => {
-  await page.evaluate(() => window.inventory.setFlag("sessionsWaiting"));
+  await page.evaluate(() => window.inventory.wait("sessions"));
   await page.evaluate(() => window.inventory.ageOutage(6000));
   await mount(page, "/");
   const sessionList = page.getByRole("region", { name: "Environments and sessions" });
@@ -61,7 +60,7 @@ visual("test_session_list_waiting", desktop, async (page, capture) => {
 });
 
 visual("test_environment_sessions_waiting", desktop, async (page, capture) => {
-  await page.evaluate(() => window.inventory.setFlag("sessionsWaiting"));
+  await page.evaluate(() => window.inventory.wait("sessions"));
   await page.evaluate(() => window.inventory.ageOutage(6000));
   await mount(page, "/environments/ready-environment");
   const panel = page.getByRole("tabpanel", { name: "Sessions" });
@@ -70,7 +69,7 @@ visual("test_environment_sessions_waiting", desktop, async (page, capture) => {
 });
 
 visual("test_session_list_waits_for_environments", desktop, async (page, capture) => {
-  await page.evaluate(() => window.inventory.setFlag("inventoryWaiting"));
+  await page.evaluate(() => window.inventory.wait("environments"));
   await page.evaluate(() => window.inventory.ageOutage(6000));
   await mount(page, "/");
   const sessionList = page.getByRole("region", { name: "Environments and sessions" });
@@ -108,8 +107,7 @@ visual("test_session_suspended_environment", "both", async (page, capture) => {
 });
 
 visual("test_session_inventory_stale", desktop, async (page, capture) => {
-  await page.evaluate(() => window.inventory.setFlag("watchStale"));
-  await page.evaluate(() => window.inventory.ageOutage(90000));
+  await page.evaluate(() => window.inventory.dropEnvironmentWatches());
   await mount(page, "/sessions/" + (await page.evaluate(() => window.inventory.IDLE_SESSION)));
   await expect(page.locator('[data-connection="stale"]').first()).toBeAttached();
   await expect(page.locator('[data-session-anchor="34"]').first()).toBeAttached();
@@ -117,8 +115,7 @@ visual("test_session_inventory_stale", desktop, async (page, capture) => {
 });
 
 visual("test_session_inventory_stale_phone", mobile, async (page, capture) => {
-  await page.evaluate(() => window.inventory.setFlag("watchStale"));
-  await page.evaluate(() => window.inventory.ageOutage(90000));
+  await page.evaluate(() => window.inventory.dropEnvironmentWatches());
   await mount(page, "/sessions/" + (await page.evaluate(() => window.inventory.DELETED_ENVIRONMENT_SESSION)));
   await expect(page.locator(':text("Current availability unknown")').first()).toBeAttached();
   await expect(page.locator('[data-session-anchor="34"]').first()).toBeAttached();
@@ -126,7 +123,7 @@ visual("test_session_inventory_stale_phone", mobile, async (page, capture) => {
 });
 
 visual("test_session_inventory_dropped", "both", async (page, capture) => {
-  await page.evaluate(() => window.inventory.setFlag("inventoryStreamDropped"));
+  await page.evaluate(() => window.inventory.environmentFlags.set("inventoryStreamDropped"));
   await page.evaluate(() => window.inventory.ageOutage(90000));
   await mount(page, "/sessions/" + (await page.evaluate(() => window.inventory.IDLE_SESSION)));
   await expect(page.locator('[data-connection="stale"]').first()).toBeAttached();
@@ -134,17 +131,17 @@ visual("test_session_inventory_dropped", "both", async (page, capture) => {
   await capture();
 });
 
-for (const [id, size, flag, route, waiting, header] of [
-  ["session-list", desktop, "sessionsWaiting", "/", "Sessions", null],
-  ["environments", desktop, "inventoryWaiting", "/environments", "Environments", "Name"],
-  ["environments-mobile", mobile, "inventoryWaiting", "/environments", "Environments", "Name"],
-  ["health", desktop, "healthChecksWaiting", "/system", "Health checks", "Component"],
+for (const [id, size, stream, route, waiting, header] of [
+  ["session-list", desktop, "sessions", "/", "Sessions", null],
+  ["environments", desktop, "environments", "/environments", "Environments", "Name"],
+  ["environments-mobile", mobile, "environments", "/environments", "Environments", "Name"],
+  ["health", desktop, "health", "/system", "Health checks", "Component"],
 ] as const) {
   visual(`test_skeleton_rows_are_as_tall_as_loaded_rows[${id}]`, size, async (page) => {
-    await page.evaluate((flag) => {
-      window.inventory.setFlag(flag);
+    await page.evaluate((stream) => {
+      window.inventory.wait(stream);
       window.inventory.ageOutage(1000);
-    }, flag);
+    }, stream);
     await mount(page, route);
     await expect(page.getByRole("status", { name: "Waiting for " + waiting, exact: true }).first()).toBeVisible();
     const rows = header

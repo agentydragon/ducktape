@@ -2,7 +2,8 @@ import type { SessionListItem } from "../inventory";
 import { TurnStatus } from "../../../proto/event_pb";
 import { IDLE_SESSION } from "./session_ids";
 import { failedRows } from "./session_rows";
-import { sessionFixtures, archive } from "../../testing/visual_app";
+import { archive } from "./session_history_routes";
+import { sessionFixtures } from "./session_routes";
 
 /** The `failedTurn` scenarios: the idle session's history ends in a failed turn, which is also its last completed one. */
 function withFailedTurn(session: SessionListItem): SessionListItem {

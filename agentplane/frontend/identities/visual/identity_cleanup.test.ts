@@ -6,7 +6,7 @@ import type {} from "./identity_cleanup.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.cleanup.mountApp(route));
+const mount = appMount((route) => window.cleanup.mountRoute(route));
 async function openIdentity(page: Page, name: string) {
   await mount(page, "/identities/" + name);
   await expect(page.getByRole("tab", { name: "Policy sets" })).toBeVisible();

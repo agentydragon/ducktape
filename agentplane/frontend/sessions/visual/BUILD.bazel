@@ -116,7 +116,7 @@ ts_library(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/sessions/testing:session_ids",
         "//agentplane/frontend/testing:clock",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/testing:dispatch_fixtures",
         "//agentplane/proto:command_pb",
     ],
 )
@@ -126,11 +126,18 @@ agentplane_ts_visual_test(
     title = "history",
     deps = [
         ":dispatch_workset",
+        "//:node_modules/@mantine/core",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/environments/testing:environment_states",
         "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/sessions/testing:session_routes",
         "//agentplane/frontend/sessions/testing:session_rows",
+        "//agentplane/frontend/sessions/testing:session_screen",
         "//agentplane/frontend/testing:clock",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/testing:dispatch_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:session_scenes",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_pb",
@@ -142,7 +149,11 @@ agentplane_ts_visual_test(
     title = "history",
     deps = [
         ":dispatch_workset",
-        "//agentplane/frontend/testing:visual_app",
+        "//:node_modules/@mantine/core",
+        "//agentplane/frontend/sessions/testing:session_history_routes",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:outage",
     ],
 )
 
@@ -164,6 +175,8 @@ agentplane_ts_visual_test(
     title = "session archive",
     deps = [
         "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
+        "//agentplane/frontend/testing:outage",
         "//agentplane/frontend/testing:visual_app",
     ],
 )
@@ -172,10 +185,25 @@ agentplane_ts_visual_test(
     suite = "session_inventory",
     title = "session inventory",
     deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/connections/testing:connection_fixtures",
         "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/environments/testing:environment_routes",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/environments/testing:launch_routes",
+        "//agentplane/frontend/environments/testing:volume_routes",
+        "//agentplane/frontend/sessions:home",
         "//agentplane/frontend/sessions/testing:failed_turn",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/system",
+        "//agentplane/frontend/system/testing:system_routes",
+        "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:outage",
+        "//agentplane/frontend/testing:page_frame",
     ],
 )
 
@@ -186,6 +214,7 @@ agentplane_ts_visual_test(
         "//agentplane/app/api:app_service_pb",
         "//agentplane/frontend/sessions/testing:session_fixtures",
         "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
         "//agentplane/frontend/testing:network",
         "//agentplane/frontend/testing:visual_app",
     ],
@@ -195,8 +224,15 @@ agentplane_ts_visual_test(
     suite = "session_scenes",
     title = "session scenes",
     deps = [
+        "//:node_modules/@mantine/core",
+        "//agentplane/frontend/sessions/testing:failed_turn",
+        "//agentplane/frontend/sessions/testing:model_routes",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/testing:dispatch_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:session_environment_fixtures",
+        "//agentplane/frontend/testing:session_scenes",
     ],
 )
 
@@ -204,8 +240,11 @@ agentplane_ts_visual_test(
     suite = "session_history",
     title = "session history",
     deps = [
+        "//:node_modules/@mantine/core",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:session_scenes",
     ],
 )
 
@@ -213,10 +252,13 @@ agentplane_ts_visual_test(
     suite = "rollouts",
     title = "rollouts",
     deps = [
+        "//:node_modules/@mantine/core",
         "//agentplane/frontend/environments/testing:environment_inventory",
         "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/sessions/testing:session_routes",
         "//agentplane/frontend/sessions/testing:session_rows",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/testing:fetch_mock",
         "//agentplane/frontend/testing:visual_rollouts",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
@@ -236,9 +278,13 @@ agentplane_ts_visual_test(
     title = "live history",
     deps = [
         ":history_gestures",
+        "//:node_modules/@mantine/core",
         "//agentplane/frontend/sessions/testing:history_recorders",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/testing:dispatch_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:session_scenes",
     ],
 )
 
@@ -247,9 +293,12 @@ agentplane_ts_visual_test(
     title = "history pagination",
     deps = [
         ":history_gestures",
+        "//:node_modules/@mantine/core",
         "//agentplane/frontend/sessions/testing:history_recorders",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:session_scenes",
     ],
 )
 
@@ -258,8 +307,11 @@ agentplane_ts_visual_test(
     title = "history layout",
     deps = [
         ":history_gestures",
+        "//:node_modules/@mantine/core",
         "//agentplane/frontend/sessions/testing:session_ids",
-        "//agentplane/frontend/testing:app_fixtures",
+        "//agentplane/frontend/sessions/testing:session_screen",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:session_scenes",
     ],
 )
 

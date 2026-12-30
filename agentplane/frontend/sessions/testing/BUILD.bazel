@@ -180,10 +180,11 @@ ts_library(
     srcs = ["failed_turn.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":session_history_routes",
         ":session_ids",
+        ":session_routes",
         ":session_rows",
         "//agentplane/frontend/sessions:inventory",
-        "//agentplane/frontend/testing:visual_app",
         "//agentplane/proto:event_pb",
     ],
 )
@@ -248,6 +249,79 @@ js_library(
         "session_page.js",
     ],
     deps = ["//agentplane/app/testing:session_view_recorder"],
+)
+
+ts_library(
+    name = "model_routes",
+    srcs = ["model_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":model_catalog",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:scene_flags",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "session_history_routes",
+    srcs = ["session_history_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":history_archive",
+        ":session_fixture",
+        ":session_routes",
+        ":session_rows",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:fixture_history_sync",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "session_routes",
+    srcs = ["session_routes.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_fixtures",
+        ":session_rows",
+        ":session_summary_mask",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sessions:inventory",
+        "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:frontend_config_routes",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "session_screen",
+    srcs = ["session_screen.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":model_routes",
+        ":session_history_routes",
+        ":session_ids",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/composer:draft_presence",
+        "//agentplane/frontend/sessions:history_sync_context",
+        "//agentplane/frontend/sessions:page",
+        "//agentplane/frontend/testing:dispatch_fixtures",
+        "//agentplane/frontend/testing:draft_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:page_frame",
+    ],
 )
 
 check_vitest_specs()

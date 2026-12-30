@@ -274,7 +274,7 @@ visual("test_a_row_resizing_above_an_upward_scroll_keeps_the_readers_place", "bo
 
 visual("test_a_reader_can_scroll_up_through_an_unsent_message_taller_than_the_view", desktop, async (page) => {
   const live = await openLiveSession(page);
-  await page.evaluate((value) => window.liveHistoryVisual.set(value), "commandAdmissionTimedOut" as const);
+  await page.evaluate(() => window.liveHistoryVisual.commandFlags.set("commandAdmissionTimedOut"));
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill(
     Array.from({ length: 100 }, (_, index) => index)
@@ -500,7 +500,7 @@ async function openLiveSession(page: Page) {
     },
   };
   await live.message("retained-prefix", "Test retained prefix");
-  await page.evaluate((id) => window.liveHistoryVisual.mountApp("/sessions/" + id), RUNNING_SESSION);
+  await page.evaluate((id) => window.liveHistoryVisual.mountSessionScreen("/sessions/" + id), RUNNING_SESSION);
   await expect(page.getByText("Test retained prefix", { exact: true })).toBeVisible();
   return live;
 }

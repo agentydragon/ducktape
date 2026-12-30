@@ -1,6 +1,7 @@
 import { setHistoricalSession } from "../../testing/dispatcher_inventory_fixtures";
 import { IDLE_SESSION, DELETED_ENVIRONMENT_SESSION } from "../testing/session_ids";
-import { ageOutage, mountApp } from "../../testing/visual_app";
+import { ageOutage } from "../../testing/outage";
+import { mountApp } from "../../testing/visual_app";
 
 declare global {
   interface Window {

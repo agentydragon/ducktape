@@ -6,7 +6,7 @@ import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_id
 
 vi.setConfig({ testTimeout: 90000 });
 
-const mount = appMount((route) => window.composerVisual.mountApp(route));
+const mount = appMount((route) => window.composerVisual.mountSessionScreen(route));
 visual("test_composer_drafts", "touch", async (page, capture, viewport) => {
   await page.evaluate(() => window.composerVisual.autosuspendCountdown());
   await mount(page, "/sessions/" + IDLE_SESSION);

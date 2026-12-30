@@ -5,7 +5,7 @@ import type {} from "./environment_launch.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.launch.mountApp(route));
+const mount = appMount((route) => window.launch.mountRoute(route));
 for (const [id, environment, pending, reason] of [
   ["suspended", "suspended-environment", false, "Resume it or enable wake on send"],
   ["not-ready", "pending-environment", false, "Waiting for the environment-runtime image"],
@@ -102,7 +102,7 @@ visual("test_environment", "both", async (page, capture) => {
 });
 
 visual("test_central_sampler_launch", "both", async (page, capture) => {
-  await page.evaluate(() => window.launch.setFlag("centralSamplerEnabled"));
+  await page.evaluate(() => window.launch.modelFlags.set("centralSamplerEnabled"));
   await mount(page, "/environments/ready-environment");
   await page.getByRole("button", { name: "New session", exact: true }).click();
   await page.getByRole("combobox", { name: "Harness", exact: true }).click();
@@ -118,22 +118,19 @@ visual("test_central_sampler_launch", "both", async (page, capture) => {
   await capture({ target: page.locator("#app") });
 });
 
-visual("test_waiting_session_follows_live_projection_and_survives_return", desktop, async (page, capture) => {
-  await page.evaluate(() => window.launch.queueCreateResponse());
-  await mount(page, "/environments/ready-environment?tab=sessions");
+visual("test_route_groups[new]", desktop, async (page, capture) => {
+  await page.evaluate(() => window.launch.modelFlags.set("routeGroups"));
+  await mount(page, "/environments/ready-environment");
   await page.getByRole("button", { name: "New session", exact: true }).click();
-  await page.getByRole("button", { name: "Create session" }).click();
-  const pending = page.getByRole("status").filter({ hasText: "Session creation" });
-  await expect(pending).toContainText("Waiting for the placement owner");
-  const match = /Session ([0-9a-f-]{36})/.exec(await pending.innerText());
-  if (!match) throw new Error("Missing queued session ID");
-  await page.evaluate(() => window.launch.projectQueuedSession());
-  await expect(page).toHaveURL(new RegExp(match[1]!));
-  const sidebar = page.locator(".agentplane-sidebar-list-row-name").filter({ hasText: "Waiting Session" });
-  await expect(sidebar).toBeVisible();
-  await page.locator("a.agentplane-sidebar-list-group-link").filter({ hasText: "ready-environment" }).click();
-  await page.getByRole("tab", { name: "Sessions" }).click();
-  await expect(page.getByRole("row", { name: /Waiting Session/ })).toBeVisible();
-  await expect(sidebar).toBeVisible();
-  await capture({ target: page.locator("#app") });
+  await page.getByRole("combobox", { name: "Harness", exact: true }).click();
+  await page.getByRole("option", { name: "Claude", exact: true }).click();
+  const picker = page.getByRole("combobox", { name: "Model", exact: true });
+  await expect(picker).toHaveValue("Subscription · Harness Claude Model");
+  await picker.click();
+  await expect(page.getByText("Subscription", { exact: true })).toBeVisible();
+  await expect(page.getByText("API", { exact: true })).toBeVisible();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await capture();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveValue("Subscription · Harness Claude Model");
 });

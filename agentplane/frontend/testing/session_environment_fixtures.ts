@@ -1,15 +1,13 @@
-import { VM_SIDECARS } from "../environments/testing/environment_status_fixtures";
+/** Sessions placed on Environments in a lifecycle state a scene names. */
 import { clone, create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
-import { ago, timestampAgo } from "./clock";
 import {
-  EGRESS_SIDECAR,
-  ENVIRONMENTS,
-  requiredEnvironment,
-  environmentNamed,
-  runningContainerStatus,
-  visualNativeSpec,
-} from "../environments/testing/environment_inventory";
+  EnvironmentDescriptorSchema,
+  EnvironmentPhase,
+} from "../../controlplane/environments/api/environment_service_pb";
+import { SessionActivitySchema } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { FeedStatus } from "../../history_service/api/history_service_pb";
+import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import {
   CentralSamplerV1PlacementSchema,
   Harness,
@@ -17,36 +15,16 @@ import {
   SessionPlacementSchema,
   SetupState,
 } from "../../proto/session_pb";
-import {
-  EnvironmentDescriptorSchema,
-  EnvironmentConditionSchema,
-  EnvironmentPhase,
-} from "../../controlplane/environments/api/environment_service_pb";
-import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
-import { OwnerReferenceSchema } from "../../proto/kubernetes_pb";
-import {
-  SessionActivitySchema,
-  type SessionActivity,
-} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { FeedStatus, type SessionViewEntity } from "../../history_service/api/history_service_pb";
-import { type SessionListItem } from "../sessions/inventory";
-import { identities } from "../identities/testing/identities";
-import { interleavedRows } from "../sessions/testing/session_rows";
-import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../sessions/testing/session_ids";
+import { ENVIRONMENTS, requiredEnvironment, visualNativeSpec } from "../environments/testing/environment_inventory";
 import { requiredSession } from "../sessions/testing/session_fixtures";
+import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../sessions/testing/session_ids";
+import { sessionFixtures as state } from "../sessions/testing/session_routes";
+import { interleavedRows } from "../sessions/testing/session_rows";
+import { timestampAgo } from "./clock";
+import { rememberDispatch } from "./dispatch_fixtures";
+import { sessionActivityOverrides } from "./dispatcher_inventory_fixtures";
 
-const VM_APP_CONTAINERS: string[] = ["compute", EGRESS_SIDECAR];
-
-export const RETAINED_IDENTITY_RECORDS: Map<string, string> = new Map([
-  ["ready-environment", "environment-policy-identity"],
-]);
-
-export type EnvironmentSessionFixtureState = {
-  sessionViewRows: (sessionId: string) => SessionViewEntity[];
-  mapSession: (session: SessionListItem) => SessionListItem;
-};
-
-export function autosuspendCountdown(state: EnvironmentSessionFixtureState): void {
+export function autosuspendCountdown(): void {
   const environment = requiredEnvironment("ready-environment");
   environment.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 900n });
   environment.observedState!.idleSuspendAt = timestampAgo(-12 * 60_000);
@@ -66,8 +44,8 @@ export function autosuspendCountdown(state: EnvironmentSessionFixtureState): voi
       : session;
 }
 
-export function autosuspendBusy(state: EnvironmentSessionFixtureState): void {
-  autosuspendCountdown(state);
+export function autosuspendBusy(): void {
+  autosuspendCountdown();
   const environment = requiredEnvironment("ready-environment");
   // Exercise busy facts taking precedence over a retained idle deadline.
   environment.observedState!.autosuspendBlockers = [
@@ -93,11 +71,8 @@ export function autosuspendBusy(state: EnvironmentSessionFixtureState): void {
   };
 }
 
-export async function autosuspendStarting(
-  state: EnvironmentSessionFixtureState,
-  rememberDispatch: (sessionId?: string) => Promise<void>
-): Promise<void> {
-  autosuspendCountdown(state);
+export async function autosuspendStarting(): Promise<void> {
+  autosuspendCountdown();
   const ready = requiredEnvironment("ready-environment");
   ENVIRONMENTS.push(
     Object.assign(clone(EnvironmentDescriptorSchema, ready), {
@@ -137,74 +112,7 @@ export async function autosuspendStarting(
   await rememberDispatch(IDLE_SESSION);
 }
 
-export function enableSuspendedEnvironmentWakeOnMessage(): void {
-  const environment = requiredEnvironment("suspended-environment");
-  environment.configuration!.wakeOnSend = true;
-  environment.observedState!.suspendedBy = "Requested";
-}
-
-export function asVmEnvironment(name: string): void {
-  const environment = environmentNamed(name);
-  if (!environment?.kubernetesDiagnostics?.pod) throw new Error(`Environment ${name} has no running Pod fixture`);
-  const pod = environment.kubernetesDiagnostics.pod;
-  if (pod.status) {
-    pod.status.containerStatuses = VM_APP_CONTAINERS.map(runningContainerStatus);
-    pod.status.initContainerStatuses = VM_SIDECARS.map(runningContainerStatus);
-  }
-  environment.kubernetesDiagnostics.pod.ownerReferences = [
-    create(OwnerReferenceSchema, {
-      apiVersion: "kubevirt.io/v1",
-      kind: "VirtualMachineInstance",
-      name,
-      uid: `${environment.uid}-vmi`,
-      controller: true,
-    }),
-  ];
-}
-
-export function setRunningEnvironmentConditions(name: string): void {
-  const environment = requiredEnvironment(name);
-  const diagnostics = environment.kubernetesDiagnostics;
-  if (!diagnostics?.pod?.status) throw new Error("Expected running Pod");
-  const conditions = [
-    ["Running", "PodRunning", `Pod ${name} is running`, 240],
-    ["WorkloadReady", "PodReady", `Pod ${name} is Ready`, 45],
-    ["EnvironmentRuntimeConnected", "Connected", "The controller recently observed this incarnation", 45],
-    ["Ready", "Connected", "The controller recently observed this incarnation", 45],
-  ] as const;
-  environment.observedState!.conditions = conditions.map(([type, reason, message, seconds]) =>
-    create(EnvironmentConditionSchema, {
-      type,
-      reason,
-      message,
-      status: "True",
-      lastTransitionTime: timestampAgo(seconds * 1000),
-    })
-  );
-  diagnostics.pod.status.conditions = [
-    "PodReadyToStartContainers",
-    "Initialized",
-    "Ready",
-    "ContainersReady",
-    "PodScheduled",
-  ].map((type, index) => ({
-    type,
-    status: "True",
-    lastTransitionTime: ago([245, 245, 46, 46, 255][index]! * 1000),
-  }));
-}
-
-export function bindEnvironmentIdentity(environmentName: string, identityName: string): void {
-  const environment = requiredEnvironment(environmentName);
-  environment.identityUid =
-    identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
-}
-
-export function centralSamplerOnEnvironment(
-  sessionId: string,
-  environmentName: string,
-  setSessionActivityOverride: (sessionId: string, activity: SessionActivity) => void
-): void {
+export function centralSamplerOnEnvironment(sessionId: string, environmentName: string): void {
   const session = requiredSession(sessionId);
   const target = requiredEnvironment(environmentName);
   const spec = session.summary.attached?.spec;
@@ -221,7 +129,7 @@ export function centralSamplerOnEnvironment(
     },
   });
   spec.model = "harness-codex-model";
-  setSessionActivityOverride(
+  sessionActivityOverrides.set(
     sessionId,
     create(SessionActivitySchema, {
       recordedAt: timestampAgo(1_000),

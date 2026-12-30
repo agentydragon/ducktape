@@ -14,17 +14,36 @@ typed_lint_sources(
 agentplane_ts_visual_test(
     suite = "policy_bindings",
     title = "policy bindings",
-    deps = ["//agentplane/frontend/testing:visual_app"],
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/identities/testing:identity_screens",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:page_frame",
+    ],
 )
 
 agentplane_ts_visual_test(
     suite = "policy_inventory",
     title = "policy inventory",
     deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/connections:management",
+        "//agentplane/frontend/connections/testing:connection_fixtures",
+        "//agentplane/frontend/environments/testing:environment_screens",
+        "//agentplane/frontend/environments/testing:environment_states",
         "//agentplane/frontend/identities/testing:identities",
+        "//agentplane/frontend/identities/testing:identity_screens",
         "//agentplane/frontend/policy/testing:policies",
         "//agentplane/frontend/policy/testing:realistic_policy_grants",
-        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:page_frame",
     ],
 )
 

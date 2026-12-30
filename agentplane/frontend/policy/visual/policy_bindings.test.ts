@@ -6,7 +6,7 @@ import type {} from "./policy_bindings.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.bindings.mountApp(route));
+const mount = appMount((route) => window.bindings.mountRoute(route));
 async function openPolicySelector(page: Page) {
   const selector = page.getByRole("combobox", { name: "Policy sets", exact: true });
   await expect(selector).toBeEnabled();

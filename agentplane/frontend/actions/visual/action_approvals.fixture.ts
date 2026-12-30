@@ -1,14 +1,15 @@
-import { mountSession, mountApp, setFlag } from "../../testing/visual_app";
+import { mountApp, mountIdleSession } from "../../testing/visual_app";
 import { longPendingAction } from "../testing/action_fixtures";
+import { actionFlags } from "../testing/action_routes";
 
 declare global {
   interface Window {
     approvals: {
-      mountSession: typeof mountSession;
+      mountIdleSession: typeof mountIdleSession;
       mountApp: typeof mountApp;
-      setFlag: typeof setFlag;
+      actionFlags: typeof actionFlags;
       longPendingAction: typeof longPendingAction;
     };
   }
 }
-window.approvals = { mountSession, mountApp, setFlag, longPendingAction };
+window.approvals = { mountIdleSession, mountApp, actionFlags, longPendingAction };

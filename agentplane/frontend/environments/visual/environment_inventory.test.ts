@@ -5,10 +5,10 @@ import type {} from "./environment_inventory.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
-const mount = appMount((route) => window.environments.mountApp(route));
+const mount = appMount((route) => window.environments.mountRoute(route));
 
 visual("test_environments_waiting", desktop, async (page, capture) => {
-  await page.evaluate(() => window.environments.setFlag("inventoryWaiting"));
+  await page.evaluate(() => window.environments.environmentFlags.set("inventoryWaiting"));
   await page.evaluate(() => window.environments.ageOutage(6000));
   await mount(page, "/environments");
   const rows = page.locator('tbody[role="status"][aria-label="Waiting for Environments"]');
@@ -50,7 +50,7 @@ visual("test_runtime_assignment_inventory", "both", async (page, capture) => {
 });
 
 visual("test_environments_stale", desktop, async (page, capture) => {
-  await page.evaluate(() => window.environments.setFlag("watchStale"));
+  await page.evaluate(() => window.environments.environmentFlags.set("watchStale"));
   await page.evaluate(() => window.environments.ageOutage(90000));
   await mount(page, "/environments");
   await expect(page.locator('[data-connection="stale"]').first()).toBeAttached();

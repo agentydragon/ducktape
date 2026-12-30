@@ -5,7 +5,7 @@ import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_
 import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../testing/session_ids";
 
 vi.setConfig({ testTimeout: 90000 });
-const mount = appMount((route) => window.sessionScenesVisual.mountApp(route));
+const mount = appMount((route) => window.sessionScenesVisual.mountSessionScreen(route));
 visual("test_session_recovery_messages", "both", async (page, capture) => {
   await page.evaluate((value) => window.sessionScenesVisual.recovery(value), "messages" as const);
   await mount(page, "/sessions/" + IDLE_SESSION);
@@ -74,35 +74,23 @@ visual("test_session_setup", desktop, async (page, capture) => {
   await capture();
 });
 
-for (const [id0, existing] of [
-  ["new", false],
-  ["existing", true],
-] as const) {
-  visual("test_route_groups" + "[" + id0 + "]", desktop, async (page, capture) => {
-    await page.evaluate((value) => window.sessionScenesVisual.set(value), "routeGroups" as const);
-    if (existing) {
-      await mount(page, "/sessions/" + IDLE_SESSION);
-    } else {
-      await mount(page, "/environments/ready-environment");
-      await page.getByRole("button", { name: "New session", exact: true }).click();
-      await page.getByRole("combobox", { name: "Harness", exact: true }).click();
-      await page.getByRole("option", { name: "Claude", exact: true }).click();
-    }
-    const picker = page.getByRole("combobox", { name: "Model", exact: true });
-    await expect(picker).toHaveValue("Subscription · Harness Claude Model");
-    await picker.click();
-    await expect(page.getByText("Subscription", { exact: true })).toBeVisible();
-    await expect(page.getByText("API", { exact: true })).toBeVisible();
-    await expect(page.getByRole("option")).toHaveCount(2);
-    await capture();
-    await page.keyboard.press("Escape");
-    await expect(picker).toHaveValue("Subscription · Harness Claude Model");
-  });
-}
+visual("test_route_groups[existing]", desktop, async (page, capture) => {
+  await page.evaluate(() => window.sessionScenesVisual.modelFlags.set("routeGroups"));
+  await mount(page, "/sessions/" + IDLE_SESSION);
+  const picker = page.getByRole("combobox", { name: "Model", exact: true });
+  await expect(picker).toHaveValue("Subscription · Harness Claude Model");
+  await picker.click();
+  await expect(page.getByText("Subscription", { exact: true })).toBeVisible();
+  await expect(page.getByText("API", { exact: true })).toBeVisible();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await capture();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveValue("Subscription · Harness Claude Model");
+});
 
 for (const environment of ["suspended-environment", "pending-environment"] as const) {
   visual("test_central_sampler_unavailable_executor" + "[" + environment + "]", "both", async (page, capture) => {
-    await page.evaluate((value) => window.sessionScenesVisual.set(value), "centralSamplerEnabled" as const);
+    await page.evaluate(() => window.sessionScenesVisual.modelFlags.set("centralSamplerEnabled"));
     await page.evaluate((args) => window.sessionScenesVisual.centralSamplerOnEnvironment(...args), [
       IDLE_SESSION,
       environment,
@@ -223,7 +211,7 @@ for (const [id0, flag, stage, summary, reason] of [
   ["refused", "commandSubmissionRefused", "refused", "Submission refused", "Permission denied by Dispatcher"],
 ] as const) {
   visual("test_session_pending_failed" + "[" + id0 + "]", "both", async (page, capture) => {
-    await page.evaluate((value) => window.sessionScenesVisual.set(value), flag);
+    await page.evaluate((value) => window.sessionScenesVisual.commandFlags.set(value), flag);
     await page.evaluate(() => window.sessionScenesVisual.pendingCommands());
     await page.evaluate(() => window.sessionScenesVisual.rememberPendingInput());
     await mount(page, "/sessions/" + RUNNING_SESSION);

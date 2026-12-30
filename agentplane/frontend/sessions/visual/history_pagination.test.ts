@@ -16,7 +16,7 @@ import {
 
 vi.setConfig({ testTimeout: 90000 });
 const touch = { ...mobile, hasTouch: true };
-const mount = appMount((route) => window.historyPaginationVisual.mountApp(route));
+const mount = appMount((route) => window.historyPaginationVisual.mountRoute(route));
 async function holdPageAtTheHistoryStart(page: Page, history: Locator) {
   await page.evaluate((value) => window.historyPaginationVisual.holdEarlierHistory(value), true);
   await wheel(page, -20000);

@@ -1,8 +1,38 @@
-import * as fixtures from "../../testing/app_fixtures";
+import { addNotificationEntry } from "../../notifications/testing/notification_fixtures";
+import { modelFlags } from "../../sessions/testing/model_routes";
+import { sessionFlags } from "../../testing/dispatcher_inventory_fixtures";
+import { frontendConfigFlags } from "../../testing/frontend_config_routes";
+import { ageOutage } from "../../testing/outage";
+import { mountApp } from "../../testing/visual_app";
+import { holdPosts, otherThreadReply, postKeys, seedReadThread, threadFlags } from "../testing/thread_routes";
 
 declare global {
   interface Window {
-    authoredThreadsVisual: typeof fixtures;
+    authoredThreadsVisual: {
+      mountApp: typeof mountApp;
+      ageOutage: typeof ageOutage;
+      addNotificationEntry: typeof addNotificationEntry;
+      holdPosts: typeof holdPosts;
+      otherThreadReply: typeof otherThreadReply;
+      postKeys: typeof postKeys;
+      seedReadThread: typeof seedReadThread;
+      frontendConfigFlags: typeof frontendConfigFlags;
+      modelFlags: typeof modelFlags;
+      sessionFlags: typeof sessionFlags;
+      threadFlags: typeof threadFlags;
+    };
   }
 }
-window.authoredThreadsVisual = fixtures;
+window.authoredThreadsVisual = {
+  mountApp,
+  ageOutage,
+  addNotificationEntry,
+  holdPosts,
+  otherThreadReply,
+  postKeys,
+  seedReadThread,
+  frontendConfigFlags,
+  modelFlags,
+  sessionFlags,
+  threadFlags,
+};
