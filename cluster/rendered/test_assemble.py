@@ -1,17 +1,13 @@
 import tarfile
 from pathlib import Path
 
+import pytest
 import pytest_bazel
 
 from cluster.rendered.assemble import tree_files, write_tar
-from cluster.rendered.conftest import SourceRepository
-from cluster.rendered.publish import changed_committed_files, commit_tar
-from testing.git_repo import git
 
 _GENERATED = "cluster/generated/fake-app/fake-app.k8s.yaml"
-_GENERATED_KUSTOMIZATION = "cluster/k8s/fake-mixed/kustomization.yaml"
-_HAND_WRITTEN = "cluster/k8s/fake-mixed/fake-secret.sops.yaml"
-_SCRIPT = "props/deploy/fake-entrypoint.sh"
+_HAND_WRITTEN = "secrets/fake-secret.yaml"
 
 
 def _write_files(root: Path, files: dict[str, str]) -> dict[str, Path]:
@@ -23,67 +19,24 @@ def _write_files(root: Path, files: dict[str, str]) -> dict[str, Path]:
     return written
 
 
-def _render(tmp_path: Path, *, hand_written: dict[str, str], synthesized: dict[str, str]) -> Path:
-    """Assemble a tar the way `//cluster/rendered:tree` does."""
-    _write_files(tmp_path / "synthesized", synthesized)
+def test_tar_holds_generated_and_hand_written_files_at_their_paths(tmp_path: Path) -> None:
+    _write_files(tmp_path / "synthesized", {_GENERATED: "generated\n"})
+    hand_written = _write_files(tmp_path / "hand-written", {_HAND_WRITTEN: "hand-written\n"})
     tar_path = tmp_path / "rendered.tar"
-    write_tar(
-        tree_files(
-            hand_written=_write_files(tmp_path / "hand-written", hand_written), synthesized=tmp_path / "synthesized"
-        ),
-        tar_path,
-    )
-    return tar_path
 
-
-def test_synthesized_file_replaces_its_committed_copy(tmp_path: Path) -> None:
-    tar_path = _render(
-        tmp_path,
-        hand_written={_HAND_WRITTEN: "hand-written\n", _GENERATED_KUSTOMIZATION: "stale\n"},
-        synthesized={_GENERATED: "generated\n", _GENERATED_KUSTOMIZATION: "fresh\n"},
-    )
+    write_tar(tree_files(hand_written=hand_written, synthesized=tmp_path / "synthesized"), tar_path)
 
     with tarfile.open(tar_path) as tar:
         contents = {member.name: tar.extractfile(member).read().decode() for member in tar}  # type: ignore[union-attr]
-    assert contents == {_HAND_WRITTEN: "hand-written\n", _GENERATED: "generated\n", _GENERATED_KUSTOMIZATION: "fresh\n"}
+    assert contents == {_GENERATED: "generated\n", _HAND_WRITTEN: "hand-written\n"}
 
 
-def test_render_of_up_to_date_commit_matches_committed_trees(
-    source_repository: SourceRepository, tmp_path: Path
-) -> None:
-    hand_written = {_HAND_WRITTEN: "hand-written\n", _SCRIPT: "#!/bin/sh\n"}
-    synthesized = {_GENERATED: "generated\n", _GENERATED_KUSTOMIZATION: "generated beside hand-written\n"}
-    (source_repository.path / _SCRIPT).parent.mkdir(parents=True)
-    (source_repository.path / _SCRIPT).touch(mode=0o755)
-    source = source_repository.commit(hand_written | synthesized)
+def test_file_with_two_sources_is_rejected(tmp_path: Path) -> None:
+    _write_files(tmp_path / "synthesized", {_GENERATED: "generated\n"})
+    hand_written = _write_files(tmp_path / "hand-written", {_GENERATED: "hand-written\n"})
 
-    rendered = commit_tar(
-        source_repository.path,
-        tar_path=_render(tmp_path, hand_written=hand_written, synthesized=synthesized),
-        source=source,
-        parents=[],
-        pins=None,
-    )
-
-    # Unchanged includes the script's executable bit, which the tar does not carry.
-    assert changed_committed_files(source_repository.path, source=source, rendered=rendered) == []
-    assert git(source_repository.path, "ls-tree", rendered, _SCRIPT).split()[0] == "100755"
-
-
-def test_stale_committed_manifest_is_reported(source_repository: SourceRepository, tmp_path: Path) -> None:
-    source = source_repository.commit({_HAND_WRITTEN: "hand-written\n", _GENERATED: "stale generated\n"})
-
-    rendered = commit_tar(
-        source_repository.path,
-        tar_path=_render(
-            tmp_path, hand_written={_HAND_WRITTEN: "hand-written\n"}, synthesized={_GENERATED: "fresh generated\n"}
-        ),
-        source=source,
-        parents=[],
-        pins=None,
-    )
-
-    assert changed_committed_files(source_repository.path, source=source, rendered=rendered) == [_GENERATED]
+    with pytest.raises(ValueError, match="both generated and hand-written"):
+        tree_files(hand_written=hand_written, synthesized=tmp_path / "synthesized")
 
 
 def test_tar_depends_only_on_names_and_contents(tmp_path: Path) -> None:

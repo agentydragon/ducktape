@@ -114,7 +114,6 @@ load("@image_pins//:pins.bzl", "RBE_CONTAINER_DIGEST", "RBE_CONTAINER_IMAGE")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("@rules_python//python/uv:lock.bzl", "lock")
-load("//cluster/rendered:defs.bzl", "flux_source_files")
 load("//devinfra/python:defs.bzl", "py_library")
 
 # Visibility is controlled per-target. Gazelle uses python_default_visibility NONE
@@ -165,6 +164,13 @@ filegroup(
     name = "telegram_api_sops_source",
     srcs = ["secrets/shared/telegram-api.yaml"],
     visibility = ["//tgarchive:__pkg__"],
+)
+
+# ai-session-archive's ArtifactGenerator copies this file from the rendered tree.
+filegroup(
+    name = "session_backup_sops_source",
+    srcs = ["secrets/shared/session-backup.yaml"],
+    visibility = ["//cluster/rendered:__pkg__"],
 )
 
 # Root conftest.py for shared pytest configuration
@@ -318,8 +324,3 @@ alias(
     actual = ":.aspect_rules_js/node_modules/@humanwhocodes+retry@0.4.3/dir",
     visibility = ["//devinfra/js/debundle/integration/library_splits:__pkg__"],
 )
-
-flux_source_files(include = [
-    "secrets/shared/**",
-    "tf/gitops/**",
-])

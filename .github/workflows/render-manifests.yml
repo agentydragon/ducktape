@@ -169,7 +169,7 @@ jobs:
           REPLACE_HAND_EDIT: ${{ inputs.replace_hand_edit && '--replace-hand-edit' || '' }}
         run: >-
           bb run //cluster/rendered:publish_bin --
-          --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
+          --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered"
           branch --branch rendered --source "$SOURCE_COMMIT" --carry-pins-under cluster/k8s $REPLACE_HAND_EDIT
 
       - name: Publish the pull request render
@@ -179,7 +179,7 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
         run: >-
           bb run //cluster/rendered:publish_bin --
-          --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
+          --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered"
           pull-request --repository "$GITHUB_REPOSITORY" --number "$NUMBER" --head-source "$SOURCE_COMMIT"
 
   # The one check to require. A skipped job passes a required check, so requiring

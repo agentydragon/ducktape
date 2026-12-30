@@ -1,22 +1,5 @@
 """The tree Flux reads, as a Bazel output (README.md)."""
 
-def flux_source_files(include = ["**"]):
-    """Declare this package's hand-written files under the Flux source roots.
-
-    Every package holding such files calls this once, and `//cluster/rendered:tree` lists the
-    result: a glob stops at package boundaries. The generator owns `*.k8s.yaml`. `BUILD.bazel`
-    files stay out: nothing Flux reads uses them (keep in step with `publish.py`'s
-    `changed_committed_files`).
-
-    Args:
-      include: glob patterns, for a package that also holds files outside the roots.
-    """
-    native.filegroup(
-        name = "flux_source_files",
-        srcs = native.glob(include, exclude = ["**/*.k8s.yaml", "**/BUILD.bazel"]),
-        visibility = ["//cluster/rendered:__pkg__"],
-    )
-
 def _rendered_tree_impl(ctx):
     output = ctx.actions.declare_file(ctx.label.name + ".tar")
     args = ctx.actions.args()
@@ -41,7 +24,7 @@ def _tar_entry(file):
 
 rendered_tree = rule(
     implementation = _rendered_tree_impl,
-    doc = "A tar of the hand-written files overlaid with the generator's output tree.",
+    doc = "A tar of the generator's output tree and the hand-written files, each at its repository path.",
     attrs = {
         "hand_written": attr.label_list(allow_files = True, mandatory = True),
         "synthesized": attr.label(allow_single_file = True, mandatory = True),

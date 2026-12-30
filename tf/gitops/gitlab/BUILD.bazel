@@ -1,6 +1,5 @@
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
-load("//cluster/rendered:defs.bzl", "flux_source_files")
 
 PROVIDERS = {
     "gitlab": "gitlabhq/gitlab:~>19.6.0",
@@ -51,5 +50,3 @@ filegroup(
     srcs = glob(["*.tf"]) + [":runtime_provider_constraints"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
 )
-
-flux_source_files()

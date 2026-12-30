@@ -261,7 +261,6 @@ py_library(
     srcs = ["manifest_roots.py"],
     visibility = [
         "//cluster/cdk8s:__subpackages__",
-        "//cluster/rendered:__subpackages__",
         "//cluster/validation:__subpackages__",
     ],
 )
