@@ -8,13 +8,20 @@ import { publishFile } from "../../devinfra/testing/output_writer";
 import { afterAll, it } from "vitest";
 import { expect } from "playwright/test";
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 declare global {
   interface Window {
     __visualNetworkLedger__?: { pending: string[]; violations: string[] };
     captureDiagnostics(
       targets?: [Element],
-      extra?: { x: number; y: number; width: number; height: number } | null
-    ): { clip: { x: number; y: number; width: number; height: number } | null; diagnostics: Record<string, unknown> };
+      extra?: Rect | null
+    ): { clip: Rect | null; diagnostics: Record<string, unknown> };
   }
 }
 
@@ -152,6 +159,21 @@ async function launch(scale: number) {
   return { browser, assets, root };
 }
 
+/** Where to capture `clip`, in document coordinates: inside the viewport if it fits, so Playwright doesn't resize it.
+ *
+ * `fullPage` on a page taller than the viewport has Chromium grow the viewport for the capture. That rasters sticky
+ * and other composited layers again after the repaint above, a device pixel off in some runs. A target scrolled to an
+ * edge can overhang by a fraction of a pixel, which the capture drops.
+ */
+async function screenshotArea(page: Page, clip: Rect | null): Promise<{ clip?: Rect; fullPage: boolean }> {
+  if (!clip) return { fullPage: false };
+  const view = await page.evaluate(() => ({ x: scrollX, y: scrollY, width: innerWidth, height: innerHeight }));
+  const x = clip.x - view.x;
+  const y = clip.y - view.y;
+  const inside = x > -1 && y > -1 && x + clip.width < view.width + 1 && y + clip.height < view.height + 1;
+  return inside ? { clip: { ...clip, x, y }, fullPage: false } : { clip, fullPage: true };
+}
+
 export async function runVisualCase(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
   const publish = (role: "screenshot" | "trace" | "diagnostics", source: string, checkpoint?: string, label?: string) =>
     publishFile(env("TEST_UNDECLARED_OUTPUTS_DIR"), {
@@ -235,8 +257,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
           const sample = target
             ? await target.evaluate((element, extra) => window.captureDiagnostics([element], extra), extra)
             : await page.evaluate(() => window.captureDiagnostics());
-          const clip = sample.clip ?? undefined;
-          const png = await page.screenshot({ path, clip, fullPage: clip !== undefined });
+          const png = await page.screenshot({ path, ...(await screenshotArea(page, sample.clip)) });
           diagnostics(checkpoint, {
             case_id: caseId,
             checkpoint: checkpoint ?? null,
