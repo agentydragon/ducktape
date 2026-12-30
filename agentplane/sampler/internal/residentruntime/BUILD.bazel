@@ -31,6 +31,7 @@ go_test(
         "provider_test_helpers_test.go",
         "provider_turn_progress_test.go",
         "runtime_lifecycle_test.go",
+        "tool_call_runtime_test.go",
     ],
     # rules_go sets -test.timeout to Bazel's 300 s, but TestMain starts Postgres before m.Run
     # arms Go's alarm, so Bazel can kill a hung run before Go prints goroutine stacks. Fire Go's

@@ -57,6 +57,22 @@ func hostCreateRequest() *harnesshostpb.CreateSessionRequest {
 	return &harnesshostpb.CreateSessionRequest{SessionId: r.SessionId, Spec: r.Spec, ExecutionIdentity: r.ExecutionIdentity}
 }
 
+func TestCreateSessionLimitsSetupScriptInUTF8Bytes(t *testing.T) {
+	h, _ := newHostFixture(t)
+	ctx := serviceContext(t, peertls.SessionsURI)
+	// "λ" is two UTF-8 bytes, so both scripts are well under 65536 characters.
+	over := hostCreateRequest()
+	over.SetupScript = new("#" + strings.Repeat("λ", 32768) + "\n")
+	if _, err := h.CreateSession(ctx, over); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("CreateSession with a 65538-byte setup script: %v, want InvalidArgument", err)
+	}
+	atLimit := hostCreateRequest()
+	atLimit.SetupScript = new("#" + strings.Repeat("λ", 32767) + "\n")
+	if _, err := h.CreateSession(ctx, atLimit); err != nil {
+		t.Fatalf("CreateSession with a 65536-byte setup script: %v", err)
+	}
+}
+
 func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	h, _ := newHostFixture(t)
 	ctx := serviceContext(t, peertls.SessionsURI)

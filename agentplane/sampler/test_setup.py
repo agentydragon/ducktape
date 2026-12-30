@@ -14,7 +14,6 @@ import pytest_bazel
 from agentplane.env.native.codex.testing.responses_sse import Message, response_stream
 from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sampler import config_pb2
 from agentplane.sampler.testing import (
     Endpoint,
     Request,
@@ -183,21 +182,6 @@ async def test_restart_during_setup_interrupts_without_replaying_effects(
             assert (tmp_path / "attempts").read_text() == "x"
             assert not (tmp_path / "unreachable").exists()
             assert endpoint.requests == 0
-
-
-async def test_setup_script_limit_counts_utf8_bytes(
-    database_url: str, config: config_pb2.Settings, tmp_path: Path
-) -> None:
-    request = create_request(tmp_path)
-    request.setup_script = "#" + "λ" * 32768 + "\n"
-    async with service(config, database_url) as stub:
-        with pytest.raises(grpc.aio.AioRpcError) as rejected:
-            await stub.harness_host.CreateSession(request, timeout=10)
-        assert rejected.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-        request.setup_script = "#" + "λ" * 32767 + "\n"
-        await stub.harness_host.CreateSession(request, timeout=10)
-        events = await through_event(stub, request.session_id, "setup_finished")
-        assert events[-1].setup_finished.exit_code == 0
 
 
 if __name__ == "__main__":
