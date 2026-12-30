@@ -29,7 +29,6 @@ Also wanted in the short to medium term, unranked:
 - [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
 - [Agent-facing RPCs](#agent-facing-rpcs) · [prioritized inventory](agent_rpc_actions.md).
 - [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
-- [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
 
 ### Operator interests, 2026-11-22
 
@@ -826,7 +825,6 @@ flowchart LR
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
     SERVICE_CALLER_METHOD_MAP[Candidate: one map of callers to RPCs]
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
-    PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
@@ -1041,20 +1039,6 @@ proceed independently of the bridge refactor.
 - **`AGENT_RPC_WATCH_HEALTH` · P0 candidate.** Let the inbox owner request provider diagnostics
   for one watch via `GetSubscription`. Distinguish missing status, a current error and recovery
   without changing the renewal version. Verify isolation between Identities.
-
-### `PAGE_TITLE_BAR` — one title bar layout across pages
-
-**Candidate; operator, 2026-12-28.** Title bars differ in size and layout between Threads, Sessions,
-Environments and lists. The [shared top bar](../frontend/shell/topbar.tsx) offers two free-form
-slots, and each page arranges its own content. A Thread puts its Session link after the name, while a
-Session puts its Thread link before it. Environment names use a different text style, and the Thread
-list repeats its title in the page.
-
-Use shared named slots, for example status, parent link, name, details, related link and actions.
-Keep one height and text size, whether or not the name is editable, and put the Thread and Session
-links in the same place. Choose what collapses on a phone.
-
-**Exit:** visual tests show every page type at desktop and phone widths.
 
 ### `ENVIRONMENT_BULK_DELETE` — delete selected Environments
 

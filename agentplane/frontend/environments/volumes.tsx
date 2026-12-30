@@ -26,7 +26,7 @@ import { SessionStatus_Admission } from "../../controlplane/session_dispatcher/a
 import { useSessionInventory } from "../sessions/live";
 import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
 import { environmentInventoryFresh, useRequiredEnvironmentsLive, useVolumeInventory } from "./live";
-import { TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
 import { EnvironmentLink, SessionLink } from "../references/links";
@@ -849,9 +849,7 @@ export function VolumesPage(): JSX.Element {
   return (
     <Stack>
       <TopbarTitle>
-        <Title order={1} size="h4">
-          Volumes
-        </Title>
+        <PageTitleBar name="Volumes" />
       </TopbarTitle>
       <Stack gap="xs">
         <Group gap="sm">

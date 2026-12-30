@@ -6,6 +6,14 @@ import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../testi
 
 vi.setConfig({ testTimeout: 90000 });
 const mount = appMount((route) => window.sessionScenesVisual.mountSessionScreen(route));
+visual("test_session_title_bar_desktop_and_phone", "both", async (page, capture) => {
+  await mount(page, "/sessions/" + IDLE_SESSION);
+  const title = page.locator(".agentplane-page-title-bar");
+  await expect(title.getByRole("textbox")).toBeVisible();
+  await expect(title.locator(".agentplane-page-title-details")).toContainText("Claude");
+  await capture({ target: page.locator(".agentplane-topbar") });
+});
+
 visual("test_session_recovery_messages", "both", async (page, capture) => {
   await page.evaluate((value) => window.sessionScenesVisual.recovery(value), "messages" as const);
   await mount(page, "/sessions/" + IDLE_SESSION);

@@ -471,7 +471,6 @@ ts_library(
         ":inventory",
         ":live",
         ":model_catalog",
-        ":page_css",
         ":placement",
         ":session_delivery",
         ":session_favicon",
@@ -500,12 +499,6 @@ ts_library(
         "//agentplane/frontend/ui:change_failure",
         "//agentplane/proto:session_pb",
     ],
-)
-
-# page.tsx imports these stylesheets for the bundler.
-js_library(
-    name = "page_css",
-    srcs = ["page.css"],
 )
 
 js_library(

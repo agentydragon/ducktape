@@ -14,7 +14,7 @@ import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
 import { EnvironmentLink } from "../references/links";
 import { IconArrowLeft } from "../ui/icons";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import { TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { kubernetesAccounts } from "./accounts";
 import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
@@ -178,14 +178,14 @@ export function IdentityPage({
   return (
     <Stack>
       <TopbarTitle>
-        <Group gap="xs" wrap="nowrap">
-          <Button variant="subtle" px={4} aria-label="All identities" onClick={onBack}>
-            <IconArrowLeft />
-          </Button>
-          <Title order={1} size="h4">
-            {name}
-          </Title>
-        </Group>
+        <PageTitleBar
+          parent={
+            <Button variant="subtle" px={4} aria-label="All identities" onClick={onBack}>
+              <IconArrowLeft />
+            </Button>
+          }
+          name={name}
+        />
       </TopbarTitle>
       {identities && !identity && (
         <LastSeen status={identityStatus}>

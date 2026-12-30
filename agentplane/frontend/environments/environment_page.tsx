@@ -46,7 +46,7 @@ import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "..
 import { langfuseEnvironmentTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useFrontendConfig } from "../app_config/frontend_config";
-import { TopbarActions, TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarActions, TopbarTitle } from "../shell/topbar";
 import type { SessionSpec } from "../../proto/session_pb";
 import { materializationLabel } from "../sessions/materialization";
 
@@ -370,25 +370,15 @@ export function EnvironmentPage({
   return (
     <Stack>
       <TopbarTitle>
-        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          {displayedEnvironment && <EnvironmentStatusTrigger stale={!environment} environment={displayedEnvironment} />}
-          <Anchor component="button" type="button" size="sm" c="dimmed" visibleFrom="sm" onClick={onBack}>
-            Environments ›
-          </Anchor>
-          <Title
-            order={1}
-            size="h4"
-            style={{
-              flex: "1 1 auto",
-              minWidth: 0,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {name}
-          </Title>
-        </Group>
+        <PageTitleBar
+          status={displayedEnvironment && <EnvironmentStatusTrigger stale={!environment} environment={displayedEnvironment} />}
+          parent={
+            <Anchor component="button" type="button" size="sm" c="dimmed" onClick={onBack}>
+              Environments
+            </Anchor>
+          }
+          name={name}
+        />
       </TopbarTitle>
       {environment && (
         <TopbarActions>
