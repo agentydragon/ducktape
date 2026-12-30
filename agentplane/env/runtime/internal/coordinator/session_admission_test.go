@@ -780,6 +780,18 @@ func TestScriptOutputFailureStopsProcessAndReturnsCause(t *testing.T) {
 	}
 }
 
+func TestScriptExitingBeforeReadingAllOfItsSourceKeepsItsExitStatus(t *testing.T) {
+	r := newBareRuntime(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// Larger than a pipe buffer, so writing the source is still pending when the shell exits.
+	script := "exit 3\n" + strings.Repeat("# filler\n", 1<<15)
+	code, err := r.sessionScripts.Run(ctx, "test-script-early-exit", script, t.TempDir(), func(bool, []byte) error { return nil })
+	if err != nil || code != 3 {
+		t.Fatalf("script = exit %d, %v; want exit 3 and no error", code, err)
+	}
+}
+
 func TestScriptRunPreservesEnvironmentStreamsAndExitStatus(t *testing.T) {
 	t.Setenv("SCRIPT_RUNNER_INHERITED", "before")
 	t.Setenv("SCRIPT_RUNNER_CONFIG", "ambient")
