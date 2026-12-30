@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
@@ -91,6 +92,11 @@ func (c config) requestTimeout() time.Duration {
 
 func (c config) migrationTimeout() time.Duration {
 	return c.settings.GetMigrationTimeout().AsDuration()
+}
+
+// backgroundMigrations bounds the serving Runner and the Goose steps that require its migrations finished.
+func (c config) backgroundMigrations() background.Options {
+	return background.OptionsFromConfig(c.settings.GetBackgroundMigrations())
 }
 
 func (c config) foldInterval() time.Duration {

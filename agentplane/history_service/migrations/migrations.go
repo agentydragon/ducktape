@@ -20,12 +20,13 @@ var Background = background.Set{
 //go:embed *.sql
 var scripts embed.FS
 
-// Schema is the History database's Goose migrations.
-func Schema() migrate.Schema {
+// Schema is the History database's Goose migrations. Options are the serving Runner's, for RequireFinished.
+func Schema(options background.Options) migrate.Schema {
 	return migrate.Schema{
 		Files: scripts,
 		GoMigrations: []*goose.Migration{
 			goose.NewGoMigration(60, &goose.GoFunc{RunTx: Background.Enqueue("payload_chunk_content")}, nil),
+			goose.NewGoMigration(61, &goose.GoFunc{RunDB: Background.RequireFinished("payload_chunk_content", options)}, nil),
 		},
 		Table: "history_service_goose_version", LockID: 0x4849_5354,
 	}
