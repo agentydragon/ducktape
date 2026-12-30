@@ -391,8 +391,8 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
             server_name=f"controlplane.{cluster.namespace}.svc.cluster.local",
         ) as anonymous_channel:
             with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
-                await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(anonymous_channel).ListDispatches(
-                    pb.ListDispatchesRequest(filter=pb.DispatchFilter(environment_uid=uid)), timeout=15
+                await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(anonymous_channel).GetDispatch(
+                    pb.GetDispatchRequest(command_id=command), timeout=15
                 )
             assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
 

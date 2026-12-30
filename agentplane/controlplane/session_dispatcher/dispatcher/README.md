@@ -17,8 +17,8 @@ Pod replacement, and wake with deployed services.
 
 - **One RPC per command**: `SubmitInput`, `ChangeModel`, `ChangeReasoningEffort`, and `InterruptTurn`.
   `CreateSession`, `GetSession`, and `ListSessions` create and read logical Session records; the
-  other Session RPCs operate on them. `GetDispatch`, `ListDispatches`, `WatchDispatches`, and
-  `CancelDispatch` read or cancel command receipts
+  other Session RPCs operate on them. `GetDispatch`, `BatchGetDispatches`, `ListSessionDispatches`,
+  `WatchDispatches`, and `CancelDispatch` read or cancel command receipts
   ([proto](../api/session_dispatcher.proto)). Commands name the Session; Dispatcher resolves its placement.
   `command_id` is the idempotency key across every command RPC.
 - **Watching**: `WatchDispatches` sends current Dispatch rows in scope,
@@ -26,9 +26,9 @@ Pod replacement, and wake with deployed services.
   filter-bound `resume_token`; every response carries a token, and `CaughtUp` may recur after later
   changes. A checkpoint advances even when a change is outside the filter. Tokens carry no caller
   identity, so every request is authorized normally. Reusing a token with a different filter returns
-  `INVALID_ARGUMENT`. List and
-  watch select one Session ID or Environment UID. `DispatchFilter.command_ids` (up to `dispatch_limits.filter_commands`, default 1000) narrows either
-  scope to those commands. `GetDispatch`, `ListDispatches`, and `WatchDispatches` read current rows.
+  `INVALID_ARGUMENT`. A watch
+  selects one Session ID or Environment UID. `DispatchFilter.command_ids` (up to `dispatch_limits.filter_commands`, default 1000) narrows either
+  scope to those commands. `GetDispatch` and `WatchDispatches` read current rows.
   The App persists a cursor with its applied local receipts; `session_client` carries one in the input
   observation token.
 - **Browser access**: the app serves an authenticated HTTP/JSON facade and calls the Dispatcher over native gRPC.

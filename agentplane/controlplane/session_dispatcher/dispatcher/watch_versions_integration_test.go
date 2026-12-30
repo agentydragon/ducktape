@@ -138,21 +138,12 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		t.Fatal("deletions replayed after their checkpoint")
 	}
 	empty.stop(t)
-	// A same-name replacement must not enter the original Environment's list or watch.
+	// A same-name replacement must not enter the original Environment's watch.
 	const replacementUID = "00000000-0000-4000-8000-000000000002"
 	if _, err := enqueueWithSession(t, queueStore, ctx, "test-replacement", replacementUID, input("test-replacement-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_EnvironmentUid{EnvironmentUid: environmentUID}}
-	rows, err := queueStore.ListDispatchesForCaller(ctx, original, testStoreCaller())
-	if err != nil || len(rows) != 3 {
-		t.Fatalf("original Environment list: %v, %v", rows, err)
-	}
-	for _, row := range rows {
-		if row.GetEnvironmentUid() != environmentUID {
-			t.Fatalf("unexpected Environment in original list: %v", row)
-		}
-	}
 	fresh := startVersionWatch(t, ctx, queueStore, hub, original, "")
 	for range 3 {
 		if row := fresh.next(t).GetDispatch(); row == nil || row.GetEnvironmentUid() != environmentUID {

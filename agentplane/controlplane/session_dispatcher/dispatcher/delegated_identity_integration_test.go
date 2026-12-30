@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -175,20 +176,19 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.GetDispatch(actingFor(otherIdentity), &dispatcherpb.GetDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
 		t.Fatalf("foreign GetDispatch: %v", err)
 	}
-	filter := testSessionDispatchFilter(owned, command)
-	list := func(identity *identitypb.Identity) []*dispatcherpb.Dispatch {
-		t.Helper()
-		result, err := client.ListDispatches(actingFor(identity), &dispatcherpb.ListDispatchesRequest{Filter: filter})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return result.GetDispatches()
+	page := func(identity *identitypb.Identity) (*dispatcherpb.ListSessionDispatchesResponse, error) {
+		return client.ListSessionDispatches(actingFor(identity), &dispatcherpb.ListSessionDispatchesRequest{SessionId: owned})
 	}
-	if got := list(ownerIdentity); len(got) != 1 || got[0].GetCommand() != nil {
-		t.Fatalf("summary list: %v", got)
+	summarizes := func(page *dispatcherpb.ListSessionDispatchesResponse) bool {
+		return slices.ContainsFunc(page.GetDispatches(), func(d *dispatcherpb.Dispatch) bool {
+			return d.GetCommandId() == command && d.GetCommand() == nil
+		})
 	}
-	if got := list(otherIdentity); len(got) != 0 {
-		t.Fatalf("foreign summaries: %v", got)
+	if got, err := page(ownerIdentity); err != nil || !summarizes(got) {
+		t.Fatalf("summary page: %v, %v", got, err)
+	}
+	if _, err := page(otherIdentity); status.Code(err) != codes.NotFound {
+		t.Fatalf("foreign summaries: %v", err)
 	}
 	listed, err := client.ListSessions(actingFor(ownerIdentity), &dispatcherpb.ListSessionsRequest{})
 	if err != nil || len(listed.GetSessions()) != 1 || listed.GetSessions()[0].GetSessionId() != owned {
@@ -226,8 +226,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	bind()
 	grant(resourcepb.SessionAccess_OPERATION_READ)
-	if len(list(otherIdentity)) != 1 {
-		t.Fatal("read grant did not expose the dispatch")
+	if got, err := page(otherIdentity); err != nil || !summarizes(got) {
+		t.Fatalf("read grant did not expose the dispatch: %v, %v", got, err)
 	}
 	if _, err := client.CancelDispatch(actingFor(otherIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
 		t.Fatalf("read-only cancellation: %v, want NotFound", err)
@@ -260,8 +260,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("control: %v, %v", allowed, err)
 	}
 	sessionRules.DeleteBinding("sessions")
-	if len(list(otherIdentity)) != 0 {
-		t.Fatal("revoked reader still sees dispatch")
+	if _, err := page(otherIdentity); status.Code(err) != codes.NotFound {
+		t.Fatalf("revoked reader still sees dispatch: %v", err)
 	}
 	if allowed, err := worker.checkControl(t.Context(), shared, *lease, session); err != nil || allowed {
 		t.Fatalf("revoked control: %v, %v", allowed, err)

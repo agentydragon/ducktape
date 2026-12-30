@@ -55,9 +55,6 @@ func TestHistoricalSessionLifecycle(t *testing.T) {
 	if _, err := other.ArchiveHistoricalSession(ctx, archive); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("other service archive: %v", err)
 	}
-	if _, err := other.ListHistoricalSessions(ctx, &dispatcherpb.ListHistoricalSessionsRequest{}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("other service list: %v", err)
-	}
 	archived, err := app.ArchiveHistoricalSession(ctx, archive)
 	if err != nil || archived.GetSession().GetSessionId() != id || !archived.GetSession().GetArchived() {
 		t.Fatalf("initial archive: %v, %v", archived, err)
@@ -98,19 +95,6 @@ func TestHistoricalSessionLifecycle(t *testing.T) {
 	}
 	if got := postgres.Count(t, queue.DB, "SELECT version FROM historical_session_watch_version WHERE singleton"); got != 2 {
 		t.Fatalf("two distinct archive decisions advanced the version to %d", got)
-	}
-
-	second := "00000000-0000-4000-8000-000000000002"
-	if _, err := app.ArchiveHistoricalSession(ctx, &dispatcherpb.ArchiveHistoricalSessionRequest{SessionId: second}); err != nil {
-		t.Fatal(err)
-	}
-	firstPage, err := app.ListHistoricalSessions(ctx, &dispatcherpb.ListHistoricalSessionsRequest{Limit: 1})
-	if err != nil || len(firstPage.GetSessions()) != 1 || firstPage.Sessions[0].GetSessionId() != id || firstPage.Sessions[0].GetArchived() || firstPage.GetNextPageToken() == "" {
-		t.Fatalf("unarchived Session on first page: %v, %v", firstPage, err)
-	}
-	nextPage, err := app.ListHistoricalSessions(ctx, &dispatcherpb.ListHistoricalSessionsRequest{Limit: 1, PageToken: firstPage.NextPageToken})
-	if err != nil || len(nextPage.GetSessions()) != 1 || nextPage.Sessions[0].GetSessionId() != second || nextPage.NextPageToken != "" {
-		t.Fatalf("second page: %v, %v", nextPage, err)
 	}
 
 	if _, err := app.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: id}); status.Code(err) != codes.NotFound {

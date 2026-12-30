@@ -164,8 +164,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     # Each receiver delegates its Action methods itself; the settings name only the methods besides those.
     assert gateway_delegation["methods"] == [
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches",
-        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches",
+        "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches"
     ]
     history_delegation = history["service_delegation"]
     assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]

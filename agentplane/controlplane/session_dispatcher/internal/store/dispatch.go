@@ -252,42 +252,6 @@ func (s *Store) GetDispatchForCaller(ctx context.Context, id string, caller Call
 	return dispatchFrom(row)
 }
 
-// ListDispatchesForCaller returns authorized current receipts in queue order.
-func (s *Store) ListDispatchesForCaller(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller) ([]*dispatcherpb.Dispatch, error) {
-	scope := ScopeOf(caller)
-	var rows []sqlcdb.ListSessionDispatchesRow
-	if filter.GetEnvironmentUid() != "" {
-		environmentRows, err := s.q.ListEnvironmentDispatches(ctx, sqlcdb.ListEnvironmentDispatchesParams{
-			EnvironmentUID: filter.GetEnvironmentUid(), CommandIds: filter.GetCommandIds(),
-			Privileged: scope.Privileged, OwnerUids: scope.UIDs,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range environmentRows {
-			rows = append(rows, sqlcdb.ListSessionDispatchesRow(row))
-		}
-	} else {
-		var err error
-		rows, err = s.q.ListSessionDispatches(ctx, sqlcdb.ListSessionDispatchesParams{
-			SessionID: filter.GetSessionId(), CommandIds: filter.GetCommandIds(),
-			Privileged: scope.Privileged, OwnerUids: scope.UIDs,
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	var result []*dispatcherpb.Dispatch
-	for _, row := range rows {
-		change, err := dispatchChangeFrom(row)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, change.Dispatch)
-	}
-	return result, nil
-}
-
 func (s *Store) CancelForCaller(ctx context.Context, id string, caller Caller) (*Dispatch, error) {
 	var result *Dispatch
 	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {

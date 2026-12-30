@@ -231,12 +231,9 @@ class ControlPlane(Construct):
         if delegation_actor is not None:
             dispatcher_service_delegation = delegation_pb2.ServiceDelegation(
                 actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
-                # Delegation covers every SessionDispatcherService Action method; these are the methods it covers
+                # Delegation covers every SessionDispatcherService Action method; this is the method it covers
                 # besides those.
-                methods=(
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches",
-                    "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches",
-                ),
+                methods=("/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches",),
             )
         sessions_settings = config_pb2.Settings(
             database_pool=database_pool_pb2.DatabasePool(max_open=8, max_idle=4),

@@ -18,7 +18,6 @@ func AdmissionMethods(appOnly, controlRule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName:    appOnly,
 		dispatcherpb.SessionDispatcherService_ArchiveHistoricalSession_FullMethodName:   appOnly,
 		dispatcherpb.SessionDispatcherService_UnarchiveHistoricalSession_FullMethodName: appOnly,
-		dispatcherpb.SessionDispatcherService_ListHistoricalSessions_FullMethodName:     appOnly,
 		dispatcherpb.SessionDispatcherService_WatchHistoricalSessions_FullMethodName:    appOnly,
 		dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName:               controlRule,
 		dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName:              controlRule,

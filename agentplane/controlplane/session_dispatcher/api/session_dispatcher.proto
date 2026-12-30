@@ -169,9 +169,6 @@ service SessionDispatcherService {
   rpc UnarchiveHistoricalSession(UnarchiveHistoricalSessionRequest) returns (UnarchiveHistoricalSessionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc ListHistoricalSessions(ListHistoricalSessionsRequest) returns (ListHistoricalSessionsResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
   rpc WatchHistoricalSessions(WatchHistoricalSessionsRequest) returns (stream WatchHistoricalSessionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -193,9 +190,6 @@ service SessionDispatcherService {
   // CaughtUp checkpoints may repeat; every frame carries a resumable position. No token requests
   // a fresh snapshot.
   rpc WatchDispatches(WatchDispatchesRequest) returns (stream WatchDispatchesResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
-  rpc ListDispatches(ListDispatchesRequest) returns (ListDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListSessionDispatches(ListSessionDispatchesRequest) returns (ListSessionDispatchesResponse) {
@@ -474,14 +468,6 @@ message WatchDispatchesResponse {
   }
   // Resume after this frame with the same filter.
   string resume_token = 3;
-}
-
-message ListDispatchesRequest {
-  DispatchFilter filter = 1;
-}
-
-message ListDispatchesResponse {
-  repeated Dispatch dispatches = 1;  // oldest first
 }
 
 message BatchGetDispatchesRequest {
@@ -789,18 +775,6 @@ message ArchiveHistoricalSessionRequest { string session_id = 1; }
 message ArchiveHistoricalSessionResponse { HistoricalSession session = 1; }
 message UnarchiveHistoricalSessionRequest { string session_id = 1; }
 message UnarchiveHistoricalSessionResponse { HistoricalSession session = 1; }
-
-message ListHistoricalSessionsRequest {
-  // Maximum returned records, 1-100; zero selects 50.
-  uint32 limit = 1;
-  string page_token = 2;
-}
-
-message ListHistoricalSessionsResponse {
-  // Archived and unarchived records in ascending ID order. Each page reads current state.
-  repeated HistoricalSession sessions = 1;
-  string next_page_token = 2;
-}
 
 message WatchHistoricalSessionsRequest {
   // Empty requests current records followed by changes. Intermediate updates may coalesce.

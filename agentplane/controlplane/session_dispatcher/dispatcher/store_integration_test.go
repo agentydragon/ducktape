@@ -1426,8 +1426,8 @@ func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 	if _, err := queueStore.Enqueue(ctx, "missing", environmentUID, input(uuid.NewString(), "input"), testStoreCaller()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("store missing Session: %v", err)
 	}
-	if rows, err := queueStore.ListDispatchesForCaller(ctx, testSessionDispatchFilter("missing"), testStoreCaller()); err != nil || len(rows) != 0 {
-		t.Fatalf("missing Session left work: %+v %v", rows, err)
+	if got := postgres.Count(t, queueStore.DB, "SELECT count(*) FROM dispatch_record WHERE session_id = $1", "missing"); got != 0 {
+		t.Fatalf("missing Session left %d Dispatch rows", got)
 	}
 }
 
@@ -1461,8 +1461,8 @@ func TestPrivilegedCommandsRequireLiveSessionPlacement(t *testing.T) {
 			t.Fatalf("cross-placement command: %v", err)
 		}
 	}
-	if rows, err := queueStore.ListDispatchesForCaller(ctx, testSessionDispatchFilter(sessionID), testStoreCaller()); err != nil || len(rows) != 0 {
-		t.Fatalf("cross-placement command left work: %+v %v", rows, err)
+	if got := postgres.Count(t, queueStore.DB, "SELECT count(*) FROM dispatch_record WHERE session_id = $1", sessionID); got != 0 {
+		t.Fatalf("cross-placement command left %d Dispatch rows", got)
 	}
 }
 
@@ -1510,8 +1510,8 @@ func TestCommandAdmissionRechecksSessionAfterConcurrentDeletion(t *testing.T) {
 			if err := <-result; !errors.Is(err, store.ErrNotFound) {
 				t.Fatalf("deleted Session admitted command: %v", err)
 			}
-			if rows, err := queueStore.ListDispatchesForCaller(ctx, testSessionDispatchFilter(sessionID), testStoreCaller()); err != nil || len(rows) != 0 {
-				t.Fatalf("deleted Session left work: %+v %v", rows, err)
+			if got := postgres.Count(t, queueStore.DB, "SELECT count(*) FROM dispatch_record WHERE session_id = $1", sessionID); got != 0 {
+				t.Fatalf("deleted Session left %d Dispatch rows", got)
 			}
 		})
 	}
@@ -1741,9 +1741,9 @@ func TestWakeAssessmentRoundTripsForDispatchAndSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := queueStore.ListDispatchesForCaller(ctx, testSessionDispatchFilter(dispatch.SessionID), testStoreCaller())
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("list dispatches: %d rows, %v", len(rows), err)
+	changes, err := queueStore.ReadDispatchChanges(ctx, testSessionDispatchFilter(dispatch.SessionID), testStoreCaller(), 0)
+	if err != nil || len(changes.Changes) != 1 {
+		t.Fatalf("dispatch changes: %+v, %v", changes, err)
 	}
 	gotSession, err := queueStore.GetSession(ctx, opening.SessionID)
 	if err != nil {
@@ -1753,9 +1753,9 @@ func TestWakeAssessmentRoundTripsForDispatchAndSession(t *testing.T) {
 		blocker    *environmentlifecyclepb.DeliveryBlocker
 		assessment *environmentlifecyclepb.WakeAssessment
 	}{
-		"get dispatch":  {gotDispatch.DeliveryBlocker, gotDispatch.WakeAssessment},
-		"list dispatch": {rows[0].DeliveryBlocker, rows[0].WakeAssessment},
-		"opening":       {gotSession.DeliveryBlocker, gotSession.WakeAssessment},
+		"get dispatch":    {gotDispatch.DeliveryBlocker, gotDispatch.WakeAssessment},
+		"dispatch change": {changes.Changes[0].Dispatch.DeliveryBlocker, changes.Changes[0].Dispatch.WakeAssessment},
+		"opening":         {gotSession.DeliveryBlocker, gotSession.WakeAssessment},
 	} {
 		if !proto.Equal(got.blocker, blocker) || !proto.Equal(got.assessment, assessment) {
 			t.Fatalf("%s assessment: blocker=%v wake=%v", name, got.blocker, got.assessment)

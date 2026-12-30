@@ -220,7 +220,4 @@ func TestDispatchFilterLimitOnReconnect(t *testing.T) {
 	if err != nil || hint.GetFilterLimit() != 1 || hint.GetResumeToken() != "" {
 		t.Fatalf("hint: %v %v", hint, err)
 	}
-	if _, err := smaller.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{Filter: filter}); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("list: %v", err)
-	}
 }

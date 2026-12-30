@@ -229,7 +229,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	if !proto.Equal(summary, failed) {
 		t.Fatalf("stored terminal receipt differs from the watch: %v, %v", summary, failed)
 	}
-	listed, err := peer.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{Filter: testSessionDispatchFilter(deletionSession)})
+	listed, err := peer.ListSessionDispatches(ctx, &dispatcherpb.ListSessionDispatchesRequest{SessionId: deletionSession})
 	if receipts := listed.GetDispatches(); err != nil || len(receipts) != 1 ||
 		receipts[0].GetCommandId() != deletionCommand || receipts[0].GetState() != store.FailedState {
 		t.Fatalf("list retained Session receipt: %v, %v", listed, err)

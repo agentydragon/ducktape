@@ -6,7 +6,8 @@ LOCK TABLE dispatch_record IN SHARE MODE;
 SELECT COALESCE(max(version), 0)::bigint AS through FROM dispatch_record;
 
 -- Retained Sessions supply the immutable owner and scope. The session and environment variants
--- differ only in their scope column.
+-- differ only in their scope column. Every Dispatch change read, BatchGetDispatches included,
+-- selects these columns, so each row converts to DispatchChangesForSessionRow.
 -- name: DispatchChangesForSession :many
 SELECT d.version, d.command_id, d.session_id,
     COALESCE(d.receipt_uid::text, d.environment_uid::text)::text AS environment_uid, COALESCE(d.operation_value, 0)::integer AS operation_value,

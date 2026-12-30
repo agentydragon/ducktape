@@ -2,7 +2,6 @@ package dispatcher
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -66,29 +65,6 @@ func (s *Service) setHistoricalSessionArchived(ctx context.Context, id string, a
 		return nil, apiError(err)
 	}
 	return describeHistoricalSession(*row), nil
-}
-
-func (s *Service) ListHistoricalSessions(ctx context.Context, request *dispatcherpb.ListHistoricalSessionsRequest) (*dispatcherpb.ListHistoricalSessionsResponse, error) {
-	if err := s.requireHistoricalSessionAccess(ctx); err != nil {
-		return nil, err
-	}
-	limit, after, err := sessionListPage(request.GetLimit(), request.GetPageToken())
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.Store.ListHistoricalSessions(ctx, after, int(limit)+1)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	response := &dispatcherpb.ListHistoricalSessionsResponse{}
-	if len(rows) > int(limit) {
-		rows = rows[:limit]
-		response.NextPageToken = base64.RawURLEncoding.EncodeToString([]byte(rows[len(rows)-1].SessionID))
-	}
-	for _, row := range rows {
-		response.Sessions = append(response.Sessions, describeHistoricalSession(row))
-	}
-	return response, nil
 }
 
 func (s *Service) WatchHistoricalSessions(request *dispatcherpb.WatchHistoricalSessionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchHistoricalSessionsResponse]) error {

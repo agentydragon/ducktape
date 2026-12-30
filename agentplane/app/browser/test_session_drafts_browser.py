@@ -238,11 +238,18 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
         is False
     )
 
-    historical_sessions = await session_dispatcher.unary(
-        session_dispatcher.stub.ListHistoricalSessions, session_dispatcher_pb2.ListHistoricalSessionsRequest(limit=100)
+    watch = session_dispatcher.stub.WatchHistoricalSessions(
+        session_dispatcher_pb2.WatchHistoricalSessionsRequest(), timeout=session_dispatcher.request_timeout_s
     )
-    historical = next(row for row in historical_sessions.sessions if row.session_id == str(historical_id))
-    assert historical.archived is False
+    try:
+        current: dict[str, bool] = {}
+        async for frame in watch:
+            if frame.HasField("caught_up"):
+                break
+            current[frame.session.session_id] = frame.session.archived
+    finally:
+        watch.cancel()
+    assert current[str(historical_id)] is False
     assert await session_browser.event_logs.events(historical_id, limit=100) == source.entries
 
 
