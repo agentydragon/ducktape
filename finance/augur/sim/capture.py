@@ -1,7 +1,7 @@
 """A world's month-scoped outcomes copied as the caller steps it, and their columnar event frames."""
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import polars as pl
 
@@ -164,6 +164,13 @@ class FinancialCapture:
         )
 
 
+def _row_base(output: FinancialOutput, row: Any, *, cause: bool = False) -> dict[str, Any]:
+    base: dict[str, Any] = {"rollout_id": output.rollout_id, "month_index": row.month}
+    if cause:
+        base["cause_id"] = row.cause_id
+    return base
+
+
 def event_log(output: FinancialOutput) -> EventLog:
     properties = output.properties or PropertyOutcomes()
     equity = output.private_equity or PrivateEquityOutcomes()
@@ -172,9 +179,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.transfers,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "from_agent_id": row.from_account.agent_id,
                     "from_account_id": row.from_account.account_id,
                     "to_agent_id": row.to_account.agent_id,
@@ -189,9 +194,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.lot_dispositions,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "agent_id": row.agent_id,
                     "source_account_id": row.source_account_id,
                     "asset_id": row.asset_id,
@@ -210,9 +213,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.tlh_financial_effects,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "portfolio_id": row.portfolio_id,
                     "agent_id": row.agent_id,
                     "account_id": row.account_id,
@@ -231,8 +232,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.private_equity_events,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
+                    **_row_base(output, row, cause=False),
                     "issuer_id": row.issuer_id,
                     "asset_id": row.asset_id,
                     "event_kind": row.event_kind,
@@ -251,9 +251,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.private_equity_opportunities,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "issuer_id": row.issuer_id,
                     "asset_id": row.asset_id,
                     "event_kind": row.event_kind,
@@ -278,9 +276,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.obligation_accruals,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "obligation_id": row.obligation_id,
                     "obligation_type": row.obligation_type,
                     "agent_id": row.from_account.agent_id,
@@ -296,9 +292,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.obligation_settlements,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "obligation_id": row.obligation_id,
                     "obligation_type": row.obligation_type,
                     "agent_id": row.from_account.agent_id,
@@ -314,9 +308,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.rollout_failures,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": f"{row.cause_id}_failure",
+                    **_row_base(output, row, cause=False),
                     "agent_id": row.from_account.agent_id,
                     "obligation_id": row.obligation_id,
                     "obligation_type": row.obligation_type,
@@ -331,9 +323,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.property_purchases,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "property_id": row.property_id,
                     "market": row.market,
                     "buyer_agent_id": row.buyer_agent_id,
@@ -351,9 +341,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.mortgage_originations,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "liability_id": row.liability_id,
                     "agent_id": row.agent_id,
                     "payment_account_id": row.payment_account_id,
@@ -372,9 +360,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.mortgage_payments,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "liability_id": row.liability_id,
                     "agent_id": row.agent_id,
                     "counterparty_agent_id": row.counterparty_agent_id,
@@ -392,8 +378,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.set_primary_residence_events,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
+                    **_row_base(output, row, cause=False),
                     "agent_id": row.agent_id,
                     "property_id": row.property_id,
                     "is_primary_residence": row.is_primary_residence,
@@ -405,8 +390,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.set_rented_fraction_events,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
+                    **_row_base(output, row, cause=False),
                     "property_id": row.property_id,
                     "rented_fraction": row.rented_fraction_ppb / MONEY_FACTOR_SCALE,
                 }
@@ -417,8 +401,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.capital_improvement_events,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
+                    **_row_base(output, row, cause=False),
                     "property_id": row.property_id,
                     "amount_quanta": row.amount,
                     "description": row.description,
@@ -430,8 +413,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.property_sale_events,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
+                    **_row_base(output, row, cause=False),
                     "property_id": row.property_id,
                     "gross_proceeds_quanta": row.gross_proceeds,
                     "commission_quanta": row.commission,
@@ -451,9 +433,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.tax_accruals,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "agent_id": row.agent_id,
                     "jurisdiction_id": row.jurisdiction_id,
                     "tax_year_end_month": row.tax_year_end_month,
@@ -466,9 +446,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.tax_breakdowns,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "agent_id": row.agent_id,
                     "jurisdiction_id": row.jurisdiction_id,
                     "tax_year_end_month": row.tax_year_end_month,
@@ -494,9 +472,7 @@ def event_log(output: FinancialOutput) -> EventLog:
             EVENT_FRAMES.tax_settlements,
             [
                 {
-                    "rollout_id": output.rollout_id,
-                    "month_index": row.month,
-                    "cause_id": row.cause_id,
+                    **_row_base(output, row, cause=True),
                     "agent_id": row.agent_id,
                     "tax_year_end_month": row.tax_year_end_month,
                     "amount_quanta": row.amount,
