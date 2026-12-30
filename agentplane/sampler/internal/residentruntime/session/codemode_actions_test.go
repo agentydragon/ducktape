@@ -384,6 +384,21 @@ func TestActionSubmissionPreservesUnprofiledInputAndStrictlyParsesProfileEnvelop
 	}
 }
 
+func TestDirectToolBeforeActionWatch(t *testing.T) {
+	action := &pb.Action{Group: "inventory", Name: "Read", RpcMethod: "/test.Inventory/Read", InputSchema: &structpb.Struct{}}
+	def, err := toolDefinition("inventory", action, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := def.InputSchema.Properties["execution_profile_id"]; ok {
+		t.Fatal("offered a profile before the Actions watch")
+	}
+	args, profile, err := actionSubmission(action, json.RawMessage(`{"arguments":{"key":"one"}}`))
+	if err != nil || profile != nil || args.GetFields()["key"].GetStringValue() != "one" {
+		t.Fatalf("direct input: %v %v %v", args, profile, err)
+	}
+}
+
 func TestProfiledActionSchemaKeepsRootDefinitionsForReferences(t *testing.T) {
 	actionSchema, err := structpb.NewStruct(map[string]any{
 		"type":       "object",

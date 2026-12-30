@@ -230,23 +230,19 @@ def _endpoints(
 def configure_tools(
     scope: Construct, env: Environment, history: ServiceRef, dispatcher: ServiceRef, egress: ServiceRef
 ) -> tuple[peertls_config_pb2.ToolPeer, ...]:
-    """Pin both hosts to the same services and caller profiles as Actions."""
+    """Pin both hosts to the same services as Actions."""
     endpoints = _endpoints(env, history, dispatcher, egress)
     groups = configured_service_action_groups(env)
     peers = []
     used: set[str] = set()
-    for key, props in groups.items():
+    for key in groups:
         if key == HISTORY_WAIT_GROUP:
             continue
         endpoint = _SERVICE_GROUPS[key][2]
         target, uri = endpoints[endpoint]
         peers.append(
             peertls_config_pb2.ToolPeer(
-                group=key,
-                service=SERVICE_BY_GROUP[key],
-                target=target.authority,
-                server_uri=uri,
-                caller_profile_id=props.caller_profile_id,
+                group=key, service=SERVICE_BY_GROUP[key], target=target.authority, server_uri=uri
             )
         )
         if endpoint != _ACTIONS_ENDPOINT:

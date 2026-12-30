@@ -741,8 +741,8 @@ func withOperator(ctx context.Context, bearer string) context.Context {
 	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+bearer)
 }
 
-func testToolPeer(group, target, uri, service, profile string) *peertlsconfig.ToolPeer {
-	return &peertlsconfig.ToolPeer{Group: &group, Target: &target, ServerUri: &uri, Service: &service, CallerProfileId: &profile}
+func testToolPeer(group, target, uri, service string) *peertlsconfig.ToolPeer {
+	return &peertlsconfig.ToolPeer{Group: &group, Target: &target, ServerUri: &uri, Service: &service}
 }
 
 func waitForDirectTool(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string) *mcp.ListToolsResult {

@@ -35,7 +35,8 @@ message ToolPeer {
   string server_uri = 2 [(buf.validate.field).string.(agentplane.net.peertls.service_spiffe_id) = true, (buf.validate.field).required = true];
   string service = 3 [(buf.validate.field).required = true];
   string group = 4 [(buf.validate.field).required = true];
-  string caller_profile_id = 5 [(buf.validate.field).required = true];
+  reserved 5;
+  reserved "caller_profile_id";
 }
 
 // A service's `policy_service` block: PolicyService over mutual TLS with the service's SVID.

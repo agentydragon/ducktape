@@ -76,11 +76,16 @@ func hostActionDefinition(namespace string, action *pb.Action, profiles map[stri
 func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb.ExecutionProfile, direct bool) (protocol.CodeToolDefinition, error) {
 	schema := action.GetInputSchema().AsMap()
 	description := action.GetDescription()
-	if len(action.GetAllowedProfileIds()) != 0 {
+	if direct || len(action.GetAllowedProfileIds()) != 0 {
 		schema = profiledActionSchema(schema, action.GetAllowedProfileIds())
 		if direct {
 			schema["required"] = []string{"arguments"}
-			description += "\nOmit execution_profile_id to call directly as your Session Identity. To request another profile via Actions, specify its ID."
+			description += "\nCall directly as your Session Identity."
+			if len(action.GetAllowedProfileIds()) == 0 {
+				delete(schema["properties"].(map[string]any), "execution_profile_id")
+			} else {
+				description += " To request service authority via Actions, specify execution_profile_id."
+			}
 		} else if action.GetRpcMethod() != "" {
 			schema["required"] = []string{"arguments", "execution_profile_id"}
 			description += "\nDirect RPC unavailable. Requesting Action Service authority requires an explicit execution_profile_id."
@@ -145,7 +150,7 @@ type profiledActionInput struct {
 }
 
 func actionSubmission(action *pb.Action, input json.RawMessage) (*structpb.Struct, *string, error) {
-	if len(action.GetAllowedProfileIds()) == 0 {
+	if len(action.GetAllowedProfileIds()) == 0 && action.GetRpcMethod() == "" {
 		arguments := new(structpb.Struct)
 		if err := protojson.Unmarshal(input, arguments); err != nil {
 			return nil, nil, fmt.Errorf("Action arguments must be a JSON object: %w", err)
@@ -246,8 +251,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if err != nil {
 		return reject("Invalid Action input: " + err.Error())
 	}
-	if binding := snapshot.DirectTool(action.GetGroup(), action.GetName()); binding != nil &&
-		(profileID == nil || *profileID == binding.CallerProfile) {
+	if binding := snapshot.DirectTool(action.GetGroup(), action.GetName()); binding != nil && profileID == nil {
 		raw, err := protojson.Marshal(arguments)
 		if err != nil {
 			return reject("Invalid RPC arguments")

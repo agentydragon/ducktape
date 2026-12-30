@@ -40,7 +40,7 @@ func Open(ctx context.Context, settings []*peertlsconfig.ToolPeer, pin func(stri
 			return nil, err
 		}
 		h.conns = append(h.conns, conn)
-		peers = append(peers, rpctool.Peer{Group: target.GetGroup(), Service: protoreflect.FullName(target.GetService()), CallerProfile: target.GetCallerProfileId(), Conn: conn})
+		peers = append(peers, rpctool.Peer{Group: target.GetGroup(), Service: protoreflect.FullName(target.GetService()), Conn: conn})
 	}
 	catalog, err := rpctool.NewCatalog(peers)
 	if err != nil {
@@ -78,7 +78,7 @@ func (h *Hosts) Bindings() []*Binding {
 		if err := input.UnmarshalJSON(tool.Schema); err != nil {
 			continue
 		}
-		action := &pb.Action{Group: tool.Group, Name: tool.Name, Description: tool.Description, RpcMethod: tool.Path, InputSchema: input, AllowedProfileIds: []string{tool.CallerProfile}, DirectToolProfileId: &tool.CallerProfile}
+		action := &pb.Action{Group: tool.Group, Name: tool.Name, Description: tool.Description, RpcMethod: tool.Path, InputSchema: input}
 		bindings = append(bindings, &Binding{Tool: tool, Action: action})
 	}
 	slices.SortFunc(bindings, func(a, b *Binding) int { return strings.Compare(a.Path, b.Path) })

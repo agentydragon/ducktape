@@ -236,7 +236,7 @@ The sampler exposes Action catalog entries as namespaced code-mode
 Action, the sampler offers only IDs in its advertised `allowed_profile_ids`.
 The nested tool takes `{arguments, execution_profile_id}`. The
 Action's original JSON input schema stays under `arguments`, and the selected profile ID is sent as
-submission metadata. For reflected RPC tools, an omitted ID or the local caller ID invokes the
+submission metadata. For reflected RPC tools, omitting the ID invokes the
 target directly as the Session Identity. If the binding is unavailable, the caller route fails.
 Submitting through Actions requires explicitly selecting an advertised service profile.
 Unprofiled Actions keep their original raw input shape.
