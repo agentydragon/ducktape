@@ -52,16 +52,8 @@ _METRICS_PORT = Port(name="metrics", number=8080)
 _CONTROLLER_METRICS = Port(name="metrics", number=8084)
 _DATABASE_CONNECTIONS = 4
 _HEALTH_PORT = 8081
-_ENVIRONMENT_SERVICE = "/agentplane.environments.v1.EnvironmentService/"
-_ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
-    f"{_ENVIRONMENT_SERVICE}ListEnvironments",
-    f"{_ENVIRONMENT_SERVICE}GetEnvironment",
-    f"{_ENVIRONMENT_SERVICE}GetEnvironmentByName",
-    f"{_ENVIRONMENT_SERVICE}WatchEnvironment",
-    f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
-)
-# Storage pool reads, which Environments Actions also make as the caller.
-_ENVIRONMENT_SERVICE_POOL_READS = (f"{_ENVIRONMENT_SERVICE}GetStoragePool", f"{_ENVIRONMENT_SERVICE}ListStoragePools")
+# Delegation covers every EnvironmentService Action method; these are the methods it covers besides those.
+_ENVIRONMENT_SERVICE_DELEGATED_METHODS = ("/agentplane.environments.v1.EnvironmentService/WatchEnvironment",)
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
 # Service requesters whose sends may wake an Environment: the App, Action-attributed sends (the Actions
 # broker grant), and the Session Dispatcher's own mailbox notices.
@@ -91,12 +83,9 @@ def environment_service_authority(
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
     """Compose only the EnvironmentService slice of the Gateway's existing grants. Environments and Sessions groups
-    offer each Action as the caller and as the Action Service; this grants neither Environment creation, deletion nor
-    Volume calls as the caller, so the Environment Service refuses those."""
+    offer each Action as the caller and as the Action Service. Environment creation, deletion and Volume calls accept
+    only a direct service caller, so the Environment Service refuses them as the caller."""
     environments = env.actions.environments is not None
-    delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
-    if environments:
-        delegated_methods.extend(_ENVIRONMENT_SERVICE_POOL_READS)
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its Environment grants and registrations name.
@@ -112,7 +101,8 @@ def environment_service_authority(
         wake_executors=frozenset({SESSIONS_URI}),
         service_delegation=(
             delegation_pb2.ServiceDelegation(
-                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=delegated_methods
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
+                methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS,
             )
             if delegate_to_actions
             else None
@@ -320,6 +310,7 @@ def mount_settings(
             else None
         ),
         storage_pool_writers=sorted(env.storage_pool_writers),
+        identity_binders=sorted(env.identity_binders),
     )
     environments_settings = config_pb2.Settings(
         environment_service=serving,

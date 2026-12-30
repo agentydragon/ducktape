@@ -86,10 +86,19 @@ a difference fails the job after publishing; on a pull request it is also report
 comment. A difference means either stale committed manifests, which
 `//cluster/cdk8s:test_generate_manifests` reports too, or a defect in this pipeline.
 
+## Lag
+
+`rendered-branch-lag-exporter` in `monitoring` (`cluster/exporters/rendered_branch_lag`)
+exports `rendered_branch_lag_seconds`: the age of the oldest `devel` commit that no render
+records, 0 when `rendered` is caught up. It grows whatever stopped the render: a failed or
+hung workflow, a publisher refusing a hand edit, or Actions not running.
+
+A commit that skips CI stays unrendered until the next push and counts toward the lag.
+
 ## Not done yet
 
-- Nothing alerts when `rendered` falls behind `devel`. A failed render or publish on
-  `devel` stops deploys until the next push succeeds.
+- No alert on `rendered_branch_lag_seconds` yet (§ Lag); a failed render or publish on
+  `devel` stops deploys silently until the next push succeeds.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.

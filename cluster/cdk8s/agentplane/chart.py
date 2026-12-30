@@ -207,6 +207,7 @@ def environment_chart(
         database_url=Database.ACTIONS.url(chart, namespace=env.namespace),
         history=history_service.service(env.namespace),
         dispatcher=session_dispatcher.sessions_service(env.namespace),
+        egress=egress.admin(env.namespace),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_adminpb"
@@ -39,24 +41,17 @@ func newAdminServer(
 	options admin.ServiceOptions,
 	authentication *identity.Authenticator,
 	index *policy.Index,
+	identities auth.IdentityUIDReader,
 ) (*adminServer, error) {
-	rulesMethods := auth.Methods{
-		egressrulespb.EgressRulesService_GetRules_FullMethodName: auth.AnySubject(authentication),
-	}
 	methods := auth.HealthMethods()
-	methods[discovery.Method] = auth.AnySubject(authentication)
-	maps.Copy(methods, rulesMethods)
-	// The forward listener's TLS identity, admitting certificate-free TLS for probes.
-	// Rules and Admin retain their separate per-method authentication policies.
-	credentials := listener.ServerCredentials
-	if c.adminGRPCEnabled() {
-		credentials = listener.ServerCredentialsWithServices
-	}
-	transportCredentials, err := credentials(c.settings.GetForward(), peertls.EgressProxyURI)
+	methods[egressrulespb.EgressRulesService_GetRules_FullMethodName] = auth.AnySubject(authentication)
+	// The Action Service reads reflection as itself to offer these APIs' Actions.
+	reflection, err := auth.AnySubject(authentication).AllowServiceCallers([]string{peertls.ActionsURI})
 	if err != nil {
 		return nil, err
 	}
-	serverOptions := []grpc.ServerOption{grpc.Creds(transportCredentials)}
+	methods[discovery.Method] = reflection
+	apis := []*grpc.ServiceDesc{&egressrulespb.EgressRulesService_ServiceDesc}
 	var service *admin.Service
 	if c.adminGRPCEnabled() {
 		adminMethods, err := admin.Methods(c.settings.GetAdminGrpcServiceCallers())
@@ -64,19 +59,31 @@ func newAdminServer(
 			return nil, err
 		}
 		maps.Copy(methods, adminMethods)
+		apis = append(apis, &egressadminpb.EgressAdminService_ServiceDesc)
 		service = admin.NewService(options)
 	}
-	serverOptions = append(serverOptions, methods.ServerOptions(0)...)
-	serverOptions = append(serverOptions, grpctracing.ServerOption())
+	if settings := c.settings.GetServiceDelegation(); settings != nil {
+		delegation := auth.ServiceDelegationFromConfig(settings, apis...)
+		if methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities); err != nil {
+			return nil, fmt.Errorf("configure egress service delegation: %w", err)
+		}
+	}
+	// The forward listener's TLS identity, admitting certificate-free TLS for probes. Each method keeps its own
+	// authentication policy, so a verified service certificate reaches only the methods that list its service.
+	transportCredentials, err := listener.ServerCredentialsWithServices(c.settings.GetForward(), peertls.EgressProxyURI)
+	if err != nil {
+		return nil, err
+	}
+	serverOptions := append(methods.ServerOptions(0), grpc.Creds(transportCredentials), grpctracing.ServerOption(), grpc.ChainUnaryInterceptor(actionstatus.Mark))
 	server := grpc.NewServer(serverOptions...)
 	// Readiness is live policy and acknowledged admission writes; liveness is the process answering.
 	healthpb.RegisterHealthServer(server, probes.NewReadiness(admin.Readiness(options.Index, options.HistoryHealth)))
 	egressrulespb.RegisterEgressRulesServiceServer(server, rules.NewService(index))
-	if err := discovery.Register(server, &egressrulespb.EgressRulesService_ServiceDesc); err != nil {
-		return nil, err
-	}
 	if service != nil {
 		egressadminpb.RegisterEgressAdminServiceServer(server, service)
+	}
+	if err := discovery.Register(server, apis...); err != nil {
+		return nil, err
 	}
 	return &adminServer{server: server, service: service}, nil
 }

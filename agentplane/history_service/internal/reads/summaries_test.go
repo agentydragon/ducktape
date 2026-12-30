@@ -117,7 +117,6 @@ func TestSummaryPreservesUnknownPlacementFields(t *testing.T) {
 
 func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 	f := newFixture(t)
-	text := func(document string) *string { return &document }
 	attached, err := proto.Marshal(&sessionpb.Attached{LastCursor: 3})
 	if err != nil {
 		t.Fatal(err)
@@ -125,23 +124,18 @@ func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 	for _, test := range []struct {
 		name       string
 		attached   []byte
-		end        *string
+		ended      bool
 		wantStatus historypb.FeedStatus
-		wantError  string
 		wantCursor uint64
 	}{
 		{name: "no attachment yet", wantStatus: historypb.FeedStatus_FEED_STATUS_UNSPECIFIED},
 		{name: "running", attached: attached, wantStatus: historypb.FeedStatus_FEED_STATUS_ACTIVE, wantCursor: 3},
-		{name: "ended cleanly", attached: attached, end: text("{}"), wantStatus: historypb.FeedStatus_FEED_STATUS_ENDED, wantCursor: 3},
-		{
-			name: "failed", attached: attached, end: text(`{"message": "test rejection"}`),
-			wantStatus: historypb.FeedStatus_FEED_STATUS_FAILED, wantError: "test rejection", wantCursor: 3,
-		},
+		{name: "ended", attached: attached, ended: true, wantStatus: historypb.FeedStatus_FEED_STATUS_ENDED, wantCursor: 3},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			sessionID := f.session(t, f.history, environmentName("feed-"))
-			if _, err := f.db.Exec(`UPDATE session_history_summary SET attached = $2, "end" = $3::jsonb WHERE session_id = $1`,
-				sessionID, test.attached, test.end); err != nil {
+			if _, err := f.db.Exec(`UPDATE session_history_summary SET attached = $2, ended = $3 WHERE session_id = $1`,
+				sessionID, test.attached, test.ended); err != nil {
 				t.Fatal(err)
 			}
 
@@ -150,8 +144,8 @@ func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if got.FeedStatus != test.wantStatus || got.GetFeedError() != test.wantError || (got.FeedError != nil) != (test.wantError != "") {
-				t.Fatalf("feed status %v error %v, want %v %v", got.FeedStatus, got.FeedError, test.wantStatus, test.wantError)
+			if got.FeedStatus != test.wantStatus || got.FeedError != nil {
+				t.Fatalf("feed status %v error %v, want %v", got.FeedStatus, got.FeedError, test.wantStatus)
 			}
 			if (got.Attached != nil) != (test.wantCursor != 0) || got.Attached.GetLastCursor() != test.wantCursor {
 				t.Fatalf("attached = %v", got.Attached)

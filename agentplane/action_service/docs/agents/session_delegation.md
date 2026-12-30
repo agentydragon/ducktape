@@ -90,6 +90,13 @@ Creation grants nothing. To open a Session there, use `sessions/CreateSession` w
 yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those
 grants, ask for the `action_service` profile if the Action allows it, or ask the operator for a grant.
 
+## Change an Environment's Identity or a storage pool
+
+`environments/SetEnvironmentIdentity` and the storage pool writes `environments/CreateStoragePool`,
+`UpdateStoragePool` and `DeleteStoragePool` refuse your own Identity. Request them with the `action_service`
+profile; an operator reviews each one. A pool the deployment declares through the Agentplane Crossplane provider
+returns to its declaration after an update and comes back after a delete. To change one, ask the operator.
+
 ## Discover the tools and an existing target
 
 For MCP, call `tools/list` on the current connection and use the offered tools' current input
@@ -350,6 +357,12 @@ the turn: continue with its last entry's cursor as `after_cursor`, keeping `kind
 turn's `completed_cursor`. `removed` lists ranges History no longer retains; report any missing
 coverage.
 
+When the rendered Session looks wrong, such as an item that is missing, duplicated or out of order,
+debug from History's raw records. `history__ReadSessionObservations` pages committed entries as
+cursor and kind only. `history__ReadEntityEvidence` lists the observations one view entity was folded
+from, under the summary's `projection_epoch`; `history__ReadNativeFrames` reads the native harness
+frames behind one of them. Report what you found to the operator; these reads change nothing.
+
 For another instruction, submit a new command UUID and wait from the cursor you already read.
 Inputs can share a turn, so correlate delivery by command ID. Preserve coverage, gaps, and errors
 when interpreting partial reads.
@@ -390,6 +403,11 @@ see `agentplane session-dispatcher --help`.
 - To reconcile several commands of one Session, page its receipts newest first with
   `sessions__ListSessionDispatches`, then read exact receipts with `sessions__BatchGetDispatches`.
   A `not_found` result does not show that a command was never accepted.
+- `sessions__CloseSession` takes `session_id`. Close a worker Session once you are done with it: it
+  stops taking input, holds queued commands, cancels its subscriptions and interrupts a running turn.
+- `sessions__ReopenSession` takes `session_id` and reopens a closed Session you run as or control:
+  its held commands resume in order. Subscriptions cancelled on close stay cancelled; create them
+  again. An archived Session stays closed.
 
 ## Read the outcome at the right level
 

@@ -57,8 +57,9 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 from agentplane.egress.config_pb2 import APIServer, DecisionWatchQueues, Postgres, Settings, UpstreamPools
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
+from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2
-from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI
+from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI
 from agentplane.proto import database_pool_pb2
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import actions, database, llm_ingress, policy_controller, session_dispatcher, workload_tls
@@ -589,7 +590,14 @@ class Egress(Construct):
             idle_timeout=duration_pb2.Duration(seconds=IDLE_TIMEOUT_SECONDS),
             read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
-            admin_grpc_service_callers=[APP_URI],
+            # The egress_admin group's Action Service profile reads every caller's decisions.
+            admin_grpc_service_callers=[APP_URI, *([ACTIONS_URI] if env.actions.egress_admin is not None else [])],
+            # The egress groups run their Actions as their caller through the Action Service.
+            service_delegation=delegation_pb2.ServiceDelegation(
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+            )
+            if actions.egress_service_delegation_enabled(env)
+            else None,
             ca_cert="/etc/agentplane-egress/ca/tls.crt",
             ca_key="/etc/agentplane-egress/ca/tls.key",
             upstream_ca_file=f"{_UPSTREAM_CA_DIR}/{CA_BUNDLE_KEY}",
@@ -819,6 +827,11 @@ class Egress(Construct):
                 ),
                 Pods.for_app(namespace=namespace, name="app").admit(self.admin.pod_port),
                 self.proxy.pods.admit(self.admin.pod_port),
+                *(
+                    [actions.service(namespace).pods.admit(self.admin.pod_port)]
+                    if actions.egress_service_delegation_enabled(self.env)
+                    else []
+                ),
             ],
             egress=[
                 database.egress(self.env),

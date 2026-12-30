@@ -139,6 +139,7 @@ flowchart LR
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
     actions -->|Actions SVID mTLS: QueryActionRequests as itself or with Action provenance| actions
     app -->|service SVID mTLS: admin reads| egress
+    actions -->|Actions SVID mTLS: egress Action reads; typed envelope for delegation| egress
     app --> k8s
     sdk_services -->|OTLP/gRPC| alloy
     app -->|browser trace relay: OTLP/HTTP| alloy
@@ -156,7 +157,7 @@ flowchart LR
     sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     actions -->|Action Pods| k8s
-    actions -->|policy watches, workload credential resolution: Actions SVID mTLS| policy
+    actions -->|policy watches, workload credential resolution, policy-group writes: Actions SVID mTLS; policy-group reads: typed envelope for delegation| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     llm -->|Identity and route-grant watches, workload credential resolution: LLM ingress SVID mTLS| policy
     hs -->|History SVID mTLS: check native journal exporter| dispatcher
@@ -790,7 +791,8 @@ flowchart LR
     actionBoxes[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdminService mTLS gRPC :8081; App SVID| egress
-    actions -->|policy watches, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
+    actions -->|Rules and EgressAdminService Actions mTLS gRPC :8081; Actions SVID; typed envelope for delegation| egress
+    actions -->|policy watches, workload credential resolution, policy-group writes: Actions SVID mTLS; policy-group reads: typed envelope for delegation| policy[PolicyService]
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     policy -->|issue workload Certificates and reconcile native grants| k8s
     egress -->|credential Secret watches and impersonated API requests| k8s
@@ -820,7 +822,9 @@ Rules, ModelConfig, History, Environments and telemetry share the local gRPC lis
 service prefixes select independent upstream connections and authentication.
 
 EgressAdminService admits only the exact configured service identities over mTLS. The App presents
-`spiffe://agentplane/app`; bearer credentials cannot authenticate its admin reads.
+`spiffe://agentplane/app`; bearer credentials cannot authenticate its admin reads. The Action Service presents
+`spiffe://agentplane/actions` for the egress Actions: as itself under its own profile, or with a typed delegation
+envelope on the Action methods.
 
 Action command/build boxes present their own registration's SVID, subject their caller's
 Identity; Haku UI/Anki present their standing records' SVIDs, subject `haku-ui`. Their
@@ -871,13 +875,15 @@ flowchart LR
 The Policy TLS listener verifies client SVIDs against the workload CA and grants the exact App SVID
 separate reader and writer authority. App→Policy presents the App SVID over verified mTLS.
 PolicyService accepts only service SVIDs; bearers, workload SVIDs and delegation envelopes are refused.
-Egress Admin admits only configured service SVIDs, and the App uses its SVID over mTLS. The forward proxy continues
+Egress Admin admits only configured service SVIDs, and the App uses its SVID over mTLS. Its Action methods also
+admit the Action Service carrying a typed delegation envelope. The forward proxy continues
 to authenticate workload Identities independently of its admin API.
 
 ```mermaid
 flowchart LR
     app[App service] -->|App SVID only: reader and writer grants| policy[Policy Service]
     app -->|App SVID mTLS only: admin read methods| admin[Egress Admin]
+    actions[Action Service] -->|Actions SVID mTLS, as itself or with typed delegation: Action methods| admin
     workload[Workload Identity SVID] -.->|existing workload authentication| proxy[Egress forward proxy]
 ```
 

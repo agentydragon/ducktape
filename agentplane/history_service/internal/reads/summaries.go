@@ -3,7 +3,6 @@ package reads
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -120,7 +119,7 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 
 	var summaries []*historypb.SessionSummary
 	for _, row := range rows {
-		sessionID, attached, end := row.ID, row.Attached, row.End
+		sessionID, attached := row.ID, row.Attached
 		summary := &historypb.SessionSummary{
 			SessionId: sessionID.String(), CommittedCursor: uint64(row.LastCursor), FoldedThrough: uint64(row.ThroughCursor.Int64),
 			FirstEventAt: timestamp(row.FirstEventAt), LastEventAt: timestamp(row.LastEventAt), LastModelActivityAt: timestamp(row.LastModelActivityAt), IdleSince: timestamp(row.IdleSince),
@@ -134,8 +133,9 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 			if err := proto.Unmarshal(attached, summary.Attached); err != nil {
 				return nil, fmt.Errorf("attachment of Session %s: %w", sessionID, err)
 			}
-			if summary.FeedStatus, summary.FeedError, err = feedStatus(end); err != nil {
-				return nil, fmt.Errorf("end of Session %s: %w", sessionID, err)
+			summary.FeedStatus = historypb.FeedStatus_FEED_STATUS_ACTIVE
+			if row.Ended.Bool {
+				summary.FeedStatus = historypb.FeedStatus_FEED_STATUS_ENDED
 			}
 		}
 		summaries = append(summaries, summary)
@@ -148,23 +148,4 @@ func timestamp(at sql.NullTime) *timestamppb.Timestamp {
 		return nil
 	}
 	return timestamppb.New(at.Time)
-}
-
-// feedStatus reads the stored end of a feed: NULL while it runs, `{}` when it ended cleanly, or the failure.
-func feedStatus(end []byte) (historypb.FeedStatus, *string, error) {
-	if end == nil {
-		return historypb.FeedStatus_FEED_STATUS_ACTIVE, nil, nil
-	}
-	var failure map[string]string
-	if err := json.Unmarshal(end, &failure); err != nil {
-		return 0, nil, err
-	}
-	if len(failure) == 0 {
-		return historypb.FeedStatus_FEED_STATUS_ENDED, nil, nil
-	}
-	message, found := failure["message"]
-	if !found {
-		return 0, nil, fmt.Errorf("failure without a message: %s", end)
-	}
-	return historypb.FeedStatus_FEED_STATUS_FAILED, &message, nil
 }

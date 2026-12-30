@@ -2643,6 +2643,7 @@ data:
     admin_listen_address: 0.0.0.0:8081
     admin_grpc_service_callers:
       - spiffe://agentplane/app
+      - spiffe://agentplane/actions
     ca_cert: /etc/agentplane-egress/ca/tls.crt
     ca_key: /etc/agentplane-egress/ca/tls.key
     upstream_ca_file: /etc/agentplane-egress/upstream-ca/ca-certificates.crt
@@ -2682,6 +2683,9 @@ data:
     database_operation_timeout: 2s
     pgcancel_worker_limit: 32
     watch_write_timeout: 5s
+    service_delegation:
+      actors:
+        - spiffe_id: spiffe://agentplane/actions
 immutable: false
 ---
 apiVersion: v1
@@ -3533,6 +3537,14 @@ spec:
         - ports:
             - port: "8081"
               protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: actions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -4152,17 +4164,11 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       methods:
-        - /agentplane.history_service.HistoryService/ReadSessionEvents
-        - /agentplane.history_service.HistoryService/ListSessionTurns
-        - /agentplane.history_service.HistoryService/ReadEventBodies
         - /agentplane.history_service.HistoryService/FollowSession
         - /agentplane.history_service.HistoryService/ReadSessionObservations
-        - /agentplane.history_service.HistoryService/GetSessionSummary
-        - /agentplane.history_service.HistoryService/BatchGetSessionSummaries
         - /agentplane.history_service.HistoryService/ReadSessionViewEntities
         - /agentplane.history_service.HistoryService/ReadEntityEvidence
         - /agentplane.history_service.HistoryService/ReadNativeFrames
-        - /agentplane.history_service.HistoryService/FindSessions
         - /agentplane.history_service.HistoryService/WatchSessionSummaries
     rpc:
       listen_address: 0.0.0.0:8080
@@ -7289,8 +7295,9 @@ data:
     Use the Identity and policy namespace from `agentplane egress rules`.
     `kubectl auth whoami` identifies the impersonated account. PolicyService
     [requires an Identity subject](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy/SPEC.md#grants)
-    even for a PolicySet granting use of that account. Discover existing sets with
-    `kubectl get policysets -n <policy-namespace>` if allowed, otherwise ask the operator.
+    even for a PolicySet granting use of that account. Find existing sets with `policy__ListPolicySetNames`
+    and read one with `policy__GetPolicySet` (`policy/ListPolicySetNames` and `policy/GetPolicySet` from a
+    shell). Submit them under your caller profile: they run as your Identity.
 
     Apply the binding with `kubernetes_admin` `resources_create_or_update`, using its discovered
     argument schema. Identity, `PolicySet` and `PolicyBinding` are PolicyService records that Kubernetes
@@ -7467,6 +7474,13 @@ data:
     Creation grants nothing. To open a Session there, use `sessions/CreateSession` with that Identity UID. As
     yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those
     grants, ask for the `action_service` profile if the Action allows it, or ask the operator for a grant.
+
+    ## Change an Environment's Identity or a storage pool
+
+    `environments/SetEnvironmentIdentity` and the storage pool writes `environments/CreateStoragePool`,
+    `UpdateStoragePool` and `DeleteStoragePool` refuse your own Identity. Request them with the `action_service`
+    profile; an operator reviews each one. A pool the deployment declares through the Agentplane Crossplane provider
+    returns to its declaration after an update and comes back after a delete. To change one, ask the operator.
 
     ## Discover the tools and an existing target
 
@@ -7728,6 +7742,12 @@ data:
     turn's `completed_cursor`. `removed` lists ranges History no longer retains; report any missing
     coverage.
 
+    When the rendered Session looks wrong, such as an item that is missing, duplicated or out of order,
+    debug from History's raw records. `history__ReadSessionObservations` pages committed entries as
+    cursor and kind only. `history__ReadEntityEvidence` lists the observations one view entity was folded
+    from, under the summary's `projection_epoch`; `history__ReadNativeFrames` reads the native harness
+    frames behind one of them. Report what you found to the operator; these reads change nothing.
+
     For another instruction, submit a new command UUID and wait from the cursor you already read.
     Inputs can share a turn, so correlate delivery by command ID. Preserve coverage, gaps, and errors
     when interpreting partial reads.
@@ -7768,6 +7788,11 @@ data:
     - To reconcile several commands of one Session, page its receipts newest first with
       `sessions__ListSessionDispatches`, then read exact receipts with `sessions__BatchGetDispatches`.
       A `not_found` result does not show that a command was never accepted.
+    - `sessions__CloseSession` takes `session_id`. Close a worker Session once you are done with it: it
+      stops taking input, holds queued commands, cancels its subscriptions and interrupts a running turn.
+    - `sessions__ReopenSession` takes `session_id` and reopens a closed Session you run as or control:
+      its held commands resume in order. Subscriptions cancelled on close stay cancelled; create them
+      again. An archived Session stays closed.
 
     ## Read the outcome at the right level
 
@@ -7859,6 +7884,8 @@ data:
     Inspect the response status and `x-agentplane-egress` header. The JSON object identifies its source and a reason
     such as `no-rule`, `placeholder-unresolved`, `credential-unavailable`, or `unavailable`.
     Re-read your effective rules and compare the actual destination, method, path, and presentation.
+    `egress_admin__ListDecisions` with your `identity_uid` lists the proxy's recent decisions for you, each with the rule that
+    admitted it or the reason it refused.
     A downstream service can separately reject authentication or authorization after egress succeeds.
     For a Git smart HTTP request, `protocol-content-encoding-unsupported` means the proxy rejected
     the request encoding. Fetch requests may use gzip; push requests must be uncompressed.
@@ -7903,6 +7930,10 @@ data:
     ## Reference
 
     - `agentplane egress rules --json`: Your current destinations, request scopes, credential identities, and presentation targets.
+    - Action `egress_rules__GetRules`: the same response, for a caller without a shell.
+    - Action `egress_admin__ListDecisions` (`egress_admin/ListDecisions`) with your `identity_uid`: the requests the proxy
+      allowed or refused for you. `egress_admin__GetHealth` reads the proxy's readiness. Submit them under your caller
+      profile: they run as your Identity.
   index.md: |
     # Agentplane guides
 
@@ -10792,6 +10823,28 @@ data:
         available: true
         caller_profile_id: caller_identity
         service_profile_id: action_service
+      egress_admin:
+        title: Egress decisions and health
+        description: "Read the egress proxy's health and the requests it allowed or refused: the caller Identity's own, or under the Action Service profile any caller's."
+        executor:
+          description: Uses the authority selected for the Action. See its allowed execution profiles.
+          executor_kind: EXECUTOR_KIND_GRPC
+          endpoint: egress
+          service: agentplane.egress.EgressAdminService
+        available: true
+        caller_profile_id: caller_identity
+        service_profile_id: action_service
+      egress_rules:
+        title: Egress rules
+        description: Read the hosts, methods and paths the caller Identity's egress policies let it reach, and its credential placeholders.
+        executor:
+          description: Uses the authority selected for the Action. See its allowed execution profiles.
+          executor_kind: EXECUTOR_KIND_GRPC
+          endpoint: egress
+          service: agentplane.egress.EgressRulesService
+        available: true
+        caller_profile_id: caller_identity
+        service_profile_id: action_service
       environments:
         title: Environments
         description: Find, refresh, and resume existing environments using each Action's selected authority.
@@ -11025,6 +11078,17 @@ data:
             pods_exec: shell.pods_exec
           executor_kind: EXECUTOR_KIND_MCP
         available: true
+      policy:
+        title: Policy
+        description: Read Identities and policy records as the caller Identity. Writes, grants included, run only under the Action Service profile.
+        executor:
+          description: Uses the authority selected for the Action. See its allowed execution profiles.
+          executor_kind: EXECUTOR_KIND_GRPC
+          endpoint: policy
+          service: agentplane.policy.v1.PolicyService
+        available: true
+        caller_profile_id: caller_identity
+        service_profile_id: action_service
       sandbox:
         title: Sandbox
         description: Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A sandbox reaches what its caller's egress bindings allow and is admitted back to this service as that same caller, so it confers no authority the caller did not hold.
@@ -11206,11 +11270,29 @@ data:
           key_file: /run/agentplane/workload-tls/tls.key
           client_uri: spiffe://agentplane/actions
         request_timeout: 40s
+      egress:
+        target: egress-admin.agentplane-staging.svc.cluster.local:8081
+        tls:
+          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+          server_uri: spiffe://agentplane/egress-proxy
+          cert_file: /run/agentplane/workload-tls/tls.crt
+          key_file: /run/agentplane/workload-tls/tls.key
+          client_uri: spiffe://agentplane/actions
+        request_timeout: 40s
       history:
         target: history-service.agentplane-staging.svc.cluster.local:8080
         tls:
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
           server_uri: spiffe://agentplane/history-ingress
+          cert_file: /run/agentplane/workload-tls/tls.crt
+          key_file: /run/agentplane/workload-tls/tls.key
+          client_uri: spiffe://agentplane/actions
+        request_timeout: 40s
+      policy:
+        target: policy-controller.agentplane-staging.svc.cluster.local:8083
+        tls:
+          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+          server_uri: spiffe://agentplane/policy-controller
           cert_file: /run/agentplane/workload-tls/tls.crt
           key_file: /run/agentplane/workload-tls/tls.key
           client_uri: spiffe://agentplane/actions
@@ -11395,6 +11477,14 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8081"
               protocol: TCP
     - toFQDNs:
         - matchName: fcm.googleapis.com
@@ -15996,9 +16086,11 @@ data:
       - spiffe://agentplane/sessions
       - spiffe://agentplane/threads
     writer_services:
+      - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/crossplane-provider-agentplane
     policy_manager_services:
+      - spiffe://agentplane/actions
       - spiffe://agentplane/crossplane-provider-agentplane
     workload_writer_namespaces:
       environment_controller:
@@ -16063,6 +16155,9 @@ data:
       spiffe:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     watch_write_timeout: 5s
+    service_delegation:
+      actors:
+        - spiffe_id: spiffe://agentplane/actions
 immutable: false
 ---
 apiVersion: v1

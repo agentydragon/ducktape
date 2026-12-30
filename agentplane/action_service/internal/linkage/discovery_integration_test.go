@@ -194,11 +194,28 @@ func TestAServerWhoseMetadataCannotBeUsedCannotBeLinked(t *testing.T) {
 	f := newFixture(t)
 	silent := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(silent.Close)
+	badScope := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/.well-known/oauth-protected-resource/mcp" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"resource": "http://" + r.Host + "/mcp", "authorization_servers": []string{"http://" + r.Host},
+			"scopes_supported": []string{"test-read", "test\x00scope"},
+		})
+	}))
+	t.Cleanup(badScope.Close)
 	unreachable := "http://" + listenertest.RefusingAddress(t)
 	for name, server := range map[string]*actionconfig.McpServer{
 		"no metadata and no configured endpoints": {
 			ServerId: new(testServer), ServerUrl: new(silent.URL + "/mcp"),
 			ClientId: new("test-client"), RedirectUri: new("https://test-actions.example/callback"),
+		},
+		"a scope that is not an RFC 6749 scope-token": {
+			ServerId: new(testServer), ServerUrl: new(badScope.URL + "/mcp"), ClientId: new("test-client"),
+			RedirectUri: new("https://test-actions.example/callback"), AuthorizationEndpoint: new("https://test-configured.example/authorize"),
+			TokenEndpoint: new("https://test-configured.example/token"),
 		},
 		"unreachable": {
 			ServerId: new(testServer), ServerUrl: new(unreachable + "/mcp"), ClientId: new("test-client"),

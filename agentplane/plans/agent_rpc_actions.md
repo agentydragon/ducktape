@@ -5,29 +5,20 @@ Remove candidates here as they land.
 
 ## P1: keep work moving between Sessions
 
-Egress needs a new endpoint and [Action group](../action_service/README.md#direct-tools).
-
-| Service and candidate RPCs                                                          | Agent task and first check                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Egress](../egress/api/egress_rules.proto): `GetRules`                              | Check the caller's permitted routes and credential placeholders before an external call. Requires a verified caller path to this service. Never return credentials or the bridge's own rules. |
-| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Use caller-scoped reads for policy and progress. Review cancellation separately as a write. Test withdrawal racing execution.                                                                 |
+| Service and candidate RPCs                                                          | Agent task and first check                                                                                                    |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Use caller-scoped reads for policy and progress. Review cancellation separately as a write. Test withdrawal racing execution. |
 
 ## P2: address narrower gaps when a caller needs them
 
-- History: keep raw frames and projection debugging out of routine tools.
 - Environments: review `SuspendEnvironment`, `SetEnvironmentIdleSuspend` and
   `SetEnvironmentWakeOnSend` separately because other Sessions may share the target.
-  Delegate `GetRuntimeDiagnostics` in `_ENVIRONMENT_SERVICE_DELEGATED_METHODS`
-  (`cluster/cdk8s/agentplane/environment_controller.py`) once staging pins an Environments
-  image whose CEL allowlist names it.
-- Dispatcher: `CloseSession` for worker cleanup. Delegate `ReopenSession` in `control_plane_workload.py`'s
-  Dispatcher delegation list, with its [guide](../action_service/docs/agents/session_delegation.md) entry,
-  once staging pins a control-plane image whose settings check accepts admission methods there.
-  Keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
-- [Policy](../policy/api/policy_service.proto): `ListPolicySetNames`, `GetPolicySet`,
-  `GrantIdentityPolicyBinding` and `RevokeIdentityPolicyBinding` belong to the existing
+- Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
+- [Policy](../policy/api/policy_service.proto): annotate `CreatePolicySet` and `UpdatePolicySet` once the
+  [schema generator](../action_service/internal/serviceexec/schema.go) handles map and `Struct` fields
+  ([#29287](https://github.com/agentydragon/ducktape/pull/29287)). Grant listing, expiry updates and
+  their approval belong to the
   [permission request track](task_dag.md#agent_permission_requests--request-and-manage-permissions-on-an-identity).
-  Its approval and discovery decisions govern these calls.
 
 ## Publishing a candidate
 

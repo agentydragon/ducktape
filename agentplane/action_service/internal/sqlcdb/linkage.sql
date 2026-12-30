@@ -70,12 +70,12 @@ FROM mcp_linkage_flow WHERE state_hash = $1 FOR UPDATE;
 UPDATE mcp_linkage_flow SET consumed_at = $2 WHERE id = $1;
 
 -- name: SaveToken :one
-INSERT INTO mcp_oauth_token_state (id, server_id, access_token, refresh_token, token_type, scope, expires_at,
+INSERT INTO mcp_oauth_token_state (id, server_id, access_token, refresh_token, token_type, expires_at,
     token_revision, updated_at, refresh_failure_count)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, 0)
+VALUES ($1, $2, $3, $4, $5, $6, 1, $7, 0)
 ON CONFLICT (server_id) DO UPDATE SET access_token = excluded.access_token,
     refresh_token = COALESCE(excluded.refresh_token, mcp_oauth_token_state.refresh_token),
-    scope = excluded.scope, expires_at = excluded.expires_at,
+    expires_at = excluded.expires_at,
     token_revision = mcp_oauth_token_state.token_revision + 1, refresh_claim_id = NULL,
     refresh_claim_expires_at = NULL, refresh_failure_count = 0, refresh_failure_action = NULL,
     refresh_retry_at = NULL, refresh_failure_error = NULL

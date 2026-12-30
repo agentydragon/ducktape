@@ -23,7 +23,6 @@ from agentplane.egress.sidecar.config_pb2 import PlatformRoutes, Proxy, ProxyTra
 from agentplane.env.config import CA_BUNDLE, JAVA_TRUST_STORE
 from cluster.cdk8s.agentplane import egress, telemetry
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.kubernetes_grants import RoleBindingGrant, RoleRef
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
@@ -47,8 +46,6 @@ _JAVA_TRUST_STORE_PATH = JAVA_TRUST_STORE
 # Configuration files for the box's tools, one key each, mounted file by file.
 TOOL_CONFIG_MAP_NAME = "environment-tool-config"
 TOOL_CONFIG_READER_ROLE_NAME = "agentplane-environment-tool-config-reader"
-# The grant catalog entry and the PolicySet that let an Environment read the tool config.
-TOOL_CONFIG_GRANT = "environment-tool-config"
 _TOOL_CONFIG_VOLUME_NAME = "tool-config"
 _BAZELRC_KEY = "bazel.bazelrc"
 PROXY_VAR_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
@@ -136,10 +133,6 @@ def add_tool_config(scope: Construct, env: Environment) -> None:
         metadata=ApiObjectMetadata(name=TOOL_CONFIG_READER_ROLE_NAME, namespace=env.namespace),
         rules=[RolePolicyRule(resources=[tool_config], verbs=["get"])],
     )
-
-
-def tool_config_grant(namespace: str) -> RoleBindingGrant:
-    return RoleBindingGrant(namespace=namespace, role_ref=RoleRef(kind="Role", name=TOOL_CONFIG_READER_ROLE_NAME))
 
 
 def workload_security_context() -> k8s.SecurityContext:

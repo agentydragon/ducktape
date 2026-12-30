@@ -528,13 +528,17 @@ With the Environment Service's `service_deleters` grant, an approved request can
 an Environment created by any service.
 It does not suspend the Environment or delete its Identity or Volumes.
 
+`environments/SetEnvironmentIdentity` and the pool writes `CreateStoragePool`, `UpdateStoragePool` and
+`DeleteStoragePool` refuse every caller Identity. They run only under a service profile whose SVID the
+Environment Service lists in `identity_binders` or `storage_pool_writers`.
+
 Storage Actions use the same profile selection as other `environments` Actions. Without
 a configured allowlist, they delegate to the recorded caller Identity.
 The Environment Service checks the selected principal's grants on every call.
 Use the pool UID returned by `ListStoragePools` or `GetStoragePool` (by name) for
 `CreateVolume`. The other Volume Actions are `GetVolume`, `ListVolumes` and
 `DeleteVolume`. Each list accepts the previous page's `next_after_uid` as `after_uid`.
-These Actions grant no streaming, pool mutation or attachment capability.
+These Actions grant no streaming or attachment capability.
 
 Review a creation as a single request with a caller-minted UUID, immutable pool UID, purpose,
 layout and exact positive byte count. For example:

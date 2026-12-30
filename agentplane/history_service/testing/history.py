@@ -48,8 +48,8 @@ class History:
     async def open(
         self, session_id: UUID, *, environment_name: str | None = None, environment_namespace: str | None = None
     ) -> None:
-        """Bind the Session to the test writer unless a writer already pushed it."""
-        if await self._writer(session_id) is not None:
+        """Bind the Session to the test writer unless this History already bound it."""
+        if session_id in self._writers:
             return
         writer = self.service.default_writer
         if environment_name is not None:
@@ -86,7 +86,7 @@ class History:
         else:
             attached = self._attached.get(session_id)
         committed = await self.service.push(
-            session_id, entries, writer=await self._bound_writer(session_id), attached=attached
+            session_id, entries, writer=self._bound_writer(session_id), attached=attached
         )
         await self._folded(session_id, committed, attached)
 
@@ -94,9 +94,7 @@ class History:
         """Announce the runner's snapshot. A snapshot ahead of the Session's entries is stored once they cover it."""
         snapshot = self._snapshot(session_id, attached)
         self._attached[session_id] = snapshot
-        committed = await self.service.push(
-            session_id, [], writer=await self._bound_writer(session_id), attached=snapshot
-        )
+        committed = await self.service.push(session_id, [], writer=self._bound_writer(session_id), attached=snapshot)
         await self._folded(session_id, committed, snapshot)
 
     @staticmethod
@@ -138,21 +136,8 @@ class History:
                 raise ValueError(f"create Session {session_id} before fencing its ingress")
             yield
 
-    async def _writer(self, session_id: UUID) -> ServiceAccountRef | None:
-        async with self.engine.connect() as connection:
-            row = (
-                await connection.execute(
-                    text("SELECT writer_namespace, writer_name FROM session_history WHERE id = :id"), {"id": session_id}
-                )
-            ).first()
-        if row is None:
-            return None
-        if row.writer_namespace is None or row.writer_name is None:
-            return self._writers.get(session_id)
-        return ServiceAccountRef(namespace=row.writer_namespace, name=row.writer_name)
-
-    async def _bound_writer(self, session_id: UUID) -> ServiceAccountRef:
-        writer = self._writers.get(session_id) or await self._writer(session_id)
+    def _bound_writer(self, session_id: UUID) -> ServiceAccountRef:
+        writer = self._writers.get(session_id)
         if writer is None:
             raise ValueError("record the Session first")
         return writer

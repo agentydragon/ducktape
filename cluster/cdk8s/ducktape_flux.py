@@ -31,7 +31,8 @@ from cluster.cdk8s.plaid_mcp import finance_config
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux/ducktape-flux"
 # This repository, for every GitRepository that checks it out.
-REPOSITORY_URL = "https://github.com/agentydragon/ducktape.git"
+REPOSITORY = "agentydragon/ducktape"
+REPOSITORY_URL = f"https://github.com/{REPOSITORY}.git"
 # The source branch. Only sources that read files outside the Flux source roots check it out.
 BRANCH = "devel"
 # The branch CI renders BRANCH to (cluster/rendered/README.md) and Flux deploys. Image automation
@@ -148,7 +149,7 @@ def chart(app: App) -> Chart:
     )
     # Only the two public control-plane CRDs in this namespace. In particular no access to
     # the controller-only SOPS key Secret, ConfigMaps, Pods, logs, exec, or writes.
-    diagnostics_role = access.role_ref("ducktape-flux-read")
+    diagnostics_role = access.FLUX_READER.ref()
     k8s.KubeRole(
         chart,
         "reader",

@@ -25,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -467,6 +468,69 @@ func TestIdentityChangeRequiresManagerAndCurrentEnvironment(t *testing.T) {
 	}
 	if stored := objects.environment(t, environmentName); stored.Spec.Identity != nil {
 		t.Fatalf("clear identity = %v", stored.Spec.Identity)
+	}
+}
+
+// Every Action method is delegatable, so the handlers alone keep admin writes from the Identity an Action runs as.
+func TestAdminActionsRefuseDelegatedIdentityAndBindersOnlyRebind(t *testing.T) {
+	resource := environmentObject(environmentUID)
+	resource.Spec.Running = false
+	resource.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	resource.Status.StopStage = observedstate.StopStageStopped
+	objects := readerWithEnvironments(t, resource)
+	policy := newPolicy(t)
+	bound := configureDelegatedIdentity(t, policy, objects, environmentName, delegatedIdentityName)
+	next := policy.CreateIdentityAndWait(t, "rebind-target")
+	identities := policy.View()
+	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), IdentityBinders: sets.New(peertls.ActionsURI),
+	})
+	methods, err := (Callers{IdentityBinders: []string{peertls.ActionsURI}}).Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delegation := auth.ServiceDelegationFromConfig(&delegationconfig.ServiceDelegation{
+		Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+	}, &environmentpb.EnvironmentService_ServiceDesc)
+	if methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities); err != nil {
+		t.Fatal(err)
+	}
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}))
+	rebind := &environmentpb.SetEnvironmentIdentityRequest{EnvironmentUid: environmentUID, ActingIdentityUid: proto.String(next.UID)}
+
+	delegated := delegatedServiceContext(t, peertls.ActionsURI, bound)
+	poolUID := "00000000-0000-4000-8000-0000000000aa"
+	for name, call := range map[string]func() error{
+		"SetEnvironmentIdentity": func() error { _, err := rpc.SetEnvironmentIdentity(delegated, rebind); return err },
+		"CreateStoragePool":      func() error { _, err := rpc.CreateStoragePool(delegated, testPool("builds", nil)); return err },
+		"UpdateStoragePool": func() error {
+			_, err := rpc.UpdateStoragePool(delegated, &environmentpb.UpdateStoragePoolRequest{Uid: poolUID, Spec: testPool("builds", nil).Spec})
+			return err
+		},
+		"DeleteStoragePool": func() error {
+			_, err := rpc.DeleteStoragePool(delegated, &environmentpb.DeleteStoragePoolRequest{Uid: poolUID})
+			return err
+		},
+	} {
+		if err := call(); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("delegated %s = %v, want PermissionDenied", name, err)
+		}
+	}
+	if stored := objects.environment(t, environmentName); stored.Spec.Identity == nil || stored.Spec.Identity.UID != bound.UID {
+		t.Fatalf("delegated rebind changed the binding to %v", stored.Spec.Identity)
+	}
+
+	binder := serviceContext(t, peertls.ActionsURI)
+	if _, err := rpc.SetEnvironmentWakeOnSend(binder, &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Identity binder gained general management: %v", err)
+	}
+	if _, err := rpc.SetEnvironmentIdentity(binder, rebind); err != nil {
+		t.Fatal(err)
+	}
+	if stored := objects.environment(t, environmentName); stored.Spec.Identity == nil || stored.Spec.Identity.UID != next.UID {
+		t.Fatalf("binder rebind stored %v, want %s", stored.Spec.Identity, next.UID)
 	}
 }
 

@@ -333,7 +333,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		WatchWriteTimeout:     c.settings.GetWatchWriteTimeout().AsDuration(),
 		WindowSubscriberQueue: int(queues.GetWindowSubscriber()),
 		Decisions:             store, Changes: changes, HistoryHealth: decisions, Index: index.Health, Credentials: index,
-	}, authentication, index)
+	}, authentication, index, identities)
 	if err != nil {
 		return err
 	}

@@ -63,6 +63,7 @@ type Service struct {
 	deleters               sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	storagePoolWriters     sets.Set[string]
+	identityBinders        sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
 	hostResources          hostresources.Reader
@@ -108,6 +109,7 @@ func New(
 		deleters:               options.Deleters,
 		wakeExecutors:          options.WakeExecutors,
 		storagePoolWriters:     options.StoragePoolWriters,
+		identityBinders:        options.IdentityBinders,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -135,6 +137,8 @@ type Options struct {
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors      sets.Set[string]
 	StoragePoolWriters sets.Set[string]
+	// IdentityBinders may set or clear any Environment's acting Identity.
+	IdentityBinders sets.Set[string]
 	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
 	MinimumIdleSuspendAfter time.Duration
 }

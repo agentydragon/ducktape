@@ -65,39 +65,29 @@ func TestJournalProtectionPinsUIDWithOptionalName(t *testing.T) {
 	assertError(t, err, ErrNotFound)
 }
 
-func TestUIDOnlyExecutorCannotClaimLegacyWriterJournal(t *testing.T) {
+func TestTheSamplerCannotClaimAnotherWritersJournal(t *testing.T) {
 	ctx := t.Context()
 	events := repackTestEntries(4)
 	store, journal, storeID := protectionFixture(t, events)
-	// Keep the source, execution identity and executor identical. Only the
-	// historical ServiceAccount writer differs from a sampler service journal.
-	writerUID := uuid.NewString()
-	if _, err := store.db.ExecContext(ctx, `
-		UPDATE session_history SET writer_service_uri=NULL,
-			writer_namespace='legacy', writer_name='sampler', writer_uid=$2
-		WHERE id=$1`, journal.SessionID, writerUID); err != nil {
+	// Keep the source, execution identity and executor identical. Only the writer differs.
+	if _, err := store.db.ExecContext(ctx, `UPDATE session_history SET writer_service_uri=NULL, writer_identity_uid=$2
+		WHERE id=$1`, journal.SessionID, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	digests := entryDigests(t, events)
-	for _, name := range []string{journal.Executor.Name, ""} {
-		journal.Executor.Name = name
-		_, err := store.SamplerJournalStatus(ctx, journal)
-		assertError(t, err, ErrNotFound)
-		_, verified, err := store.ProtectPrefix(ctx, journal, storeID, 0, digests)
-		assertError(t, err, ErrNotFound)
-		if verified != 0 {
-			t.Fatalf("verified through %d for executor name %q", verified, name)
-		}
+	_, err := store.SamplerJournalStatus(ctx, journal)
+	assertError(t, err, ErrNotFound)
+	_, verified, err := store.ProtectPrefix(ctx, journal, storeID, 0, entryDigests(t, events))
+	assertError(t, err, ErrNotFound)
+	if verified != 0 {
+		t.Fatalf("verified through %d for another writer's journal", verified)
 	}
 	var protected int64
-	if err := store.db.QueryRowContext(ctx, `
-		SELECT protected_through FROM session_history WHERE id=$1 AND writer_service_uri IS NULL
-			AND writer_namespace='legacy' AND writer_name='sampler' AND writer_uid=$2`,
-		journal.SessionID, writerUID).Scan(&protected); err != nil {
+	if err := store.db.QueryRowContext(ctx, `SELECT protected_through FROM session_history WHERE id=$1`, journal.SessionID).
+		Scan(&protected); err != nil {
 		t.Fatal(err)
 	}
 	if protected != 0 {
-		t.Fatalf("advanced legacy writer protection through %d", protected)
+		t.Fatalf("advanced another writer's protection through %d", protected)
 	}
 }
 

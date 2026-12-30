@@ -397,13 +397,7 @@ data:
         actors:
           - spiffe_id: spiffe://agentplane/actions
         methods:
-          - /agentplane.environments.v1.EnvironmentService/ListEnvironments
-          - /agentplane.environments.v1.EnvironmentService/GetEnvironment
-          - /agentplane.environments.v1.EnvironmentService/GetEnvironmentByName
           - /agentplane.environments.v1.EnvironmentService/WatchEnvironment
-          - /agentplane.environments.v1.EnvironmentService/ResumeEnvironment
-          - /agentplane.environments.v1.EnvironmentService/GetStoragePool
-          - /agentplane.environments.v1.EnvironmentService/ListStoragePools
       runtime_proxy:
         runner_security:
           mtls:
@@ -650,6 +644,7 @@ data:
       environment_writer_timeout: 45s
       minimum_idle_suspend_after: 60s
       storage_pool_writers:
+        - spiffe://agentplane/actions
         - spiffe://agentplane/crossplane-provider-agentplane
       volume_managers:
         - spiffe://agentplane/actions
@@ -657,6 +652,8 @@ data:
       direct_creators:
         - spiffe://agentplane/actions
       service_deleters:
+        - spiffe://agentplane/actions
+      identity_binders:
         - spiffe://agentplane/actions
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
@@ -717,30 +714,8 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       methods:
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ChangeModel
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ChangeReasoningEffort
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/InterruptTurn
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSession
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AttachSession
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSession
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessions
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetDispatch
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/BatchGetDispatches
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessionDispatches
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AppendMailboxMessage
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxMessage
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSubscription
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSubscriptions
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSubscription
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/RenewSubscription
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelSubscription
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelDispatch
     dispatcher_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app

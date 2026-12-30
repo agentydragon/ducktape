@@ -21,7 +21,7 @@ intra-Environment hardening reminder here.
 ### Next goal, 2026-12-28
 
 **An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
-([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
+([milestone](#mcp-pod-milestone)).
 Keep `sandbox/*` working for `claude-ai` until it has moved.
 Also wanted in the short to medium term, unranked:
 
@@ -29,6 +29,47 @@ Also wanted in the short to medium term, unranked:
 - [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
 - [Agent-facing RPCs](#agent-facing-rpcs) · [prioritized inventory](agent_rpc_actions.md).
 - [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
+
+### MCP Pod milestone
+
+Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
+The caller runs as itself. Neither a native Session nor a new Identity is required.
+
+```mermaid
+flowchart TD
+    MCP_POD_WORKSPACE[Decision: scratch or retained workspace first] --> MCP_POD_LAUNCH[Start a workspace-only Pod]
+    MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
+    MCP_PROCESS_ACTIONS[Process Actions on an existing Environment] --> MCP_POD_MANUAL
+    MCP_POD_MANUAL --> MCP_POD_AUTO[Enable bounded automatic approval in staging]
+    MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
+    MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
+    ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
+    ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
+    MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
+```
+
+- **`MCP_POD_WORKSPACE` · operator decision.** Start with disposable scratch or retain a checkout
+  across Pods? Recommend scratch first to avoid Volume grants. Decide how to prevent suspension
+  from silently losing files. Retained workspaces require ownership checks and storage caps.
+- **`MCP_POD_LAUNCH` · blocked on workspace choice.** Boot without a HarnessStore.
+  [#28579](https://github.com/agentydragon/ducktape/pull/28579) still needs a workspace Volume.
+  For scratch, boot without either and check node accounting for scratch, logs and writable layers.
+- **`MCP_PROCESS_ACTIONS` · candidate.** Start on an existing authorized Environment. Reach a
+  detached execution session from another replica, fence calls by incarnation and bound output
+  and waits. Require the same authority for start and write. Never replay an uncertain effect.
+- **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
+  from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
+  it and delete the Pod. Verify capacity returns even after timeout.
+- **`MCP_POD_ADMISSION` · candidate.** At the receiver, match caller and acting Identity by UID.
+  A peer with the same role must not launch as the owner, read the owner's Pod readiness,
+  execute there or delete it. Reject over-budget requests before reservation, enforce a
+  lifetime limit and reclaim capacity on expiry.
+- **`MCP_POD_AUTO` · blocked on manual proof and admission.** Only then enable the caller's
+  bounded role. Repeat the workflow, inspect automatic approval receipts and verify peer denial.
+- **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
+  `claude-ai` create, execute, inspect, list and dispose on the new path.
+- **`MCP_SANDBOX_RETIRE` · blocked on migration.** Remove the `sandbox` group, its executor
+  and the Action Service's Pod and `pods/exec` permissions.
 
 ### Operator interests, 2026-11-22
 
@@ -318,14 +359,21 @@ notices into adjacent reasoning and tool runs (e.g. “4 tool calls, 2 reasoning
 inbox notices”). Expand to the original entries in order. Test identical human-authored text,
 historical entries without metadata and replay after inbox expiry. Run [visual and real-notice checks](notification_presentation.md#implementation-sequence-and-acceptance).
 
+### `CI_WAKE_BASELINE` — measure missed updates before changing delivery
+
+**Ready, independent of the activity survey.** [Replay a busy PR](notice_delivery.md#test-whether-workers-act-on-updates)
+with an idle worker and one waiting on a tool. Place an operator correction among green checks
+on either side of the inbox read. Verify the worker changes course and acknowledges only handled
+entries. Record wakes, notices per model request, time to first opportunity and time to action.
+Count missed work separately from duplicate delivery.
+
 ### `CI_WAKE_PACING` — reduce routine CI wakeups
 
-**Design first (operator, 2026-12-30).** Use a busy PR to exercise
-[notice delivery across harnesses](notice_delivery.md). Establish what each harness can
-observe about an active turn, then coalesce while the model provably has had no chance
-to process the previous notice. Tune batching only where the evidence supports it.
-Measure delays and missed work as well as wakes: can a worker expecting routine CI
-updates overlook a correction in the same batch? Independent of Inspect presentation.
+**Blocked on the baseline and `SAMPLER_NOTICE_DELIVERY_DESIGN`.** Compare coalescing with
+today's delivery on the same replay. Start where the agent provably had no chance to act on
+the previous notice. Check cancellation, restart and missing activity signals. Measure idle
+latency and attention to failures, reviews and merges. Use the comparison before tuning quiet
+windows or grouping by PR. Independent of Inspect presentation.
 
 ### Subscription authorization before broader sources
 
@@ -900,27 +948,24 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
 
 ### Session navigation and operator recovery
 
-- **`HISTORY_LARGE_SESSION_READS` — bounded History navigation.** On a Session of
-  5.3 million events, a 1,000-entry page exceeded the 4 MiB gRPC receive limit, while 100
-  worked at that cursor. [`ReadSessionEvents`](../history_service/api/history_service.proto)
-  limits entries but not bytes. Make forward progress across
-  variable-sized pages, with an explicit error for one oversized entry. Exercise compact
-  turn navigation on a long synthetic Session with tool output, removed ranges and
-  settlements. Find operator requests and replies without scanning every delta or
-  confusing automated inbox notices with user instructions. Preserve read authority.
+- **`HISTORY_LARGE_SESSION_READS` — verify compact turn navigation.** Use
+  [`ListSessionTurns` and bounded event reads](../history_service/api/history_service.proto)
+  on a long synthetic Session with tool output, removed ranges and settlements. Find operator
+  requests and replies without scanning every delta or mistaking inbox notices for instructions.
+  Verify access checks on both reads.
 - **`SESSION_ATTACH_GUIDANCE` — verify destination selection.** Exercise the
   [Thread picker](../frontend/sessions/page.tsx) with two ready hosts of
   the same Identity and different stores. Check that only the matching
   HarnessStore is offered. With no match, check the mount guidance and absence
   of native conversation IDs. Keep [restore checks](../controlplane/session_dispatcher/dispatcher/attach.go)
   authoritative if the destination changes after selection.
-- **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Test losing
-  destination B after [BeginHandoff](../controlplane/session_dispatcher/internal/store/terminal.go)
-  for a scoped store and before or after a legacy History transfer.
-  Show the pinned destination and phase after reload. Support safe same-target
-  retry. Define recovery for a permanently lost B before permitting any retarget.
-  Preserve the [close and archive fence](../controlplane/session_dispatcher/internal/store/admission.go).
-  Verify one History writer, unchanged retained events and no duplicate delivery.
+- **`SESSION_HANDOFF_RECOVERY` — verify legacy History transfer.** Lose the destination before
+  and after transfer and retry against the pinned target. Check one History writer, unchanged
+  retained events and no duplicate delivery. Preserve the
+  [close and archive fence](../controlplane/session_dispatcher/internal/store/admission.go).
+- **`SESSION_HANDOFF_TARGET_LOSS` — decision before retargeting.** If the reserved destination
+  is permanently lost, keep the reservation or allow an explicit recovery to another host?
+  Keep retargeting disabled until the old writer can be fenced and the transferred state verified.
 
 ### `SERVICE_CALLER_METHOD_MAP` — one map of callers to RPCs
 
@@ -1046,14 +1091,12 @@ proceed independently of the bridge refactor.
 approval, and the called service authorizes it. The operator expects to keep that rule and would
 "make apply automatically via code so we don't have to manually whitelist those things RPC by rpc".
 The Action Service now approves a service group's Actions under its caller profile without a rule
-([execution profiles](../action_service/README.md#execution-profiles)). Remove the `callerIdentity`
-auto-approve evaluator once PolicyService stores no PolicySet that uses it. Receivers delegate their
-Action methods without a listing ([`ServiceDelegationFromConfig`](../identity/auth/service.go)); once
-their images are pinned, cut each `service_delegation.methods` list to the methods that are not
-Actions.
+([execution profiles](../action_service/README.md#execution-profiles)), and receivers delegate
+their Action methods without a listing ([`ServiceDelegationFromConfig`](../identity/auth/service.go)).
+Remove the `callerIdentity` auto-approve evaluator once PolicyService stores no PolicySet that uses
+it.
 
-**Exit:** the `callerIdentity` evaluator is gone, and each `service_delegation.methods` list names
-only methods that are not Actions.
+**Exit:** the `callerIdentity` evaluator is gone.
 
 #### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service
 
@@ -1166,15 +1209,11 @@ Return an incremental UX and migration proposal. Changing defaults, tool access 
 
 ### `STRUCTURED_TOOL_OUTPUT` — tool results as ordered text and image parts
 
-**Unscheduled; operator, 2026-10-21 07:11 UTC: "fidelity improvements like images for Claude let's put on task
-dag".** Tool results become ordered parts (text, image) in the harness-neutral vocabulary instead of one string.
-Today `event.proto` carries `ToolResult.output`, `ToolOutputDelta.text` and `RecoveredContent.output` as strings,
-the Claude adapter's `resultText()` (`env/runtime/internal/harnesses/claude/protocol.go`) joins text blocks and drops images, and the
-History fold's `SESSION_VIEW_PAYLOAD_FIELD_OUTPUT` is one text field that deltas append to. Scope: the proto, both
-runner adapters, the History fold with its storage and reads, the app API, the frontend tool cards, and the fold,
-span and visual fixtures. Archived event logs and History rows hold `output` strings and sealed archives cannot be rewritten; the
-default under "deployed state is disposable" is to drop that data in its own data-deletion PR, which is the
-operator's call. Exit: an image a Claude tool returns renders in its tool card.
+**Unscheduled.** Extend ordered text and image results across harnesses. Use Claude's
+[mixed PNG and text output](https://github.com/agentydragon/ducktape/pull/29296) as the
+compatibility case. Verify part order through streaming, recovery, the History fold and Inspect
+for both adapters. Preserve plain-text rows and sealed archives. Deploy compatible readers
+before enabling writers for any new encoding.
 
 ### `CODEX_CODE_MODE_CELLS` — Codex code-mode cells as runner items
 
@@ -1765,7 +1804,9 @@ flowchart TD
     RUNNER_BUSY_TRACKING[Unscheduled: the runner counts terminals and background processes as busy]
     SESSION_ACTIVITY_STREAM[Design: establish turn activity across harnesses]
     SAMPLER_NOTICE_DELIVERY_DESIGN[Design: identify an opportunity to process a notice]
-    SESSION_ACTIVITY_STREAM --> SAMPLER_NOTICE_DELIVERY_DESIGN --> CI_WAKE_PACING[Design: evaluate batching on busy PRs]
+    SESSION_ACTIVITY_STREAM --> SAMPLER_NOTICE_DELIVERY_DESIGN
+    SAMPLER_NOTICE_DELIVERY_DESIGN --> CI_WAKE_PACING[Compare batching on busy PRs]
+    CI_WAKE_BASELINE[Replay missed corrections on current delivery] --> CI_WAKE_PACING
     RESUME_CREDENTIALS_VALID[Decision: optional grants versus resume prerequisites]
     VOLUME_LAYOUT_CONVERSION -. future incompatible edits only .-> ENVIRONMENT_SPEC_EDIT
     WORKSPACE_NODE_PORTABILITY -. related .-> ENVIRONMENT_ARCHIVE
@@ -3055,7 +3096,7 @@ observed on devel and every reader found.
 
 ```mermaid
 flowchart LR
-    ACTION_BOX_RENAME[Unscheduled: Action boxes stop being called sandboxes]
+    MCP_SANDBOX_RETIRE[Retire the sandbox group] -. only if names remain .-> ACTION_BOX_RENAME[Review remaining sandbox names]
     PROTO_PACKAGE_ALIGNMENT[Future: align protobuf packages with their directories]
     RUNNER_LAYERING_VM[Paused: layered VM guest, section 7] --> K3S_TEST_GUEST_RETIRE[Blocked: delete the k3s test guest]
     HISTORY_SERVICE_RENAME[Unscheduled rename, section 8] -. takes its name .-> HISTORY_DATABASE_RENAME[Deferred: rename the sandbox_service database and role]
@@ -3065,17 +3106,6 @@ flowchart LR
 ### Unblocked
 
 Dispatchable now. "Unscheduled" is the operator's priority statement, not a gate.
-
-#### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
-
-**Unscheduled; operator, 2026-10-11 PDT: a later TODO.** Rename what calls an Action Service box a
-sandbox, so it no longer reads as a Session Environment: the `sandbox__*` Actions,
-`action_service/sandbox/`, the `agentplane-sandbox` templates and labels, and
-`cluster/cdk8s/agentplane/command_sandbox.py`. The `sandbox__*` tool names are what agents and
-external Connections call, so renaming them is a wire change. Boxes and Environments are to converge
-into one object type
-([`ENVIRONMENT_BOX_CONVERGENCE`](task_freezer.md#environment_box_convergence--environments-and-action-boxes-as-one-object-type)),
-which would settle the name instead; check that before dispatch.
 
 #### `CONTROL_PLANE_MIGRATIONS_MERGE` — one migration history for the control plane
 
@@ -3128,6 +3158,12 @@ same schema.
 ### Blocked
 
 Grouped by the node, PR or merge each waits for.
+
+#### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
+
+**Held for [`MCP_SANDBOX_RETIRE`](#mcp-pod-milestone).** Keep the `sandbox__*` wire names
+working through migration. After retirement, check templates, labels and deployment settings.
+Rename only surviving references that could be confused with Session Environments.
 
 #### `K3S_TEST_GUEST_RETIRE` — delete the k3s test guest
 

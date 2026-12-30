@@ -72,6 +72,8 @@ check the live PostgreSQL rule and credential before retrying.
 Inspect the response status and `x-agentplane-egress` header. The JSON object identifies its source and a reason
 such as `no-rule`, `placeholder-unresolved`, `credential-unavailable`, or `unavailable`.
 Re-read your effective rules and compare the actual destination, method, path, and presentation.
+`egress_admin__ListDecisions` with your `identity_uid` lists the proxy's recent decisions for you, each with the rule that
+admitted it or the reason it refused.
 A downstream service can separately reject authentication or authorization after egress succeeds.
 For a Git smart HTTP request, `protocol-content-encoding-unsupported` means the proxy rejected
 the request encoding. Fetch requests may use gzip; push requests must be uncompressed.

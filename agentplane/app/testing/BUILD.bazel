@@ -90,7 +90,6 @@ py_library(
     srcs = ["replication_process.py"],
     deps = [
         ":browser_certificate",
-        ":connect",
         ":go_app",
         "//agentplane/app:config_pb2",
         "//agentplane/app:oidc",
@@ -101,11 +100,8 @@ py_library(
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
-        "//testing:asgi",
         "//util:net",
-        "@pypi//httpx",
         "@pypi//protobuf",
-        "@pypi//starlette",
     ],
 )
 

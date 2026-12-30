@@ -58,6 +58,7 @@ from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
+from cluster.cdk8s.seaweedfs import cluster as seaweedfs_cluster, endpoints as seaweedfs_endpoints
 
 _NAMESPACE = "agentplane-staging"
 # Exported: launch presets (staging_config.py) bind these by name.
@@ -90,17 +91,82 @@ CLAUDE_AI = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="claude-
 HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-agent"), identity="haku-agent")
 
 
-# Pure-egress rules for assignable Kubernetes role sets that also grant API access.
-ASSIGNABLE_EGRESS_RULES = {
-    access.COINBASE_POLICY: [Rule.egress(hosts=["api.coinbase.com"], methods=["GET"])],
-    access.OVH_BILLING_POLICY: [
+def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderGrants]:
+    """SeaweedFS topology, volume status and metrics reads; part of the cluster diagnostics PolicySet.
+
+    The master and volume HTTP servers have no authentication, and these exact GET paths are the
+    whole fence: the master serves `/col/delete`, `/vol/grow`, `/vol/vacuum` and `/dir/assign` on
+    any method, and a volume server's `/` returns any object's bytes and deletes on DELETE.
+    Routes and handlers as of SeaweedFS 4.58 (`weed/server/{master,volume}_server*.go`); recheck
+    on upgrade. A rule does not constrain the port, so the metrics ports share the HTTP hosts.
+    `/dir/lookup` is left out: once a JWT signing key is configured it mints a volume-server write
+    token for `fileId` unless `read=yes`, and a rule cannot pin a query value.
+
+    TODO: Read-only gRPC calls (`weed shell` `volume.list`, `cluster.ps`, `volume.check.disk`
+    without `-apply`) are POSTs to method paths such as `/master_pb.Seaweed/VolumeList`. The proxy
+    parses prior-knowledge h2c in tunnels and relays it upstream, so an exact-path POST rule may
+    already express them. Before adding one, verify end to end that `weed shell` reaches the master
+    through the proxy, list every RPC each command makes (the shell also takes the cluster lock and
+    reads filer configuration), and open the gRPC ports (master 19333, volume 18444) in the proxy
+    CNP. Remaining SeaweedFS execs are writes or Python audits that read volume files directly;
+    those stay on `kubernetes_admin`.
+
+    TODO: Go stacks and profiles. SeaweedFS serves `net/http/pprof` only with `-debug`, which this
+    cluster does not set. Once enabled, `GET /debug/pprof/goroutine` on its `-debug.port` is
+    expressible here, with that port added to the proxy CNP.
+    """
+
+    def get(hosts: Sequence[str], paths: Sequence[str]) -> PolicySetSpecForProviderGrants:
+        return Rule.egress(hosts=hosts, methods=["GET"], paths=paths, cluster_internal=True)
+
+    return [
+        get(
+            [seaweedfs_endpoints.MASTER.fqdn],
+            [
+                # keep-sorted start
+                "/collection/info",
+                "/dir/status",
+                "/healthz",
+                "/metrics",
+                "/readyz",
+                "/stats/counter",
+                "/stats/health",
+                "/stats/memory",
+                "/vol/status",
+                # keep-sorted end
+            ],
+        ),
+        get(
+            [seaweedfs_endpoints.volume_service_fqdn(group) for group in seaweedfs_cluster.VOLUME_TOPOLOGY],
+            [
+                # keep-sorted start
+                "/healthz",
+                "/metrics",
+                "/readyz",
+                "/stats/counter",
+                "/stats/disk",
+                "/stats/memory",
+                "/status",
+                # keep-sorted end
+            ],
+        ),
+    ]
+
+
+COINBASE_POLICY = "coinbase"
+OVH_BILLING_POLICY = "ovh-billing"
+# Keep the deployed PolicySet name. This grants only HTTP reads, independent of Kubernetes RBAC.
+SEAWEEDFS_STATUS_POLICY = "cluster-diagnostics"
+EGRESS_POLICIES = {
+    COINBASE_POLICY: [Rule.egress(hosts=["api.coinbase.com"], methods=["GET"])],
+    OVH_BILLING_POLICY: [
         Rule.egress(
             hosts=["api.us.ovhcloud.com"],
             methods=["GET"],
             paths=["/1.0/auth/time", "/1.0/me/bill", "/1.0/me/bill/**", "/1.0/service", "/1.0/service/**"],
         )
     ],
-    access.CLUSTER_DIAGNOSTICS_POLICY: access.seaweedfs_status_egress_rules(),
+    SEAWEEDFS_STATUS_POLICY: seaweedfs_status_egress_rules(),
 }
 
 
@@ -144,21 +210,10 @@ _HAKU_CLAUDE_BASE_POLICIES = (
     BASIC_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
     *HAKU_SHARED_CORE_POLICIES,
-    access.COINBASE_POLICY,
-    access.PLAID_DIAGNOSTICS_POLICY,
+    COINBASE_POLICY,
     _GITHUB_DOWNLOADS_POLICY,
     *HAKU_SHARED_GITHUB_POLICIES,
 )
-
-
-def caller_role_sets() -> list[str]:
-    """The role sets granted to `claude-ai`'s Kubernetes account; the egress halves are shared with `haku-agent`."""
-    return [name for name in _HAKU_CLAUDE_BASE_POLICIES if name in access.POLICY_SETS]
-
-
-def _identity_caller_policies(policies: Sequence[str]) -> list[str]:
-    """Select the egress policies corresponding to the caller's role sets."""
-    return [name for name in policies if name not in access.POLICY_SETS or name in ASSIGNABLE_EGRESS_RULES]
 
 
 def _policy_set(
@@ -603,7 +658,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         claude_ai,
         *(
             subject.imported(scope, f"coinbase-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects("coinbase-credentials"))
+            for index, subject in enumerate(access.profile_subjects(access.COINBASE))
         ),
     )
     # OVH signatures include the request URL, timestamp and secret, so the Environment must
@@ -642,7 +697,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     ).add_subjects(
         *(
             subject.imported(scope, f"ovh-billing-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects("ovh-billing-credentials"))
+            for index, subject in enumerate(access.profile_subjects(access.OVH_BILLING))
         )
     )
     sandbox_reader = Role(
@@ -672,7 +727,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     ).add_subjects(
         *(
             subject.imported(scope, f"sandbox-reader-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects("agentplane-sandbox-read"))
+            for index, subject in enumerate(access.profile_subjects(access.SANDBOX_READER))
         )
     )
     # Shared-diagnostics read of the staging Agentplane policy declarations themselves
@@ -707,7 +762,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     ).add_subjects(
         *(
             subject.imported(scope, f"policy-reader-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects("agentplane-policy-read"))
+            for index, subject in enumerate(access.profile_subjects(access.POLICY_READER))
         )
     )
     # GitHub downloads with nothing substituted: a release asset or a tag archive, which is what a
@@ -777,12 +832,11 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     # identity the same *logical* Haku agent runs as from Claude.ai/Claude Code's own
     # out-of-cluster infrastructure, so it still needs Haku's credentials (haku/TODO.md). Revisit
     # whether claude-ai should keep carrying them once haku-agent has been in use for a while.
-    shared_policies = _identity_caller_policies(_HAKU_CLAUDE_BASE_POLICIES)
     _account_binding(
         scope,
         CLAUDE_AI,
         policies=[
-            *shared_policies,
+            *_HAKU_CLAUDE_BASE_POLICIES,
             BUILDBUDDY_POLICY,
             MIMIR_READS_POLICY,
             *HAKU_SHARED_ACTION_SETS,
@@ -906,15 +960,16 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
 
     # Haku-like Environments get Coinbase only through this explicit combined PolicySet selection.
     # haku-agent acts as the `haku` preset's Kubernetes account: one kubectl identity for Haku. It
-    # takes the egress halves of that account's cluster-diagnostics and OVH billing role sets too.
+    # also receives SeaweedFS status and OVH billing egress.
     _account_binding(
         scope,
         HAKU_AGENT,
         policies=[
-            *shared_policies,
+            *_HAKU_CLAUDE_BASE_POLICIES,
             *HAKU_SHARED_ACTION_SETS,
             POSTSCANMAIL_READ_POLICY,
-            *_identity_caller_policies([access.CLUSTER_DIAGNOSTICS_POLICY, access.OVH_BILLING_POLICY]),
+            SEAWEEDFS_STATUS_POLICY,
+            OVH_BILLING_POLICY,
             # Every LLM route set, as for claude-ai above.
             *llm_route_sets.route_sets(),
         ],

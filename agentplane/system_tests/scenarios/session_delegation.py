@@ -1,4 +1,5 @@
-"""One Identity creates and drives a Session of another through the `sessions`, `history` and `history_wait` Actions.
+"""One Identity creates and drives a Session of another through the `sessions`, `history` and `history_wait` Actions,
+and reads the PolicySet granting it that through the `policy` Actions without being able to grant itself more.
 
 The model is scripted: each turn runs one `agentplane` CLI command, whose receipt the scenario reads back
 from what the harness sent the model. The delegator also subscribes to its finished create Action and reads
@@ -19,7 +20,7 @@ from agentplane.app.testing.client import Client
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
-from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, CLI, json_command, submission
+from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, CLI, json_command, submission, submit_from_shell
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, Environments
@@ -84,6 +85,24 @@ async def an_identity_drives_a_session_it_was_granted(
     )
     execution = {"uid": descriptor["identity_uid"]}
     assert execution == {"uid": worker.uid}
+
+    listed = await submit_from_shell(
+        cluster, delegator_view, "policy", "ListPolicySetNames", {}, title="List PolicySets"
+    )
+    assert listed.state == action_service_pb2.ACTION_STATE_SUCCEEDED, listed
+    assert grant in json_format.MessageToDict(listed.execution.result)["names"]
+    delegator_identity = await environment_identity(cluster, delegator_view)
+    widened = await submit_from_shell(
+        cluster,
+        delegator_view,
+        "policy",
+        "GrantIdentityPolicyBinding",
+        {"identity_uid": delegator_identity.uid, "policy_sets": [grant]},
+        title="Grant a test PolicySet as the caller",
+    )
+    assert widened.state == action_service_pb2.ACTION_STATE_SUCCEEDED, widened
+    rpc_error = json_format.MessageToDict(widened.execution.result).get("rpc_error", {})
+    assert rpc_error.get("code") == "PERMISSION_DENIED", widened
 
     session_id = str(uuid4())
     session = {"session_id": session_id}

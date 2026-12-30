@@ -3,8 +3,6 @@ package projection
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
@@ -26,14 +24,6 @@ func projectLifecycle(
 ) (bool, error) {
 	previous := *summary
 	attached := proto.CloneOf(summary.Attached)
-	// end is nil for a stream that has not ended, empty for one that ended cleanly, and otherwise the failure
-	// that ended it.
-	var end map[string]string
-	if summary.End != nil {
-		if err := json.Unmarshal(summary.End, &end); err != nil {
-			return false, fmt.Errorf("%w: saved stream end: %w", ErrInconsistentFold, err)
-		}
-	}
 	if feed := page.GetFeedState(); feed != nil {
 		if feed.GetAttached() == nil || feed.GetAttached().GetLastCursor() > page.GetLastCursor() {
 			return false, replication(nil, "stored feed state is outside the committed prefix")
@@ -42,9 +32,6 @@ func projectLifecycle(
 		// A page may carry a feed snapshot past the entries folded so far. Wait until the fold covers it; never
 		// leap the view over unfolded Events.
 		if cursor <= throughCursor && (attached == nil || cursor >= attached.GetLastCursor()) {
-			if attached == nil || cursor != attached.GetLastCursor() {
-				end = nil
-			}
 			attached = proto.CloneOf(feed.GetAttached())
 		}
 	}
@@ -58,52 +45,27 @@ func projectLifecycle(
 			continue
 		}
 		projectAttached(attached, entry)
-		// Any suffix invalidates a failure at the old prefix, including failed setup/restart.
-		end = nil
 	}
-	if len(end) == 0 {
-		// An admitted input owns work while its harness starts. Process absence alone cannot end the stream
-		// before that input's startup/delivery outcome arrives.
-		pendingCommand, err := sqlcdb.New(tx).HasLifecycle(ctx, sessionID, string(sessionfold.KindCommand))
-		if err != nil {
-			return false, err
-		}
-		end = nil
-		if attached.GetHarnessState() == sessionpb.HarnessState_HARNESS_STATE_STOPPED &&
-			attached.GetSetupState() != sessionpb.SetupState_SETUP_STATE_RUNNING &&
-			attached.GetLaunchOutcome() != sessionpb.LaunchOutcome_LAUNCH_OUTCOME_PENDING && !pendingCommand {
-			end = map[string]string{}
-		}
-	}
-	summary.Attached = attached
-	var err error
-	if summary.End, err = marshalEnd(end); err != nil {
-		return false, err
-	}
-
-	status, message := historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE, (*string)(nil)
-	switch {
-	case len(end) > 0:
-		status = historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED
-		if text, ok := end["message"]; ok {
-			message = &text
-		}
-	case end != nil:
-		status = historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ENDED
-	}
-	operationalChanged, err := SetOperational(ctx, tx, sessionID, status, message, nil)
+	// An admitted input owns work while its harness starts. Process absence alone cannot end the stream before that
+	// input's startup/delivery outcome arrives.
+	pendingCommand, err := sqlcdb.New(tx).HasLifecycle(ctx, sessionID, string(sessionfold.KindCommand))
 	if err != nil {
 		return false, err
 	}
-	same, err := summary.sameAs(&previous)
-	return !same || operationalChanged, err
-}
+	summary.Attached = attached
+	summary.Ended = attached.GetHarnessState() == sessionpb.HarnessState_HARNESS_STATE_STOPPED &&
+		attached.GetSetupState() != sessionpb.SetupState_SETUP_STATE_RUNNING &&
+		attached.GetLaunchOutcome() != sessionpb.LaunchOutcome_LAUNCH_OUTCOME_PENDING && !pendingCommand
 
-func marshalEnd(end map[string]string) (json.RawMessage, error) {
-	if end == nil {
-		return nil, nil
+	status := historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE
+	if summary.Ended {
+		status = historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ENDED
 	}
-	return json.Marshal(end)
+	operationalChanged, err := SetOperational(ctx, tx, sessionID, status, nil, nil)
+	if err != nil {
+		return false, err
+	}
+	return !summary.sameAs(&previous) || operationalChanged, nil
 }
 
 // projectAttached advances an attachment snapshot over one Event.

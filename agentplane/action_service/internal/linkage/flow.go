@@ -6,9 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -83,16 +81,12 @@ func (a *Authority) Start(ctx context.Context, serverID string, requested []stri
 	if err != nil {
 		return nil, err
 	}
-	stored, err := scopesJSON(scopes)
-	if err != nil {
-		return nil, err
-	}
 	if err := sqlcdb.New(a.db).InsertFlow(ctx, sqlcdb.InsertFlowParams{
 		ID:                    uuid.New(),
 		ServerID:              serverID,
 		StateHash:             digest(state),
 		Verifier:              verifier,
-		Scopes:                stored,
+		Scopes:                scopeList(scopes),
 		AuthorizationEndpoint: found.authorizationEndpoint,
 		TokenEndpoint:         found.tokenEndpoint,
 		Resource:              &found.resource,
@@ -198,12 +192,9 @@ func (a *Authority) spend(ctx context.Context, state string) (*actionconfig.McpS
 		case row.ConsumedAt != nil || !row.ExpiresAt.After(time.Now()):
 			return ErrInvalidFlow
 		}
-		f.verifier, f.tokenEndpoint, f.resource = row.Verifier, row.TokenEndpoint, row.Resource
+		f.verifier, f.scopes, f.tokenEndpoint, f.resource = row.Verifier, row.Scopes, row.TokenEndpoint, row.Resource
 		if server, err = a.server(row.ServerID); err != nil {
 			return err
-		}
-		if err := json.Unmarshal(row.Scopes, &f.scopes); err != nil {
-			return fmt.Errorf("stored scopes of flow %s: %w", row.ID, err)
 		}
 		return q.ConsumeFlow(ctx, row.ID, new(now()))
 	})
@@ -214,19 +205,14 @@ func (a *Authority) spend(ctx context.Context, state string) (*actionconfig.McpS
 // increases it, which fences a refresh claimed before it. Columns nothing reads (the token type, updated_at, the
 // linkage's server_url and revision) are written only where the table requires a value.
 func (a *Authority) link(ctx context.Context, server *actionconfig.McpServer, f flow, token *oauth2.Token) (*operator_action_servicepb.McpServerLinkage, error) {
-	scopes, err := scopesJSON(f.scopes)
-	if err != nil {
-		return nil, err
-	}
 	var views []*operator_action_servicepb.McpServerLinkage
-	err = a.transaction(ctx, func(tx *sql.Tx) error {
+	err := a.transaction(ctx, func(tx *sql.Tx) error {
 		stateID, err := sqlcdb.New(tx).SaveToken(ctx, sqlcdb.SaveTokenParams{
 			ID:           uuid.New(),
 			ServerID:     server.GetServerId(),
 			AccessToken:  token.AccessToken,
 			RefreshToken: refreshToken(token),
 			TokenType:    token.Type(),
-			Scope:        scopes,
 			ExpiresAt:    expiry(token),
 			UpdatedAt:    now(),
 		})
@@ -236,7 +222,7 @@ func (a *Authority) link(ctx context.Context, server *actionconfig.McpServer, f 
 		if err := sqlcdb.New(tx).SaveLink(ctx, sqlcdb.SaveLinkParams{
 			ServerID:      server.GetServerId(),
 			ServerURL:     server.GetServerUrl(),
-			Scopes:        scopes,
+			Scopes:        scopeList(f.scopes),
 			TokenStateID:  &stateID,
 			TokenEndpoint: &f.tokenEndpoint,
 			Resource:      f.resource,

@@ -1,0 +1,35 @@
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "main",
+    srcs = ["main.py"],
+    deps = [
+        "//cluster/rendered:trailer",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//uvicorn",
+    ],
+)
+
+py_test(
+    name = "test_main",
+    srcs = ["test_main.py"],
+    deps = [
+        ":main",
+        "//:conftest",
+        "//cluster/rendered:trailer",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_oci_image(
+    name = "image",
+    binary_name = "main_image_bin",
+    local_repo = "rendered-branch-lag-exporter",
+    module = "main",
+    title = "rendered-branch-lag-exporter",
+    uid = "65532",
+)

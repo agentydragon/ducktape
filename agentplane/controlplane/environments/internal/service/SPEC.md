@@ -64,8 +64,8 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
 - Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
   and fence writes on the live record UID and resourceVersion. Delete requires reported
   suspension. Reconcile uncertain outcomes against the same intent before retrying.
-- A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced
-  write. The current Environment must report `stopStage: Stopped` (or have no first status report);
+- A manager or a service in `identity_binders` may change or clear `spec.identity` with an optimistic,
+  UID/resourceVersion-fenced write. `identity_binders` grants no other management. The current Environment must report `stopStage: Stopped` (or have no first status report);
   otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
   keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
@@ -380,13 +380,13 @@ evaluated independently.
 Environment Controller remains responsible for startup and readiness.
 
 Direct service SVIDs have independent, exact-SPIFFE-ID grants through
-`service_readers`, `service_managers`, `direct_creators`,
-and `service_operators`. Managers and direct creators may create. Service operators may
+`service_readers`, `service_managers`, `direct_creators`, `service_deleters`, `identity_binders`,
+`volume_managers`, `storage_pool_writers` and `service_operators`. Managers and direct creators may create. Service operators may
 explicitly resume, including a requested stop; delegated callers never inherit those roles.
 `service_delegation` admits a service actor for its configured read methods and every
 EnvironmentService Action method, using the live effective Identity. Only reads and
 `ResumeEnvironment`, with the Identity's explicit resume grants, serve a delegated caller; creating,
-deleting and Volume calls require a direct service caller and refuse it. Delegation
+deleting, Identity changes, pool writes and Volume calls require a direct service caller and refuse it. Delegation
 never supplies operator authority or waives the resume token. This service's `wake_service_callers`
 list grants automatic broker eligibility for EnvironmentService assessments and for service
 requesters of `WakeEnvironment`. Dispatcher has a separate list and owns service wake budgets keyed

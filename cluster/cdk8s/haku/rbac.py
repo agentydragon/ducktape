@@ -62,7 +62,7 @@ def chart(app: App) -> Chart:
     # Haku's only write-capable RBAC. Deliberately an explicit resource allowlist with NO
     # httproutes/gateways/networkpolicies -- Haku must never open a public door or loosen its own
     # fences. Invariants + full enforcement inventory: haku/docs/security.md.
-    admin = access.role_ref("haku-sandbox-write")
+    admin = access.HAKU_SANDBOX.ref()
     k8s.KubeRole(
         chart,
         "admin-role",

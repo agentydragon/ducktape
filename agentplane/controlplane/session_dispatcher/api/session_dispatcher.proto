@@ -98,13 +98,12 @@ service SessionDispatcherService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // The app or an Identity with control access can close admission. A closed Session
-  // refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`, and
-  // holds every command already queued: delivery skips it, each queued dispatch carries the
-  // `SESSION_CLOSED` delivery blocker, and no wake is requested. The Dispatcher also interrupts the
-  // turn the Session is running, if its activity shows one. Mailbox reads and watches keep working.
-  // Closing a closed Session changes nothing.
+  // The app may also close. Delivery skips held commands and requests no wake.
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Close a Session that runs as your Identity or that you have control access to, such as a finished worker. It then refuses new commands, mailbox appends and acknowledgements with FAILED_PRECONDITION, holds queued commands with the SESSION_CLOSED blocker, cancels its subscriptions, and interrupts the turn its activity shows running. Mailbox reads keep working. Closing a closed Session changes nothing."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The app may also reopen. The `SESSION_CLOSED` delivery blockers clear.
@@ -693,7 +692,7 @@ message SessionHandoff {
 }
 
 message CloseSessionRequest {
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
 }
 
 message CloseSessionResponse {

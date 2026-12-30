@@ -94,8 +94,10 @@ def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: lis
         }
 
 
-def test_only_crossplane_manages_the_catalog(settings: config_pb2.Settings) -> None:
-    assert set(settings.policy_manager_services) == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
+def test_only_crossplane_and_approved_actions_manage_the_catalog(settings: config_pb2.Settings) -> None:
+    # The Action Service writes only under its own profile, for `policy` Actions an operator approves:
+    # `test_egress` checks that no grant auto-approves that profile.
+    assert set(settings.policy_manager_services) == {ACTIONS_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI}
 
 
 def test_workload_resolution_grants_and_remaining_registration_reads(

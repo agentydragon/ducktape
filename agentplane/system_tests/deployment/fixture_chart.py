@@ -414,6 +414,11 @@ def actions_props(
         sessions=_SERVICE_GROUP,
         history=_SERVICE_GROUP,
         history_wait=_SERVICE_GROUP,
+        # It reads its grant's PolicySet, and PolicyService refuses it a grant.
+        policy=_SERVICE_GROUP,
+        # An Identity reads its own egress rules and decisions through these.
+        egress_rules=_SERVICE_GROUP,
+        egress_admin=_SERVICE_GROUP,
     )
 
 
@@ -761,6 +766,7 @@ def add_backend_services(
         database_url=Database.ACTIONS.url(chart, namespace=env.namespace),
         history=history_service.service(NAMESPACE),
         dispatcher=session_dispatcher.sessions_service(NAMESPACE),
+        egress=egress.admin(NAMESPACE),
         connect_github_observer=include_observer,
         placement=None,
         registry_secret_name=None,

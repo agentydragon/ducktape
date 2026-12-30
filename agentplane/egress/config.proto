@@ -4,6 +4,7 @@ edition = "2023";
 
 package agentplane.egress;
 
+import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/proto/database_pool.proto";
@@ -22,6 +23,12 @@ message Settings {
     id: "settings.pgcancel_worker_limit"
     message: "PostgreSQL cancel workers must not exceed pgcancel_worker_limit"
     expression: "!has(this.postgres) || this.postgres.cancel_workers <= this.pgcancel_worker_limit"
+  };
+
+  option (buf.validate.message).cel = {
+    id: "settings.service_delegation"
+    message: "service_delegation names no methods: the proxy delegates only its Action methods"
+    expression: "!has(this.service_delegation) || this.service_delegation.methods.size() == 0"
   };
 
   // The one namespace holding the PolicySet, PolicyBinding and EgressCredential objects this proxy enforces. One
@@ -157,6 +164,9 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+
+  // Services that may call the Rules and, when served, EgressAdmin Action methods as an Identity. Absent, none may.
+  agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 38;
 }
 
 message FeatureGates {
