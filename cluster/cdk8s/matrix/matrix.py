@@ -38,7 +38,6 @@ from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomizat
 from cluster.cdk8s.gateway import cluster_gateway_parent_ref, https_route
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import LEGACY_ROOT
-from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.gateway_api.http_route import RouteMatch
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
@@ -96,10 +95,6 @@ _ELEMENT_CONFIG = {
     "map_style_url": "https://api.maptiler.com/maps/streets/style.json?key=fU3vlMsMn4Jb6dnEIFsx",
     "sso_redirect_options": {"immediate": True},
 }
-
-
-def _namespace(scope: Construct) -> None:
-    namespaces.namespace(scope, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
 
 
 def _database(scope: Construct) -> None:
@@ -335,7 +330,7 @@ def _element(scope: Construct) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    _namespace(chart)
+    namespaces.auto_namespace(chart, name=NAMESPACE)
     _database(chart)
     _media_claim(chart)
     _synapse(chart)

@@ -25,7 +25,6 @@ from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gatus import config
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.service_ref import Port, ServiceRef
 
@@ -37,10 +36,6 @@ DATABASE = cluster.PostgresRef.generated(name="gatus-db", namespace=_NAMESPACE)
 _HELM_REPOSITORY = "twin"
 # The chart's Service: port 80 to the Pods' `http` (8080), selecting `app.kubernetes.io/name`.
 SERVICE = ServiceRef(name=_NAME, port=Port(name="http", number=80), pods=cilium.PROBER, target_port=8080)
-
-
-def _namespace(scope: Construct) -> None:
-    namespaces.namespace(scope, "namespace", name=_NAMESPACE, vpa=Vpa.AUTO)
 
 
 def _database(scope: Construct) -> None:
@@ -157,7 +152,7 @@ def _network_policies(scope: Construct) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    _namespace(chart)
+    namespaces.auto_namespace(chart, name=_NAMESPACE)
     _database(chart)
     config_map = ConfigMap(
         chart,

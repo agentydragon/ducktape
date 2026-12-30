@@ -86,17 +86,6 @@ _PROVISIONER_SCRIPT = textwrap.dedent(
 )
 
 
-def _namespace(scope: Construct) -> None:
-    namespaces.namespace(
-        scope,
-        "namespace",
-        name=_NAMESPACE,
-        # The app has an explicit VPA. Keep the database and provisioning Job out of Goldilocks.
-        vpa=Vpa.DISABLED,
-        labels={"name": _NAMESPACE},
-    )
-
-
 def _database(scope: Construct) -> None:
     cluster.cluster(
         scope,
@@ -331,7 +320,8 @@ def _route(scope: Construct) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    _namespace(chart)
+    # The app has an explicit VPA. Keep the database and provisioning Job out of Goldilocks.
+    namespaces.auto_namespace(chart, name=_NAMESPACE, vpa=Vpa.DISABLED, labels={"name": _NAMESPACE})
     _database(chart)
     _readonly_credentials(chart)
     _readonly_provisioner(chart)

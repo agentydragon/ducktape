@@ -30,7 +30,6 @@ from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.manifest_roots import LEGACY_ROOT
-from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
@@ -64,10 +63,6 @@ def _models() -> str:
             raise ValueError(f"{astra['id']} already exists in upstream {plan}; remove the overlay")
         catalog[plan].insert(0, astra)
     return json.dumps(catalog, separators=(",", ":"))
-
-
-def _namespace(scope: Construct) -> None:
-    namespaces.namespace(scope, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
 
 
 def _data_claim(scope: Construct) -> None:
@@ -238,7 +233,7 @@ def _network_policy(scope: Construct) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    _namespace(chart)
+    namespaces.auto_namespace(chart, name=NAMESPACE)
     _data_claim(chart)
     _config(chart)
     models = ConfigMap(

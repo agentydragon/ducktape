@@ -26,7 +26,6 @@ from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomizat
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import LEGACY_ROOT
-from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.seaweedfs.endpoints import S3_HTTP_URL
 from cluster.cdk8s.secret_ref import SecretRef
@@ -53,10 +52,6 @@ _OIDC = SecretRef(namespace=_NAMESPACE, name="langfuse-oidc-config")
 _VALKEY = "langfuse-valkey-ovh"
 _CLICKHOUSE_CREDENTIALS = SecretRef(namespace=_NAMESPACE, name="clickhouse-langfuse-credentials")
 DATABASE = cluster.PostgresRef.generated(name="langfuse-db", namespace=_NAMESPACE)
-
-
-def _namespace(scope: Construct) -> None:
-    namespaces.namespace(scope, "namespace", name=_NAMESPACE, vpa=Vpa.AUTO)
 
 
 def _database(scope: Construct) -> None:
@@ -250,7 +245,7 @@ def _helm_release(scope: Construct, *, storage: s3.PrivateBucket) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    _namespace(chart)
+    namespaces.auto_namespace(chart, name=_NAMESPACE)
     _database(chart)
     storage = _storage(chart)
     https_route(

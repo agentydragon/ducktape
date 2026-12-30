@@ -121,6 +121,13 @@ def namespace(
     )
 
 
+def auto_namespace(
+    scope: Construct, *, name: str, vpa: Vpa | VpaProfile = Vpa.AUTO, labels: Mapping[str, str] | None = None
+) -> Namespace:
+    """The standard `namespace` construct, with the app's own VPA mode."""
+    return namespace(scope, "namespace", name=name, vpa=vpa, labels=labels)
+
+
 def namespace_patch(
     scope: Construct,
     id: str,

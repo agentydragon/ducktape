@@ -23,7 +23,7 @@ from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import LEGACY_ROOT
-from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
+from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -53,10 +53,6 @@ READ = ServiceRef(name="read", port=_HTTP, pods=_PODS, target_port=5603)
 # The SOPS-managed bearers the bearer-proxy checks.
 _WRITE_TOKEN = SecretRef(namespace=_NAMESPACE, name="activitywatch-write-token").key("token")
 _READ_TOKEN = SecretRef(namespace=_NAMESPACE, name="activitywatch-read-token").key("token")
-
-
-def _namespace(scope: Construct) -> None:
-    namespaces.namespace(scope, "namespace", name=_NAMESPACE, vpa=Vpa.AUTO, labels=PRIVILEGED_POD_SECURITY)
 
 
 def _http_probe(path: str, port: int, *, initial_delay_seconds: int, period_seconds: int) -> k8s.Probe:
@@ -231,7 +227,7 @@ def _network_policy(scope: Construct) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    _namespace(chart)
+    namespaces.auto_namespace(chart, name=_NAMESPACE, labels=PRIVILEGED_POD_SECURITY)
     _deployment(chart)
     _data_claim(chart)
     _service(chart, "readonly-service", service=_READONLY)
