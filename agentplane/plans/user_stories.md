@@ -49,7 +49,7 @@ Standing under it:
 
 Missing:
 
-- **A permission-request Action type** whose approval view shows the account, sets and duration
+- **A permission-request Action type** whose approval view shows the account, sets and expiry
   ([`AGENT_PERMISSION_REQUESTS`](task_dag.md#agent_permission_requests--request-and-manage-permissions-on-an-identity)).
 - **Standing grants as a separate product.** A `PolicyBinding` represents reusable authority, for
   any rule type, written by the operator in the app; it is not
