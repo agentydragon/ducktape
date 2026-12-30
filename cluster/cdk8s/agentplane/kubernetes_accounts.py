@@ -6,6 +6,8 @@ ServiceAccounts in this one namespace, so no other account, user or group is rea
 `KubernetesAccount` renders one static account with what makes it usable.
 """
 
+from typing import Literal
+
 from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
     EgressCredentialSpecForProvider,
     EgressCredentialSpecForProviderTargets,
@@ -29,7 +31,15 @@ from cluster.cdk8s.providers.agentplane.policy_set import follow_git_credentials
 class KubernetesAccounts(Construct):
     """The accounts namespace and the proxy's impersonation Role in it."""
 
-    def __init__(self, scope: Construct, id: str, *, namespace: str, proxy_namespace: str) -> None:
+    def __init__(
+        self,
+        scope: Construct,
+        id: str,
+        *,
+        namespace: str,
+        proxy_namespace: str,
+        impersonate: list[ServiceAccount] | Literal["all"],
+    ) -> None:
         super().__init__(scope, id)
         namespaces.namespace(
             self,
@@ -41,11 +51,18 @@ class KubernetesAccounts(Construct):
                 "description": f"Kubernetes accounts the {proxy_namespace} egress proxy acts as by impersonation."
             },
         )
+        if not impersonate:
+            raise ValueError("An empty resourceNames list would allow impersonating every ServiceAccount")
         role = Role(
             self,
             "impersonator",
             metadata=ApiObjectMetadata(name="egress-impersonator", namespace=namespace),
-            rules=[RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["impersonate"])],
+            rules=[
+                RolePolicyRule(
+                    resources=[custom_resource("", "serviceaccounts")] if impersonate == "all" else impersonate,
+                    verbs=["impersonate"],
+                )
+            ],
         )
         RoleBinding(
             self, "impersonator-binding", metadata=ApiObjectMetadata(name=egress.NAME, namespace=namespace), role=role
