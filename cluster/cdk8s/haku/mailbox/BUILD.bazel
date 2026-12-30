@@ -7,6 +7,7 @@ py_library(
     srcs = ["app.py"],
     data = [
         "config.json",
+        "haku-mail-token.sops.yaml",
         "haku-mailbox-admin.sops.yaml",
         "initialize.sh",
         "mailbox-plan.ndjson",
