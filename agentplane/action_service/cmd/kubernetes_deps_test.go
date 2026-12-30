@@ -42,7 +42,7 @@ func groupsFromYAML(t *testing.T, source string) *catalog.Catalog {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings.GetActionGroups(), nil, time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

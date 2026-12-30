@@ -21,18 +21,20 @@ func parseWith(document string, profiles map[string]*actionconfig.ExecutionProfi
 	if err != nil {
 		return nil, err
 	}
-	return New(settings.GetActionGroups(), settings.GetExecutionProfiles(), testPatternBudget)
+	return New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 }
 
 func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	c, err := parse(`{
-		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"actions": {"test-action": {"description": "the offered Action"}}},
+		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}},
 		"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"available": false, "actions": {"test-action": {"description": "d"}}}
+			"available": false}
 	}`)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, group := range c.Groups() {
+		group.Actions["test-action"] = ActionDefinition{Description: "the offered Action"}
 	}
 	group, action, err := c.Resolve(t.Context(), "test-group", "test-action")
 	if err != nil || group.Title != "t" || action.Description != "the offered Action" {
@@ -140,7 +142,7 @@ grpc_endpoints:
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := New(settings.GetActionGroups(), settings.GetExecutionProfiles(), testPatternBudget)
+	c, err := New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +165,7 @@ grpc_endpoints:
 
 func TestExecutorKindValidation(t *testing.T) {
 	group := func(key, executor string) string {
-		return `{"` + key + `": {"title": "t", "description": "d", "executor": ` + executor + `, "actions": {"a": {"description": "an action"}}}}`
+		return `{"` + key + `": {"title": "t", "description": "d", "executor": ` + executor + `}}`
 	}
 	for _, tc := range []struct{ key, executor, rule string }{
 		{"sessions", `{"description": "e"}`, "required"},
@@ -198,11 +200,11 @@ func TestRefusalsDoNotEchoValues(t *testing.T) {
 }
 
 func TestAnUpdateReplacesTheGroupAndWakesTheReadersWaitingForIt(t *testing.T) {
-	c, err := parse(`{"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-		"actions": {"test-action": {"description": "d"}}}}`)
+	c, err := parse(`{"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.Update("test-group", func(g *Group) { g.Actions["test-action"] = ActionDefinition{Description: "d"} })
 	changed := c.Changed()
 	held, _, err := c.Resolve(t.Context(), "test-group", "test-action")
 	if err != nil {

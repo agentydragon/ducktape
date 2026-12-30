@@ -135,13 +135,6 @@ const testActionGroups = `action_groups:
       config:
         server_id: test-group
         headers: {X-Test-Header: test}
-    actions:
-      test-action:
-        description: Test Action.
-        input_schema:
-          type: object
-          properties: {testName: {type: string}}
-          additionalProperties: false
 `
 
 func TestActionGroupsAreReadFromTheFileWithTheirKeysAsWritten(t *testing.T) {
@@ -149,17 +142,22 @@ func TestActionGroupsAreReadFromTheFileWithTheirKeysAsWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group, action, err := c.actionGroups.Resolve(t.Context(), "test-group", "test-action")
-	if err != nil {
-		t.Fatal(err)
+	group, ok := c.actionGroups.Group("test-group")
+	if !ok || len(group.Actions) != 0 {
+		t.Fatal("expected an empty group before discovery")
 	}
 	if binding := group.Executor.(catalog.MCPBinding); !strings.Contains(string(binding.Config), `"X-Test-Header"`) {
 		t.Errorf("the MCP configuration is read as %s", binding.Config)
 	}
-	for _, key := range []string{`"additionalProperties"`, `"testName"`} {
-		if !strings.Contains(string(action.InputSchema), key) {
-			t.Errorf("the input schema is read as %s", action.InputSchema)
-		}
+}
+
+func TestRetiredStaticActionsCannotPopulateTheCatalog(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+testActionGroups+"    actions: {read: {description: Read}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.actionGroups.Resolve(t.Context(), "test-group", "read"); !errors.Is(err, catalog.ErrUnknownAction) {
+		t.Fatalf("Resolve before discovery = %v, want unknown Action", err)
 	}
 }
 
@@ -380,13 +378,12 @@ action_groups:
 		t.Fatalf("test-threads executor = %+v", binding)
 	}
 	for name, invalid := range map[string]string{
-		"unknown endpoint":    strings.Replace(grpcGroup, "endpoint: test-backend", "endpoint: missing", 1),
-		"no service":          strings.Replace(grpcGroup, "      service: agentplane.thread_service.api.threads.ThreadService\n", "", 1),
-		"no service profile":  strings.Replace(grpcGroup, "    service_profile_id: broker\n", "", 1),
-		"swapped profiles":    strings.Replace(strings.Replace(grpcGroup, "caller_profile_id: self", "caller_profile_id: broker", 1), "service_profile_id: broker", "service_profile_id: self", 1),
-		"per-Action override": grpcGroup + "    actions:\n      GetThread:\n        allowed_profiles: [self]\n",
-		"unused endpoint":     grpcGroup[:strings.Index(grpcGroup, "action_groups:\n")],
-		"foreign caller":      strings.Replace(grpcGroup, peertls.ActionsURI, peertls.AppURI, 1),
+		"unknown endpoint":   strings.Replace(grpcGroup, "endpoint: test-backend", "endpoint: missing", 1),
+		"no service":         strings.Replace(grpcGroup, "      service: agentplane.thread_service.api.threads.ThreadService\n", "", 1),
+		"no service profile": strings.Replace(grpcGroup, "    service_profile_id: broker\n", "", 1),
+		"swapped profiles":   strings.Replace(strings.Replace(grpcGroup, "caller_profile_id: self", "caller_profile_id: broker", 1), "service_profile_id: broker", "service_profile_id: self", 1),
+		"unused endpoint":    grpcGroup[:strings.Index(grpcGroup, "action_groups:\n")],
+		"foreign caller":     strings.Replace(grpcGroup, peertls.ActionsURI, peertls.AppURI, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+invalid); err == nil {
