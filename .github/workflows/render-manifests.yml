@@ -50,8 +50,6 @@ permissions:
 
 env:
   SOURCE_COMMIT: ${{ inputs.source_commit || github.sha }}
-  # Author of the rendered commits: the identity GitHub shows for the Actions token.
-  COMMITTER: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
 
 jobs:
   render:
@@ -122,29 +120,49 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    env:
+      BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+      # The publisher's `--repo`, apart from the workspace Bazel builds the publisher in.
+      HISTORY: ${{ github.workspace }}/.rendered-history
     steps:
-      # Every commit, no trees or files: the publisher compares commit ancestry and reads
-      # the few trees it needs on demand. The working tree holds only the publisher.
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.publisher_ref || env.SOURCE_COMMIT }}
+
+      # Every commit, no trees or files: the publisher compares commit ancestry and has
+      # git fetch the few trees it reads. Its working tree holds one small file.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.publisher_ref || env.SOURCE_COMMIT }}
+          path: .rendered-history
           fetch-depth: 0
           filter: tree:0
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            cluster/rendered/
-            cluster/cdk8s/manifest_roots.py
+            cluster/rendered/README.md
+
+      # The author of the rendered commits: the identity GitHub shows for the Actions token.
+      - name: Set the rendered commits' author
+        run: |
+          git -C "$HISTORY" config user.name "github-actions[bot]"
+          git -C "$HISTORY" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - uses: ./.github/actions/setup-nix-devtools
+        with:
+          installables: ".#bb"
 
       - uses: actions/download-artifact@v8
         with:
           name: rendered-trees
           path: ${{ runner.temp }}/rendered
 
+      # `bb run`: Bazel supplies the publisher's dependencies and the process runs here,
+      # where the write token and the history clone are.
       - name: Publish the rendered branch
         if: github.event_name == 'push'
         run: >-
-          python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
-          --committer "$COMMITTER"
+          bb run //cluster/rendered:publish_bin --
+          --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
           branch --branch rendered --source "$SOURCE_COMMIT"
 
       - name: Publish the pull request render
@@ -153,8 +171,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
         run: >-
-          python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
-          --committer "$COMMITTER"
+          bb run //cluster/rendered:publish_bin --
+          --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
           pull-request --repository "$GITHUB_REPOSITORY" --number "$NUMBER" --head-source "$SOURCE_COMMIT"
 
   # The one check to require. A skipped job passes a required check, so requiring

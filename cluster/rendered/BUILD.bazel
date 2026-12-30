@@ -56,7 +56,16 @@ py_library(
     deps = [
         ":pins",
         "//cluster/cdk8s:manifest_roots",
+        "@pypi//pygit2",
+        "@pypi//pygithub",
+        "@pypi//tenacity",
     ],
+)
+
+py_binary(
+    name = "publish_bin",
+    main_module = "cluster.rendered.publish",
+    deps = [":publish"],
 )
 
 py_library(
