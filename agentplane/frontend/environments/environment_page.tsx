@@ -3,7 +3,7 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 import { NotificationStatus } from "../notifications/notification_status";
-import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
+import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IdentityLink } from "../references/links";

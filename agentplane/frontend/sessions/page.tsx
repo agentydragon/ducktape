@@ -1,5 +1,5 @@
 import { readDraftReceipts, submittedDrafts } from "./commands/draft_receipts";
-import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
+import { Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 

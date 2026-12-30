@@ -29,7 +29,6 @@ import {
   Table,
   Text,
   TextInput,
-  Title,
 } from "@mantine/core";
 import { IconDotsVertical, IconTrash } from "../ui/icons";
 import { useMutation } from "@tanstack/react-query";
