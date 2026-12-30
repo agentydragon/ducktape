@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 type diagnosticRuntime struct {
@@ -38,16 +39,25 @@ func (r *diagnosticRuntime) RuntimeStatus(_ context.Context, target *identitypb.
 	return r.read()
 }
 
-func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
+func TestRuntimeDiagnosticsReadersAndIncarnation(t *testing.T) {
 	environment := environmentObject(environmentUID)
 	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "pod", UID: "pod-uid"}
 	objects := readerWithEnvironments(t, environment)
+	policy := newPolicy(t)
+	owner := configureDelegatedIdentity(t, policy, objects, environmentName, delegatedIdentityName)
+	stranger := policy.CreateIdentityAndWait(t, "unrelated-agent")
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}
 	snapshot := &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.GetStatusResponse, error) { return snapshot, nil }}
-	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled(), RuntimeDiagnostics: runtime})
-	// Even granting every other role to Notifications cannot grant diagnostics.
-	methods, err := Callers{Readers: []string{peertls.GitHubObserverURI}, Managers: []string{peertls.GitHubObserverURI}}.Methods(nil)
+	rpc := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), RuntimeDiagnostics: runtime, ServiceReaders: sets.New(peertls.AppURI),
+	})
+	// A manager that is not a reader gets no diagnostics.
+	methods, err := Callers{Readers: []string{peertls.AppURI}, Managers: []string{peertls.GitHubObserverURI}}.Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err = methods.WithServiceDelegation([]string{environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName}, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +86,16 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	}
 	if runtime.calls != 1 {
 		t.Fatalf("unauthorized calls reached Runtime: %d", runtime.calls)
+	}
+	// An Identity reads the diagnostics of an Environment it can read, and only those.
+	if got, err := rpcClient.GetRuntimeDiagnostics(delegatedServiceContext(t, peertls.ActionsURI, owner), request); err != nil || !proto.Equal(got.GetDiagnostics().GetStatus(), snapshot) {
+		t.Fatalf("owner diagnostics = %v, %v", got, err)
+	}
+	if _, err := rpcClient.GetRuntimeDiagnostics(delegatedServiceContext(t, peertls.ActionsURI, stranger), request); status.Code(err) != codes.NotFound {
+		t.Fatalf("unrelated Identity diagnostics = %v, want NotFound", err)
+	}
+	if runtime.calls != 2 {
+		t.Fatalf("Runtime reads = %d, want only the owner's", runtime.calls)
 	}
 	ctxWatch, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
 	defer cancel()
@@ -126,8 +146,8 @@ func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
 	environment.Spec.Running = false
 	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	objects := readerWithEnvironments(t, environment)
-	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled()})
-	methods, err := Callers{}.Methods(nil)
+	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(peertls.AppURI)})
+	methods, err := Callers{Readers: []string{peertls.AppURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

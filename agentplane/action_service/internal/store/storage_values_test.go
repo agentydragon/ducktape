@@ -19,19 +19,15 @@ func storedReasonCodeNames() []string {
 	return codes
 }
 
-func TestAReasonCodeThisReleaseDoesNotNameReadsAsUnknown(t *testing.T) {
-	if got := reasonCodeFromStored("policy_set_auto_approve"); got != action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE {
-		t.Errorf("a named code reads as %v", got)
+func TestOnlyNamedReasonCodesAreStored(t *testing.T) {
+	if got, ok := reasonCodeFromStored("policy_set_auto_approve"); !ok || got != action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE {
+		t.Errorf("a named code reads as %v, %v", got, ok)
 	}
-	if got := reasonCodeFromStored("test_future_reason"); got != action_servicepb.PolicyDecision_REASON_CODE_UNKNOWN {
+	if got, ok := reasonCodeFromStored("test_unnamed_reason"); ok {
 		t.Errorf("an unnamed code reads as %v", got)
 	}
-	for _, code := range []action_servicepb.PolicyDecision_ReasonCode{
-		action_servicepb.PolicyDecision_REASON_CODE_UNSPECIFIED, action_servicepb.PolicyDecision_REASON_CODE_UNKNOWN,
-	} {
-		if _, ok := reasonCodeStored(code); ok {
-			t.Errorf("%v has a stored form", code)
-		}
+	if _, ok := reasonCodeStored(action_servicepb.PolicyDecision_REASON_CODE_UNSPECIFIED); ok {
+		t.Error("REASON_CODE_UNSPECIFIED has a stored form")
 	}
 }
 

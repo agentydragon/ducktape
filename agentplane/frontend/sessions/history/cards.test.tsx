@@ -109,6 +109,47 @@ describe("recovery presentation", () => {
     expect(container.querySelector('[aria-label="Retention unknown"]')).not.toBeNull();
   });
 
+  async function renderMixedOutput(marked: boolean) {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const container = await renderCard(
+      testItem(
+        1,
+        ItemKind.TOOL_CALL,
+        {
+          toolName: "Read",
+          outputPartsJson: marked,
+          completion: { case: "tool", value: { succeeded: true } },
+        },
+        { outputRef: reference("test-entity-1", SessionViewPayloadField.OUTPUT) }
+      ),
+      {
+        "test-entity-1:output": JSON.stringify([
+          { text: "before" },
+          { png },
+          { png: "https://example.com" },
+          { text: "after" },
+        ]),
+      }
+    );
+    await toggle(container.querySelector(".ui-disclosure-summary")!);
+    return { container, png };
+  }
+
+  it("renders only the embedded PNG between the marked text parts", async () => {
+    const { container, png } = await renderMixedOutput(true);
+    const images = container.querySelectorAll("img");
+    expect(images).toHaveLength(1);
+    expect(images[0].getAttribute("src")).toBe("data:image/png;base64," + png);
+    expect(images[0].previousElementSibling?.textContent).toContain("before");
+    expect(container.textContent).toContain("after");
+  });
+
+  it("keeps unmarked JSON as literal tool output", async () => {
+    const { container, png } = await renderMixedOutput(false);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain(png);
+  });
+
   it("labels revised content as continuation, without inventing a tool outcome", async () => {
     const container = await renderCard(
       testItem(

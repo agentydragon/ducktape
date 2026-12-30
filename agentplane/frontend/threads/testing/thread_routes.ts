@@ -45,6 +45,16 @@ export function holdPosts(hold: boolean): void {
   else releasePost?.();
 }
 
+let readMarkGate: Promise<void> | undefined;
+let releaseReadMarks: (() => void) | undefined;
+export function holdReadMarks(hold: boolean): void {
+  if (hold)
+    readMarkGate = new Promise<void>((resolve) => {
+      releaseReadMarks = resolve;
+    });
+  else releaseReadMarks?.();
+}
+
 export const threadRoutes: Route[] = [
   rpcRoute(AppService.method.watchOperatorThreadStates, (_, signal) => {
     const frames = () => [
@@ -55,7 +65,8 @@ export const threadRoutes: Route[] = [
     ];
     return liveRpcWatch(AppService.method.watchOperatorThreadStates, frames(), frames, signal);
   }),
-  rpcRoute(AppService.method.markThreadSeen, ({ seenChange: change }) => {
+  rpcRoute(AppService.method.markThreadSeen, async ({ seenChange: change }) => {
+    await readMarkGate;
     if (threadFlags.has("readPositionOutage")) fail(Code.Unavailable, "Read position temporarily unavailable");
     if (threadFlags.has("readPositionDenied")) fail(Code.PermissionDenied, "Read position denied");
     if (change > seenChange) seenChange = change;

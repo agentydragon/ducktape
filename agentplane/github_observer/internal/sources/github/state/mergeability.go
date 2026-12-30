@@ -113,6 +113,15 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	settled := previous
 	if snapshot.State == observation.PullRequestOpen && snapshot.Mergeability != observation.MergeabilityUnknown {
 		settled = snapshot.Mergeability
+		// Unlike last_settled_mergeability and the retry budget, evidence belongs to this exact pair.
+		row := settledMergeabilityRow
+		switch {
+		case row.State != string(observation.PullRequestOpen) || row.BaseRef != snapshot.BaseRef ||
+			row.BaseSha != snapshot.BaseSHA || row.HeadSha != snapshot.HeadSHA:
+			tally.mergeabilityLag = new(time.Duration)
+		case row.MergeabilityPendingSince != nil:
+			tally.mergeabilityLag = new(max(time.Duration(0), at.Sub(*row.MergeabilityPendingSince)))
+		}
 	}
 	if err := tx.Queries.UpsertPR(ctx, sqlcdb.UpsertPRParams{
 		RepositoryID:               int64(subject.RepositoryID),

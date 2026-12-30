@@ -50,6 +50,8 @@ var (
 	ErrExecutionIdentityMismatch = errors.New("session execution Identity does not match retained identity")
 	// ErrInvalidArgument means the request names a page the store cannot serve.
 	ErrInvalidArgument = errors.New("invalid session history request")
+	// ErrEntryTooLarge means one retained entry exceeds a requested byte-bounded page.
+	ErrEntryTooLarge = errors.New("session history entry exceeds page byte limit")
 )
 
 // Writer is who a Session's ingress pushes come from: an IdentityWriter or a ServiceWriter.
@@ -74,8 +76,8 @@ func sameWriter(a, b Writer) bool {
 	return a == b
 }
 
-// Identity is an Identity incarnation in the policy namespace.
-type Identity struct{ Name, UID string }
+// Identity is an Identity incarnation, by its UID.
+type Identity struct{ UID string }
 
 func (i Identity) valid() bool { return i.UID != "" }
 
@@ -307,13 +309,13 @@ func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writ
 	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
-// writerColumns are writer_identity_{name,uid} and writer_service_uri.
+// writerColumns are writer_identity_uid and writer_service_uri.
 func writerColumns(writer Writer) []*string {
 	switch writer := writer.(type) {
 	case IdentityWriter:
-		return []*string{&writer.Name, &writer.UID, nil}
+		return []*string{&writer.UID, nil}
 	case ServiceWriter:
-		return []*string{nil, nil, &writer.SPIFFEID}
+		return []*string{nil, &writer.SPIFFEID}
 	default:
 		panic(fmt.Sprintf("unknown writer %T", writer))
 	}
@@ -338,9 +340,9 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		if name != "" {
 			environmentNameValue = &name
 		}
-		var executionIdentityName, executionIdentityUID *string
+		var executionIdentityUID *string
 		if identity != nil {
-			executionIdentityName, executionIdentityUID = &identity.Name, &identity.UID
+			executionIdentityUID = &identity.UID
 		}
 		exists, err := q.HistoryExists(ctx, sessionID)
 		if err != nil {
@@ -352,14 +354,12 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 				return err
 			}
 			result, err := q.InsertHistory(ctx, sqlcdb.InsertHistoryParams{
-				ID:                    sessionID,
-				EnvironmentUID:        environmentUIDValue,
-				EnvironmentName:       environmentNameValue,
-				WriterIdentityName:    written[0],
-				WriterIdentityUID:     written[1],
-				WriterServiceURI:      written[2],
-				ExecutionIdentityName: executionIdentityName,
-				ExecutionIdentityUID:  executionIdentityUID,
+				ID:                   sessionID,
+				EnvironmentUID:       environmentUIDValue,
+				EnvironmentName:      environmentNameValue,
+				WriterIdentityUID:    written[0],
+				WriterServiceURI:     written[1],
+				ExecutionIdentityUID: executionIdentityUID,
 			})
 			if err != nil {
 				return err
@@ -378,12 +378,11 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		switch {
 		case row.writer == nil:
 			if err := q.BindWriter(ctx, sqlcdb.BindWriterParams{
-				ID:                 sessionID,
-				EnvironmentUID:     environmentUIDValue,
-				EnvironmentName:    environmentNameValue,
-				WriterIdentityName: written[0],
-				WriterIdentityUID:  written[1],
-				WriterServiceURI:   written[2],
+				ID:                sessionID,
+				EnvironmentUID:    environmentUIDValue,
+				EnvironmentName:   environmentNameValue,
+				WriterIdentityUID: written[0],
+				WriterServiceURI:  written[1],
 			}); err != nil {
 				return err
 			}
@@ -837,7 +836,8 @@ func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCurs
 
 // ReadPageKinds filters before loading raw entries or decompressing blocks.
 func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, kinds []historypb.EventKind) (*historypb.ReadSessionEventsResponse, error) {
-	return s.readWindows(ctx, sessionID, pageRequest{limit: limit, kinds: kinds}, afterWindow(afterCursor))
+	// Internal readers must be able to fold every committed entry, even one larger than an RPC page.
+	return s.readWindows(ctx, sessionID, pageRequest{limit: limit, maxBytes: math.MaxInt, kinds: kinds}, afterWindow(afterCursor))
 }
 
 // afterWindow selects every cursor after afterCursor.
@@ -855,13 +855,23 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 	if err := validView(request.GetView()); err != nil {
 		return nil, err
 	}
-	page := pageRequest{limit: int(request.GetLimit()), kinds: request.GetKinds(), view: request.GetView()}
+	maxBytes := int(request.GetMaxBytes())
+	if maxBytes > maxReadPageBytes {
+		return nil, invalid("history page")
+	}
+	if maxBytes == 0 {
+		maxBytes = maxReadPageBytes
+	}
+	page := pageRequest{limit: int(request.GetLimit()), maxBytes: maxBytes, kinds: request.GetKinds(), view: request.GetView()}
 	switch selected := request.GetSelect().(type) {
 	case nil:
+		page.forwardCursor = true
 		return s.readWindows(ctx, sessionID, page, afterWindow(0))
 	case *historypb.ReadSessionEventsRequest_AfterCursor:
+		page.forwardCursor = true
 		return s.readWindows(ctx, sessionID, page, afterWindow(selected.AfterCursor))
 	case *historypb.ReadSessionEventsRequest_BeforeCursor:
+		page.reverse = true
 		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
 			return beforeWindow(ctx, s.options.BlockReadLimits, tx, sessionID, last, selected.BeforeCursor, page)
 		})
@@ -884,10 +894,16 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 
 // pageRequest is what a page read applies in every window.
 type pageRequest struct {
-	limit int
-	kinds []historypb.EventKind
-	view  *historypb.ViewFilter
+	limit         int
+	maxBytes      int
+	kinds         []historypb.EventKind
+	view          *historypb.ViewFilter
+	reverse       bool
+	forwardCursor bool
 }
+
+// Leave room for page metadata under the default 4 MiB gRPC receive limit.
+const maxReadPageBytes = 3 << 20
 
 // requests reports whether the request's kinds select the entry.
 func (r pageRequest) requests(entry *eventlogpb.EventEntry) bool {
@@ -904,15 +920,41 @@ func beforeWindow(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, s
 		return nil, invalid("cursor beyond stored prefix")
 	}
 	if !page.view.GetSkipSupersededDeltas() {
-		references, err := eventReferences(ctx, tx, sessionID, 0, before-1, page.kinds, page.limit, true)
+		references, err := eventReferences(ctx, tx, sessionID, 0, before-1, page.kinds, page.limit+1, true)
 		if err != nil {
 			return nil, err
 		}
-		first := uint64(1)
-		if len(references) == page.limit {
-			first = references[len(references)-1].cursor
+		entries, err := loadEntries(ctx, readLimits, tx, sessionID, references)
+		if err != nil {
+			return nil, err
 		}
-		return []cursorWindow{{first: first, last: before - 1}}, nil
+		var selected []eventReference
+		var selectedEntries []*eventlogpb.EventEntry
+		usedBytes := 0
+		for i, reference := range references {
+			if len(selected) == page.limit {
+				break
+			}
+			size := proto.Size(entries[i]) + 6
+			if usedBytes+size > page.maxBytes {
+				if usedBytes == 0 && size > page.maxBytes {
+					return nil, fmt.Errorf("%w: cursor %d is %d bytes (limit %d)", ErrEntryTooLarge, reference.cursor, size, page.maxBytes)
+				}
+				break
+			}
+			selected = append(selected, reference)
+			selectedEntries = append(selectedEntries, entries[i])
+			usedBytes += size
+		}
+		first := before
+		if len(selected) > 0 {
+			first = selected[len(selected)-1].cursor
+		}
+		if len(selected) == len(references) && len(references) <= page.limit {
+			first = 1
+		}
+		slices.Reverse(selectedEntries)
+		return []cursorWindow{{first: first, last: before - 1, read: selectedEntries, moreBefore: len(selected) < len(references)}}, nil
 	}
 	// Walking back meets each completion before the deltas it supersedes, so one pass decides both.
 	scanKinds := page.kinds
@@ -921,6 +963,8 @@ func beforeWindow(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, s
 	}
 	known := newSupersession(tx, sessionID, before-1)
 	var kept []*eventlogpb.EventEntry
+	usedBytes := 0
+	moreBefore := false
 	batch := max(page.limit, windowScanPage)
 	for upper := before - 1; upper > 0 && len(kept) < page.limit; {
 		references, err := eventReferences(ctx, tx, sessionID, 0, upper, scanKinds, batch, true)
@@ -934,7 +978,17 @@ func beforeWindow(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, s
 		for _, entry := range entries {
 			known.record(entry)
 			if page.requests(entry) && !known.superseded(entry) {
+				size := proto.Size(entry) + 6
+				if size > page.maxBytes {
+					return nil, fmt.Errorf("%w: cursor %d is %d bytes (limit %d)", ErrEntryTooLarge, entry.GetCursor(), size, page.maxBytes)
+				}
+				if usedBytes+size > page.maxBytes {
+					moreBefore = true
+					break
+				}
+				usedBytes += size
 				if kept = append(kept, entry); len(kept) == page.limit {
+					moreBefore = true
 					break
 				}
 			}
@@ -949,12 +1003,13 @@ func beforeWindow(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, s
 	if len(kept) == page.limit {
 		first = kept[0].GetCursor()
 	}
-	return []cursorWindow{{first: first, last: before - 1, read: kept}}, nil
+	return []cursorWindow{{first: first, last: before - 1, read: kept, moreBefore: moreBefore}}, nil
 }
 
 // cursorWindow is an inclusive range of cursors a page reads; first > last is empty.
 type cursorWindow struct {
 	first, last uint64
+	moreBefore  bool
 	// kinds replaces the request's kinds when set.
 	kinds []historypb.EventKind
 	// keeps, when set, drops the entries it rejects.
@@ -967,10 +1022,30 @@ type cursorWindow struct {
 const windowScanPage = 256
 
 // windowEntries reads up to limit of a window's entries, and reports whether matching entries of the window remain.
-func windowEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, page pageRequest, limit int, budget *viewBudget) ([]*eventlogpb.EventEntry, bool, error) {
+func windowEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, page pageRequest, limit, maxBytes int, budget *viewBudget) ([]*eventlogpb.EventEntry, bool, error) {
+	var entries []*eventlogpb.EventEntry
+	usedBytes := 0
+	appendBounded := func(candidates []*eventlogpb.EventEntry) (bool, error) {
+		for _, entry := range candidates {
+			size := proto.Size(entry) + 6 // repeated-message tag and length
+			if usedBytes+size > maxBytes {
+				if usedBytes == 0 && size > page.maxBytes {
+					return true, fmt.Errorf("%w: cursor %d is %d bytes (limit %d)", ErrEntryTooLarge, entry.GetCursor(), size, page.maxBytes)
+				}
+				return true, nil
+			}
+			entries = append(entries, entry)
+			usedBytes += size
+		}
+		return false, nil
+	}
 	if window.read != nil {
-		entries, _, err := budget.apply(ctx, readLimits, tx, sessionID, window.read, limit)
-		return entries, false, err
+		candidates, _, err := budget.apply(ctx, readLimits, tx, sessionID, window.read, limit)
+		if err != nil {
+			return nil, false, err
+		}
+		cut, err := appendBounded(candidates)
+		return entries, cut, err
 	}
 	kinds := page.kinds
 	if window.kinds != nil {
@@ -981,7 +1056,6 @@ func windowEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, 
 	if page.view.GetSkipSupersededDeltas() {
 		superseded = newSupersession(tx, sessionID, window.last)
 	}
-	var entries []*eventlogpb.EventEntry
 	for after := window.first - 1; ; {
 		// One reference past the page tells a cut page from one that holds the rest of the window.
 		batch := limit - len(entries) + 1
@@ -1012,7 +1086,11 @@ func windowEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, 
 		if err != nil {
 			return nil, false, err
 		}
-		if entries = append(entries, kept...); stopped {
+		cut, err := appendBounded(kept)
+		if err != nil {
+			return nil, false, err
+		}
+		if cut || stopped {
 			return entries, true, nil
 		}
 		if !more || !filtered {
@@ -1022,11 +1100,19 @@ func windowEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, 
 	}
 }
 
+func pageEntryBytes(entries []*eventlogpb.EventEntry) int {
+	used := 0
+	for _, entry := range entries {
+		used += proto.Size(entry) + 6
+	}
+	return used
+}
+
 // readWindows reads up to limit matching entries across ascending, disjoint windows from one snapshot, with each
 // window's settlements and removals.
 func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pageRequest, windowsAt func(*sql.Tx, uint64) ([]cursorWindow, error)) (*historypb.ReadSessionEventsResponse, error) {
 	limit, kinds := request.limit, request.kinds
-	if limit < 1 || limit > 1000 {
+	if limit < 1 || limit > 1000 || request.maxBytes < 1 {
 		return nil, invalid("history page")
 	}
 	for _, kind := range kinds {
@@ -1059,14 +1145,15 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 		var contextStart uint64
 		for _, window := range windows {
 			remaining := limit - len(page.Entries)
-			if remaining == 0 {
+			remainingBytes := request.maxBytes - pageEntryBytes(page.Entries)
+			if remaining == 0 || remainingBytes <= 0 {
 				break
 			}
 			if window.first > window.last {
 				continue
 			}
 			budget.startRun(window.first)
-			entries, cut, err := windowEntries(ctx, s.options.BlockReadLimits, tx, sessionID, window, request, remaining, budget)
+			entries, cut, err := windowEntries(ctx, s.options.BlockReadLimits, tx, sessionID, window, request, remaining, remainingBytes, budget)
 			if err != nil {
 				return err
 			}
@@ -1108,6 +1195,19 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 					page.Removed = append(page.Removed, &historypb.CursorRange{First: uint64(r.FirstCursor), Last: uint64(r.LastCursor)})
 				}
 			}
+			if cut {
+				if len(page.Entries) > 0 {
+					if request.reverse {
+						page.NextBeforeCursor = proto.Uint64(page.Entries[0].GetCursor())
+					} else if request.forwardCursor {
+						page.NextAfterCursor = proto.Uint64(page.Entries[len(page.Entries)-1].GetCursor())
+					}
+				}
+				break
+			}
+		}
+		if request.reverse && len(page.Entries) > 0 && len(windows) > 0 && windows[0].moreBefore {
+			page.NextBeforeCursor = proto.Uint64(page.Entries[0].GetCursor())
 		}
 		page.Cuts = budget.takeCuts()
 		if request.view.GetWindowContext() && len(page.Entries) > 0 {

@@ -720,12 +720,12 @@ func (a *claudeAdapter) handleUser(ctx context.Context, frame claudeWireFrame, s
 	}
 	hasToolResult := len(results) > 0
 	for _, block := range results {
-		output, err := block.resultText()
+		output, parts, err := block.resultOutput()
 		if err != nil {
 			return err
 		}
 		if err := a.host.Emit(ctx, harness.Observation(&eventpb.ItemCompleted{
-			ItemId: block.ToolUseID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: output, Succeeded: !block.IsError}},
+			ItemId: block.ToolUseID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: output, OutputPartsJson: parts, Succeeded: !block.IsError}},
 		}), []uint64{sourceSequence}); err != nil {
 			return err
 		}

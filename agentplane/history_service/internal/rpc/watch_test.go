@@ -8,9 +8,9 @@ import (
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/projection"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/google/uuid"
@@ -156,8 +156,8 @@ func TestSelectedSummariesOpenWithUpsertsThenFollowChanges(t *testing.T) {
 }
 
 func TestSelectedSummariesRespectDelegatedReadScope(t *testing.T) {
-	owner := storage.Identity{Name: "watch-owner-" + uuid.NewString(), UID: uuid.NewString()}
-	other := storage.Identity{Name: "watch-other-" + uuid.NewString(), UID: uuid.NewString()}
+	owner := &identitypb.Identity{Name: "watch-owner-" + uuid.NewString(), Uid: uuid.NewString()}
+	other := &identitypb.Identity{Name: "watch-other-" + uuid.NewString(), Uid: uuid.NewString()}
 	server, connect := newServiceAccessServer(t, time.Minute, callDeadline, nil, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, newLiveIdentities(owner, other))
 	ownID := server.recordAs(t, owner)
 	otherID := server.recordAs(t, other)

@@ -44,11 +44,11 @@ func TestABurstIsCommittedInBoundedBatches(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			service, db := newService(t, testSilenceLimit)
 			sessionID := uuid.New()
-			identity := storage.Identity{Name: "test-runner", UID: uuid.NewString()}
+			identity := storage.Identity{UID: uuid.NewString()}
 			environment := storage.Environment{Name: "test-runner", UID: uuid.NewString()}
 			frames := &frameReader{queue: make(chan received, burst.count+2), done: make(chan struct{})}
 			announcement := announce(sessionID, 0, "")
-			announcement.GetAnnounce().ExecutionIdentity = &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
+			announcement.GetAnnounce().ExecutionIdentity = &identitypb.Identity{Uid: identity.UID}
 			frames.queue <- received{frame: announcement}
 			for cursor := uint64(1); cursor <= uint64(burst.count); cursor++ {
 				frames.queue <- received{frame: entryFrame(testEntry(cursor, burst.text))}

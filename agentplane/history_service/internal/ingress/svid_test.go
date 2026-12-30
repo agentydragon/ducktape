@@ -157,7 +157,7 @@ func announceExecuting(sessionID uuid.UUID, identity auth.Identity) *session_ing
 // readsAs reports whether a read scoped to identity lists sessionID.
 func readsAs(t *testing.T, history *storage.Store, identity auth.Identity, sessionID uuid.UUID) bool {
 	t.Helper()
-	sessions, err := history.WithReadScope(storage.OwnedByIdentity(storage.Identity{Name: identity.Name, UID: string(identity.UID)})).
+	sessions, err := history.WithReadScope(storage.OwnedByIdentity(storage.Identity{UID: string(identity.UID)})).
 		RecordedSessions(t.Context(), 0, 1000)
 	if err != nil {
 		t.Fatal(err)

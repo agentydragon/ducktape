@@ -204,11 +204,11 @@ func readClaudeHistory(directory, sessionID string) (map[string]harness.Observed
 				if !ok {
 					continue
 				}
-				output, err := result.resultText()
+				output, parts, err := result.resultOutput()
 				if err != nil {
 					return nil, err
 				}
-				item.Output, item.Completed = output, true
+				item.Output, item.OutputPartsJSON, item.Completed = output, parts, true
 				items[result.ToolUseID] = item
 			}
 			continue

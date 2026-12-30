@@ -258,10 +258,11 @@ def _add_cluster_roles(chart: Chart) -> None:
         "seaweedbackups",
         "seaweedrestores",
     )
-    # RBAC returns the entire object, including status. Keep these out of diagnostics
+    # RBAC returns the entire object, including status. Keep these out of cluster-wide reads
     # even when the current deployment uses Secret references:
     # - VirtualMachine, VirtualMachineInstance and VirtualMachinePool can include cloud-init
-    #   user data. DataVolume accepts literal HTTP extraHeaders, including Authorization.
+    #   user data. Only the named CPAP and BuildBuddy exceptions in agent_access_profiles
+    #   have dedicated reader Roles. DataVolume accepts literal HTTP extraHeaders.
     # - KEDA ScaledObject trigger metadata can contain connection strings. Barman ObjectStore
     #   allows literal sidecar environment variables.
     # - SecretStore and ClusterSecretStore allow literal webhook and Vault headers.

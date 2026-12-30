@@ -163,20 +163,20 @@ func (s testServer) record(t *testing.T) (uuid.UUID, uint64) {
 	return sessionID, position
 }
 
-func (s testServer) recordAs(t *testing.T, identity storage.Identity) uuid.UUID {
+func (s testServer) recordAs(t *testing.T, identity *identitypb.Identity) uuid.UUID {
 	t.Helper()
 	sessionID := uuid.New()
 	if _, err := s.history.BindServiceWriter(t.Context(), sessionID, testWriter,
-		storage.Environment{Name: testEnvironment.Name, UID: uuid.NewString()}, &identity); err != nil {
+		storage.Environment{Name: testEnvironment.Name, UID: uuid.NewString()}, &storage.Identity{UID: identity.GetUid()}); err != nil {
 		t.Fatal(err)
 	}
 	return sessionID
 }
 
-func serviceDelegatedIdentity(t *testing.T, identity storage.Identity) context.Context {
+func serviceDelegatedIdentity(t *testing.T, identity *identitypb.Identity) context.Context {
 	t.Helper()
 	encoded, err := auth.MarshalDelegation(&delegationpb.Delegation{
-		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}},
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: identity},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}},
 	})
 	if err != nil {
@@ -235,6 +235,7 @@ func TestAFailureReachesTheClientAsAFixedStatus(t *testing.T) {
 		"reset epoch":              {t.Context(), fmt.Errorf("%w: a Session", reads.ErrScopeReset), codes.FailedPrecondition},
 		"invalid stored entity":    {t.Context(), fmt.Errorf("%w: a row", reads.ErrInvalidStoredEntity), codes.Internal},
 		"invalid request":          {t.Context(), fmt.Errorf("%w: a limit", storage.ErrInvalidArgument), codes.InvalidArgument},
+		"oversized history entry":  {t.Context(), fmt.Errorf("%w: cursor 12", storage.ErrEntryTooLarge), codes.ResourceExhausted},
 		"answered status":          {t.Context(), status.Error(codes.PermissionDenied, "refused"), codes.PermissionDenied},
 		"expired request deadline": {expired, errors.New("query canceled"), codes.DeadlineExceeded},
 		"canceled call":            {canceled, errors.New("query canceled"), codes.Canceled},
@@ -327,8 +328,8 @@ func containsSession(found *historypb.FindSessionsResponse, sessionID uuid.UUID)
 }
 
 func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
-	owner := storage.Identity{Name: "service-scope-owner-" + uuid.NewString(), UID: uuid.NewString()}
-	other := storage.Identity{Name: "service-scope-other-" + uuid.NewString(), UID: uuid.NewString()}
+	owner := &identitypb.Identity{Name: "service-scope-owner-" + uuid.NewString(), Uid: uuid.NewString()}
+	other := &identitypb.Identity{Name: "service-scope-other-" + uuid.NewString(), Uid: uuid.NewString()}
 	server, connect := newServiceAccessServer(
 		t,
 		time.Second,
@@ -386,15 +387,15 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 }
 
 func TestRevokedHistoryGrantStopsFollow(t *testing.T) {
-	parent := storage.Identity{Name: "parent", UID: uuid.NewString()}
-	worker := storage.Identity{Name: "worker", UID: uuid.NewString()}
+	parent := &identitypb.Identity{Name: "parent", Uid: uuid.NewString()}
+	worker := &identitypb.Identity{Name: "worker", Uid: uuid.NewString()}
 	server, connect := newServiceAccessServer(t, time.Minute, callDeadline, nil, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, newLiveIdentities(parent, worker))
 	id := server.recordAs(t, worker)
 	var revoked atomic.Bool
 	server.service.access = func(caller reader.Identity) sessionaccess.Scope {
 		scope := sessionaccess.Resolve(nil, caller)
-		if caller.UID == parent.UID && !revoked.Load() {
-			scope[reader.Identity{UID: worker.UID}] = sessionaccess.Read
+		if caller.UID == parent.GetUid() && !revoked.Load() {
+			scope[reader.Identity{UID: worker.GetUid()}] = sessionaccess.Read
 		}
 		return scope
 	}
@@ -468,10 +469,10 @@ type liveIdentities struct {
 	uids map[string]string
 }
 
-func newLiveIdentities(identities ...storage.Identity) *liveIdentities {
+func newLiveIdentities(identities ...*identitypb.Identity) *liveIdentities {
 	live := &liveIdentities{uids: make(map[string]string)}
 	for _, identity := range identities {
-		live.uids[identity.Name] = identity.UID
+		live.uids[identity.GetName()] = identity.GetUid()
 	}
 	return live
 }

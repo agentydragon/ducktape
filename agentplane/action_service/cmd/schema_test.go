@@ -86,6 +86,8 @@ func validationRules(t *testing.T, settings *actionconfig.Settings) []string {
 	return rules
 }
 
+var ownDelegation = "service_delegation: {actors: [{spiffe_id: \"" + peertls.ActionsURI + "\"}]}\n"
+
 func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 	for name, document := range map[string]string{
 		"no groups": "",
@@ -107,6 +109,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 			"  test-file: {server_id: test-file, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\", client_id_file: /test/client_id}\n",
 		"shared CIMD with its metadata": testServer + ", use_shared_cimd: true}\n" + testMetadata,
 		"pinned SVID peer":              svidPeer("subscription_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI),
+		"own delegation":                ownDelegation,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if rules := violatedRules(t, document); len(rules) > 0 {
@@ -187,6 +190,11 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		{
 			"shared CIMD with a client secret", testServer + ", use_shared_cimd: true, client_secret_file: /test/secret}\n" + testMetadata,
 			"mcp_server.shared_cimd_secret",
+		},
+		{
+			"own delegation listing a method",
+			strings.Replace(ownDelegation, "]}", "], methods: [/agentplane.action_service.ActionService/GetActionRequest]}", 1),
+			"settings.service_delegation",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

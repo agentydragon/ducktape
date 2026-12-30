@@ -11,13 +11,12 @@ SELECT pg_advisory_xact_lock($1);
 
 -- name: InsertHistory :execrows
 INSERT INTO session_history
-                (id, environment_name, environment_uid, writer_identity_name, writer_identity_uid, writer_service_uri,
-                execution_identity_name, execution_identity_uid, source_id, last_cursor)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, 0) ON CONFLICT DO NOTHING;
+                (id, environment_name, environment_uid, writer_identity_uid, writer_service_uri, execution_identity_uid, source_id, last_cursor)
+                VALUES ($1, $2, $3, $4, $5, $6, NULL, 0) ON CONFLICT DO NOTHING;
 
 -- name: BindWriter :exec
 UPDATE session_history SET environment_name = COALESCE(environment_name, $3), environment_uid = $2,
-                writer_identity_name = $4, writer_identity_uid = $5, writer_service_uri = $6
+                writer_identity_uid = $4, writer_service_uri = $5
                 WHERE id = $1;
 
 -- name: AdvanceExporter :exec

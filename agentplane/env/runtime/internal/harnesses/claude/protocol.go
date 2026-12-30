@@ -1,8 +1,11 @@
 package claude
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -108,22 +111,62 @@ type claudeToolResultBlock struct {
 	IsError   bool            `json:"is_error"`
 }
 
-func (block claudeToolResultBlock) resultText() (string, error) {
+type outputPart struct {
+	Text *string `json:"text,omitempty"`
+	PNG  string  `json:"png,omitempty"`
+}
+
+// Keep the existing literal encoding for text-only responses. Limit both the
+// archived preview bytes and the pixel allocation across one tool result.
+func (block claudeToolResultBlock) resultOutput() (string, bool, error) {
 	var content string
 	if json.Unmarshal(block.Content, &content) == nil {
-		return content, nil
+		return content, false, nil
 	}
 	blocks, err := claudeBlocks(block.Content)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	var result strings.Builder
-	for _, block := range blocks {
-		if text, ok := block.AsAny().(anthropic.TextBlock); ok {
-			result.WriteString(text.Text)
+	var text strings.Builder
+	var parts []outputPart
+	remainingBytes, remainingPixels, remainingImages := 1<<20, 4<<20, 8
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			value := b.Text
+			text.WriteString(value)
+			parts = append(parts, outputPart{Text: &value})
+		case "image":
+			var image struct {
+				Source struct {
+					Type      string `json:"type"`
+					MediaType string `json:"media_type"`
+					Data      string `json:"data"`
+				} `json:"source"`
+			}
+			if json.Unmarshal([]byte(b.RawJSON()), &image) == nil && image.Source.Type == "base64" && image.Source.MediaType == "image/png" && remainingImages > 0 && len(image.Source.Data) <= remainingBytes {
+				data, err := base64.StdEncoding.DecodeString(image.Source.Data)
+				if err == nil {
+					config, err := png.DecodeConfig(bytes.NewReader(data))
+					if err == nil && config.Width <= remainingPixels/config.Height {
+						remainingBytes -= len(image.Source.Data)
+						remainingPixels -= config.Width * config.Height
+						remainingImages--
+						parts = append(parts, outputPart{PNG: image.Source.Data})
+						continue
+					}
+				}
+			}
+			omitted := "[Image unavailable]"
+			text.WriteString(omitted)
+			parts = append(parts, outputPart{Text: &omitted})
 		}
 	}
-	return result.String(), nil
+	if remainingImages == 8 {
+		return text.String(), false, nil
+	}
+	body, err := json.Marshal(parts)
+	return string(body), true, err
 }
 
 func claudeToolResults(content json.RawMessage) ([]claudeToolResultBlock, error) {

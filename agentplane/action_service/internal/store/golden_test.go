@@ -109,8 +109,10 @@ func TestVotesRequireDecisiveOutcomes(t *testing.T) {
 				if wire.Evidence != nil {
 					evidence = policyEvidence(t, wire.Evidence)
 				}
+				// An unnamed code reads as REASON_CODE_UNSPECIFIED, which Validate refuses.
+				code, _ := reasonCodeFromStored(wire.ReasonCode)
 				err = ProviderVote{Verdict: wire.Verdict, Policy: PolicyDecision{
-					ReasonCode: reasonCodeFromStored(wire.ReasonCode), ReasonDescription: wire.ReasonDescription,
+					ReasonCode: code, ReasonDescription: wire.ReasonDescription,
 					Evidence: evidence,
 				}}.Validate()
 			}

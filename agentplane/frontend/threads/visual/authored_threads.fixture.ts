@@ -4,7 +4,14 @@ import { sessionFlags } from "../../testing/dispatcher_inventory_fixtures";
 import { frontendConfigFlags } from "../../testing/frontend_config_routes";
 import { ageOutage } from "../../testing/outage";
 import { mountApp } from "../../testing/visual_app";
-import { holdPosts, otherThreadReply, postKeys, seedReadThread, threadFlags } from "../testing/thread_routes";
+import {
+  holdPosts,
+  holdReadMarks,
+  otherThreadReply,
+  postKeys,
+  seedReadThread,
+  threadFlags,
+} from "../testing/thread_routes";
 
 declare global {
   interface Window {
@@ -13,6 +20,7 @@ declare global {
       ageOutage: typeof ageOutage;
       addNotificationEntry: typeof addNotificationEntry;
       holdPosts: typeof holdPosts;
+      holdReadMarks: typeof holdReadMarks;
       otherThreadReply: typeof otherThreadReply;
       postKeys: typeof postKeys;
       seedReadThread: typeof seedReadThread;
@@ -28,6 +36,7 @@ window.authoredThreadsVisual = {
   ageOutage,
   addNotificationEntry,
   holdPosts,
+  holdReadMarks,
   otherThreadReply,
   postKeys,
   seedReadThread,

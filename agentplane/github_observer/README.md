@@ -381,6 +381,30 @@ across replicas. A failed snapshot omits the gauges.
 - `agentplane_github_observer_pr_refresh_without_success` counts selected refreshes
   with no retained success, including rows whose success was invalidated.
 
+A successful PR poll can still return `UNKNOWN`. The mergeability clock starts on the first
+committed observation of an open PR, a reopen, or a change to its base ref, base SHA or head SHA.
+It ends with the first `CONFLICTING` or verified `MERGEABLE` for that pair. Stale test-merge
+parents leave the clock running. Immediate results contribute zero. Retry delays count; time
+before Observer sees the pair does not. A later `UNKNOWN` for a settled pair does not restart it.
+Closing or replacing an unresolved pair drops its wait without a completion.
+
+One nullable timestamp on the PR survives retries and restarts. Tracking begins with new pairs
+after migration; the start time of preexisting pairs is unknown. Only upgraded replicas emit
+completion samples. The gauges use the active PR snapshot above; age is absent when none wait.
+Use the histogram alongside both gauges: the slowest pairs may never settle.
+
+```promql
+# Seconds to first conclusive observation, p95 across replicas over one hour
+histogram_quantile(0.95, sum by (le) (rate(agentplane_github_observer_mergeability_lag_seconds_bucket[1h])))
+# Current unresolved pairs and age in seconds of the oldest
+max(agentplane_github_observer_mergeability_pending)
+max(agentplane_github_observer_mergeability_oldest_pending_seconds)
+```
+
+In the [October 28 live test](debug/github_mergeability_live_acceptance_20261028.md), a base-only
+change stayed unresolved for at least 616.54 seconds (00:56:37.619026 to 01:06:54.160465 UTC).
+The head then changed. The conflict for that new pair could not complete the old wait.
+
 A successful reconciliation can still reschedule individual resources. To diagnose slow repair,
 compare these counters by shared `resource` and budget `scope` (`installation` or `app`).
 

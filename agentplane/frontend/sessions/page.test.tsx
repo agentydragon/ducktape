@@ -47,11 +47,16 @@ import { EventEntrySchema, type EventEntry } from "../../proto/event_log_pb";
 import { ItemKind, RecoveryDisposition } from "../../proto/event_pb";
 import { HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
+import { IdentitySchema } from "../../proto/identity_pb";
 import {
   BatchGetDispatchesResponse_ResultSchema,
   ListSessionDispatchesResponseSchema,
   DeliveryState,
   SessionDispatcherService,
+  SessionHandoffSchema,
+  SessionHandoff_Phase,
+  SessionSchema,
+  SessionStatusSchema,
   type Dispatch,
   DispatchSchema,
   type DispatchWorksetSchema,
@@ -1137,6 +1142,39 @@ it("shows the placement UID when History still names a previous Environment afte
   expect(menu?.textContent).toContain(`Environment: ${COMMAND_TARGET.environmentUid}`);
   expect(menu?.textContent).not.toContain("previous");
   expect(document.body.textContent).not.toContain("Autosuspend off");
+});
+
+it("reloads a reserved handoff as a pinned same-target retry", async () => {
+  const destinationUid = "20000000-0000-4000-8000-000000000002";
+  const session = sessionListFixture().session!;
+  sharedSession = {
+    session: create(SessionSchema, {
+      ...session,
+      identity: create(IdentitySchema, { uid: INVENTORY_IDENTITY_UID, name: "fixture" }),
+      status: create(SessionStatusSchema, {
+        materialization: SessionStatus_Materialization.ACCEPTED,
+        detached: true,
+        acceptsDetachedInput: true,
+        hasNativeContinuation: true,
+        harnessStoreUid: "00000000-0000-4000-8000-000000000004",
+      }),
+      handoff: create(SessionHandoffSchema, {
+        sourceGeneration: 1n,
+        destinationEnvironmentUid: destinationUid,
+        phase: SessionHandoff_Phase.RESERVED,
+      }),
+    }),
+  };
+  const target = readyEnvironment("pinned-host", destinationUid);
+  target.identityUid = INVENTORY_IDENTITY_UID;
+  target.configuration!.harnessStoreUid = "00000000-0000-4000-8000-000000000004";
+  environments = [target];
+
+  const container = await render();
+  expect(container.textContent).toContain("Handoff recovery is pinned to Environment");
+  expect(container.textContent).toContain("generation 1");
+  expect(container.querySelector('a[href*="/environments/"]')?.textContent).toContain("pinned-host");
+  expect(container.querySelector('[aria-label="Destination Environment"]')).toBeNull();
 });
 
 it("keeps the recorded name as text without linking to a same-name replacement", async () => {

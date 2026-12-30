@@ -155,6 +155,10 @@ message ToolOutputDelta {
 message ToolResult {
   string output = 1;
   bool succeeded = 2;
+  // When set, output is an ordered JSON array of {"text": string} or
+  // {"png": base64}. Keep the entire body in the budgeted output field.
+  // Absent means literal text, even when it looks like a parts array.
+  bool output_parts_json = 3;
 }
 
 message ItemCompleted {
@@ -184,6 +188,8 @@ message RecoveredContent {
   string text = 1;
   string arguments_json = 2;
   string output = 3;
+  // Same encoding as ToolResult.output.
+  bool output_parts_json = 4;
 }
 
 message ItemRecovery {

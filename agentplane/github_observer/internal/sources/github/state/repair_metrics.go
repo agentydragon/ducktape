@@ -51,13 +51,14 @@ func repairInstruments() (metric.Int64Counter, metric.Float64Histogram, error) {
 
 // repairTally counts what one repair read found, to record once its transaction commits.
 type repairTally struct {
-	resource  string
-	prState   string
-	first     bool
-	queued    bool
-	unchanged int64
-	changed   int64
-	ages      []time.Duration
+	resource        string
+	prState         string
+	first           bool
+	queued          bool
+	unchanged       int64
+	changed         int64
+	ages            []time.Duration
+	mergeabilityLag *time.Duration
 }
 
 func newRepairTally(ctx context.Context, tx transaction.Tx, resource string, lease RefreshLease, app, installation int64, subject SubjectKey) (repairTally, error) {
@@ -78,6 +79,18 @@ func (t *repairTally) observe(changed bool, changedAt *time.Time, at time.Time) 
 }
 
 func (t repairTally) record(ctx context.Context) {
+	if t.mergeabilityLag != nil {
+		lag, err := otel.Meter("agentplane/github_observer/github").Float64Histogram(
+			"agentplane_github_observer_mergeability_lag_seconds",
+			metric.WithDescription("Time from observing an open PR base/head pair to its first conclusive mergeability result"),
+			metric.WithUnit("s"),
+			metric.WithExplicitBucketBoundaries(0, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 21600, 86400))
+		if err != nil {
+			slog.WarnContext(ctx, "cannot create mergeability lag histogram", "error", err)
+		} else {
+			lag.Record(ctx, t.mergeabilityLag.Seconds())
+		}
+	}
 	count, age, err := repairInstruments()
 	if err != nil {
 		slog.WarnContext(ctx, "cannot create repair observation metrics", "error", err)

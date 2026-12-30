@@ -39,7 +39,7 @@ func samplerJournal(ctx context.Context, binding *ingresspb.SamplerJournalBindin
 		SessionID: id,
 		Writer:    storage.ServiceWriter{SPIFFEID: service.Caller.SPIFFEID},
 		Source:    binding.GetSourceId(),
-		Identity:  storage.Identity{Name: identity.GetName(), UID: identity.GetUid()},
+		Identity:  storage.Identity{UID: identity.GetUid()},
 		Executor:  storage.Environment{Name: executor.GetName(), UID: executor.GetUid()},
 	}, nil
 }

@@ -7,7 +7,7 @@ SELECT coalesce(max(delivery_position), 0)::bigint FROM github_delivery_work;
 
 -- name: RefreshHealth :many
 SELECT statement_timestamp()::timestamptz AS sampled_at, s.id, s.creation_proto, s.installation_id, s.repository_id, s.subject_key,
-    a.valid_until, a.validated_installation_generation, i.generation,
+    pr.mergeability_pending_since, a.valid_until, a.validated_installation_generation, i.generation,
     a.last_success_at AS grant_last_success_at, a.error AS grant_error, a.next_attempt AS grant_next_attempt, a.claim_until AS grant_claim_until,
     p.last_success_at AS pr_last_success_at, p.error AS pr_error, p.next_attempt AS pr_next_attempt, p.claim_until AS pr_claim_until,
     c.last_success_at AS checks_last_success_at, c.error AS checks_error, c.next_attempt AS checks_next_attempt, c.claim_until AS checks_claim_until,
@@ -33,4 +33,5 @@ LEFT JOIN (SELECT * FROM github_comment_refresh WHERE event = 'issue_comment') m
     USING (app_id, installation_id, repository_id, subject_kind, subject_key)
 LEFT JOIN (SELECT * FROM github_comment_refresh WHERE event = 'pull_request_review_comment') l
     USING (app_id, installation_id, repository_id, subject_kind, subject_key)
+LEFT JOIN github_pull_request pr ON pr.repository_id = s.repository_id AND pr.number::text = s.subject_key
 LEFT JOIN github_subject p ON p.repository_id = s.repository_id AND p.kind = s.subject_kind AND p.subject_key = s.subject_key;

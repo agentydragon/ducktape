@@ -8,7 +8,7 @@ image-automation markers override this chart's placeholder image tags
 from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart
-from cdk8s_plus_34 import k8s
+from cdk8s_plus_34 import Role, RolePolicyRule, k8s
 from cilium_crds.io.cilium import (
     CiliumNetworkPolicySpecEgress,
     CiliumNetworkPolicySpecEgressToPorts,
@@ -34,7 +34,8 @@ from prometheus_operator_crds.com.coreos.monitoring import (
 )
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
-from cluster.cdk8s import cilium, namespaces, node_scheduling, public_web_pki
+from cluster.cdk8s import agent_access_profiles, cilium, namespaces, node_scheduling, public_web_pki
+from cluster.cdk8s.api_resource import named_resource
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
@@ -68,6 +69,8 @@ CARD_SECRET_FILE = f"{_CARD_SECRET}.sops.yaml"
 
 
 def _gateway_vm(chart: Chart) -> VirtualMachine:
+    # cpap-gateway-reader exposes the full VM and VMI. Keep secrets in referenced
+    # volumes; remove the grant before putting secrets in cloud-init or other fields.
     return container_disk_vm(
         chart,
         "gateway-vm",
@@ -129,6 +132,16 @@ def namespace_chart(app: App) -> Chart:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    Role(
+        chart,
+        "gateway-reader",
+        metadata=ApiObjectMetadata(name=agent_access_profiles.role_ref("cpap-gateway-read").name, namespace=NAMESPACE),
+        rules=[
+            RolePolicyRule(resources=[named_resource("kubevirt.io", kind, _GATEWAY)], verbs=["get"])
+            for kind in ("virtualmachines", "virtualmachineinstances")
+        ],
+    )
+    agent_access_profiles.bind_static_role(chart, "cpap-gateway-read")
     # The GitLab Workspace reflects the project writer into this namespace.
     k8s.KubeServiceAccount(
         chart,

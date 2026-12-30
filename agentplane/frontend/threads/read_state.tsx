@@ -16,7 +16,7 @@ export function ReadProgress({ id }: { id: string }): JSX.Element | null {
   const { mutationKey } = readChange(id);
   const { pending, shownBy } = useMutationProgress(mutationKey);
   return pending ? (
-    <span ref={shownBy}>
+    <span ref={shownBy} className="authored-read-progress">
       <PendingMark mutationKey={mutationKey} />
     </span>
   ) : null;

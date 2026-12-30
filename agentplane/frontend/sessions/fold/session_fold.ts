@@ -331,6 +331,7 @@ class FoldState {
           }
           case "tool": {
             const item = this.#complete(itemId, SessionViewPayloadField.OUTPUT, outcome.value.output);
+            item.value.outputPartsJson = outcome.value.outputPartsJson;
             item.value.completion = {
               case: "tool",
               value: create(SessionViewItemToolCompletionSchema, { succeeded: outcome.value.succeeded }),
@@ -712,6 +713,7 @@ class FoldState {
         if (item.value.kind === ItemKind.TOOL_CALL) {
           this.#complete(item.id, SessionViewPayloadField.ARGUMENTS, content.argumentsJson);
           item = this.#complete(item.id, SessionViewPayloadField.OUTPUT, content.output);
+          item.value.outputPartsJson = content.outputPartsJson;
         } else {
           item = this.#complete(item.id, SessionViewPayloadField.TEXT, content.text);
         }

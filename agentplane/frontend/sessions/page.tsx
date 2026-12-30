@@ -11,7 +11,10 @@ import { type SessionListItem, getSessionListItem } from "./inventory";
 import { attachSession } from "./dispatcher_client";
 import { sessionEnvironmentUid } from "./placement";
 import { Harness } from "../../proto/session_pb";
-import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import {
+  SessionHandoff_Phase,
+  SessionStatus_Materialization,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
 import { LifecycleFailure, ResumeEnvironmentButton } from "../environments/lifecycle";
@@ -163,6 +166,8 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     !sessionItem.historical &&
     sessionItem.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
+  const handoff = sessionItem?.session?.handoff;
+  const pendingHandoff = handoff?.phase === SessionHandoff_Phase.RESERVED ? handoff : undefined;
   const attachChange = itemMutation("session", sessionId, "attach", `Attach Session ${sessionId} to an Environment`);
   const attach = useMutation({
     ...attachChange,
@@ -177,12 +182,14 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
       ? (inventory.snapshot?.filter(
           (candidate) =>
             environmentReady(candidate) &&
-            candidate.uid !== target &&
+            (pendingHandoff ? candidate.uid === pendingHandoff.destinationEnvironmentUid : candidate.uid !== target) &&
             (!storeUid || candidate.configuration?.harnessStoreUid === storeUid) &&
             candidate.identityUid === session.identity?.uid
         ) ?? [])
       : [];
-  const selected = candidates.find((candidate) => candidate.uid === destination);
+  const selected = candidates.find(
+    (candidate) => candidate.uid === (pendingHandoff?.destinationEnvironmentUid ?? destination)
+  );
   const notice = detached
     ? "Session detached. Messages queue until you attach an Environment with the retained storage."
     : sessionItem?.historical
@@ -327,7 +334,24 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             </Text>
           )
         )}
-        {detached && storeUid && inventoryFresh && candidates.length === 0 && (
+        {pendingHandoff && (
+          <Text size="sm" role="status" style={{ overflowWrap: "anywhere" }}>
+            Handoff recovery is pinned to Environment{" "}
+            {inventory.snapshot?.find((candidate) => candidate.uid === pendingHandoff.destinationEnvironmentUid) ? (
+              <EnvironmentLink
+                uid={pendingHandoff.destinationEnvironmentUid}
+                recordedName={
+                  inventory.snapshot.find((candidate) => candidate.uid === pendingHandoff.destinationEnvironmentUid)
+                    ?.name
+                }
+              />
+            ) : (
+              pendingHandoff.destinationEnvironmentUid
+            )}{" "}
+            (generation {pendingHandoff.sourceGeneration.toString()}). Restore that Environment to retry safely.
+          </Text>
+        )}
+        {!pendingHandoff && detached && storeUid && inventoryFresh && candidates.length === 0 && (
           <Text size="sm" role="status" style={{ overflowWrap: "anywhere" }}>
             No ready Environment with this Identity has harness store {storeUid}. Mount it on a compatible Environment
             before attaching.
@@ -335,14 +359,16 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         )}
         {detached && session && candidates.length > 0 && (
           <Group gap="xs">
-            <Select
-              aria-label="Destination Environment"
-              placeholder="Choose Environment"
-              value={selected?.uid ?? null}
-              onChange={setDestination}
-              disabled={attaching.pending}
-              data={candidates.map((candidate) => ({ value: candidate.uid, label: candidate.name }))}
-            />
+            {!pendingHandoff && (
+              <Select
+                aria-label="Destination Environment"
+                placeholder="Choose Environment"
+                value={selected?.uid ?? null}
+                onChange={setDestination}
+                disabled={attaching.pending}
+                data={candidates.map((candidate) => ({ value: candidate.uid, label: candidate.name }))}
+              />
+            )}
             <Button
               ref={attaching.shownBy}
               loading={attaching.pending}
@@ -351,7 +377,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 if (selected) attach.mutate({ generation: session.placementGeneration, environment: selected });
               }}
             >
-              Attach and resume
+              {pendingHandoff ? "Retry handoff" : "Attach and resume"}
             </Button>
             <ChangeFailure error={attaching.error} />
           </Group>

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -69,7 +70,9 @@ func TestAuthoredThread(t *testing.T) {
 	defer db.Close()
 	changes := wakeups.NewHub(t, database.URL, store.ChangesChannel)
 	ids := identities{"coder": "uid", "other": "uid2"}
-	methods, err := Methods(workload{}, ids)
+	methods, err := Methods(workload{}, ids, &delegationconfig.ServiceDelegation{
+		Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
