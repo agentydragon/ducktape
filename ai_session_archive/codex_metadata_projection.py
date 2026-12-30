@@ -211,6 +211,6 @@ class CodexMetadataProjector:
                     row.session_kind = latest_kinds[row.id][2]
 
 
-# Migration 0007 and `_previous_observations` compare the same columns.
+# `_previous_observations` returns the same columns.
 def _item_observed(item: CodexTitle) -> tuple[object, ...]:
     return (item.source_path, item.title, item.title_source, item.updated_at, item.session_kind.value)

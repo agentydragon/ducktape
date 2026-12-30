@@ -94,10 +94,8 @@ Other JSONL stays unclassified. Binary and configuration files stay in Restic.
   the file. Index-only matches require complete inventory and processing and
   one confirmed ID. A damaged source can leave usable partial metadata.
 - [Projection](codex_metadata_projection.py) takes latest non-null title and
-  kind independently per native ID and path. Trigger updates cover older
-  writers, corrections, retractions and path moves. [Migration 0005](migrations/versions/0005_codex_title_candidates.py)
-  installed triggers without a history scan. [0007](migrations/versions/0007_drop_unchanged_codex_titles.py)
-  rebuilds candidates from retained observations under exclusive locks.
+  kind independently per native ID and path. Triggers in the
+  [baseline](migrations/versions/0007_baseline.py) update candidates on corrections, retractions and path moves.
   Store changes only, except a full set at the first finished snapshot after
   unfinished metadata because a retry can change the preceding observation.
 
