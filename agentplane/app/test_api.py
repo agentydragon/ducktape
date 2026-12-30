@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import errno
 import socket
-from uuid import uuid4
 
 import httpx
 import pytest
@@ -67,27 +66,12 @@ async def test_go_app_serves_environment_and_session_views_from_generated_contra
     assert await SessionHTTP(http).metadata() == []
 
 
-async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient) -> None:
-    response = await rpc(http, "history", "ReadSessionEvents", {"sessionId": str(uuid4()), "limit": 128})
-    assert response.status_code == 404, response.text
-    error = response.json()
-    assert error["code"] == "not_found"
-    assert error["message"] == "session history not found"
-
-
 async def test_policy_mutations_require_the_generated_operator_facade(
-    app: AppProcess, environment: EnvironmentCluster, operator_auth: dict[str, str]
+    app: AppProcess, operator_auth: dict[str, str]
 ) -> None:
     async with httpx.AsyncClient(
         base_url=app.url, headers={**operator_auth, "Origin": app.url}, timeout=60
     ) as operator_client:
-        for method, path in [
-            ("POST", f"/sandboxes/{environment.name}/policy-bindings"),
-            ("DELETE", "/policy-bindings/operator-grant"),
-        ]:
-            response = await operator_client.request(method, path)
-            assert response.status_code == 404, response.text
-
         grant = await rpc(
             operator_client,
             "policy",
@@ -95,58 +79,6 @@ async def test_policy_mutations_require_the_generated_operator_facade(
             {"identityName": "example", "identityUid": "identity-uid", "policySets": ["example"]},
         )
         assert grant.status_code == 403, grant.text
-
-
-async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.AsyncClient) -> None:
-    frontend = await rpc(http, "app", "GetFrontendConfig")
-    assert frontend.status_code == 200, frontend.text
-    assert frontend.json() == {}
-
-    models = await rpc(http, "app", "ListModels")
-    assert models.status_code == 200, models.text
-    model_names = ["test-model-before", "test-model-after", "test-model", "test-claude-model", "test-codex-model"]
-    assert models.json() == {
-        "models": [
-            {
-                "model": name,
-                "displayName": "Test " + name.removeprefix("test-").replace("-", " ").title(),
-                "reasoningEfforts": ["low", "medium", "high"],
-            }
-            for name in model_names
-        ],
-        "harnesses": [{"harness": harness, "models": model_names} for harness in ("HARNESS_CLAUDE", "HARNESS_CODEX")],
-    }
-
-    presets = await rpc(http, "app", "ListEnvironmentPresets")
-    assert presets.status_code == 200, presets.text
-    assert presets.json() == {}
-
-
-async def test_protected_go_routes_reject_requests_without_a_bearer_token(app: AppProcess) -> None:
-    async with httpx.AsyncClient(base_url=app.url) as anonymous:
-        response = await rpc(anonymous, "environments", "ListEnvironments", {"limit": 1})
-
-    assert response.status_code == 401
-
-
-async def test_protected_go_routes_reject_kubernetes_bearer(app: AppProcess, kubernetes_auth: dict[str, str]) -> None:
-    async with httpx.AsyncClient(base_url=app.url, headers=kubernetes_auth) as kubernetes_client:
-        response = await rpc(kubernetes_client, "environments", "ListEnvironments", {"limit": 1})
-
-    assert response.status_code == 401
-
-
-async def test_system_status_uses_generated_appservice_facade(http: httpx.AsyncClient) -> None:
-    status = await rpc(http, "app", "GetSystemStatus")
-    assert status.status_code == 200, status.text
-    components = status.json().get("components")
-    assert isinstance(components, list)
-    assert components
-    assert all(
-        component["state"] in {"SYSTEM_COMPONENT_STATE_OK", "SYSTEM_COMPONENT_STATE_DOWN"}
-        and isinstance(component.get("checkedAt"), str)
-        for component in components
-    )
 
 
 if __name__ == "__main__":

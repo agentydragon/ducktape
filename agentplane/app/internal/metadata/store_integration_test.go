@@ -39,6 +39,9 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 	createdAt := time.Date(2026, 10, 23, 18, 0, 0, 0, time.UTC)
 	store.now = func() time.Time { return createdAt }
 	id := uuid.New()
+	if row, err := store.GetSessionMetadata(t.Context(), id); err != nil || row != nil {
+		t.Fatalf("metadata before open = %+v, %v; want none", row, err)
+	}
 	open := func() {
 		if err := store.OpenSessionMetadata(t.Context(), id); err != nil {
 			t.Fatal(err)

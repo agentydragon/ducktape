@@ -13,24 +13,11 @@ from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.models import SessionMetadata
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.history_service.api import history_service_pb2
-from agentplane.testing.retry import assertion_attempts
 
 
 class SessionHTTP:
     def __init__(self, http: httpx.AsyncClient) -> None:
         self.http = http
-
-    async def wait_for_history(self, session_id: UUID) -> None:
-        """Wait until History has a summary for this Session, without assuming App metadata exists."""
-        async for attempt in assertion_attempts(timeout=15, interval=0.05):
-            with attempt:
-                summary = await rpc(
-                    self.http,
-                    "history",
-                    "GetSessionSummary",
-                    history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id)),
-                )
-                assert summary.status_code == 200, summary.text
 
     async def rename(self, session_id: UUID, name: str) -> None:
         request = app_service_pb2.RenameSessionRequest(session_id=str(session_id), name=name)

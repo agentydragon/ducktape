@@ -16,7 +16,6 @@ from agentplane.controlplane.session_dispatcher.testing.dispatcher_process impor
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.environment_fixtures import environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import (
@@ -61,23 +60,10 @@ async def namespace(api_server: KubernetesApiServer, policy_controllers: PolicyC
     return await EnvironmentNamespace.new(api_server, policy_controllers)
 
 
-AUDIENCE = "agentplane-test"
-_AGENT = "test-agent"
-
-
-async def _bearer(api_server: KubernetesApiServer, account: ServiceAccountRef) -> dict[str, str]:
-    return {"Authorization": f"Bearer {await api_server.workload_token(account, [AUDIENCE])}"}
-
-
 @pytest.fixture
 async def operator_auth(app: AppProcess) -> dict[str, str]:
     assert app.operator_id_token is not None
     return {"Authorization": f"Bearer {app.operator_id_token}"}
-
-
-@pytest.fixture
-async def kubernetes_auth(api_server: KubernetesApiServer, namespace: EnvironmentNamespace) -> dict[str, str]:
-    return await _bearer(api_server, namespace.account(_AGENT))
 
 
 @pytest.fixture
