@@ -2218,7 +2218,9 @@ def generate_manifests(root: Path) -> None:
         timeout="10m",
         depends_on=flux.flux_kustomization_depends_on_many(agentplane_staging_kustomization),
     )
-    agent_namespace_rbac.write_namespace_bindings(root, flux_chart, claude_rbac_kustomization)
+    agent_namespace_rbac_artifacts = agent_namespace_rbac.write_namespace_bindings(
+        root, flux_chart, claude_rbac_kustomization
+    )
     write_artifact_generators(
         root,
         ducktape=[
@@ -2390,6 +2392,7 @@ def generate_manifests(root: Path) -> None:
             agentplane_staging_vpa_artifact,
             website_artifact,
             home_switch_module,
+            *agent_namespace_rbac_artifacts,
         ],
         flux_system=[external_creds_artifact],
     )
