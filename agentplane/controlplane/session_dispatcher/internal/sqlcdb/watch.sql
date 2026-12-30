@@ -2,8 +2,6 @@
 -- name: LockDispatchVersions :exec
 LOCK TABLE dispatch_record IN SHARE MODE;
 
--- CLEANUP(added 2026-12-30): Drop the unread dispatch_watch_retention table in a migration once
---   staging runs a Dispatcher image built with this query (the previous image still reads the table).
 -- name: DispatchWatchFrontier :one
 SELECT COALESCE(max(version), 0)::bigint AS through FROM dispatch_record;
 
