@@ -274,6 +274,7 @@ rules:
       - autoscaling.k8s.io
     resources:
       - verticalpodautoscalers
+      - verticalpodautoscalercheckpoints
     verbs:
       - get
       - list
@@ -311,6 +312,9 @@ rules:
     resources:
       - ciliumnetworkpolicies
       - ciliumclusterwidenetworkpolicies
+      - ciliumcidrgroups
+      - ciliuml2announcementpolicies
+      - ciliumloadbalancerippools
     verbs:
       - get
       - list
@@ -357,12 +361,27 @@ rules:
       - list
       - watch
   - apiGroups:
+      - flowcontrol.apiserver.k8s.io
+    resources:
+      - flowschemas
+      - prioritylevelconfigurations
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - gateway.networking.k8s.io
     resources:
       - gateways
       - httproutes
       - tlsroutes
       - grpcroutes
+      - backendtlspolicies
+      - gatewayclasses
+      - listenersets
+      - referencegrants
+      - tcproutes
+      - udproutes
     verbs:
       - get
       - list
@@ -446,8 +465,6 @@ rules:
     resources:
       - clusterpolicies
       - policies
-      - policyreports
-      - clusterpolicyreports
     verbs:
       - get
       - list
@@ -496,6 +513,8 @@ rules:
       - ingresses
       - ingressclasses
       - networkpolicies
+      - ipaddresses
+      - servicecidrs
     verbs:
       - get
       - list
@@ -622,6 +641,14 @@ rules:
       - list
       - watch
   - apiGroups:
+      - snapshot.storage.k8s.io
+    resources:
+      - volumesnapshots
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - source.extensions.fluxcd.io
     resources:
       - artifactgenerators
@@ -645,6 +672,9 @@ rules:
     resources:
       - storageclasses
       - volumeattachments
+      - csidrivers
+      - csinodes
+      - csistoragecapacities
     verbs:
       - get
       - list
@@ -653,6 +683,15 @@ rules:
       - trust.cert-manager.io
     resources:
       - bundles
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - wgpolicyk8s.io
+    resources:
+      - policyreports
+      - clusterpolicyreports
     verbs:
       - get
       - list
@@ -668,6 +707,12 @@ rules:
       - get
       - list
       - watch
+  - apiGroups:
+      - source.toolkit.fluxcd.io
+    resources:
+      - externalartifacts
+    verbs:
+      - get
   - apiGroups:
       - authorization.k8s.io
     resources:

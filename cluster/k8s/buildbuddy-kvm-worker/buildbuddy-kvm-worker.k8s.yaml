@@ -94,6 +94,14 @@ rules:
       - virtualmachinepools
     verbs:
       - get
+  - apiGroups:
+      - keda.sh
+    resourceNames:
+      - buildbuddy-kvm-worker
+    resources:
+      - scaledobjects
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
