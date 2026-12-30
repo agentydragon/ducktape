@@ -857,6 +857,7 @@ py_test(
 py_library(
     name = "flux_sources",
     srcs = ["flux_sources.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         ":flux",
         ":generation",
@@ -1789,6 +1790,7 @@ py_library(
         "//cluster/cdk8s/github_exporter:app",
         "//cluster/cdk8s/github_secrets_sync:secrets",
         "//cluster/cdk8s/github_secrets_sync:workspace",
+        "//cluster/cdk8s/flux_bootstrap:app",
         "//cluster/cdk8s/gitlab:app",
         "//cluster/cdk8s/gitlab:bootstrap",
         "//cluster/cdk8s/gitlab:dependencies",

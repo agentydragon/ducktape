@@ -46,7 +46,7 @@ before raising ceilings. Leave dynamic Sandbox sizing to its owner.
   still shares a feedback loop. Review custom/external metrics separately.
 - Default new policies to `RequestsOnly`. Preserve existing `RequestsAndLimits`,
   including the implicit VPA default, unless reviewed per workload. Proportional
-  limit changes can break [cold starts](../k8s/TODO.md#vpa-memory-audit--are-these-limits-really-needed).
+  limit changes can break [cold starts](../TODO.md#vpa-memory-audit--are-these-limits-really-needed).
 - Keep template floors for first admission, unavailable recommendations and
   owner-cache misses. Justify request bounds with measured peaks, rare tasks,
   placement or failover constraints. Bounds affect scheduling. Container limits

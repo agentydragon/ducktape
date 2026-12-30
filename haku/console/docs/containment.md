@@ -66,7 +66,7 @@ Haku could author hostile UI). Safety comes from the perimeter, not from trustin
    `httproutes`/`gateways` (do not add them), and the `restrict-agent-gateway-routes`
    ValidatingAdmissionPolicy denies route and Gateway writes in agent namespaces even if RBAC
    drifted. Remaining belt-and-suspenders (listener `allowedRoutes` selector) is deferred —
-   `cluster/k8s/TODO.md`.
+   `cluster/TODO.md`.
 4. **Worst case is bounded.** A hostile iframe can render misleading UI and read/write
    `haku-state` — both of which Haku can already do. Residual risk is **consent fidelity**
    (agent UI phishing the operator's click); the mitigations are the capability gate (a

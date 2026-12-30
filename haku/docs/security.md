@@ -57,7 +57,7 @@ their heading, never by position — positions change as entries come and go.
 Durable Haku Agent/access-profile standing identity; deploy-selected after Agent
 authentication, with the same RBAC as Haku's OIDC and runtime identities.
 Source of truth: <../console/identity/config.py>, <../../cluster/cdk8s/haku/console_config.py>,
-Kubernetes RoleBindings under <../../cluster/k8s/>.
+Kubernetes RoleBindings under <../../cluster/cdk8s/>.
 
 ### OIDC group `oidc-ksbx-groups:haku`
 
@@ -285,7 +285,7 @@ bulk channels.
   verification).
 - **Gateway `allowedRoutes` still `from: All`** — belt-and-suspenders tightening deferred,
   fenced meanwhile by the native `restrict-agent-gateway-routes` policy; see
-  `cluster/k8s/TODO.md`.
+  `cluster/TODO.md`.
 - **Egress has known gaps** — see Haku's active tasks in `haku/TODO.md`:
   - Agentplane egress Pods can reach public ports 80 and 443 directly, so a proxy
     bug is not backstopped at L3/L4.

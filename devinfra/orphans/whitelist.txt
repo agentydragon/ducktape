@@ -52,7 +52,6 @@ ansible/**
 nix/**
 
 # Cluster manifests and supporting files not consistently covered by Bazel
-cluster/k8s/**
 cluster/parked/**
 cluster/docs/iam-policy-route53.json
 

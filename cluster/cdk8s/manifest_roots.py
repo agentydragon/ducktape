@@ -1,9 +1,9 @@
 """The repo-relative trees local Flux Kustomization directories live in.
 
-A directory every file of which the cluster generator writes lives under `GENERATED_ROOT`,
-which is not committed (cluster/rendered/README.md). `HAND_WRITTEN_ROOT` holds Flux's own
-hand-written bootstrap manifests, and the output of directories that once had a hand-written
-file: their path stays, so Flux's `spec.path` does not change. It also holds every
+The generator writes both roots; neither is committed (cluster/rendered/README.md).
+`GENERATED_ROOT` holds directories that never had a hand-written file,
+and new directories go there. `HAND_WRITTEN_ROOT` holds the output of directories that once had a
+hand-written file: their path stays, so Flux's `spec.path` does not change. It also holds every
 `image-pins` Component (image_pins.py), because Flux image automation writes only there. A
 directory under `GENERATED_ROOT` includes its Component across the roots
 (cluster/docs/cdk8s_remainder.md § Mixed-directory layout). A Kustomization's directory is

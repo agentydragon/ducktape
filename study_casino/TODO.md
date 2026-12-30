@@ -2,7 +2,7 @@
 
 - [Milestones and break settlement](plans/credit_system_v2.md) before
   [optional engagement ideas](plans/engagement_ideas.md).
-- [Rehearse database recovery](../cluster/k8s/TODO.md#study-casino-database-backups).
+- [Rehearse database recovery](../cluster/TODO.md#study-casino-database-backups).
 
 ## Deferred decisions
 

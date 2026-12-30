@@ -161,7 +161,7 @@ BUILT_IN_API_GROUPS = {
 # API groups whose CRDs exist before any Kustomization in the graph applies. A rendered
 # kind outside these groups, BUILT_IN_API_GROUPS and OPERATOR_CRDS fails validation.
 BOOTSTRAP_API_GROUPS = {
-    # Flux, from `flux bootstrap` (cluster/k8s/flux/flux-system/gotk-components.yaml).
+    # Flux, from `flux bootstrap` (cluster/cdk8s/flux_bootstrap/gotk-components.yaml).
     "helm.toolkit.fluxcd.io",
     "image.toolkit.fluxcd.io",
     "kustomize.toolkit.fluxcd.io",

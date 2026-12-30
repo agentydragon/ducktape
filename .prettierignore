@@ -19,7 +19,7 @@ x/llm/instruct_logseq/**
 x/claude_commands_old/**
 
 # Flux-generated GitOps manifests
-cluster/k8s/flux/flux-system/**
+cluster/cdk8s/flux_bootstrap/**
 
 # The retired Python thread fold generated these golden vectors; internal/sessionfold/golden_test.go holds the Go fold to them.
 agentplane/history_service/internal/sessionfold/golden.json

@@ -149,7 +149,7 @@ So there is no clean rate to compute — treat it as one long-standing flaky-GPU
    `machine.logging` and `alloy-talos`. The wyrm2 guest journal is the authoritative XID
    source. **[TODO]** Ship the atlas Proxmox host journal using a host-level Alloy unit over
    Nebula; an in-cluster DaemonSet cannot read it and `*.svc.cluster.local` does not resolve
-   off-cluster (see `cluster/k8s/TODO.md`).
+   off-cluster (see `cluster/TODO.md`).
 3. Xid watchdog (section A) also appends every Xid 79/154 to an **append-only log** in the
    `code` virtiofs share — survives rotation _and_ the guest dying.
 4. **[TODO] Scrape per-GPU AER correctable-error counts.** AER is _already active on the GPU

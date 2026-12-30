@@ -8,8 +8,6 @@ rendered_tree(
     hand_written = [
         "//:flux_source_files",
         "//cluster:flux_source_files",
-        "//cluster/k8s:flux_source_files",
-        "//cluster/k8s/flux/flux-system:flux_source_files",
         "//props:flux_source_files",
         "//tf/gitops/agent-machine-access:flux_source_files",
         "//tf/gitops/alloy-otlp-bearer-token:flux_source_files",

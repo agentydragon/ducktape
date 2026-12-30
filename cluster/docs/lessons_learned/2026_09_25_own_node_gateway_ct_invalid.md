@@ -37,7 +37,7 @@ With no ingress chain on any node, nothing drops the invalid segments. The comme
 `common_cluster_config` in <../../terraform/main/infrastructure.tf> holds the invariant. It
 also records why a Nebula-address bind doesn't work: Talos's probes target localhost. Because
 of the loopback bind, the two components can only be scraped from the host
-(<../../k8s/TODO.md> § Alloy).
+(<../../TODO.md> § Alloy).
 
 The upstream behaviours are unchanged. Adding any `NetworkRuleConfig` brings the hang back.
 `OwnNodeGatewayHandshakeFailing` (<../../cdk8s/monitoring/gateway_probe.py>) completes this TLS

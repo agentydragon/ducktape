@@ -70,7 +70,10 @@ minting fresh values for fields you can't recover (i.e. rotate).
   a single-document file.
 - Classify common agent diagnostics in <cdk8s/namespace_access.py>. Put service-specific grants
   with the owning service. See [agent RBAC architecture](docs/agent_rbac.md#architecture).
-- CiliumNetworkPolicy for Gateway API backends: <docs/cilium_network_policy.md>.
+- Pods failing to talk to each other (memberlist won't form, gRPC timeouts, intra-app probes
+  failing): check CiliumNetworkPolicies first; they may need widening.
+- CiliumNetworkPolicy for Gateway API backends, and for egress through a Cilium Gateway (needs
+  the selected backend's identity and `targetPort`): <docs/cilium_network_policy.md>.
   Postmortems: <docs/lessons_learned/>.
 - Python images have no system CA bundle: a workload making system-trust HTTPS calls (OIDC
   login, FastMCP auth, git) mounts `public-web-pki`. See
@@ -129,7 +132,7 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
 ## Flux Kustomizations
 
 - All Flux `Kustomization`s are generated into `k8s/flux/kustomizations.k8s.yaml`, applied by
-  the bootstrap `flux-system` Kustomization (`k8s/flux/flux-system/gotk-sync.yaml`). Validation tests read the rendered tree
+  the bootstrap `flux-system` Kustomization (`cdk8s/flux_bootstrap/gotk-sync.yaml`). Validation tests read the rendered tree
   (`//cluster/rendered:tree`), not the checkout. A directory's `kustomization.yaml` lists only what Flux applies at `spec.path`, never
   its own Flux Kustomization.
 - **Custom resources must transitively depend on the Kustomization installing their
@@ -174,13 +177,14 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
 
 ## Generated manifests
 
-Generator output is not committed: everything under `cluster/generated`, every `*.k8s.yaml`
-under `cluster/k8s` or `cluster/parked`, and the generated `kustomization.yaml` files
-`.gitignore` lists. Change the generator and open the PR; CI renders the tree, comments the
+Generator output is not committed: everything under `cluster/generated` and `cluster/k8s`, every
+`*.k8s.yaml` under `cluster/parked`, and the generated `kustomization.yaml` that `.gitignore`
+lists. Hand-written inputs (SOPS secrets, configuration) sit beside their generator in
+`cluster/cdk8s`. Change the generator and open the PR; CI renders the tree, comments the
 manifest diff, and publishes `devel`'s render to the `rendered` branch Flux deploys
 (<rendered/README.md>). To read a manifest locally, run
-`bb run //cluster/cdk8s:generate_manifests`; Git ignores what it writes. A directory is under
-`cluster/generated` exactly when the generator writes all of it. Layout rules above bind
+`bb run //cluster/cdk8s:generate_manifests`; Git ignores what it writes. New directories
+go under `cluster/generated`; `cluster/k8s` is only for existing paths and `image-pins`. Layout rules above bind
 generated directories only where the generator has a knob. Invariants over generated
 objects are fleet rules or tests beside the generator, never new `cluster/validation/` tests
 (that package keeps whole-graph checks over the rendered tree and hand-written-directory

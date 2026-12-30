@@ -3,20 +3,20 @@
 Python cdk8s (`cluster/cdk8s/`) generates resources under two roots
 (`cluster/cdk8s/manifest_roots.py`), mirroring one sub-path layout. A Flux Kustomization
 directory every file of which is generated lives under `cluster/generated`. A directory
-holding a hand-written file under `cluster/k8s` gets its generated files beside it there. A
-directory whose hand-written inputs have moved beside their generator keeps its
-`cluster/k8s` output path, so Flux's `spec.path` does not change; Git ignores the whole
-directory ([SOPS secrets](#sops-secrets-in-a-converted-directory)). The exception
+that copies hand-written inputs, such as [SOPS secrets](#sops-secrets-in-a-converted-directory),
+keeps the `cluster/k8s` path it had when those files lived there, so Flux's `spec.path`
+does not change. New directories go under `cluster/generated`. The exception
 is an `image-pins` Component, which may be a `cluster/k8s` directory of its own
 that a generated directory includes across the roots ([the mixed-directory rule](cdk8s_remainder.md#mixed-directory-layout)). A directory is
 never split across the roots, and never nested inside another Kustomization's path or
 artifact copy in the other root. The Flux Kustomization graph is one generated chart at
 `cluster/k8s/flux/kustomizations.k8s.yaml`;
-the neighboring `flux/kustomization.yaml` keeps bootstrap and source objects hand-written.
+the neighboring `flux/kustomization.yaml` also lists Flux itself and the sources
+(`cluster/cdk8s/flux_bootstrap`).
 Generated files are not committed on `devel`: CI renders the tree, comments the manifest
 diff on each pull request, and publishes `devel`'s render to the `rendered` branch Flux
 reads (<../rendered/README.md>). `bb run //cluster/cdk8s:generate_manifests` writes the
-files into the local checkout for reading; Git ignores them.
+files into the local checkout for reading; Git ignores both roots.
 Conventions for writing a generator: <../cdk8s/AGENTS.md>.
 
 ## Shapes of a directory
@@ -110,9 +110,8 @@ A `.sops.yaml` Secret stays hand-written (cdk8s has no key material) beside its 
 as a `data` file of the generator's Bazel target. `generation.copy_source_file` copies the
 ciphertext into the output directory, and the generated `kustomization.yaml` lists it as a
 sibling resource (`write_directory(..., siblings=[copy_source_file(...)])`;
-`cluster/cdk8s/session_backup` is the instance). Older ones still sit in the output
-directory under `cluster/k8s`; move them when touching the component. Either way,
-that directory's object in the central Flux chart carries the `decryption:` block when any
+`cluster/cdk8s/session_backup` is the instance). That
+directory's object in the central Flux chart carries the `decryption:` block when any
 such file is listed; `flux_kustomization` derives it from the `RenderedDirectory`.
 `ExternalSecret` objects are generated outright; they carry only a pointer at a store key.
 Whole-tree validation checks referenced ESO stores and their namespace conditions and,
@@ -151,8 +150,9 @@ comment next to the `depends_on` entry.
 
 ## Mixing with hand-written Flux manifests
 
-The hand-written `cluster/k8s/flux/kustomization.yaml` includes the generated central chart and the
-hand-written bootstrap/source resources. `test_flux_build` runs the Flux CLI against the bootstrap
+`cluster/cdk8s/flux_bootstrap` copies Flux's hand-written bootstrap manifests into
+`cluster/k8s/flux/flux-system` and writes the `kustomization.yaml` that lists them beside the
+central chart. OpenTofu applies the same `gotk-*.yaml` to an empty cluster. `test_flux_build` runs the Flux CLI against the bootstrap
 Kustomization's configured path and checks that it includes the app graph.
 `cluster/validation` checks dependencies across application owners in the rendered tree.
 
@@ -193,7 +193,7 @@ with `imported_crds(name = "crds", ...)` and list a new provider in that test's
 `generator_crds`.
 
 The `source_watcher` import extracts `ArtifactGenerator` from the CRD bundle in
-`cluster/k8s/flux/flux-system/gotk-components.yaml`, keeping the binding aligned with the
+`cluster/cdk8s/flux_bootstrap/gotk-components.yaml`, keeping the binding aligned with the
 Flux version deployed by the repository.
 
 - `cdk8s import` takes one CRD per invocation; a bundled multi-document file
