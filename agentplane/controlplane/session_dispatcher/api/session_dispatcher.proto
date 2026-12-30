@@ -130,7 +130,6 @@ service SessionDispatcherService {
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      name: "create"
       description: "Create a Session with an initial spec including placement. Submit input separately."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -138,7 +137,6 @@ service SessionDispatcherService {
   rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      name: "attach"
       description: "Attach a detached Session to an Environment by UID. Retry only the same generation and UID after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;

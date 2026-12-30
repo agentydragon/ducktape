@@ -306,6 +306,26 @@ def test_import_replaces_state_and_writes_snapshot(client: TestClient) -> None:
     assert [p["id"] for p in state["prizes"]] == ["p-imp"]
 
 
+def test_import_rejects_unknown_backup_format_and_keeps_data(client: TestClient) -> None:
+    grant_credits(client, 7)
+    before = client.get("/state").json()
+    r = client.post(
+        "/actions/import",
+        json={
+            "client_action_id": "import-old",
+            "data": {
+                "credits": 0,
+                "tokens": 5,
+                "sessions": [{"id": "imp-1", "subject": "Imported", "seconds": 60, "endedAt": BASE_MS}],
+                "prizes": [],
+                "prizeLog": [],
+            },
+        },
+    )
+    assert r.status_code == 422
+    assert client.get("/state").json() == before
+
+
 def test_reset_zeroes_balance_keeps_prizes(client: TestClient) -> None:
     grant_credits(client, 7)
     before = client.get("/state").json()

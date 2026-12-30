@@ -17,6 +17,7 @@
       become: true
       ansible.builtin.apt:
         pkg:
+          - nmap
           - xserver-xorg-video-amdgpu
 
     # GPD Win Max 2's right tracking stick pretends to be a mouse,

@@ -36,10 +36,6 @@
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fvm-interact%2Fsha256-acc38ab506a1/vm_interact-0.1.0-py3-none-any.whl",
       "sha256": "rMOKtQahMrPBk655gL0y37dANMQp51QrJgNjV2hZQq4="
     },
-    "ws": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fws%2Fsha256-841bda570feb/ducktape_ws-0.1.0-py3-none-any.whl",
-      "sha256": "hBvaVw/rAp+kRRPSKcrEI7Y3Og1TCb3QLOWrLyOs63Y="
-    },
     "gterm-theme": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgterm-theme%2Fsha256-b3a38024f057/gterm_theme-0.1.0-py3-none-any.whl",
       "sha256": "s6OAJPBXyHX8sFJFWXrowgv/C8e5vi16NHEaABsERrA="

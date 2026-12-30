@@ -368,7 +368,7 @@ def test_agent_permission_denials(rendering: Rendering) -> None:
 
 
 def test_proxy_account_references_resolve(rendering: Rendering) -> None:
-    """Namespace-wide impersonation also permits nonexistent names. Check the actual accounts."""
+    """Kubernetes authorizes impersonation by name without checking ServiceAccount existence."""
     accounts = {
         (doc["metadata"]["namespace"], doc["metadata"]["name"])
         for doc in rendering.resources
@@ -396,13 +396,18 @@ def test_egress_proxy_impersonates_only_and_every_account(rendering: Rendering) 
     it may impersonate."""
     proxy = rendering.rbac.identity("ServiceAccount", egress.NAME, _NAMESPACE)
     impersonation = {permission for permission in proxy if permission.verb in {"impersonate", "*"}}
-    assert impersonation == {Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate")}
-    accounts = {
-        Permission(account["namespace"], "", "serviceaccounts", "impersonate", account["name"])
-        for source in rendering.rbac.credentials.values()
-        if (account := source.get("kubernetesServiceAccount")) is not None
+    assert impersonation == {
+        Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate", name)
+        for name in ("shared-diagnostics", "public-coder", "finance-agent", "haku", "claude-ai")
     }
-    assert not uncovered(accounts, proxy)
+    denied = {
+        Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate", name)
+        for name in ("default", "undeclared")
+    }
+    assert uncovered(denied, proxy) == denied
+    assert rendering.rbac.accounts(rendering.rbac.policy_sets) == {
+        (permission.namespace, permission.name) for permission in impersonation
+    }
 
 
 def test_accounts_hold_only_their_grants(rendering: Rendering) -> None:

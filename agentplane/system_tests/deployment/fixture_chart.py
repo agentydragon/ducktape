@@ -1009,8 +1009,13 @@ def add_model_credentials(chart: Chart, env: Environment, *, models: Models) -> 
     EgressCredentials(
         chart, "egress-credentials", namespace=env.egress.credentials_namespace, proxy_namespace=NAMESPACE
     )
+    # Scenarios create temporary accounts after the fixture is deployed.
     KubernetesAccounts(
-        chart, "kubernetes-accounts", namespace=kubernetes_accounts_namespace(NAMESPACE), proxy_namespace=NAMESPACE
+        chart,
+        "kubernetes-accounts",
+        namespace=kubernetes_accounts_namespace(NAMESPACE),
+        proxy_namespace=NAMESPACE,
+        impersonate="all",
     )
     if isinstance(models, PublicLiteLLM):
         add_secret(chart, _LITELLM_KEY_SECRET, {"api-key": key}, namespace=env.egress.credentials_namespace)

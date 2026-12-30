@@ -97,11 +97,8 @@ func TestReflectedActions(t *testing.T) {
 	if len(before) != 1 || before["ReadItem"].Description != "Read one item." {
 		t.Fatalf("expected only the reflected read before rollout, got %v", before)
 	}
-	if got := before["ReadItem"].Aliases; len(got) != 1 || got[0] != "read_item" {
-		t.Fatalf("read alias = %v, want read_item", got)
-	}
 	if _, duplicate := before["read_item"]; duplicate {
-		t.Fatal("legacy alias appeared as a second discovery Action")
+		t.Fatal("legacy alias appeared in discovery")
 	}
 	peer.upgraded.Store(true)
 	ex := discover()
@@ -110,11 +107,13 @@ func TestReflectedActions(t *testing.T) {
 	if len(actions) != 2 || save.Description != "Save an item." || save.Title == nil || *save.Title != "PutItem" {
 		t.Fatalf("expected ReadItem and PutItem, got %v", actions)
 	}
-	if len(read.Aliases) != 1 || read.Aliases[0] != "read_item" || len(save.Aliases) != 1 || save.Aliases[0] != "save" {
-		t.Fatalf("reflected aliases = read %v, save %v", read.Aliases, save.Aliases)
-	}
-	if _, duplicate := actions["save"]; duplicate {
-		t.Fatal("legacy alias appeared as a second discovery Action")
+	for _, legacy := range []string{"read_item", "save"} {
+		if _, found := actions[legacy]; found {
+			t.Fatalf("legacy alias %q appeared in discovery", legacy)
+		}
+		if _, _, found := catalog.FindAction(actions, legacy); found {
+			t.Fatalf("legacy alias %q resolved to a reflected Action", legacy)
+		}
 	}
 	for name, def := range actions {
 		if def.Annotations == nil || def.Annotations.ReadOnlyHint == nil || *def.Annotations.ReadOnlyHint != (name == "ReadItem") {
@@ -210,9 +209,7 @@ func TestReflectedActions(t *testing.T) {
 		want         string
 	}{
 		{"explicit zero in oneof", "ReadItem", map[string]any{"item_id": "0"}, `{"item":{"display_name":"pear","quantity":3}}`},
-		{"legacy derived alias", "read_item", map[string]any{"item_id": "0"}, `{"item":{"display_name":"pear","quantity":3}}`},
 		{"renamed write", "PutItem", map[string]any{"display_name": "plum", "quantity": 2}, `{"item":{"display_name":"plum","quantity":2}}`},
-		{"legacy annotated alias", "save", map[string]any{"display_name": "plum", "quantity": 2}, `{"item":{"display_name":"plum","quantity":2}}`},
 		{"confirmed rejection", "PutItem", map[string]any{"display_name": "reserved", "quantity": 1}, `{"rpc_error":{"code":"PERMISSION_DENIED","message":"reserved name"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -62,6 +62,12 @@ CHANGELOG: list[ChangelogEntry] = [
         title="Overlapping requests",
         items=["If a request is retried while it is still saving, both requests now receive the original result."],
     ),
+    ChangelogEntry(
+        id=5,
+        date="2026-12-30",
+        title="New backup format",
+        items=["Backups exported before this update can no longer be imported. Export a new one to keep."],
+    ),
 ]
 
 LATEST_CHANGELOG_ID = CHANGELOG[-1].id

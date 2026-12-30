@@ -47,7 +47,7 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 	// History reads have no dependency on the Session Dispatcher.
 	const maxCursor = "18446744073709551615"
 
-	summaryRequest := requestFor("get_session_summary", map[string]any{"session_id": serviceexectest.SessionID})
+	summaryRequest := requestFor("GetSessionSummary", map[string]any{"session_id": serviceexectest.SessionID})
 
 	summary, err := executor.Attempt(t.Context(), summaryRequest)
 	if err != nil || summary.State != store.ExecutionSucceeded || !proto.Equal(backend.GotSummary,
@@ -59,7 +59,7 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 		t.Fatalf("summary result = %s, parsed = %v, err = %v", summary.Result, &gotSummary, err)
 	}
 
-	eventsRequest := requestFor("read_session_events", map[string]any{
+	eventsRequest := requestFor("ReadSessionEvents", map[string]any{
 		"session_id": serviceexectest.SessionID, "after_cursor": maxCursor, "limit": 1000, "max_bytes": 65536,
 	})
 
@@ -76,7 +76,7 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 		t.Fatalf("events result = %s, parsed = %v, err = %v", events.Result, &gotEvents, err)
 	}
 
-	turnsRequest := requestFor("list_session_turns", map[string]any{
+	turnsRequest := requestFor("ListSessionTurns", map[string]any{
 		"session_id": serviceexectest.SessionID, "limit": 100, "before_turn_id": "newer-turn",
 	})
 
@@ -147,7 +147,7 @@ func TestReadSessionEventsPassesSelectionsKindsAndViewToHistory(t *testing.T) {
 			executor := serviceexectest.NewDelegatedExecutor(t, backend, &historypb.HistoryService_ServiceDesc)
 			test.arguments["session_id"] = serviceexectest.SessionID
 			test.arguments["limit"] = 5
-			request := requestFor("read_session_events", test.arguments)
+			request := requestFor("ReadSessionEvents", test.arguments)
 
 			outcome, err := executor.Attempt(t.Context(), request)
 			test.want.SessionId = serviceexectest.SessionID
@@ -176,7 +176,7 @@ func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
 				return nil, status.Error(test.code, "private History backend detail")
 			}}
 			executor := serviceexectest.NewDelegatedExecutor(t, backend, &historypb.HistoryService_ServiceDesc)
-			request := requestFor("read_session_events", map[string]any{
+			request := requestFor("ReadSessionEvents", map[string]any{
 				"session_id": serviceexectest.SessionID, "after_cursor": "0", "limit": 1,
 			})
 
@@ -192,7 +192,7 @@ func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
 func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Direct: true, Summary: &historypb.SessionSummary{SessionId: serviceexectest.SessionID, FoldedThrough: 3}}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &historypb.HistoryService_ServiceDesc)
-	request := requestFor("get_session_summary", map[string]any{"session_id": serviceexectest.SessionID})
+	request := requestFor("GetSessionSummary", map[string]any{"session_id": serviceexectest.SessionID})
 
 	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
 	outcome, err := executor.Attempt(t.Context(), request)

@@ -398,26 +398,24 @@ func TestAHiddenDirectToolStillReachesTheCoreDecidedOnlyCheck(t *testing.T) {
 }
 
 func TestSessionToolSchemaPreservesCatalogAndRequiredNames(t *testing.T) {
-	for _, name := range []string{"CreateSession", "create"} {
-		for _, required := range [][]any{{"uid"}, {"name", "uid"}} {
-			schema, err := structpb.NewStruct(map[string]any{
-				"properties": map[string]any{"identity": map[string]any{
-					"properties": map[string]any{"name": map[string]any{}, "uid": map[string]any{}},
-					"required":   required,
-				}},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			original := proto.CloneOf(schema)
-			action := &pb.Action{Name: name, InputSchema: schema}
-			got := toolInputSchema("sessions", action)
-			if !proto.Equal(schema, original) || !proto.Equal(toolInputSchema("other", action), original) {
-				t.Fatal("Session projection changed the catalog or an unrelated action")
-			}
-			if proto.Equal(got, original) != slices.Contains(required, any("name")) {
-				t.Errorf("%s: expected only optional names to be removed, got %v", name, got)
-			}
+	for _, required := range [][]any{{"uid"}, {"name", "uid"}} {
+		schema, err := structpb.NewStruct(map[string]any{
+			"properties": map[string]any{"identity": map[string]any{
+				"properties": map[string]any{"name": map[string]any{}, "uid": map[string]any{}},
+				"required":   required,
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		original := proto.CloneOf(schema)
+		action := &pb.Action{Name: "CreateSession", InputSchema: schema}
+		got := toolInputSchema("sessions", action)
+		if !proto.Equal(schema, original) || !proto.Equal(toolInputSchema("other", action), original) {
+			t.Fatal("Session projection changed the catalog or an unrelated action")
+		}
+		if proto.Equal(got, original) != slices.Contains(required, any("name")) {
+			t.Errorf("CreateSession: expected only optional names to be removed, got %v", got)
 		}
 	}
 }

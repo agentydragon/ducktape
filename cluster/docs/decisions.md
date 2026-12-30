@@ -329,8 +329,7 @@ See the facade Deployment in `cluster/cdk8s/tana_mcp.py` for a working example
   refresh worker, and never puts the upstream OAuth session in git. The `*-chatgpt`
   model names survived the swap: LiteLLM served them over CLIProxyAPI's native
   `/v1/responses` (`openai/` passthrough, not a bridge), so the baked configs pinning
-  those names (<../images/agent-workspace/codex-config.toml>,
-  <../../x/codex_pod_image/home.nix>, `oai_lane_models`) needed no rebuild, and the `codex-*` entries
+  those names (<../../x/codex_pod_image/home.nix>, `oai_lane_models`) needed no rebuild, and the `codex-*` entries
   stayed on `anthropic/` → `/v1/messages` for Claude Code. [#4823] later established
   the account/wire/model naming scheme and retired both
   legacy name families. The CLIProxyAPI subscription routes now use
@@ -484,9 +483,8 @@ The standalone Codex namespace and Claude's shared mitmproxy were retired. Exist
 owners first reconciled empty directories to prune live resources. Live checks on
 2026-10-02 at 21:57 UTC confirmed both owners Ready on the #8806 merge (`93ee322b`),
 empty inventories, absent namespaces/Pods, and no workspace PVCs. The workspace
-generator, parked manifests, and image pin were later removed after those checks. The
-upstream `agent-sandbox` controller, `agent-workspace` image, `devinfra/ws` client,
-and LiteLLM key remain; no standalone workspace pool is deployed.
+generator, parked manifests, image and `ws` client were later removed. Agentplane
+replaced the pool; the upstream `agent-sandbox` controller stays because Agentplane uses it.
 
 The unclaimed Codex warm workspace's PVC data loss was explicitly operator-approved;
 these checks did not audit or securely erase backing storage. The mitmproxy, its

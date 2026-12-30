@@ -207,7 +207,8 @@ ServiceAccounts nothing runs as. The egress proxy acts as one by impersonation, 
 An agent reaches an account only through an `egress` rule naming the account's
 `kubernetesServiceAccount` `EgressCredential`. GitOps owns the account's roles.
 
-**The staging chart always renders shared, per-preset, and standing caller accounts.** The new
+In staging, the Role limits `resourceNames` to the ServiceAccounts the chart creates.
+The namespace’s `default` account and any other undeclared accounts are excluded.
 Launches select the shared diagnostics account and the preset's own account through
 `k8s-account-<name>` PolicySets. The proxy presents the corresponding ServiceAccount to
 Kubernetes. Changing its native RBAC affects existing callers as soon as Flux applies it.
