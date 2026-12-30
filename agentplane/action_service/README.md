@@ -454,7 +454,7 @@ incompatible schemas remain terminal. New requests to known unavailable groups r
 
 ### Authoring RPC-backed Actions
 
-A `grpc` group publishes a service's annotated gRPC methods. Set `action_group` on the service and
+A `grpc` group publishes a service's annotated gRPC methods. Set
 [`action`](../proto/action.proto) on each published unary method, with an effect and an agent-facing
 description. [`serviceexec`](internal/serviceexec/binding.go) derives the input schema from the request
 message and its protovalidate rules, using the endpoint's reflected descriptor. Use `agent_field_description` for guidance the type and rules
@@ -468,8 +468,9 @@ allows the group's `caller_profile_id` and `service_profile_id`: the service mus
 authorities, and refuses what neither grants. A receiver's `service_delegation` covers its Action
 methods without listing them ([`ServiceDelegationFromConfig`](../identity/auth/service.go)), so a new Action
 needs no delegation setting. The group takes no per-Action settings. The service
-needs no `action_group`, but the App's renderers find a service's Actions by that key
-([`rpc.ts`](../frontend/actions/rpc.ts)), so a group under another key shows recorded JSON. A
+needs no `action_group` to publish Actions. Discovery exposes the full RPC method, and requests retain
+the method recorded at admission. The App uses it to find the same presentation across mounts;
+`action_group` supplies a renderer registry key and a fallback for older receipts. A
 `history_wait` group names its History endpoint the same way.
 
 ### Authoring built-in inputs

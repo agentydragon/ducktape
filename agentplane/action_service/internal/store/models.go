@@ -278,6 +278,7 @@ type DecisionInput struct {
 
 // ActionRequest is a request as it is read back. Every reader sees the same one.
 type ActionRequest struct {
+	RPCMethod             string
 	PresentationContract  string
 	PresentationBindingID string
 	ID                    uuid.UUID

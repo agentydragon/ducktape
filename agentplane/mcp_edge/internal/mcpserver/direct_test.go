@@ -409,9 +409,10 @@ func TestSessionToolSchemaPreservesCatalogAndRequiredNames(t *testing.T) {
 			t.Fatal(err)
 		}
 		original := proto.CloneOf(schema)
-		action := &pb.Action{Name: "CreateSession", InputSchema: schema}
-		got := toolInputSchema("sessions", action)
-		if !proto.Equal(schema, original) || !proto.Equal(toolInputSchema("other", action), original) {
+		action := &pb.Action{Group: "alias", Name: "CreateSession", InputSchema: schema, RpcMethod: "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSession"}
+		got := toolInputSchema(action)
+		action.Group, action.RpcMethod = "sessions", "/other.Service/CreateSession"
+		if !proto.Equal(schema, original) || !proto.Equal(toolInputSchema(action), original) {
 			t.Fatal("Session projection changed the catalog or an unrelated action")
 		}
 		if proto.Equal(got, original) != slices.Contains(required, any("name")) {
