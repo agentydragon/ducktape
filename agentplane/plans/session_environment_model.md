@@ -130,7 +130,7 @@ Show [volume dependencies](../frontend/environments/volumes.tsx) alongside
 each recovery result. Keep input eligibility separate.
 
 - [Environments reserves H](../controlplane/environments/internal/recordstore/volumes.go)
-  at creation. Suspension retains it. [Removing E1’s record](../controlplane/environments/migrations/00047_baseline.sql)
+  at creation. Suspension retains it. [Removing E1’s record](../controlplane/environments/migrations/00055_baseline.sql)
   clears the reservation. Moving H between two existing Environments would
   require a new operation.
 - Dispatcher chooses the usable route. A reservation identifies a candidate.

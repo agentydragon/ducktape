@@ -153,7 +153,7 @@ reads the deletion flag in a fresh statement after taking the parent lock. Keep 
 across upgrades, including assignment and volume references.
 
 Keep `environment_create_receipt` keyed by Environment UID so creation retries can recover
-the original receipt. See the [current schema](migrations/00047_baseline.sql) and the
+the original receipt. See the [current schema](migrations/00055_baseline.sql) and the
 [restore procedure](../../postgres/migrate/README.md#postgresql-baselines) for older backups.
 
 Check Runtime observations separately. An old condition cannot establish current readiness.

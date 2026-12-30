@@ -177,7 +177,7 @@ func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID, claimMis
 		if err != nil {
 			return err
 		}
-		if row.AllocationStartedAt.Valid || row.AllocationUncertain {
+		if row.AllocationStartedAt != nil || row.AllocationUncertain {
 			return ErrVolumeAllocationInProgress
 		}
 		purpose, err := parsePurpose(row.Purpose)

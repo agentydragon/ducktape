@@ -55,12 +55,16 @@ migration provider used in production.
 For older installations, first apply the [previous migration chains](https://github.com/agentydragon/ducktape/tree/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane)
 through these versions. Check the service's writer cutovers before upgrading.
 
+A service squashed again since then needs its later chain next:
+
+- environments: [47 through 55](https://github.com/agentydragon/ducktape/tree/dd00ab0bf6/agentplane/controlplane/environments/migrations)
+
 | Service            | Bootstrap SQL                                                             | Goose history                             |
 | ------------------ | ------------------------------------------------------------------------- | ----------------------------------------- |
 | action_service     | [39](../../action_service/migrations/00039_baseline.sql)                  | `action_service_goose_version`            |
 | app                | [19](../../app/migrations/00019_baseline.sql)                             | `agentplane_app_goose_version`            |
 | egress             | [5](../../egress/migrations/00005_baseline.sql)                           | `egress_goose_version`                    |
-| environments       | [47](../../controlplane/environments/migrations/00047_baseline.sql)       | `environments_goose_version`              |
+| environments       | [55](../../controlplane/environments/migrations/00055_baseline.sql)       | `environments_goose_version`              |
 | github_observer    | [63](../../github_observer/migrations/00063_baseline.sql)                 | `notification_service_goose_version`      |
 | history_service    | [53](../../history_service/migrations/00053_baseline.sql)                 | `history_service_goose_version`           |
 | mcp_edge           | [10](../../mcp_edge/migrations/00010_baseline.sql)                        | `mcp_edge_goose_version`                  |
