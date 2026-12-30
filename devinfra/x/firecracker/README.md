@@ -24,8 +24,8 @@ Warm Firecracker microVMs on wyrm2 for Claude Code development. See
 
 ## Quick Start
 
-The in-cluster deployment is archived (`deploy/` is no longer wired into
-`cluster/k8s/kustomization.yaml`). Keep the manager tests in routine CI while
+The in-cluster deployment is archived (no Flux Kustomization reads
+`deploy/`). Keep the manager tests in routine CI while
 the deployment is parked. Automatic image publishing is disabled for
 `firecracker-manager` and `fc-vm-pod`.
 

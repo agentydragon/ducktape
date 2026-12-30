@@ -1,8 +1,7 @@
 # Rendered manifests
 
 Flux deploys from the `rendered` branch, which CI renders from each `devel` commit. cdk8s
-output is still committed on `devel` beside its generator; the pipeline exists so that
-agents can later stop regenerating and committing it. A merge reaches the cluster once its
+output is not committed on `devel`. A merge reaches the cluster once its
 render is published, about three minutes after the push.
 
 `.github/workflows/render-manifests.yml` runs two steps.
