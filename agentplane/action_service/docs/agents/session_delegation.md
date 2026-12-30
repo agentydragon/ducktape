@@ -9,6 +9,32 @@ Explicit resume is available only when the receiving backend allows the authenti
 caller under the target's current policy; it grants no authority to another caller or a new
 environment. Automatic wake-on-send remains a separate backend policy.
 
+## Recover your own tool calls after compaction
+
+Use the Session ID in your instructions. With the `caller_identity` profile, History reads
+Sessions retained under your Identity's exact name and UID. A Session ID alone grants no access.
+You can read the current turn while it is running.
+
+1. If you know the item ID, call `history__ReadSessionEvents` with `session_id`,
+   `"items": {"item_ids": ["<item_id>"]}` and a `limit`. Otherwise, find the turn with
+   `history__ListSessionTurns` and use the [turn read below](#mcp-call-recipe).
+2. Match `tool_arguments` and `item_completed` by item ID. The completed tool's `tool.output`
+   holds the retained result. Check `cuts` before relying on it.
+3. To read the end of a cut result, copy the cut's `cursor` and `field` into
+   `history__ReadEventBodies`. For example:
+
+   ```json
+   {
+     "session_id": "<your Session ID>",
+     "reads": [{ "cursor": "123", "field": "BODY_FIELD_TOOL_OUTPUT", "last_bytes": 4096 }],
+     "max_bytes": 4096
+   }
+   ```
+
+Omit `last_bytes` to start at the beginning. For the next chunk, set `offset` to the returned
+offset plus the UTF-8 byte length of `text`, as a decimal string. Stop at `full_bytes`.
+If access fails or History no longer retains the evidence, say what's missing.
+
 ## Follow worker progress
 
 From a workload Session, subscribe as soon as you create or take over a worker. Use the
@@ -317,8 +343,9 @@ tool output short:
 Entries come in cursor order. `harness_user_message_confirmed` carries each input the harness
 received, with the command IDs it came from. Each `item_started` names its item's `kind`; the
 `item_completed` text of the turn's last `ITEM_KIND_ASSISTANT_TEXT` item is its final assistant
-message. `cuts` lists the bodies a budget shortened: read such an item whole with
-`"items": {"item_ids": ["<item_id>"]}` and no `view`. A page holding `limit` entries may stop inside
+message. For `cuts`, [read the missing bytes](#recover-your-own-tool-calls-after-compaction)
+or reread a small item with `"items": {"item_ids": ["<item_id>"]}` and no `view`.
+A page holding `limit` entries may stop inside
 the turn: continue with its last entry's cursor as `after_cursor`, keeping `kinds`, and stop at the
 turn's `completed_cursor`. `removed` lists ranges History no longer retains; report any missing
 coverage.
