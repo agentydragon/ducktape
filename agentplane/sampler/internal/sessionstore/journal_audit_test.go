@@ -72,7 +72,7 @@ func TestAuditJournalRejectsDifferentHistoryBinding(t *testing.T) {
 		{"service", "UPDATE session_history SET writer_service_uri='spiffe://agentplane/other'"},
 		{"identity successor", "UPDATE session_history SET execution_identity_uid='other-uid'"},
 		{"environment successor", "UPDATE session_history SET environment_uid='other-uid'"},
-		{"missing environment", "UPDATE session_history SET environment_name=NULL, environment_uid=NULL"},
+		{"missing environment", "UPDATE session_history SET environment_uid=NULL"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newJournalAuditFixture(t)
@@ -317,9 +317,9 @@ func insertAuditHistorySession(t *testing.T, db *sql.DB, session *Session, curso
 	}
 	identity, executor := configuration.GetExecutionIdentity(), configuration.GetExecutor().GetTarget()
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO session_history(id,source_id,last_cursor,writer_service_uri,
-		execution_identity_uid,environment_name,environment_uid)
-		VALUES($1,$2,$3,$4,$5,$6,$7)`, session.ID, session.SourceID, cursor, peertls.CentralSamplerURI,
-		identity.GetUid(), executor.GetName(), executor.GetUid()); err != nil {
+		execution_identity_uid,environment_uid)
+		VALUES($1,$2,$3,$4,$5,$6)`, session.ID, session.SourceID, cursor, peertls.CentralSamplerURI,
+		identity.GetUid(), executor.GetUid()); err != nil {
 		t.Fatal(err)
 	}
 }
