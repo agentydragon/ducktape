@@ -15,7 +15,7 @@
 - Compare [15 Leroy inventory](notes.md) with current integrations, dashboards,
   automations and device IDs. Keep native OIDC. Migrate Rai’s lights, relay,
   air-quality sensor, presence detector, Wi-Fi desk switch and window contacts.
-- Provision the Dreo integration from `cluster/k8s/external-creds/dreo-account.sops.yaml`.
+- Provision the Dreo integration from `cluster/cdk8s/external_creds/dreo-account.sops.yaml`.
   Keep the Secret outside the active Kustomization until consumed.
 - Check Withings entries before adding weight and sleep for Haku’s
   `home-assistant-reads` Actions. Provision developer app credentials from

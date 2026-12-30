@@ -34,7 +34,6 @@ from cluster.cdk8s import (
     ducktape_flux,
     egress_shaper,
     etcd,
-    external_creds,
     external_dns,
     flux,
     flux_image_automation_ghcr,
@@ -127,6 +126,7 @@ from cluster.cdk8s.clickhouse import (
 )
 from cluster.cdk8s.cnpg import operator
 from cluster.cdk8s.dcgm_exporter import exporter as dcgm_exporter_exporter
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets import config as external_secrets_config, operator as external_secrets_operator
 from cluster.cdk8s.fleet_rules import add_fleet_rules
 from cluster.cdk8s.gaffer_private_source import (
@@ -936,9 +936,7 @@ def generate_manifests(root: Path) -> None:
             external_creds_artifact,
             external_creds.chart,
             siblings=[
-                *[credential.secret_file for credential in external_creds.CREDENTIALS],
-                "postscanmail-namespace.yaml",
-                "postscanmail-api-key.sops.yaml",
+                copy_source_file(root, external_creds.OUTPUT_DIR, source) for source in external_creds.SOURCE_FILES
             ],
         ),
         retry_interval=None,
@@ -1300,7 +1298,10 @@ def generate_manifests(root: Path) -> None:
             root,
             seaweedfs_external_credentials_artifact,
             seaweedfs_external_credentials.chart,
-            siblings=["claude-reader-credentials.sops.yaml", "drivefs-artifacts-credentials.sops.yaml"],
+            siblings=[
+                copy_source_file(root, seaweedfs_external_credentials.OUTPUT_DIR, source)
+                for source in seaweedfs_external_credentials.SOPS_FILES
+            ],
         ),
         depends_on=[flux.flux_kustomization_depends_on(seaweedfs_operator_kustomization)],
         timeout="5m",

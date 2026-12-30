@@ -637,19 +637,6 @@ py_library(
 )
 
 py_library(
-    name = "external_creds",
-    srcs = ["external_creds.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        ":manifest_roots",
-        ":secret_ref",
-        "//cluster/cdk8s/providers/external_secrets:external_secret",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-    ],
-)
-
-py_library(
     name = "cilium",
     srcs = ["cilium.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
@@ -1029,9 +1016,9 @@ py_library(
     srcs = ["claude_sandbox_secrets.py"],
     deps = [
         ":agent_rbac_base",
-        ":external_creds",
         ":manifest_roots",
         ":reflector",
+        "//cluster/cdk8s/external_creds:app",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "@pypi//cdk8s",
@@ -1201,8 +1188,8 @@ py_library(
     name = "dns_automation",
     srcs = ["dns_automation.py"],
     deps = [
-        ":external_creds",
         ":manifest_roots",
+        "//cluster/cdk8s/external_creds:app",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "@pypi//cdk8s",
@@ -1214,13 +1201,13 @@ py_library(
     name = "external_dns",
     srcs = ["external_dns.py"],
     deps = [
-        ":external_creds",
         ":helm",
         ":manifest_roots",
         ":namespaces",
         ":node_scheduling",
         ":route53",
         ":vpa_policy",
+        "//cluster/cdk8s/external_creds:app",
         "//cluster/cdk8s/providers/external_dns:dnsendpoint",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
@@ -1236,7 +1223,6 @@ py_library(
     visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
     deps = [
         ":container_resources",
-        ":external_creds",
         ":flux",
         ":gateway",
         ":generation",
@@ -1248,6 +1234,7 @@ py_library(
         ":secret_ref",
         ":service_ref",
         ":vpa_policy",
+        "//cluster/cdk8s/external_creds:app",
         "//cluster/cdk8s/gitlab:image_automation",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
@@ -1789,7 +1776,6 @@ py_library(
         ":dns_automation",
         ":egress_shaper",
         ":etcd",
-        ":external_creds",
         ":external_dns",
         ":fleet_rules",
         ":flux",
@@ -1874,6 +1860,7 @@ py_library(
         "//cluster/cdk8s/clickhouse:schema",
         "//cluster/cdk8s/cnpg:operator",
         "//cluster/cdk8s/dcgm_exporter:exporter",
+        "//cluster/cdk8s/external_creds:app",
         "//cluster/cdk8s/external_secrets:config",
         "//cluster/cdk8s/external_secrets:operator",
         "//cluster/cdk8s/gaffer_private_source:flux_kustomizations",

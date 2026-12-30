@@ -8,10 +8,10 @@ limited to `gpt-6-luna`. No `previous_response_id` or server-stored response tra
 
 ## Routes and method
 
-| Surface            | Request path                                                                 | Credential source                                                    |
-| ------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Paid API           | `POST https://api.openai.com/v1/responses`                                   | Existing encrypted `cluster/k8s/external-creds/openai.sops.yaml` key |
-| Codex subscription | LiteLLM `chatgpt-sub/oai-responses/gpt-6-luna` → CLIProxyAPI → Codex backend | Existing in-cluster gateway binding                                  |
+| Surface            | Request path                                                                 | Credential source                                                      |
+| ------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Paid API           | `POST https://api.openai.com/v1/responses`                                   | Existing encrypted `cluster/cdk8s/external_creds/openai.sops.yaml` key |
+| Codex subscription | LiteLLM `chatgpt-sub/oai-responses/gpt-6-luna` → CLIProxyAPI → Codex backend | Existing in-cluster gateway binding                                    |
 
 Streaming, `store: false`, `reasoning.encrypted_content` requested. Replay the original
 user item and every `response.output_item.done`, then ask for the synthetic code.

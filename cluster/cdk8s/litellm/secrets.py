@@ -18,7 +18,7 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetTemplateEngineVersion,
 )
 
-from cluster.cdk8s import external_creds
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import copy_source_file, write_charts

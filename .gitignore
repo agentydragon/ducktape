@@ -154,7 +154,7 @@ tgarchive/backup/
 !/cluster/k8s/cli-proxy-api/image-pins/
 /cluster/k8s/clickhouse/
 /cluster/k8s/cpap-sync/kustomization.yaml
-/cluster/k8s/external-creds/kustomization.yaml
+/cluster/k8s/external-creds/
 /cluster/k8s/github-secrets-sync-secrets/kustomization.yaml
 /cluster/k8s/haku/console/kustomization.yaml
 /cluster/k8s/haku/mailbox/kustomization.yaml
@@ -176,7 +176,7 @@ tgarchive/backup/
 /cluster/k8s/nix-cache/*
 !/cluster/k8s/nix-cache/image-pins/
 /cluster/k8s/ntfy/kustomization.yaml
-/cluster/k8s/seaweedfs/external-credentials/kustomization.yaml
+/cluster/k8s/seaweedfs/external-credentials/
 /cluster/k8s/session-backup/
 /cluster/k8s/ssh-mcp/*
 !/cluster/k8s/ssh-mcp/image-pins/

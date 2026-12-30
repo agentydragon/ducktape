@@ -3,17 +3,16 @@
 This is the cluster-wide pattern for static credentials used by services outside
 the cluster. It began with LLM provider keys and also applies to other eligible
 API credentials. The canonical SOPS Secret manifests and generated grants are
-assembled by the [`cluster/k8s/external-creds`](../k8s/external-creds)
-Kustomization. Every source Secret lives in `ducktape-flux`, the only namespace
+kept in this directory and assembled by the `external-creds` Kustomization. Every source Secret lives in `ducktape-flux`, the only namespace
 the shared `ClusterSecretStore` reads.
 
 ## Ownership and authorization flow
 
 - The supplier owns the canonical Secret, an exact-name `get`-only Role, and a
   RoleBinding for each approved consumer ServiceAccount. These are reconciled
-  from `cluster/k8s/external-creds`; generated grants are collected in
+  by the `external-creds` Kustomization; generated grants are collected in
   `external-creds.k8s.yaml`. The explicit authorization roster is
-  [`external_creds.py`](external_creds.py). Regenerate
+  [`app.py`](app.py). Regenerate
   manifests with `bb run //cluster/cdk8s:generate_manifests`.
 - `external-secrets-config` owns the shared `ClusterSecretStore`. Referent
   authentication resolves its `external-creds-reader` ServiceAccount in the
@@ -39,17 +38,25 @@ receive the credential.
 ## Adding a credential or consumer
 
 Add a static credential by creating one encrypted source Secret under
-`cluster/k8s/external-creds` and adding its non-secret metadata to `CREDENTIALS`
-in `external_creds.py`. Add a consumer by adding its explicit
+`cluster/cdk8s/external_creds` and adding its non-secret metadata to `CREDENTIALS`
+in `app.py`. Add a consumer by adding its explicit
 `ApprovedConsumer` entry there, then add the ServiceAccount and ExternalSecret.
 A namespace needs only one
 `external-creds-reader` ServiceAccount even when it receives multiple approved
 credentials.
 
+The PostScan Mail key is an exception: its original encrypted Secret and namespace
+are kept unchanged so SOPS can verify the existing MAC. Agentplane copies the
+single key through a dedicated, scoped SecretStore; it is not in the shared store.
+
+`dreo-account.sops.yaml` (for [future Home Assistant provisioning](../../../homeassistant/TODO.md))
+and `openclaw-telegram-bot-token.sops.yaml` (kept by owner decision after its
+consumers retired) are stored only; nothing publishes or applies them.
+
 ## Moving existing resources
 
-Follow the [staged migration procedure](../AGENTS.md#migrating-stateful-flux-kustomizations)
-and the [cdk8s ownership settings](AGENTS.md#kustomization-ownership-changes).
+Follow the [staged migration procedure](../../AGENTS.md#migrating-stateful-flux-kustomizations)
+and the [cdk8s ownership settings](../AGENTS.md#kustomization-ownership-changes).
 
 ## Scope
 

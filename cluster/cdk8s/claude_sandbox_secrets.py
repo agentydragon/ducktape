@@ -17,8 +17,8 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetTemplateMetadata,
 )
 
-from cluster.cdk8s import external_creds
 from cluster.cdk8s.agent_rbac_base import NAMESPACE
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 from cluster.cdk8s.reflector import mirror_annotations

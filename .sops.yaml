@@ -88,7 +88,7 @@ creation_rules:
   # external-credentials namespace (cluster-secrets), user machines read writer
   # credentials to upload new binaries (user keys), and gaffer-private CI reads
   # reader credentials to fetch binaries during builds (CI key).
-  - path_regex: cluster/k8s/seaweedfs/external-credentials/drivefs-artifacts-credentials\.sops\.yaml$
+  - path_regex: cluster/cdk8s/seaweedfs/drivefs-artifacts-credentials\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -104,7 +104,7 @@ creation_rules:
   # external-credentials namespace (cluster-secrets); Claude Code web sessions
   # decrypt it directly (claude-web) to use s3.allegedly.works: read across the
   # allowed buckets, write only to loom-gym (eval-run results).
-  - path_regex: cluster/k8s/seaweedfs/external-credentials/claude-reader-credentials\.sops\.yaml$
+  - path_regex: cluster/cdk8s/seaweedfs/claude-reader-credentials\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -117,7 +117,7 @@ creation_rules:
   # approved namespaces, and every workstation and agent identity that runs
   # bbr decrypts this file directly. More specific than the generic
   # cluster/k8s/* rule below, so this match wins.
-  - path_regex: cluster/k8s/external-creds/buildbuddy-api-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/external_creds/buildbuddy-api-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -136,7 +136,7 @@ creation_rules:
   # Gaffer's private-repository fetch PAT is read only by Flux and the
   # github-secrets-sync Workspace; the GitHub Actions consumer receives it from
   # OpenTofu instead of decrypting the source file.
-  - path_regex: cluster/k8s/external-creds/gaffer-repo-fetch-pat\.sops\.yaml$
+  - path_regex: cluster/cdk8s/external_creds/gaffer-repo-fetch-pat\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -144,7 +144,7 @@ creation_rules:
           - *cluster-secrets
 
   # OVH billing: Flux applies the canonical Secret; workstations can decrypt it.
-  - path_regex: cluster/k8s/external-creds/ovh-billing-credentials\.sops\.yaml$
+  - path_regex: cluster/cdk8s/external_creds/ovh-billing-credentials\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -157,7 +157,7 @@ creation_rules:
 
   # SF Public Library credentials: Flux applies the Secret, and the user's
   # workstations can decrypt it to update the card number and PIN.
-  - path_regex: cluster/k8s/external-creds/sfpl-credentials\.sops\.yaml$
+  - path_regex: cluster/cdk8s/external_creds/sfpl-credentials\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -186,7 +186,7 @@ creation_rules:
 
   # Brave Search API key — external-creds is canonical and ESO distributes it
   # to the egress proxy; workstations read it directly via ducktape.sopsEnv.
-  - path_regex: cluster/k8s/external-creds/brave-search-api-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/external_creds/brave-search-api-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:

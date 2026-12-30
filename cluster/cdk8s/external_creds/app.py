@@ -1,4 +1,4 @@
-"""Build source-side grants; see external_creds.md for the ownership contract."""
+"""Build source-side grants; see README.md for the ownership contract."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from cluster.cdk8s.secret_ref import SecretRef
 
 NAMESPACE = "ducktape-flux"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/external-creds"
+_SOURCE_DIR = "cluster/cdk8s/external_creds"
 READER_NAME = "external-creds-reader"
 STORE_NAME = "kubernetes-external-creds-secret-store"
 STORE = SecretStoreRef.cluster(STORE_NAME)
@@ -142,6 +143,11 @@ CREDENTIALS = (
         secret_name=TANA_PAT.secret.name,
         consumers=(ApprovedConsumer("agentplane-staging"), ApprovedConsumer("tana-mcp")),
     ),
+)
+SOURCE_FILES = (
+    *(f"{_SOURCE_DIR}/{credential.secret_file}" for credential in CREDENTIALS),
+    f"{_SOURCE_DIR}/postscanmail-namespace.yaml",
+    f"{_SOURCE_DIR}/postscanmail-api-key.sops.yaml",
 )
 
 

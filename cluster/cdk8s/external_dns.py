@@ -12,7 +12,8 @@ from external_dns_crds.io.k8s.externaldns import (
 )
 from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCreationPolicy
 
-from cluster.cdk8s import external_creds, namespaces, node_scheduling
+from cluster.cdk8s import namespaces, node_scheduling
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile

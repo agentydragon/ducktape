@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from cdk8s import ApiObjectMetadata, App, Chart
 from external_secret_store_crds.io.external_secrets import ClusterSecretStoreSpecProviderKubernetesAuthServiceAccount
 
-from cluster.cdk8s import external_creds
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets.kubernetes_store import ESO_SERVICE_ACCOUNT, cluster_secret_store
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 

@@ -20,7 +20,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 # the only copy of this key. CI does not decrypt it: tofu reads the same Secret
 # in-cluster and sets it as a GitHub Actions repository secret, so CI needs the
 # BuildBuddy capability without the broader CI decryption identity.
-try_export BUILDBUDDY_API_KEY "$REPO_ROOT/cluster/k8s/external-creds/buildbuddy-api-key.sops.yaml" '["stringData"]["api-key"]' "BuildBuddy remote cache/execution (bbr)"
+try_export BUILDBUDDY_API_KEY "$REPO_ROOT/cluster/cdk8s/external_creds/buildbuddy-api-key.sops.yaml" '["stringData"]["api-key"]' "BuildBuddy remote cache/execution (bbr)"
 
 # Machine-user GitHub PAT (agentydragon-agent)
 try_export GITHUB_TOKEN "$REPO_ROOT/secrets/github-pat-agentydragon-agent.yaml" '["github_token"]' "GitHub PAT for agentydragon-agent bot — used by gh CLI automatically."
@@ -44,7 +44,7 @@ try_export DUCKTAPE_CI_READ_GITHUB_TOKEN "$REPO_ROOT/secrets/github-ci-read-pat.
 # every AWS SDK call in the session default to these creds — override
 # AWS_* if you ever need real AWS access. SeaweedFS ignores the region but SigV4
 # requires one to be set.
-_s3_reader="$REPO_ROOT/cluster/k8s/seaweedfs/external-credentials/claude-reader-credentials.sops.yaml"
+_s3_reader="$REPO_ROOT/cluster/cdk8s/seaweedfs/claude-reader-credentials.sops.yaml"
 try_export AWS_ACCESS_KEY_ID "$_s3_reader" '["stringData"]["claudeReaderAccessKey"]' "SeaweedFS claude-reader access key (read-only)"
 try_export AWS_SECRET_ACCESS_KEY "$_s3_reader" '["stringData"]["claudeReaderSecretKey"]' "SeaweedFS claude-reader secret key (read-only)"
 export AWS_ENDPOINT_URL="https://s3.allegedly.works"
