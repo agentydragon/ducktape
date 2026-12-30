@@ -6,10 +6,11 @@ sticky command identity, returning long output to its preview, tool evidence con
 diagnostics below the bubble. Shell metadata moved above the command and a single
 Raw switch now covers arguments and output. The
 [current disclosure design](../frontend/sessions/README.md#disclosure-layout-ownership)
-owns layout policy. The [history layout tests](../frontend/sessions/testing/history_layout.test.ts)
-cover header alignment and collapse on desktop and phone, and the
-[history visual tests](../frontend/sessions/testing/session_history.test.ts) cover sticky headings,
-tool inspection, and Raw.
+owns layout policy. The [history layout tests](../frontend/sessions/visual/history_layout.test.ts)
+cover header alignment and collapse on desktop and phone. The
+[history visual tests](../frontend/sessions/visual/session_history.test.ts) cover sticky headings
+and tool inspection, and the [shell call tests](../frontend/sessions/visual/shell_calls.test.ts)
+cover Raw.
 
 ## Historical screenshots
 

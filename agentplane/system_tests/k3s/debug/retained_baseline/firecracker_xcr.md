@@ -12,8 +12,8 @@ run K3s inside BuildBuddy's hosted Firecracker VMs. At Ducktape revision `c271a0
 the newest snapshot. That permits reuse across executors. It does not establish which
 snapshot a failed execution selected.
 
-The hardware-accelerated [test_vm](../../../vm/defs.bzl) and [test_firecracker](../../../firecracker/defs.bzl)
-targets request our self-hosted `kvm-vm` pool with Docker isolation. Neither appeared in
+The hardware-accelerated [test_vm](../../../vm/defs.bzl) and [test_firecracker](https://github.com/agentydragon/ducktape/blob/c271a0423dc719a78e567e0e99fc974c25b60602/agentplane/system_tests/firecracker/defs.bzl)
+targets requested our self-hosted `kvm-vm` pool with Docker isolation. Neither appeared in
 this sample. The KVM error comes from the host restoring BuildBuddy's VM. It gives us
 no evidence of a stall on Atlas or a problem with KEDA.
 

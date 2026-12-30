@@ -179,7 +179,7 @@ HTTP origins. Runtime opens its own authenticated History stream through CONNECT
   `spiffe://agentplane/session-dispatcher`. Each replica serves Dispatcher and
   EnvironmentService independently of Environment ownership. App, Actions and managed
   CLIs use EnvironmentService. Dispatcher uses its local API for inventory and automatic wake.
-  Enable [status and lifecycle forwarding](../controlplane/environments/SPEC.md#optional-runtime-lifecycle-and-diagnostics-receiver)
+  Enable [status and lifecycle forwarding](../controlplane/environments/SPEC.md#optional-runtime-lifecycle-diagnostics-and-executor-receiver)
   on this listener only after deploying a compatible reader.
 - [Runtime Gateway](../runtime_gateway/SPEC.md) at `runtime-gateway:8082`. Verify
   `spiffe://agentplane/runtime-proxy`. Sessions calls HarnessHost, Central Sampler calls

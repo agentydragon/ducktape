@@ -37,7 +37,7 @@ compaction barrier prevent confirmation from that scan. Recovery never resubmits
 
 Unreadable, malformed, or unsupported native evidence produces an explicit unknown reconciliation report.
 These adapters depend on the pinned native protocols and must be checked with the
-[app recovery matrix](../../../app/test_bridge.py) (`//agentplane/app:test_bridge`) when upgrading a
+[app recovery matrix](../../../app/bridge_test_cases.py) (`//agentplane/app:test_bridge`) when upgrading a
 harness. It covers interrupt, graceful shutdown/resume and process-group kill/resume during text
 streaming, during tool execution and while streaming after a completed tool.
 The mock reads tool results throughout each request, including older user messages.
