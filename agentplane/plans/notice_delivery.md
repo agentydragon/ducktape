@@ -4,6 +4,36 @@ Design before changing [Dispatcher timing](../controlplane/session_dispatcher/di
 Today a notice can clear the in-flight check while the model is still working from a request
 that predates it. A burst then consumes context with repeated prompts to read the same inbox.
 
+## What to try first
+
+Test **per-subscription deadlines and short, informative prompts** with a busy PR and
+an operator editing the task. Keep three choices independent:
+
+1. **Which updates survive a read?** Let the publisher supply a
+   [replacement key](../x/inbox_delivery/latest.md). A newer CI snapshot can supersede
+   the last one while a review comment stays visible. Compaction alone saves no prompts:
+   at 2.1 s between updates the current 2 s timer fires before each replacement.
+2. **When does Dispatcher prompt?** Try a 5 s quiet window for routine CI with a 10 s
+   maximum wait. Allow agents to adjust the quiet window within service limits for that
+   watch. Use the earliest pending deadline across subscriptions. If CI is due at 5 s
+   and an operator change is due at 3 s, send one prompt at 3 s including both.
+   Recheck the pending tail after the send. Never let CI backoff delay the operator.
+3. **What does the prompt show?** Lead with the operator change. Include short text
+   when authorized and available, otherwise identify the revision to fetch. Follow it
+   with a bounded summary such as “PR 42 at def: lint failed, 8 passed, 1 running.”
+   [Compare with cursor-only prompts](../x/inbox_delivery/prior_art.md) at identical
+   send times. Preserve source labels, overflow pointers and explicit acknowledgement.
+
+The [timing replay](../x/inbox_delivery/README.md#what-changes-prompt-volume) compares
+quiet time since the newest arrival with cooldown since the last send. On the synthetic
+storm, 5 s of quiet cuts 30 prompts to 6 but raises p95 correction read delay from 3.9 s
+to 9.7 s. Don't apply that delay to all traffic. The timing export lacks source labels,
+so the mixed-subscription experiment needs separate inputs.
+
+Compare an idle shortcut separately. A fast worker may be idle between every check.
+Try a shorter first wait after sustained inactivity, keep a limit on early sends and
+fall back to ordinary timing when activity is unknown.
+
 ## What each harness knows
 
 The [Dispatcher](../controlplane/session_dispatcher/internal/store/mailbox_notice.go) fixes
@@ -74,8 +104,7 @@ must also work when the harness reports no turns.
    if a request fails or a turn ends before the model responds. Specify a bounded fallback
    for missing evidence. Preserve wake authority, command reconciliation and explicit
    acknowledgement. Admission, a model request and successful handling are distinct.
-3. Only then compare longer quiet windows or grouping by PR and commit where the signals
-   justify it. Measure idle wake latency separately. Compare optional agent controls via Code
+3. Measure idle wake latency separately. Compare optional agent controls via Code
    Mode, including a background poller with a completion signal. Account for the lifetime of
    `notify()` when a turn ends, cancellation, missed or duplicate signals and restart.
 
