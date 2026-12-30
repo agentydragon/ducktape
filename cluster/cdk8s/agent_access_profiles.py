@@ -111,15 +111,12 @@ SHARED_DIAGNOSTICS = (*_NAMESPACE_READERS, HAKU_CONSOLE_READER, CLICKHOUSE, FLUX
 _CLUSTER_DIAGNOSTICS: tuple[BoundRole, ...] = (CLUSTER_READER, CPAP_GATEWAY, BUILDBUDDY_POOL)
 _PUBLIC_ROLES: tuple[BoundRole, ...] = (*SHARED_DIAGNOSTICS, *PUBLIC_INVENTORY, *_CLUSTER_DIAGNOSTICS)
 _HAKU_ROLES: tuple[BoundRole, ...] = (*SHARED_DIAGNOSTICS, *_CLUSTER_DIAGNOSTICS, HAKU_SANDBOX, COINBASE, OVH_BILLING)
-PRESET_ROLES: dict[str, tuple[BoundRole, ...]] = {
+ACCOUNT_ROLES: dict[str, tuple[BoundRole, ...]] = {
+    "shared-diagnostics": SHARED_DIAGNOSTICS,
     "public-coder": _PUBLIC_ROLES,
     "finance-agent": (*_PUBLIC_ROLES, COINBASE, OVH_BILLING, SPEND_POLICY, PLAID_DIAGNOSTICS),
     "haku": (*_HAKU_ROLES, PLAID_DIAGNOSTICS),
-}
-# Legacy Claude has the cluster reader but not the two namespaced KubeVirt readers.
-ACCOUNT_ROLES: dict[str, tuple[BoundRole, ...]] = {
-    "shared-diagnostics": SHARED_DIAGNOSTICS,
-    **PRESET_ROLES,
+    # Legacy Claude has the cluster reader but not the two namespaced KubeVirt readers.
     "claude-ai": (
         COINBASE,
         PLAID_DIAGNOSTICS,

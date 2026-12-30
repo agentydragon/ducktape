@@ -367,6 +367,29 @@ def test_agent_permission_denials(rendering: Rendering) -> None:
             assert uncovered(sandbox_writes, permissions) == sandbox_writes
 
 
+def test_proxy_account_references_resolve(rendering: Rendering) -> None:
+    """Namespace-wide impersonation also permits nonexistent names. Check the actual accounts."""
+    accounts = {
+        (doc["metadata"]["namespace"], doc["metadata"]["name"])
+        for doc in rendering.resources
+        if doc["kind"] == "ServiceAccount" and doc["metadata"]["namespace"] == _ACCOUNTS_NAMESPACE
+    }
+    credentials = {
+        (account["namespace"], account["name"])
+        for source in rendering.rbac.credentials.values()
+        if (account := source.get("kubernetesServiceAccount")) is not None
+    }
+    subjects = {
+        (subject["namespace"], subject["name"])
+        for binding in rendering.rbac.bindings
+        for subject in binding.get("subjects", [])
+        if subject["kind"] == "ServiceAccount" and subject.get("namespace") == _ACCOUNTS_NAMESPACE
+    }
+    assert credentials == accounts
+    assert subjects == accounts
+    assert rendering.rbac.accounts(rendering.rbac.policy_sets) == accounts
+
+
 def test_egress_proxy_impersonates_only_and_every_account(rendering: Rendering) -> None:
     """The proxy's resolved bindings, wildcards and ClusterRoles included, let it impersonate only
     ServiceAccounts of the accounts namespace, and each rendered account credential names one

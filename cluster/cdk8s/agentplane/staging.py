@@ -128,7 +128,7 @@ from cluster.cdk8s.agentplane.environment import (
     WebPushProps,
 )
 from cluster.cdk8s.agentplane.generation import ManifestLayout
-from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
+from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef, shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import CHATGPT_SUB_ROUTES, STAGING_APP_MODELS
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
@@ -1240,9 +1240,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=rules)),
         )
     agent_access_profiles.bind_accounts(chart, kubernetes_accounts_namespace(env.namespace))
-    _add_launch_accounts(chart, env)
-    _add_preset_identities(chart, env)
-    _add_standing_identity_access(chart, env)
+    _add_accounts_and_identities(chart, env)
     # The issuer serves Environments' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
     workload_writers = policy_controller_config.WorkloadWriterNamespaces(
@@ -1394,25 +1392,31 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     return chart
 
 
-def _add_launch_accounts(chart: Chart, env: Environment) -> None:
-    """The accounts a launched Environment's Identity acts as at the API server: the shared diagnostics
-    account every launch holds, and one per preset that grants Kubernetes roles (operator,
-    2026-11-09), so each agent has one kubectl identity."""
-    KubernetesAccount(
-        chart,
-        "kubernetes-account-shared-diagnostics",
-        account=shared_diagnostics(env.namespace),
-        policy_namespace=env.namespace,
-        description="Read-only namespace diagnostics every agent may use.",
-    )
-    for preset in agent_access_profiles.PRESET_ROLES:
+def _add_accounts_and_identities(chart: Chart, env: Environment) -> None:
+    """Declare proxy accounts independently of RBAC and of which callers can use them."""
+
+    def add_account(account: KubernetesAccountRef, description: str) -> None:
         KubernetesAccount(
             chart,
-            f"kubernetes-account-{preset}",
-            account=kubernetes_account_ref.account(env.namespace, preset),
+            f"kubernetes-account-{account.name}",
+            account=account,
             policy_namespace=env.namespace,
-            description=f"The '{preset}' preset's Kubernetes identity.",
+            description=description,
         )
+
+    add_account(shared_diagnostics(env.namespace), "Read-only namespace diagnostics every agent may use.")
+    for preset in ("public-coder", "finance-agent", "haku"):
+        add_account(
+            kubernetes_account_ref.account(env.namespace, preset), f"The '{preset}' preset's Kubernetes identity."
+        )
+
+    # Preserve manifest order: the standing account follows the Identity resources.
+    _add_preset_identities(chart, env)
+    _add_standing_identities(chart, env)
+    # haku-agent uses the haku account above.
+    add_account(
+        kubernetes_account_ref.account(env.namespace, "claude-ai"), "The claude-ai agent's own Kubernetes identity."
+    )
 
 
 def _add_preset_identities(chart: Chart, env: Environment) -> None:
@@ -1445,8 +1449,7 @@ def _add_preset_identities(chart: Chart, env: Environment) -> None:
         )
 
 
-def _add_standing_identity_access(chart: Chart, env: Environment) -> None:
-    """The standing Action callers' Identities and their exact Kubernetes accounts and grants."""
+def _add_standing_identities(chart: Chart, env: Environment) -> None:
     for caller, description in (
         (CLAUDE_AI, "The agent behind Connections enrolled from the Claude.ai MCP connector."),
         (HAKU_AGENT, "Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does."),
@@ -1457,14 +1460,6 @@ def _add_standing_identity_access(chart: Chart, env: Environment) -> None:
             metadata=ApiObjectMetadata(name=caller.identity, namespace=env.namespace),
             description=description,
         )
-    # claude-ai has its own account. haku-agent acts as the `haku` preset's (`_add_launch_accounts`).
-    KubernetesAccount(
-        chart,
-        f"kubernetes-account-{CLAUDE_AI.identity}",
-        account=kubernetes_account_ref.account(env.namespace, CLAUDE_AI.identity),
-        policy_namespace=env.namespace,
-        description=f"The {CLAUDE_AI.identity} agent's own Kubernetes identity.",
-    )
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
