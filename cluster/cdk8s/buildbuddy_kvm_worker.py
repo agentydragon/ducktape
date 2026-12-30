@@ -426,12 +426,16 @@ def chart(app: App) -> Chart:
     Role(
         chart,
         "pool-reader",
-        metadata=ApiObjectMetadata(name=agent_access_profiles.BUILDBUDDY_POOL.name, namespace=NAMESPACE),
+        metadata=ApiObjectMetadata(
+            name=agent_access_profiles.BUILDBUDDY_POOL.name, namespace=agent_access_profiles.BUILDBUDDY_POOL.namespace
+        ),
         rules=[
             RolePolicyRule(resources=[named_resource("pool.kubevirt.io", "virtualmachinepools", NAME)], verbs=["get"])
         ],
     )
-    agent_access_profiles.bind_static_role(chart, agent_access_profiles.BUILDBUDDY_POOL)
+    agent_access_profiles.bind_static_role(
+        chart, agent_access_profiles.BUILDBUDDY_POOL, agent_access_profiles.HAKU_IDENTITIES
+    )
     # Each worker registers its own executor in pool `kvm-vm` and runs one action at a time.
     VirtualMachinePool(
         chart,

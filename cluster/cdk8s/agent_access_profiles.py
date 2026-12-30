@@ -88,10 +88,9 @@ _NAMESPACE_READERS = tuple(
     for namespace in ("agentplane-staging", *sorted(NAMESPACE_DIAGNOSTICS.keys() - {"agentplane-staging"}))
     for level in NAMESPACE_DIAGNOSTICS[namespace].levels
 )
-PUBLIC_INVENTORY = (
-    ClusterRole("public-coder-agent-node-reader"),
-    ClusterRole("public-coder-agent-cluster-metadata-reader"),
-)
+NODE_READER = ClusterRole("public-coder-agent-node-reader")
+CLUSTER_METADATA_READER = ClusterRole("public-coder-agent-cluster-metadata-reader")
+PUBLIC_INVENTORY = (NODE_READER, CLUSTER_METADATA_READER)
 CLUSTER_READER = ClusterRole("cluster-diagnostics-reader")
 # These GETs expose the entire object, including any inline cloud-init. Remove the
 # affected binding before either template starts embedding credentials.
@@ -118,29 +117,29 @@ PRESET_ROLES: dict[str, tuple[BoundRole, ...]] = {
     "haku": (*_HAKU_ROLES, PLAID_DIAGNOSTICS),
 }
 # Legacy Claude has the cluster reader but not the two namespaced KubeVirt readers.
-_CLAUDE_DIRECT = (SANDBOX_READER, HAKU_CONSOLE_READER, CLICKHOUSE, POLICY_READER)
 ACCOUNT_ROLES: dict[str, tuple[BoundRole, ...]] = {
     "shared-diagnostics": SHARED_DIAGNOSTICS,
     **PRESET_ROLES,
-    "claude-ai": (COINBASE, PLAID_DIAGNOSTICS, CLUSTER_READER, *_NAMESPACE_READERS, *_CLAUDE_DIRECT),
+    "claude-ai": (
+        COINBASE,
+        PLAID_DIAGNOSTICS,
+        CLUSTER_READER,
+        *_NAMESPACE_READERS,
+        SANDBOX_READER,
+        HAKU_CONSOLE_READER,
+        CLICKHOUSE,
+        POLICY_READER,
+    ),
 }
 
 
-def profile_subjects(role: BoundRole) -> tuple[Subject, ...]:
-    """Static subjects in manifest order. Haku keeps its redundant inventory bindings."""
-    return (
-        *(HAKU_IDENTITIES if role in _HAKU_ROLES or role in PUBLIC_INVENTORY else ()),
-        *((CLAUDE_AI,) if role in _CLAUDE_DIRECT else ()),
-    )
-
-
-def bind_static_role(scope: Construct, role: NamespacedRole) -> None:
+def bind_static_role(scope: Construct, role: NamespacedRole, subjects: tuple[Subject, ...]) -> None:
     k8s.KubeRoleBinding(
         scope,
         role.name,
         metadata=k8s.ObjectMeta(name=role.name, namespace=role.namespace),
         role_ref=role.ref(),
-        subjects=[subject.k8s() for subject in profile_subjects(role)],
+        subjects=[subject.k8s() for subject in subjects],
     )
 
 

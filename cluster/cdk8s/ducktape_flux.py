@@ -145,13 +145,13 @@ def chart(app: App) -> Chart:
     )
     # Only the two public control-plane CRDs in this namespace. In particular no access to
     # the controller-only SOPS key Secret, ConfigMaps, Pods, logs, exec, or writes.
-    diagnostics_role = access.FLUX_READER.ref()
+    diagnostics_role = access.FLUX_READER
     k8s.KubeRole(
         chart,
         "reader",
         metadata=k8s.ObjectMeta(
             name=diagnostics_role.name,
-            namespace=NAMESPACE,
+            namespace=diagnostics_role.namespace,
             annotations={"description": "Read-only public Ducktape Flux diagnostics."},
         ),
         rules=[
@@ -168,10 +168,10 @@ def chart(app: App) -> Chart:
         "haku-ducktape-flux-reader",
         metadata=k8s.ObjectMeta(
             name="haku-ducktape-flux-reader",
-            namespace=NAMESPACE,
+            namespace=diagnostics_role.namespace,
             annotations={"description": "Binds the Haku OIDC group to public Ducktape Flux diagnostics."},
         ),
-        role_ref=diagnostics_role,
+        role_ref=diagnostics_role.ref(),
         subjects=[subject.k8s() for subject in access.HAKU_IDENTITIES],
     )
     return chart

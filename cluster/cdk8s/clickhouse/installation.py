@@ -612,14 +612,14 @@ def agent_diagnostics_rbac_chart(app: App) -> Chart:
     Secrets, pod exec, writes, or status-subresource mutation.
     """
     chart = Chart(app, "agent-diagnostics-rbac", disable_resource_name_hashes=True)
-    reader = access.CLICKHOUSE.ref()
+    reader = access.CLICKHOUSE
     read = ["get", "list", "watch"]
     k8s.KubeRole(
         chart,
         "role",
         metadata=k8s.ObjectMeta(
             name=reader.name,
-            namespace=client.NAMESPACE,
+            namespace=reader.namespace,
             annotations={"description": "Read-only ClickHouse operator and observability resource status."},
         ),
         rules=[
@@ -645,11 +645,11 @@ def agent_diagnostics_rbac_chart(app: App) -> Chart:
         "binding",
         metadata=k8s.ObjectMeta(
             name=reader.name,
-            namespace=client.NAMESPACE,
+            namespace=reader.namespace,
             annotations={"description": "Binds Haku and public-coder to secret-free ClickHouse status."},
         ),
-        role_ref=reader,
-        subjects=[subject.k8s() for subject in access.profile_subjects(access.CLICKHOUSE)],
+        role_ref=reader.ref(),
+        subjects=[subject.k8s() for subject in (*access.HAKU_IDENTITIES, access.CLAUDE_AI)],
     )
     return chart
 

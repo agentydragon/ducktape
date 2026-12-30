@@ -459,12 +459,22 @@ _GROCY_SF_READS_ACTIONS = [
 _KUBERNETES_INSPECTION_READS_ACTIONS = ["nodes_stats_summary", "nodes_top", "pods_top"]
 
 
+def _reader(
+    scope: Construct, role: access.NamespacedRole, subjects: tuple[access.Subject, ...], *, rules: list[RolePolicyRule]
+) -> None:
+    metadata = ApiObjectMetadata(name=role.name, namespace=role.namespace)
+    reader = Role(scope, f"role-{role.name}", metadata=metadata, rules=rules)
+    RoleBinding(scope, f"rolebinding-{role.name}", metadata=metadata, role=reader).add_subjects(
+        *(subject.imported(scope, f"{role.name}-subject-{index}") for index, subject in enumerate(subjects))
+    )
+
+
 def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_gitlab_ci: Identity) -> None:
     """Render Haku's standing workload Identities and caller grants."""
     # The principal a Connection enrolled from the Claude.ai MCP connector acts as, picked by
     # the operator at OAuth consent, and the Identity its boxes run as. The reviewed Identity
     # binding grants auto-approval; this ServiceAccount has no Action-caller label.
-    claude_ai = ServiceAccount(
+    ServiceAccount(
         scope,
         "serviceaccount-claude-ai",
         metadata=ApiObjectMetadata(
@@ -639,27 +649,15 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
         deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
     )
-    coinbase_reader = Role(
+    _reader(
         scope,
-        "role-claude-ai-coinbase",
-        metadata=ApiObjectMetadata(name="claude-ai-coinbase-reader", namespace=_NAMESPACE),
+        access.COINBASE,
+        (access.CLAUDE_AI, *access.HAKU_IDENTITIES),
         rules=[
             RolePolicyRule(
                 resources=[Secret.from_secret_name(scope, "coinbase-secret", _COINBASE_SECRET)], verbs=["get"]
             )
         ],
-    )
-    RoleBinding(
-        scope,
-        "rolebinding-claude-ai-coinbase",
-        metadata=ApiObjectMetadata(name="claude-ai-coinbase-reader", namespace=_NAMESPACE),
-        role=coinbase_reader,
-    ).add_subjects(
-        claude_ai,
-        *(
-            subject.imported(scope, f"coinbase-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects(access.COINBASE))
-        ),
     )
     # OVH signatures include the request URL, timestamp and secret, so the Environment must
     # sign in memory. The key itself is limited by OVH to read-only billing/service paths.
@@ -679,31 +677,20 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
         deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
     )
-    ovh_billing_reader = Role(
+    _reader(
         scope,
-        "role-ovh-billing-reader",
-        metadata=ApiObjectMetadata(name="ovh-billing-reader", namespace=_NAMESPACE),
+        access.OVH_BILLING,
+        access.HAKU_IDENTITIES,
         rules=[
             RolePolicyRule(
                 resources=[Secret.from_secret_name(scope, "ovh-billing-secret", _OVH_BILLING_SECRET)], verbs=["get"]
             )
         ],
     )
-    RoleBinding(
+    _reader(
         scope,
-        "rolebinding-ovh-billing-reader",
-        metadata=ApiObjectMetadata(name="ovh-billing-reader", namespace=_NAMESPACE),
-        role=ovh_billing_reader,
-    ).add_subjects(
-        *(
-            subject.imported(scope, f"ovh-billing-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects(access.OVH_BILLING))
-        )
-    )
-    sandbox_reader = Role(
-        scope,
-        "role-claude-ai-sandbox-reader",
-        metadata=ApiObjectMetadata(name="claude-ai-sandbox-reader", namespace=_NAMESPACE),
+        access.SANDBOX_READER,
+        (access.CLAUDE_AI,),
         rules=[
             # A `kind: vm` Environment's guest: state, and `virtctl console` for a runner that never connected.
             RolePolicyRule(
@@ -719,27 +706,16 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             ),
         ],
     )
-    RoleBinding(
-        scope,
-        "rolebinding-claude-ai-sandbox-reader",
-        metadata=ApiObjectMetadata(name="claude-ai-sandbox-reader", namespace=_NAMESPACE),
-        role=sandbox_reader,
-    ).add_subjects(
-        *(
-            subject.imported(scope, f"sandbox-reader-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects(access.SANDBOX_READER))
-        )
-    )
     # Shared-diagnostics read of the staging Agentplane policy declarations themselves
     # (PolicySets, PolicyBindings, Identities, EgressCredentials, StoragePools and
     # StandingWorkloadRegistrations; EnvironmentTemplates stay out). These name credentials
     # but carry no secret values. The managed accounts get this Role through bind_accounts;
     # the static Haku identities get it here so they keep parity with the managed Haku launch
     # (test_agent_rbac.py), and the static claude-ai ServiceAccount too.
-    policy_reader = Role(
+    _reader(
         scope,
-        "role-agentplane-policy-reader",
-        metadata=ApiObjectMetadata(name="agentplane-policy-reader", namespace=_NAMESPACE),
+        access.POLICY_READER,
+        (*access.HAKU_IDENTITIES, access.CLAUDE_AI),
         rules=[
             RolePolicyRule(
                 resources=[
@@ -753,17 +729,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                 verbs=["get", "list", "watch"],
             )
         ],
-    )
-    RoleBinding(
-        scope,
-        "rolebinding-agentplane-policy-reader",
-        metadata=ApiObjectMetadata(name="agentplane-policy-reader", namespace=_NAMESPACE),
-        role=policy_reader,
-    ).add_subjects(
-        *(
-            subject.imported(scope, f"policy-reader-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects(access.POLICY_READER))
-        )
     )
     # GitHub downloads with nothing substituted: a release asset or a tag archive, which is what a
     # Bazel `http_archive` fetches, without the write-capable PAT `github-agentydragon-agent` carries.

@@ -21,7 +21,7 @@ def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     k8s.KubeClusterRoleBinding(
         chart,
-        "cluster-diagnostics-reader",
+        access.CLUSTER_READER.name,
         metadata=k8s.ObjectMeta(name="agent-cluster-diagnostics-reader"),
         role_ref=access.CLUSTER_READER.ref(),
         subjects=[subject.k8s() for subject in access.CLUSTER_DIAGNOSTIC_SUBJECTS],
@@ -34,6 +34,6 @@ def chart(app: App) -> Chart:
             role.name,
             metadata=k8s.ObjectMeta(name=role.name),
             role_ref=role.ref(),
-            subjects=[subject.k8s() for subject in access.profile_subjects(role)],
+            subjects=[subject.k8s() for subject in access.HAKU_IDENTITIES],
         )
     return chart
