@@ -398,6 +398,7 @@ data:
           - spiffe_id: spiffe://agentplane/actions
         methods:
           - /agentplane.environments.v1.EnvironmentService/WatchEnvironment
+        direct_tools: true
       runtime_proxy:
         runner_security:
           mtls:
@@ -715,6 +716,7 @@ data:
         - spiffe_id: spiffe://agentplane/actions
       methods:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches
+      direct_tools: true
     dispatcher_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
