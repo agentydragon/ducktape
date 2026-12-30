@@ -144,7 +144,7 @@ tgarchive/backup/
 !/cluster/k8s/agentplane-staging/image-pins/
 /cluster/k8s/agents/airlock/*
 !/cluster/k8s/agents/airlock/image-pins/
-/cluster/k8s/agents/alloy-otlp-bearer/kustomization.yaml
+/cluster/k8s/agents/alloy-otlp-bearer/
 /cluster/k8s/agents/claude-sandbox-secrets/
 /cluster/k8s/agents/plaid-mcp/*
 !/cluster/k8s/agents/plaid-mcp/image-pins/
@@ -163,7 +163,8 @@ tgarchive/backup/
 /cluster/k8s/external-creds/
 /cluster/k8s/github-secrets-sync-secrets/
 /cluster/k8s/haku/console/kustomization.yaml
-/cluster/k8s/haku/mailbox/kustomization.yaml
+/cluster/k8s/haku/mailbox/*
+!/cluster/k8s/haku/mailbox/image-pins/
 /cluster/k8s/home-assistant/*
 !/cluster/k8s/home-assistant/app/
 /cluster/k8s/home-assistant/app/*

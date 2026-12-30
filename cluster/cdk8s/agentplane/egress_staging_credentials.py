@@ -73,7 +73,7 @@ from cluster.cdk8s.service_ref import ServiceRef
 # service account whose app password it holds.
 _GROCY_SF_ACCOUNT = "agentplane-grocy-sf-readonly"
 # Minted for Authentik's `haku` service account and published into flux-system by the
-# authentik-jwt-rotation CronJob (`haku-mail` entry); haku/mailbox.py mirrors the same Secret into
+# authentik-jwt-rotation CronJob (`haku-mail` entry); haku/mailbox/app.py mirrors the same Secret into
 # haku-sandbox.
 _HAKU_MAIL_TOKEN = "haku-mail-token"
 

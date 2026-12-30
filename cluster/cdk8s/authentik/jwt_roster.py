@@ -74,7 +74,7 @@ ROTATIONS = Config(
             # Publish as an in-cluster Secret; the haku-mail-token ClusterExternalSecret
             # (cluster/cdk8s/haku/mailbox) mirrors it into haku-sandbox for Haku.
             k8s_secret=K8sSecretOutput(
-                path=Path("cluster/k8s/haku/mailbox/haku-mail-token.sops.yaml"),
+                path=Path("cluster/cdk8s/haku/mailbox/haku-mail-token.sops.yaml"),
                 name="haku-mail-token",
                 namespace=PUBLISHED_SECRET_NAMESPACE,
             ),
@@ -92,10 +92,10 @@ ROTATIONS = Config(
             sops_file=Path("secrets/alloy-otlp-bearer-token.yaml"),
             token_field="token",
             # Also publish in-cluster; the alloy-otlp-bearer ClusterExternalSecret
-            # (cluster/k8s/agents/alloy-otlp-bearer) mirrors it into the agent sandbox namespaces
+            # (cluster/cdk8s/alloy_otlp_bearer.py) mirrors it into the agent sandbox namespaces
             # for the session OTLP forwarder (devinfra/claude/otlp_forwarder.py).
             k8s_secret=K8sSecretOutput(
-                path=Path("cluster/k8s/agents/alloy-otlp-bearer/alloy-otlp-bearer.sops.yaml"),
+                path=Path("cluster/cdk8s/alloy-otlp-bearer.sops.yaml"),
                 name="alloy-otlp-bearer",
                 namespace=PUBLISHED_SECRET_NAMESPACE,
                 # The proxy-scoped bearer is not a k8s-auth JWT; keep the key aligned with the

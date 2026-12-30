@@ -1114,7 +1114,10 @@ def generate_manifests(root: Path) -> None:
         flux_chart,
         alloy_otlp_bearer.NAME,
         write_directory(
-            root, alloy_otlp_bearer_artifact, alloy_otlp_bearer.chart, siblings=[f"{alloy_otlp_bearer.NAME}.sops.yaml"]
+            root,
+            alloy_otlp_bearer_artifact,
+            alloy_otlp_bearer.chart,
+            siblings=[copy_source_file(root, alloy_otlp_bearer.OUTPUT_DIR, alloy_otlp_bearer.SECRET_FILE)],
         ),
         retry_interval=None,
         wait=None,
@@ -1931,10 +1934,7 @@ def generate_manifests(root: Path) -> None:
             root,
             haku_mailbox_artifact,
             haku_mailbox.chart,
-            siblings=[
-                copy_source_file(root, haku_mailbox.OUTPUT_DIR, haku_mailbox.ADMIN_SECRET_FILE),
-                haku_mailbox.MAIL_TOKEN_FILE,
-            ],
+            siblings=[copy_source_file(root, haku_mailbox.OUTPUT_DIR, source) for source in haku_mailbox.SOPS_FILES],
             components=["./image-pins"],
             config_map_generator=haku_mailbox.config_maps(root),
         ),

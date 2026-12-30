@@ -1,9 +1,9 @@
-"""Mirrors the rotator-published alloy-otlp bearer into every agent sandbox namespace
-(cluster/k8s/agents/alloy-otlp-bearer), where the session OTLP forwarder
+"""Mirrors the rotator-published alloy-otlp bearer into every agent sandbox namespace,
+where the session OTLP forwarder
 (devinfra/claude/ensure_otel_forwarder.sh) reads it to authenticate Claude Code telemetry
-relayed to alloy-otlp.allegedly.works. Same pattern as haku-mail-token (haku/mailbox.py): the
+relayed to alloy-otlp.allegedly.works. Same pattern as haku-mail-token (haku/mailbox/app.py): the
 source is the flux-system Secret the authentik-jwt-rotation CronJob writes via its k8s_secret
-output. The SOPS-encrypted Secret beside the output stays hand-written.
+output. The CronJob commits the SOPS-encrypted Secret beside this module.
 """
 
 from __future__ import annotations
@@ -19,6 +19,8 @@ from cluster.cdk8s.providers.external_secrets.external_secret import (
 
 NAME = "alloy-otlp-bearer"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/alloy-otlp-bearer"
+# The rotator writes this path (authentik/jwt_roster.py).
+SECRET_FILE = "cluster/cdk8s/alloy-otlp-bearer.sops.yaml"
 
 
 def chart(app: App) -> Chart:

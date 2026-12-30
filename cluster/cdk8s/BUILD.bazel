@@ -992,6 +992,7 @@ py_library(
 py_library(
     name = "alloy_otlp_bearer",
     srcs = ["alloy_otlp_bearer.py"],
+    data = ["alloy-otlp-bearer.sops.yaml"],
     deps = [
         ":manifest_roots",
         "//cluster/cdk8s/providers/external_secrets:external_secret",

@@ -3,7 +3,8 @@
 per-public-node SMTP ingress.
 
 Hand-written beside this module: the admin SOPS Secret and the `configMapGenerator` inputs.
-Hand-written beside the output: `haku-mail-token.sops.yaml` and `image-pins/kustomization.yaml`, which overrides the Stalwart image's `unset` tag.
+The rotator commits `haku-mail-token.sops.yaml` there. Hand-written beside the output:
+`image-pins/kustomization.yaml`, which overrides the Stalwart image's `unset` tag.
 """
 
 from __future__ import annotations
@@ -62,9 +63,11 @@ _CONFIG_MAP = "haku-mailbox-config"
 _SOURCE_DIR = "cluster/cdk8s/haku/mailbox"
 # No namespace transformer: haku-mail-token.sops.yaml targets flux-system (the rotator's
 # publication point); everything else carries its namespace explicitly.
-ADMIN_SECRET_FILE = f"{_SOURCE_DIR}/haku-mailbox-admin.sops.yaml"
-# Stays in `OUTPUT_DIR`: the rotator commits it there by path (cluster/cdk8s/authentik/jwt_roster.py).
-MAIL_TOKEN_FILE = "haku-mail-token.sops.yaml"
+SOPS_FILES = (
+    f"{_SOURCE_DIR}/haku-mailbox-admin.sops.yaml",
+    # The rotator writes this path (cluster/cdk8s/authentik/jwt_roster.py).
+    f"{_SOURCE_DIR}/haku-mail-token.sops.yaml",
+)
 
 
 def _stalwart_resources() -> k8s.ResourceRequirements:
