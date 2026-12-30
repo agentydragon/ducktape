@@ -27,11 +27,8 @@ type Session struct {
 	Activity                  []byte
 	Version                   int64
 	SessionID, EnvironmentUID string
-	// CLEANUP(added 2026-12-29): Remove once no Dispatcher writes Environment names; only new
-	//   Dispatch rows copy it (migration 00079 made the columns optional).
-	EnvironmentName     string
-	Placement           placement.SessionPlacement
-	PlacementGeneration int64
+	Placement                 placement.SessionPlacement
+	PlacementGeneration       int64
 	// ExecutionIdentity is the exact Identity incarnation the Session's Environment named at creation.
 	// It is immutable.
 	ExecutionIdentity    *identitypb.Identity
@@ -58,7 +55,7 @@ type Session struct {
 func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	r := row.SessionRecord
 	o := &Session{
-		SessionID: r.SessionID, EnvironmentName: r.EnvironmentName.String, EnvironmentUID: r.EnvironmentUID,
+		SessionID: r.SessionID, EnvironmentUID: r.EnvironmentUID,
 		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
 		SetupScript: optionalString(r.SetupScript), State: dispatcherpb.SessionStatus_Materialization(r.StateValue),
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -170,7 +167,7 @@ func lockSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, cal
 
 // CreateSessionWithAdmissionCheck stores the immutable execution Identity separately from the verified
 // caller attribution. Retrying a concurrently inserted session requires retained read authority.
-func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, environmentName, environmentUID string, placement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
+func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, environmentUID string, placement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
 	if callerAttribution(caller) == nil {
 		return nil, errors.New("creator identity is required")
 	}
@@ -180,7 +177,7 @@ func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, 
 	if identity := execution.Identity; identity != nil && (identity.GetName() == "" || identity.GetUid() == "") {
 		return nil, errors.New("execution identity requires a name and UID")
 	}
-	return s.openSession(ctx, sessionID, environmentName, environmentUID, placement, spec, setupScript, execution, caller, check)
+	return s.openSession(ctx, sessionID, environmentUID, placement, spec, setupScript, execution, caller, check)
 }
 
 // authorizeRetry uses retained read authority: a receipt retry performs no new execution.
@@ -284,9 +281,9 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *i
 	return nil
 }
 
-func (s *Store) openSession(ctx context.Context, sessionID, environmentName, environmentUID string, sessionPlacement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
-	if sessionID == "" || environmentName == "" || spec == nil {
-		return nil, errors.New("session_id, environment and spec are required")
+func (s *Store) openSession(ctx context.Context, sessionID, environmentUID string, sessionPlacement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
+	if sessionID == "" || spec == nil {
+		return nil, errors.New("session_id and spec are required")
 	}
 	if execution.Identity == nil || execution.Identity.GetName() == "" || execution.Identity.GetUid() == "" {
 		return nil, errors.New("new Session requires a complete execution Identity")
@@ -340,7 +337,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 			return err
 		}
 		err = q.InsertSession(ctx, sqlcdb.InsertSessionParams{
-			SessionID: sessionID, EnvironmentName: nullIfEmpty(environmentName), EnvironmentUID: environmentUID, Spec: data,
+			SessionID: sessionID, EnvironmentUID: environmentUID, Spec: data,
 			SetupScript: ptrString(setupScript), StateValue: int32(SessionWaitingState),
 			Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
 			ExecutionIdentityName: execution.Identity.GetName(), ExecutionIdentityUID: execution.Identity.GetUid(),

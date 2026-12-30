@@ -176,10 +176,10 @@ func input(id, value string) *commandpb.Command {
 }
 
 // enqueueWithSession seeds an already materialized Session for tests of command delivery.
-func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Context, sessionID, environmentName, environmentUID string, command *commandpb.Command) (*store.Dispatch, error) {
+func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Context, sessionID, environmentUID string, command *commandpb.Command) (*store.Dispatch, error) {
 	t.Helper()
 	if _, err := queueStore.GetSession(ctx, sessionID); errors.Is(err, store.ErrNotFound) {
-		if _, err := createSession(queueStore, ctx, sessionID, environmentName, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(queueStore, ctx, sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			return nil, err
 		}
 		if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session_record SET state_value=$2 WHERE session_id=$1", sessionID, store.SessionAcceptedState); err != nil {
@@ -207,7 +207,7 @@ func TestDeletedEnvironmentRetainsSessionsAndSettlesUnfinishedMaterialization(t 
 	ids := make([]string, len(states))
 	for i, state := range states {
 		ids[i] = uuid.NewString()
-		if _, err := createSession(queueStore, ctx, ids[i], "deleted-environment", uid, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(queueStore, ctx, ids[i], uid, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session_record SET state_value=$2,reason='prior evidence' WHERE session_id=$1", ids[i], state.before); err != nil {
@@ -254,7 +254,7 @@ func TestRPCAdmissionReturnsSameQueuedReceiptAndConflicts(t *testing.T) {
 		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{},
 	}
 	ctx := admitted(t)
-	if _, err := createSession(queueStore, ctx, "api-session", "environment-api", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, ctx, "api-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	request := &dispatcherpb.SubmitInputRequest{CommandId: "api-a", SessionId: "api-session", Text: "hello"}
@@ -329,7 +329,7 @@ func TestWatchSendsMatchingDispatchesThenCaughtUp(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	for _, id := range []string{"watch-a", "watch-b", "watch-c"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, "watch-session", "environment-api", environmentUID, input(id, "x")); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, "watch-session", environmentUID, input(id, "x")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -363,7 +363,7 @@ func TestWatchDispatchesPublishesWakeOnlyReceiptChanges(t *testing.T) {
 	base := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 3)
 	uid := uuid.NewString()
-	dispatch, err := enqueueWithSession(t, queueStore, base, "watch-wake-session", "environment-wake-watch", uid,
+	dispatch, err := enqueueWithSession(t, queueStore, base, "watch-wake-session", uid,
 		input("watch-wake-command", "hello"))
 	if err != nil {
 		t.Fatal(err)
@@ -516,7 +516,7 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
-	if _, err := createSession(queueStore, ctx, "api-session", "environment-api", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, ctx, "api-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	request := &dispatcherpb.InterruptTurnRequest{CommandId: "interrupt-stale-turn", SessionId: "api-session", TurnId: "turn-stale"}
@@ -647,7 +647,7 @@ func TestWorkersProcessDifferentSessionsOnSameEnvironmentConcurrently(t *testing
 	const environmentName = "shared-environment"
 	const environmentUID = "00000000-0000-4000-8000-000000000084"
 	for _, sessionID := range []string{"parallel-session-a", "parallel-session-b"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentName, environmentUID, input(sessionID+"-input", "hello")); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentUID, input(sessionID+"-input", "hello")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -763,7 +763,7 @@ func TestWorkerNotificationPreservesFailureBackoff(t *testing.T) {
 	const uid = "00000000-0000-4000-8000-000000000073"
 	const sessionID = "rpc-backoff-session"
 	const commandID = "rpc-backoff-command"
-	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "environment-rpc-backoff", uid, input(commandID, "hello")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, uid, input(commandID, "hello")); err != nil {
 		t.Fatal(err)
 	}
 	runtime := &acceptingRuntime{calls: make(chan string, 1)}
@@ -800,7 +800,7 @@ func TestWorkerNotificationPreservesFailureBackoff(t *testing.T) {
 func TestWorkerRequiresFreshLeaseBeforeDelivery(t *testing.T) {
 	ctx := context.Background()
 	queueStore := testStore(t, 3)
-	if _, err := enqueueWithSession(t, queueStore, ctx, "fenced-session", "environment-fenced", environmentUID, input("fenced-input", "hello")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, "fenced-session", environmentUID, input("fenced-input", "hello")); err != nil {
 		t.Fatal(err)
 	}
 	runtime := &retryRuntime{commandID: "fenced-input"}
@@ -864,7 +864,7 @@ func (*retryRuntime) CreateSession(context.Context, EnvironmentSnapshot, string,
 func TestWorkerRetriesUncertainRunnerReplyUnderCurrentOwner(t *testing.T) {
 	ctx := context.Background()
 	queueStore := testStore(t, 3)
-	if _, err := enqueueWithSession(t, queueStore, ctx, "worker-session", "environment-worker", environmentUID, input("worker-input", "hello")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, "worker-session", environmentUID, input("worker-input", "hello")); err != nil {
 		t.Fatal(err)
 	}
 	runtime := &retryRuntime{}
@@ -943,7 +943,7 @@ func TestWorkerSerializesCommandsPerSession(t *testing.T) {
 	defer cancel()
 	queueStore := testStore(t, 3)
 	for _, id := range []string{"ordered-1", "ordered-2"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, "ordered-session", "environment-ordered", environmentUID, input(id, id)); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, "ordered-session", environmentUID, input(id, id)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -984,11 +984,11 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
 	spec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, environmentUID)
-	opening, err := createSession(queueStore, ctx, "central-unready-session", "environment-api", environmentUID, spec, nil)
+	opening, err := createSession(queueStore, ctx, "central-unready-session", environmentUID, spec, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := enqueueWithSession(t, queueStore, ctx, opening.SessionID, "environment-api", environmentUID, input("central-unready-input", "hello"))
+	row, err := enqueueWithSession(t, queueStore, ctx, opening.SessionID, environmentUID, input("central-unready-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1118,7 +1118,7 @@ func TestEnvironmentCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 			if existing {
 				// Keep existing work distinct from this fresh admission. An exact
 				// retained retry does not consult inventory or trigger its cleanup hook.
-				if _, err := createSession(queueStore, ctx, uuid.NewString(), "environment-api", uid, &sessionpb.SessionSpec{}, nil); err != nil {
+				if _, err := createSession(queueStore, ctx, uuid.NewString(), uid, &sessionpb.SessionSpec{}, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1160,7 +1160,7 @@ func TestEnvironmentCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 			}
 			// There is no UUID tombstone. This deliberately reuses the ID to test the
 			// limit of the caller contract; retained History may reject the new writer.
-			if _, err := createSession(restarted, ctx, sessionID, "environment-api", uuid.NewString(), &sessionpb.SessionSpec{}, nil); err != nil {
+			if _, err := createSession(restarted, ctx, sessionID, uuid.NewString(), &sessionpb.SessionSpec{}, nil); err != nil {
 				t.Fatalf("forgotten Session ID unexpectedly retained after cleanup: %v", err)
 			}
 		})
@@ -1199,7 +1199,7 @@ func TestCleanupConfirmsAbsenceAfterReadingStoredWork(t *testing.T) {
 				if currentState == "live" {
 					catalog.environments = []EnvironmentSnapshot{{Name: "new-environment", UID: uid}}
 				}
-				if _, err := createSession(queueStore, ctx, sessionID, "new-environment", uid, &sessionpb.SessionSpec{}, nil); err != nil {
+				if _, err := createSession(queueStore, ctx, sessionID, uid, &sessionpb.SessionSpec{}, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1218,7 +1218,7 @@ func TestCleanupConfirmsAbsenceAfterReadingStoredWork(t *testing.T) {
 				if err != nil || row.EnvironmentDeletedAt == nil || row.State != store.SessionFailedState {
 					t.Fatalf("absent environment Session not retained and settled: %+v %v", row, err)
 				}
-				if _, err := createSession(queueStore, ctx, uuid.NewString(), "new-environment", uid, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrEnvironmentDeleted) {
+				if _, err := createSession(queueStore, ctx, uuid.NewString(), uid, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrEnvironmentDeleted) {
 					t.Fatalf("absent environment not fenced: %v", err)
 				}
 				return
@@ -1226,7 +1226,7 @@ func TestCleanupConfirmsAbsenceAfterReadingStoredWork(t *testing.T) {
 			if _, err := queueStore.GetSession(ctx, sessionID); err != nil {
 				t.Fatalf("live opening removed: %v", err)
 			}
-			if _, err := createSession(queueStore, ctx, uuid.NewString(), "new-environment", uid, &sessionpb.SessionSpec{}, nil); err != nil {
+			if _, err := createSession(queueStore, ctx, uuid.NewString(), uid, &sessionpb.SessionSpec{}, nil); err != nil {
 				t.Fatalf("live environment admission fenced: %v", err)
 			}
 		})
@@ -1271,11 +1271,11 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 				environment := EnvironmentSnapshot{Name: "test-materialization", UID: uid, Incarnation: "test-incarnation"}
 				spec := sessionSpecFor(harness, uid)
-				if _, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil {
+				if _, err := createSession(queueStore, ctx, sessionID, uid, spec, nil); err != nil {
 					t.Fatal(err)
 				}
 				command := input(commandID, "queued before owner response")
-				if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, uid, command); err != nil {
+				if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, uid, command); err != nil {
 					t.Fatal(err)
 				}
 				runtime := &openingOutcomeRuntime{acceptingRuntime: acceptingRuntime{calls: make(chan string, 3)}, err: status.Error(test.code, "test owner response")}
@@ -1303,13 +1303,13 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				if len(runtime.calls) != 1 || <-runtime.calls != "opening:"+sessionID {
 					t.Fatal("opening did not reach owner exactly once")
 				}
-				if retry, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil || retry.State != test.openingState {
+				if retry, err := createSession(queueStore, ctx, sessionID, uid, spec, nil); err != nil || retry.State != test.openingState {
 					t.Fatalf("opening receipt retry: %+v %v", retry, err)
 				} else if test.openingState == store.SessionUnknownState && (!strings.HasPrefix(retry.Reason, "session_materialization_unconfirmed: ") || !strings.Contains(retry.Reason, "test owner response")) {
 					t.Fatalf("uncertain Session reason lost owner evidence: %q", retry.Reason)
 				}
 				if test.openingState == store.SessionFailedState || test.openingState == store.SessionUnknownState {
-					if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, uid, input(uuid.NewString(), "after owner response")); !errors.Is(err, store.ErrSessionUnconfirmed) || status.Code(apiError(err)) != codes.FailedPrecondition {
+					if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, uid, input(uuid.NewString(), "after owner response")); !errors.Is(err, store.ErrSessionUnconfirmed) || status.Code(apiError(err)) != codes.FailedPrecondition {
 						t.Fatalf("new command accepted after terminal opening: %v", err)
 					}
 					deliveryOwner := claimSessionOwner(t, queueStore, sessionID)
@@ -1339,7 +1339,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				if err != nil || row.State != test.commandState {
 					t.Fatalf("dependent command: %+v %v", row, err)
 				}
-				if retry, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, uid, command); err != nil || retry.State != row.State || retry.Position != row.Position {
+				if retry, err := enqueueWithSession(t, queueStore, ctx, sessionID, uid, command); err != nil || retry.State != row.State || retry.Position != row.Position {
 					t.Fatalf("existing command receipt retry: %+v %v", retry, err)
 				}
 				if test.commandState == store.FailedState && row.Reason != "session_rejected" {
@@ -1378,10 +1378,10 @@ func TestUnprovenSessionFailureHoldsCommandsAndPreservesOtherPaths(t *testing.T)
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 			environment := EnvironmentSnapshot{Name: "test-unproven", UID: uid, Incarnation: "test-incarnation"}
 			spec := sessionSpecFor(harness, uid)
-			if _, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil {
+			if _, err := createSession(queueStore, ctx, sessionID, uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, uid, input(commandID, "pending")); err != nil {
+			if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, uid, input(commandID, "pending")); err != nil {
 				t.Fatal(err)
 			}
 			runtime := &acceptingRuntime{calls: make(chan string, 1)}
@@ -1453,7 +1453,7 @@ func TestPrivilegedCommandsRequireLiveSessionPlacement(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
 	sessionID := uuid.NewString()
-	if _, err := createSession(queueStore, ctx, sessionID, "different-environment", uuid.NewString(), &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, ctx, sessionID, uuid.NewString(), &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
@@ -1497,7 +1497,7 @@ func TestCommandAdmissionRechecksSessionAfterConcurrentDeletion(t *testing.T) {
 				admission = store.IdentityCaller{Identity: testExecutionIdentity(), Proof: store.IdentitySVID{}}
 			}
 			sessionID := uuid.NewString()
-			if _, err := createSession(queueStore, ctx, sessionID, "test-deletion", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+			if _, err := createSession(queueStore, ctx, sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 				t.Fatal(err)
 			}
 			// Simulate the API's successful read before the concurrent delete.
@@ -1561,7 +1561,7 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	admission := store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{}}
 	sessionID := uuid.NewString()
 	spec := &sessionpb.SessionSpec{}
-	if _, err := createSessionForCaller(queueStore, ctx, sessionID, "environment-api", environmentUID, spec, nil, identity, admission); err != nil {
+	if _, err := createSessionForCaller(queueStore, ctx, sessionID, environmentUID, spec, nil, identity, admission); err != nil {
 		t.Fatal(err)
 	}
 	inventory := &deletingSessionInventory{queueStore: queueStore, sessionID: sessionID, identity: identity}
@@ -1592,7 +1592,7 @@ func (r *attemptProbeRuntime) Deliver(ctx context.Context, environment Environme
 func TestDeletionAfterLostCommandReplyRemainsUnknown(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
-	head, err := enqueueWithSession(t, queueStore, ctx, "lost-reply-session", "environment-worker", environmentUID, input("worker-input", "hello"))
+	head, err := enqueueWithSession(t, queueStore, ctx, "lost-reply-session", environmentUID, input("worker-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1637,7 +1637,7 @@ func TestDeletionAfterLostCommandReplyRemainsUnknown(t *testing.T) {
 func TestUncertainAttemptCannotBecomeKnownFailedOnRetryRefusal(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
-	head, err := enqueueWithSession(t, queueStore, ctx, "retry-refusal-session", "environment-worker", environmentUID, input("retry-refusal-input", "hello"))
+	head, err := enqueueWithSession(t, queueStore, ctx, "retry-refusal-session", environmentUID, input("retry-refusal-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1688,7 +1688,7 @@ func TestFirstCommandAttemptFailsOnlyOnRefusal(t *testing.T) {
 		t.Run(test.code.String(), func(t *testing.T) {
 			ctx := t.Context()
 			queueStore := testStore(t, 3)
-			head, err := enqueueWithSession(t, queueStore, ctx, "first-attempt-session", "environment-worker", environmentUID, input("first-attempt-input", "hello"))
+			head, err := enqueueWithSession(t, queueStore, ctx, "first-attempt-session", environmentUID, input("first-attempt-input", "hello"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1723,12 +1723,12 @@ func TestWakeAssessmentRoundTripsForDispatchAndSession(t *testing.T) {
 	ctx := context.Background()
 	queueStore := testStore(t, 3)
 	uid := uuid.NewString()
-	dispatch, err := enqueueWithSession(t, queueStore, ctx, "wake-receipt-session", "environment-wake-receipt", uid,
+	dispatch, err := enqueueWithSession(t, queueStore, ctx, "wake-receipt-session", uid,
 		input("wake-receipt-command", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	opening, err := createSession(queueStore, ctx, "wake-receipt-opening", "environment-wake-receipt", uid,
+	opening, err := createSession(queueStore, ctx, "wake-receipt-opening", uid,
 		&sessionpb.SessionSpec{}, nil)
 	if err != nil {
 		t.Fatal(err)

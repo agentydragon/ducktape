@@ -164,7 +164,7 @@ func TestSubscriptionExpiryReclaimsQuotaAndRenewalRechecksIt(t *testing.T) {
 func TestConcurrentSessionsCompeteForOneSubscriptionSlot(t *testing.T) {
 	ctx := t.Context()
 	s := mailboxFixture(t, "first")
-	if _, err := createSession(s, ctx, "second", "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(s, ctx, "second", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	limits := &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(1), SessionsPerIdentity: proto.Int32(1)}

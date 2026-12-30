@@ -291,7 +291,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnEnvironmentIdentitySessions(t *te
 		t.Fatalf("ServiceAccount SVID created a Session: %v, want PermissionDenied", err)
 	}
 	identity := &identitypb.Identity{Name: "svid-session-owner", Uid: "00000000-0000-4000-8000-00000000a002"}
-	if _, err := createSessionForCaller(authority.queueStore, t.Context(), sessionID, ownerEnvironment.Name, ownerEnvironment.UID,
+	if _, err := createSessionForCaller(authority.queueStore, t.Context(), sessionID, ownerEnvironment.UID,
 		request.GetSpec(), nil,
 		identity, store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed Identity-owned Session: %v", err)
@@ -503,7 +503,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		{queuedID, sessionpb.Harness_HARNESS_CODEX},
 	} {
 		spec := sessionSpecFor(row.harness, uid)
-		if _, err := createSession(queueStore, t.Context(), row.id, "discovery-environment", uid, spec, nil); err != nil {
+		if _, err := createSession(queueStore, t.Context(), row.id, uid, spec, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -568,7 +568,7 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	id, uid := uuid.NewString(), uuid.NewString()
 	enqueue := func(command string) {
 		t.Helper()
-		if _, err := enqueueWithSession(t, queueStore, ctx, id, "test-page-env", uid, input(command, "test retained text")); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, id, uid, input(command, "test retained text")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -588,7 +588,7 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	if len(first.Dispatches) != 1 || first.Dispatches[0].GetCommandId() != "test-third" || first.NextPageToken == "" {
 		t.Fatalf("first receipt page: %v", first)
 	}
-	if _, err := enqueueWithSession(t, queueStore, ctx, uuid.NewString(), "foreign-env", uuid.NewString(), input("foreign", "private")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, uuid.NewString(), uuid.NewString(), input("foreign", "private")); err != nil {
 		t.Fatal(err)
 	}
 	batch := &dispatcherpb.BatchGetDispatchesRequest{SessionId: id, CommandIds: []string{"foreign", "test-first", "test-third"}}
@@ -665,7 +665,7 @@ func TestBatchGetDispatchesRetainsOriginalsAcrossEnvironmentDeletionAndLimitsRes
 	id, uid := uuid.NewString(), uuid.NewString()
 	text := strings.Repeat("x", 2<<20)
 	for _, cmd := range []string{"one", "two"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, id, "test-batch-env", uid, input(cmd, text)); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, id, uid, input(cmd, text)); err != nil {
 			t.Fatal(err)
 		}
 	}

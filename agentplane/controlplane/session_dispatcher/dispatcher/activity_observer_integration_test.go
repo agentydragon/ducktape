@@ -138,7 +138,7 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 	store, url := testStoreWithURL(t, 5)
 	ctx := admitted(t)
 	uid, id := uuid.NewString(), uuid.NewString()
-	if _, err := createSession(store, ctx, id, "activity-observer", uid, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, id, uid, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	hub := sessionWatchHub(t, url, "activity-observer-"+uuid.NewString())
@@ -208,7 +208,7 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 		}
 	}
 	createdWhileSuspended := uuid.NewString()
-	if _, err := createSession(store, ctx, createdWhileSuspended, "activity-observer", uid, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, createdWhileSuspended, uid, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -233,7 +233,7 @@ func TestHostActivityObserverRetriesFailedScan(t *testing.T) {
 	queueStore, url := testStoreWithURL(t, 5)
 	ctx := admitted(t)
 	uid, id := uuid.NewString(), uuid.NewString()
-	if _, err := createSession(queueStore, ctx, id, "activity-scan-retry", uid, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, ctx, id, uid, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Block the initial scan on a table lock, then cancel it: a transient DB error.

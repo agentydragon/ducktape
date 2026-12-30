@@ -580,7 +580,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as")
 	}
 	commit := func(ctx context.Context) (*store.Session, error) {
-		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.Name, current.UID, sessionPlacement,
+		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.UID, sessionPlacement,
 			request.GetSpec(), request.SetupScript, execution, caller, func(ctx context.Context) error {
 				if isIdentityCaller {
 					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)

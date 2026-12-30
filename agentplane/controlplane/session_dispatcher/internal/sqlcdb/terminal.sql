@@ -57,13 +57,13 @@ WHERE NOT EXISTS (SELECT FROM deleted_environment e WHERE e.environment_uid = d.
 UNION SELECT s.environment_uid::text FROM session_record s WHERE s.environment_deleted_at IS NULL;
 
 -- name: ReadHandoff :one
-SELECT previous_uid::text AS previous_uid, destination_name, destination_uid::text AS destination_uid,
+SELECT previous_uid::text AS previous_uid, destination_uid::text AS destination_uid,
     (completed_at IS NOT NULL)::bool AS completed
 FROM session_handoff WHERE session_id = $1 AND generation = $2;
 
 -- name: InsertHandoff :execrows
-INSERT INTO session_handoff (session_id, generation, previous_uid, destination_name, destination_uid)
-VALUES (sqlc.arg(session_id), sqlc.arg(generation), sqlc.arg(previous_uid), sqlc.arg(destination_name), sqlc.arg(destination_uid))
+INSERT INTO session_handoff (session_id, generation, previous_uid, destination_uid)
+VALUES (sqlc.arg(session_id), sqlc.arg(generation), sqlc.arg(previous_uid), sqlc.arg(destination_uid))
 ON CONFLICT DO NOTHING;
 
 -- name: DeleteSessionLease :exec
@@ -76,19 +76,18 @@ WHERE session_id = sqlc.arg(session_id) AND generation = sqlc.arg(generation) AN
     AND completed_at IS NULL;
 
 -- name: MoveSessionPlacement :exec
-UPDATE session_placement SET generation = generation + 1, environment_name = sqlc.arg(environment_name)::text, environment_uid = sqlc.arg(environment_uid)::uuid
+UPDATE session_placement SET generation = generation + 1, environment_uid = sqlc.arg(environment_uid)::uuid
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: MoveSession :exec
 UPDATE session_record SET creation_spec = COALESCE(creation_spec, spec), spec = sqlc.arg(spec),
-    environment_name = sqlc.arg(environment_name), environment_uid = sqlc.arg(environment_uid), environment_deleted_at = NULL, retain_detached_input = false,
+    environment_uid = sqlc.arg(environment_uid), environment_deleted_at = NULL, retain_detached_input = false,
     activity = NULL, activity_epoch = NULL, wake_from_incarnation = NULL, wake_requested_at = NULL,
     delivery_blocker = NULL, wake_assessment = DEFAULT, updated_at = now()
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: MoveDispatches :exec
 UPDATE dispatch_record SET
-    receipt_name = CASE WHEN state_value <> sqlc.arg(queued_state) THEN COALESCE(receipt_name, environment_name) END,
     receipt_uid = CASE WHEN state_value <> sqlc.arg(queued_state) THEN COALESCE(receipt_uid, environment_uid) END,
-    environment_name = sqlc.arg(environment_name), environment_uid = sqlc.arg(environment_uid)
+    environment_uid = sqlc.arg(environment_uid)
 WHERE session_id = sqlc.arg(session_id) AND environment_uid = sqlc.arg(previous_uid);

@@ -202,7 +202,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("Identity caller CreateSession on an Environment acting as it: %v, want PermissionDenied", err)
 	}
 	owned, ownedSpec := uuid.NewString(), &sessionpb.SessionSpec{}
-	if _, err := createSessionForCaller(queueStore, ctx, owned, ownerEnvironment.Name, ownerEnvironment.UID,
+	if _, err := createSessionForCaller(queueStore, ctx, owned, ownerEnvironment.UID,
 		ownedSpec, nil,
 		ownerIdentity, store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed the Identity's Session: %v", err)
@@ -227,14 +227,14 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	// Another Identity's Session and a Session a privileged component created for another Identity.
 	otherEnvironment := EnvironmentSnapshot{Name: other.Environment.Name, UID: string(other.Environment.UID)}
 	otherSession, otherSpec := uuid.NewString(), &sessionpb.SessionSpec{}
-	if _, err := createSessionForCaller(queueStore, ctx, otherSession, otherEnvironment.Name, otherEnvironment.UID,
+	if _, err := createSessionForCaller(queueStore, ctx, otherSession, otherEnvironment.UID,
 		otherSpec, nil,
 		otherIdentity,
 		store.IdentityCaller{Identity: otherIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed another Identity's Session: %v", err)
 	}
 	platformSession := uuid.NewString()
-	if _, err := createSessionForCaller(queueStore, ctx, platformSession, ownerEnvironment.Name, ownerEnvironment.UID, &sessionpb.SessionSpec{}, nil, otherIdentity,
+	if _, err := createSessionForCaller(queueStore, ctx, platformSession, ownerEnvironment.UID, &sessionpb.SessionSpec{}, nil, otherIdentity,
 		testStoreCaller()); err != nil {
 		t.Fatalf("seed a platform-created Session for another Identity: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestAnIdentityRunEnvironmentNeedsNoManagedServiceAccount(t *testing.T) {
 	defer cancel()
 
 	sessionID, spec := uuid.NewString(), &sessionpb.SessionSpec{}
-	if _, err := createSessionForCaller(queueStore, ctx, sessionID, environment.Name, environment.UID,
+	if _, err := createSessionForCaller(queueStore, ctx, sessionID, environment.UID,
 		spec, nil, named, store.IdentityCaller{Identity: named, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed an Identity-run Session: %v", err)
 	}

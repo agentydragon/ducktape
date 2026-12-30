@@ -34,7 +34,7 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
 	const session = "test-admission-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-admission-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), session, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI, peertls.GitHubObserverURI)}
@@ -150,7 +150,7 @@ func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *tes
 			queueStore, databaseURL := testStoreWithURL(t, 3)
 			const sessionID, commandID = "close-delivering-session", "close-delivering-command"
 			environment := EnvironmentSnapshot{Name: "environment-m", UID: environmentUID}
-			head, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, environment.UID, input(commandID, "hello"))
+			head, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.UID, input(commandID, "hello"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -258,7 +258,7 @@ func TestCloseDuringFinalIdentityLookupHoldsMaterializationUntilReopen(t *testin
 	const sessionID = "closing-materialization-session"
 	queueStore := testStore(t, 3)
 	environment := EnvironmentSnapshot{Name: "environment-materialization", UID: environmentUID}
-	if _, err := createSession(queueStore, ctx, sessionID, environment.Name, environment.UID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, ctx, sessionID, environment.UID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	catalog := &gatedIdentityCatalog{

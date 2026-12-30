@@ -109,7 +109,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	seed := func(environment EnvironmentSnapshot, execution store.SessionExecution, creator store.Caller) string {
 		t.Helper()
 		sessionID, spec := uuid.NewString(), &sessionpb.SessionSpec{}
-		if _, err := createSessionForCaller(queueStore, t.Context(), sessionID, environment.Name, environment.UID,
+		if _, err := createSessionForCaller(queueStore, t.Context(), sessionID, environment.UID,
 			spec, nil, execution.Identity, creator); err != nil {
 			t.Fatalf("seed Session: %v", err)
 		}

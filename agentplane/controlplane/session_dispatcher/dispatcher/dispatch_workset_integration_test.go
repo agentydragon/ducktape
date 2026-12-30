@@ -34,10 +34,10 @@ func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 	ctx := admitted(t)
 	const sessionID, commandID, issueID = "workset-session", "workset-command", "workset-issue"
 	queueStore, databaseURL := testStoreWithURL(t, 5)
-	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-environment", environmentUID, input(commandID, "authored payload")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentUID, input(commandID, "authored payload")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-environment", environmentUID, input(issueID, "issue payload")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentUID, input(issueID, "issue payload")); err != nil {
 		t.Fatal(err)
 	}
 	owner := claimSessionOwner(t, queueStore, sessionID)
@@ -107,12 +107,12 @@ func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
 	const sessionID = "workset-rpc-session"
 	queueStore, databaseURL := testStoreWithURL(t, 2048)
-	if _, err := enqueueWithSession(t, queueStore, t.Context(), sessionID, "workset-rpc-environment", environmentUID, input("head", "large payload omitted")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, t.Context(), sessionID, environmentUID, input("head", "large payload omitted")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queueStore.DB.ExecContext(t.Context(), `INSERT INTO dispatch_record
-		(command_id,session_id,environment_name,environment_uid,operation_value,command,state_value,reason,created_at,updated_at)
-		SELECT 'workset-' || rows.i,session_id,environment_name,environment_uid,operation_value,command,
+		(command_id,session_id,environment_uid,operation_value,command,state_value,reason,created_at,updated_at)
+		SELECT 'workset-' || rows.i,session_id,environment_uid,operation_value,command,
 			CASE WHEN rows.i <= 1024 THEN $1::integer
 				WHEN rows.i <= 1045 THEN $2::integer ELSE $3::integer END,
 			repeat('r',300),now(),now()

@@ -50,7 +50,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 		t.Helper()
 		id := uuid.NewString()
 		spec := &sessionpb.SessionSpec{}
-		_, err := createSessionForCaller(queueStore, t.Context(), id, environment.Name, environment.UID, spec, nil, identity, store.ServiceCaller{SPIFFEID: peertls.AppURI})
+		_, err := createSessionForCaller(queueStore, t.Context(), id, environment.UID, spec, nil, identity, store.ServiceCaller{SPIFFEID: peertls.AppURI})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,7 +154,7 @@ func TestUnattributedRowsStayReadable(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 3)
 	const sessionID, commandID, environmentName = "test-legacy-session", "test-legacy-command", "test-legacy-environment"
-	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentName, environmentUID, input(commandID, "test legacy input")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentUID, input(commandID, "test legacy input")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE session_record SET service_spiffe_id=NULL WHERE session_id=$1`, sessionID); err != nil {

@@ -15,7 +15,7 @@ func seedIdentitySession(t *testing.T, store *Store, environmentUID string, iden
 	t.Helper()
 	id := uuid.NewString()
 	spec := &sessionpb.SessionSpec{}
-	_, err := store.CreateSessionWithAdmissionCheck(t.Context(), id, "test-environment", environmentUID,
+	_, err := store.CreateSessionWithAdmissionCheck(t.Context(), id, environmentUID,
 		testPlacement(spec, environmentUID), spec, nil,
 		SessionExecution{Identity: identity},
 		IdentityCaller{Identity: identity, Proof: IdentitySVID{}}, check)
@@ -32,7 +32,7 @@ func TestLiveIdentityRecheckDoesNotRejectExistingSessionReceipt(t *testing.T) {
 	id := seedIdentitySession(t, store, environmentUID, identity, nil)
 	spec := &sessionpb.SessionSpec{}
 	checked := false
-	_, err := store.CreateSessionWithAdmissionCheck(t.Context(), id, "test-environment", environmentUID,
+	_, err := store.CreateSessionWithAdmissionCheck(t.Context(), id, environmentUID,
 		testPlacement(spec, environmentUID), spec, nil,
 		SessionExecution{Identity: identity},
 		IdentityCaller{Identity: identity, Proof: IdentitySVID{}},

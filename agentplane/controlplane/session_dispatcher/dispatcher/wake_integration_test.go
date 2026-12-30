@@ -78,7 +78,7 @@ func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRe
 	// The Session runs as the Identity the test catalogs report, so delivery reaches its wake.
 	identity := testExecutionIdentity()
 	caller := store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{Pod: &store.PodIdentity{Name: "test-wake-owner-pod", UID: uuid.NewString()}}}
-	opening, err := createSessionForCaller(queueStore, ctx, sessionID, environmentName, environmentUID, spec, nil, identity, caller)
+	opening, err := createSessionForCaller(queueStore, ctx, sessionID, environmentUID, spec, nil, identity, caller)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +530,7 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
 	const uid = "00000000-0000-4000-8000-000000000092"
-	row, err := enqueueWithSession(t, queueStore, ctx, "historical-wake-session", "historical-wake-environment", uid,
+	row, err := enqueueWithSession(t, queueStore, ctx, "historical-wake-session", uid,
 		input("historical-wake-command", "hello"))
 	if err != nil {
 		t.Fatal("enqueue attributed row:", err)
@@ -579,7 +579,7 @@ func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
 	sessionID, environmentName, environmentUID := "identity-wake-session-"+uuid.NewString()[:8], "identity-wake-environment", uuid.NewString()
 	// Only the Identity's own workload opens the Session here (a seed: in production a privileged
 	// caller does); the sender under test then queues input to it.
-	if _, err := createSessionForCaller(queueStore, ctx, sessionID, environmentName, environmentUID, &sessionpb.SessionSpec{}, nil,
+	if _, err := createSessionForCaller(queueStore, ctx, sessionID, environmentUID, &sessionpb.SessionSpec{}, nil,
 		identity, store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatal("open the Identity-run Session:", err)
 	}

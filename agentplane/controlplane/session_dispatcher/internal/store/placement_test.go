@@ -17,8 +17,8 @@ func testPlacement(spec *sessionpb.SessionSpec, environmentUID string) placement
 	return placement.PlacementOf(spec)
 }
 
-func createSession(s *Store, ctx context.Context, sessionID, environmentName, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string) (*Session, error) {
-	return createSessionForCaller(s, ctx, sessionID, environmentName, environmentUID, spec, setupScript, testExecutionIdentity(), testStoreCaller())
+func createSession(s *Store, ctx context.Context, sessionID, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string) (*Session, error) {
+	return createSessionForCaller(s, ctx, sessionID, environmentUID, spec, setupScript, testExecutionIdentity(), testStoreCaller())
 }
 
 func testExecutionIdentity() *identitypb.Identity {
@@ -28,7 +28,7 @@ func testExecutionIdentity() *identitypb.Identity {
 // testStoreCaller is the privileged component caller store fixtures write as.
 func testStoreCaller() ServiceCaller { return ServiceCaller{SPIFFEID: peertls.AppURI} }
 
-func createSessionForCaller(s *Store, ctx context.Context, sessionID, environmentName, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller Caller) (*Session, error) {
-	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentName, environmentUID, testPlacement(spec, environmentUID),
+func createSessionForCaller(s *Store, ctx context.Context, sessionID, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller Caller) (*Session, error) {
+	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentUID, testPlacement(spec, environmentUID),
 		spec, setupScript, SessionExecution{Identity: executionIdentity}, caller, nil)
 }

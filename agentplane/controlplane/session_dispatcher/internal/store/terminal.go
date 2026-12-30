@@ -87,12 +87,11 @@ var ErrHandoff = errors.New("Session placement or handoff changed")
 
 // Handoff is an immutable reservation of one destination per source generation.
 type Handoff struct {
-	SessionID       string
-	Generation      int64
-	PreviousUID     string
-	DestinationName string
-	DestinationUID  string
-	Completed       bool
+	SessionID      string
+	Generation     int64
+	PreviousUID    string
+	DestinationUID string
+	Completed      bool
 }
 
 func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*Handoff, error) {
@@ -105,7 +104,7 @@ func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*
 	}
 	h := &Handoff{
 		SessionID: id, Generation: generation, PreviousUID: row.PreviousUID,
-		DestinationName: row.DestinationName.String, DestinationUID: row.DestinationUID, Completed: row.Completed,
+		DestinationUID: row.DestinationUID, Completed: row.Completed,
 	}
 	return h, nil
 }
@@ -130,8 +129,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 			return ErrHandoff
 		}
 		count, err := q.InsertHandoff(ctx, sqlcdb.InsertHandoffParams{
-			SessionID: h.SessionID, Generation: h.Generation, PreviousUID: h.PreviousUID,
-			DestinationName: nullIfEmpty(h.DestinationName), DestinationUID: h.DestinationUID,
+			SessionID: h.SessionID, Generation: h.Generation, PreviousUID: h.PreviousUID, DestinationUID: h.DestinationUID,
 		})
 		if err != nil {
 			return err
@@ -183,16 +181,14 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 		if err != nil {
 			return err
 		}
-		if err := q.MoveSessionPlacement(ctx, h.DestinationName, h.DestinationUID, h.SessionID); err != nil {
+		if err := q.MoveSessionPlacement(ctx, h.DestinationUID, h.SessionID); err != nil {
 			return err
 		}
-		if err := q.MoveSession(ctx, sqlcdb.MoveSessionParams{
-			Spec: data, EnvironmentName: nullIfEmpty(h.DestinationName), EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
-		}); err != nil {
+		if err := q.MoveSession(ctx, data, h.DestinationUID, h.SessionID); err != nil {
 			return err
 		}
 		if err := q.MoveDispatches(ctx, sqlcdb.MoveDispatchesParams{
-			QueuedState: int32(QueueState), EnvironmentName: nullIfEmpty(h.DestinationName), EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
+			QueuedState: int32(QueueState), EnvironmentUID: h.DestinationUID, SessionID: h.SessionID,
 			PreviousUID: h.PreviousUID,
 		}); err != nil {
 			return err
