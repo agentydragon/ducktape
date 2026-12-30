@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
@@ -87,8 +88,16 @@ class PresetIdentity:
     """An Identity a group of launch presets acts as, and the PolicySets its binding names."""
 
     name: str
+    # PolicyService's UID for the Identity, read from staging: the record's own UID that grants pin. Re-creating the
+    # Identity gives it a new UID, which this must then be changed to.
+    uid: UUID
     description: str
     policy_sets: list[str]
+
+    @property
+    def send_to(self) -> str:
+        """The PolicySet that lets its holder send inbox messages to this Identity's Sessions."""
+        return f"send-to-{self.name}"
 
 
 _PUBLIC_CODER_IDENTITY = "public-coder"
@@ -104,14 +113,15 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
     """
     defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
 
-    def identity(name: str, description: str, policy_sets: list[str]) -> PresetIdentity:
+    def identity(name: str, uid: UUID, description: str, policy_sets: list[str]) -> PresetIdentity:
         return PresetIdentity(
-            name=name, description=description, policy_sets=list(dict.fromkeys([*defaults, *policy_sets]))
+            name=name, uid=uid, description=description, policy_sets=list(dict.fromkeys([*defaults, *policy_sets]))
         )
 
     return [
         identity(
             _PUBLIC_CODER_IDENTITY,
+            UUID("a1e481d9-9c78-4a1d-a4f9-a095c8b5eb50"),
             "Agents launched from the public-coder presets.",
             [
                 PACKAGES_POLICY,
@@ -139,6 +149,7 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
         # separate: it does not rerun failed ducktape CI jobs.
         identity(
             _HAKU_IDENTITY,
+            UUID("c2c9d940-d231-4f35-b7ca-f0e5805cd5a8"),
             "Agents launched from the haku preset.",
             [
                 *HAKU_SHARED_CORE_POLICIES,
@@ -151,6 +162,7 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
         ),
         identity(
             _FINANCE_AGENT_IDENTITY,
+            UUID("20d365b2-aeff-46d4-8084-5557be9afb21"),
             "Agents launched from the finance-agent preset.",
             [
                 PACKAGES_POLICY,
