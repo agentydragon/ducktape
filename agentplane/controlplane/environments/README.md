@@ -91,10 +91,8 @@ check. Creation is exclusive, so a same-name collision cannot adopt a foreign re
 The [record store](internal/recordstore/store.go) reads by namespace and name or exact UID,
 and lists pages in name order. The UID identifies one incarnation of a reusable name.
 The revision fences writes and ownership changes. The generation tracks desired state.
-The optional launch preset maps directly to the database column. Only the legacy JSON
-decoder reads it from a label. Kubernetes clients and schemes handle the actual workload objects.
-The database retains the existing metadata encoding for labels and annotations, and
-[migrations](internal/recordstore/environment_migration.go) decode older JSON records.
+The optional launch preset maps directly to the database column. Kubernetes clients and schemes
+handle the actual workload objects.
 The Environment Controller reconciles desired state and owns status. EnvironmentService reads
 [exact Environment incarnations and Identity bindings](internal/environmentreader/reader.go)
 and serves the canonical `EnvironmentDescriptor` through get, list and watch.
@@ -162,20 +160,9 @@ Check Runtime observations separately. An old condition cannot establish current
 
 ### Runtime assignment storage
 
-Migration 16 makes `runtime_assignment` the only stored copy. Updates still take the
+`runtime_assignment` is the only stored copy. Updates take the
 Environment row lock, advance its resource version and notify watchers in the same
 transaction. A withdrawal retains its generation even after the endpoint is gone.
-
-**Deployment gate:** Roll the intermediate release to every replica before
-starting the contract. Its running readers and writers detect the validated
-`runtime_assignment_only_in_columns` constraint in their transaction and switch
-formats as migration 16 commits. The original expand binary interprets absent
-JSON as withdrawal and must be retired before this step.
-
-The migration locks both tables against writes and compares each assignment before
-removing the JSON copy. On disagreement it rolls back. Reconcile the reported UID
-on the intermediate release and retry. After commit, roll back only to the
-intermediate release or newer. Older binaries require restoring the JSON copy.
 
 ### Acting Identity UIDs
 
@@ -184,17 +171,14 @@ Identity's name look it up in PolicyService. A binding request names a live Iden
 controller reconciliation and claim sync never recover a missing or stale pin from an Identity claim or a
 `WorkloadCredential`.
 
-Explicit rebinds append a fresh binding ID to the Environment claim key. An
-earlier release can only remove its own binding, even when the Identity
-changes back. The write transaction takes a shared lock against controller
-claim sync before registration and holds it until commit. During upgrades
-and rollbacks, pause rebinds until all writers and claim sync agree
-on the binding ID format, then verify claim sync.
+Explicit rebinds append a fresh binding ID to the Environment claim key, so releasing an
+earlier binding cannot remove a later one, even when the Identity changes back. The write
+transaction takes a shared lock against controller claim sync before registration and holds
+it until commit.
 
 A missing or stale pin blocks new starts. The controller keeps an already-running incarnation and its
 issued subject, while claim sync removes claims that no longer correspond to an exact live pin. To
-resume under a live Identity, stop the Environment and explicitly rebind it. Keep UID checks in rollback
-images as well.
+resume under a live Identity, stop the Environment and explicitly rebind it.
 
 EnvironmentService answers Get, List and Watch from the rows: a watch re-reads an Environment when its row's notice arrives, and every row it shows or
 the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Environments from
@@ -213,8 +197,7 @@ The locks serialize ordinary handoff per name. PostgreSQL releases a lock when
 its transaction or connection ends. An external call can still finish afterward.
 The controller rechecks the Environment revision after registration inspection.
 Credential changes then require the observed registration UID and revision,
-or absence for a new record. Upgrade PolicyService before the controller;
-older servers ignore the revision preconditions. Roll back in reverse order.
+or absence for a new record.
 
 Each Environment-owned Kubernetes create first reserves a unique attempt in
 `environment_child_create`. Recovery checks the live child's Environment UID and attempt.

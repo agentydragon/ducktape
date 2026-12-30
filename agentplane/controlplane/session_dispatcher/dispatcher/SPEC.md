@@ -37,10 +37,9 @@ actor's independent wake grant while keeping the effective Identity in attributi
 require a separate service wake grant.
 Both allowlists default empty and are configured only after receiver image pins.
 
-Additive migration 19 retains service actor, optional effective Identity and Action correlation in
-separate service attribution columns. Service wake attempts use their own budget table keyed by SPIFFE ID, never
-an account-shaped synthetic key. Old binaries see new actor attribution as absent, so rollback to
-an old receiver must precede caller enablement or explicitly assess pending service-attributed work.
+Separate service attribution columns hold the service actor, optional effective Identity and Action
+correlation. Service wake attempts use their own budget table keyed by SPIFFE ID, never an
+account-shaped synthetic key.
 
 ## Delegated callers
 
@@ -254,9 +253,7 @@ via `claim_owner_kinds`. Set `identity_claims` explicitly. Set `identity_claim_s
 and `identity_claim_timeout` only with `enabled`, which requires both.
 `disabled` makes no claim call.
 
-- **Detached input.** Older deletions never regain claims. Roll out the new
-  [claim readers](../README.md#rollout) everywhere before enabling retention.
-  An older sync could release a detached Session's claim.
+- **Detached input.** Older deletions never regain claims.
 - **Create.** `CreateSession` registers the claim on the Identity the Environment runs as (the one the request names, verified
   equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
   exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
@@ -268,8 +265,6 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
   (a bind holds a shared gate from register to commit, a sync the exclusive one), so a sync never sweeps a claim whose
   Session has not committed yet. Another replica's uncommitted claim can be swept and is restored by the next sync.
-- **Roll.** The new settings arrive with their manifest values; a pod with the new manifest and the old image crash-loops
-  (unknown keys) until the image rolls, while the old pods keep serving.
 
 ## Method scope
 
@@ -283,8 +278,7 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 - GetSession, ListSessions, WatchSessions, GetDispatch and ListDispatches filter retained rows by the recorded execution Identity.
   These reads do not require a live Environment or Identity. Old rows without a trustworthy owner are hidden
   from Identity callers but remain visible to service callers.
-- GetDispatch includes the full typed command as stored by Dispatcher. Command mutation responses omit the
-  field so older ProtoJSON clients can still decode their receipts.
+- GetDispatch includes the full typed command as stored by Dispatcher. Command mutation responses omit it.
   ListDispatches and WatchDispatches return summaries. BatchGetDispatches reads originals by Session
   and command IDs. Presence of an original supplies
   no evidence of Runner admission.
@@ -384,9 +378,7 @@ confirms absence with a complete uncached EnvironmentService list, after fixing 
 new live environment omitted by the earlier snapshot cannot be permanently fenced. Failure to
 confirm absence aborts cleanup. This is not an atomic commit with Kubernetes deletion: if a removed environment has no stored work, a first admission
 using stale inventory can still commit before cleanup observes its row. The next reconciliation
-fences the deleted UID and retains the Session. During a rolling upgrade, the fence applies only after
-all admitting/cleanup Sessions replicas use this protocol; the additive migration alone does not
-fence old writers.
+fences the deleted UID and retains the Session.
 
 ## Opening outcomes and dependent commands
 
@@ -442,17 +434,11 @@ The [managed deletion fence](../../environments/runtimeproxy/SPEC.md#managed-env
 cuts off admission at the Runtime. Dispatcher cleanup commits the Session status and delivery
 outcomes together. The retained Session owns
 the original commands and their receipts. Authorized Get, List and Watch reads continue across
-Environment deletion and Dispatcher restart. During a rolling upgrade, a pre-`00029` replica may
-revisit every retained Environment UID on each full reconciliation. Migration `00029` suppresses its
-cleanup deletes for owned commands, so those extra scans preserve terminal outcomes and versions.
+Environment deletion and Dispatcher restart.
 The active Dispatcher stores accepted commands with their Session. Runtime journals and History retain their own evidence.
 
-Treating an unmarked claim as known-unsent requires a cutover with no old command writers still
-running; overlapping old writers do not provide this evidence. A lost marker-commit reply is retried
-under ownership before any RPC. If ownership or the request is lost, no RPC is issued; a committed
+A lost marker-commit reply is retried under ownership before any RPC. If ownership or the request is lost, no RPC is issued; a committed
 marker without a send remains conservatively uncertain.
-The migration adds the column without altering authored data or History. A rollback to old writers
-loses the forwarding-evidence guarantee even if the column remains present.
 
 ## Paged command discovery
 
@@ -467,7 +453,6 @@ do not change the order. The continuation token binds the position to the Sessio
 An empty `next_page_token` completes the current-row enumeration.
 `coverage=COVERAGE_RETAINED_DISPATCH_ROWS` includes current Dispatch rows. Absence cannot establish
 that a command was never accepted.
-Older servers return `UNIMPLEMENTED` for the RPC.
 
 `BatchGetDispatches` reads up to 16 distinct command IDs from one authorized Session. Each
 result corresponds to the requested ID at the same position. A `dispatch` result contains the
@@ -477,14 +462,12 @@ authorize replay or release of the caller's original. An unauthorized Session
 returns `NOT_FOUND` for the whole batch. Batches larger than 4 MiB return `RESOURCE_EXHAUSTED`.
 
 Returned originals stay available after Environment deletion for the lifetime of the retained
-Session. An older server returns `UNIMPLEMENTED` before it supports this RPC. A client holding the
-sole authored copy can release it only after a successful read that matches that copy and its destination.
+Session. A client holding the sole authored copy can release it only after a successful read that matches that copy and its destination.
 
 ## Versioned dispatch watches
 
-Migration `00024` backfills each Dispatch with a sequence-backed version and installs database triggers
-that assign a fresh version on every later insert or update, including writes from older application
-images. The durable version sequence also distinguishes updates if a command ID is reused. The retained
+Database triggers assign each Dispatch a fresh sequence-backed version on every insert or
+update. The durable version sequence also distinguishes updates if a command ID is reused. The retained
 Session row supplies ownership and read scope. Dispatch rows are never deleted, so every resume token stays
 valid.
 
@@ -649,9 +632,8 @@ The read filter is the authenticated caller's retained owner scope, not a client
 There is no token expiry or retention floor: Session rows are never deleted, and every changed
 record remains available at its latest version. This is a state watch, not an audit log.
 
-Every Session insert/update advances a transactional database counter, including old binaries'
-writes during a roll. The counter lock serializes version allocation through commit, so a reader
-cannot advance past a smaller uncommitted version. The additive migration backfills retained rows.
+Every Session insert/update advances a transactional database counter. The counter lock
+serializes version allocation through commit, so a reader cannot advance past a smaller uncommitted version.
 Notifications contain only routing keys for all-Sessions and exact-Identity subscribers; streams
 re-read committed rows through `postgres/wakeups.Hub` and keep no per-Session deduplication map.
 Reads are bounded batches. Listener loss/reconnect changes its generation; active watches replay
