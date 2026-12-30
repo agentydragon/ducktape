@@ -2,6 +2,7 @@
 package storetest
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -94,33 +95,25 @@ type ExecutorIntent struct {
 // ExecutorIntents returns a conversation's executor intents, in no particular order.
 func ExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID string) []ExecutorIntent {
 	t.Helper()
-	rows, err := store.DB().QueryContext(t.Context(),
-		"SELECT request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='executor'", conversationID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
 	var intents []ExecutorIntent
-	for rows.Next() {
+	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
 		var requestWire, resultWire []byte
 		if err := rows.Scan(&requestWire, &resultWire); err != nil {
-			t.Fatal(err)
+			return err
 		}
 		intent := ExecutorIntent{Request: &executorintent.Request{}}
 		if err := proto.Unmarshal(requestWire, intent.Request); err != nil {
-			t.Fatal(err)
+			return err
 		}
 		if resultWire != nil {
 			intent.Result = &executorintent.Result{}
 			if err := proto.Unmarshal(resultWire, intent.Result); err != nil {
-				t.Fatal(err)
+				return err
 			}
 		}
 		intents = append(intents, intent)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+		return nil
+	}, "SELECT request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='executor'", conversationID)
 	return intents
 }
 

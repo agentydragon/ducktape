@@ -382,6 +382,24 @@ func Count(t testing.TB, db *sql.DB, query string, args ...any) int {
 	return count
 }
 
+// Scan runs a query and passes each row to scan, failing the test on error.
+func Scan(t testing.TB, db *sql.DB, scan func(*sql.Rows) error, query string, args ...any) {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), query, args...)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		if err := scan(rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // BackendPID returns the PID of the PostgreSQL backend that serves q, for WaitForBlocker. q must use
 // one connection: a transaction, a *sql.Conn, or a *sql.DB with SetMaxOpenConns(1).
 func BackendPID(t testing.TB, ctx context.Context, q interface {
