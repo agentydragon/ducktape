@@ -102,6 +102,7 @@ py_test(
         "//haku/console/identity:operator_identity",
         "//testing:postgres",
         "//testing:postgres_fixtures",
+        "//util:alembic_upgrade",
         "@pypi//alembic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
