@@ -345,10 +345,11 @@ newest-first order, whatever `state` or `idempotency_key` filter applies. An `af
 does not own fails `NOT_FOUND`.
 
 `QueryActionRequests` is the summary read: no arguments, Decision or Execution, so its results stay
-small when it runs as an Action. It filters by `states`, `group`, `name` (needs `group`), `created_since`
-(inclusive) and `created_before` (exclusive), with the same `limit` and `cursor`. It is the one RPC of
-this API annotated as an Action. A `grpc` group mounting this service on a `grpc_endpoints` peer that
-dials the Action Service itself offers it to agents.
+small when it runs as an Action. It filters by `caller_identity_uids`, `states`, `group`, `name` (needs
+`group`), `created_since` (inclusive) and `created_before` (exclusive), with the same `cursor`. An Identity
+naming another Identity's UID fails `PERMISSION_DENIED`. It is the one RPC of this API annotated as an
+Action, and its handler checks the request's protovalidate rules. A `grpc` group mounting this service on a
+`grpc_endpoints` peer that dials the Action Service itself offers it to agents.
 
 Workflow: list identifiers, fetch one input schema if needed, submit once, then wait/read the
 request ID or resume events. Discovery/read failures cannot submit anything; a wrong caller sees
@@ -638,8 +639,8 @@ PolicyBinding. This receiver setting defaults to disabled. Release and pin the r
 enabling it or deploying a sampler client that calls these methods.
 
 The service always admits its own SVID on its own API for the `grpc` executor: reflection, and
-`QueryActionRequests` with Action provenance as the request's caller. Called as itself, that SVID reads
-no request.
+`QueryActionRequests` with Action provenance as the request's caller or, under an Action Service profile, as
+itself, a reader of every request.
 
 These settings require the listener's SPIFFE client trust and default to no service grants.
 Receiver settings no longer accept `reader_accounts` or `connection_delegation_actor`; Connection

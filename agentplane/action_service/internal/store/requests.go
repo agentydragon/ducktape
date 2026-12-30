@@ -569,6 +569,8 @@ type Query struct {
 	Limit int
 	// Cursor is the next cursor of the previous page.
 	Cursor *string
+	// CallerIdentityUIDs selects the requests these Identity incarnations submitted; empty selects every caller.
+	CallerIdentityUIDs []string
 }
 
 // RequestSummary is what Query reads of a request: no arguments, Decision or Execution.
@@ -581,10 +583,13 @@ type RequestSummary struct {
 	CreatedAt, UpdatedAt time.Time
 	// ExecutionProfileID is nil for an unprofiled Action.
 	ExecutionProfileID *string
+	// CallerIdentityUID is nil for a request a ServiceAccount submitted.
+	CallerIdentityUID *string
 }
 
 // Query returns the requests the reader may see that match query, newest first, and the cursor of the next page,
-// which is nil on the last page.
+// which is nil on the last page. A reader of only its own requests that names another Identity fails
+// ErrPermissionDenied.
 func (s *Store) Query(ctx context.Context, principal ReadPrincipal, query Query) ([]RequestSummary, *string, error) {
 	scope, err := visibleRequests(principal, query.States)
 	if err != nil {
@@ -596,10 +601,18 @@ func (s *Store) Query(ctx context.Context, principal ReadPrincipal, query Query)
 	case query.Name != nil && query.Group == nil:
 		return nil, nil, invalid("name needs group")
 	}
+	for _, uid := range query.CallerIdentityUIDs {
+		if !scope.Unrestricted && (scope.IdentityUID == nil || uid != *scope.IdentityUID) {
+			return nil, nil, fmt.Errorf("%w: Identity %q's requests", ErrPermissionDenied, uid)
+		}
+	}
 	params := sqlcdb.QueryRequestsParams{
 		Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityUID: scope.IdentityUID,
-		States: scope.States, ActionGroup: query.Group, ActionName: query.Name,
+		States: scope.States, CallerIdentityUids: query.CallerIdentityUIDs, ActionGroup: query.Group, ActionName: query.Name,
 		CreatedSince: query.CreatedSince, CreatedBefore: query.CreatedBefore, PageSize: int64(query.Limit) + 1,
+	}
+	if params.CallerIdentityUids == nil {
+		params.CallerIdentityUids = []string{}
 	}
 	if query.Cursor != nil {
 		after, err := decodeCursor(*query.Cursor)
@@ -627,6 +640,7 @@ func (s *Store) Query(ctx context.Context, principal ReadPrincipal, query Query)
 		summary := RequestSummary{
 			ID: row.ID, Action: ActionIdentity{Group: row.ActionGroup, Name: row.ActionName}, Title: row.Title,
 			Description: row.Description, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+			CallerIdentityUID: row.CallerIdentityUID,
 		}
 		if summary.State, err = storedRequestState(row.ID, row.State); err != nil {
 			return nil, nil, err

@@ -11,8 +11,10 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
@@ -121,17 +123,22 @@ func (s *Service) ListActionRequests(ctx context.Context, request *action_servic
 }
 
 func (s *Service) QueryActionRequests(ctx context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
+	var violations *protovalidate.ValidationError
+	if err := protovalidate.Validate(request); errors.As(err, &violations) {
+		return nil, invalidRequest("%v", violations)
+	} else if err != nil {
+		return nil, err
+	}
 	states, err := requestedStates(request.GetStates())
 	if err != nil {
 		return nil, err
 	}
-	query := store.Query{States: states, Group: request.Group, Name: request.Name, Limit: defaultListLimit, Cursor: request.Cursor}
-	bound, err := limit("limit", request.Limit, maxListLimit)
-	if err != nil {
-		return nil, err
+	query := store.Query{
+		States: states, Group: request.Group, Name: request.Name, Limit: defaultListLimit, Cursor: request.Cursor,
+		CallerIdentityUIDs: request.CallerIdentityUids,
 	}
-	if bound != nil {
-		query.Limit = *bound
+	if request.Limit != nil {
+		query.Limit = int(*request.Limit)
 	}
 	if query.CreatedSince, err = instant("created_since", request.CreatedSince); err != nil {
 		return nil, err

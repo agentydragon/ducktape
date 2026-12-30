@@ -61,12 +61,15 @@ LIMIT sqlc.arg(page_size)::bigint;
 
 -- name: QueryRequests :many
 -- What QueryActionRequests shows of each request: no arguments, which can be large.
-SELECT id, action_group, action_name, title, description, state, created_at, updated_at, execution_profile_proto
+SELECT id, action_group, action_name, title, description, state, created_at, updated_at, execution_profile_proto,
+    caller_identity_uid
 FROM action_request
 WHERE (sqlc.arg(unrestricted)::boolean
     OR (caller_namespace = sqlc.narg(namespace)::text AND caller_name = sqlc.narg(account)::text)
     OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
 AND (cardinality(sqlc.arg(states)::text[]) = 0 OR state = ANY(sqlc.arg(states)::text[]))
+AND (cardinality(sqlc.arg(caller_identity_uids)::text[]) = 0
+    OR caller_identity_uid = ANY(sqlc.arg(caller_identity_uids)::text[]))
 AND (sqlc.narg(action_group)::text IS NULL OR action_group = sqlc.narg(action_group)::text)
 AND (sqlc.narg(action_name)::text IS NULL OR action_name = sqlc.narg(action_name)::text)
 AND (sqlc.narg(created_since)::timestamptz IS NULL OR created_at >= sqlc.narg(created_since)::timestamptz)

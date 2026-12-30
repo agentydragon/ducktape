@@ -230,12 +230,13 @@ func TestQueryingSummarizesTheCallersRequestsByActionAndTime(t *testing.T) {
 		request *action_servicepb.QueryActionRequestsRequest
 		want    []store.ActionRequest
 	}{
-		"every request":  {&action_servicepb.QueryActionRequestsRequest{}, []store.ActionRequest{second, first}},
-		"denied":         {&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DENIED}}, []store.ActionRequest{second}},
-		"by group":       {&action_servicepb.QueryActionRequestsRequest{Group: proto.String("test-group")}, []store.ActionRequest{first}},
-		"by Action":      {&action_servicepb.QueryActionRequestsRequest{Group: proto.String("test-other-group"), Name: proto.String("test-other-action")}, []store.ActionRequest{second}},
-		"created since":  {&action_servicepb.QueryActionRequestsRequest{CreatedSince: timestamppb.New(second.CreatedAt)}, []store.ActionRequest{second}},
-		"created before": {&action_servicepb.QueryActionRequestsRequest{CreatedBefore: timestamppb.New(second.CreatedAt)}, []store.ActionRequest{first}},
+		"every request":   {&action_servicepb.QueryActionRequestsRequest{}, []store.ActionRequest{second, first}},
+		"denied":          {&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DENIED}}, []store.ActionRequest{second}},
+		"by group":        {&action_servicepb.QueryActionRequestsRequest{Group: proto.String("test-group")}, []store.ActionRequest{first}},
+		"by Action":       {&action_servicepb.QueryActionRequestsRequest{Group: proto.String("test-other-group"), Name: proto.String("test-other-action")}, []store.ActionRequest{second}},
+		"created since":   {&action_servicepb.QueryActionRequestsRequest{CreatedSince: timestamppb.New(second.CreatedAt)}, []store.ActionRequest{second}},
+		"created before":  {&action_servicepb.QueryActionRequestsRequest{CreatedBefore: timestamppb.New(second.CreatedAt)}, []store.ActionRequest{first}},
+		"by own Identity": {&action_servicepb.QueryActionRequestsRequest{CallerIdentityUids: []string{s.caller.Identity.UID}}, []store.ActionRequest{second, first}},
 	} {
 		want := make([]string, len(tc.want))
 		for i, request := range tc.want {
@@ -245,12 +246,17 @@ func TestQueryingSummarizesTheCallersRequestsByActionAndTime(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, got, want)
 		}
 	}
+	_, err := s.client.QueryActionRequests(as(t, callerCertificate), &action_servicepb.QueryActionRequestsRequest{
+		CallerIdentityUids: []string{s.otherCaller.Identity.UID},
+	})
+	wantCode(t, "another Identity's requests", err, codes.PermissionDenied)
 
 	page := query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(1)})
 	summary := page.GetActionRequests()[0]
 	if summary.GetAction().GetGroup() != "test-other-group" || summary.GetAction().GetName() != "test-other-action" ||
 		summary.GetTitle() != second.Title || summary.GetState() != action_servicepb.ActionState_ACTION_STATE_DENIED ||
-		!summary.GetCreatedAt().AsTime().Equal(second.CreatedAt) || page.NextCursor == nil {
+		!summary.GetCreatedAt().AsTime().Equal(second.CreatedAt) || summary.GetCallerIdentityUid() != s.caller.Identity.UID ||
+		page.NextCursor == nil {
 		t.Fatalf("the first page of one: %v; want the denied request's summary and a next cursor", page)
 	}
 	last := query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(1), Cursor: page.NextCursor})

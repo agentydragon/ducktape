@@ -133,7 +133,7 @@ func summaryView(summary store.RequestSummary) (*action_servicepb.ActionRequestS
 		Id: summary.ID.String(), Action: &action_servicepb.ActionIdentity{Group: summary.Action.Group, Name: summary.Action.Name},
 		Title: summary.Title, Description: summary.Description, State: summary.State,
 		CreatedAt: timestamppb.New(summary.CreatedAt), UpdatedAt: timestamppb.New(summary.UpdatedAt),
-		ExecutionProfileId: summary.ExecutionProfileID,
+		ExecutionProfileId: summary.ExecutionProfileID, CallerIdentityUid: summary.CallerIdentityUID,
 	}, nil
 }
 

@@ -50,6 +50,8 @@ func Failure(ctx context.Context, err error) error {
 		return status.Error(codes.NotFound, store.ErrNotFound.Error())
 	case errors.Is(err, store.ErrInvalid):
 		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, store.ErrPermissionDenied):
+		return status.Error(codes.PermissionDenied, err.Error())
 	case errors.Is(err, catalog.ErrUnknownAction):
 		return status.Error(codes.NotFound, err.Error())
 	case errors.Is(err, catalog.ErrUnavailable):

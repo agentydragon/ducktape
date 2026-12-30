@@ -64,7 +64,8 @@ type Options struct {
 	// explicitly listed Action methods may receive Session provenance.
 	SessionDelegation auth.Methods
 	// ActionDelegation carries method-scoped authority for this service's own SVID, which executes this API's Actions
-	// as the requests' callers. Only its listed methods may receive Action provenance.
+	// as the requests' callers. Only its listed methods may receive Action provenance, and the SVID calling as itself
+	// reads every request on them.
 	ActionDelegation auth.Methods
 }
 
@@ -310,9 +311,9 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 			delegated = delegated || strings.HasPrefix(value, auth.DelegatedScheme+" ")
 		}
 		if !delegated {
-			if method == discovery.Method {
+			if _, offered := g.actionDelegation[method]; offered || method == discovery.Method {
 				if id, err := peertls.PeerIdentity(ctx); err == nil && id == peertls.ActionsURI {
-					return g.authenticateOwnReflection(ctx)
+					return g.authenticateOwn(ctx, method)
 				}
 			}
 			if method == action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName || method == action_servicepb.ActionService_WatchActionGroups_FullMethodName {
@@ -597,14 +598,18 @@ func (g *Gate) actionIdentity(proof auth.Admission) (auth.Identity, error) {
 	return delegated.EffectiveCaller, nil
 }
 
-// authenticateOwnReflection lets this service's own SVID read this API's descriptors, from which its gRPC executor
-// builds the Actions it offers. It grants no read of any request.
-func (g *Gate) authenticateOwnReflection(ctx context.Context) (Admission, error) {
+// authenticateOwn admits this service's own SVID, calling as itself, where its gRPC executor calls this API: the
+// API's descriptors, from which it builds the Actions it offers, and those Actions under an Action Service profile,
+// as a reader of every request. Action policy decides who may run them.
+func (g *Gate) authenticateOwn(ctx context.Context, method string) (Admission, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	if len(g.actionDelegation) == 0 || len(md.Get("authorization")) != 0 {
 		return Admission{}, ErrUnauthenticated
 	}
-	return Admission{}, nil
+	if method == discovery.Method {
+		return Admission{}, nil
+	}
+	return Admission{Principal: store.ServiceSVIDReaderPrincipal{SPIFFEID: peertls.ActionsURI}}, nil
 }
 
 // admitIdentity refuses an Identity incarnation no live PolicyBinding names, and every Identity while Callers cannot

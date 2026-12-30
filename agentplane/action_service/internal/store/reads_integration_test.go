@@ -505,13 +505,15 @@ func TestQueryNarrowsTheReadersRequestsAndPagesNewestFirst(t *testing.T) {
 		query     Query
 		want      []ActionRequest
 	}{
-		"the caller's own":          {identityCaller, Query{}, []ActionRequest{third, second, first}},
-		"an operator's":             {operator, Query{}, []ActionRequest{foreign, third, second, first}},
-		"by state":                  {identityCaller, Query{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DENIED}}, []ActionRequest{third}},
-		"by group":                  {identityCaller, Query{Group: &group}, []ActionRequest{second, first}},
-		"by Action":                 {identityCaller, Query{Group: &group, Name: &name}, []ActionRequest{first}},
-		"created since, inclusive":  {identityCaller, Query{CreatedSince: &since}, []ActionRequest{third, second}},
-		"created before, exclusive": {identityCaller, Query{CreatedBefore: &before}, []ActionRequest{second, first}},
+		"the caller's own":           {identityCaller, Query{}, []ActionRequest{third, second, first}},
+		"an operator's":              {operator, Query{}, []ActionRequest{foreign, third, second, first}},
+		"by state":                   {identityCaller, Query{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DENIED}}, []ActionRequest{third}},
+		"by group":                   {identityCaller, Query{Group: &group}, []ActionRequest{second, first}},
+		"by Action":                  {identityCaller, Query{Group: &group, Name: &name}, []ActionRequest{first}},
+		"created since, inclusive":   {identityCaller, Query{CreatedSince: &since}, []ActionRequest{third, second}},
+		"created before, exclusive":  {identityCaller, Query{CreatedBefore: &before}, []ActionRequest{second, first}},
+		"the caller's, by Identity":  {identityCaller, Query{CallerIdentityUIDs: []string{identityCaller.Identity.UID}}, []ActionRequest{third, second, first}},
+		"an operator's, by Identity": {operator, Query{CallerIdentityUIDs: []string{successor.Identity.UID}}, []ActionRequest{foreign}},
 	} {
 		test.query.Limit = 10
 		got, next, err := f.Query(t.Context(), test.principal, test.query)
@@ -531,6 +533,7 @@ func TestQueryNarrowsTheReadersRequestsAndPagesNewestFirst(t *testing.T) {
 	want := RequestSummary{
 		ID: third.ID, Action: third.Action, Title: third.Title, State: action_servicepb.ActionState_ACTION_STATE_DENIED,
 		CreatedAt: base.Add(2 * time.Minute), UpdatedAt: f.get(t, third.ID).UpdatedAt,
+		CallerIdentityUID: &identityCaller.Identity.UID,
 	}
 	if !reflect.DeepEqual(got[0], want) {
 		t.Errorf("summary = %+v, want %+v", got[0], want)
@@ -569,5 +572,9 @@ func TestQueryRefusesWhatItCannotSelect(t *testing.T) {
 		if _, _, err := f.Query(t.Context(), identityCaller, query); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: got %v, want ErrInvalid", label, err)
 		}
+	}
+	another := Query{CallerIdentityUIDs: []string{identityCaller.Identity.UID, successor.Identity.UID}, Limit: 1}
+	if _, _, err := f.Query(t.Context(), identityCaller, another); !errors.Is(err, ErrPermissionDenied) {
+		t.Errorf("another Identity's requests: got %v, want ErrPermissionDenied", err)
 	}
 }

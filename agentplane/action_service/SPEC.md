@@ -197,10 +197,11 @@ effective Identity remains the owner and policy subject. The setting is disabled
 requires listener SPIFFE client trust. It is a separate admission map: the MCP edge keeps its
 Connection-only methods and cannot use Session provenance.
 
-The Action Service's own SVID, `spiffe://agentplane/actions`, is admitted with typed Action provenance on
-`QueryActionRequests` alone, as the effective Identity: the call its gRPC executor makes when the
-service mounts its own API as a `grpc` group. Without delegation that SVID may only read this API's
-reflection, which reads no request. It has no other direct read, caller, or operator role.
+The Action Service's own SVID, `spiffe://agentplane/actions`, is admitted on `QueryActionRequests` alone, the
+calls its gRPC executor makes when the service mounts its own API as a `grpc` group. With typed Action
+provenance it calls as the effective Identity. Without delegation it reads every request, as an Action
+Service profile runs the Action, and may also read this API's reflection. It has no other read, caller, or
+operator role.
 
 An Identity caller is admitted while a live `PolicyBinding` of the policy namespace names its
 Identity incarnation, whether or not the binding grants an Action rule; the index answers only
@@ -361,11 +362,12 @@ notification channel fails waiting explicitly; immediate reads remain available 
 periodic state-query fallback.
 
 `QueryActionRequests` returns summaries of the requests the caller may read, newest first: Action, title,
-description, state, times and profile ID, without arguments, Decision or Execution. It filters by state,
-group, Action name (with group), and a creation window that includes `created_since` and excludes
-`created_before`; `limit` and `cursor` page it as `ListActionRequests` does. It is the Action Service's
-only Action: mounted as a `grpc` group, the Action runs under the caller profile and reads what that
-caller reads. The service profile reads nothing, because the Action Service's own SVID is no service reader.
+description, state, times, profile ID and submitting Identity UID, without arguments, Decision or Execution.
+It filters by submitting Identity, state, group, Action name (with group), and a creation window that
+includes `created_since` and excludes `created_before`; `limit` and `cursor` page it as `ListActionRequests`
+does. A caller confined to its own requests that names another Identity fails `PERMISSION_DENIED`. It is the
+Action Service's only Action. Mounted as a `grpc` group, it reads under the caller profile what that caller
+reads, and under the service profile every request, so the service profile's Action policy decides who may.
 
 ## MCP edge request path
 
