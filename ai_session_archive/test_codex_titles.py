@@ -95,18 +95,6 @@ def test_codex_titles_from_fresh_imports(tmp_path: Path, postgres_engine: Engine
         assert observation.session_kind == "main"
         assert db.scalar(select(SessionRow.session_kind)) == "main"
 
-    with factory() as db, db.begin():
-        observation = db.get(CodexTitleObservationRow, ("host", second_snapshot.id, "thread-one"))
-        assert observation is not None
-        observation.title = "retained title"
-        observation.session_kind = None
-    ingestor._codex_metadata.process_snapshot(second_snapshot, refresh_completed=True)
-    with factory() as db:
-        observation = db.get(CodexTitleObservationRow, ("host", second_snapshot.id, "thread-one"))
-        assert observation is not None
-        assert observation.title == "retained title"
-        assert observation.session_kind == "main"
-
 
 def test_codex_title_rename_order_and_partial_index(tmp_path: Path, postgres_engine: Engine) -> None:
     repository, env = new_repository(tmp_path)

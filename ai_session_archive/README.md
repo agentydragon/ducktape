@@ -87,7 +87,7 @@ Other JSONL stays unclassified. Binary and configuration files stay in Restic.
   `parent_thread_id` only to a unique same-machine native ID. Keep physical
   duplicates separate and expose conflicting candidates. Classify `cli` and
   `exec` as main, structured subagents as subagent and `other: guardian`
-  as guardian. Missing or legacy null kinds read as unknown.
+  as guardian. Missing kinds read as unknown.
 - [Codex metadata](codex_metadata.py) prefers `session_index.jsonl`
   `thread_name`, then `state_5.sqlite` `threads.name`, then `threads.title`.
   Verify the manifest digest and SQLite `quick_check`. `rollout_path` identifies
