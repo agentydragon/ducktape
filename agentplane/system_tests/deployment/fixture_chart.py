@@ -414,6 +414,8 @@ def actions_props(
         sessions=_SERVICE_GROUP,
         history=_SERVICE_GROUP,
         history_wait=_SERVICE_GROUP,
+        # It reads its grant's PolicySet, and PolicyService refuses it a grant.
+        policy=_SERVICE_GROUP,
     )
 
 

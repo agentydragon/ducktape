@@ -77,12 +77,14 @@ HISTORY_GROUP = "history"
 HISTORY_WAIT_GROUP = "history_wait"
 THREADS_GROUP = "threads"
 ACTIONS_GROUP = "actions"
+POLICY_GROUP = "policy"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 # grpc_endpoints keys: the Deployments that serve the service groups.
 _SESSIONS_ENDPOINT = "sessions"
 _HISTORY_ENDPOINT = "history"
 _THREADS_ENDPOINT = "threads"
+_POLICY_ENDPOINT = "policy"
 # The Action Service itself.
 _ACTIONS_ENDPOINT = "actions"
 # Bounds each call as the caller or as the Action Service, including a 30-second History wait.
@@ -124,6 +126,7 @@ def configured_service_action_groups(env: Environment) -> dict[str, ServiceActio
             (HISTORY_WAIT_GROUP, env.actions.history_wait),
             (THREADS_GROUP, env.actions.threads),
             (ACTIONS_GROUP, env.actions.actions),
+            (POLICY_GROUP, env.actions.policy),
         )
         if group_props is not None
     }
@@ -178,6 +181,12 @@ _SERVICE_GROUPS = {
         "Actions",
         "Find past Action requests, with their arguments and results, using each Action's selected authority.",
         _ACTIONS_ENDPOINT,
+    ),
+    POLICY_GROUP: (
+        "Policy",
+        "Read Identities and policy records as the caller Identity. "
+        "Writes, grants included, run only under the Action Service profile.",
+        _POLICY_ENDPOINT,
     ),
 }
 
@@ -263,6 +272,7 @@ class Actions(Construct):
             _HISTORY_ENDPOINT: (history, HISTORY_SERVICE_URI),
             _THREADS_ENDPOINT: (threads.service(env.namespace), THREADS_URI),
             _ACTIONS_ENDPOINT: (self.service, ACTIONS_URI),
+            _POLICY_ENDPOINT: (policy_controller.tls_service(env.namespace), POLICY_CONTROLLER_URI),
         }
         web_push = (
             config_pb2.WebPush(
