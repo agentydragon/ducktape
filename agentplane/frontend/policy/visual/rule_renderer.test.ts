@@ -15,8 +15,8 @@ for (const [name, screen] of [
     const groups = page.locator("[data-policy-rule-group]");
     await expect(groups).toHaveCount(6);
     const groupCases = [
-      ["Compact rule previews", 20, "policy_rule_compact_previews"],
-      ["Egress and Action rules", 9, "policy_rule_egress_actions"],
+      ["Compact rule previews", 19, "policy_rule_compact_previews"],
+      ["Egress and Action rules", 8, "policy_rule_egress_actions"],
       ["Environment rules", 2, "policy_rule_environments"],
       ["Session, storage and LLM route access", 5, "policy_rule_session_storage"],
       ["Git rules", 3, "policy_rule_git"],
