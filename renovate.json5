@@ -13,13 +13,14 @@
   nix: {
     enabled: true,
   },
-  // The flux manager defaults to bootstrap's gotk-components.yaml only. Our
-  // Flux resources live under cluster/k8s and cluster/generated and are packaged into artifacts,
-  // so scan the source manifests for HelmRelease/HelmRepository pins and
-  // image references in Helm values.
+  // The flux manager defaults to bootstrap's gotk-components.yaml only. Scan the
+  // hand-written manifests for HelmRelease/HelmRepository pins and image
+  // references in Helm values. Generated manifests are not committed
+  // (cluster/rendered/README.md), so Renovate cannot see the chart versions
+  // their Python source pins.
   flux: {
     managerFilePatterns: [
-      "/^cluster\\/(k8s|generated)\\/.+\\.ya?ml$/",
+      "/^cluster\\/k8s\\/.+\\.ya?ml$/",
       "/^cluster\\/cdk8s\\/buildbuddy_executor\\/helmrelease\\.yaml$/",
     ],
   },
@@ -27,9 +28,23 @@
   // ImageUpdateAutomation remains the owner of resources carrying an
   // $imagepolicy marker; this manager covers the remaining pins.
   kubernetes: {
-    managerFilePatterns: ["/^cluster\\/(k8s|generated)\\/.+\\.ya?ml$/"],
+    managerFilePatterns: ["/^cluster\\/k8s\\/.+\\.ya?ml$/"],
   },
   customManagers: [
+    {
+      // Third-party images the cluster generator pins as one string literal,
+      // "repository:tag" with an optional "@sha256:..." that may sit in an adjacent
+      // literal. The tag must start with a digit and contain "." or "-", which
+      // keeps "host:port" strings out. An image written any other way (assembled
+      // from parts, digest only, no version in the tag) is not matched.
+      customType: "regex",
+      managerFilePatterns: ["/^cluster\\/cdk8s\\/.+\\.py$/"],
+      matchStrings: [
+        '"(?<depName>(?:[a-z0-9.-]+(?::\\d+)?\\/)?[a-z0-9_-]+(?:[.\\/][a-z0-9_-]+)*):(?<currentValue>v?\\d+[.-][\\w.-]*)(?:"\\s*")?(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?"',
+      ],
+      datasourceTemplate: "docker",
+      depTypeTemplate: "cdk8s_image",
+    },
     {
       // rules_tf keeps its hermetic provider mirror in a nonstandard MODULE.bazel map.
       customType: "regex",
@@ -48,6 +63,9 @@
   },
   ignorePaths: [
     "props/specimens/**",
+    // Test images are fakes; only the generator's own modules carry real pins.
+    "cluster/cdk8s/**/test_*.py",
+    "cluster/cdk8s/**/conftest.py",
     "devinfra/claude/web_env/**",
     // Generated from pyproject.toml; Renovate should update the source instead.
     "requirements_bazel.txt",
@@ -95,6 +113,14 @@
         "kubernetes",
         "helm-values",
       ],
+      matchUpdateTypes: ["major", "minor", "pin", "pinDigest", "digest"],
+      groupName: null,
+      automerge: false,
+      minimumReleaseAge: "3 days",
+    },
+    {
+      description: "Keep cluster generator image updates isolated",
+      matchDepTypes: ["cdk8s_image"],
       matchUpdateTypes: ["major", "minor", "pin", "pinDigest", "digest"],
       groupName: null,
       automerge: false,

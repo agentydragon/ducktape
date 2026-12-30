@@ -14,11 +14,12 @@ not approve a new abstraction, resource owner, authorization grant, or deploymen
 
 ### Deferred: decide image-pin and dependency-update ownership
 
-The pin and update ownership policy is unresolved. Renovate changes are parked until the
-image-pin design is decided. The previously proposed `# renovate:` source annotations and
-branch regeneration workflow are one possible approach, not an approved direction. Decide how
-image pins, source pins, generated output, and update automation fit together before
-changing Renovate or adding cdk8s regeneration.
+The pin and update ownership policy is unresolved. Renovate reads third-party image pins
+written as one string literal in the generator's Python (`renovate.json5`, `cdk8s_image`).
+It does not see Helm chart versions, or images written any other way; those updates come
+from the `update_deps` skill. `# renovate:` source annotations are one possible approach
+for them, not an approved direction. Decide how image pins, source pins, generated output,
+and update automation fit together before extending Renovate further.
 
 Done: the chosen policy identifies each pin's source of truth, update owner, and generated
 output path without creating two writers.
