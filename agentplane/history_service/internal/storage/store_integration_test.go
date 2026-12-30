@@ -643,6 +643,22 @@ func TestBeforeCursorReadsTheNewestEntriesBelowIt(t *testing.T) {
 	}
 }
 
+func TestFoldCanPassAnEntryTooLargeForAnRPCPage(t *testing.T) {
+	store := testStore(t)
+	id := opened(t, store)
+	appendEntries(t, store, id, nativeEntry(1, strings.Repeat("x", maxReadPageBytes+1)), entry(2))
+
+	_, err := store.ReadSelectedPage(t.Context(), id, &historypb.ReadSessionEventsRequest{Limit: 2})
+	assertError(t, err, ErrEntryTooLarge)
+	page, err := store.ReadFoldPage(t.Context(), id, 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cursors(page); !slices.Equal(got, []uint64{1, 2}) {
+		t.Fatalf("fold cursors = %v, want [1 2]", got)
+	}
+}
+
 func TestReadSelectedPageBoundsBytesInBothDirections(t *testing.T) {
 	store := testStore(t)
 	sessionID := opened(t, store)

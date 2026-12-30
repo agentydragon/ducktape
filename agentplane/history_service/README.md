@@ -268,7 +268,7 @@ newest. Each turn reports its first and completion cursors, its status and its r
 kind, counted from the row and block cursor indexes in the listing's snapshot.
 
 `ReadSessionEvents` reads one page of at most 1,000 entries from the window its request selects. Its
-`max_bytes` bounds the serialized `EventEntry` bytes in that page (1 MiB by default, at most 3 MiB);
+`max_bytes` bounds the serialized `EventEntry` bytes in that page (default and maximum: 3 MiB);
 response metadata and requested window context are separate. A page includes the next whole entry
 only when it fits. If the first entry cannot fit, History returns `RESOURCE_EXHAUSTED` with its
 cursor rather than returning an oversized page. `next_after_cursor` and `next_before_cursor` say

@@ -868,7 +868,8 @@ func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCurs
 
 // ReadPageKinds filters before loading raw entries or decompressing blocks.
 func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, kinds []historypb.EventKind) (*historypb.ReadSessionEventsResponse, error) {
-	return s.readWindows(ctx, sessionID, pageRequest{limit: limit, maxBytes: DefaultReadPageBytes, kinds: kinds}, afterWindow(afterCursor))
+	// Internal readers must be able to fold every committed entry, even one larger than an RPC page.
+	return s.readWindows(ctx, sessionID, pageRequest{limit: limit, maxBytes: math.MaxInt, kinds: kinds}, afterWindow(afterCursor))
 }
 
 // afterWindow selects every cursor after afterCursor.
@@ -887,8 +888,11 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 		return nil, err
 	}
 	maxBytes := int(request.GetMaxBytes())
+	if maxBytes > maxReadPageBytes {
+		return nil, invalid("history page")
+	}
 	if maxBytes == 0 {
-		maxBytes = DefaultReadPageBytes
+		maxBytes = maxReadPageBytes
 	}
 	page := pageRequest{limit: int(request.GetLimit()), maxBytes: maxBytes, kinds: request.GetKinds(), view: request.GetView()}
 	switch selected := request.GetSelect().(type) {
@@ -930,11 +934,8 @@ type pageRequest struct {
 	forwardCursor bool
 }
 
-const (
-	// DefaultReadPageBytes keeps ordinary RPCs far below the default gRPC receive limit.
-	DefaultReadPageBytes = 1 << 20
-	maxReadPageBytes     = 3 << 20
-)
+// Leave room for page metadata under the default 4 MiB gRPC receive limit.
+const maxReadPageBytes = 3 << 20
 
 // requests reports whether the request's kinds select the entry.
 func (r pageRequest) requests(entry *eventlogpb.EventEntry) bool {
@@ -1143,7 +1144,7 @@ func pageEntryBytes(entries []*eventlogpb.EventEntry) int {
 // window's settlements and removals.
 func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pageRequest, windowsAt func(*sql.Tx, uint64) ([]cursorWindow, error)) (*historypb.ReadSessionEventsResponse, error) {
 	limit, kinds := request.limit, request.kinds
-	if limit < 1 || limit > 1000 || request.maxBytes < 1 || request.maxBytes > maxReadPageBytes {
+	if limit < 1 || limit > 1000 || request.maxBytes < 1 {
 		return nil, invalid("history page")
 	}
 	for _, kind := range kinds {
