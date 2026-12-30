@@ -1,13 +1,7 @@
 package auth
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
-	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -15,65 +9,16 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/authtest"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpresponse"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
 )
 
-const (
-	oidcTestClientID     = "agentplane-test-client"
-	oidcTestClientSecret = "agentplane-test-client-secret"
-	oidcTestSessionKey   = "agentplane-test-session-key"
-
-	oidcFailureIssuer    = "issuer"
-	oidcFailureAudience  = "audience"
-	oidcFailureParty     = "azp"
-	oidcFailureExpired   = "expired"
-	oidcFailureSubject   = "subject"
-	oidcFailureNonce     = "nonce"
-	oidcFailureSignature = "signature"
-)
-
-type oidcTestIdentity struct {
-	subject  string
-	username string
-}
-
-type oidcAuthorization struct {
-	identity    oidcTestIdentity
-	nonce       string
-	challenge   string
-	redirectURI string
-	failure     string
-	tokenStatus int
-}
-
-type signedOIDCProvider struct {
-	t         *testing.T
-	server    *httptest.Server
-	client    *http.Client
-	issuer    string
-	signing   *rsa.PrivateKey
-	wrongSign *rsa.PrivateKey
-
-	mu                  sync.Mutex
-	nextIdentity        oidcTestIdentity
-	nextFailure         string
-	nextTokenStatus     int
-	lastAuthorization   url.Values
-	lastVerifier        string
-	tokenRequests       int
-	authorizations      map[string]oidcAuthorization
-	exchangeBarrier     int
-	exchangeCount       int
-	exchangesAllArrived chan struct{}
-}
+const oidcTestSessionKey = "agentplane-test-session-key"
 
 type oidcSessionPolicy struct {
 	maxSeconds  int
@@ -90,230 +35,16 @@ type oidcHTTPResponse struct {
 
 type oidcIntegration struct {
 	server   *httptest.Server
-	provider *signedOIDCProvider
+	provider *authtest.Provider
 	auths    []*Auth
 	dbs      []*sql.DB
 	appURL   string
 }
 
-func newSignedOIDCProvider(t *testing.T) *signedOIDCProvider {
-	t.Helper()
-	signing, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrongSigning, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	provider := &signedOIDCProvider{
-		t: t, signing: signing, wrongSign: wrongSigning,
-		nextIdentity:   oidcTestIdentity{subject: "oidc-subject", username: "test-operator"},
-		authorizations: make(map[string]oidcAuthorization),
-	}
-	provider.server = httptest.NewTLSServer(http.HandlerFunc(provider.serveHTTP))
-	provider.issuer = provider.server.URL
-	provider.client = provider.server.Client()
-	provider.client.Timeout = 20 * time.Second
-	provider.client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
-	t.Cleanup(provider.server.Close)
-	return provider
-}
-
-func (p *signedOIDCProvider) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	switch r.URL.Path {
-	case "/.well-known/openid-configuration":
-		writeOIDCTestJSON(w, http.StatusOK, map[string]any{
-			"issuer": p.issuer, "authorization_endpoint": p.issuer + "/authorize",
-			"token_endpoint": p.issuer + "/token", "jwks_uri": p.issuer + "/jwks",
-			"response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"},
-			"id_token_signing_alg_values_supported": []string{"RS256"},
-		})
-	case "/jwks":
-		writeOIDCTestJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{oidcPublicJWK(&p.signing.PublicKey)}})
-	case "/authorize":
-		p.authorize(w, r)
-	case "/token":
-		p.exchange(w, r)
-	default:
-		http.NotFound(w, r)
-	}
-}
-
-func (p *signedOIDCProvider) authorize(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-	if query.Get("response_type") != "code" || query.Get("client_id") != oidcTestClientID ||
-		query.Get("state") == "" || query.Get("nonce") == "" || query.Get("code_challenge_method") != "S256" ||
-		query.Get("code_challenge") == "" || query.Get("redirect_uri") == "" {
-		http.Error(w, "invalid authorization request", http.StatusBadRequest)
-		return
-	}
-	p.mu.Lock()
-	p.lastAuthorization = query
-	code := fmt.Sprintf("authorization-code-%d", len(p.authorizations)+1)
-	p.authorizations[code] = oidcAuthorization{
-		identity: p.nextIdentity, nonce: query.Get("nonce"), challenge: query.Get("code_challenge"),
-		redirectURI: query.Get("redirect_uri"), failure: p.nextFailure, tokenStatus: p.nextTokenStatus,
-	}
-	p.mu.Unlock()
-	callback, err := url.Parse(query.Get("redirect_uri"))
-	if err != nil {
-		http.Error(w, "invalid redirect URI", http.StatusBadRequest)
-		return
-	}
-	callbackQuery := callback.Query()
-	callbackQuery.Set("code", code)
-	callbackQuery.Set("state", query.Get("state"))
-	callback.RawQuery = callbackQuery.Encode()
-	http.Redirect(w, r, callback.String(), http.StatusFound)
-}
-
-func (p *signedOIDCProvider) exchange(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "invalid token request", http.StatusBadRequest)
-		return
-	}
-	code := r.Form.Get("code")
-	verifier := r.Form.Get("code_verifier")
-	p.mu.Lock()
-	authorization, exists := p.authorizations[code]
-	p.lastVerifier = verifier
-	p.tokenRequests++
-	barrier := p.exchangeBarrier
-	if barrier > 0 {
-		p.exchangeCount++
-		if p.exchangeCount == barrier {
-			close(p.exchangesAllArrived)
-		}
-	}
-	arrived := p.exchangesAllArrived
-	p.mu.Unlock()
-	if !exists {
-		writeOIDCTestJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
-		return
-	}
-	if authorization.tokenStatus != 0 {
-		writeOIDCTestJSON(w, authorization.tokenStatus, map[string]string{
-			"error": "provider_refused", "error_description": "test-private-provider-response",
-		})
-		return
-	}
-	if r.Form.Get("grant_type") != "authorization_code" || r.Form.Get("redirect_uri") != authorization.redirectURI ||
-		!validClientAuthentication(r, oidcTestClientID, oidcTestClientSecret) ||
-		!validPKCE(verifier, authorization.challenge) {
-		writeOIDCTestJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
-		return
-	}
-	if barrier > 0 {
-		select {
-		case <-arrived:
-		case <-r.Context().Done():
-			return
-		case <-time.After(15 * time.Second):
-			p.t.Errorf("token requests did not reach callback barrier of %d", barrier)
-			http.Error(w, "test callback barrier timed out", http.StatusGatewayTimeout)
-			return
-		}
-	}
-	idToken, err := p.signIDToken(authorization)
-	if err != nil {
-		p.t.Errorf("sign test ID token: %v", err)
-		http.Error(w, "test token signing failed", http.StatusInternalServerError)
-		return
-	}
-	writeOIDCTestJSON(w, http.StatusOK, map[string]any{
-		"access_token": "test-access-token", "refresh_token": "test-refresh-token",
-		"token_type": "Bearer", "expires_in": 3600, "id_token": idToken,
-	})
-}
-
-func (p *signedOIDCProvider) signIDToken(authorization oidcAuthorization) (string, error) {
-	claims := map[string]any{
-		"iss": p.issuer, "sub": authorization.identity.subject, "aud": oidcTestClientID,
-		"azp": oidcTestClientID, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
-		"nonce": authorization.nonce, "preferred_username": authorization.identity.username,
-	}
-	key := p.signing
-	switch authorization.failure {
-	case oidcFailureIssuer:
-		claims["iss"] = "https://wrong-issuer.invalid"
-	case oidcFailureAudience:
-		claims["aud"] = "wrong-client"
-	case oidcFailureParty:
-		claims["azp"] = "wrong-client"
-	case oidcFailureExpired:
-		claims["exp"] = time.Now().Add(-time.Minute).Unix()
-	case oidcFailureSubject:
-		claims["sub"] = ""
-	case oidcFailureNonce:
-		claims["nonce"] = "wrong-nonce"
-	case oidcFailureSignature:
-		key = p.wrongSign
-	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
-		(&jose.SignerOptions{}).WithHeader(jose.HeaderKey("kid"), "oidc-test-key"))
-	if err != nil {
-		return "", err
-	}
-	return jwt.Signed(signer).Claims(claims).Serialize()
-}
-
-func (p *signedOIDCProvider) setNext(identity oidcTestIdentity, failure string, tokenStatus int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.nextIdentity, p.nextFailure, p.nextTokenStatus = identity, failure, tokenStatus
-}
-
-func (p *signedOIDCProvider) setExchangeBarrier(count int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.exchangeBarrier = count
-	p.exchangeCount = 0
-	p.exchangesAllArrived = make(chan struct{})
-}
-
-func (p *signedOIDCProvider) authorizationParameters() url.Values {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.lastAuthorization
-}
-
-func (p *signedOIDCProvider) verifier() string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.lastVerifier
-}
-
-func validClientAuthentication(r *http.Request, clientID, clientSecret string) bool {
-	id, secret, ok := r.BasicAuth()
-	if ok {
-		return id == clientID && secret == clientSecret
-	}
-	return r.Form.Get("client_id") == clientID && r.Form.Get("client_secret") == clientSecret
-}
-
-func validPKCE(verifier, challenge string) bool {
-	if len(verifier) < 43 || len(verifier) > 128 {
-		return false
-	}
-	sum := sha256.Sum256([]byte(verifier))
-	return base64.RawURLEncoding.EncodeToString(sum[:]) == challenge
-}
-
-func oidcPublicJWK(key *rsa.PublicKey) jose.JSONWebKey {
-	return jose.JSONWebKey{Key: key, KeyID: "oidc-test-key", Algorithm: string(jose.RS256), Use: "sig"}
-}
-
-func writeOIDCTestJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
-}
-
 func newOIDCIntegration(t *testing.T, replicas int, policy oidcSessionPolicy) *oidcIntegration {
 	t.Helper()
 	_, baseDB, dsn := integrationDB(t)
-	provider := newSignedOIDCProvider(t)
+	provider := authtest.NewProvider(t)
 	var handlers []http.Handler
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		index := 0
@@ -341,12 +72,12 @@ func newOIDCIntegration(t *testing.T, replicas int, policy oidcSessionPolicy) *o
 		}
 		config := Config{
 			OIDC: &OIDCConfig{
-				Issuer: provider.issuer, ClientID: oidcTestClientID, ClientSecret: oidcTestClientSecret,
+				Issuer: provider.Issuer(), ClientID: authtest.ClientID, ClientSecret: authtest.ClientSecret,
 				SessionSecret: oidcTestSessionKey, PublicBaseURL: server.URL,
 				SessionMaxSeconds: policy.maxSeconds, SessionIdleSeconds: policy.idleSeconds,
 				SessionActivityStepSeconds: policy.stepSeconds,
 			},
-			Database: db, HTTPClient: provider.client,
+			Database: db, HTTPClient: provider.Client(),
 		}
 		a, err := New(config)
 		if err != nil {
@@ -414,25 +145,7 @@ func (f *oidcIntegration) beginLogin(t *testing.T, client *http.Client, replica 
 	if loginURL == "" {
 		t.Fatal("login did not redirect to the identity provider")
 	}
-	return f.provider.authorizationRedirect(t, loginURL), responseCookie(t, response, f.auths[0].cfg.OIDC.CookieName())
-}
-
-func (p *signedOIDCProvider) authorizationRedirect(t *testing.T, authorizationURL string) string {
-	t.Helper()
-	response, err := p.client.Get(authorizationURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusFound {
-		body, _ := io.ReadAll(response.Body)
-		t.Fatalf("provider authorization status = %d, want 302: %s", response.StatusCode, body)
-	}
-	callback := response.Header.Get("Location")
-	if callback == "" {
-		t.Fatal("provider authorization response omitted callback URL")
-	}
-	return callback
+	return f.provider.AuthorizationRedirect(t, loginURL), responseCookie(t, response, f.auths[0].cfg.OIDC.CookieName())
 }
 
 func responseCookie(t *testing.T, response oidcHTTPResponse, name string) *http.Cookie {
@@ -496,7 +209,7 @@ func TestSignedOIDCLoginUsesPKCEAndRotatesCookie(t *testing.T) {
 	f := newOIDCIntegration(t, 1, oidcSessionPolicy{})
 	client := f.browser(t)
 	callbackURL, pendingCookie := f.beginLogin(t, client, "replica-a")
-	query := f.provider.authorizationParameters()
+	query := f.provider.AuthorizationParameters()
 	if query.Get("code_challenge_method") != "S256" || query.Get("code_challenge") == "" || query.Get("nonce") == "" || query.Get("state") == "" {
 		t.Fatalf("authorization parameters = %v, want state, nonce, and S256 PKCE", query)
 	}
@@ -507,7 +220,7 @@ func TestSignedOIDCLoginUsesPKCEAndRotatesCookie(t *testing.T) {
 	}
 	pending := stored.PendingLogins
 	attempt, exists := pending[query.Get("state")]
-	if len(pending) != 1 || !exists || attempt.Nonce != query.Get("nonce") || !validPKCE(attempt.CodeVerifier, query.Get("code_challenge")) {
+	if len(pending) != 1 || !exists || attempt.Nonce != query.Get("nonce") || !authtest.ValidPKCE(attempt.CodeVerifier, query.Get("code_challenge")) {
 		t.Fatalf("stored pending login = %+v, want provider-bound nonce and verifier", pending)
 	}
 	callback := f.request(t, client, "replica-a", http.MethodGet, callbackURL, nil)
@@ -531,10 +244,10 @@ func TestSignedOIDCLoginUsesPKCEAndRotatesCookie(t *testing.T) {
 		FROM operator_browser_session WHERE id=$1`, loggedInID).Scan(&issuer, &subject, &username, &accessToken, &refreshToken); err != nil {
 		t.Fatal(err)
 	}
-	if issuer.String != f.provider.issuer || subject.String != "oidc-subject" || username.String != "test-operator" || accessToken.Valid || refreshToken.Valid {
+	if issuer.String != f.provider.Issuer() || subject.String != "oidc-subject" || username.String != "test-operator" || accessToken.Valid || refreshToken.Valid {
 		t.Fatalf("stored operator identity/tokens = (%+v, %+v, %+v, %+v, %+v)", issuer, subject, username, accessToken, refreshToken)
 	}
-	if verifier := f.provider.verifier(); verifier == "" || !validPKCE(verifier, query.Get("code_challenge")) {
+	if verifier := f.provider.Verifier(); verifier == "" || !authtest.ValidPKCE(verifier, query.Get("code_challenge")) {
 		t.Fatalf("provider received code verifier %q that does not match the authorization challenge", verifier)
 	}
 	assertLoggedIn(t, f, client, "replica-a", "test-operator", "oidc-subject")
@@ -555,21 +268,21 @@ func TestSignedOIDCLoginUsesPKCEAndRotatesCookie(t *testing.T) {
 func TestSignedOIDCRejectsInvalidClaimsAndState(t *testing.T) {
 	for _, test := range []struct {
 		name    string
-		failure string
+		failure authtest.Failure
 		state   bool
 	}{
-		{name: "issuer", failure: oidcFailureIssuer},
-		{name: "audience", failure: oidcFailureAudience},
-		{name: "azp", failure: oidcFailureParty},
-		{name: "signature", failure: oidcFailureSignature},
-		{name: "expired ID token", failure: oidcFailureExpired},
-		{name: "empty subject", failure: oidcFailureSubject},
-		{name: "nonce", failure: oidcFailureNonce},
+		{name: "issuer", failure: authtest.FailureIssuer},
+		{name: "audience", failure: authtest.FailureAudience},
+		{name: "azp", failure: authtest.FailureParty},
+		{name: "signature", failure: authtest.FailureSignature},
+		{name: "expired ID token", failure: authtest.FailureExpired},
+		{name: "empty subject", failure: authtest.FailureSubject},
+		{name: "nonce", failure: authtest.FailureNonce},
 		{name: "state", state: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newOIDCIntegration(t, 1, oidcSessionPolicy{})
-			f.provider.setNext(oidcTestIdentity{subject: "oidc-subject", username: "test-operator"}, test.failure, 0)
+			f.provider.SetNext(authtest.Identity{Subject: "oidc-subject", Username: "test-operator"}, test.failure, 0)
 			client := f.browser(t)
 			callbackURL, _ := f.beginLogin(t, client, "replica-a")
 			if test.state {
@@ -592,7 +305,7 @@ func TestSignedOIDCRejectsInvalidClaimsAndState(t *testing.T) {
 
 func TestSignedOIDCTokenEndpointRefusalDoesNotLeakProviderResponse(t *testing.T) {
 	f := newOIDCIntegration(t, 1, oidcSessionPolicy{})
-	f.provider.setNext(oidcTestIdentity{subject: "oidc-subject", username: "test-operator"}, "", http.StatusForbidden)
+	f.provider.SetNext(authtest.Identity{Subject: "oidc-subject", Username: "test-operator"}, "", http.StatusForbidden)
 	client := f.browser(t)
 	callbackURL, _ := f.beginLogin(t, client, "replica-a")
 	response := f.request(t, client, "replica-a", http.MethodGet, callbackURL, nil)
@@ -719,7 +432,7 @@ func TestOIDCSessionIdleAbsoluteExpiryAndActivityStep(t *testing.T) {
 func TestOIDCCallbackAndTwoOperatorsWorkAcrossReplicas(t *testing.T) {
 	f := newOIDCIntegration(t, 2, oidcSessionPolicy{})
 	first := f.browser(t)
-	f.provider.setNext(oidcTestIdentity{subject: "subject-a", username: "operator-a"}, "", 0)
+	f.provider.SetNext(authtest.Identity{Subject: "subject-a", Username: "operator-a"}, "", 0)
 	callbackA, _ := f.beginLogin(t, first, "replica-a")
 	if response := f.request(t, first, "replica-b", http.MethodGet, callbackA, nil); response.status != http.StatusSeeOther {
 		t.Fatalf("replica-b callback for replica-a login = %d: %s", response.status, response.body)
@@ -727,7 +440,7 @@ func TestOIDCCallbackAndTwoOperatorsWorkAcrossReplicas(t *testing.T) {
 	assertLoggedIn(t, f, first, "replica-a", "operator-a", "subject-a")
 
 	second := f.browser(t)
-	f.provider.setNext(oidcTestIdentity{subject: "subject-b", username: "operator-b"}, "", 0)
+	f.provider.SetNext(authtest.Identity{Subject: "subject-b", Username: "operator-b"}, "", 0)
 	callbackB, _ := f.beginLogin(t, second, "replica-b")
 	if response := f.request(t, second, "replica-a", http.MethodGet, callbackB, nil); response.status != http.StatusSeeOther {
 		t.Fatalf("replica-a callback for replica-b login = %d: %s", response.status, response.body)
@@ -767,7 +480,7 @@ func TestConcurrentCrossReplicaCallbacksConsumePendingLoginOnce(t *testing.T) {
 	first, second := f.browser(t), f.browser(t)
 	callbackURL, pendingCookie := f.beginLogin(t, first, "replica-a")
 	setBrowserCookie(t, second, f.appURL, pendingCookie)
-	f.provider.setExchangeBarrier(2)
+	f.provider.SetExchangeBarrier(2)
 
 	type callbackResult struct {
 		status int

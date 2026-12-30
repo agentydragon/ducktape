@@ -248,6 +248,7 @@ type generatedDispatcherService struct {
 	unaryCanceled chan struct{}
 	watchStarted  chan struct{}
 	watchCanceled chan struct{}
+	watchRefusal  codes.Code
 }
 
 type generatedMetadataDispatcherService struct {
@@ -267,7 +268,13 @@ func (s *generatedDispatcherService) GetDispatch(ctx context.Context, request *d
 }
 
 func (s *generatedDispatcherService) WatchDispatches(_ *dispatcherpb.WatchDispatchesRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchDispatchesResponse]) error {
+	if s.watchRefusal != codes.OK {
+		return status.Error(s.watchRefusal, "test refusal")
+	}
 	if s.watchStarted != nil {
+		if err := stream.Send(&dispatcherpb.WatchDispatchesResponse{Frame: &dispatcherpb.WatchDispatchesResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
+			return err
+		}
 		close(s.watchStarted)
 		<-stream.Context().Done()
 		close(s.watchCanceled)
@@ -600,14 +607,20 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 	defer cancel()
 	watch := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName)
 	watchDone := make(chan struct{})
+	caughtUp := make(chan struct{})
 	go func() {
 		if stream, err := watch.CallServerStream(ctx, connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{})); err == nil {
 			defer stream.Close()
+			if stream.Receive() && stream.Msg().GetCaughtUp() != nil {
+				close(caughtUp)
+			}
 			stream.Receive()
 		}
 		close(watchDone)
 	}()
 	channeltest.ClosedWithin(t, time.Second, service.watchStarted, "generated stream start")
+	// The facade flushes each frame while the upstream waits for its next write.
+	channeltest.ClosedWithin(t, time.Second, caughtUp, "caught_up before the next upstream write")
 	select {
 	case <-service.watchCanceled:
 		t.Fatal("unary timeout incorrectly bounded the generated stream")
@@ -616,4 +629,24 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 	cancel()
 	channeltest.ClosedWithin(t, time.Second, service.watchCanceled, "generated stream cancellation")
 	channeltest.ClosedWithin(t, time.Second, watchDone, "stream handler completion after cancellation")
+}
+
+// An upstream refusal ends the browser's watch with the same code.
+func TestGeneratedDispatcherWatchRefusalKeepsItsCode(t *testing.T) {
+	for _, code := range []codes.Code{codes.Unauthenticated, codes.OutOfRange} {
+		t.Run(code.String(), func(t *testing.T) {
+			server := grpc.NewServer()
+			dispatcherpb.RegisterSessionDispatcherServiceServer(server, &generatedDispatcherService{watchRefusal: code})
+			proxy := connectTestServer(t, appFacadesForTest(t, grpcserver.Serve(t, server), &appconfig.Settings{}).DispatcherHTTP, "")
+			watch := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName)
+			stream, err := watch.CallServerStream(t.Context(), connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.Close()
+			if stream.Receive() || connect.CodeOf(stream.Err()) != connect.Code(code) {
+				t.Fatalf("watch: %v, %v; want %v", stream.Msg(), stream.Err(), code)
+			}
+		})
+	}
 }
