@@ -2,6 +2,7 @@ package companion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -10,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -239,6 +242,50 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 	}
 }
 
+func TestExecutorExitDoesNotWaitForAnEscapedOutputHolder(t *testing.T) {
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "control.sock")
+	binary := filepath.Join(dir, "fake-native")
+	holder, exit := filepath.Join(dir, "holder-pid"), filepath.Join(dir, "exit")
+	// The holder keeps the executor's output pipes open, ignores TERM and outlives the executor.
+	script := "#!/bin/sh\n" +
+		"setsid /bin/sh -c 'echo $$ > \"$HOLDER_FILE.tmp\"; mv \"$HOLDER_FILE.tmp\" \"$HOLDER_FILE\"; trap \"\" TERM; while :; do sleep 1; done' &\n" +
+		"while [ ! -e \"$EXIT_FILE\" ]; do sleep 0.01; done\n"
+	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, client, _ := startCompanion(t, Config{Socket: socket, Binary: binary, CodexBinary: binary, Listen: "ws://127.0.0.1:4501"})
+	stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
+		Environment: map[string]string{"PATH": "/usr/bin:/bin", "HOLDER_FILE": holder, "EXIT_FILE": exit},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := stream.Recv()
+	if err != nil || claim.GetGeneration() == "" {
+		t.Fatalf("claim = %+v, %v", claim, err)
+	}
+	eventually.PathExists(t, holder, 10*time.Millisecond, 5*time.Second)
+	recorded, err := os.ReadFile(holder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(recorded)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exit, []byte("exit"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Recv(); err != io.EOF {
+		t.Fatalf("exited executor stream = %v, want EOF", err)
+	}
+	waitForIdle(t, client, claim.GetGeneration())
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("escaped output holder %d after the fence: %v, want it gone", pid, err)
+	}
+}
+
 func waitForIdle(t *testing.T, client controlpb.CompanionControlServiceClient, previous string) *controlpb.InspectResponse {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -311,16 +358,16 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 	}
 }
 
-func TestCommandPassesClaimedShell(t *testing.T) {
+func TestCommandPassesClaimedShellAndLimits(t *testing.T) {
 	c := &companionControl{config: Config{Binary: "/bin/executor"}, executor: executorEndpoint{url: "ws://127.0.0.1:4501"}}
-	command, files, err := c.command(&controlpb.ClaimRequest{Implementation: "native", ShellName: "bash", ShellPath: "/run/current-system/sw/bin/bash"})
+	command, files, err := c.command(&controlpb.ClaimRequest{Implementation: "native", ShellName: "bash", ShellPath: "/run/current-system/sw/bin/bash", LimitsJson: `{"native":{"max_sessions":3}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range files {
 		defer f.Close()
 	}
-	want := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/run/current-system/sw/bin/bash"}
+	want := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/run/current-system/sw/bin/bash", "--limits-json", `{"native":{"max_sessions":3}}`}
 	if !slices.Equal(command, want) {
 		t.Fatalf("command = %q, want %q", command, want)
 	}

@@ -256,6 +256,29 @@ func TestReclaimOnlyClosedMatchingProcess(t *testing.T) {
 	}
 }
 
+func TestSessionProcessLimitRefusesOnlyThatSessionsNextStart(t *testing.T) {
+	limits := DefaultLimits()
+	limits.MaxProcessesPerSession = 1
+	server, err := NewWithLimits(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	full, _ := server.OpenSession("")
+	other, _ := server.OpenSession("")
+	cwd := (&url.URL{Scheme: "file", Path: t.TempDir()}).String()
+	if err := full.Start(StartRequest{ProcessID: "first", Argv: []string{"/bin/cat"}, Cwd: cwd, PipeStdin: true}); err != nil {
+		t.Fatal(err)
+	}
+	excess := StartRequest{ProcessID: "second", Argv: []string{"/bin/true"}, Cwd: cwd}
+	if err := full.Start(excess); err == nil {
+		t.Fatal("started a process beyond the Session's limit")
+	}
+	if err := other.Start(excess); err != nil {
+		t.Fatalf("another Session's start = %v, want its own process budget", err)
+	}
+}
+
 func TestWriteIDAccountingAndCleanup(t *testing.T) {
 	server := New()
 	defer server.Close()

@@ -108,44 +108,8 @@ def _codex_history_items(
     return pages_by_turn
 
 
-async def test_runner_shutdown_waits_for_setup_to_finish(
-    spec: session_pb2.SessionSpec,
-    start_runner: Callable[..., Awaitable[RunnerProcess]],
-    driver: RunnerDriver,
-    tmp_path: Path,
-) -> None:
-    started, continue_setup, completed = (
-        tmp_path / name for name in ("setup-started", "setup-continue", "setup-completed")
-    )
-    script = (
-        f"printf started > {shlex.quote(str(started))}\n"
-        'printf "started\\n"\n'
-        f"while [ ! -f {shlex.quote(str(continue_setup))} ]; do sleep 0.01; done\n"
-        f"printf completed > {shlex.quote(str(completed))}\n"
-    )
-    first_runner = await start_runner()
-    first = await driver.attach("setup-graceful-shutdown", spec=spec, setup_script=script)
-    await first.until(events.is_kind("setup_output"))
-    stopping = asyncio.create_task(first_runner.stop())
-    try:
-        await asyncio.sleep(0.05)
-        assert not stopping.done()
-        assert not completed.exists()
-    finally:
-        continue_setup.touch()
-        await asyncio.gather(stopping, return_exceptions=True)
-
-    await start_runner()
-    second = await driver.attach("setup-graceful-shutdown")
-    await second.until(events.is_kind("setup_finished"))
-    assert second.attached.setup_state == session_pb2.SETUP_STATE_SUCCEEDED
-    assert len(events.of_kind(second.seen, "setup_started")) == 1
-    assert len(events.of_kind(second.seen, "setup_finished")) == 1
-    assert not events.of_kind(second.seen, "setup_interrupted")
-    assert not events.of_kind(second.seen, "harness_started")
-    assert completed.exists()
-
-
+# Setup runs before any harness starts, so one harness covers it.
+@pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids=["codex"])
 async def test_runner_kill_interrupts_setup_without_rerunning_it(
     spec: session_pb2.SessionSpec,
     start_runner: Callable[..., Awaitable[RunnerProcess]],

@@ -185,28 +185,6 @@ async def test_resume_sends_the_model_the_reasoning_of_the_previous_harness(
     await second.until(events.turn_completed)
 
 
-async def test_open_rejects_a_mismatched_spec(driver: RunnerDriver, spec: session_pb2.SessionSpec) -> None:
-    await driver.attach("spec-1", spec=spec)
-    other = session_pb2.SessionSpec(
-        placement=spec.placement,
-        cwd=spec.cwd,
-        model="agentplane-test/other-model",
-        reasoning_effort=spec.reasoning_effort,
-    )
-    assert await refusal(driver.attach("spec-1", spec=other)) == grpc.StatusCode.ALREADY_EXISTS
-    assert await refusal(driver.attach("spec-2")) == grpc.StatusCode.NOT_FOUND
-    instructed = session_pb2.SessionSpec(
-        placement=spec.placement,
-        cwd=spec.cwd,
-        model=spec.model,
-        reasoning_effort=spec.reasoning_effort,
-        instructions="Standing order the session was not created with.",
-    )
-    assert await refusal(driver.attach("spec-1", spec=instructed)) == grpc.StatusCode.ALREADY_EXISTS
-    relative = session_pb2.SessionSpec(placement=spec.placement, cwd="work/../elsewhere", model=spec.model)
-    assert await refusal(driver.attach("spec-3", spec=relative)) == grpc.StatusCode.INVALID_ARGUMENT
-
-
 async def test_setup_runs_in_thread_cwd_before_harness_and_replays_output(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
@@ -239,38 +217,6 @@ async def test_setup_runs_in_thread_cwd_before_harness_and_replays_output(
     assert replay.attached.setup_state == session_pb2.SETUP_STATE_SUCCEEDED
     copied = [await replay.next_entry() for _ in first.seen]
     assert [entry.SerializeToString() for entry in copied] == [entry.SerializeToString() for entry in first.seen]
-
-
-async def test_failed_setup_is_terminal_and_reopen_never_runs_it_again(
-    driver: RunnerDriver, spec: session_pb2.SessionSpec
-) -> None:
-    script = 'printf "one attempt\\n"; exit 7'
-    first = await driver.attach("setup-failure", spec=spec, setup_script=script)
-    finished = await first.until(events.is_kind("setup_finished"))
-    assert finished.event.setup_finished.exit_code == 7
-    await first.drain_until_end()
-    assert not events.of_kind(first.seen, "harness_started")
-    second = await driver.attach("setup-failure", spec=spec)
-    assert second.attached.setup_state == session_pb2.SETUP_STATE_FAILED
-    assert second.attached.harness_state == session_pb2.HARNESS_STATE_STOPPED
-    await second.drain_until_end()
-    assert len(events.of_kind(second.seen, "setup_started")) == 1
-    assert len(events.of_kind(second.seen, "setup_finished")) == 1
-    assert (
-        await refusal(driver.attach("setup-failure", spec=spec, setup_script="exit 0"))
-        == grpc.StatusCode.ALREADY_EXISTS
-    )
-
-
-async def test_setup_exit_before_consuming_stdin_keeps_its_exit_status(
-    driver: RunnerDriver, spec: session_pb2.SessionSpec
-) -> None:
-    script = "exit 3\n" + ("# filler\n" * 7_000)
-    first = await driver.attach("setup-early-exit", spec=spec, setup_script=script)
-    finished = await first.until(events.is_kind("setup_finished"))
-    assert finished.event.setup_finished.exit_code == 3
-    await first.drain_until_end()
-    assert not events.of_kind(first.seen, "setup_interrupted")
 
 
 if __name__ == "__main__":

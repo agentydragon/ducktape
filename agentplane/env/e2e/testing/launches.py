@@ -248,7 +248,6 @@ def command(
                 ),
                 implementation=config.executor_implementation,
                 placement="direct",
-                limits=config.executor_limits,
             )
             if config.executor_url is not None
             else None,
