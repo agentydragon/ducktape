@@ -490,17 +490,6 @@ spec:
           name: langfuse-seaweedfs-credentials
       storageProvider: s3
 ---
-apiVersion: seaweed.seaweedfs.com/v1
-kind: S3Identity
-metadata:
-  name: langfuse-archive
-  namespace: langfuse
-spec:
-  reclaimPolicy: Delete
-  seaweedRef:
-    name: seaweedfs
-    namespace: seaweedfs
----
 apiVersion: v1
 kind: ConfigMap
 metadata:
