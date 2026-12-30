@@ -219,7 +219,7 @@ def _folded_body(
         .lower()
     )
     indexed = {
-        chunk.chunk_index: chunk.text
+        chunk.chunk_index: chunk.content.decode()
         for chunk in chunks
         if chunk.projection_epoch == reference.projection_epoch
         and chunk.owner_cursor == reference.owner_cursor

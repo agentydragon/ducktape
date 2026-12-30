@@ -224,7 +224,7 @@ func TestProjectorResumesInsideCompactedActiveItem(t *testing.T) {
 	for f.fold(t, id, held).ThroughCursor < last {
 	}
 	var text string
-	if err := f.db.QueryRowContext(t.Context(), `SELECT string_agg(text::jsonb #>> '{}','' ORDER BY chunk_index)
+	if err := f.db.QueryRowContext(t.Context(), `SELECT string_agg(content, ''::bytea ORDER BY chunk_index)
 		FROM session_view_payload_chunk WHERE session_id=$1 AND field='text'`, id).Scan(&text); err != nil {
 		t.Fatal(err)
 	}

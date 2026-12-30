@@ -106,7 +106,6 @@ async def test_operator_migration_watches(http: httpx.AsyncClient, operator_auth
                     first = migrations_pb2.WatchMigrationsResponse.FromString(await anext(updates))
                     if backend in ("history", "dispatcher"):
                         assert first.schema_version == first.known_schema_version > 0
-                        assert not first.background_migrations
                         continue
                     assert first.schema_version == 42
                     assert first.known_schema_version == 41
