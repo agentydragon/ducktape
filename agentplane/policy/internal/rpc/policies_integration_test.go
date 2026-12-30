@@ -115,6 +115,29 @@ func TestLlmRoutePolicy(t *testing.T) {
 	wantCode(t, "repeated route", err, codes.InvalidArgument)
 }
 
+func TestEnvironmentPolicyAcceptsEveryOperation(t *testing.T) {
+	f := openPolicyFixture(t)
+	environment := &resourcepb.EnvironmentAccess{
+		Operations: []resourcepb.EnvironmentAccess_Operation{
+			resourcepb.EnvironmentAccess_OPERATION_READ,
+			resourcepb.EnvironmentAccess_OPERATION_RESUME,
+			resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION,
+			resourcepb.EnvironmentAccess_OPERATION_SUSPEND,
+			resourcepb.EnvironmentAccess_OPERATION_CONFIGURE,
+		},
+		Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
+	}
+	request := &policypb.CreatePolicySetRequest{Name: "test-environment-operations", IdempotencyKey: "operations", Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: environment}}}}}
+	result, err := f.provider.CreatePolicySet(t.Context(), request)
+	if err != nil || !proto.Equal(result.GetPolicySet().GetSpec().GetGrants()[0].GetEnvironment(), environment) {
+		t.Fatalf("environment set: %v, %v", result, err)
+	}
+	request.Name, request.IdempotencyKey = "test-repeated-operation", "repeated"
+	environment.Operations = []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_SUSPEND, resourcepb.EnvironmentAccess_OPERATION_SUSPEND}
+	_, err = f.provider.CreatePolicySet(t.Context(), request)
+	wantCode(t, "repeated operation", err, codes.InvalidArgument)
+}
+
 func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)

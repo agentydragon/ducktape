@@ -83,8 +83,8 @@ type SessionAccess struct {
 type EnvironmentAccess struct {
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=3
-	// +kubebuilder:validation:items:Enum=OPERATION_READ;OPERATION_RESUME;OPERATION_BIND_SESSION
+	// +kubebuilder:validation:MaxItems=5
+	// +kubebuilder:validation:items:Enum=OPERATION_READ;OPERATION_RESUME;OPERATION_BIND_SESSION;OPERATION_SUSPEND;OPERATION_CONFIGURE
 	Operations []string `json:"operations"`
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=256

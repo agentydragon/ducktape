@@ -38,6 +38,8 @@ selector whose fields all match the current Environment.
 | `read`         | Inventory across Identities. An Identity already reads its own Environments.                  |
 | `resume`       | Explicit resume, independently of read. An Identity cannot override an operator stop.         |
 | `bind_session` | Use the selected Environment for Session placement. The Session keeps its execution Identity. |
+| `suspend`      | Suspend the Environment. Sessions running in it stop with it.                                 |
+| `configure`    | Change whether a message resumes the Environment and when it suspends itself while idle.      |
 
 For a fresh native **or** central Session, [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
 requires an Identity caller to have both `bind_session` on the live Environment
