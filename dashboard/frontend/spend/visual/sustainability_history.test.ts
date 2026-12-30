@@ -87,6 +87,10 @@ for (const viewport of [desktop, phone, narrowPhone]) {
 
 visual("sustainability-history-tooltip-on-touch", { ...phone, hasTouch: true }, async (page) => {
   const { canvas } = await openHistory(page, "single_point");
+  // After a tap, headless shell sends a mouse-leave that full Chromium doesn't. The chart would close its tooltip.
+  await canvas.evaluate((element) =>
+    element.addEventListener("mouseout", (event) => event.stopImmediatePropagation(), { capture: true })
+  );
   await canvas.tap();
   await expectTooltip(page.getByRole("tooltip", { name: "History ending October 14, 2026" }));
 });
