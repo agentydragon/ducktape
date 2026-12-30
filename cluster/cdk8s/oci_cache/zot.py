@@ -1,8 +1,7 @@
 """The Zot OCI pull-through cache: its Namespace, persistent volume, Deployment
 (Zot plus the nginx basic-auth sidecar), Service, HTTPRoute and ServiceMonitor.
 
-Hand-written beside the generated output (cluster/k8s/oci-cache): `kustomization.yaml`
-(its configMapGenerator renders `config.json` and `public-auth-proxy.conf`) and
+Hand-written beside this module: `config.json`, `public-auth-proxy.conf` and
 `puller-credential.sops.yaml`.
 """
 
@@ -16,8 +15,9 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.flux import ConfigMapArgs, GeneratorOptions, write_kustomization
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
@@ -27,6 +27,8 @@ from cluster.cdk8s.volume_claim import volume_claim
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/oci-cache"
 _NAMESPACE = "oci-cache"
 _NAME = "zot"
+_ZOT_CONFIG_MAP = "oci-cache-zot-config"
+_PROXY_CONFIG_MAP = "oci-cache-public-auth-proxy"
 _PODS = Pods.for_app(namespace=_NAMESPACE, name=_NAME)
 # Zot's plain-HTTP registry on the `oci-cache` Service, where in-cluster Docker mirrors point.
 HTTP = ServiceRef(name=_NAMESPACE, port=Port(name="http", number=80), pods=_PODS, target_port=5000)
@@ -141,10 +143,9 @@ def _deployment(chart: Chart) -> None:
                         ),
                     ],
                     volumes=[
-                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name="oci-cache-zot-config")),
+                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=_ZOT_CONFIG_MAP)),
                         k8s.Volume(
-                            name="public-auth-config",
-                            config_map=k8s.ConfigMapVolumeSource(name="oci-cache-public-auth-proxy"),
+                            name="public-auth-config", config_map=k8s.ConfigMapVolumeSource(name=_PROXY_CONFIG_MAP)
                         ),
                         k8s.Volume(
                             name="public-auth",
@@ -221,4 +222,19 @@ def chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
-    write_charts(root, OUTPUT_DIR, chart)
+    zot_config = copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/oci_cache/config.json")
+    proxy_config = copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/oci_cache/public-auth-proxy.conf")
+    write_kustomization(
+        root / OUTPUT_DIR,
+        namespace=_NAMESPACE,
+        resources=[
+            write_charts(root, OUTPUT_DIR, chart),
+            copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/oci_cache/puller-credential.sops.yaml"),
+        ],
+        # Stable names; Reloader (`autoReloadAll`, cluster/cdk8s/reloader.py) restarts Zot on config change.
+        generator_options=GeneratorOptions(disable_name_suffix_hash=True),
+        config_map_generator=[
+            ConfigMapArgs(name=_ZOT_CONFIG_MAP, namespace=None, files=[zot_config]),
+            ConfigMapArgs(name=_PROXY_CONFIG_MAP, namespace=None, files=[proxy_config]),
+        ],
+    )

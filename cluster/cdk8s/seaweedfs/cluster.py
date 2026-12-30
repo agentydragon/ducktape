@@ -90,7 +90,8 @@ from seaweed_seaweed_crds.com.seaweedfs.seaweed import (
 )
 
 from cluster.cdk8s import node_scheduling, piraeus_storage, stateful_infra
-from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.flux import write_kustomization
+from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.seaweedfs import filer_db, namespace, s3_config
 from cluster.cdk8s.seaweedfs.endpoints import CLUSTER_NAME, FILER_LOG_PURGE, MASTER_METRICS_PORT, VOLUME_METRICS_PORT
@@ -681,4 +682,13 @@ def chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
-    write_charts(root, OUTPUT_DIR, chart, s3_config.chart, filer_db.chart, stateful_infra.priority_class_chart)
+    write_kustomization(
+        root / OUTPUT_DIR,
+        resources=[
+            write_charts(root, OUTPUT_DIR, chart, s3_config.chart, filer_db.chart, stateful_infra.priority_class_chart),
+            copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/seaweedfs/seaweedfs-filer-db-ssd-creds.sops.yaml"),
+            # Contains only the SOPS Secret: the admin's S3 credentials. Tenants' S3Identity and
+            # S3Credentials objects live with their Bucket.
+            copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/seaweedfs/identities/admin.sops.yaml"),
+        ],
+    )

@@ -16,7 +16,7 @@ topologies.
   unset. These settings describe the hosted path; they do not configure a local
   BuildBuddy server.
 - [Ordinary CI](../../ci/README.md#where-bazel-ci-runs-tests) already routes `test_vm` to self-hosted `kvm-vm` workers connected to [BuildBuddy Cloud](../kvm/worker/executor.yaml). Both recycle Docker runners inside KubeVirt VMs. The [manual cold comparisons](../kvm/README.md#agentplane-vm-system-test-lane) have separate targets.
-- [Trusted code only](../../../cluster/k8s/buildbuddy-kvm-worker/README.md). Test root can control the persistent guest and its BuildBuddy key. The VM isolates the outer cluster.
+- [Trusted code only](../../../cluster/cdk8s/buildbuddy_kvm_worker.md). Test root can control the persistent guest and its BuildBuddy key. The VM isolates the outer cluster.
 - The [separate Wyrm2 pools](../kvm/README.md) have zero OCI replicas and a suspended Firecracker driver. See [self-hosted experiments](../plans/self_hosted_execution.md) for ordinary actions and outer runners.
 
 Keep [executor lifecycle](service_reuse.md#local-execution-and-self-hosted-executors) separate from hosting the BuildBuddy service. The executor image name alone establishes no licensing or support terms.

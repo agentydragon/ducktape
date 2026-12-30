@@ -9,4 +9,4 @@
 
 - [KVM pool workload and fixed-RAM placement replay](../kvm_pool_week/README.md) measures weekly Docker and fixture reuse, capacity, and queue effects under equal-capacity splits.
 
-See the [pool's shutdown and scaling configuration](../../../../cluster/k8s/buildbuddy-kvm-worker/README.md) and the [experimental Nix image cold-pull investigation](../2026_11_17_nix_image_cold_pulls.md).
+See the [pool's shutdown and scaling configuration](../../../../cluster/cdk8s/buildbuddy_kvm_worker.md) and the [experimental Nix image cold-pull investigation](../2026_11_17_nix_image_cold_pulls.md).

@@ -286,7 +286,7 @@ capacity; when the node is contended, CFS shares CPU proportionally to requests
 (compressible resource — no pod is killed). `controlledValues` applies to both CPU
 and memory, so `RequestsOnly` also leaves memory limits at their declared values.
 
-See the facade Deployment in `cluster/cdk8s/tana_mcp.py` for a working example
+See the facade Deployment in `cluster/cdk8s/tana_mcp/app.py` for a working example
 (fastmcp takes ~6 CPU-seconds to import; at 60m limit this costs 100s wall time).
 
 ## Dropped Services
