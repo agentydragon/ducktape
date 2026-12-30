@@ -48,10 +48,11 @@ Service inventory: [curated services](docs/topology.md#services).
 Resource sizing and availability: [VPA rollout plan](plans/vpa.md) and
 [current inventory](https://agentydragon.github.io/ducktape/vpa/).
 
-To find checked-in `HTTPRoute` manifests, run this from the repository root.
+To find `HTTPRoute` manifests, generate the tree, then search it from the repository root.
 
 ```bash
-git grep -l '^kind: HTTPRoute$' -- cluster/generated cluster/k8s
+bb run //cluster/cdk8s:generate_manifests
+rg -l --no-ignore '^kind: HTTPRoute$' cluster/generated cluster/k8s
 ```
 
 SSO: apps use Authentik via Terraform-managed OIDC/proxy providers plus a shrinking set of
@@ -81,7 +82,7 @@ nodes. Full set and checklist: <docs/decisions.md> § "OVH-Only Resilience Invar
 ## In-cluster Terraform
 
 Most `tf/gitops/*` roots are Crossplane provider-opentofu `Workspace`s: cdk8s inlines a
-root's HCL into the manifest, so a `.tf` edit regenerates `cluster/generated/**`
+root's HCL into the manifest, so a `.tf` edit changes the rendered `cluster/generated/**`
 (<docs/crossplane-opentofu-artifact-triggers.md>, `cdk8s/opentofu.py`). The tofu-controller
 runs the `Terraform` CRs for `home-switch` and infra-drift.
 
@@ -109,7 +110,7 @@ cluster/
 ├── k8s/           # Flux dirs with a hand-written file; config only
 │   ├── <service>/   # flat (one Flux Kustomization) or grouped (subdir per Kustomization)
 │   └── flux/flux-system/  # Flux controllers (auto-generated)
-├── rendered/      # CI pipeline that renders the Flux tree to a branch (dry run)
+├── rendered/      # CI pipeline that renders the Flux tree to the branch Flux deploys
 ├── parked/        # retained third-party app manifests; usually suspended, with explicit cleanup exceptions
 ├── rotators/      # credential-rotation CronJob image source
 ├── provisioners/  # reconciler CronJob/Job image source

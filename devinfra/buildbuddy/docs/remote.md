@@ -464,8 +464,9 @@ For generators that modify tracked workspace files, run them through `bbr --scri
 and upload a patch from `$BUILDBUDDY_ARTIFACTS_DIRECTORY`. This avoids downloading
 an entire executable runfiles tree. On 2026-11-21, `--run_remotely=false` built
 `//model_catalog:generate_nix` successfully but its downloaded Python runtime failed
-with `ModuleNotFoundError: No module named 'encodings'`; the remote script below
-completed both generators and returned a patch that applied locally.
+with `ModuleNotFoundError: No module named 'encodings'`; a remote script of this shape
+completed the generator and returned a patch that applied locally. Cluster manifests need
+no such step: their generator's output is not committed.
 
 From the checkout, with the generator edits already present and generated files clean:
 
@@ -473,10 +474,9 @@ From the checkout, with the generator edits already present and generated files 
 scratch="${TMPDIR:-/tmp}/agents/2026_11_21/model-rosters"
 mkdir -p "$scratch"
 bbr --script='set -eu
-bazelisk run //cluster/cdk8s:generate_manifests
 bazelisk run //model_catalog:generate_nix
 mkdir -p "$BUILDBUDDY_ARTIFACTS_DIRECTORY"
-git diff --binary -- cluster/generated cluster/k8s cluster/parked model_catalog/claude-wrappers.json > "$BUILDBUDDY_ARTIFACTS_DIRECTORY/model-manifests.patch"'
+git diff --binary -- model_catalog/claude-wrappers.json > "$BUILDBUDDY_ARTIFACTS_DIRECTORY/model-manifests.patch"'
 ```
 
 Use the task's start date and scratch name. Set `invocation_id` to the **outer** invocation ID from
@@ -493,7 +493,7 @@ reviewed `agentplane-credential-buildbuddy` placeholder for the local `bbapi` co
 bbapi artifact download "$invocation_id" 'steps[0]/model-manifests.patch' -o "$scratch/model-manifests.patch"
 git apply --check "$scratch/model-manifests.patch"
 git apply "$scratch/model-manifests.patch"
-bbr test //cluster/cdk8s:test_generate_manifests //model_catalog:test_nix
+bbr test //model_catalog:test_nix
 ```
 
 The script runs on BuildBuddy, where the runner supplies its own Bazel credentials.

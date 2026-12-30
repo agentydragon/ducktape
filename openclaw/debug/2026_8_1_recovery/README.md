@@ -46,7 +46,7 @@ These Jobs capture the September 2026 recovery. **Adapt before use**.
   even with mode 777.
 - **WebSocket 1008, pairing required after `phase=auth_validated`.**
   The retired `gateway.controlUi.dangerouslyDisableDeviceAuth` was ignored.
-  [Public Coder](../../../cluster/parked/public-coder-agent/app/app.k8s.yaml)
+  [Public Coder](https://github.com/agentydragon/ducktape/blob/rendered/cluster/parked/public-coder-agent/app/app.k8s.yaml)
   uses `gateway.auth.trustedProxy.deviceAutoApprove.enabled` (#5514).
 
 [Outstanding decisions](../../../cluster/parked/public-coder-agent/TODO.md)

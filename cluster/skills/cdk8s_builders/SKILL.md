@@ -186,7 +186,7 @@ constructed is correct and simpler.
 
 ## Before shipping
 
-- Run `//cluster/cdk8s:test_generate_manifests` — the snapshot is the only pin, and a wrapper that changes rendered output shows up as a diff there.
+- Open the PR and read its rendered-manifests comment: a wrapper that changes rendered output shows up as a diff there. Nothing pins generated output to a committed snapshot.
 - If the new kind needs a rule that should hold for every object of that kind in the fleet, add it to `fleet_rules.py` rather than a one-off assertion beside the wrapper.
 - If a core kind lacks a typed API, document the gap and the pinned version under
   “Typed constructs over raw dicts” in `cluster/cdk8s/AGENTS.md`.

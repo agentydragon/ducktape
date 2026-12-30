@@ -20,7 +20,7 @@ On `default-branch-protection`. Required check names must match GitHub exactly.
   requires the rendered manifest diff to be published.
 
 [Crossplane Workspace](../../../cluster/cdk8s/github_branch_protection.py)
-uses [PostgreSQL schema `github_branch_protection`](../../../cluster/generated/github-tf/crossplane-github-branch-protection/crossplane-github-branch-protection.k8s.yaml), default workspace,
+uses [PostgreSQL schema `github_branch_protection`](https://github.com/agentydragon/ducktape/blob/rendered/cluster/generated/github-tf/crossplane-github-branch-protection/crossplane-github-branch-protection.k8s.yaml), default workspace,
 `deletionPolicy: Orphan`. Flux prunes resources in
 `crossplane-github-branch-protection` from the shared `github-tf`
 `ExternalArtifact`. `flux-system/github-secrets-sync-pat` needs

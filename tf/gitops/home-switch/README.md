@@ -7,7 +7,7 @@ OptiPlex or wyrm2 (zones `home-lan`, `atlas`). Every apply needs human approval.
 ## Approving a plan
 
 Check `flux-system/home-switch` when `monitoring-home-switch` waits for approval.
-The pending ID names an [artifact](../../../cluster/k8s/home-switch/home-switch.k8s.yaml)
+The pending ID names an [artifact](https://github.com/agentydragon/ducktape/blob/rendered/cluster/k8s/home-switch/home-switch.k8s.yaml)
 revision. The readable ConfigMap can outlive that plan. Start with the pending ID.
 
 ```bash
