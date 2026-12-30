@@ -48,15 +48,14 @@ func validateServiceAttribution(a *ServiceAttribution) error {
 
 // recordedAttribution is the attribution columns a Session or Dispatch row records.
 type recordedAttribution struct {
-	identityName, identityUID, podName, podUID sql.NullString
-	service                                    serviceProof
+	identityUID, podName, podUID sql.NullString
+	service                      serviceProof
 }
 
 func attributionColumns(recorded Attribution) (recordedAttribution, error) {
 	var columns recordedAttribution
 	switch a := recorded.(type) {
 	case *IdentityAttribution:
-		columns.identityName = sql.NullString{String: a.Identity.GetName(), Valid: true}
 		columns.identityUID = sql.NullString{String: a.Identity.GetUid(), Valid: true}
 		if a.Pod != nil {
 			columns.podName = sql.NullString{String: a.Pod.Name, Valid: true}
@@ -66,7 +65,6 @@ func attributionColumns(recorded Attribution) (recordedAttribution, error) {
 		columns.service.actor = &a.ActorSPIFFEID
 		if a.Identity != nil {
 			var err error
-			columns.service.name = &a.Identity.Name
 			if columns.service.uid, err = parseUUID(a.Identity.Uid); err != nil {
 				return columns, err
 			}
@@ -89,9 +87,9 @@ func parseUUID(s string) (*uuid.UUID, error) {
 	return &id, nil
 }
 
-// serviceProof is the service actor columns of a row, nil when NULL. Reads leave name unset.
+// serviceProof is the service actor columns of a row, nil when NULL.
 type serviceProof struct {
-	actor, name                 *string
+	actor                       *string
 	uid, requestID, executionID *uuid.UUID
 }
 

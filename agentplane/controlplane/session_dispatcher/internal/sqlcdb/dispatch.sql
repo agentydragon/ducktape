@@ -11,12 +11,12 @@ SELECT count(*) FROM dispatch_record WHERE session_id = $1 AND state_value = $2;
 INSERT INTO dispatch_record
     (command_id, session_id, environment_uid, operation_value, command, state_value, traceparent,
      created_at, updated_at, wake_assessment,
-     actor_identity_name, actor_identity_uid, actor_identity_pod_name, actor_identity_pod_uid,
-     service_spiffe_id, delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id)
+     actor_identity_uid, actor_identity_pod_name, actor_identity_pod_uid,
+     service_spiffe_id, delegated_identity_uid, action_request_id, action_execution_id)
 VALUES (sqlc.arg(command_id), sqlc.arg(session_id), sqlc.arg(environment_uid), sqlc.arg(operation_value),
     sqlc.arg(command), sqlc.arg(state_value), sqlc.arg(traceparent), now(), now(), sqlc.arg(wake_assessment),
-    sqlc.narg(actor_identity_name), sqlc.narg(actor_identity_uid), sqlc.narg(actor_identity_pod_name), sqlc.narg(actor_identity_pod_uid),
-    sqlc.narg(service_spiffe_id), sqlc.narg(delegated_identity_name), sqlc.narg(delegated_identity_uid)::uuid,
+    sqlc.narg(actor_identity_uid), sqlc.narg(actor_identity_pod_name), sqlc.narg(actor_identity_pod_uid),
+    sqlc.narg(service_spiffe_id), sqlc.narg(delegated_identity_uid)::uuid,
     sqlc.narg(action_request_id)::uuid, sqlc.narg(action_execution_id)::uuid)
 RETURNING *;
 

@@ -197,9 +197,8 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries
 		CommandID: command.GetCommandId(), SessionID: sessionID, EnvironmentUID: environmentUID,
 		OperationValue: int32(op), Command: data, StateValue: int32(QueueState),
 		Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
-		ActorIdentityName: attribution.identityName, ActorIdentityUID: attribution.identityUID,
-		ActorIdentityPodName: attribution.podName, ActorIdentityPodUID: attribution.podUID,
-		ServiceSpiffeID: attribution.service.actor, DelegatedIdentityName: attribution.service.name,
+		ActorIdentityUID: attribution.identityUID, ActorIdentityPodName: attribution.podName,
+		ActorIdentityPodUID: attribution.podUID, ServiceSpiffeID: attribution.service.actor,
 		DelegatedIdentityUID: attribution.service.uid, ActionRequestID: attribution.service.requestID,
 		ActionExecutionID: attribution.service.executionID,
 	})

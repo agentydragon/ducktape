@@ -341,7 +341,7 @@ func TestCentralSessionAndInputBypassSuspendedExecutorWake(t *testing.T) {
 func attributeDispatchToService(t *testing.T, queueStore *store.Store, commandID, spiffeID string) *environmentpb.WakeEnvironmentRequest {
 	t.Helper()
 	if _, err := queueStore.DB.ExecContext(t.Context(), `UPDATE dispatch_record SET
-		actor_identity_name=NULL,actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL,
+		actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL,
 		service_spiffe_id=$2 WHERE command_id=$1`, commandID, spiffeID); err != nil {
 		t.Fatal(err)
 	}
