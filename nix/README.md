@@ -28,8 +28,6 @@ nix/
 
 ## Maintained Nix Notes
 
-- [Telegram Desktop poll timer crash](docs/telegram_poll_timer.md): historical
-  crash evidence and the current locked source status.
 - [Retired workstation features](docs/workstation_retired_features.md): removed
   features and what to consider before restoring them.
 - [Private Gaffer artifacts](docs/private_flake_inputs.md): `gaffer-private` is
@@ -95,6 +93,15 @@ Different runtime (Android via nix-on-droid, not NixOS/home-manager) — see
 | Host     | OS      | Description                                     |
 | -------- | ------- | ----------------------------------------------- |
 | `pixel6` | Android | Phone, via nix-on-droid — see `droid/README.md` |
+
+## Compatibility
+
+Covers these configs, `ansible/`, and everything installed from `artifact-pins.json`, such as `claude-hook` and the
+`agentplane` CLI.
+
+- **Runs:** the hosts above, the Ansible hosts, and Claude Code web sessions.
+- **Cut:** 7 days after the new version's pin or config lands on `devel`. A host not switched since may break until
+  it is switched.
 
 ## Common Commands
 

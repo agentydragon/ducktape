@@ -67,17 +67,19 @@ func dispatchFrom(r sqlcdb.DispatchRecord) (*Dispatch, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.Attribution, err = scanAttribution(r.ActorIdentityName, r.ActorIdentityUID, r.ActorIdentityPodName, r.ActorIdentityPodUID)
+	d.Attribution, err = scanAttribution(r.ActorIdentityUID, r.ActorIdentityPodName, r.ActorIdentityPodUID)
 	if err != nil {
 		return nil, err
 	}
-	// A legacy row attributed only through retired columns reads as unattributed.
 	d.Attribution, err = serviceProof{
-		actor: r.ServiceSpiffeID, name: r.DelegatedIdentityName, uid: r.DelegatedIdentityUID,
+		actor: r.ServiceSpiffeID, uid: r.DelegatedIdentityUID,
 		requestID: r.ActionRequestID, executionID: r.ActionExecutionID,
 	}.attribution(d.Attribution)
 	if err != nil {
 		return nil, err
+	}
+	if d.Attribution == nil {
+		return nil, errors.New("Dispatch records no actor")
 	}
 	return d, nil
 }

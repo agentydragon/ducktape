@@ -21,7 +21,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
@@ -71,7 +70,7 @@ func newHandler(db *sql.DB, configure func(*observerconfig.GitHubApp, *observerc
 		configure(settings, retention)
 	}
 	runner := transaction.New(db)
-	return New(settings, retention, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner), &mailboxtesting.Fake{}, publication.Adapter{}))
+	return New(settings, retention, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner), &mailboxtesting.Fake{}))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.

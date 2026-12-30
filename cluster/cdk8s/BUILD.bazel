@@ -272,6 +272,7 @@ py_library(
     srcs = ["manifest_roots.py"],
     visibility = [
         "//cluster/cdk8s:__subpackages__",
+        "//cluster/rendered:__subpackages__",
         "//cluster/validation:__subpackages__",
     ],
 )
@@ -1283,8 +1284,8 @@ py_library(
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         ":artifact_generators",
-        ":ducktape_flux",
         ":flux",
+        ":manifest_roots",
         ":secret_ref",
         ":tofu_state",
         "//cluster/cdk8s/providers/source_watcher:artifactgenerator",
@@ -2163,6 +2164,8 @@ py_library(
         "//cluster/cdk8s/cnpg:cluster",
         "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
+        "//cluster/cdk8s/providers/seaweedfs:s3credentials",
+        "//cluster/cdk8s/providers/seaweedfs:s3identity",
         "//cluster/cdk8s/seaweedfs:endpoints",
         "//cluster/cdk8s/seaweedfs:s3",
         "@pypi//cdk8s",

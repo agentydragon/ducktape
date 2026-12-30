@@ -25,18 +25,7 @@ Haku UI can only request a launch via the Agent UI bridge; it cannot call the ro
 deciding control. Once haku-ui calls the route itself, the bridge action and bespoke router can
 retire. There is no low-privilege console write tier: haku-ui writes its own state.
 
-## Historical tool-call data
-
-The Console no longer accepts, executes, lists, or decides tool calls. Its tool-call tables,
-status enum, grants, and migrations remain in Postgres and in the ORM schema so historical data is
-preserved and deployments continue to validate the existing database. There are no live
-application readers or writers for those records. The development-only historical card retains a
-custom preview for `haku_routine.launch_routine`. Agentplane owns the Gmail, Tana, Google Calendar,
-and Grocy action views. The Console's production frontend excludes its historical card.
-The cluster's generic Agent Sandbox
-constructs remain for other workspaces.
-
-### Canonical Agent authority
+## Canonical Agent authority
 
 See <docs/agent_authority.md> for the canonical identity, credential, profile, and actor-scoped authority contract.
 
@@ -75,6 +64,13 @@ Writer rollout by vocabulary:
   the two-release rule, since no consumer may guess.
 - **Required field added to an existing shape** — a narrowing, not an extension: expand–migrate–contract
   plus a constraint making the old writer fail rather than write a permanently misread row.
+
+## Compatibility
+
+- **Runs:** one instance, namespace `haku-console` in the ducktape cluster. API and static shell roll separately.
+- **Cut:** `fast`, once both are on the new version. Until then
+  [adjacent releases overlap](#vocabularies-across-a-roll).
+- **Keep:** Agent identities, credentials and authority records.
 
 ## Test
 

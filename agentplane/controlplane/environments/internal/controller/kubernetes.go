@@ -26,12 +26,6 @@ func NewKubernetesBackend(managed client.Client, uncached client.Reader, kubeVir
 	return KubernetesBackend{rows: rows, client: managed, uncached: uncached, kubeVirt: kubeVirt}
 }
 
-// deleteUnscheduled must conflict if the scheduler bound the Pod after observation.
-func (k *KubernetesBackend) deleteUnscheduled(ctx context.Context, pod *corev1.Pod) error {
-	uid, version := pod.UID, pod.ResourceVersion
-	return client.IgnoreNotFound(k.client.Delete(ctx, pod, client.Preconditions{UID: &uid, ResourceVersion: &version}))
-}
-
 func (k *KubernetesBackend) createPod(ctx context.Context, environment *environmentapi.Environment, setup *corev1.PodTemplateSpec, credential requester.Issued) (*corev1.Pod, *unready, error) {
 	pod, blocked := render(environment, setup, credential)
 	if blocked != nil {

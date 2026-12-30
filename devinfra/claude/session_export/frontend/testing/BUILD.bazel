@@ -1,13 +1,10 @@
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
-load("//devinfra/js:vite_script.bzl", "vite_script")
 
 package(
     default_testonly = True,
-    default_visibility = ["//devinfra/claude/session_export/frontend:__pkg__"],
+    default_visibility = ["//devinfra/claude/session_export/frontend:__subpackages__"],
 )
-
-exports_files(["index.html"])
 
 TSCONFIG = "//devinfra/claude/session_export/frontend:tsconfig"
 
@@ -36,42 +33,40 @@ ts_library(
 )
 
 ts_library(
-    name = "mock_fetch",
-    srcs = ["mock-fetch.ts"],
+    name = "mount",
+    srcs = ["mount.tsx"],
     isolated_typecheck = True,
     tsconfig = TSCONFIG,
     deps = [
-        ":noisy_session",
-        ":pages",
-    ],
-)
-
-# Render tool results independently and use the full app for viewer interactions.
-ts_library(
-    name = "visual_entry",
-    srcs = ["visual-entry.tsx"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = [
-        ":mock_fetch",
-        ":noisy_session",
-        ":pages",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
         "//:node_modules/react-dom",
-        "//devinfra/claude/session_export/frontend:app",
-        "//devinfra/claude/session_export/frontend:tool_run",
-        "//devinfra/claude/session_export/frontend:transcript",
     ],
 )
 
-vite_script(
-    name = "visual_bundle",
-    srcs = [":visual_entry"],
-    out = "dist/visual.js",
-    development = True,
-    entry_point = "visual-entry.js",
-    out_css = "dist/visual.css",
+ts_library(
+    name = "routes",
+    srcs = ["routes.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        "//devinfra/claude/session_export/frontend:schema",
+    ],
+)
+
+ts_library(
+    name = "mount_sessions",
+    srcs = ["mount_sessions.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":mount",
+        ":pages",
+        ":routes",
+        "//:node_modules/@types/react",
+        "//devinfra/claude/session_export/frontend:schema",
+        "//devinfra/claude/session_export/frontend:sessions_screen",
+    ],
 )

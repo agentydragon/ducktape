@@ -15,6 +15,7 @@ import (
 	githubfilters "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox"
@@ -291,12 +292,12 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			c.recordDeliveryLatency(ctx, delivery, appendedAt[i])
 		}
 	}
-	if err == nil && checkpointed && (c.publication.Mode == "shadow" || c.publication.Mode == "targeted") && allowed.shadowCandidate.Valid {
+	if err == nil && checkpointed && allowed.shadowCandidate.Valid {
 		matched := len(recording.Matched) + len(pending.entries)
-		c.publication.ObservePage(ctx, allowed.shadowCandidate.Bool, matched > 0)
+		publication.ObservePage(ctx, allowed.shadowCandidate.Bool, matched > 0)
 		if matched > 0 && !allowed.shadowCandidate.Bool {
 			slog.WarnContext(ctx, "GitHub shadow routing missed a nonempty page", "subscription_id", recording.SubscriptionID,
-				"wake_mode", c.publication.Mode, "generation", recording.Generation, "raw", len(recording.Matched), "generated", len(pending.entries))
+				"generation", recording.Generation, "raw", len(recording.Matched), "generated", len(pending.entries))
 		}
 	}
 	return err

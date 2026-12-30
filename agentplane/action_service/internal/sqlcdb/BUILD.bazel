@@ -1,6 +1,14 @@
 # gazelle:ignore
 load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
 
+filegroup(
+    name = "schema",
+    srcs = [
+        "schema/unread_columns.sql",
+        "//agentplane/action_service/migrations:sql",
+    ],
+)
+
 sqlc_go_library(
     name = "sqlcdb",
     # database/sql scans SQL NULL into []byte but not json.RawMessage.
@@ -16,7 +24,6 @@ sqlc_go_library(
         "mcp_oauth_token_state.refresh_claim_expires_at": "*time.Time",
         "action_execution.error": "[]byte",
         "action_execution.result": "[]byte",
-        "action_request.execution_profile": "[]byte",
     },
-    schema = "//agentplane/action_service/migrations:sql",
+    schema = ":schema",
 )

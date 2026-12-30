@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -29,44 +30,45 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *jou
 	if err != nil {
 		return nil, apiError(err)
 	}
-	// Match the retained execution Identity, including after deletion or name reuse.
+	// Match the retained execution Identity by UID, including after deletion or name reuse.
 	match := store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity)
-	if id := req.GetExecutionIdentity(); id != nil && id.GetName() == "" {
-		match = id.GetUid() != "" && id.GetUid() == row.ExecutionIdentity.GetUid()
-	}
 	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.EnvironmentUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !match || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
 		return nil, status.Error(codes.PermissionDenied, "native journal placement changed")
 	}
 	return &journalpb.CheckJournalExporterResponse{}, nil
 }
 
-func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, handoff *store.Handoff) (harnessHostTarget, error) {
+// attachTarget also returns the Identity the destination names now: the Session's, with its name.
+func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, handoff *store.Handoff) (harnessHostTarget, *identitypb.Identity, error) {
 	var zero harnessHostTarget
 	current, err := s.environment(ctx, handoff.DestinationUID)
 	if err != nil {
-		return zero, err
+		return zero, nil, err
 	}
+	var identity *identitypb.Identity
 	if c, ok := caller.(store.IdentityCaller); ok {
-		identity, err := s.authorizeIdentityPlacement(ctx, c, current)
+		identity, err = s.authorizeIdentityPlacement(ctx, c, current)
 		if err != nil {
-			return zero, err
+			return zero, nil, err
 		}
 		if !store.SameIdentity(identity, row.ExecutionIdentity) || !store.SameIdentity(c.Identity, row.ExecutionIdentity) {
-			return zero, status.Error(codes.PermissionDenied, "execution Identity required")
+			return zero, nil, status.Error(codes.PermissionDenied, "execution Identity required")
 		}
 	} else {
-		identity, found, err := s.executionIdentity(ctx, current)
+		var found bool
+		identity, found, err = s.executionIdentity(ctx, current)
 		if err != nil {
-			return zero, rpcerror.Fail(ctx, codes.Unavailable, "destination Identity unavailable", err)
+			return zero, nil, rpcerror.Fail(ctx, codes.Unavailable, "destination Identity unavailable", err)
 		}
 		if !store.Privileged(caller) || !found || !store.SameIdentity(identity, row.ExecutionIdentity) {
-			return zero, status.Error(codes.FailedPrecondition, "destination execution Identity changed")
+			return zero, nil, status.Error(codes.FailedPrecondition, "destination execution Identity changed")
 		}
 	}
 	if current.Deleting || current.Blocker != "" {
-		return zero, status.Error(codes.FailedPrecondition, "destination is not ready")
+		return zero, nil, status.Error(codes.FailedPrecondition, "destination is not ready")
 	}
-	return s.Host.proxyTarget(current)
+	target, err := s.Host.proxyTarget(current)
+	return target, identity, err
 }
 
 func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSessionRequest) (*dispatcherpb.AttachSessionResponse, error) {
@@ -103,12 +105,12 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 		} else if h.PreviousUID != row.EnvironmentUID {
 			return nil, conflict
 		}
-		target, err := s.attachTarget(ctx, caller, row, h)
+		target, identity, err := s.attachTarget(ctx, caller, row, h)
 		if err != nil {
 			return nil, err
 		}
 		inspect := &harnesshostpb.InspectHandoffRequest{
-			SessionId: id, ExecutionIdentity: row.ExecutionIdentity, DestinationEnvironmentUid: uid,
+			SessionId: id, ExecutionIdentity: identity, DestinationEnvironmentUid: uid,
 			Previous: &harnesshostpb.DeliveryGuard{Continuation: row.Continuation, PlacementGeneration: g, EnvironmentUid: row.EnvironmentUID},
 		}
 		if fresh {
@@ -122,7 +124,8 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 			if err := s.Store.BeginHandoff(ctx, h, caller); err != nil {
 				return nil, apiError(err)
 			}
-			target, err = s.attachTarget(ctx, caller, row, h)
+			// RestoreHandoff carries the inspected Identity; the recheck only proves it is still current.
+			target, _, err = s.attachTarget(ctx, caller, row, h)
 			if err != nil {
 				return nil, err
 			}
@@ -151,7 +154,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 	if row.PlacementGeneration != g+1 || row.EnvironmentUID != uid {
 		return nil, conflict
 	}
-	session, err := DescribeSession(row)
+	session, err := s.describeSession(ctx, row)
 	if err != nil {
 		return nil, apiError(err)
 	}

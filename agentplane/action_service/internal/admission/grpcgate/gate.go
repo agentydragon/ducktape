@@ -63,6 +63,10 @@ type Options struct {
 	// SessionDelegation carries method-scoped authority for the Central Sampler. Only its
 	// explicitly listed Action methods may receive Session provenance.
 	SessionDelegation auth.Methods
+	// ActionDelegation carries method-scoped authority for this service's own SVID, which executes this API's Actions
+	// as the requests' callers. Only its listed methods may receive Action provenance, and the SVID calling as itself
+	// reads every request on them.
+	ActionDelegation auth.Methods
 }
 
 type methodPolicy uint8
@@ -80,6 +84,7 @@ var methodPolicies = map[string]methodPolicy{
 	action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName:                      methodServiceReaderAction,
 	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
 	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,
+	action_servicepb.ActionService_QueryActionRequests_FullMethodName:                         methodServiceReaderAction,
 	action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    methodServiceReaderAction,
 	action_servicepb.ActionService_GetActionRequest_FullMethodName:                            methodServiceReaderAction,
 	action_servicepb.ActionService_WatchActionRequest_FullMethodName:                          methodServiceReaderAction,
@@ -130,6 +135,7 @@ type Gate struct {
 	operators            *operatoroidc.Verifier
 	connectionDelegation auth.Methods
 	sessionDelegation    auth.Methods
+	actionDelegation     auth.Methods
 	// draining ends when the service stops accepting work; open watches end with it.
 	draining context.Context
 	drain    context.CancelFunc
@@ -147,6 +153,7 @@ func New(options Options) *Gate {
 		policyRecoveryWait:   options.PolicyRecoveryWait,
 		connectionDelegation: options.ConnectionDelegation,
 		sessionDelegation:    options.SessionDelegation,
+		actionDelegation:     options.ActionDelegation,
 		draining:             draining, drain: drain,
 	}
 	return g
@@ -172,6 +179,7 @@ const (
 	directDelegation delegationProfile = iota
 	connectionDelegation
 	sessionDelegation
+	actionDelegation
 )
 
 type admissionKey struct{}
@@ -267,6 +275,8 @@ func (g *Gate) Recheck(ctx context.Context) error {
 			identityCaller, err = g.sessionIdentity(verified)
 		case connectionDelegation:
 			identityCaller, err = g.connectionIdentity(verified)
+		case actionDelegation:
+			identityCaller, err = g.actionIdentity(verified)
 		default:
 			return ErrUnauthenticated
 		}
@@ -301,6 +311,11 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 			delegated = delegated || strings.HasPrefix(value, auth.DelegatedScheme+" ")
 		}
 		if !delegated {
+			if _, offered := g.actionDelegation[method]; offered || method == discovery.Method {
+				if id, err := peertls.PeerIdentity(ctx); err == nil && id == peertls.ActionsURI {
+					return g.authenticateOwn(ctx, method)
+				}
+			}
 			if method == action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName || method == action_servicepb.ActionService_WatchActionGroups_FullMethodName {
 				if id, err := peertls.PeerIdentity(ctx); err == nil && id == peertls.CentralSamplerURI {
 					return g.authenticateSamplerCatalog(ctx)
@@ -322,9 +337,13 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 			if err != nil {
 				return Admission{}, ErrUnauthenticated
 			}
-			if id == peertls.CentralSamplerURI {
+			switch id {
+			case peertls.CentralSamplerURI:
 				delegation = g.sessionDelegation
 				profile = sessionDelegation
+			case peertls.ActionsURI:
+				delegation = g.actionDelegation
+				profile = actionDelegation
 			}
 		}
 		if _, configured := delegation[method]; !configured {
@@ -344,6 +363,8 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 			effective, err = g.sessionIdentity(verified)
 		case connectionDelegation:
 			effective, err = g.connectionIdentity(verified)
+		case actionDelegation:
+			effective, err = g.actionIdentity(verified)
 		default:
 			return Admission{}, ErrUnauthenticated
 		}
@@ -351,9 +372,12 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 			return Admission{}, err
 		}
 
-		attribution, err := recordedDelegation(verified)
-		if err != nil {
-			return Admission{}, err
+		// An Action this service executes submits nothing, so it records no attribution.
+		var attribution *store.DelegationAttribution
+		if profile != actionDelegation {
+			if attribution, err = recordedDelegation(verified); err != nil {
+				return Admission{}, err
+			}
 		}
 		return Admission{
 			Attribution: attribution,
@@ -559,6 +583,33 @@ func (g *Gate) sessionIdentity(proof auth.Admission) (auth.Identity, error) {
 		return auth.Identity{}, err
 	}
 	return delegated.EffectiveCaller, nil
+}
+
+// actionIdentity accepts only this service's own typed Action attribution: an Action it executes as the request's
+// caller. The actor is independently scoped by actionDelegation's full-method rules.
+func (g *Gate) actionIdentity(proof auth.Admission) (auth.Identity, error) {
+	delegated, ok := proof.(auth.DelegatedServiceIdentityAdmission)
+	if !ok || delegated.Actor.SPIFFEID != peertls.ActionsURI || delegated.Provenance.GetAction() == nil {
+		return auth.Identity{}, ErrUnauthenticated
+	}
+	if err := g.admitIdentity(delegated.EffectiveCaller); err != nil {
+		return auth.Identity{}, err
+	}
+	return delegated.EffectiveCaller, nil
+}
+
+// authenticateOwn admits this service's own SVID, calling as itself, where its gRPC executor calls this API: the
+// API's descriptors, from which it builds the Actions it offers, and those Actions under an Action Service profile,
+// as a reader of every request. Action policy decides who may run them.
+func (g *Gate) authenticateOwn(ctx context.Context, method string) (Admission, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	if len(g.actionDelegation) == 0 || len(md.Get("authorization")) != 0 {
+		return Admission{}, ErrUnauthenticated
+	}
+	if method == discovery.Method {
+		return Admission{}, nil
+	}
+	return Admission{Principal: store.ServiceSVIDReaderPrincipal{SPIFFEID: peertls.ActionsURI}}, nil
 }
 
 // admitIdentity refuses an Identity incarnation no live PolicyBinding names, and every Identity while Callers cannot

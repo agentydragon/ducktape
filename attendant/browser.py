@@ -263,8 +263,6 @@ class Browser:
                     raise ValueError("Refusing a symlinked profile directory")
                 directory.mkdir(mode=0o700, exist_ok=True)
             for profile in self.profiles.values():
-                if (profile.directory / "Default").exists() or (profile.directory / "Local State").exists():
-                    raise ValueError(f"Stage the existing {profile.name} profile offline before starting shared Chrome")
                 staged = profile.staging / "Default"
                 if any(path.is_symlink() for path in (profile.slot, profile.staging, staged)):
                     raise ValueError("Refusing a symlinked Chrome profile")

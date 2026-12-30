@@ -48,6 +48,8 @@ var (
 	ErrNotFound = errors.New("action request not found")
 	// ErrInvalid is an argument that breaks a documented bound or pattern.
 	ErrInvalid = errors.New("invalid argument")
+	// ErrPermissionDenied is a read that names requests the reader may not see.
+	ErrPermissionDenied = errors.New("permission denied")
 )
 
 // ConflictReason is why a request conflicts with the state it meets.

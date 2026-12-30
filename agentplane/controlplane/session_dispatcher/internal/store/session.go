@@ -29,8 +29,8 @@ type Session struct {
 	SessionID, EnvironmentUID string
 	Placement                 placement.SessionPlacement
 	PlacementGeneration       int64
-	// ExecutionIdentity is the exact Identity incarnation the Session's Environment named at creation.
-	// It is immutable.
+	// ExecutionIdentity is the exact Identity incarnation the Session's Environment named at creation, by UID
+	// alone. It is immutable.
 	ExecutionIdentity    *identitypb.Identity
 	Attribution          Attribution
 	WakeFromIncarnation  *string
@@ -69,25 +69,24 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 			return nil, err
 		}
 	}
-	if r.ExecutionIdentityName.Valid != (r.ExecutionIdentityUID != nil) {
-		return nil, errors.New("Session execution identity is incomplete")
-	}
-	if !r.ExecutionIdentityName.Valid || r.ExecutionIdentityName.String == "" {
+	if r.ExecutionIdentityUID == nil {
 		return nil, errors.New("Session execution identity is missing")
 	}
-	o.ExecutionIdentity = &identitypb.Identity{Name: r.ExecutionIdentityName.String, Uid: r.ExecutionIdentityUID.String()}
+	o.ExecutionIdentity = &identitypb.Identity{Uid: r.ExecutionIdentityUID.String()}
 	var err error
-	o.Attribution, err = scanAttribution(r.CreatorIdentityName, r.CreatorIdentityUID, r.CreatorIdentityPodName, r.CreatorIdentityPodUID)
+	o.Attribution, err = scanAttribution(r.CreatorIdentityUID, r.CreatorIdentityPodName, r.CreatorIdentityPodUID)
 	if err != nil {
 		return nil, err
 	}
-	// A legacy Session attributed only through retired columns reads as unattributed.
 	o.Attribution, err = serviceProof{
-		actor: r.ServiceSpiffeID, name: r.DelegatedIdentityName, uid: r.DelegatedIdentityUID,
+		actor: r.ServiceSpiffeID, uid: r.DelegatedIdentityUID,
 		requestID: r.ActionRequestID, executionID: r.ActionExecutionID,
 	}.attribution(o.Attribution)
 	if err != nil {
 		return nil, err
+	}
+	if o.Attribution == nil {
+		return nil, errors.New("Session records no creator")
 	}
 	o.DeliveryBlocker, err = unmarshalDeliveryBlocker(r.DeliveryBlocker)
 	if err != nil {

@@ -268,9 +268,9 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := db.ExecContext(ctx, `INSERT INTO public.session_record
- (session_id, environment_name, environment_uid, spec, created_at, updated_at, environment_deleted_at,
+ (session_id, environment_uid, spec, created_at, updated_at, environment_deleted_at,
   closed_at, state_value, harness_store_uid, native_continuation)
- VALUES ($1, 'gone', gen_random_uuid(), '', now(), now(), now(), CASE WHEN $2::boolean THEN now() END, 1, $3, $4)`,
+ VALUES ($1, gen_random_uuid(), '', now(), now(), now(), CASE WHEN $2::boolean THEN now() END, 1, $3, $4)`,
 			sessionID, closed, uid, pin); err != nil {
 			t.Fatal(err)
 		}

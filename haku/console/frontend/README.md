@@ -22,12 +22,7 @@ route-specific cache headers.
   deployment, agent enrollment, and launch-routine helpers.
 - `confirm_dialog.tsx` — trusted top-layer confirmations for bridge launches and off-whitelist opens.
 - `styles.css` — production Tailwind + `@mantine/core` CSS, imported by `main.tsx`. Vite's Tailwind
-  plugin takes class names from the bundle's inputs. `preview_styles.css` adds the renderer-only
-  styles for the per-server preview targets.
-- `tool_call_card.tsx` + `tool_rendering/` — development preview for historical calls. The sole
-  custom widget displays `haku_routine.launch_routine` instructions, validated by the
-  [historical request schema](tool_rendering/index.tsx). Other arguments and completed results use
-  generic JSON views. The production `:bundle` excludes this subtree and its stylesheet inputs.
+  plugin takes class names from the bundle's inputs.
 - `icons.tsx` — shell icon defaults and renderer exports. Use
   [individual Tabler imports](../../../util/frontend/README.md#tabler-icons).
 - `periodic_refresh.ts` — shared 30 s polling interval for Settings resources.
@@ -37,5 +32,5 @@ route-specific cache headers.
 ```bash
 bbr build //haku/console/frontend/...      # compile + type-check
 bbr build //haku/console/frontend:bundle   # production bundle (dist/)
-bbr test //haku/console/frontend/...       # vitest, previews, screenshots
+bbr test //haku/console/frontend/...       # vitest, screenshots
 ```

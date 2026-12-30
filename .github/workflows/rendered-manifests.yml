@@ -1,0 +1,26 @@
+# Dry run of the rendered-manifests pipeline (cluster/rendered/README.md) for devel pushes
+# and same-repository pull requests. Fork pull requests get it from
+# trusted-fork-pr-ci.yml; rendered-manifests-cleanup.yml removes a closed pull request's
+# branch.
+name: Rendered manifests
+
+on:
+  push:
+    branches: [devel]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rendered-manifests:
+    # GitHub never exposes repository secrets to pull_request workflows from forks.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/render-manifests.yml
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      pr_head_sha: ${{ github.event.pull_request.head.sha }}
+    secrets:
+      BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}

@@ -5,13 +5,22 @@ overlays and application payloads: [remainder backlog](../docs/cdk8s_remainder.m
 Remove entries when their acceptance conditions land; this is not a history of the
 conversion.
 
-## CI render diffs if manifests move to a separate branch
+## Rendered-branch dry run
 
-Generated manifests are committed alongside cdk8s changes today, so review their PR diff.
-If cdk8s source and Flux manifests move to separate branches, consider rendering both
-revisions in PR CI and publishing a reviewable resource diff. Prefer the real Flux tools
-and controller behavior over a separate approximation; state what the comparison can and
-cannot establish about substitutions, secrets, external sources and live readiness.
+[The rendered-manifests pipeline](../rendered/README.md) renders `devel` and pull requests
+to branches Flux does not read yet. Its README lists what is left before Flux can read
+`rendered` and generated manifests can leave `devel`. The pull request diff compares
+rendered files; state what it cannot establish about substitutions, secrets, external
+sources and live readiness before relying on it in place of the committed diff.
+
+## Talos CCM bootstrap input
+
+`cluster/terraform/main/talos-ccm.tf` `yamldecode`s the generated
+`cluster/generated/talos-cloud-controller-manager/helmrelease.k8s.yaml` from the checkout,
+the only consumer outside Kubernetes of a generated file. Decide how bootstrap gets the
+chart name, version and values if generated manifests stop being committed on `devel`
+(rendered branch or OCI artifact): for example a Bazel-generated tfvars input, or one
+shared values source both sides read.
 
 ## ESO store/consumer agreement
 
@@ -21,19 +30,6 @@ namespace or selector labels come from outside the render. Keep access grants ex
 
 Done: all resolvable consumers are checked and any unresolved cases are described without
 claiming the render proves live readiness or maintaining a duplicate provider roster.
-
-## Fleet rule waivers
-
-The active Agentplane egress proxy (`agentplane/generation.py`) is exempt by design:
-the interception proxy terminates TLS, so its allowlist is the egress PolicySets.
-
-The parked `github-api-proxy` (`x/github_api_proxy/proxy.py`) also carries a waiver and a
-`CLEANUP(added 2026-10-12)` comment. Before revival, pin its `serverNames` or document a
-by-design exemption.
-
-Synth fails on a waiver whose object passes, so a fix includes deleting it.
-
-Done: no `CLEANUP(added 2026-10-12)` waiver remains except documented by-design exemptions.
 
 ## Fleet rule references
 

@@ -5,9 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import httpx2
-from authlib.oauth2 import OAuth2Error
 from fastmcp.server.auth.auth import AccessToken, TokenVerifier
 from fastmcp.server.auth.oauth_proxy.upstream import OAuthError
 from fastmcp.server.auth.oidc_proxy import OIDCProxy
@@ -33,20 +31,11 @@ UPSTREAM_REFRESH_FAILURES = Counter(
 _RETRY_AFTER_SECONDS = 60
 
 
-def _transient_upstream_error(exc: BaseException | None) -> bool:
-    """True for upstream failures that say nothing about the grant's validity.
-
-    FastMCP 3 uses ``httpx`` while the mcp-sdk v2/FastMCP 4 stack uses the
-    compatible ``httpx2`` fork. Keep the classifier dual-stack while the
-    repository migrates those consumers independently.
-    """
-    if isinstance(exc, (httpx.TransportError, httpx2.TransportError)):
+def _transient_upstream_error(exc: BaseException) -> bool:
+    """True for upstream failures that say nothing about the grant's validity."""
+    if isinstance(exc, httpx2.TransportError):
         return True
-    return isinstance(exc, (httpx.HTTPStatusError, httpx2.HTTPStatusError)) and exc.response.status_code >= 500
-
-
-def _is_transient_token_error(exc: BaseException) -> bool:
-    return isinstance(exc, TokenError) and _transient_upstream_error(exc.__cause__)
+    return isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code >= 500
 
 
 def _transient_oauth_state_storage_error(exc: BaseException) -> bool:
@@ -55,19 +44,7 @@ def _transient_oauth_state_storage_error(exc: BaseException) -> bool:
 
 
 def _transient_refresh_error(exc: BaseException) -> bool:
-    return _transient_upstream_error(exc) or _is_transient_token_error(exc) or _transient_oauth_state_storage_error(exc)
-
-
-def _upstream_oauth_rejection(exc: BaseException | None) -> bool:
-    """True when Authentik itself answered the refresh with an OAuth rejection.
-
-    FastMCP 4.2 raises OAuthError for error-body responses. A non-5xx
-    HTTPStatusError is an upstream rejection without a parseable
-    body. TokenErrors with any other cause (or none) are local — unknown
-    refresh token, missing JTI mapping — i.e. normal client churn that never
-    reached Authentik, and must not fire the upstream-failure alert.
-    """
-    return isinstance(exc, (OAuthError, OAuth2Error, httpx.HTTPStatusError, httpx2.HTTPStatusError))
+    return _transient_upstream_error(exc) or _transient_oauth_state_storage_error(exc)
 
 
 class RetryableJWTVerifier(JWTVerifier):
@@ -108,21 +85,15 @@ class RetryableJWTVerifier(JWTVerifier):
 class RetryableRefreshOIDCProxy(OIDCProxy):
     """Keep transient upstream refresh failures retryable for MCP clients.
 
-    FastMCP 4.1 lets upstream transport errors propagate; older 4.x versions
-    wrapped them in `TokenError("invalid_grant")`. Per RFC 6749 §5.2,
-    invalid_grant tells the client
-    its refresh token is revoked — claude.ai correctly treats it as terminal, flips
-    the connector to "Reconnect", and never retries. A single Authentik restart
-    (503) or DNS blip therefore permanently killed connectors
-    (see cluster/debug/2026_06_claude_ai_connector_deauth.md).
+    Per RFC 6749 §5.2, invalid_grant tells the client its refresh token is revoked —
+    claude.ai correctly treats it as terminal, flips the connector to "Reconnect", and
+    never retries. Answering an Authentik restart (503) or DNS blip that way would
+    permanently kill connectors (see cluster/debug/2026_06_claude_ai_connector_deauth.md).
 
     This subclass retries transient upstream failures briefly, and if they persist
     answers HTTP 503 + Retry-After (via Starlette's default HTTPException handler)
     instead of invalid_grant. Genuine upstream OAuth error responses (Authentik
     actually rejecting the grant) still surface as invalid_grant.
-
-    Detect the raw transport error or a TokenError caused by one, as pinned by
-    the compatibility and proxy tests against the locked FastMCP version.
     """
 
     # Short on purpose: retries only bridge sub-second blips; longer outages are
@@ -145,15 +116,9 @@ class RetryableRefreshOIDCProxy(OIDCProxy):
                 with attempt:
                     return await super().exchange_refresh_token(client, refresh_token, scopes)
         except TokenError as e:
-            if _is_transient_token_error(e):
-                UPSTREAM_REFRESH_FAILURES.labels(outcome="transient").inc()
-                logger.exception("Upstream auth server unavailable during token refresh")
-                raise HTTPException(
-                    status_code=503,
-                    detail="Upstream authorization server temporarily unavailable; retry later.",
-                    headers={"Retry-After": str(_RETRY_AFTER_SECONDS)},
-                ) from e.__cause__
-            if _upstream_oauth_rejection(e.__cause__):
+            # Other TokenErrors are local (unknown refresh token, missing JTI mapping): client
+            # churn that never reached Authentik and must not fire the upstream-failure alert.
+            if isinstance(e.__cause__, OAuthError):
                 UPSTREAM_REFRESH_FAILURES.labels(outcome="oauth").inc()
             raise
         except OAuthError:

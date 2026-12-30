@@ -1,0 +1,382 @@
+"""Commit rendered trees to their branches and report a pull request's manifest diff.
+
+Runs as plain `python3 -m cluster.rendered.publish` on the GitHub runner, so it uses only
+the standard library, `git` and `gh`. Its input is the `rendered-<sha>.tar` files
+`render.py` uploaded. A tar is data from the rendered commit's own code: members are
+written straight into Git objects and never extracted to disk.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import tarfile
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from cluster.cdk8s.manifest_roots import FLUX_SOURCE_ROOTS
+
+SOURCE_TRAILER = "Rendered-From"
+PULL_REQUEST_BRANCH_PREFIX = "rendered-pr/"
+COMMENT_MARKER = "<!-- rendered-manifests -->"
+# GitHub rejects a comment over 65,536 characters; the summary and file table take the rest.
+_INLINE_DIFF_LIMIT = 30_000
+_FILE_ROW_LIMIT = 100
+_IMPORT_REF = "refs/rendered-import/commit"
+_COMMITTER = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+
+
+class HandEditedBranchError(Exception):
+    """The branch tip is not a render, so publishing would discard someone's edit."""
+
+
+class DivergedSourceError(Exception):
+    """The source commit and the last rendered source are not on one line of history."""
+
+
+class CommittedManifestsDifferError(Exception):
+    """The render does not match the manifests committed in its source commit."""
+
+
+@dataclass(frozen=True)
+class Published:
+    commit: str
+
+
+@dataclass(frozen=True)
+class Skipped:
+    reason: str
+
+
+@dataclass(frozen=True)
+class PullRequestRender:
+    base_source: str
+    base_commit: str
+    head_source: str
+    head_commit: str
+
+
+@dataclass(frozen=True)
+class FileChange:
+    path: str
+    # None for a binary file, which Git does not count lines for.
+    added: int | None
+    deleted: int | None
+
+
+def _git(repo: Path, *args: str, stdin: bytes | None = None) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, input=stdin).stdout.decode()
+
+
+def _is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool:
+    result = subprocess.run(
+        ["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant], capture_output=True, check=False
+    )
+    if result.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+    return result.returncode == 0
+
+
+def _member_path(member: tarfile.TarInfo) -> str:
+    path = PurePosixPath(member.name)
+    if path.is_absolute() or ".." in path.parts or "\n" in member.name or '"' in member.name:
+        raise ValueError(f"unsafe path in rendered tar: {member.name=}")
+    return path.as_posix()
+
+
+def commit_tar(repo: Path, *, tar_path: Path, source: str, parents: list[str]) -> str:
+    """Create the commit holding exactly the tar's files, and return its ID.
+
+    The commit is a function of the tar, the source commit and the parents, so a rerun
+    produces the same ID. `git fast-import` stores the bytes as given, where `git add`
+    would apply the repository's sparse-checkout, ignore and attribute settings.
+    """
+    timestamp, subject = _git(repo, "log", "-1", "--format=%ct%n%s", source).splitlines()
+    message = f"Render {source[:12]}: {subject}\n\n{SOURCE_TRAILER}: {source}\n".encode()
+    stream = [
+        f"commit {_IMPORT_REF}\n".encode(),
+        f"committer {_COMMITTER} {timestamp} +0000\n".encode(),
+        f"data {len(message)}\n".encode(),
+        message,
+        b"\n",
+    ]
+    for index, parent in enumerate(parents):
+        stream.append(f"{'from' if index == 0 else 'merge'} {parent}\n".encode())
+    stream.append(b"deleteall\n")
+    with tarfile.open(tar_path) as tar:
+        for member in tar:
+            if member.isdir():
+                continue
+            if member.issym():
+                mode, content = "120000", member.linkname.encode()
+            elif member.isfile():
+                mode = "100755" if member.mode & 0o100 else "100644"
+                file = tar.extractfile(member)
+                assert file is not None  # extractfile returns None only for non-files
+                content = file.read()
+            else:
+                raise ValueError(f"unsupported member in rendered tar: {member.name=} {member.type=}")
+            stream += [
+                f"M {mode} inline {_member_path(member)}\n".encode(),
+                f"data {len(content)}\n".encode(),
+                content,
+                b"\n",
+            ]
+    _git(repo, "fast-import", "--quiet", "--force", stdin=b"".join(stream))
+    commit = _git(repo, "rev-parse", "--verify", _IMPORT_REF).strip()
+    _git(repo, "update-ref", "-d", _IMPORT_REF)
+    return commit
+
+
+def _remote_branch_tip(repo: Path, remote: str, branch: str) -> str | None:
+    listed = _git(repo, "ls-remote", remote, f"refs/heads/{branch}").split()
+    if not listed:
+        return None
+    _git(repo, "fetch", "--quiet", "--no-tags", remote, listed[0])
+    return listed[0]
+
+
+def rendered_source(repo: Path, commit: str) -> str | None:
+    """The source commit a rendered commit records, or None for a commit that is not a render."""
+    return _git(repo, "log", "-1", f"--format=%(trailers:key={SOURCE_TRAILER},valueonly)", commit).strip() or None
+
+
+def publish_branch(
+    repo: Path, *, remote: str, branch: str, tar_path: Path, source: str, replace_hand_edit: bool
+) -> Published | Skipped:
+    """Advance the rendered branch to the render of `source`, never backwards.
+
+    A tip that is not a render is a break-glass edit. Publishing stops until the fix is in
+    the generator and someone reruns with `replace_hand_edit`.
+    """
+    tip = _remote_branch_tip(repo, remote, branch)
+    if tip is not None:
+        previous = rendered_source(repo, tip)
+        if previous is None:
+            if not replace_hand_edit:
+                raise HandEditedBranchError(
+                    f"{branch} tip {tip} is not a render. Port the edit to the generator, "
+                    "then rerun with --replace-hand-edit."
+                )
+        elif previous == source:
+            return Skipped(f"{branch} already holds the render of {source}")
+        elif _is_ancestor(repo, source, previous):
+            return Skipped(f"{branch} holds the render of {previous}, which is newer than {source}")
+        elif not _is_ancestor(repo, previous, source):
+            raise DivergedSourceError(f"{source} does not descend from the last rendered source {previous}")
+    commit = commit_tar(repo, tar_path=tar_path, source=source, parents=[] if tip is None else [tip])
+    # Not forced: if the branch moved since the check above, the push fails and a rerun decides again.
+    _git(repo, "push", "--quiet", remote, f"{commit}:refs/heads/{branch}")
+    return Published(commit)
+
+
+def _fetch_missing_commit(repo: Path, remote: str, commit: str) -> None:
+    """Fetch a commit the clone lacks: a fork's merge commit, when the clone is of the base branch."""
+    present = subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "-e", f"{commit}^{{commit}}"],
+        capture_output=True,
+        check=False,
+        # A partial clone would otherwise fetch the one object, without its parents.
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+    )
+    if present.returncode != 0:
+        _git(repo, "fetch", "--quiet", "--no-tags", remote, commit)
+
+
+def publish_pull_request(repo: Path, *, remote: str, number: int, tar_dir: Path, head_source: str) -> PullRequestRender:
+    """Push the base render and, on top of it, the head render to the pull request's branch.
+
+    `head_source` is the pull request's merge commit; its first parent is the base.
+    """
+    _fetch_missing_commit(repo, remote, head_source)
+    base_source = _git(repo, "rev-parse", "--verify", f"{head_source}^1").strip()
+    base_commit = commit_tar(repo, tar_path=tar_dir / f"rendered-{base_source}.tar", source=base_source, parents=[])
+    head_commit = commit_tar(
+        repo, tar_path=tar_dir / f"rendered-{head_source}.tar", source=head_source, parents=[base_commit]
+    )
+    _git(repo, "push", "--quiet", "--force", remote, f"{head_commit}:refs/heads/{PULL_REQUEST_BRANCH_PREFIX}{number}")
+    return PullRequestRender(
+        base_source=base_source, base_commit=base_commit, head_source=head_source, head_commit=head_commit
+    )
+
+
+def changed_files(repo: Path, base: str, head: str) -> list[FileChange]:
+    changes = []
+    for line in _git(repo, "diff", "--numstat", "--no-renames", base, head).splitlines():
+        added, deleted, path = line.split("\t", 2)
+        changes.append(
+            FileChange(
+                path=path, added=None if added == "-" else int(added), deleted=None if deleted == "-" else int(deleted)
+            )
+        )
+    return changes
+
+
+def differing_roots(repo: Path, *, source: str, rendered: str) -> list[str]:
+    """Flux source roots whose rendered tree is not the tree committed in `source`."""
+
+    def tree(commit: str, root: str) -> str | None:
+        result = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{commit}:{root}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result.stdout.strip() or None
+
+    return [root for root in FLUX_SOURCE_ROOTS if tree(source, root) != tree(rendered, root)]
+
+
+def render_comment(
+    *,
+    repository: str,
+    render: PullRequestRender,
+    changes: list[FileChange],
+    diff: str,
+    committed_differences: list[str],
+) -> str:
+    lines = [COMMENT_MARKER, "### Rendered manifest diff", ""]
+    if changes:
+        added = sum(change.added or 0 for change in changes)
+        deleted = sum(change.deleted or 0 for change in changes)
+        compare = f"https://github.com/{repository}/compare/{render.base_commit}...{render.head_commit}"
+        lines += [
+            f"**{len(changes)} files changed** (+{added} -{deleted}). [Full diff]({compare}).",
+            "",
+            "<details><summary>Changed files</summary>",
+            "",
+            "| File | Added | Removed |",
+            "| --- | --: | --: |",
+        ]
+        for change in changes[:_FILE_ROW_LIMIT]:
+            counts = "binary | " if change.added is None else f"{change.added} | {change.deleted}"
+            lines.append(f"| `{change.path}` | {counts} |")
+        if len(changes) > _FILE_ROW_LIMIT:
+            lines.append(f"| {len(changes) - _FILE_ROW_LIMIT} more files | | |")
+        lines += ["", "</details>", ""]
+        if len(diff) <= _INLINE_DIFF_LIMIT:
+            # Longer than any backtick run in the diff, so the diff cannot close the block.
+            fence = "`" * max(5, 1 + max(map(len, re.findall("`+", diff)), default=0))
+            lines += [
+                "<details><summary>Diff</summary>",
+                "",
+                f"{fence}diff",
+                diff.rstrip("\n"),
+                fence,
+                "",
+                "</details>",
+            ]
+        else:
+            lines.append(f"The diff is {len(diff):,} characters, too long to show here. Use the full diff link.")
+    else:
+        lines.append("This change does not alter the rendered manifests.")
+    lines += ["", f"Rendered `{render.head_source[:12]}` against base `{render.base_source[:12]}`."]
+    if committed_differences:
+        roots = ", ".join(f"`{root}`" for root in committed_differences)
+        lines.append(f"**The committed manifests differ from this render** under {roots}. Regenerate them.")
+    return "\n".join(lines) + "\n"
+
+
+def _gh(*args: str) -> str:
+    return subprocess.run(["gh", "api", *args], check=True, capture_output=True, text=True).stdout
+
+
+def _find_comment(repository: str, number: int) -> int | None:
+    page = 1
+    while comments := json.loads(_gh(f"repos/{repository}/issues/{number}/comments?per_page=100&page={page}")):
+        for comment in comments:
+            if comment["user"]["type"] == "Bot" and COMMENT_MARKER in comment["body"]:
+                return int(comment["id"])
+        page += 1
+    return None
+
+
+def upsert_comment(*, repository: str, number: int, body: str, create: bool) -> None:
+    """Update the pull request's singleton comment; create it only when `create` is set."""
+    existing = _find_comment(repository, number)
+    # The body goes over stdin: it is too long, and too free-form, for a command-line argument.
+    if existing is not None:
+        endpoint = ["-X", "PATCH", f"repos/{repository}/issues/comments/{existing}"]
+    elif create:
+        endpoint = ["-X", "POST", f"repos/{repository}/issues/{number}/comments"]
+    else:
+        return
+    subprocess.run(["gh", "api", *endpoint, "-F", "body=@-"], check=True, capture_output=True, text=True, input=body)
+
+
+def _publish_branch_command(args: argparse.Namespace) -> None:
+    outcome = publish_branch(
+        args.repo,
+        remote=args.remote,
+        branch=args.branch,
+        tar_path=args.tar_dir / f"rendered-{args.source}.tar",
+        source=args.source,
+        replace_hand_edit=args.replace_hand_edit,
+    )
+    if isinstance(outcome, Skipped):
+        print(f"Skipped: {outcome.reason}")
+        return
+    print(f"Published {outcome.commit} to {args.branch}")
+    if args.verify_committed and (roots := differing_roots(args.repo, source=args.source, rendered=outcome.commit)):
+        raise CommittedManifestsDifferError(f"render {outcome.commit} of {args.source} differs under {roots=}")
+
+
+def _publish_pull_request_command(args: argparse.Namespace) -> None:
+    render = publish_pull_request(
+        args.repo, remote=args.remote, number=args.number, tar_dir=args.tar_dir, head_source=args.head_source
+    )
+    changes = changed_files(args.repo, render.base_commit, render.head_commit)
+    roots = (
+        differing_roots(args.repo, source=args.head_source, rendered=render.head_commit)
+        if args.verify_committed
+        else []
+    )
+    upsert_comment(
+        repository=args.repository,
+        number=args.number,
+        body=render_comment(
+            repository=args.repository,
+            render=render,
+            changes=changes,
+            diff=_git(args.repo, "diff", "--no-renames", render.base_commit, render.head_commit),
+            committed_differences=roots,
+        ),
+        # A pull request that never changed the manifests gets no comment.
+        create=bool(changes or roots),
+    )
+    print(f"Published {render.head_commit} over base {render.base_commit}; {len(changes)} files changed")
+    if roots:
+        raise CommittedManifestsDifferError(f"render of {args.head_source} differs under {roots=}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=Path.cwd(), help="Clone holding the source commits' history")
+    parser.add_argument("--remote", default="origin")
+    parser.add_argument("--tar-dir", type=Path, required=True, help="Directory of rendered-<sha>.tar files")
+    # CLEANUP(added 2026-12-30): remove --verify-committed and differing_roots once generated
+    #   manifests are no longer committed on devel; there is then nothing to compare against.
+    parser.add_argument(
+        "--verify-committed", action="store_true", help="Fail when the render differs from the committed manifests"
+    )
+    commands = parser.add_subparsers(required=True)
+
+    branch = commands.add_parser("branch", help="Advance the rendered branch to a source commit's render")
+    branch.add_argument("--branch", required=True)
+    branch.add_argument("--source", required=True, help="Source commit ID")
+    branch.add_argument("--replace-hand-edit", action="store_true", help="Publish over a tip that is not a render")
+    branch.set_defaults(run=_publish_branch_command)
+
+    pull_request = commands.add_parser("pull-request", help="Publish a pull request's base and head renders")
+    pull_request.add_argument("--repository", required=True, help="OWNER/NAME")
+    pull_request.add_argument("--number", type=int, required=True)
+    pull_request.add_argument("--head-source", required=True, help="The pull request's merge commit ID")
+    pull_request.set_defaults(run=_publish_pull_request_command)
+
+    args = parser.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -39,12 +39,10 @@ INSERT INTO mailbox_item (session_id, cursor, kind, provider, source_event_key, 
 VALUES (sqlc.arg(session_id), sqlc.arg(cursor), sqlc.arg(kind), sqlc.arg(provider)::text, sqlc.arg(source_event_key)::text,
     sqlc.arg(subscription_ids)::text[], sqlc.arg(payload)::bytea);
 
--- Old keys included the name. Detect ambiguous historical receipts instead of choosing one.
--- name: MailboxMessageByKey :many
+-- name: MailboxMessageByKey :one
 SELECT * FROM mailbox_item
 WHERE session_id = sqlc.arg(session_id) AND kind = sqlc.arg(kind)
-    AND sender_identity_uid = sqlc.arg(sender_identity_uid)::text AND idempotency_key = sqlc.arg(idempotency_key)::text
-LIMIT 2;
+    AND sender_identity_uid = sqlc.arg(sender_identity_uid)::text AND idempotency_key = sqlc.arg(idempotency_key)::text;
 
 -- name: CountPendingSenderMessages :one
 SELECT count(*) FROM mailbox_item
@@ -52,11 +50,10 @@ WHERE session_id = sqlc.arg(session_id) AND kind = sqlc.arg(kind) AND cursor > s
     AND sender_identity_uid = sqlc.arg(sender_identity_uid)::text;
 
 -- name: InsertMailboxMessage :exec
-INSERT INTO mailbox_item (session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid,
-    sender_environment_name, idempotency_key, body, from_session, sender_environment_uid)
-VALUES (sqlc.arg(session_id), sqlc.arg(cursor), sqlc.arg(kind), sqlc.arg(message_id)::uuid, sqlc.arg(sender_identity_name)::text,
-    sqlc.arg(sender_identity_uid)::text, sqlc.arg(sender_environment_name)::text, sqlc.arg(idempotency_key)::text, sqlc.arg(body)::text,
-    sqlc.narg(from_session), NULLIF(sqlc.arg(sender_environment_uid)::text, ''));
+INSERT INTO mailbox_item (session_id, cursor, kind, message_id, sender_identity_uid, idempotency_key, body, from_session,
+    sender_environment_uid)
+VALUES (sqlc.arg(session_id), sqlc.arg(cursor), sqlc.arg(kind), sqlc.arg(message_id)::uuid, sqlc.arg(sender_identity_uid)::text,
+    sqlc.arg(idempotency_key)::text, sqlc.arg(body)::text, sqlc.narg(from_session), NULLIF(sqlc.arg(sender_environment_uid)::text, ''));
 
 -- name: GetSentMailboxMessage :one
 SELECT e.session_id, e.idempotency_key, e.created_at, (e.cursor <= m.covered)::bool AS covered,

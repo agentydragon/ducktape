@@ -192,6 +192,8 @@ visual("test_dispatcher_queued_while_environment_wakes", "both", async (page, ca
   await capture({ checkpoint: "wake_composer_placeholder" });
   await page.getByRole("textbox", { name: "Message" }).fill("Please wake the Environment and continue.");
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  // The Drafts button is marked until the typed text has synced.
+  await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();
   await capture();
 });
 
@@ -301,6 +303,8 @@ visual("test_outstanding_command_conversation", "touch", async (page, capture, v
   const modelDetails = model.getByRole("button", { name: "Outcome unknown · delivery details" });
   if (viewport.hasTouch) {
     await modelDetails.tap();
+    // Chromium briefly paints a tap highlight before applying the hover underline.
+    await expect(modelDetails).toHaveCSS("text-decoration-style", "solid");
   } else {
     const composer = page.getByRole("textbox", { name: "Message" });
     await composer.focus();
@@ -318,7 +322,7 @@ visual("test_outstanding_command_conversation", "touch", async (page, capture, v
   await expect(details).toContainText("the current model configuration is no longer available");
   const modelExpanded = await bounds(model);
   expect(Math.abs(modelExpanded.height - modelCollapsed.height)).toBeLessThanOrEqual(1);
-  await capture({ clearHover: true, checkpoint: "outstanding_control_details" });
+  await capture({ clearHover: !viewport.hasTouch, checkpoint: "outstanding_control_details" });
   if (viewport.hasTouch) {
     await modelDetails.tap();
   } else {

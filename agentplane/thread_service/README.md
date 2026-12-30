@@ -22,16 +22,14 @@ Creation resolves the UID through the current PolicyService Identity view and sa
 name for attribution. A missing or stale view cannot establish a new binding. Creation
 retries and revocations use the retained binding even after Identity deletion. Recreating
 the same name grants no access, and retrying creation never restores revoked membership.
-Roll out these readers to every Thread server before clients omit names. Older clients can
-keep sending both fields. The stored binding and response still include both.
+The stored binding and response include both fields.
 
 Operators use `SetThreadClosed` with the observed lifecycle version. Close and Reopen apply to
 everyone, without checking or interrupting a Session. A closed Thread remains readable and
 rejects new messages and edits with `FAILED_PRECONDITION`. Exact retries of committed writes
 still return their original receipts. Lists and inventory watches omit closed Threads unless
 `include_closed` is set. Individual watches with `include_thread` report lifecycle changes even
-when no messages changed. Deploy the service, including all delivery workers, before enabling
-Close in the frontend: older writers do not enforce closure.
+when no messages changed.
 
 Use a fresh UUID for creation and keep it on retry. Posts and edits require a stable key per
 participant and Thread (up to 200 bytes); bodies are nonblank Markdown up to 32 KiB. Exact retries

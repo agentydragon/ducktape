@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	operatoroidc "github.com/agentydragon/ducktape/agentplane/identity/operator" // The API package has an operator projection helper.
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
@@ -281,6 +282,9 @@ func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace pol
 	s.gate = grpcgate.New(options)
 	grpcServer := grpc.NewServer(grpc.Creds(serverCredentials), grpc.ChainUnaryInterceptor(s.gate.UnaryInterceptor), grpc.ChainStreamInterceptor(s.gate.StreamInterceptor))
 	action_servicepb.RegisterActionServiceServer(grpcServer, NewService(s.store, updates, groups, s.gate, index, s.submissions(t)))
+	if err := discovery.Register(grpcServer, &action_servicepb.ActionService_ServiceDesc); err != nil {
+		t.Fatal(err)
+	}
 	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, NewOperatorService(s.store, updates, s.gate, s.linkages, previews))
 	linkage_servicepb.RegisterLinkageServiceServer(grpcServer, linkage.NewService(s.linkages))
 	healthServer := health.NewServer()

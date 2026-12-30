@@ -2,7 +2,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("//devinfra/js:json_schema_js_library.bzl", "json_schema_js_library")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
@@ -16,22 +15,14 @@ package(default_visibility = ["//visibility:public"])
 
 TSCONFIG = ":tsconfig"
 
-typed_lint_sources(
-    name = "typed_lint_srcs",
-    extra_srcs = [
-        "//haku/console/frontend/tool_rendering:typed_lint_srcs",
-        "//haku/console/frontend/tool_rendering/haku_routine:typed_lint_srcs",
-    ],
-)
+typed_lint_sources(name = "typed_lint_srcs")
 
 filegroup(
     name = "typed_lint_program_data",
     srcs = [
         ":schema",
         "//:node_modules/@codemirror/lang-json",
-        "//:node_modules/@codemirror/lang-yaml",
         "//:node_modules/@codemirror/language",
-        "//:node_modules/@codemirror/state",
         "//:node_modules/@codemirror/view",
         "//:node_modules/@haku/console-bridge",
         "//:node_modules/@lezer/highlight",
@@ -43,7 +34,6 @@ filegroup(
         "//:node_modules/happy-dom",
         "//:node_modules/openapi-fetch",
         "//:node_modules/tailwindcss",
-        "//:node_modules/zod",
     ],
 )
 
@@ -69,21 +59,6 @@ ts_config(
 openapi_js_library(
     name = "schema",
     schema = "//haku/console:openapi_schema",
-)
-
-# The shared ToolCallRecord wire model. No Console route serves it, so it is not in :schema; the
-# renderer-only state and preview targets consume it directly.
-json_schema_js_library(
-    name = "tool_call_record",
-    schema = "//haku/console:tool_call_record_schema",
-)
-
-ts_library(
-    name = "tool_call_state",
-    srcs = ["tool_call_state.ts"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = [":tool_call_record"],
 )
 
 ts_library(
@@ -278,88 +253,11 @@ ts_library(
     deps = [
         "//:node_modules/@codemirror/lang-json",
         "//:node_modules/@codemirror/language",
-        "//:node_modules/@codemirror/state",
         "//:node_modules/@codemirror/view",
         "//:node_modules/@lezer/highlight",
         "//:node_modules/@types/react",
         "//:node_modules/@uiw/react-codemirror",
         "//:node_modules/react",
-    ],
-)
-
-ts_library(
-    name = "tool_arguments_field",
-    srcs = ["tool_arguments_field.tsx"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = [
-        ":code_block",
-        ":field",
-        ":json_preview",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//haku/console/frontend/tool_rendering",
-        "//haku/console/frontend/tool_rendering:vocabulary",
-    ],
-)
-
-ts_library(
-    name = "json_preview",
-    srcs = ["json_preview.tsx"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = [
-        ":code_block",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//haku/console/frontend/tool_rendering:vocabulary",
-    ],
-)
-
-ts_library(
-    name = "tool_result_field",
-    srcs = ["tool_result_field.tsx"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = [
-        ":code_block",
-        ":field",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//haku/console/frontend/tool_rendering:vocabulary",
-    ],
-)
-
-ts_library(
-    name = "tool_call_meta",
-    srcs = ["tool_call_meta.tsx"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = [
-        ":field",
-        ":time",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-    ],
-)
-
-ts_library(
-    name = "tool_call_card",
-    srcs = ["tool_call_card.tsx"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = [
-        ":tool_arguments_field",
-        ":tool_call_meta",
-        ":tool_call_record",
-        ":tool_call_state",
-        ":tool_result_field",
-        ":variant_control",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//haku/console/frontend/tool_rendering:actions",
-        "//haku/console/frontend/tool_rendering:vocabulary",
     ],
 )
 
@@ -373,7 +271,6 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//haku/console/frontend/tool_rendering:vocabulary",
     ],
 )
 
@@ -394,7 +291,6 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//haku/console/frontend/tool_rendering:vocabulary",
     ],
 )
 
@@ -489,15 +385,6 @@ js_library(
         "//:node_modules/@mantine/notifications",
         "//:node_modules/tailwindcss",
     ],
-)
-
-js_library(
-    name = "preview_styles",
-    srcs = [
-        "preview_styles.css",
-        "tool_call_card.css",
-    ],
-    deps = [":styles"],
 )
 
 # Everything the static frontend image serves as the SPA docroot.
@@ -600,7 +487,7 @@ py_visual_test(
 
 # ── Unit tests ─────────────────────────────────────────────────────────────────
 #
-# One ts_library per spec, exactly as under tool_rendering/: each spec declares what it imports,
+# One ts_library per spec: each spec declares what it imports,
 # is type-checked against those deps' declarations as it compiles, and hands vitest the emitted
 # `.test.js`. There is no separate whole-project type-check target to keep the file list in step
 # with; `vitest_suite` below fails the package's load for a spec file it does not list.
@@ -611,8 +498,6 @@ haku_vitest_test(
     isolated_typecheck = True,
     deps = [
         ":approval_state",
-        ":tool_call_record",
-        ":tool_call_state",
         "//:node_modules/vitest",
     ],
 )
@@ -662,20 +547,6 @@ haku_vitest_test(
     deps = [
         ":client",
         ":harness_api",
-        "//:node_modules/vitest",
-    ],
-)
-
-haku_vitest_test(
-    name = "code_block_test",
-    srcs = ["code_block.test.ts"],
-    isolated_typecheck = True,
-    deps = [
-        ":code_block",
-        "//:node_modules/@codemirror/lang-json",
-        "//:node_modules/@codemirror/lang-yaml",
-        "//:node_modules/@codemirror/language",
-        "//:node_modules/@codemirror/state",
         "//:node_modules/vitest",
     ],
 )

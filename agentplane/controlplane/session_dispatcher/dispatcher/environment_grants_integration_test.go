@@ -155,11 +155,11 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 		t.Fatalf("self bind_session native CreateSession = %v, %v", created, err)
 	}
 	stored, err := queueStore.GetSession(t.Context(), createdID)
-	if err != nil || !proto.Equal(stored.ExecutionIdentity, ownerIdentity) {
+	if err != nil || !store.SameIdentity(stored.ExecutionIdentity, ownerIdentity) {
 		t.Fatalf("new Session execution Identity = %v, %v, want %v", stored, err, ownerIdentity)
 	}
 	creator, ok := stored.Attribution.(*store.IdentityAttribution)
-	if !ok || !proto.Equal(creator.Identity, ownerIdentity) {
+	if !ok || !store.SameIdentity(creator.Identity, ownerIdentity) {
 		t.Fatalf("direct creator provenance = %#v, want Identity %v", stored.Attribution, ownerIdentity)
 	}
 
@@ -179,7 +179,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 		t.Fatalf("central Session placement: %v", centralCreated.GetSession().GetPlacement())
 	}
 	centralStored, err := queueStore.GetSession(t.Context(), central.GetSessionId())
-	if err != nil || !proto.Equal(centralStored.ExecutionIdentity, ownerIdentity) {
+	if err != nil || !store.SameIdentity(centralStored.ExecutionIdentity, ownerIdentity) {
 		t.Fatalf("central stored execution identity: %v, %v", centralStored, err)
 	}
 	rules.DeleteBinding("live-bind-session")

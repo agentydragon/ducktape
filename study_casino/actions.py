@@ -1,10 +1,9 @@
 """Pydantic wire models for server-authoritative Study Casino actions.
 
-State sync is no longer CRDT-based — clients refetch `GET /state` after each
-successful action (the server pushes a `state_changed` ping over `/ws` so
-other tabs of the same user know to refetch). Every action carries a
-`client_action_id` that the server uses as the idempotency key on
-`ledger_events`.
+Clients refetch `GET /state` after each successful action (the server
+pushes a `state_changed` ping over `/ws` so other tabs of the same user
+know to refetch). Every action carries a `client_action_id` that the
+server uses as the idempotency key on `ledger_events`.
 """
 
 from __future__ import annotations
@@ -29,9 +28,7 @@ class ActionRequest(BaseModel):
 #
 # Every action endpoint puts a different payload into `ActionResponse.result`.
 # Each variant has an explicit `kind` discriminator. Constructors supply the
-# literal default; serialized input must carry the tag. Migration 0006 backfills
-# older server-action ledger results, so stored results carry it. Images from
-# before #10880 reject tagged results: strip the tags before rolling back to one.
+# literal default; serialized input, stored results included, must carry the tag.
 
 
 class SessionCompleteResult(BaseModel):

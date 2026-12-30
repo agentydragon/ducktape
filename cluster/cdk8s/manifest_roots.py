@@ -22,6 +22,19 @@ MANIFEST_ROOTS = (HAND_WRITTEN_ROOT, GENERATED_ROOT)
 # Decommissioned or indefinitely suspended third-party apps, kept for manual revival
 # (`cluster/AGENTS.md` § Parked). Not a manifest root: Flux applies nothing here.
 PARKED_ROOT = "cluster/parked"
+TF_GITOPS_ROOT = "tf/gitops"  # tofu-controller Terraform modules (terraform.py)
+# Every directory Flux reads from this repository: the `ducktape` GitRepository's sparse
+# checkout (ducktape_flux.py) and the contents of the rendered tree (cluster/rendered).
+FLUX_SOURCE_ROOTS = (
+    HAND_WRITTEN_ROOT,
+    GENERATED_ROOT,
+    PARKED_ROOT,
+    # The encrypted shared-credential subtree. ai-session-archive's ArtifactGenerator copies
+    # only session-backup.yaml from it; without this root that exact-file copy fails.
+    "secrets/shared",
+    "props/deploy",
+    TF_GITOPS_ROOT,
+)
 
 
 def manifest_files(repo_root: Path) -> Iterator[Path]:

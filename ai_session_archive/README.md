@@ -87,17 +87,15 @@ Other JSONL stays unclassified. Binary and configuration files stay in Restic.
   `parent_thread_id` only to a unique same-machine native ID. Keep physical
   duplicates separate and expose conflicting candidates. Classify `cli` and
   `exec` as main, structured subagents as subagent and `other: guardian`
-  as guardian. Missing or legacy null kinds read as unknown.
+  as guardian. Missing kinds read as unknown.
 - [Codex metadata](codex_metadata.py) prefers `session_index.jsonl`
   `thread_name`, then `state_5.sqlite` `threads.name`, then `threads.title`.
   Verify the manifest digest and SQLite `quick_check`. `rollout_path` identifies
   the file. Index-only matches require complete inventory and processing and
   one confirmed ID. A damaged source can leave usable partial metadata.
 - [Projection](codex_metadata_projection.py) takes latest non-null title and
-  kind independently per native ID and path. Trigger updates cover older
-  writers, corrections, retractions and path moves. [Migration 0005](migrations/versions/0005_codex_title_candidates.py)
-  installed triggers without a history scan. [0007](migrations/versions/0007_drop_unchanged_codex_titles.py)
-  rebuilds candidates from retained observations under exclusive locks.
+  kind independently per native ID and path. Triggers in the
+  [baseline](migrations/versions/0007_baseline.py) update candidates on corrections, retractions and path moves.
   Store changes only, except a full set at the first finished snapshot after
   unfinished metadata because a retry can change the preceding observation.
 
@@ -120,6 +118,14 @@ and optional `FRONTEND_DIR`. The web process neither migrates nor imports.
   sessions stay explicit without substituting another conversation.
 - `/?view=import-progress` shows machine, snapshot, file and Codex metadata
   detail. **Synced** means no pending or failed import work.
+
+## Compatibility
+
+- **Runs:** one instance in the ducktape cluster, namespace `session-backup`: the web Deployment and one import
+  CronJob per workstation. They use separate images.
+- **Cut:** `fast`. The database is a projection of Restic, but rebuild it only after checking snapshot coverage.
+- **Outside:** transcripts in Restic keep the format of the Claude Code or Codex version that wrote them.
+- **Keep:** parsers for those formats.
 
 ## Transcript presentation
 

@@ -7,8 +7,10 @@ syntax = "proto3";
 
 package agentplane.proto;
 
-import "google/protobuf/timestamp.proto";
+import "agentplane/proto/action.proto";
 import "agentplane/proto/identity.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
 
 enum Harness {
   HARNESS_UNSPECIFIED = 0;
@@ -24,13 +26,11 @@ message SessionSpec {
   string cwd = 2;
   string model = 3;
   string reasoning_effort = 4;
-  // Standing instructions are fixed for the session's life: a spec supplied to reopen the
-  // session must equal the stored one. Empty is a session without any.
-  string instructions = 5;
+  // A spec supplied to reopen the session must equal the stored one.
+  string instructions = 5 [(agentplane.proto.agent_field_description) = "Standing instructions, fixed for the Session's life. Omit for none."];
   reserved 6;
   reserved "central_sampler";
-  // Initial placement and backend selection for idempotent creation. Read Session for current placement.
-  SessionPlacement placement = 7;
+  SessionPlacement placement = 7 [(agentplane.proto.agent_field_description) = "Initial placement and backend. Read the Session for its current placement."];
   reserved 8;
   reserved "environment_hosted", "central_sampler_v1";
 }
@@ -49,8 +49,8 @@ message EnvironmentHostedPlacement {
   reserved 1;
   reserved "environment";
   string environment_uid = 3;
-  // Only CLAUDE or CODEX is valid. Native harness storage selection is a separate contract.
-  Harness harness = 2;
+  // Native harness storage selection is a separate contract.
+  Harness harness = 2 [(buf.validate.field).enum = {in: [1, 2]}];
 }
 
 message CentralSamplerV1Placement {

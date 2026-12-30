@@ -76,6 +76,11 @@
 - [ ] Extend the Agentplane platform agent instructions once the interfaces are ready: explain
       subagent operation and safe lookup of past conversations without putting task-specific procedures
       in the shared prompt.
+- [ ] Let agents reuse evidence other sessions got through past Action requests, such as a database count the operator
+      approved last week. `QueryActionRequests` ([#29171](https://github.com/agentydragon/ducktape/pull/29171)) covers
+      an Identity's own requests once it lands and staging offers it.
+  - Decide whether an Identity may read other Identities' requests, and how the operator grants that. Arguments and
+    results can hold private data.
 - [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
       calls and results from past turns, for both native harness and central sampler Sessions. Check
       whether the [History Actions](action_service/session_delegation/README.md), which pass

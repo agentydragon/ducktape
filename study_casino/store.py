@@ -101,7 +101,7 @@ ServerActionMutator = Callable[[Session, BalanceRow, int], ActionMutation]
 
 # Default prize catalog seeded for a user on first contact. Kept in store.py
 # (not in a migration) since it is per-user, not per-database. Costs are
-# Calibrated to the empirically adjusted v2 credit economy (migration 0005).
+# calibrated to the empirically adjusted v2 credit economy.
 _DEFAULT_PRIZES: list[tuple[str, str, int]] = [
     ("p1", "Anime episode break", 36),
     ("p2", "Nice coffee shop trip", 72),

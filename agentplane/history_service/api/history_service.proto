@@ -22,7 +22,7 @@ service HistoryService {
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read retained events for a Session. Choose at most one window. Keep cursors as decimal strings. On a full page continue after the last returned entry; a short page is complete through last_cursor."
+      description: "Read retained events for a Session. On a full page continue after the last returned entry; a short page is complete through last_cursor."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -105,16 +105,14 @@ message ViewFilter {
   // tail the read sees, or a ReadSessionEvents window's end. Dropped deltas count as covered:
   // through_cursor passes them, and they do not count toward a page's limit.
   bool skip_superseded_deltas = 1 [(agentplane.proto.agent_field_description) = "Skip streamed deltas when their completed value is available."];
-  // Budgets for bodies: ItemCompleted text and tool output, ToolArguments, a submitted input's
-  // CommandAdmitted text and HarnessUserMessageConfirmed text, and an item field's streamed deltas.
-  // The first budget matching a body's field and item kind applies; a body none matches comes whole.
-  // At most 16.
+  // Bodies are ItemCompleted text and tool output, ToolArguments, a submitted input's CommandAdmitted
+  // text and HarnessUserMessageConfirmed text, and an item field's streamed deltas. A budget matches a
+  // body by its field and item kind.
   repeated BodyBudget bodies = 2 [
     (buf.validate.field).repeated.max_items = 16,
     (agentplane.proto.agent_field_description) = "Apply the first matching size budget. Unmatched bodies are returned whole."
   ];
-  // Items whose bodies and deltas come whole whatever their budget: disclosures the reader has open.
-  // At most 32.
+  // Disclosures the reader has open.
   repeated FollowedItem follow_items = 3 [
     (buf.validate.field).repeated.max_items = 32,
     (agentplane.proto.agent_field_description) = "Return full bodies and deltas for these items, ignoring size budgets."
@@ -164,18 +162,15 @@ enum BodyField {
 
 message BodyBudget {
   BodyField field = 1;
-  // The item's kind, from its ItemStarted. Empty matches every body of the field, including inputs,
-  // which have no item.
+  // The item's kind, from its ItemStarted.
   repeated .agentplane.proto.ItemKind item_kinds = 2 [(agentplane.proto.agent_field_description) = "Omit to include all item kinds and inputs."];
-  // Bodies up to this many bytes come whole. At most 256 KiB.
   uint32 max_bytes = 3 [
     (buf.validate.field).uint32.lte = 262144,
     (agentplane.proto.agent_field_description) = "Return bodies up to this size in full."
   ];
-  // A longer body comes as its first prefix_bytes, cut back to a character boundary. Zero sends no
-  // text. At most max_bytes. An item field's deltas stop at prefix_bytes, counted from the item's
-  // start: the delta that passes it comes cut, and later deltas of the field are left out and count
-  // as covered, like superseded ones.
+  // Zero sends no text. An item field's deltas stop at prefix_bytes, counted from the item's start: the
+  // delta that passes it comes cut, and later deltas of the field are left out and count as covered,
+  // like superseded ones.
   uint32 prefix_bytes = 4 [
     (buf.validate.field).uint32.lte = 262144,
     (agentplane.proto.agent_field_description) = "For larger bodies, return this many bytes up to a character boundary. Must not exceed max_bytes."
@@ -304,10 +299,8 @@ message FollowSessionResponse {
 
 message ListSessionTurnsRequest {
   string session_id = 1 [(buf.validate.field).string.uuid = true];
-  // 1 to 100.
   uint32 limit = 2 [(buf.validate.field).uint32 = { gte: 1 lte: 100 }];
-  // Lists the turns that started before this one; NOT_FOUND if the Session has no such turn. Empty
-  // lists from the newest turn.
+  // NOT_FOUND if the Session has no such turn.
   string before_turn_id = 3 [
     (buf.validate.field).string.min_len = 1, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
     (agentplane.proto.agent_field_description) = "List turns before this turn. Omit to start with the newest."
@@ -345,35 +338,28 @@ message ReadSessionEventsRequest {
   string session_id = 1 [(buf.validate.field).string.uuid = true];
   // The window the page reads; none reads from the beginning.
   oneof select {
-    // Exclusive. Zero reads from the beginning.
     uint64 after_cursor = 2 [(agentplane.proto.agent_field_description) = "Read strictly after this cursor. Zero starts at the beginning."];
-    // The newest limit matching entries below this cursor, in ascending order. Zero or above the
-    // committed tail plus one is INVALID_ARGUMENT, as an after_cursor above the tail is.
+    // Above the committed tail plus one is INVALID_ARGUMENT, as an after_cursor above the tail is.
     uint64 before_cursor = 6 [
       (buf.validate.field).uint64.gt = 0,
       (agentplane.proto.agent_field_description) = "Read the newest matching entries before this cursor, in ascending order."
     ];
-    // These turns, in cursor order: each turn's range as ListSessionTurns reports it, from the
-    // earliest confirmed input naming the turn before its TurnStarted. At most 20; NOT_FOUND if
-    // the Session has no such turn.
+    // Each turn's range as ListSessionTurns reports it, from the earliest confirmed input naming the
+    // turn before its TurnStarted. NOT_FOUND if the Session has no such turn.
     TurnIds turns = 7 [(agentplane.proto.agent_field_description) = "Read the selected turns in cursor order, including their confirmed inputs."];
-    // These items' entries, in cursor order: each item's ItemStarted, deltas, ToolArguments and
-    // ItemCompleted from its ItemStarted through its first ItemCompleted (or the tail while it has
-    // none), and the ConversationReconciled entries after its start that name it. At most 32;
-    // NOT_FOUND if the Session has no such item.
+    // Each item's ItemStarted, deltas, ToolArguments and ItemCompleted from its ItemStarted through its
+    // first ItemCompleted (or the tail while it has none), and the ConversationReconciled entries after
+    // its start that name it. NOT_FOUND if the Session has no such item.
     ItemIds items = 8 [(agentplane.proto.agent_field_description) = "Read the selected items and their reconciliations in cursor order."];
-    // These commands' entries, in cursor order: each command's CommandAdmitted and the later
-    // entries settling it (HarnessUserMessageConfirmed naming it as an origin, CommandFailed,
-    // CommandNoop, ModelChanged, ReasoningEffortChanged, and the TurnCompleted it interrupted),
-    // through the tail. At most 32. A command the Session has not admitted, such as one still
-    // queued, has no entries.
+    // Each command's CommandAdmitted and the later entries settling it (HarnessUserMessageConfirmed
+    // naming it as an origin, CommandFailed, CommandNoop, ModelChanged, ReasoningEffortChanged, and the
+    // TurnCompleted it interrupted), through the tail.
     CommandIds commands = 9 [(agentplane.proto.agent_field_description) = "Read command admissions and outcomes. Queued commands have no entries yet."];
   }
   uint32 limit = 3 [(buf.validate.field).uint32 = { gte: 1 lte: 1000 }];
   ViewFilter view = 5;
-  // Empty reads the full journal. Otherwise limit counts matching entries only.
-  // Filtered reads omit settlements and still report removed ranges across the
-  // scanned window. Older servers may return all kinds.
+  // Limit counts matching entries only. Filtered reads omit settlements and still report removed
+  // ranges across the scanned window. Older servers may return all kinds.
   repeated EventKind kinds = 4 [(agentplane.proto.agent_field_description) = "Limit the page to matching event kinds. Omit to read the full journal."];
 }
 
@@ -383,15 +369,11 @@ message TurnIds {
 
 message ItemIds {
   repeated string item_ids = 1 [(buf.validate.field).repeated = { min_items: 1 max_items: 32 }];
-  // Exclusive. Continues a page that stopped at its limit from its last entry; zero reads from
-  // each item's start.
   uint64 after_cursor = 2 [(agentplane.proto.agent_field_description) = "Continue after the last returned entry. Zero starts at each item\u2019s first entry."];
 }
 
 message CommandIds {
   repeated string command_ids = 1 [(buf.validate.field).repeated = { min_items: 1 max_items: 32 }];
-  // Exclusive. Continues a page that stopped at its limit from its last entry; zero reads from
-  // each command's admission.
   uint64 after_cursor = 2 [(agentplane.proto.agent_field_description) = "Continue after the last returned entry. Zero starts at each command\u2019s admission."];
 }
 

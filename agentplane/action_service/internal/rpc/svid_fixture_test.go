@@ -31,6 +31,7 @@ const (
 	secondReaderCertificate = certificatePrefix + "app"
 	edgeCertificate         = certificatePrefix + "mcp-edge"
 	samplerCertificate      = certificatePrefix + "central-sampler"
+	actionsCertificate      = certificatePrefix + "actions"
 )
 
 // Each caller uses a separate transport identity for direct RPCs.
@@ -64,7 +65,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 	}
 	callers := map[string]string{
 		readerCertificate: peertls.GitHubObserverURI, secondReaderCertificate: peertls.AppURI,
-		edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI,
+		edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI, actionsCertificate: peertls.ActionsURI,
 	}
 	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions("fixture-unused", "none")}})
 	for selector, name := range map[string]string{callerCertificate: callerAccount.Name, otherCertificate: otherAccount.Name} {

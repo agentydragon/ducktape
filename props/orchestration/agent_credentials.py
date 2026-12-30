@@ -5,7 +5,7 @@ Passwords are deterministic (salt + agent_run_id) enabling reconnection.
 
 All agents use the unified pattern:
 - Username: agent_{agent_run_id}
-- Role: agent_base (grants via migration 20251226000001)
+- Role: agent_base (grants in the baseline migration)
 - RLS: current_agent_run_id() extracts UUID, current_agent_type() determines access
 - Password: deterministic from salt + agent_run_id
 

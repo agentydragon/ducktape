@@ -368,6 +368,8 @@ def _pool_worker_template(*, image_pull_secret: str) -> VirtualMachinePoolSpecVi
         # sets device_ownership_from_security_context.
         # The contents rebuild, so a single local copy is enough. Deleting the
         # member's PVC also deletes its LINSTOR volume and frees the SSD space.
+        # While CDI fills it, `ClaimMisbound` on the temporary `prime-*` PVC is expected: CDI rebinds
+        # that PVC's PV to `work-*`. The same event on `work-*` itself is a real fault.
         data_volume_templates=[
             VirtualMachinePoolSpecVirtualMachineTemplateSpecDataVolumeTemplates(
                 metadata={"name": "work"},

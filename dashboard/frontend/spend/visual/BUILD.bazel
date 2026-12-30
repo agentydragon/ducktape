@@ -1,0 +1,200 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//dashboard/frontend/spend:visual_suite.bzl", "spend_visual_suite")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//dashboard/frontend/spend:__pkg__"],
+)
+
+TSCONFIG = "//dashboard/frontend/spend:tsconfig"
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    testonly = False,
+)
+
+# Responses serialized by the Python models that the API uses.
+DATA = [
+    "configuration",
+    "net_worth",
+    "quota",
+    "spending",
+    "sustainability",
+    "transactions",
+]
+
+genrule(
+    name = "data",
+    outs = [name + ".json" for name in DATA],
+    cmd = "$(execpath //dashboard/frontend/spend/testing:export_visual_data_bin) $(RULEDIR)",
+    tools = ["//dashboard/frontend/spend/testing:export_visual_data_bin"],
+)
+
+[
+    js_library(
+        name = name + "_json",
+        srcs = [name + ".json"],
+        tags = ["no-lint"],
+        visibility = [
+            ":__pkg__",
+            "//dashboard/frontend/visual:__pkg__",
+        ],
+    )
+    for name in DATA
+]
+
+ts_library(
+    name = "mount",
+    srcs = ["mount.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/react-router",
+    ],
+)
+
+ts_library(
+    name = "page_checks",
+    srcs = ["page_checks.ts"],
+    tsconfig = TSCONFIG,
+    visibility = ["//dashboard/frontend/visual:__pkg__"],
+    deps = [
+        "//:node_modules/playwright",
+        "//testing/frontend_visual:visual_page",
+    ],
+)
+
+ts_library(
+    name = "sustainability_data",
+    srcs = ["sustainability_data.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":sustainability_json",
+        "//:node_modules/playwright",
+        "//dashboard/frontend/spend:schema",
+    ],
+)
+
+spend_visual_suite(
+    suite = "sustainability_history",
+    title = "sustainability history",
+    deps = [
+        ":mount",
+        ":page_checks",
+        ":sustainability_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//dashboard/frontend/spend:SustainabilityHistoryChart",
+        "//dashboard/frontend/spend:schema",
+    ],
+)
+
+spend_visual_suite(
+    shard_count = 3,
+    suite = "sustainability",
+    title = "sustainability",
+    deps = [
+        ":mount",
+        ":page_checks",
+        ":sustainability_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//dashboard/frontend/spend:schema",
+        "//dashboard/frontend/spend:sustainability",
+        "//util/frontend:deferred_test_utils",
+    ],
+)
+
+ts_library(
+    name = "transactions_data",
+    srcs = ["transactions_data.ts"],
+    tsconfig = TSCONFIG,
+    visibility = ["//dashboard/frontend/visual:__pkg__"],
+    deps = [
+        ":transactions_json",
+        "//dashboard/frontend/spend:schema",
+        "//dashboard/frontend/spend:types",
+    ],
+)
+
+spend_visual_suite(
+    shard_count = 3,
+    suite = "transactions",
+    title = "transactions",
+    deps = [
+        ":mount",
+        ":page_checks",
+        ":transactions_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//dashboard/frontend/spend:styles",
+        "//dashboard/frontend/spend:transactions",
+        "//dashboard/frontend/spend:types",
+    ],
+)
+
+ts_library(
+    name = "spending_data",
+    srcs = ["spending_data.ts"],
+    tsconfig = TSCONFIG,
+    visibility = ["//dashboard/frontend/visual:__pkg__"],
+    deps = [
+        ":spending_json",
+        "//dashboard/frontend/spend:schema",
+    ],
+)
+
+spend_visual_suite(
+    suite = "configuration",
+    title = "configuration",
+    deps = [
+        ":configuration_json",
+        ":mount",
+        ":page_checks",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//dashboard/frontend/spend:configuration",
+        "//dashboard/frontend/spend:schema",
+    ],
+)
+
+spend_visual_suite(
+    suite = "net_worth",
+    title = "net worth",
+    deps = [
+        ":mount",
+        ":net_worth_json",
+        ":page_checks",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//dashboard/frontend/spend:net_worth",
+    ],
+)
+
+spend_visual_suite(
+    shard_count = 2,
+    suite = "spending",
+    title = "spending",
+    deps = [
+        ":mount",
+        ":page_checks",
+        ":spending_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//dashboard/frontend/spend:schema",
+        "//dashboard/frontend/spend:spending",
+        "//dashboard/frontend/spend:types",
+    ],
+)
+
+check_vitest_specs()

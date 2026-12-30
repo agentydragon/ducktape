@@ -1,9 +1,9 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//testing/frontend_visual:ts_visual_test.bzl", "visual_bundle")
 
 package(default_visibility = [
     "//agentplane/app:__subpackages__",
@@ -140,7 +140,7 @@ ts_library(
     ],
 )
 
-agentplane_visual_bundle(
+visual_bundle(
     name = "rule_renderer_visual_bundle",
     entry_point = "rule_renderer_visual.js",
     output_dir = "rule_renderer_visual",
@@ -150,7 +150,7 @@ agentplane_visual_bundle(
 copy_file(
     name = "rule_renderer_visual_index",
     testonly = True,
-    src = "//agentplane/frontend/testing:visual_index_html",
+    src = "//testing/frontend_visual:visual_index_html",
     out = "rule_renderer_visual/index.html",
 )
 

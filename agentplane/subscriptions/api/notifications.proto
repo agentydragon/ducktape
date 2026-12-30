@@ -4,117 +4,114 @@ syntax = "proto3";
 // Preserve the published type names used by Dispatcher clients.
 package agentplane.notification_service;
 
+import "agentplane/proto/action.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
 
 message CreateSubscriptionRequest {
   reserved 1;
   reserved "destination_ref";
-  // The globally addressed Session whose mailbox receives the events: 1 to 200 characters.
-  string session_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
-  // Chosen by the caller, unique within the Session: 1 to 200 characters. Identical retries return the existing
-  // subscription.
-  string idempotency_key = 3 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
-  // Immutable once created.
-  Source source = 4 [(buf.validate.field).required = true];
-  // How long the subscription lasts, 1 to 30 days; 7 when absent.
-  optional int32 lifetime_days = 5 [(buf.validate.field).int32 = {gte: 1, lte: 30}];
+  // Globally addressed.
+  string session_id = 2 [
+    (buf.validate.field).string = {min_len: 1, max_len: 200},
+    (agentplane.proto.agent_field_description) = "The Session whose mailbox receives the events."
+  ];
+  // Identical retries return the existing subscription.
+  string idempotency_key = 3 [
+    (buf.validate.field).string = {min_len: 1, max_len: 200},
+    (agentplane.proto.agent_field_description) = "Unique within the Session."
+  ];
+  Source source = 4 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "Immutable once created."
+  ];
+  optional int32 lifetime_days = 5 [
+    (buf.validate.field).int32 = {gte: 1, lte: 30},
+    (agentplane.proto.agent_field_description) = "Days. 7 when absent."
+  ];
 }
 
 message SubscriptionSnapshot { repeated Subscription subscriptions = 1; }
 
-// Where events come from. Exactly one field is set: the source's provider.
+// Where events come from: the source's provider.
 message Source {
   oneof provider {
-    ActionsSource actions = 1;
-    GitHubSource github = 2;
-    ThreadSource threads = 3;
-    SessionSource session = 4;
+    option (buf.validate.oneof).required = true;
+    ActionsSource actions = 1 [(agentplane.proto.agent_field_description) = "State changes of one Action request, from the Action Service."];
+    GitHubSource github = 2 [(agentplane.proto.agent_field_description) = "Activity on one GitHub subject. Webhook deliveries from before creation are not delivered."];
+    ThreadSource threads = 3 [(agentplane.proto.agent_field_description) = "Posts and edits by other participants, in revision log order."];
+    SessionSource session = 4 [(agentplane.proto.agent_field_description) = "Another Session: its current Dispatcher record as protobuf JSON, then coalesced snapshots on meaningful status changes."];
   }
 }
 
-// Watch one other Session. The sessions provider sends the current Dispatcher Session
-// as protobuf JSON, then coalesced snapshots on meaningful SessionStatus changes.
 message SessionSource {
-  // Canonical nonzero UUID, distinct from the receiving Session.
-  string session_id = 1;
+  string session_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Nonzero, and not the receiving Session."
+  ];
 }
 
-// Follow posts and edits by other participants, in revision log order.
 message ThreadSource {
   string thread_id = 1;
-  // Exclusive Thread change number. Zero replays from the beginning.
-  int64 after_change = 2 [(buf.validate.field).int64.gte = 0];
+  int64 after_change = 2 [
+    (buf.validate.field).int64.gte = 0,
+    (agentplane.proto.agent_field_description) = "Exclusive Thread change number. Zero replays from the beginning."
+  ];
 }
 
-// The events of an Action request: its state changes, from the Action Service.
 message ActionsSource {
-  // UUID of an Action request the caller owns.
-  string request_id = 1;
-  // Replay starts after this event sequence, from 0; 0 replays from the first. It is the request's own sequence,
-  // not a mailbox cursor.
-  int64 after_sequence = 2 [(buf.validate.field).int64.gte = 0];
+  string request_id = 1 [(agentplane.proto.agent_field_description) = "UUID of an Action request you own."];
+  int64 after_sequence = 2 [
+    (buf.validate.field).int64.gte = 0,
+    (agentplane.proto.agent_field_description) = "Replay after this event sequence; 0 replays from the first. The request's own sequence, not a mailbox cursor."
+  ];
 }
 
-// Activity on one GitHub subject. Webhook events are delivered from the service's GitHub App; generated
-// observations such as mergeability changes are produced by the service. Webhook deliveries from before the
-// subscription was created are not delivered. A subscriber joining an already-conflicted pull request may receive
-// a snapshot of a cached current observation made before creation; this is not replay of transition history.
+// Webhook events are delivered from the service's GitHub App; generated observations such as mergeability
+// changes are produced by the service. A subscriber joining an already-conflicted pull request may receive a
+// snapshot of a cached current observation made before creation; this is not replay of transition history.
 message GitHubSource {
-  // `owner/name`, at most 200 characters. All events and repairs stay in this repository.
-  // For a PR this is the base repository, even when the head comes from another repository.
-  string repository = 1;
+  string repository = 1 [
+    (buf.validate.field).string = {min_len: 1, max_len: 200, pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+    (agentplane.proto.agent_field_description) = "owner/name. All events and repairs stay in this repository. For a pull request, the base repository, even when the head comes from another."
+  ];
   GitHubSubject subject = 2;
-  // Which events and actions to deliver, at most 32 filters. Empty selects the subject's defaults: an issue's
-  // `issues` and `issue_comment` events; for any other subject completed `check_run` events and `status`
-  // events, plus a pull request's `pull_request`, `issue_comment`, `pull_request_review`,
-  // `pull_request_review_comment` and Agentplane-observed `mergeability_changed` events, and a branch's
-  // `push`, `create` and `delete` events. For pull requests, default repair includes completed check-run facts
-  // and all commit-status facts. An explicitly unfiltered `check_run` filter selects all observed check-run
-  // states. Explicit check-run action selectors apply to raw webhook activity; check-run repair does not
-  // synthesize actions.
-  // Selecting events
-  // explicitly allows, for a pull request those and the CI events, for a branch the ref events and the CI
-  // events, for a commit the CI events, and for an issue only its two defaults. The CI events are `check_run`,
-  // `check_suite`, `status`, `workflow_run` and `workflow_job`; the last three are delivered only when
-  // selected. Anything else is `INVALID_ARGUMENT`. Filters are unordered: order and repeats do not change the
+  // For pull requests, default repair includes completed check-run facts and all commit-status facts. Explicit
+  // check-run action selectors apply to raw webhook activity; check-run repair does not synthesize actions. Any
+  // other selection is `INVALID_ARGUMENT`. Filters are unordered: order and repeats do not change the
   // subscription's identity.
-  repeated GitHubEventFilter events = 3;
+  repeated GitHubEventFilter events = 3 [
+    (buf.validate.field).repeated.max_items = 32,
+    (agentplane.proto.agent_field_description) = "Which events and actions to deliver. Empty selects the subject's defaults: an issue's issues and issue_comment events; for any other subject completed check_run and status events, plus a pull request's pull_request, issue_comment, pull_request_review, pull_request_review_comment and Agentplane-observed mergeability_changed events, and a branch's push, create and delete events. Explicit filters may name, for a pull request those and the CI events, for a branch the ref events and the CI events, for a commit the CI events, and for an issue only its two defaults. The CI events are check_run, check_suite, status, workflow_run and workflow_job; the last three arrive only when selected. A check_run filter without actions selects every observed check-run state."
+  ];
 }
 
-// What a GitHub subscription follows. Exactly one field is set: the kind of subject.
+// What a GitHub subscription follows: the kind of subject.
 message GitHubSubject {
   oneof subject {
+    option (buf.validate.oneof).required = true;
     PullRequestSubject pull_request = 1;
-    IssueSubject issue = 2;
-    BranchSubject branch = 3;
-    CommitSubject commit = 4;
+    IssueSubject issue = 2 [(agentplane.proto.agent_field_description) = "An ordinary issue. Pull requests are refused: GitHub returns them as issues too."];
+    BranchSubject branch = 3 [(agentplane.proto.agent_field_description) = "A branch by name. Deleting the branch does not cancel following the name."];
+    CommitSubject commit = 4 [(agentplane.proto.agent_field_description) = "CI results for the commit arrive while it is the head of a followed ref or reported against it."];
   }
 }
 
 message PullRequestSubject {
-  // Positive.
-  int32 number = 1;
-  // Continue periodic repair after merge. Webhooks remain active either way.
-  bool poll_after_merge = 2;
+  int32 number = 1 [(buf.validate.field).int32.gte = 1];
+  bool poll_after_merge = 2 [(agentplane.proto.agent_field_description) = "Continue periodic repair after merge. Webhooks remain active either way."];
 }
 
-// An ordinary issue. Pull requests are refused: GitHub returns them as issues too.
 message IssueSubject {
-  // Positive.
-  int32 number = 1;
+  int32 number = 1 [(buf.validate.field).int32.gte = 1];
 }
 
-// A branch by name. Deleting the branch does not cancel following the name.
 message BranchSubject {
-  // 1 to 255 characters.
-  string name = 1;
+  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
 }
 
-// A commit; CI results for it arrive while it is the head of a followed ref or reported against it.
 message CommitSubject {
-  // The full 40-character lowercase SHA.
-  string sha = 1;
+  string sha = 1 [(buf.validate.field).string.pattern = "^[0-9a-f]{40}$"];
 }
 
 // The event selectors this service accepts for GitHub subscriptions. `MERGEABILITY_CHANGED` is generated by
@@ -139,10 +136,13 @@ enum GitHubEventName {
 
 message GitHubEventFilter {
   GitHubEventName event = 1;
-  // GitHub `action` values to deliver, such as `created` or `completed`: lowercase letters and `_`, at most 64
-  // characters each, at most 32. Empty selects every action. `push`, `create`, `delete`, `status` and
-  // `mergeability_changed` have no action to select.
-  repeated string actions = 2;
+  repeated string actions = 2 [
+    (buf.validate.field).repeated = {
+      max_items: 32
+      items: {string: {max_len: 64, pattern: "^[a-z_]+$"}}
+    },
+    (agentplane.proto.agent_field_description) = "GitHub action values to deliver, such as created or completed. Empty selects every action. push, create, delete, status and mergeability_changed have no action to select."
+  ];
 }
 
 // An existing subscription. The `source` is the specification it was created with, not a checkpoint of how far

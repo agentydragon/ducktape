@@ -32,7 +32,7 @@ func describeMailbox(mailbox *store.Mailbox) *dispatcherpb.Mailbox {
 	}
 }
 
-func describeMailboxEntry(entry *store.MailboxEntry) (*dispatcherpb.MailboxEntry, error) {
+func (s *Service) describeMailboxEntry(ctx context.Context, entry *store.MailboxEntry) (*dispatcherpb.MailboxEntry, error) {
 	described := &dispatcherpb.MailboxEntry{Cursor: entry.Cursor, CreatedAt: timestamppb.New(entry.CreatedAt)}
 	switch content := entry.Content.(type) {
 	case store.MailboxEvent:
@@ -41,16 +41,34 @@ func describeMailboxEntry(entry *store.MailboxEntry) (*dispatcherpb.MailboxEntry
 			SubscriptionIds: content.SubscriptionIDs, Payload: content.Payload,
 		}}
 	case store.MailboxMessage:
+		sender, environment, err := s.senderNames(ctx, content)
+		if err != nil {
+			return nil, err
+		}
 		described.Content = &dispatcherpb.MailboxEntry_Message{Message: &dispatcherpb.MailboxMessage{
 			MessageId:             content.ID.String(),
-			Sender:                &identitypb.Identity{Name: content.SenderIdentityName, Uid: content.SenderIdentityUID},
-			SenderEnvironmentName: content.SenderEnvironmentName, SenderEnvironmentUid: content.SenderEnvironmentUID,
+			Sender:                &identitypb.Identity{Name: sender, Uid: content.SenderIdentityUID},
+			SenderEnvironmentName: environment, SenderEnvironmentUid: content.SenderEnvironmentUID,
 			IdempotencyKey: content.IdempotencyKey, Body: content.Body, FromSession: content.FromSession,
 		}}
 	default:
 		return nil, errors.New("mailbox entry has unknown content")
 	}
 	return described, nil
+}
+
+// senderNames names a message's sender Identity and Environment as they are now. A deleted one has no name.
+func (s *Service) senderNames(ctx context.Context, message store.MailboxMessage) (identity, environment string, err error) {
+	sender, err := s.namedIdentity(ctx, &identitypb.Identity{Uid: message.SenderIdentityUID})
+	if err != nil {
+		return "", "", err
+	}
+	if message.SenderEnvironmentUID != "" {
+		if environment, _, err = s.EnvironmentNames(message.SenderEnvironmentUID); err != nil {
+			return "", "", rpcerror.Fail(ctx, codes.Unavailable, "sender Environment view unavailable", err)
+		}
+	}
+	return sender.GetName(), environment, nil
 }
 
 func (s *Service) ReadMailbox(ctx context.Context, request *dispatcherpb.ReadMailboxRequest) (*dispatcherpb.ReadMailboxResponse, error) {
@@ -74,7 +92,7 @@ func (s *Service) ReadMailbox(ctx context.Context, request *dispatcherpb.ReadMai
 	}
 	response := &dispatcherpb.ReadMailboxResponse{Mailbox: describeMailbox(mailbox)}
 	for _, entry := range entries {
-		described, err := describeMailboxEntry(entry)
+		described, err := s.describeMailboxEntry(ctx, entry)
 		if err != nil {
 			return nil, apiError(err)
 		}
@@ -120,7 +138,7 @@ func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.
 	if err != nil {
 		return nil, mailboxAppendError(err)
 	}
-	described, err := describeMailboxEntry(entry)
+	described, err := s.describeMailboxEntry(ctx, entry)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -160,7 +178,7 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	if err != nil {
 		return nil, apiError(err)
 	}
-	described, err := describeMailboxEntry(entry)
+	described, err := s.describeMailboxEntry(ctx, entry)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -188,18 +206,10 @@ func (s *Service) appendIdentityMessage(ctx context.Context, senderIdentity *ide
 	if err != nil {
 		return nil, err
 	}
-	var name, uid string
+	var environmentUID string
 	if direct, ok := admitted.(auth.IdentityAdmission); ok {
-		owner := direct.Caller.Workload.Environment
-		name, uid = owner.Name, owner.UID
-		if uid == "" {
+		if environmentUID = direct.Caller.Workload.Environment.UID; environmentUID == "" {
 			return nil, status.Error(codes.PermissionDenied, "sender is not an Environment workload")
-		}
-		if name == "" && s.LookupSenderEnvironment != nil {
-			name, _, err = s.LookupSenderEnvironment(uid)
-			if err != nil {
-				return nil, status.Error(codes.Unavailable, "sender Environment view unavailable")
-			}
 		}
 	}
 	session, err := s.Store.GetSession(ctx, request.GetSessionId())
@@ -212,9 +222,8 @@ func (s *Service) appendIdentityMessage(ctx context.Context, senderIdentity *ide
 		}
 	}
 	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
-		SenderIdentityName: senderIdentity.GetName(), SenderIdentityUID: senderIdentity.GetUid(),
-		SenderEnvironmentName: name, SenderEnvironmentUID: uid, IdempotencyKey: message.GetIdempotencyKey(),
-		Body: message.GetBody(), FromSession: message.FromSession,
+		SenderIdentityUID: senderIdentity.GetUid(), SenderEnvironmentUID: environmentUID,
+		IdempotencyKey: message.GetIdempotencyKey(), Body: message.GetBody(), FromSession: message.FromSession,
 	}, s.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 }
 
@@ -278,7 +287,7 @@ func (s *Service) FollowMailbox(request *dispatcherpb.FollowMailboxRequest, stre
 				return status.Errorf(codes.OutOfRange, "after_cursor %d is past the mailbox's last cursor %d", last, mailbox.LastCursor)
 			}
 			for _, entry := range entries {
-				described, err := describeMailboxEntry(entry)
+				described, err := s.describeMailboxEntry(ctx, entry)
 				if err != nil {
 					return apiError(err)
 				}

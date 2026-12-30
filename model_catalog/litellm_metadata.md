@@ -260,8 +260,7 @@ mode-specific convention, deriving both keys from one declaration. The generativ
 output-alias mapping above is unchanged. No vector dimension is reinterpreted as a
 token limit, and no `null` suppression or downstream LiteLLM patch is introduced.
 
-The durable bare `gemini-embedding-2` alias references its canonical route and
-inherits the same metadata. This does not change upstream models, embedding spaces,
+This does not change upstream models, embedding spaces,
 request-selected dimensions, indexes, prices, key selections or client budgets.
 Audio metadata remains unresolved; `publish_limits` is still transitional.
 This pins these input fields, not all catalogue capability metadata.

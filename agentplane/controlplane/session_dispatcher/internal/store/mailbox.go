@@ -74,13 +74,11 @@ func (MailboxEvent) mailboxContent() {}
 // MailboxMessage is a direct message from a verified sender Identity. The sender's idempotency key
 // is unique per sender and mailbox.
 type MailboxMessage struct {
-	ID                    uuid.UUID
-	SenderIdentityName    string
-	SenderIdentityUID     string
-	SenderEnvironmentName string
-	SenderEnvironmentUID  string
-	IdempotencyKey        string
-	Body                  string
+	ID                   uuid.UUID
+	SenderIdentityUID    string
+	SenderEnvironmentUID string
+	IdempotencyKey       string
+	Body                 string
 	// FromSession is the sender's own unverified label.
 	FromSession *string
 }
@@ -100,8 +98,7 @@ func mailboxEntryFrom(row sqlcdb.MailboxItem) (*MailboxEntry, error) {
 		entry.Content = MailboxEvent{Provider: row.Provider.String, SourceEventKey: row.SourceEventKey.String, SubscriptionIDs: row.SubscriptionIds, Payload: row.Payload}
 	case mailboxMessageKind:
 		message := MailboxMessage{
-			SenderIdentityName: row.SenderIdentityName.String, SenderIdentityUID: row.SenderIdentityUID.String,
-			SenderEnvironmentName: row.SenderEnvironmentName.String, IdempotencyKey: row.IdempotencyKey.String,
+			SenderIdentityUID: row.SenderIdentityUID.String, IdempotencyKey: row.IdempotencyKey.String,
 			FromSession: optionalString(row.FromSession),
 		}
 		if row.MessageID != nil {
@@ -292,37 +289,25 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 		return nil, ErrMailboxMessageBodyInvalid
 	}
 	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mailbox *Mailbox) (*MailboxEntry, error) {
-		rows, err := q.MailboxMessageByKey(ctx, sqlcdb.MailboxMessageByKeyParams{
+		row, err := q.MailboxMessageByKey(ctx, sqlcdb.MailboxMessageByKeyParams{
 			SessionID: sessionID, Kind: mailboxMessageKind,
 			SenderIdentityUID: message.SenderIdentityUID, IdempotencyKey: message.IdempotencyKey,
 		})
-		if err != nil {
-			return nil, err
-		}
-		if len(rows) > 1 {
-			return nil, ErrMailboxEntryConflict
-		}
-		if len(rows) == 1 {
-			existing, err := mailboxEntryFrom(rows[0])
+		if err == nil {
+			existing, err := mailboxEntryFrom(row)
 			if err != nil {
 				return nil, err
 			}
+			// Another Environment of the same Identity may retry.
 			stored := existing.Content.(MailboxMessage)
-			// Another Environment of the same Identity may retry. A name
-			// attached to the original UID must still agree with its label.
-			if (message.SenderIdentityName != "" && stored.SenderIdentityName != message.SenderIdentityName) ||
-				(message.SenderEnvironmentUID != "" && message.SenderEnvironmentUID == stored.SenderEnvironmentUID &&
-					message.SenderEnvironmentName != "" && stored.SenderEnvironmentName != message.SenderEnvironmentName) {
-				return nil, ErrMailboxEntryConflict
-			}
 			if stored.Body != message.Body || (stored.FromSession == nil) != (message.FromSession == nil) ||
 				stored.FromSession != nil && *stored.FromSession != *message.FromSession {
 				return nil, ErrMailboxEntryConflict
 			}
 			return existing, nil
 		}
-		if message.SenderIdentityName == "" || (message.SenderEnvironmentUID != "" && message.SenderEnvironmentName == "") {
-			return nil, errors.New("missing verified sender labels")
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
 		}
 		pending, err := q.CountPendingSenderMessages(ctx, sqlcdb.CountPendingSenderMessagesParams{
 			SessionID: sessionID, Kind: mailboxMessageKind, Acknowledged: mailbox.Acknowledged,
@@ -337,8 +322,7 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 		return insertMailboxEntry(ctx, tx, q, mailbox, func(cursor int64) error {
 			return q.InsertMailboxMessage(ctx, sqlcdb.InsertMailboxMessageParams{
 				SessionID: sessionID, Cursor: cursor, Kind: mailboxMessageKind, MessageID: uuid.NewString(),
-				SenderIdentityName: message.SenderIdentityName, SenderIdentityUID: message.SenderIdentityUID,
-				SenderEnvironmentName: message.SenderEnvironmentName, IdempotencyKey: message.IdempotencyKey, Body: message.Body,
+				SenderIdentityUID: message.SenderIdentityUID, IdempotencyKey: message.IdempotencyKey, Body: message.Body,
 				FromSession: ptrString(message.FromSession), SenderEnvironmentUID: message.SenderEnvironmentUID,
 			})
 		})

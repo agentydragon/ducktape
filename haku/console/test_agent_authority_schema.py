@@ -22,8 +22,8 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 from testcontainers.community.postgres import PostgresContainer
 
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from haku.console.database_migrate import apply_migrations
-from haku.console.database_schema import UNMAPPED_COLUMNS_PENDING_DROP, metadata
+from haku.console.database_migrate import MIGRATIONS_DIR, apply_migrations
+from haku.console.database_schema import metadata
 from haku.console.identity.agent import (
     AgentStatus,
     ClientRegistrationKind,
@@ -32,9 +32,9 @@ from haku.console.identity.agent import (
     EnrollmentPhase,
 )
 from haku.console.identity.operator_identity import OperatorStatus
-from haku.console.tool_calls import ToolCallStatus
 from testing.postgres import PUBLIC_RELATION_IDENTITIES, DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import dump_schema_for_migration_check
+from util.alembic_upgrade import upgrade
 
 _UTC = datetime.UTC
 
@@ -562,18 +562,6 @@ def _create_static_agent(conn: Connection, *, identity: IdentityIds, label: str,
     return StaticAgent(reservation_id=reservation_id, agent_id=agent_id, binding_id=binding_id)
 
 
-def _not_awaiting_its_drop(name: str | None, type_: str, parent_names: dict[str, str | None]) -> bool:
-    """Hide the columns an expand/contract has unmapped but not yet dropped.
-
-    Each exists in the database and in no ORM class, which is otherwise exactly the difference this
-    comparison is for — so each is named in `UNMAPPED_COLUMNS_PENDING_DROP` beside the tombstone
-    that says when it goes, and everything else still has to match exactly.
-    """
-    if type_ == "column":
-        return (parent_names["table_name"], name) not in UNMAPPED_COLUMNS_PENDING_DROP
-    return True
-
-
 def _enum_values(engine: Engine) -> dict[str, tuple[str, ...]]:
     with engine.connect() as conn:
         rows = conn.execute(
@@ -594,10 +582,9 @@ def _enum_values(engine: Engine) -> dict[str, tuple[str, ...]]:
 
 def test_fresh_baseline_matches_sqlalchemy_metadata(db_url: str) -> None:
     """Exact in both directions: every name the migrations create is mapped, and every name the ORM
-    maps exists. Only the names awaiting their drop are excluded, so a column left behind by a
-    half-finished expand/contract fails here rather than living on unmapped."""
+    maps exists."""
     with _migrated_engine(db_url) as engine, engine.connect() as conn:
-        context = MigrationContext.configure(conn, opts={"compare_type": True, "include_name": _not_awaiting_its_drop})
+        context = MigrationContext.configure(conn, opts={"compare_type": True})
         assert compare_metadata(context, metadata) == []
 
 
@@ -661,7 +648,6 @@ def test_fresh_baseline_enum_values_match_domain_enums(db_url: str) -> None:
         "credential_kind": tuple(kind.value for kind in CredentialKind),
         "enrollment_phase": tuple(phase.value for phase in EnrollmentPhase),
         "operator_status": tuple(status.value for status in OperatorStatus),
-        "tool_call_status": tuple(status.value for status in ToolCallStatus),
     }
     assert baseline_values == current_values
 
@@ -1093,100 +1079,60 @@ def test_binding_generation_predecessor_and_activation_are_compare_and_set(db_ur
             )
 
 
-def _insert_tool_call(conn: Connection, tool_call_id: str) -> None:
-    now = _now()
-    conn.execute(
-        text(
-            """
-            INSERT INTO mcp_tool_calls (
-                tool_call_id, server_id, tool_name, status,
-                created_at, updated_at, arguments_json, rationale
-            ) VALUES (
-                :tool_call_id, 'server', 'tool', 'pending_approval',
-                :now, :now, '{}'::jsonb, 'schema test'
-            )
-            """
-        ),
-        {"tool_call_id": tool_call_id, "now": now},
-    )
-
-
-def test_tool_call_principal_is_an_exact_immutable_union_and_events_derive_it(db_url: str) -> None:
-    with _migrated_engine(db_url) as engine:
+def test_tool_call_history_is_dropped_and_agents_survive(db_url: str) -> None:
+    """Upgrade a populated `0138` database, as deployed."""
+    engine = create_engine(db_url)
+    try:
         with engine.begin() as conn:
-            identity = _seed_identity(conn, "principal")
-            agent = _create_static_agent(conn, identity=identity, label="principal")
-
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            _insert_tool_call(conn, "missing-principal")
-
-        def insert_ambiguous_principal() -> None:
-            with engine.begin() as conn:
-                _insert_tool_call(conn, "ambiguous-principal")
-                conn.execute(
-                    text(
-                        """
-                        INSERT INTO mcp_tool_call_principals (
-                            tool_call_id, operator_id, binding_id
-                        ) VALUES (
-                            'ambiguous-principal', :operator_id, :binding_id
-                        )
-                        """
-                    ),
-                    {"operator_id": identity.operator_id, "binding_id": agent.binding_id},
-                )
-
-        with pytest.raises(IntegrityError):
-            insert_ambiguous_principal()
-
+            upgrade(conn, MIGRATIONS_DIR, "0138")
         with engine.begin() as conn:
-            _insert_tool_call(conn, "agent-call")
+            identity = _seed_identity(conn, "history")
+            agent = _create_static_agent(conn, identity=identity, label="history")
+        with engine.begin() as conn:
+            now = _now()
+            parameters = {"binding_id": agent.binding_id, "agent_id": agent.agent_id, "grant_id": uuid4(), "now": now}
             conn.execute(
                 text(
                     """
-                    INSERT INTO mcp_tool_call_principals (tool_call_id, binding_id)
-                    VALUES ('agent-call', :binding_id)
+                    INSERT INTO mcp_tool_calls (
+                        tool_call_id, server_id, tool_name, status,
+                        created_at, updated_at, approved_at, arguments_json, rationale
+                    ) VALUES (
+                        'granting-call', 'grants', 'create_grant', 'ok', :now, :now, :now, '{}'::jsonb, 'schema test'
+                    )
                     """
                 ),
-                {"binding_id": agent.binding_id},
+                parameters,
             )
-
-        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO mcp_tool_call_principals (tool_call_id, binding_id) VALUES ('granting-call', :binding_id)"
+                ),
+                parameters,
+            )
             conn.execute(
                 text(
                     """
-                    UPDATE mcp_tool_call_principals
-                    SET binding_id = NULL, operator_id = :operator_id
-                    WHERE tool_call_id = 'agent-call'
+                    INSERT INTO kubernetes_grants (
+                        grant_id, owner_agent_id, principal_kind, principal_agent_id, source_tool_call_id,
+                        created_at, scope, rules
+                    ) VALUES (
+                        :grant_id, :agent_id, 'agent', :agent_id, 'granting-call',
+                        :now, '{"kind": "cluster"}'::jsonb, '[{"verbs": ["get"]}]'::jsonb
+                    )
                     """
                 ),
-                {"operator_id": identity.operator_id},
+                parameters,
             )
 
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM mcp_tool_calls WHERE tool_call_id = 'agent-call'"))
+        apply_migrations(db_url)
+
         with engine.connect() as conn:
-            principals = conn.scalar(
-                text(
-                    """
-                    SELECT count(*) FROM mcp_tool_call_principals
-                    WHERE tool_call_id = 'agent-call'
-                    """
-                )
-            )
-            assert principals == 0
-
-        with engine.begin() as conn:
-            _insert_tool_call(conn, "operator-call")
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO mcp_tool_call_principals (tool_call_id, operator_id)
-                    VALUES ('operator-call', :operator_id)
-                    """
-                ),
-                {"operator_id": identity.operator_id},
-            )
+            assert conn.scalar(text("SELECT to_regclass('public.mcp_tool_calls')")) is None
+            assert conn.scalars(text("SELECT agent_id FROM agents")).all() == [agent.agent_id]
+            assert conn.scalars(text("SELECT binding_id FROM credential_bindings")).all() == [agent.binding_id]
+    finally:
+        engine.dispose()
 
 
 if __name__ == "__main__":

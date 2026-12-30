@@ -17,12 +17,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 var vmGuestContractRlocation string
@@ -288,14 +286,10 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name               string
-		legacyPublished    bool
 		scheduleBeforeStop bool
-		scheduleOnDelete   bool
 	}{
 		{name: "unpublished"},
 		{name: "scheduled while still unpublished", scheduleBeforeStop: true},
-		{name: "already published and quiescing", legacyPublished: true},
-		{name: "scheduler binds before deletion", legacyPublished: true, scheduleOnDelete: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -303,21 +297,8 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 			reconcileOnce(t, r)
 			vmi, launcher := startVMI(t, c, kubevirtv1.Scheduling)
 			reconcileOnce(t, r)
-			environment := getEnvironment(t, r)
-			if environment.Status.Incarnation != nil {
-				t.Errorf("published the unscheduled launcher: %+v", environment.Status.Incarnation)
-			}
-			if tc.legacyPublished {
-				environment.Status.Incarnation = &environmentapi.Incarnation{Name: launcher.Name, UID: string(launcher.UID)}
-				if !tc.scheduleOnDelete {
-					environment.Status.StopStage = observedstate.StopStageQuiescing
-					environment.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{
-						RunnerPodUID: string(launcher.UID), AttemptedAt: metav1.NewTime(testNow),
-					}
-				}
-				if err := r.Rows.WriteStatus(ctx, environment); err != nil {
-					t.Fatal(err)
-				}
+			if published := getEnvironment(t, r).Status.Incarnation; published != nil {
+				t.Errorf("published the unscheduled launcher: %+v", published)
 			}
 			setRunning(t, r, false)
 			if tc.scheduleBeforeStop {
@@ -328,39 +309,10 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 			}
 			quiescer := r.Quiescer.(*fakeQuiescer)
 			quiescer.err = errors.New("Environment Runtime unreachable")
-			if tc.scheduleOnDelete {
-				r.Kube.client = interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
-					Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
-						options := (&client.DeleteOptions{}).ApplyOptions(opts)
-						if options.Preconditions == nil || options.Preconditions.UID == nil || *options.Preconditions.UID != launcher.UID {
-							t.Fatalf("launcher delete lacks its UID precondition: %+v", options.Preconditions)
-						}
-						launcher.Spec.NodeName = "test-node"
-						if err := c.Update(ctx, launcher); err != nil {
-							return err
-						}
-						return c.Delete(ctx, obj, opts...)
-					},
-				})
-				if _, err := r.Reconcile(ctx, request); !apierrors.IsConflict(err) {
-					t.Fatalf("reconcile after scheduler bind = %v, want conflict", err)
-				}
-				reconcileOnce(t, r)
-				if !runtimecredentials.VMRunning(getVM(t, c)) || quiescer.calls != 1 {
-					t.Fatalf("scheduler won: VM running=%v, quiesce calls=%d, want running and one call",
-						runtimecredentials.VMRunning(getVM(t, c)), quiescer.calls)
-				}
-				return
-			}
 			reconcileOnce(t, r)
 			if runtimecredentials.VMRunning(getVM(t, c)) || quiescer.calls != 0 {
 				t.Fatalf("VM running=%v, quiesce calls=%d, want Halted and no calls",
 					runtimecredentials.VMRunning(getVM(t, c)), quiescer.calls)
-			}
-			if tc.legacyPublished {
-				if err := c.Get(ctx, client.ObjectKeyFromObject(launcher), &corev1.Pod{}); !apierrors.IsNotFound(err) {
-					t.Fatalf("the published launcher can still be bound: get returned %v", err)
-				}
 			}
 			// KubeVirt removes the VMI after its launcher is gone.
 			if err := c.Delete(ctx, vmi); err != nil {
@@ -371,10 +323,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 			if status.StopStage != observedstate.StopStageStopped || status.QuiesceAttempt != nil || status.QuiescedIncarnation != nil {
 				t.Fatalf("stage=%q, attempt=%v, sealed=%v, want Stopped without a seal", status.StopStage, status.QuiesceAttempt, status.QuiescedIncarnation)
 			}
-			if tc.legacyPublished && (status.Incarnation == nil || status.Incarnation.UID != string(launcher.UID)) {
-				t.Fatalf("lost the previously published incarnation needed for journal recovery: %+v", status.Incarnation)
-			}
-			if !tc.legacyPublished && status.Incarnation != nil {
+			if status.Incarnation != nil {
 				t.Fatalf("published a launcher while stopping: %+v", status.Incarnation)
 			}
 			if getPVC(t, c) == nil {

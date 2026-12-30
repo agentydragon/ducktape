@@ -182,6 +182,8 @@ export const narrationSession: SessionSummary = {
   created_at: "2026-09-30T18:43:00Z",
   updated_at: "2026-09-30T18:44:00Z",
   last_event_at: "2026-09-30T18:44:00Z",
+  git_branch: "feature/narration-fixture",
+  repo_path: "~/code/sample-format",
 };
 
 // Invented protobuf bytes for the visual fixture: field 2 -> field 1 -> UTF-8 field 8.

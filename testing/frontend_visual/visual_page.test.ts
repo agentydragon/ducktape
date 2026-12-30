@@ -16,6 +16,41 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it("draws canvas text in the pinned generic fonts", async () => {
+  await runVisualCase("canvas-fonts", desktop, async (page) => {
+    // Canvas text skips the profile's font preferences, which cover only CSS.
+    const widths = await page.evaluate(() => {
+      const context = document.createElement("canvas").getContext("2d")!;
+      const width = (family: string) => {
+        context.font = "20px " + family;
+        return context.measureText("illustration WWW").width;
+      };
+      return ["serif", "sans-serif", "monospace", "system-ui"].map((generic, index) => [
+        width(generic),
+        width(["Liberation Serif", "Liberation Sans", "Liberation Mono", "Liberation Sans"][index]!),
+      ]);
+    });
+    for (const [generic, pinned] of widths) expect(generic).toBe(pinned);
+  });
+}, 30000);
+
+it("serves the harness from the page's own origin and refuses other requests", async () => {
+  vi.stubEnv("PAGE_URL", "https://visual.test/app/");
+  await runVisualCase("origin", desktop, async (page) => {
+    expect(page.url()).toBe("https://visual.test/app/");
+    await page.getByRole("button", { name: "Capture me" }).waitFor();
+    await page.route("**/api/item", (route) => route.fulfill({ json: { name: "routed" } }));
+    expect(await page.evaluate(async () => (await fetch("/api/item")).json() as Promise<unknown>)).toEqual({
+      name: "routed",
+    });
+  });
+  await expect(
+    runVisualCase("unrouted", desktop, async (page) => {
+      await page.evaluate(() => fetch("/api/other").catch(() => undefined));
+    })
+  ).rejects.toThrow("https://visual.test/api/other");
+}, 30000);
+
 for (const phase of ["without a capture", "after the last capture"]) {
   it(
     "rejects a handled unmatched request " + phase,
@@ -38,6 +73,31 @@ for (const phase of ["without a capture", "after the last capture"]) {
     30000
   );
 }
+
+it("renders generic families, symbols and emoji in the pinned fonts", async () => {
+  const samples = [
+    ["serif", "a", "Liberation Serif"],
+    ["sans-serif", "a", "Liberation Sans"],
+    ["monospace", "a", "Liberation Mono"],
+    ["system-ui", "a", "Liberation Sans"],
+    ["monospace", "↻", "DejaVu Sans"],
+    ["monospace", "🔥", "Noto Color Emoji"],
+  ];
+  await runVisualCase("fonts", desktop, async (page) => {
+    await page.setContent(samples.map(([family, text]) => `<p style="font-family: ${family}">${text}</p>`).join(""));
+    const session = await page.context().newCDPSession(page);
+    await session.send("DOM.enable");
+    await session.send("CSS.enable");
+    const { root } = await session.send("DOM.getDocument");
+    const { nodeIds } = await session.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: "p" });
+    const used = [];
+    for (const nodeId of nodeIds) {
+      const { fonts } = await session.send("CSS.getPlatformFontsForNode", { nodeId });
+      used.push(fonts.map((font) => font.familyName));
+    }
+    expect(used).toEqual(samples.map(([, , font]) => [font]));
+  });
+});
 
 it("pairs viewport and element screenshots with pre-capture diagnostics", async () => {
   await runVisualCase("pair", desktop, async (page, capture) => {
@@ -67,4 +127,28 @@ it("pairs viewport and element screenshots with pre-capture diagnostics", async 
       target: checkpoint ? { tag: "button" } : null,
     });
   }
+}, 30000);
+
+it("moves the whole clock when a fixture replaces Date.now", async () => {
+  await runVisualCase("clock", desktop, async (page) => {
+    const now = await page.evaluate(() => {
+      Date.now = () => Date.UTC(2026, 0, 2);
+      return new Date().toISOString();
+    });
+    expect(now).toBe("2026-01-02T00:00:00.000Z");
+  });
+}, 30000);
+
+it("mints the same UUIDs in every run, and new ones after a reload", async () => {
+  const runs: string[][] = [];
+  for (const run of ["first", "second"]) {
+    await runVisualCase(run, desktop, async (page) => {
+      const mint = () => page.evaluate(() => crypto.randomUUID());
+      const minted = [await mint(), await mint()];
+      await page.reload();
+      runs.push([...minted, await mint()]);
+    });
+  }
+  expect(new Set(runs[0]).size).toBe(3);
+  expect(runs[1]).toEqual(runs[0]);
 }, 30000);

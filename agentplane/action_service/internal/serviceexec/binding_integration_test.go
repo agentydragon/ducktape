@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec/fixture/catalogpb"
@@ -125,6 +126,7 @@ func TestReflectedActions(t *testing.T) {
 			Properties map[string]struct {
 				Description      string
 				Minimum, Maximum int
+				Properties       map[string]struct{ Description string }
 			}
 		}](t, save.InputSchema)
 		label := schema.Properties["display_name"].Description
@@ -133,6 +135,12 @@ func TestReflectedActions(t *testing.T) {
 		}
 		if q := schema.Properties["quantity"]; q.Minimum != 1 || q.Maximum != 10 || q.Description != "" {
 			t.Errorf("quantity bounds: %+v", q)
+		}
+		// Each Label rule became a schema keyword, so no description repeats it.
+		for field, prop := range schema.Properties["label"].Properties {
+			if prop.Description != "" {
+				t.Errorf("label.%s description: %s", field, prop.Description)
+			}
 		}
 		for _, args := range []map[string]any{
 			{"item_id": 0},
@@ -145,14 +153,27 @@ func TestReflectedActions(t *testing.T) {
 				t.Errorf("read schema accepted %v", args)
 			}
 		}
+		withLabel := func(edit func(map[string]any)) map[string]any {
+			l := map[string]any{"batch_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60", "code": "AB1", "shelf": "SHELF_BOTTOM", "overflow_shelf": "SHELF_MIDDLE"}
+			edit(l)
+			return map[string]any{"display_name": "pear", "quantity": 3, "label": l}
+		}
 		for _, args := range []map[string]any{
 			{"display_name": "pear"},
 			{"quantity": 3},
 			{"display_name": "pear", "quantity": 11},
+			withLabel(func(l map[string]any) { l["batch_uid"] = "batch-7" }),
+			withLabel(func(l map[string]any) { l["code"] = "ab1" }),
+			withLabel(func(l map[string]any) { delete(l, "code") }),
+			withLabel(func(l map[string]any) { l["shelf"] = "SHELF_MIDDLE" }),
+			withLabel(func(l map[string]any) { l["overflow_shelf"] = "SHELF_BOTTOM" }),
 		} {
 			if err := save.Arguments.Validate(t.Context(), args); err == nil {
 				t.Errorf("write schema accepted %v", args)
 			}
+		}
+		if err := save.CheckArguments(t.Context(), withLabel(func(map[string]any) {})); err != nil {
+			t.Errorf("valid label: %v", err)
 		}
 		overflow := map[string]any{"item_id": "18446744073709551616"}
 		if err := read.CheckArguments(t.Context(), overflow); !errors.Is(err, catalog.ErrInvalidArguments) {
@@ -208,5 +229,46 @@ func TestMissingActionDescription(t *testing.T) {
 	group := serviceexec.NewGroup(serviceexec.Connections{})
 	if err := group.AddUnaryMethods(fd.Services().ByName(linked.Name()), time.Second); err == nil || !strings.Contains(err.Error(), "missing action.description") {
 		t.Fatalf("missing description: %v", err)
+	}
+}
+
+type queries struct {
+	action_servicepb.UnimplementedActionServiceServer
+	got *action_servicepb.QueryActionRequestsRequest
+}
+
+func (q *queries) QueryActionRequests(_ context.Context, req *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
+	q.got = req
+	return &action_servicepb.QueryActionRequestsResponse{}, nil
+}
+
+// A google.protobuf.Timestamp argument is the RFC 3339 string ProtoJSON reads, not the message's fields.
+func TestATimestampArgumentIsAnRFC3339String(t *testing.T) {
+	backend := new(queries)
+	server := grpc.NewServer()
+	action_servicepb.RegisterActionServiceServer(server, backend)
+	ex, err := test.Compile(&action_servicepb.ActionService_ServiceDesc, grpcserver.ConnectInMemory(t, server), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, offered := ex.Actions()["QueryActionRequests"]
+	if !offered {
+		t.Fatalf("the Action Service offers %v, want QueryActionRequests", ex.Actions())
+	}
+	since := map[string]any{"created_since": "2026-01-02T03:04:05Z"}
+	if err := query.CheckArguments(t.Context(), since); err != nil {
+		t.Fatalf("an RFC 3339 time: %v", err)
+	}
+	for _, refused := range []any{"yesterday", map[string]any{"seconds": 1}} {
+		if err := query.CheckArguments(t.Context(), map[string]any{"created_since": refused}); !errors.Is(err, catalog.ErrInvalidArguments) {
+			t.Errorf("created_since %v: %v, want invalid arguments", refused, err)
+		}
+	}
+	out, err := ex.Attempt(t.Context(), test.RequestForGroup("actions", "QueryActionRequests", since))
+	if err != nil || out.State != store.ExecutionSucceeded {
+		t.Fatalf("execution: %+v, %v", out, err)
+	}
+	if got := backend.got.GetCreatedSince().AsTime(); !got.Equal(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) {
+		t.Errorf("the backend read created_since %v", got)
 	}
 }

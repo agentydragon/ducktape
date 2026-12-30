@@ -75,8 +75,6 @@ a read invalidates that result.
 
 ## Run the image
 
-**Existing per-browser directories need an [offline cutover](PLAN.md#offline-cutover) before the first shared-browser rollout.**
-
 Build `//attendant:image` or load it with `bb run //attendant:load`. Mount a
 persistent state directory writable by UID 1000 and give each installation its
 own directory. Only Attendant may launch Chrome with these profiles.
@@ -167,6 +165,12 @@ startup and checks them in memory.
 Authentik checks access at login. Signing out of Authentik or disabling the
 user there does not revoke an existing dashboard session. To revoke all
 devices, rotate `ATTENDANT_SESSION_SECRET` and restart Attendant.
+
+## Compatibility
+
+- **Runs:** the `attendant` namespace, one Pod.
+- **Cut:** `on rollout`.
+- **Keep:** every profile's browser data, preferences and extension signing key.
 
 ## Owner API
 

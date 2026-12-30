@@ -124,7 +124,7 @@ func (c *SessionClaims) Sync(ctx context.Context) error {
 		return err
 	}
 	for _, claim := range gone {
-		slog.Warn("open Session names an Identity incarnation that no longer exists", "session_id", claim.Key, "identity", claim.Identity.Name, "identity_uid", claim.Identity.UID)
+		slog.Warn("open Session names an Identity incarnation that no longer exists", "session_id", claim.Key, "identity_uid", claim.Identity.UID)
 	}
 	return nil
 }

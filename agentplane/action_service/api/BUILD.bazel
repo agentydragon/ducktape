@@ -12,6 +12,7 @@ proto_library(
     deps = [
         ":execution_profile_mode_proto",
         ":executor_kind_proto",
+        "//agentplane/proto:action_proto",
         "//agentplane/proto:browser_access_proto",
         "//agentplane/proto:delegation_proto",
         "//agentplane/proto:environment_lifecycle_proto",
@@ -21,6 +22,7 @@ proto_library(
         "@protobuf//:field_mask_proto",
         "@protobuf//:struct_proto",
         "@protobuf//:timestamp_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
 
@@ -33,6 +35,7 @@ py_proto_library_with_mypy_stubs(
     deps = [
         ":action_service_proto",
         "@googleapis//google/rpc:code_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
 
@@ -57,10 +60,12 @@ go_proto_library(
         ":executor_kind_proto",
     ],
     deps = [
+        "//agentplane/proto:action_go_proto",
         "//agentplane/proto:browser_access_go_proto",
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
         "@org_golang_google_genproto_googleapis_rpc//code",
     ],
 )
@@ -70,15 +75,19 @@ ts_proto_library(
     copy_files = False,
     node_modules = "//:node_modules",
     proto = ":action_service_proto",
-    protoc_gen_options = {"rewrite_imports": "./google/rpc/*_pb.js:./agentplane/proto"},
+    # ts_proto_library takes one value per option; protoc-gen-es splits its parameter on commas, so the second
+    # rewrite_imports rides in the first's value.
+    protoc_gen_options = {"rewrite_imports": "./google/rpc/*_pb.js:./agentplane/proto,rewrite_imports=./buf/validate/validate_pb.js:./third_party/protovalidate"},
     deps = [
         ":execution_profile_mode_pb",
         ":executor_kind_pb",
+        "//agentplane/proto:action_pb",
         "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:code_pb",
         "//agentplane/proto:delegation_pb",
         "//agentplane/proto:environment_lifecycle_pb",
         "//agentplane/proto:identity_pb",
+        "//third_party/protovalidate:validate_pb",
     ],
 )
 

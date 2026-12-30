@@ -67,7 +67,6 @@
 # reason skills/BUILD.bazel pins its generated spec modules.
 # gazelle:resolve py agentplane.frontend.serving.testing.image //agentplane/frontend/serving/testing:image
 # gazelle:resolve py devinfra.claude.claude_hook.container_e2e.e2e_container_descriptor //devinfra/claude/claude_hook/container_e2e:e2e_container_descriptor
-# gazelle:resolve py devinfra.x.github_proxy.central.github_api_proxy_image //devinfra/x/github_proxy/central:github_api_proxy_image
 # gazelle:resolve py gnome.test_image.gnome_shell_test //gnome/test_image:gnome_shell_test
 # gazelle:resolve py haku.console.static_test_image //haku/console:static_test_image
 # gazelle:resolve py x.loom.wayback.proxy.wayback_proxy_image //x/loom/wayback/proxy:wayback_proxy_image
@@ -106,9 +105,6 @@
 # gazelle:resolve py TechDrawGui @pypi//freecad_stubs
 #
 # Non-standard import paths (import name doesn't match directory structure)
-# haku/shared is a nested Bazel module (bazelignored), so Gazelle cannot index the library
-# that provides this namespace-package import; pin it to the module's label.
-# gazelle:resolve py haku.console.tool_calls @ducktape_haku//haku/console:tool_calls
 # gazelle:resolve py skills.eval_infra.empty_skill.empty_skill_skill_spec //skills/eval_infra/empty_skill:empty_skill_skill_spec
 
 load("@aspect_rules_js//js:defs.bzl", "js_library")

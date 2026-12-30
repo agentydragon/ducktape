@@ -48,6 +48,9 @@ export const sessionRoutes: Route[] = [
   }),
   rpcRoute(AppService.method.watchSessionMetadata, (_input, signal) => {
     if (sessionFlags.has("sessionsWaiting")) return rpcWatch([], signal);
+    // A reconnect stays unanswered: another snapshot would show the page as connected for a moment.
+    if (sessionFlags.droppedBefore("sessionStreamDropped", AppService.method.watchSessionMetadata))
+      return rpcWatch([], signal);
     // Each publish resends metadata for every Session, which is a valid batch of changes.
     const frames = () => {
       const updatesConnected = !sessionFlags.has("sessionDatabaseDisconnected");
@@ -71,6 +74,14 @@ export const sessionRoutes: Route[] = [
   }),
   rpcRoute(HistoryService.method.watchSessionSummaries, (input, signal) => {
     const wanted = new Set(input.selected?.sessionIds);
+    if (
+      sessionFlags.droppedBefore(
+        "sessionStreamDropped",
+        HistoryService.method.watchSessionSummaries,
+        [...wanted].sort().join()
+      )
+    )
+      return rpcWatch([], signal);
     const fields = input.selected?.fieldMask?.paths ?? [];
     const frames = () => [
       ...SESSIONS_WITH_ENVIRONMENTS.map(sessionFixtures.mapSession)

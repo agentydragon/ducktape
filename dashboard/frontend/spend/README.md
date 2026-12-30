@@ -26,3 +26,10 @@ Explanatory copy uses progressive disclosure: short definitions sit beside their
 Values, units, selected periods, tax treatment, experimental status and current data problems remain visible. Help is
 available by hover, keyboard focus or tap, with Escape and outside-pointer dismissal. Keep general methodology out of
 repeated per-metric captions; keep transaction-specific classification reasons in the existing expanded row details.
+
+## Visual tests
+
+Suites in [`visual/`](visual/) each mount one page or panel with JSON that Bazel builds from the API's Python models
+([`testing/export_visual_data.py`](testing/export_visual_data.py)). To add a scenario, add it there, then capture it in
+`<suite>.test.ts`. The suite in [`../visual/`](../visual/) mounts the whole dashboard and tests its routing, event
+streams and sign-in.

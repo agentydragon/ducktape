@@ -15,13 +15,6 @@ common --repo_env=RULES_PYTHON_PYCACHE_DIR=/tmp/rules_python_pycache
 build --per_file_copt=external/protobuf[+]/upb/wire/decode[.]c@-Wno-maybe-uninitialized
 build --host_per_file_copt=external/protobuf[+]/upb/wire/decode[.]c@-Wno-maybe-uninitialized
 
-# Protobuf's C++ sources still use Abseil's deprecated pointer-taking mutex
-# guards and string-resize helper, plus Protobuf's deprecated GetRepeatedEnum.
-# Cleanup: remove when Protobuf adopts the reference-taking guards, replacement
-# string helper, and GetRepeatedEnumValue().
-build --per_file_copt=external/protobuf[+]/src/google/protobuf/.*[.]cc@-Wno-deprecated-declarations
-build --host_per_file_copt=external/protobuf[+]/src/google/protobuf/.*[.]cc@-Wno-deprecated-declarations
-
 # Reduce runfiles disk usage (prevents "No space left on device" on CI runners).
 # Each py_test creates a runfiles tree with ~2,458 symlinks for the Python toolchain;
 # with many targets this exhausts the default 20 GB BuildBuddy disk.

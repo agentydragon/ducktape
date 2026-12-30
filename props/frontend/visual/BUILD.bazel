@@ -1,0 +1,196 @@
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//props/frontend:visual_suite.bzl", "props_visual_suite")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//props/frontend:__pkg__"],
+)
+
+TSCONFIG = "//props/frontend:tsconfig"
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    testonly = False,
+)
+
+ts_library(
+    name = "definition_data",
+    srcs = ["fixtures/definition.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//props/frontend/src/lib:schema",
+    ],
+)
+
+ts_library(
+    name = "files_data",
+    srcs = ["fixtures/files.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//props/frontend/src/lib:schema",
+    ],
+)
+
+ts_library(
+    name = "llm_requests_data",
+    srcs = ["fixtures/llm_requests.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//props/frontend/src/lib:schema",
+    ],
+)
+
+ts_library(
+    name = "runs_data",
+    srcs = ["fixtures/runs.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":files_data",
+        "//props/frontend/src/lib:schema",
+    ],
+)
+
+ts_library(
+    name = "snapshot_data",
+    srcs = ["fixtures/snapshot.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//props/frontend/src/lib:schema",
+    ],
+)
+
+ts_library(
+    name = "stats_data",
+    srcs = ["fixtures/stats.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "mount",
+    srcs = ["mount.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@tanstack/react-query",
+        "//props/frontend:node_modules/@mantine/core",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend:node_modules/@types/react-dom",
+        "//props/frontend:node_modules/react",
+        "//props/frontend:node_modules/react-dom",
+        "//props/frontend:node_modules/react-router",
+        "//props/frontend/src/lib:queryClient",
+        "//props/frontend/src/lib:runModalContext",
+    ],
+)
+
+ts_library(
+    name = "viewport",
+    srcs = ["viewport.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//testing/frontend_visual:visual_page",
+    ],
+)
+
+props_visual_suite(
+    suite = "stats",
+    title = "charts and statistics",
+    deps = [
+        ":mount",
+        ":stats_data",
+        ":viewport",
+        "//props/frontend:app_css",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend/src/components/stats:CoverageHeatmap",
+        "//props/frontend/src/components/stats:DistributionChart",
+        "//props/frontend/src/components/stats:OccurrenceStats",
+    ],
+)
+
+props_visual_suite(
+    suite = "file_viewer",
+    title = "file viewer",
+    deps = [
+        ":files_data",
+        ":mount",
+        ":viewport",
+        "//props/frontend:app_css",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend/src/components:FileViewer",
+    ],
+)
+
+props_visual_suite(
+    suite = "llm_requests",
+    title = "LLM requests",
+    deps = [
+        ":llm_requests_data",
+        ":mount",
+        ":viewport",
+        "//props/frontend:app_css",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend/src/components:LLMRequestViewer",
+    ],
+)
+
+props_visual_suite(
+    suite = "runs",
+    title = "runs and definitions",
+    deps = [
+        ":definition_data",
+        ":mount",
+        ":runs_data",
+        ":viewport",
+        "//props/frontend:app_css",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend/src/components:DefinitionDetail",
+        "//props/frontend/src/components:RunsBrowser",
+    ],
+)
+
+props_visual_suite(
+    suite = "run_detail",
+    title = "run detail",
+    deps = [
+        ":files_data",
+        ":llm_requests_data",
+        ":mount",
+        ":runs_data",
+        ":snapshot_data",
+        ":viewport",
+        "//props/frontend:app_css",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend/src/components:RunDetail",
+    ],
+)
+
+props_visual_suite(
+    suite = "snapshot",
+    title = "snapshot detail",
+    deps = [
+        ":mount",
+        ":snapshot_data",
+        ":viewport",
+        "//props/frontend:app_css",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend/src/pages:SnapshotDetailPage",
+    ],
+)
+
+props_visual_suite(
+    page_url = "https://props.test/",
+    suite = "navigation",
+    title = "navigation",
+    deps = [
+        ":viewport",
+        "//props/frontend:app",
+        "//props/frontend:app_css",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend:node_modules/@types/react-dom",
+        "//props/frontend:node_modules/react-dom",
+        "//props/frontend/src/lib:schema",
+    ],
+)
+
+check_vitest_specs()

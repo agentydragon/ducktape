@@ -24,11 +24,9 @@ into an isolated worktree. Read the complete `reliability/index.html`, its
 If the first report is still under review, inspect its PR and label it unmerged.
 Use earlier commits when needed to recover prior diagnoses and experiments.
 
-Carry forward unresolved failures and interventions whose effects remain unmeasured.
 Verify proposed fixes against current source and merged PRs before recommending them
 again. Distinguish a landed candidate fix from measured reduction in recurrence.
-Keep prior measurements labeled with their original window and source revision;
-explain which findings were confirmed, superseded, resolved, or deferred.
+Keep prior measurements labeled with their original window and source revision.
 
 ## Build a defensible sample
 
@@ -133,7 +131,8 @@ LAST_SECOND=$(date -u -d "$UNTIL - 1 second" +%FT%TZ)
 python3 scripts/merge_census.py "$REPO" "$SINCE" "$LAST_SECOND" "$OUT/merged-pr-census.json" \
   --gate "bazel-ci / Test & Build" \
   --gate "Lint and syntax checks" \
-  --gate "Build artifacts + imports check"
+  --gate "Build artifacts + imports check" \
+  --gate "rendered-manifests / Result"
 ```
 
 The command cross-checks each day against both GitHub search and the PR listing,

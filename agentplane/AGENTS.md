@@ -117,6 +117,12 @@ Design calls on behalf of an Identity against the approved
 [delegated authorization contract](docs/delegated_authorization.md); keep actor and effective caller
 separate and reuse shared machinery instead of inventing forwarded-identity headers.
 
+Where a proto is exposed to agents, say what agents need in its annotations: the method's `action`
+description and each field's `agent_field_description`. Keep `//` comments for what would confuse agents
+there, internal behavior and TODOs, never repeating an annotation. Declare limits and other bounds only as
+protovalidate rules, and have the server check requests against those rules instead of restating the bound in
+code. A rule the Action's JSON schema carries is not restated in a description or a comment.
+
 ## Identities
 
 Read Identities through PolicyService: `policy/client/identitycache` for name lookups, `GetIdentity` or
@@ -152,11 +158,11 @@ shapes. The schema change itself is still a new migration; the migrate step fail
 schema and models differ. Root
 `AGENTS.md` § Changes (user-authored data) and `STYLE.md` § General (roll-safety) still bind.
 
-Staging is the only Agentplane instance. Check the actual stored data and live readers and
-writers, including running Environments. Once no legacy data remains and no live process needs
-or produces the old format, delete its readers, writers, compatibility fields and obsolete
-columns. Use a new migration for schema changes. Do not retain compatibility for hypothetical
-deployments or rollback images. If the inventory is unclear, ask before discarding data.
+Check the actual stored data and live readers and writers, including Environments. Past the
+[compatibility cut](README.md#compatibility), once no legacy data remains, delete the old format's readers,
+writers, compatibility fields and obsolete columns. Use a new migration for schema changes. Do not retain
+compatibility for hypothetical deployments or rollback images. If the inventory is unclear, ask before
+discarding data.
 
 ## Preserve staging data during service extractions
 

@@ -35,6 +35,9 @@ expiry, whichever comes first. Logout requires a same-origin POST to `/auth/logo
   `ActionRejectedError` returns 409 with structured rule detail.
 - Preserve `client_reported` game events (before 2026-05-07) and
   `legacy_client_sync` ledger rows. Keep historical literals readable.
+- Token amounts in `prize_log`, `game_events` and `ledger_events` are never
+  rescaled. Multiply by 1.2 (recorded before [changelog](changelog.py) entry 1)
+  or 0.6 (between entries 1 and 2) to compare them with current prices.
 - [Game rules](game_rules.json) include wheel and symbol order.
   [Replay](rng.py) requires that order, stored seeds and RNG call audits,
   and the matching versioned RNG secret outside the database.
@@ -42,7 +45,6 @@ expiry, whichever comes first. Logout requires a same-origin POST to `/auth/logo
 ## Wire surface
 
 [FastAPI](app.py) serves the [Vite bundle](frontend/BUILD.bazel) and API.
-[`main.jsx`](frontend/main.jsx) unregisters old service workers.
 [Client](frontend/sync.js) and [state hook](frontend/use_casino.js) refresh
 `GET /state` after actions and on `/ws` `state_changed` messages.
 [Fan-out](web_support.py) reaches the user’s tabs on the same process.
@@ -53,6 +55,13 @@ expiry, whichever comes first. Logout requires a same-origin POST to `/auth/logo
 - `POST /casino/{slots,roulette,blackjack}/*` settles games on the server.
   Blackjack hands persist between actions. Reads include `/casino/stats`,
   `/admin/casino/stats?user=`, `/me` and `/healthz`.
+
+## Compatibility
+
+- **Runs:** one instance, namespace `study-casino` in the ducktape cluster.
+- **Cut:** backend `fast`; anything an open tab or installed PWA still uses, `on rollout + 4 days`.
+- **Outside:** JSON files users exported, which `POST /actions/import` reads back. No cut is set for these; ask.
+- **Keep:** the historical ledger and game rows under [State and replay](#state-and-replay), and what replays them.
 
 ## Build
 

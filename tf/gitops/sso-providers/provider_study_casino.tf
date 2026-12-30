@@ -15,15 +15,6 @@ resource "random_password" "study_casino_rng_secret" {
   special = false # only alphanumeric — no quoting issues in env vars
 }
 
-# The application was created by the blueprint before TF took over management
-# (PR #1411). Import adopts the existing object; TF will reconcile attrs.
-# Policy bindings below may create duplicates of blueprint-created bindings —
-# those orphans are harmless and can be cleaned from the Authentik admin UI.
-import {
-  to = authentik_application.study_casino
-  id = "study-casino"
-}
-
 resource "authentik_application" "study_casino" {
   name              = "Study Casino"
   slug              = "study-casino"

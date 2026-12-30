@@ -7189,7 +7189,11 @@ data:
     recoverable. A healthy subscription replaces repeated polling; always inspect the Action's own
     API before proceeding with dependent work.
 
-    Report denial or failure and its observed reason. Treat `execution_unknown` as uncertain execution,
+    Operator approval can take hours. Carry on with other work meanwhile, and record the request ID and key where the work
+    is tracked, such as the PR. If you can't hold a subscription, check every open request each time you wake up, whatever
+    woke you.
+
+    Report denial or failure and its observed reason. A denial means no: do not ask again in another form. Treat `execution_unknown` as uncertain execution,
     not as permission to retry. If changing plans, read `/actions/recovery.md`
     before cancelling. A wait timeout, disconnect, or ended agent turn does not withdraw a request. Do
     not decide an Action yourself or call operator decision routes.
@@ -12266,7 +12270,6 @@ data:
     github:
       app:
         app_id: 5188971
-        wake_policy: WAKE_MODE_TARGETED
         api_url: https://api.github.com/
         request_timeout: 5s
         api_version: "2022-11-28"
@@ -15554,6 +15557,20 @@ spec:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: send-to-public-coder
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - session:
+          operations:
+            - OPERATION_SEND_INBOX_MESSAGE
+          targetIdentity:
+            uid: a1e481d9-9c78-4a1d-a4f9-a095c8b5eb50
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: haku
@@ -15669,6 +15686,20 @@ spec:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: send-to-haku
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - session:
+          operations:
+            - OPERATION_SEND_INBOX_MESSAGE
+          targetIdentity:
+            uid: c2c9d940-d231-4f35-b7ca-f0e5805cd5a8
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: finance-agent
@@ -15755,6 +15786,20 @@ spec:
         resolve: Always
       ssh-reads:
         resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: send-to-finance-agent
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - session:
+          operations:
+            - OPERATION_SEND_INBOX_MESSAGE
+          targetIdentity:
+            uid: 20d365b2-aeff-46d4-8084-5557be9afb21
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity

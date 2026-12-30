@@ -22,7 +22,5 @@ Each pin records the store path, version, and source revision.
   producer workflow. See [cache isolation](../../cluster/docs/nix_cache.md#private-binary-isolation-drivefsdrivectl)
   before changing publish targets.
 
-The retired `git+ssh://…?lfs=1` flake input required consumer SSH, Git LFS,
-and a private repository deploy key in CI. The producer now owns source
-checkout. The unused fetch PAT is still tracked in the
+The unused fetch PAT is still tracked in the
 [repository TODO](../../TODO.md#build-system).

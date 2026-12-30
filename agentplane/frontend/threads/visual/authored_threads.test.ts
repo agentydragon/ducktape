@@ -8,6 +8,19 @@ import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_id
 vi.setConfig({ testTimeout: 90000 });
 const touch = { ...mobile, hasTouch: true };
 const mount = appMount((route) => window.authoredThreadsVisual.mountApp(route));
+// The Drafts button is marked until the typed text has synced.
+async function expectDraftSynced(page: Page) {
+  await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();
+}
+// Opening a Thread marks it read a moment later, which clears its sidebar mark.
+async function expectMarkedRead(page: Page) {
+  await expect(
+    page
+      .getByRole("navigation")
+      .getByRole("link", { name: /public-coder/ })
+      .getByRole("img", { name: "Unread changes" })
+  ).toHaveCount(0);
+}
 async function expectMatchingComposerControls(page: Page) {
   const sizes = [];
   for (const label of ["Drafts", "Interrupt", "Send"] as const) {
@@ -101,6 +114,8 @@ visual("test_authored_close", desktop, async (page, capture) => {
   await editor.fill("Still drafting");
   const close = sidebar.getByRole("button", { name: new RegExp("Close Thread: public-coder") });
   await expect(close).toHaveCSS("opacity", "0");
+  await expectDraftSynced(page);
+  await expectMarkedRead(page);
   await capture({ checkpoint: "thread-row-rest" });
   await row.hover();
   await expect(close).toHaveCSS("opacity", "1");
@@ -184,6 +199,8 @@ visual("test_authored_live_reorder", desktop, async (page, capture) => {
   await expect(rows.first().getByRole("img", { name: "Unread changes" })).toBeVisible();
   await expect(rows.last()).toContainText("public-coder");
   await expect(editor).toHaveValue("Check the checkpoint times too.");
+  await expectDraftSynced(page);
+  await expectMarkedRead(page);
   await capture({ checkpoint: "live-thread-reorder" });
 });
 
@@ -260,6 +277,7 @@ visual("test_authored_inspector", desktop, async (page, capture) => {
   await direct.check();
   await editor.fill("This message goes directly to the Session.");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await expectDraftSynced(page);
   await capture({ checkpoint: "authored-direct" });
   await page.getByRole("link", { name: "Back to Thread" }).click();
   await page.getByRole("link", { name: "Inspect Session" }).click();
@@ -285,6 +303,7 @@ visual("test_authored_messenger", desktop, async (page, capture) => {
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Interrupt" })).toBeDisabled();
   await expect(page.locator("strong").filter({ hasText: "two days" })).toBeVisible();
+  await expectMarkedRead(page);
   await capture({ checkpoint: "authored-messenger" });
   await page.getByRole("button", { name: "Edited · v2" }).click();
   await expect(page.getByText("Compare the last day of WAL growth.")).toBeVisible();
@@ -318,6 +337,8 @@ visual("test_authored_running", "both", async (page, capture) => {
   await page.getByLabel("Message", { exact: true }).fill("Can you also compare the checkpoint times?");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await expectMatchingComposerControls(page);
+  await expectDraftSynced(page);
+  await expectMarkedRead(page);
   await capture();
 });
 
@@ -419,6 +440,8 @@ visual("test_authored_follow", desktop, async (page, capture) => {
   await composer.press("Enter");
   await expect(composer).toHaveValue("");
   await expect(first).toBeInViewport();
+  await expectDraftSynced(page);
+  await expectMarkedRead(page);
   await capture();
   await history.getByRole("button", { name: "Jump to latest" }).click();
   await expect(history.getByText("One more observation")).toBeInViewport();

@@ -28,7 +28,7 @@ func startVersionWatch(t *testing.T, ctx context.Context, queueStore *store.Stor
 	t.Helper()
 	ctx, cancel := context.WithCancel(ctx)
 	watch := &versionWatch{stream: &channelWatch{ctx: ctx, frames: make(chan *dispatcherpb.WatchDispatchesResponse, 32)}, done: make(chan error, 1), cancel: cancel}
-	service := &Service{Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
 	go func() {
 		watch.done <- service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{Filter: filter, ResumeToken: token}, watch.stream)
 	}()
@@ -218,7 +218,7 @@ func TestVersionWatchResumesOnlyChangedRowsAndRejectsDifferentFilter(t *testing.
 		t.Fatal("unchanged row replayed")
 	}
 	resumed.stop(t)
-	service := &Service{Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
 	err := service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{Filter: testSessionDispatchFilter("test-different-session"), ResumeToken: token}, &collectedWatch{ctx: ctx})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("different filter: %v", err)

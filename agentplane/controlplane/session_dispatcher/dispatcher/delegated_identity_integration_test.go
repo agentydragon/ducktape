@@ -81,7 +81,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, &Service{
 		MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
-		Store:         queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
+		IdentityNames: identities.LookupUID, EnvironmentNames: environmentNames(ownerEnvironment),
+		Store: queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
 		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("sampler.example:8080")},
 	})
@@ -161,7 +162,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorded, ok := queued.Attribution.(*store.ServiceAttribution)
-	if !ok || recorded.ActorSPIFFEID != actor || !proto.Equal(recorded.Identity, ownerIdentity) ||
+	if !ok || recorded.ActorSPIFFEID != actor || !store.SameIdentity(recorded.Identity, ownerIdentity) ||
 		recorded.Action == nil || *recorded.Action != (store.ActionCorrelation{RequestID: requestID, ExecutionID: executionID}) {
 		t.Fatalf("Dispatch attribution = %#v", queued.Attribution)
 	}
@@ -243,7 +244,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, ok := shared.Attribution.(*store.ServiceAttribution); !ok || !proto.Equal(a.Identity, otherIdentity) {
+	if a, ok := shared.Attribution.(*store.ServiceAttribution); !ok || !store.SameIdentity(a.Identity, otherIdentity) {
 		t.Fatalf("shared attribution: %#v", shared.Attribution)
 	}
 	lease, err := queueStore.AcquireSessionLease(t.Context(), owned)
@@ -296,11 +297,11 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("delegated named bind_session create = %v, %v", created, err)
 	}
 	createdRow, err := queueStore.GetSession(t.Context(), createdID)
-	if err != nil || !proto.Equal(createdRow.ExecutionIdentity, ownerIdentity) {
+	if err != nil || !store.SameIdentity(createdRow.ExecutionIdentity, ownerIdentity) {
 		t.Fatalf("delegated created Session executes as %v, %v", createdRow, err)
 	}
 	creator, ok := createdRow.Attribution.(*store.ServiceAttribution)
-	if !ok || !proto.Equal(creator.Identity, otherIdentity) || creator.ActorSPIFFEID != actor || creator.Action == nil ||
+	if !ok || !store.SameIdentity(creator.Identity, otherIdentity) || creator.ActorSPIFFEID != actor || creator.Action == nil ||
 		creator.Action.RequestID != requestID || creator.Action.ExecutionID != executionID {
 		t.Fatalf("delegated creator provenance = %#v", createdRow.Attribution)
 	}

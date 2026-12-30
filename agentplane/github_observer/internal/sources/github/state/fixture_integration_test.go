@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
@@ -39,7 +38,7 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	g := fixture{db: db, state: githubstate.New(db, transaction.New(db), testFreshness, backoff.Backoff{Initial: 5 * time.Second, Max: 5 * time.Second, Multiplier: 1, MaxAttempts: 1}, publication.Adapter{}), app: 1, installation: 2, repository: 3}
+	g := fixture{db: db, state: githubstate.New(db, transaction.New(db), testFreshness, backoff.Backoff{Initial: 5 * time.Second, Max: 5 * time.Second, Multiplier: 1, MaxAttempts: 1}), app: 1, installation: 2, repository: 3}
 	if err := g.state.Grant(t.Context(), g.access(), testRepositoryName); err != nil {
 		t.Fatal(err)
 	}

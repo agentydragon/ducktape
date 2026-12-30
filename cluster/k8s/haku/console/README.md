@@ -53,8 +53,7 @@ changes (`kustomize.toolkit.fluxcd.io/force: enabled`). It has no TTL, and it re
 beside it. Each attempt leaves its own Pod, so a genuine migration failure is still readable
 from the logs. See `cluster/docs/troubleshooting.md` →
 “A Failed Job Wedges Its Flux Kustomization”. It temporarily uses the existing CNPG
-application-owner credential. The old `mcp_oauth_kv` table is retained through the rolling release;
-remove it only after outgoing replicas no longer initialize it.
+application-owner credential.
 
 ## Rolling release compatibility
 

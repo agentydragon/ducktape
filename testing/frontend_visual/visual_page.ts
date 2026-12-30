@@ -8,17 +8,24 @@ import { publishFile } from "../../devinfra/testing/output_writer";
 import { afterAll, it } from "vitest";
 import { expect } from "playwright/test";
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 declare global {
   interface Window {
     __visualNetworkLedger__?: { pending: string[]; violations: string[] };
     captureDiagnostics(
       targets?: [Element],
-      extra?: { x: number; y: number; width: number; height: number } | null
-    ): { clip: { x: number; y: number; width: number; height: number } | null; diagnostics: Record<string, unknown> };
+      extra?: Rect | null
+    ): { clip: Rect | null; diagnostics: Record<string, unknown> };
   }
 }
 
-interface Viewport {
+export interface Viewport {
   width: number;
   height: number;
   scale: number;
@@ -126,20 +133,17 @@ async function launch(scale: number) {
   const profile = fs.mkdtempSync(join(env("TEST_TMPDIR"), "profile-"));
   fs.mkdirSync(join(profile, "Default"));
   fs.copyFileSync(join(assets, "chromium_font_preferences.json"), join(profile, "Default/Preferences"));
-  const fonts = join(profile, "fonts.conf");
-  fs.writeFileSync(
-    fonts,
-    `<fontconfig><include>/etc/fonts/fonts.conf</include>
-    <dir>${dirname(join(root, env("DEJAVU")))}</dir><dir>${join(workspace, "testing/frontend_visual/fonts")}</dir>
-    <cachedir>${profile}/font-cache</cachedir></fontconfig>`
-  );
   const flags = JSON.parse(fs.readFileSync(join(workspace, "testing/browser/chromium-flags.json"), "utf8")) as {
     containerBase: string[];
     deterministicExtra: string[];
   };
   const context = await chromium.launchPersistentContext(profile, {
     executablePath: join(root, env("CHROME")),
-    env: { ...process.env, FONTCONFIG_FILE: fonts },
+    env: {
+      ...process.env,
+      FONTCONFIG_FILE: join(workspace, "testing/frontend_visual/fonts/fonts.conf"),
+      XDG_CACHE_HOME: profile,
+    },
     args: [
       ...flags.containerBase,
       ...flags.deterministicExtra,
@@ -150,6 +154,32 @@ async function launch(scale: number) {
   const browser = context.browser();
   if (!browser) throw new Error("Chromium did not expose the profile browser");
   return { browser, assets, root };
+}
+
+/** The harness page, or a file beside it, that `url` names on the page's own origin. */
+function harnessFile(harness: string, pageUrl: string, url: string): string | null {
+  const page = new URL(pageUrl);
+  const { origin, pathname } = new URL(url);
+  const directory = page.pathname.slice(0, page.pathname.lastIndexOf("/") + 1);
+  if (origin !== page.origin || !pathname.startsWith(directory)) return null;
+  if (pathname === page.pathname) return harness;
+  const file = join(dirname(harness), pathname.slice(directory.length));
+  return fs.existsSync(file) ? file : null;
+}
+
+/** Where to capture `clip`, in document coordinates: inside the viewport if it fits, so Playwright doesn't resize it.
+ *
+ * `fullPage` on a page taller than the viewport has Chromium grow the viewport for the capture. That rasters sticky
+ * and other composited layers again after the repaint above, a device pixel off in some runs. A target scrolled to an
+ * edge can overhang by a fraction of a pixel, which the capture drops.
+ */
+async function screenshotArea(page: Page, clip: Rect | null): Promise<{ clip?: Rect; fullPage: boolean }> {
+  if (!clip) return { fullPage: false };
+  const view = await page.evaluate(() => ({ x: scrollX, y: scrollY, width: innerWidth, height: innerHeight }));
+  const x = clip.x - view.x;
+  const y = clip.y - view.y;
+  const inside = x > -1 && y > -1 && x + clip.width < view.width + 1 && y + clip.height < view.height + 1;
+  return inside ? { clip: { ...clip, x, y }, fullPage: false } : { clip, fullPage: true };
 }
 
 export async function runVisualCase(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
@@ -188,13 +218,26 @@ export async function runVisualCase(caseId: string, viewport: Viewport, body: Vi
     const asset = (name: string) => fs.readFileSync(join(assets, name), "utf8");
     await context.addInitScript(`(() => { ${asset("frozen_clock.js")} frozenClock(1738411200000);
 window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
+    // Pages show some UUIDs they mint. Count in session storage, so a reloaded page mints new ones.
+    await context.addInitScript(() => {
+      crypto.randomUUID = () => {
+        const next = Number(sessionStorage.getItem("visual-uuid-count") ?? "0") + 1;
+        sessionStorage.setItem("visual-uuid-count", String(next));
+        // The composer names its drafts by a UUID without its last digits, so those can't hold the count.
+        return `${next.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+      };
+    });
     const page = await context.newPage();
     const errors: Error[] = [];
     page.on("pageerror", (e) => errors.push(e));
     page.setDefaultTimeout(15000);
+    const harness = join(root, env("HARNESS_PATH"));
+    const pageUrl = process.env.PAGE_URL;
     await page.route("**/*", (route) => {
       const url = route.request().url();
       if (url.startsWith("file:")) return route.continue();
+      const file = pageUrl && harnessFile(harness, pageUrl, url);
+      if (file) return route.fulfill({ path: file });
       errors.push(new Error("Unexpected request: " + url));
       return route.abort();
     });
@@ -203,7 +246,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       (!process.env.VISUAL_TRACE_CAPTURE_NAME || process.env.VISUAL_TRACE_CAPTURE_NAME === caseId);
     if (trace) await context.tracing.start({ screenshots: true, snapshots: true, title: caseId });
     try {
-      await page.goto(pathToFileURL(join(root, env("HARNESS_PATH"))).href);
+      await page.goto(pageUrl ?? pathToFileURL(harness).href);
       await body(
         page,
         async ({ checkpoint, label, target, include, clearHover } = {}) => {
@@ -226,8 +269,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
           const sample = target
             ? await target.evaluate((element, extra) => window.captureDiagnostics([element], extra), extra)
             : await page.evaluate(() => window.captureDiagnostics());
-          const clip = sample.clip ?? undefined;
-          const png = await page.screenshot({ path, clip, fullPage: clip !== undefined });
+          const png = await page.screenshot({ path, ...(await screenshotArea(page, sample.clip)) });
           diagnostics(checkpoint, {
             case_id: caseId,
             checkpoint: checkpoint ?? null,

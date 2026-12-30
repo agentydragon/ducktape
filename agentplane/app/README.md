@@ -60,12 +60,11 @@ gRPC connection with App credentials and a deadline for unary calls. Streams end
 disconnect, logout or drain. Actions and Connections receive an exchanged operator bearer.
 Console SSE, authentication and OAuth callbacks keep their own protocols.
 
-Deploy the App server and browser bundle together. The old REST and NDJSON paths are gone.
-During a rolling update, an old tab or mismatched replica can return a 404. Refresh open tabs
-once both deployments converge. On rollback, restore both images and refresh again. This change
-does not restart running Sessions. Reconcile an interrupted mutation before submitting it again.
+Deploy the App server and browser bundle together. During a rolling update, an old tab or
+mismatched replica can return a 404. Refresh open tabs once both deployments converge.
+Reconcile an interrupted mutation before submitting it again.
 
-## Environments health configuration rollout
+## Environments health
 
 The status page probes the same `environment_service` peer that the App uses for Environment operations.
 
@@ -172,8 +171,7 @@ Operators record acknowledgements with `AppService.AcknowledgeCommandNotice`.
 `ListCommandNoticeAcknowledgements` lists receipt acknowledgements newest first (default 25,
 maximum 100). Use `executionFailures=true` for the separate execution history.
 `BatchGetCommandNoticeAcknowledgements` checks up to 100 revisions of either kind in one request.
-All three operations verify the retained Session before reading or writing operator preferences. During rollout, clients receiving
-a failure from an older App replica must keep the notice visible.
+All three operations verify the retained Session before reading or writing operator preferences.
 
 The browser follows the Dispatcher's later state of the commands it still holds as queued or delivering
 with `WatchDispatches`. The stream sends current Dispatch rows, then `CaughtUp`, followed by changed
@@ -373,8 +371,7 @@ to any skipped ID can still fork. If the first edit forks, only its ID records t
 
 The `draft_writer_lock` trigger serializes inserts from
 the same composer across replicas. An overlap with an earlier write or a lost response makes the
-browser retry the original revisions individually. Older replicas reject a sequence because it
-omits the single revision ID, triggering the same fallback. The browser keeps pending operations
+browser retry the original revisions individually. The browser keeps pending operations
 until acknowledgement. This reduces requests and database writes during normal sync. Offline
 storage still grows with each input until sync succeeds.
 
@@ -625,7 +622,7 @@ bearer or workload-token promotion is used. Missing configuration is specificall
 
 See [`../docs/operator_federation.md`](../docs/operator_federation.md) for exact settings, PostgreSQL
 session storage, opaque session lifecycle/CSRF/invalidation, failure codes, and signed
-multi-replica/two-operator test targets. Existing browser sessions must log in again after rollout.
+multi-replica/two-operator test targets.
 There is no app-owned Action/Decision/Execution authority.
 
 ## Settings

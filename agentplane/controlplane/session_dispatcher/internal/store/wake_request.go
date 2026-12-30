@@ -5,24 +5,21 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 )
 
-// WakeRequest identifies the caller charged for an automatic wake, or returns nil for an
-// unattributed row. The caller adds the target and the generation it expects.
+// WakeRequest identifies the caller charged for an automatic wake. The caller adds the target and
+// the generation it expects.
 func WakeRequest(attribution Attribution) *environmentpb.WakeEnvironmentRequest {
-	switch attribution := attribution.(type) {
-	case *ServiceAttribution:
-		if attribution.Action != nil {
-			// The Action actor needs its broker grant; keep the effective Identity as attribution.
-			return serviceWake(attribution.ActorSPIFFEID)
-		}
-		if attribution.Identity != nil {
-			return identityWake(attribution.Identity)
-		}
-		return serviceWake(attribution.ActorSPIFFEID)
-	case *IdentityAttribution:
-		return identityWake(attribution.Identity)
-	default:
-		return nil
+	if workload, ok := attribution.(*IdentityAttribution); ok {
+		return identityWake(workload.Identity)
 	}
+	service := attribution.(*ServiceAttribution)
+	if service.Action != nil {
+		// The Action actor needs its broker grant; keep the effective Identity as attribution.
+		return serviceWake(service.ActorSPIFFEID)
+	}
+	if service.Identity != nil {
+		return identityWake(service.Identity)
+	}
+	return serviceWake(service.ActorSPIFFEID)
 }
 
 func identityWake(identity *identitypb.Identity) *environmentpb.WakeEnvironmentRequest {

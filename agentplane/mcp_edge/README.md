@@ -36,16 +36,7 @@ Identity records pending consent, which `Activate` rechecks at exchange. Neither
   process-wide lock from its register to its commit; a sync holds the write side, so a sync never sweeps a claim
   whose row is about to commit. Multiple replicas each sync their own view; each sees every committed row.
 - `mode: "off"` makes no claim call. All three `identity_claims` fields are required in both modes.
-- Roll: the manifest and the image roll separately. A new pod with the new manifest on the old image crash-loops
-  (unknown key), and one with the new image on the old manifest fails validation (required key); the rolling update
-  keeps the old pods serving until the image carrying the setting rolls, which the operator accepts.
 
-## Identity storage rollout
-
-[Baseline 8](migrations/00010_baseline.sql) creates the schema on an empty database.
-Goose skips it on databases already at v8. For older installations, first finish the identity
-migration with the [pre-squash chain](https://github.com/agentydragon/ducktape/tree/c687ba7c/agentplane/mcp_edge/migrations/mcp_edge).
-Before retiring JSONB, every supported rollback binary must use typed name and UID pairs.
 Never infer an identity UID from the current occupant of a historical name.
 
 ## Agent guides
