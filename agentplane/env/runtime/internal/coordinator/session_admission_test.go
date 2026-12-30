@@ -196,13 +196,6 @@ func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 	if err != nil || !proto.Equal(opened.GetAttached().GetExecutionIdentity(), request.ExecutionIdentity) {
 		t.Fatalf("opened Session executes as %v (%v), want %v", opened.GetAttached().GetExecutionIdentity(), err, request.ExecutionIdentity)
 	}
-	// A retry from a Dispatcher that predates the field keeps the retained Identity.
-	older := proto.CloneOf(request)
-	older.ExecutionIdentity = nil
-	retried, err := (&harnessHost{runtime: r}).CreateSession(ctx, older)
-	if err != nil || !proto.Equal(retried.GetAttached().GetExecutionIdentity(), request.ExecutionIdentity) {
-		t.Fatalf("retry without the Identity: %v (%v), want %v", retried.GetAttached().GetExecutionIdentity(), err, request.ExecutionIdentity)
-	}
 	replaced := proto.CloneOf(request)
 	replaced.ExecutionIdentity.Uid = "replacement-identity-uid"
 	if _, err := (&harnessHost{runtime: r}).CreateSession(ctx, replaced); status.Code(err) != codes.AlreadyExists {
@@ -217,26 +210,6 @@ func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 	incomplete.ExecutionIdentity = &identitypb.Identity{Name: "environment-identity"}
 	if _, err := (&harnessHost{runtime: r}).CreateSession(ctx, incomplete); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("Identity without a UID = %v, want InvalidArgument", err)
-	}
-}
-
-func TestLegacySessionCannotBeAssignedAnIdentityOnRetry(t *testing.T) {
-	workspace := t.TempDir()
-	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
-	record, err := retained.NewRecord(openLifecycleSession("legacy", filepath.Join(workspace, "project")).GetSpec(), "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.Write("legacy", record); err != nil {
-		t.Fatal(err)
-	}
-	request := openLifecycleSession("legacy", filepath.Join(workspace, "project"))
-	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, t.Context()), request); status.Code(err) != codes.AlreadyExists {
-		t.Fatalf("legacy Session assigned an Identity on retry = %v, want AlreadyExists", err)
-	}
-	retainedRecord, err := r.store.Read("legacy")
-	if err != nil || retainedRecord.GetExecutionIdentity() != nil {
-		t.Fatalf("legacy Session record after rejected retry = %v, %v; want no Identity", retainedRecord, err)
 	}
 }
 
@@ -374,7 +347,7 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, err := retained.NewRecord(spec, setupScript, nil)
+	record, err := retained.NewRecord(spec, setupScript, nil, openLifecycleSession(sessionID, "").GetExecutionIdentity())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +382,6 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	config.testBacking = reopenedBacking
 	r := newSessionTestRuntimeWithState(t, config, resources)
 	request := openLifecycleSession(sessionID, filepath.Join(workspace, "project"))
-	request.ExecutionIdentity = nil // Retry the retained ownerless record without assigning it a new owner.
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), request); err != nil {
 		t.Fatalf("open recovered Session without resupplying setup source: %v", err)
 	}

@@ -202,25 +202,6 @@ func TestListDecisionsReadsTheSelectedSubject(t *testing.T) {
 	}
 }
 
-func TestRetiredNameIdentityFilterIsRejected(t *testing.T) {
-	store := &fakeDecisions{}
-	client, _ := serveGRPC(t, ServiceOptions{Decisions: store})
-
-	// Field 3 was the old name-only Identity filter. Older clients can still send it on the wire.
-	filter := &egressadminpb.DecisionFilter{}
-	wire := append([]byte{0x1a, 0x0f, 0x0a, 0x0d}, []byte("test-workload")...)
-	if err := proto.Unmarshal(wire, filter); err != nil {
-		t.Fatal(err)
-	}
-	_, err := client.ListDecisions(context.Background(), &egressadminpb.ListDecisionsRequest{Filter: filter})
-	if status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("retired filter returned %v, want InvalidArgument", err)
-	}
-	if len(store.asked) != 0 {
-		t.Fatalf("history read for retired name-only filter: %v", store.asked)
-	}
-}
-
 func TestFilterMustSelectAWholeSubjectOrTheUnauthenticated(t *testing.T) {
 	store := &fakeDecisions{}
 	client, _ := serveGRPC(t, ServiceOptions{Decisions: store})

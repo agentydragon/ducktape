@@ -141,7 +141,7 @@ func validateRecord(r *Record) error {
 			return errors.New("persisted context budget overflows int")
 		}
 	}
-	if i := r.ExecutionIdentity; i != nil && (i.GetName() == "" || i.GetUid() == "") {
+	if i := r.ExecutionIdentity; i.GetName() == "" || i.GetUid() == "" {
 		return errors.New("invalid persisted execution identity")
 	}
 	return nil

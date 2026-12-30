@@ -82,7 +82,7 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "environment-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE}, PlacementGeneration: 1, Cwd: "/workspace", InitialModel: "old-model", InitialReasoningEffort: "old-effort", EventSourceId: "source"}
+	record := &Record{Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "environment-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE}, PlacementGeneration: 1, Cwd: "/workspace", InitialModel: "old-model", InitialReasoningEffort: "old-effort", EventSourceId: "source", ExecutionIdentity: &identitypb.Identity{Name: "identity", Uid: "uid"}}
 	unknown := []byte{0xa0, 0x06, 0x07} // Field 100, varint 7.
 	record.ProtoReflect().SetUnknown(unknown)
 	if err := store.Write("session", record); err != nil {
