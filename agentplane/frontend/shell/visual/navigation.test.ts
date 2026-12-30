@@ -437,11 +437,16 @@ visual("test_long_session_name_environment_label", "both", async (page, capture)
     "Idle session whose long name leaves its Environment no room in a phone topbar",
   ] as const);
   await mount(page, "/sessions/" + IDLE_SESSION);
-  const label = page.locator(".agentplane-page-title-details");
-  await expect(label).toContainText("ready-environment");
-  await expect(label).toBeInViewport();
+  const label = page.locator(".agentplane-page-title-details:visible");
+  if (page.viewportSize()!.width < 768) {
+    await expect(label).toHaveCount(0);
+  } else {
+    await expect(label).toContainText("ready-environment");
+    await expect(label).toBeInViewport();
+  }
   await capture({ target: page.locator(".agentplane-topbar"), checkpoint: "topbar" });
   await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menu")).toContainText("Environment: ready-environment");
+  await expect(page.getByRole("menu")).toContainText("Harness: Claude");
   await capture();
 });

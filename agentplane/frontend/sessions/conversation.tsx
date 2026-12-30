@@ -11,7 +11,7 @@ import { Operation } from "../../proto/command_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
 import { useIdentityResolution } from "../references/directory";
-import { SessionLink } from "../references/links";
+import { EnvironmentLink, SessionLink } from "../references/links";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
@@ -694,7 +694,14 @@ function ConversationBody({
                 ) : (
                   <>
                     {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
-                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Environment: {environmentLabel}</Menu.Label>
+                    <Menu.Label style={{ overflowWrap: "anywhere" }}>
+                      Environment:{" "}
+                      {environment ? (
+                        <EnvironmentLink uid={environment.uid} recordedName={environmentLabel} />
+                      ) : (
+                        environmentLabel
+                      )}
+                    </Menu.Label>
                     <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
                   </>
                 )}

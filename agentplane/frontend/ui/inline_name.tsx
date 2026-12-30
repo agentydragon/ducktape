@@ -47,6 +47,7 @@ export function InlineName({
     // padding beside a content-sized name still activates editing; a press on the
     // right-section mark keeps that mark's own focus and tooltip.
     <div
+      style={{ minWidth: 0 }}
       onMouseDown={(event) => {
         if ((event.target as HTMLElement).closest(".mantine-Input-rightSection")) return;
         const input = event.currentTarget.querySelector<HTMLInputElement>("input");

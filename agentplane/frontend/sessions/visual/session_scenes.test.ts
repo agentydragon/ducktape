@@ -10,8 +10,25 @@ visual("test_session_title_bar_desktop_and_phone", "both", async (page, capture)
   await mount(page, "/sessions/" + IDLE_SESSION);
   const title = page.locator(".agentplane-page-title-bar");
   await expect(title.getByRole("textbox")).toBeVisible();
-  await expect(title.locator(".agentplane-page-title-details")).toContainText("Claude");
+  const details = title.locator(".agentplane-page-title-details:visible");
+  await expect(details).toHaveText("ready-environment · Claude");
+  const environment = title.getByRole("link", { name: "ready-environment" });
+  await expect(environment).toHaveAttribute("href", "#/environments/ready-environment");
   await capture({ target: page.locator(".agentplane-topbar") });
+  const viewport = page.viewportSize()!;
+  if (viewport.width < 600) {
+    for (const [width, label] of [
+      [340, "ready-environment"],
+      [260, "Claude"],
+    ] as const) {
+      await page.setViewportSize({ ...viewport, width });
+      await expect(details).toHaveText(label);
+      await expect(environment).toHaveCount(label === "Claude" ? 0 : 1);
+      await capture({ target: page.locator(".agentplane-topbar"), checkpoint: label });
+    }
+    await page.setViewportSize(viewport);
+    await expect(details).toHaveText("ready-environment · Claude");
+  }
 });
 
 visual("test_session_recovery_messages", "both", async (page, capture) => {

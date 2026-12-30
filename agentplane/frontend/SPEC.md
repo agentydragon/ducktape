@@ -6,6 +6,7 @@ Threads are authored conversations. Sessions are execution records. With the exp
 defaults to Threads, with separate tabs for the flat Thread index and Sessions grouped by Environment. The
 Sessions tab keeps its search when switching. A neutral badge on its icon counts observed running turns
 across the complete Dispatcher inventory regardless of search or paging, and disappears while disconnected.
+The tab and row counts use the same dimmed theme color and show `999+` above 999. Delivery errors are red.
 In both tabs, clicking anywhere in a highlighted row, including its padding and status icons, opens the
 Thread or Session. Inbox and row action buttons perform only their own actions.
 The plus button opens an Environment picker. Threads requests the central sampler and an authored conversation;
@@ -69,7 +70,9 @@ until the draft changes. Session activity and Interrupt require a matching subsc
 The app's topbar uses one page-title layout for Thread, Session, Environment and list pages:
 status, parent route, title, details and a related-resource link have consistent positions and text
 styles. Session and Thread links share the related-resource position. On phones, parent links remain
-available and secondary details may wrap beneath the title; names and related links truncate to fit.
+available and secondary details may wrap directly beneath the title; names and related links truncate to fit.
+Sessions with a More menu show the Environment and harness beside the name when both fit. Otherwise
+they show the Environment if it fits, then the harness if only that fits. Both remain in More.
 
 The messenger watches delivery subscriptions and applies message edits and revocation at
 Thread checkpoints. Reconnecting resumes after the last complete checkpoint. The messenger saves the
