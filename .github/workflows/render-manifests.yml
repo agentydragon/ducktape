@@ -154,7 +154,7 @@ jobs:
 
       - uses: ./.github/actions/setup-nix-devtools
         with:
-          installables: ".#bb"
+          installables: ".#bb .#kubeconform"
 
       - uses: actions/download-artifact@v8
         with:
@@ -181,6 +181,14 @@ jobs:
           bb run //cluster/rendered:publish_bin --
           --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
           pull-request --repository "$GITHUB_REPOSITORY" --number "$NUMBER" --head-source "$SOURCE_COMMIT"
+
+      # After publishing: a schema catalog outage must not hold back a deploy.
+      - name: Validate the rendered manifests against their schemas
+        run: |
+          tree=$(mktemp -d)
+          tar -xf "$RUNNER_TEMP/rendered/rendered-$SOURCE_COMMIT.tar" -C "$tree"
+          find "$tree"/cluster/{k8s,generated,parked} -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 |
+            xargs -0 cluster/kubeconform.sh
 
   # The one check to require. A skipped job passes a required check, so requiring
   # Publish alone would pass a pull request whose render failed.

@@ -25,7 +25,7 @@ ducktapePkgs
     inherit pkgs;
     inherit (ducktapePkgs) bb bbapi;
   };
-  inherit (pkgs) ansible nix-fast-build;
+  inherit (pkgs) ansible kubeconform nix-fast-build;
   # Focused PATH for running .pre-commit-config.yaml hooks via `nix shell` or CI.
   precommit = pkgs.symlinkJoin {
     name = "ducktape-precommit";
