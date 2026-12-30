@@ -70,16 +70,15 @@ async def peer(tmp_path: Path) -> AsyncIterator[Peer]:
 async def app(
     db_url: str, history_service: GoHistoryService, kubeconfig: Path, peer: Peer
 ) -> AsyncIterator[AppProcess]:
-    config = {
-        "session_dispatcher_target": peer.target,
-        "session_dispatcher_tls": json_format.MessageToDict(peer.tls, preserving_proto_field_name=True),
-    }
     async with app_process(
         db_url,
         history_service,
         environments=EnvironmentsAccess(kubeconfig, WRITER.namespace),
         gateway=None,
-        config=config,
+        config={
+            "session_dispatcher_target": peer.target,
+            "session_dispatcher_tls": json_format.MessageToDict(peer.tls, preserving_proto_field_name=True),
+        },
     ) as process:
         yield process
 
