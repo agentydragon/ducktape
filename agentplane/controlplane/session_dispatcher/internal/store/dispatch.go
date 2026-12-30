@@ -192,7 +192,7 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries
 		return nil, err
 	}
 	row, err := q.InsertDispatch(ctx, sqlcdb.InsertDispatchParams{
-		CommandID: command.GetCommandId(), SessionID: sessionID, EnvironmentName: nullIfEmpty(session.EnvironmentName), EnvironmentUID: environmentUID,
+		CommandID: command.GetCommandId(), SessionID: sessionID, EnvironmentUID: environmentUID,
 		OperationValue: int32(op), Command: data, StateValue: int32(QueueState),
 		Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
 		ActorIdentityName: attribution.identityName, ActorIdentityUID: attribution.identityUID,

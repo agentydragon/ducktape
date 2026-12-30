@@ -15,7 +15,7 @@ func TestDispatchVersionsCaptureOldWriterUpdates(t *testing.T) {
 	queue := testStore(t, 4)
 	commandID := "test-version-old-writer-update"
 	const sessionID = "test-version-old-writer-session"
-	if _, err := enqueueWithSession(t, queue, ctx, sessionID, "test-version-old-writer-environment", environmentUID, input(commandID, "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, queue, ctx, sessionID, environmentUID, input(commandID, "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	initial := dispatchVersion(t, queue.DB, commandID)
@@ -49,7 +49,7 @@ func TestDispatchVersionCheckpointWaitsForEarlierSequenceWriter(t *testing.T) {
 	}
 	defer txSecond.Rollback()
 	var secondVersion int64
-	if err := txSecond.QueryRowContext(ctx, "INSERT INTO dispatch_record (command_id,session_id,environment_name,environment_uid,operation_value,command,state_value,created_at,updated_at) VALUES ('test-version-order-second','test-version-order-session','test-version-order-environment','00000000-0000-4000-8000-000000000094',$1,decode('0801','hex'),$2,now(),now()) RETURNING version", commandpb.Operation_OPERATION_SUBMIT_INPUT, QueueState).Scan(&secondVersion); err != nil {
+	if err := txSecond.QueryRowContext(ctx, "INSERT INTO dispatch_record (command_id,session_id,environment_uid,operation_value,command,state_value,created_at,updated_at) VALUES ('test-version-order-second','test-version-order-session','00000000-0000-4000-8000-000000000094',$1,decode('0801','hex'),$2,now(),now()) RETURNING version", commandpb.Operation_OPERATION_SUBMIT_INPUT, QueueState).Scan(&secondVersion); err != nil {
 		txSecond.Rollback()
 		t.Fatal("insert later sequence writer:", err)
 	}
@@ -113,7 +113,7 @@ func dispatchVersion(t *testing.T, db interface {
 func insertVersionTestDispatch(t *testing.T, ctx context.Context, tx *sql.Tx, commandID string) int64 {
 	t.Helper()
 	var version int64
-	err := tx.QueryRowContext(ctx, "INSERT INTO dispatch_record (command_id,session_id,environment_name,environment_uid,operation_value,command,state_value,created_at,updated_at) VALUES ($3,'test-version-order-session','test-version-order-environment','00000000-0000-4000-8000-000000000094',$1,decode('0801','hex'),$2,now(),now()) RETURNING version", commandpb.Operation_OPERATION_SUBMIT_INPUT, QueueState, commandID).Scan(&version)
+	err := tx.QueryRowContext(ctx, "INSERT INTO dispatch_record (command_id,session_id,environment_uid,operation_value,command,state_value,created_at,updated_at) VALUES ($3,'test-version-order-session','00000000-0000-4000-8000-000000000094',$1,decode('0801','hex'),$2,now(),now()) RETURNING version", commandpb.Operation_OPERATION_SUBMIT_INPUT, QueueState, commandID).Scan(&version)
 	if err != nil {
 		t.Fatal("insert ordered test dispatch:", err)
 	}

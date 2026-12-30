@@ -31,7 +31,7 @@ func appDispatcherClient(t *testing.T, service *Service) dispatcherpb.SessionDis
 func TestSessionWatchAsApp(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.SessionNotifyChannel)
-	if _, err := createSession(queueStore, admitted(t), "test-app-unrecorded-session", "test-app-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), "test-app-unrecorded-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}

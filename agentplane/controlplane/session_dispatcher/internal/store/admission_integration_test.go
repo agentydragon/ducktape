@@ -17,7 +17,7 @@ import (
 func closedSessionFixture(t *testing.T, sessionID string) *Store {
 	t.Helper()
 	store := testStore(t, 8)
-	if _, err := createSession(store, t.Context(), sessionID, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, t.Context(), sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB.ExecContext(t.Context(), "UPDATE session_record SET state_value=$2 WHERE session_id=$1", sessionID, SessionAcceptedState); err != nil {
@@ -80,7 +80,7 @@ func TestCloseAndCommandForwardingAuthorizationAreOrderedAcrossReplicas(t *testi
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			store, databaseURL := testStoreWithURL(t, 3)
-			head, err := enqueueWithSession(t, store, ctx, "close-race-session", "environment-m", environmentUID, input("close-race-input", "hello"))
+			head, err := enqueueWithSession(t, store, ctx, "close-race-session", environmentUID, input("close-race-input", "hello"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,7 +164,7 @@ func TestCloseAndCommandForwardingAuthorizationAreOrderedAcrossReplicas(t *testi
 func TestClosingAndReopeningKeepOtherBlockersAndOtherSessions(t *testing.T) {
 	ctx := t.Context()
 	store := closedSessionFixture(t, "session-closed-a")
-	if _, err := createSession(store, ctx, "session-open-b", "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, "session-open-b", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	caller := testStoreCaller()
@@ -186,7 +186,7 @@ func TestClosingAndReopeningKeepOtherBlockersAndOtherSessions(t *testing.T) {
 func TestCloseHoldsACommandWhileAnEarlierWakeSettles(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, 3)
-	head, err := enqueueWithSession(t, store, ctx, "close-wake-session", "environment-m", environmentUID, input("close-wake-input", "hello"))
+	head, err := enqueueWithSession(t, store, ctx, "close-wake-session", environmentUID, input("close-wake-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestMailboxAppendAndAcknowledgementWaitForSessionClose(t *testing.T) {
 	defer cancel()
 	const sessionID = "session-close-before-mailbox-writes"
 	store, databaseURL := testStoreWithURL(t, 3)
-	if _, err := createSession(store, ctx, sessionID, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	appendTestMessage(t, store, sessionID, "retained")
@@ -323,7 +323,7 @@ func TestSessionCloseWaitsForMailboxAppend(t *testing.T) {
 	defer cancel()
 	const sessionID = "session-mailbox-write-before-close"
 	store, databaseURL := testStoreWithURL(t, 3)
-	if _, err := createSession(store, ctx, sessionID, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	appender, appenderPID := connectStore(t, ctx, databaseURL)

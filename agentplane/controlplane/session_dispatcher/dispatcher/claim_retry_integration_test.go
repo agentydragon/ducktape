@@ -22,9 +22,9 @@ func TestFailedClaimAloneSchedulesDelivery(t *testing.T) {
 			var command *store.Dispatch
 			var err error
 			if opening {
-				_, err = createSession(queueStore, ctx, id, environment.Name, environment.UID, &sessionpb.SessionSpec{}, nil)
+				_, err = createSession(queueStore, ctx, id, environment.UID, &sessionpb.SessionSpec{}, nil)
 			} else {
-				command, err = enqueueWithSession(t, queueStore, ctx, id, environment.Name, environment.UID, input("test-claim-retry-command", "test input"))
+				command, err = enqueueWithSession(t, queueStore, ctx, id, environment.UID, input("test-claim-retry-command", "test input"))
 			}
 			if err != nil {
 				t.Fatal(err)

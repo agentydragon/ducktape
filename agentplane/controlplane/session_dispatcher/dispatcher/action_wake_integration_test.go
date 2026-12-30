@@ -82,7 +82,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 					Action:        store.ActionCorrelation{RequestID: uuid.NewString(), ExecutionID: uuid.NewString()},
 				},
 			}
-			if _, err := createSessionForCaller(queueStore, ctx, sessionID, seeded.Name, seeded.GetUid(), spec, nil,
+			if _, err := createSessionForCaller(queueStore, ctx, sessionID, seeded.GetUid(), spec, nil,
 				identity, caller); err != nil {
 				t.Fatal("create Action-owned Session:", err)
 			}

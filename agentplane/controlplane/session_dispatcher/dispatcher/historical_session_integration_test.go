@@ -122,7 +122,7 @@ func TestHistoricalSessionLifecycle(t *testing.T) {
 	if _, err := app.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: id, CommandId: uuid.NewString(), Text: "hello"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("submit input to historical Session: %v", err)
 	}
-	if _, err := createSession(queue, ctx, id, "test-environment", environmentUID, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrSessionIDInUse) {
+	if _, err := createSession(queue, ctx, id, environmentUID, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrSessionIDInUse) {
 		t.Fatalf("open Session over unarchived Session: %v", err)
 	}
 	list, err := app.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{})
@@ -153,7 +153,7 @@ func TestHistoricalSessionImportRacesSessionCreation(t *testing.T) {
 	created := make(chan error, 1)
 	go func() {
 		spec := &sessionpb.SessionSpec{}
-		_, err := queue.CreateSessionWithAdmissionCheck(ctx, id, "test-environment", environmentUID, testPlacement(spec, environmentUID), spec, nil,
+		_, err := queue.CreateSessionWithAdmissionCheck(ctx, id, environmentUID, testPlacement(spec, environmentUID), spec, nil,
 			store.SessionExecution{Identity: testExecutionIdentity()}, testStoreCaller(), func(ctx context.Context) error {
 				close(locked)
 				select {

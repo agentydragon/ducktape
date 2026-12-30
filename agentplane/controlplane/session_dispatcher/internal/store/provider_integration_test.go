@@ -15,7 +15,7 @@ func TestProviderDeliveryRechecksAfterWaitingForCancellation(t *testing.T) {
 	defer cancel()
 	const session = "cancel-during-fanout"
 	s, url := testStoreWithURL(t, 3)
-	if _, err := createSession(s, ctx, session, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(s, ctx, session, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	id := pendingSubscription(t, s, session)

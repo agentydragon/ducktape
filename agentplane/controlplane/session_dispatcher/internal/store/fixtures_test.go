@@ -66,10 +66,10 @@ func input(id, value string) *commandpb.Command {
 }
 
 // enqueueWithSession seeds an already materialized Session for tests of command delivery.
-func enqueueWithSession(t *testing.T, store *Store, ctx context.Context, sessionID, environmentName, environmentUID string, command *commandpb.Command) (*Dispatch, error) {
+func enqueueWithSession(t *testing.T, store *Store, ctx context.Context, sessionID, environmentUID string, command *commandpb.Command) (*Dispatch, error) {
 	t.Helper()
 	if _, err := store.GetSession(ctx, sessionID); errors.Is(err, ErrNotFound) {
-		if _, err := createSession(store, ctx, sessionID, environmentName, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(store, ctx, sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			return nil, err
 		}
 		if _, err := store.DB.ExecContext(ctx, "UPDATE session_record SET state_value=$2 WHERE session_id=$1", sessionID, SessionAcceptedState); err != nil {

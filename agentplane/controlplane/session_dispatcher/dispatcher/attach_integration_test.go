@@ -50,7 +50,7 @@ func TestJournalExporterIdentityPin(t *testing.T) {
 	ctx := admitted(t)
 	queue := testStore(t, 3)
 	id := uuid.NewString()
-	if _, err := createSession(queue, ctx, id, "host", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queue, ctx, id, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	pin := &harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"}
@@ -86,7 +86,7 @@ func TestAttachRetryKeepsDestinationAndGeneration(t *testing.T) {
 	ctx := admitted(t)
 	queue := testStore(t, 3)
 	id := uuid.NewString()
-	if _, err := createSession(queue, ctx, id, "host", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queue, ctx, id, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	attachWithRestoreRetry(t, ctx, queue, id)

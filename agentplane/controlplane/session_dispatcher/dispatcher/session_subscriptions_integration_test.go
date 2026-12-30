@@ -42,7 +42,7 @@ func TestSessionSubscriptionDelivery(t *testing.T) {
 	ctx := t.Context()
 	inbox, target := uuid.NewString(), uuid.NewString()
 	for _, id := range []string{inbox, target} {
-		if _, err := createSessionForCaller(db, ctx, id, "environment", environmentUID, &sessionpb.SessionSpec{}, proto.String("private setup script"), peers.owner, testStoreCaller()); err != nil {
+		if _, err := createSessionForCaller(db, ctx, id, environmentUID, &sessionpb.SessionSpec{}, proto.String("private setup script"), peers.owner, testStoreCaller()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -206,7 +206,7 @@ func TestSessionSubscriptionRechecksReadGrant(t *testing.T) {
 	inbox, target := uuid.NewString(), uuid.NewString()
 	other := &identitypb.Identity{Name: "target-owner", Uid: uuid.NewString()}
 	for id, identity := range map[string]*identitypb.Identity{inbox: peers.owner, target: other} {
-		if _, err := createSessionForCaller(db, ctx, id, "environment", uuid.NewString(), &sessionpb.SessionSpec{}, nil, identity, testStoreCaller()); err != nil {
+		if _, err := createSessionForCaller(db, ctx, id, uuid.NewString(), &sessionpb.SessionSpec{}, nil, identity, testStoreCaller()); err != nil {
 			t.Fatal(err)
 		}
 	}

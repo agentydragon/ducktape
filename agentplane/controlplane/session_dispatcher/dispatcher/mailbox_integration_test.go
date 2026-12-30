@@ -31,7 +31,7 @@ import (
 func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
-	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", "test-mailbox-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour}, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}, DispatcherServices: sets.New(peertls.AppURI)}
@@ -143,7 +143,7 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-notice-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-notice-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), session, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	worker := &MailboxNoticeWorker{
@@ -188,7 +188,7 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-status-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-status-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), session, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{
@@ -242,7 +242,7 @@ func TestServiceMailboxSenderUIDs(t *testing.T) {
 	ctx := admitted(t)
 	const session = "test-service-sender"
 	s, _ := testStoreWithURL(t, 5)
-	if _, err := createSession(s, ctx, session, "test-recipient", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(s, ctx, session, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	const senderUID = "00000000-0000-4000-8000-00000000b001"
@@ -338,7 +338,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 			service.MailboxLimits = store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
 		})
 	const session = "test-mailbox-send-session"
-	if _, err := createSessionForCaller(queueStore, t.Context(), session, ownerEnvironment.Name, ownerEnvironment.UID, &sessionpb.SessionSpec{}, nil,
+	if _, err := createSessionForCaller(queueStore, t.Context(), session, ownerEnvironment.UID, &sessionpb.SessionSpec{}, nil,
 		ownerIdentity, store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestMailboxWatchesAsApp(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-app-mailbox-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-app-mailbox-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), session, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queueStore.AppendMailboxEvent(t.Context(), session, store.MailboxEvent{

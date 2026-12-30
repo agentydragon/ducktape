@@ -66,10 +66,6 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 	if current.Deleting || current.Blocker != "" {
 		return zero, status.Error(codes.FailedPrecondition, "destination is not ready")
 	}
-	// Only the SQL reservation retains a name. Resolve it once from the live UID.
-	if handoff.DestinationName == "" {
-		handoff.DestinationName = current.Name
-	}
 	return s.Host.proxyTarget(current)
 }
 

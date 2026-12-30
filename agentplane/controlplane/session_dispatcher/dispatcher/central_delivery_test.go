@@ -180,7 +180,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	}
 	router := &SessionDeliveryRouter{
 		Host: host, Target: central,
-		Store: openingFixture{&store.Session{EnvironmentName: environment.Name, EnvironmentUID: environment.UID, PlacementGeneration: 7, Placement: kind}},
+		Store: openingFixture{&store.Session{EnvironmentUID: environment.UID, PlacementGeneration: 7, Placement: kind}},
 	}
 	execution := store.SessionExecution{Identity: &identitypb.Identity{Name: "test-identity", Uid: "00000000-0000-4000-8000-00000000a008"}}
 	setup := "printf test-setup"
@@ -255,7 +255,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 
 func TestCentralDeliveryRequiresConfiguredTarget(t *testing.T) {
 	environment := EnvironmentSnapshot{Name: "test-environment", UID: "test-uid", Incarnation: "test-pod"}
-	router := &SessionDeliveryRouter{Host: &HarnessHostClient{Timeout: time.Second}, Store: openingFixture{&store.Session{EnvironmentName: environment.Name, EnvironmentUID: environment.UID, Placement: placement.CentralSampler}}}
+	router := &SessionDeliveryRouter{Host: &HarnessHostClient{Timeout: time.Second}, Store: openingFixture{&store.Session{EnvironmentUID: environment.UID, Placement: placement.CentralSampler}}}
 	execution := store.SessionExecution{Identity: &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}}
 	if err := router.CreateSession(t.Context(), environment, "test-session", nil, nil, execution); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("disabled creation = %v", err)

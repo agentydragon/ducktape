@@ -43,7 +43,7 @@ func TestActivityDeltaSkipsUnrelatedSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, sessionID := range []string{id, unrelated} {
-				if _, err := createSession(db, ctx, sessionID, "host", uid, spec, nil); err != nil {
+				if _, err := createSession(db, ctx, sessionID, uid, spec, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -83,12 +83,12 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 	uid := uuid.NewString()
 	attached, dormant, missing, central := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	for _, id := range []string{attached, dormant, missing} {
-		if _, err := createSession(store, ctx, id, "shared-host", uid, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(store, ctx, id, uid, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	centralSpec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, uid)
-	if _, err := createSession(store, ctx, central, "shared-host", uid, centralSpec, nil); err != nil {
+	if _, err := createSession(store, ctx, central, uid, centralSpec, nil); err != nil {
 		t.Fatal(err)
 	}
 	first, err := store.AcquireActivity(ctx, uid)
@@ -222,7 +222,7 @@ func TestContinuationSurvivesLostWatchAndCannotBeReplaced(t *testing.T) {
 	ctx := admitted(t)
 	id, uid := uuid.NewString(), uuid.NewString()
 	harness := sessionpb.Harness_HARNESS_CODEX
-	if _, err := createSession(db, ctx, id, "host", uid, sessionSpecFor(harness, uid), nil); err != nil {
+	if _, err := createSession(db, ctx, id, uid, sessionSpecFor(harness, uid), nil); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := db.AcquireActivity(ctx, uid)

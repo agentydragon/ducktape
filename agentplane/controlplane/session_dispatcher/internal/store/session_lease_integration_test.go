@@ -24,7 +24,7 @@ func TestCleanupLocksMissingSessionLease(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	store, databaseURL := testStoreWithURL(t, 3)
-	row, err := enqueueWithSession(t, store, ctx, "test-cleanup-no-lease-session", "test-cleanup-environment", environmentUID, input("test-cleanup-command", "test input"))
+	row, err := enqueueWithSession(t, store, ctx, "test-cleanup-no-lease-session", environmentUID, input("test-cleanup-command", "test input"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestCleanupLocksMissingSessionLease(t *testing.T) {
 func TestSessionLeaseExpiryFencesAttemptsSettlementAndRecovery(t *testing.T) {
 	store := testStore(t, 3)
 	ctx := t.Context()
-	row, err := enqueueWithSession(t, store, ctx, "test-lease-session", "test-lease-environment", environmentUID, input("test-lease-command", "test input"))
+	row, err := enqueueWithSession(t, store, ctx, "test-lease-session", environmentUID, input("test-lease-command", "test input"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestSessionLeaseHandoffRecoversOnlyOwnedSession(t *testing.T) {
 	const recoveringID, siblingID = "test-recover-session", "test-live-session"
 	var stale SessionOwner
 	for _, id := range []string{recoveringID, siblingID} {
-		if _, err := createSession(store, ctx, id, "test-shared-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(store, ctx, id, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		owner := claimSessionOwner(t, store, id)
@@ -172,7 +172,7 @@ func TestSessionLeaseDoesNotRequireAnEnvironment(t *testing.T) {
 	store := testStore(t, 3)
 	ctx := t.Context()
 	const id = "test-session-without-environment"
-	if _, err := createSession(store, ctx, id, "test-deleted-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, id, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.EndEnvironment(ctx, environmentUID); err != nil {
@@ -196,7 +196,7 @@ func TestSessionLeaseDoesNotRequireAnEnvironment(t *testing.T) {
 func TestDetachedInputIsInvisibleToDelivery(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, 3)
-	row, err := enqueueWithSession(t, store, ctx, "detached", "gone", environmentUID, input("held", "pending"))
+	row, err := enqueueWithSession(t, store, ctx, "detached", environmentUID, input("held", "pending"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,10 +216,10 @@ func TestPendingScanRecoversStrandedWorkWithoutLeaseRows(t *testing.T) {
 	store := testStore(t, 3)
 	ctx := t.Context()
 	const openingID, commandSessionID = "test-stranded-opening", "test-stranded-command-session"
-	if _, err := createSession(store, ctx, openingID, "test-stranded-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, openingID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	row, err := enqueueWithSession(t, store, ctx, commandSessionID, "test-stranded-environment", environmentUID, input("test-stranded-command", "test input"))
+	row, err := enqueueWithSession(t, store, ctx, commandSessionID, environmentUID, input("test-stranded-command", "test input"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestSessionCreationRequiresExactPlacement(t *testing.T) {
 	ctx := t.Context()
 	const id = "test-placement"
 	create := func() (*Session, error) {
-		return createSession(s, ctx, id, "original", environmentUID, &sessionpb.SessionSpec{}, nil)
+		return createSession(s, ctx, id, environmentUID, &sessionpb.SessionSpec{}, nil)
 	}
 	for range 2 {
 		session, err := create()
@@ -283,7 +283,7 @@ func TestSessionCreationRequiresExactPlacement(t *testing.T) {
 func TestPlacementChangeFencesLiveLease(t *testing.T) {
 	s := testStore(t, 3)
 	ctx := t.Context()
-	row, err := enqueueWithSession(t, s, ctx, "placement-change", "original", environmentUID, input("pending", "hello"))
+	row, err := enqueueWithSession(t, s, ctx, "placement-change", environmentUID, input("pending", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestPeerRecoversAttemptAcrossPlacementGeneration(t *testing.T) {
 	ctx := t.Context()
 	s, url := testStoreWithURL(t, 3)
 	peer, _ := connectStore(t, ctx, url)
-	row, err := enqueueWithSession(t, s, ctx, "moving", "original", environmentUID, input("attempted", "hello"))
+	row, err := enqueueWithSession(t, s, ctx, "moving", environmentUID, input("attempted", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
