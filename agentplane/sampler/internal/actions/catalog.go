@@ -9,7 +9,9 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
@@ -17,6 +19,7 @@ import (
 // All Session identities currently see the same tools. Partition the cache and
 // watches by caller before introducing identity-specific discovery.
 type Catalog struct {
+	direct   map[string]*directtools.Binding
 	Groups   map[string]*pb.ActionGroup
 	Profiles map[string]*pb.ExecutionProfile
 }
@@ -29,8 +32,59 @@ type catalogCache struct {
 func (s *Session) Catalog() Catalog {
 	cache := &s.client.catalog
 	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	return cache.view
+	view := cache.view
+	cache.mu.Unlock()
+	return view.withDirectTools(s.client.direct.Bindings())
+}
+
+func (c Catalog) DirectTool(group, name string) *directtools.Binding { return c.direct[group+"/"+name] }
+
+func (c Catalog) withDirectTools(bindings []*directtools.Binding) Catalog {
+	if len(bindings) == 0 {
+		return c
+	}
+	c.direct = make(map[string]*directtools.Binding)
+	groups := make(map[string]*pb.ActionGroup)
+	maps.Copy(groups, c.Groups)
+	c.Groups = groups
+	profiles := make(map[string]*pb.ExecutionProfile)
+	maps.Copy(profiles, c.Profiles)
+	c.Profiles = profiles
+	copied := make(map[string]bool)
+	for _, binding := range bindings {
+		key := binding.Group
+		group := groups[key]
+		if binding.Check(group) != nil {
+			continue
+		}
+		if !copied[key] {
+			if group == nil {
+				group = &pb.ActionGroup{Key: key, Available: true, ExecutorKind: pb.ExecutorKind_EXECUTOR_KIND_GRPC}
+			} else {
+				group = proto.CloneOf(group)
+			}
+			copied[key] = true
+			groups[key] = group
+		}
+		if profiles[binding.CallerProfile] == nil {
+			profiles[binding.CallerProfile] = &pb.ExecutionProfile{Id: binding.CallerProfile, Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, Description: "Run as the Session Identity."}
+		}
+		c.direct[key+"/"+binding.Name] = binding
+		found := false
+		for i, action := range group.Actions {
+			if action.GetName() == binding.Name {
+				found = true
+				if !c.Ready(action) {
+					group.Actions[i] = binding.Action
+				}
+				break
+			}
+		}
+		if !found {
+			group.Actions = append(group.Actions, binding.Action)
+		}
+	}
+	return c
 }
 
 // Ready withholds only tools with unresolved profile references when the two

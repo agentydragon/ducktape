@@ -12,6 +12,8 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/d
 message ServiceDelegation {
   // Admit Session and Connection delegation only on annotated unary reads.
   bool direct_reads = 3;
+  // Admit Session and Connection delegation on all annotated unary methods.
+  bool direct_tools = 4;
   repeated ServiceDelegator actors = 1 [(buf.validate.field).repeated.min_items = 1];
   // Full gRPC method names the actors may call as an Identity, besides the receiving service's Action methods, which
   // it delegates without a listing.

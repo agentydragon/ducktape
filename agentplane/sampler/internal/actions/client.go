@@ -13,10 +13,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -34,6 +36,7 @@ var ErrDelegationContext = errors.New("Action Service call context contains auth
 
 // Client owns the Central Sampler's authenticated connection to the Action Service.
 type Client struct {
+	direct     *directtools.Hosts
 	connection *grpc.ClientConn
 	service    action_servicepb.ActionServiceClient
 	security   *peertls.OpenedSecurity
@@ -47,7 +50,7 @@ type Client struct {
 
 // Dial opens a mutual-TLS connection pinned to the Action Service. The local SVID must identify
 // the Central Sampler. Unary RPCs use rpcTimeout; streaming waits are bounded only by their caller's context.
-func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout time.Duration) (*Client, error) {
+func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout time.Duration, peers ...*peertlsconfig.ToolPeer) (*Client, error) {
 	if ctx == nil || target == "" || rpcTimeout <= 0 {
 		return nil, errors.New("context, target and a positive RPC timeout are required")
 	}
@@ -85,6 +88,11 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		service:    action_servicepb.NewActionServiceClient(connection),
 		security:   opened,
 	}
+	client.direct, err = directtools.Open(watchCtx, peers, opened.ClientCredentials)
+	if err != nil {
+		_ = client.Close()
+		return nil, err
+	}
 	client.watches.Go(func() { watchCatalog(watchCtx, "groups", rpcTimeout, client.followGroups) })
 	client.watches.Go(func() { watchCatalog(watchCtx, "profiles", rpcTimeout, client.followProfiles) })
 	return client, nil
@@ -100,6 +108,7 @@ func (c *Client) Close() error {
 			c.stopWatch()
 			c.watches.Wait()
 		}
+		c.direct.Close()
 		if c.connection != nil {
 			c.closeErr = c.connection.Close()
 		}
@@ -139,6 +148,15 @@ func (c *Client) Bind(sessionID string, identity *identitypb.Identity) (*Session
 type Session struct {
 	client     *Client
 	delegation []byte
+}
+
+// DirectTool uses the same runtime-bound Identity and Session as Action submissions.
+func (s *Session) DirectTool(ctx context.Context, binding *directtools.Binding, args []byte) (any, error) {
+	ctx, err := s.delegatedContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return binding.Call(ctx, args)
 }
 
 // Submit submits a request once. A failed response is returned as-is so callers can recover by the same key.

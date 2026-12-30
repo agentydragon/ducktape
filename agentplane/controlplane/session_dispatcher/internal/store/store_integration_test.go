@@ -627,6 +627,33 @@ func TestDeletedAdmittedInputRetainsKnownAdmissionWithUnknownEffect(t *testing.T
 	}
 }
 
+func TestHostProofSurvivesLostReplies(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	creator := testExecutionIdentity()
+	caller := IdentityCaller{Identity: creator, Proof: IdentityHostDelegation{ActorSPIFFEID: peertls.CentralSamplerURI}}
+	id := uuid.NewString()
+	spec := &sessionpb.SessionSpec{}
+	command := input(uuid.NewString(), "test")
+	for range 2 {
+		session, err := createSessionForCaller(store, ctx, id, environmentUID, spec, nil, creator, caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatch, err := store.Enqueue(ctx, id, environmentUID, command, caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, recorded := range []Attribution{session.Attribution, dispatch.Attribution} {
+			a, ok := recorded.(*ServiceAttribution)
+			if !ok || a.ActorSPIFFEID != peertls.CentralSamplerURI || !SameIdentity(a.Identity, creator) || a.Action != nil {
+				t.Fatalf("direct proof = %#v", recorded)
+			}
+		}
+		store = NewIsolatedStoreForTest(store.DB, 3)
+	}
+}
+
 func TestServiceProofSurvivesLostReplies(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, 3)

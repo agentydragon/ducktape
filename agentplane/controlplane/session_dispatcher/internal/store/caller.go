@@ -45,7 +45,7 @@ type Caller interface{ isCaller() }
 type IdentityCaller struct {
 	AdditionalOwners []*identitypb.Identity
 	Identity         *identitypb.Identity
-	// Proof is an IdentitySVID or an IdentityServiceDelegation.
+	// Proof is a workload, Action or tool host proof.
 	Proof IdentityProof
 }
 
@@ -77,6 +77,8 @@ func callerAttribution(caller Caller) Attribution {
 		switch proof := c.Proof.(type) {
 		case IdentitySVID:
 			return &IdentityAttribution{Identity: c.Identity, Pod: proof.Pod}
+		case IdentityHostDelegation:
+			return &ServiceAttribution{ActorSPIFFEID: proof.ActorSPIFFEID, Identity: c.Identity}
 		case IdentityServiceDelegation:
 			return &ServiceAttribution{ActorSPIFFEID: proof.ActorSPIFFEID, Identity: c.Identity, Action: &proof.Action}
 		default:
@@ -104,6 +106,8 @@ func ValidateCaller(caller Caller) error {
 			if proof.Pod != nil && (proof.Pod.Name == "" || proof.Pod.UID == "") {
 				return errors.New("Identity caller has incomplete Pod provenance")
 			}
+		case IdentityHostDelegation:
+			return validateServiceAttribution(&ServiceAttribution{ActorSPIFFEID: proof.ActorSPIFFEID, Identity: c.Identity})
 		case IdentityServiceDelegation:
 			if err := validateServiceAttribution(&ServiceAttribution{ActorSPIFFEID: proof.ActorSPIFFEID, Identity: c.Identity, Action: &proof.Action}); err != nil {
 				return err

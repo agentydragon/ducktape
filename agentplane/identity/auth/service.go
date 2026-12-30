@@ -33,8 +33,8 @@ func (ServiceAdmission) isAdmission() {}
 // DelegatedServiceIdentityAdmission keeps certificate actor proof separate from
 // the live effective Identity and the typed provenance it acts for.
 type DelegatedServiceIdentityAdmission struct {
-	// DirectRead is set only for an admitted host and its corresponding provenance.
-	DirectRead      bool
+	// DirectTool is set only for an admitted host and its corresponding provenance.
+	DirectTool      bool
 	Actor           ServicePrincipal
 	EffectiveCaller Identity
 	Provenance      *delegationpb.Delegation
@@ -90,7 +90,7 @@ func actionMethods(service *grpc.ServiceDesc, readsOnly bool) []string {
 	for i := range descriptors.Len() {
 		method := descriptors.Get(i)
 		if proto.HasExtension(method.Options(), actionpb.E_Action) {
-			if readsOnly && (method.IsStreamingClient() || method.IsStreamingServer() ||
+			if method.IsStreamingClient() || method.IsStreamingServer() || (readsOnly &&
 				proto.GetExtension(method.Options(), actionpb.E_Action).(*actionpb.Action).GetEffect() != actionpb.Action_EFFECT_READ) {
 				continue
 			}
@@ -101,30 +101,30 @@ func actionMethods(service *grpc.ServiceDesc, readsOnly bool) []string {
 }
 
 // ReflectionCallers adds only discovery access. Tool calls still require
-// a live delegated Identity on an enabled read method.
+// a live delegated Identity on an enabled tool method.
 func ReflectionCallers(settings *delegationconfig.ServiceDelegation, callers ...string) []string {
-	if settings.GetDirectReads() {
+	if settings.GetDirectReads() || settings.GetDirectTools() {
 		return append(callers, peertls.CentralSamplerURI, peertls.MCPEdgeURI)
 	}
 	return callers
 }
 
 // WithConfiguredDelegation extends existing Action delegation with distinct
-// actor/provenance pairs on the read subset. The two hosts never gain service access.
+// actor/provenance pairs on the annotated unary methods. The two hosts never gain service access.
 func (m Methods) WithConfiguredDelegation(settings *delegationconfig.ServiceDelegation, identities IdentityUIDReader, services ...*grpc.ServiceDesc) (Methods, error) {
 	config := ServiceDelegationFromConfig(settings, services...)
 	methods, err := m.WithServiceDelegation(config.Methods, config.Actors, identities)
-	if err != nil || !settings.GetDirectReads() {
+	if err != nil || (!settings.GetDirectReads() && !settings.GetDirectTools()) {
 		return methods, err
 	}
 	for _, svc := range services {
-		for _, name := range actionMethods(svc, true) {
+		for _, name := range actionMethods(svc, !settings.GetDirectTools()) {
 			grants := methods[name].serviceDelegation.actors
 			for _, actor := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI} {
 				if _, exists := grants[actor]; exists {
-					return nil, fmt.Errorf("overlapping direct read grant for %s on %s", actor, name)
+					return nil, fmt.Errorf("overlapping direct tool grant for %s on %s", actor, name)
 				}
-				grants[actor] = delegatorGrant{directRead: true}
+				grants[actor] = delegatorGrant{directTool: true}
 			}
 		}
 	}
@@ -142,7 +142,7 @@ func (c ServiceDelegationConfig) Validate() error {
 
 type delegatorGrant struct {
 	connectionProvenance bool
-	directRead           bool
+	directTool           bool
 }
 
 type serviceDelegationPolicy struct {
@@ -263,10 +263,10 @@ func (r Rule) admitServiceDelegation(ctx, checkContext context.Context, actor Se
 	if !allowed {
 		return nil, status.Error(codes.PermissionDenied, "service delegator is not trusted for this method")
 	}
-	if grant.directRead {
+	if grant.directTool {
 		if (actor.SPIFFEID == peertls.CentralSamplerURI && envelope.GetSession() == nil) ||
 			(actor.SPIFFEID == peertls.MCPEdgeURI && envelope.GetConnection() == nil) {
-			return nil, status.Error(codes.PermissionDenied, "direct read requires matching provenance")
+			return nil, status.Error(codes.PermissionDenied, "direct tool requires matching provenance")
 		}
 	} else if _, connection := envelope.GetProvenance().(*delegationpb.Delegation_Connection); connection && !grant.connectionProvenance {
 		return nil, status.Error(codes.PermissionDenied, "Connection provenance is not admitted on this method")
@@ -275,5 +275,5 @@ func (r Rule) admitServiceDelegation(ctx, checkContext context.Context, actor Se
 	if err != nil {
 		return nil, err
 	}
-	return withAdmission(ctx, DelegatedServiceIdentityAdmission{Actor: actor, EffectiveCaller: identity, Provenance: envelope, DirectRead: grant.directRead}), nil
+	return withAdmission(ctx, DelegatedServiceIdentityAdmission{Actor: actor, EffectiveCaller: identity, Provenance: envelope, DirectTool: grant.directTool}), nil
 }

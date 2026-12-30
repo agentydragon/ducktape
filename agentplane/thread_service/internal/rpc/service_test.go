@@ -71,9 +71,9 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	defer db.Close()
 	changes := wakeups.NewHub(t, database.URL, store.ChangesChannel)
-	ids := identities{"coder": "uid", "other": "uid2"}
+	ids := identities{"coder": "uid", "other": "uid2", "writer": "uid3"}
 	methods, err := Methods(workload{}, ids, &delegationconfig.ServiceDelegation{
-		DirectReads: proto.Bool(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+		DirectTools: proto.Bool(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -124,8 +124,34 @@ func TestAuthoredThread(t *testing.T) {
 		if _, err := client.ReadThread(delegated(foreign), read); err == nil {
 			t.Fatal("read another agent's thread")
 		}
-		if _, err := client.PostThreadMessage(delegated(host.valid), &pb.PostThreadMessageRequest{ThreadId: id, IdempotencyKey: uuid.NewString(), Body: "unexpected"}); err == nil {
-			t.Fatal("read grant allowed write")
+		write := &pb.PostThreadMessageRequest{ThreadId: id, IdempotencyKey: uuid.NewString(), Body: "direct"}
+		for _, bad := range []context.Context{ctx, asAgent, delegated(host.wrong), delegated(foreign)} {
+			if _, err := client.PostThreadMessage(bad, write); err == nil {
+				t.Fatal("unauthorized direct write")
+			}
+		}
+		if _, err := client.CreateThread(delegated(host.valid), create); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("unannotated method: %v", err)
+		}
+		// Exercise mutations on a separate thread so the watch test below
+		// still begins with the untouched original thread.
+		write.ThreadId = uuid.NewString()
+		if _, err := app.CreateThread(ctx, &pb.CreateThreadRequest{ThreadId: write.ThreadId, Agent: &identitypb.Identity{Name: "writer", Uid: "uid3"}}); err != nil {
+			t.Fatal(err)
+		}
+		foreign.EffectiveCaller = &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: "writer", Uid: "uid3"}}
+		writer := delegated(foreign)
+		first, err := client.PostThreadMessage(writer, write)
+		if err != nil {
+			t.Fatal(err)
+		}
+		retry, err := client.PostThreadMessage(writer, write)
+		if err != nil || !proto.Equal(first, retry) {
+			t.Fatalf("post replay: %v %v", retry, err)
+		}
+		write.Body = "changed"
+		if _, err := client.PostThreadMessage(writer, write); status.Code(err) != codes.AlreadyExists {
+			t.Fatalf("conflicting replay: %v", err)
 		}
 	}
 	if _, err := actions.CreateThread(asAgent, create); err == nil {
