@@ -107,10 +107,12 @@ service SessionDispatcherService {
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Reopens the Session's admission, for the app only. Held commands resume delivery in their
-  // original order, inbox notices resume, and the `SESSION_CLOSED` blockers clear. Reopening an open
-  // Session changes nothing. It refuses when the required Environment was deleted.
+  // The app may also reopen. The `SESSION_CLOSED` delivery blockers clear.
   rpc ReopenSession(ReopenSessionRequest) returns (ReopenSessionResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Reopen a closed Session that runs as your Identity or that you have control access to. It takes input again, its held commands resume delivery in their original order, and mailbox notices resume. Subscriptions cancelled on close stay cancelled. FAILED_PRECONDITION when the Session is archived, its required Environment was deleted, or its HarnessStore is being deleted. Reopening an open Session changes nothing."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Archive atomically closes admission and marks the Session archived. Unarchive leaves it closed.
@@ -699,7 +701,7 @@ message CloseSessionResponse {
 }
 
 message ReopenSessionRequest {
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
 }
 
 message ReopenSessionResponse {

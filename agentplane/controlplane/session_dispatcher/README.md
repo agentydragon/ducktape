@@ -8,8 +8,8 @@ PolicyService Identity view has completed its first snapshot, so a caller authen
 refused as UNAVAILABLE; a later PolicyService outage does not change it.
 
 An Identity can read and control its own Sessions. A [session_access](../../policy/client/sessionaccess/README.md)
-grant can extend that scope to another exact execution Identity. Control includes closing admission;
-only the app can reopen or archive. Reopening refuses a Session whose Environment was deleted or whose
+grant can extend that scope to another exact execution Identity. Control includes closing and reopening
+admission; only the app can archive. Reopening refuses a Session whose Environment was deleted or whose
 HarnessStore is being deleted, since Environments lets a closed Session's store go. The Dispatcher filters by execution Identity before pagination,
 rechecks watch scope before each send, and checks cross-Identity control before wake and delivery.
 Revocation fails queued commands; a command already claimed may run. Receipts keep the original

@@ -12,34 +12,23 @@ import (
 )
 
 // AdmissionMethods restricts the historical Session catalog and Session admission
-// to the app, except that an Identity with control access can also close a Session.
-func AdmissionMethods(appOnly, closeRule auth.Rule) auth.Methods {
+// to the app, except that an Identity with control access can also close and reopen a Session.
+func AdmissionMethods(appOnly, controlRule auth.Rule) auth.Methods {
 	return auth.Methods{
 		dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName:    appOnly,
 		dispatcherpb.SessionDispatcherService_ArchiveHistoricalSession_FullMethodName:   appOnly,
 		dispatcherpb.SessionDispatcherService_UnarchiveHistoricalSession_FullMethodName: appOnly,
 		dispatcherpb.SessionDispatcherService_ListHistoricalSessions_FullMethodName:     appOnly,
 		dispatcherpb.SessionDispatcherService_WatchHistoricalSessions_FullMethodName:    appOnly,
-		dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName:               closeRule,
-		dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName:              appOnly,
+		dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName:               controlRule,
+		dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName:              controlRule,
 		dispatcherpb.SessionDispatcherService_ArchiveSession_FullMethodName:             appOnly,
 		dispatcherpb.SessionDispatcherService_UnarchiveSession_FullMethodName:           appOnly,
 	}
 }
 
 func (s *Service) CloseSession(ctx context.Context, request *dispatcherpb.CloseSessionRequest) (*dispatcherpb.CloseSessionResponse, error) {
-	if err := required(request.GetSessionId()); err != nil {
-		return nil, err
-	}
-	caller, err := s.controlCaller(ctx)
-	if err != nil {
-		return nil, err
-	}
-	row, err := s.Store.CloseSession(ctx, request.GetSessionId(), caller)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	session, err := s.describeSession(ctx, row)
+	session, err := s.controlAdmission(ctx, request.GetSessionId(), s.Store.CloseSession)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +36,7 @@ func (s *Service) CloseSession(ctx context.Context, request *dispatcherpb.CloseS
 }
 
 func (s *Service) ReopenSession(ctx context.Context, request *dispatcherpb.ReopenSessionRequest) (*dispatcherpb.ReopenSessionResponse, error) {
-	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.ReopenSession)
+	session, err := s.controlAdmission(ctx, request.GetSessionId(), s.Store.ReopenSession)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +59,21 @@ func (s *Service) UnarchiveSession(ctx context.Context, request *dispatcherpb.Un
 	return &dispatcherpb.UnarchiveSessionResponse{Session: session}, nil
 }
 
-func (s *Service) setAdmission(ctx context.Context, sessionID string, change func(context.Context, string, store.Caller) (*store.Session, error)) (*dispatcherpb.Session, error) {
+type admissionChange func(context.Context, string, store.Caller) (*store.Session, error)
+
+// controlAdmission changes the admission of a Session the caller runs as or has control access to.
+func (s *Service) controlAdmission(ctx context.Context, sessionID string, change admissionChange) (*dispatcherpb.Session, error) {
+	if err := required(sessionID); err != nil {
+		return nil, err
+	}
+	caller, err := s.controlCaller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.changeAdmission(ctx, sessionID, caller, change)
+}
+
+func (s *Service) setAdmission(ctx context.Context, sessionID string, change admissionChange) (*dispatcherpb.Session, error) {
 	if err := required(sessionID); err != nil {
 		return nil, err
 	}
@@ -81,6 +84,10 @@ func (s *Service) setAdmission(ctx context.Context, sessionID string, change fun
 	if _, ok := caller.(store.ServiceCaller); !ok {
 		return nil, status.Error(codes.PermissionDenied, "only a service may change a Session's admission")
 	}
+	return s.changeAdmission(ctx, sessionID, caller, change)
+}
+
+func (s *Service) changeAdmission(ctx context.Context, sessionID string, caller store.Caller, change admissionChange) (*dispatcherpb.Session, error) {
 	row, err := change(ctx, sessionID, caller)
 	if err != nil {
 		return nil, apiError(err)
