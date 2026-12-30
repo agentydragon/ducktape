@@ -2,7 +2,7 @@
 
 [Agentplane Action Service](../agentplane/action_service/README.md) authorizes
 each call, including the full command. [SSH MCP](server.py) handles transport
-and key selection. The [cluster deployment](../cluster/k8s/ssh-mcp/README.md)
+and key selection. The [cluster deployment](../cluster/cdk8s/ssh_mcp/README.md)
 shares its ESO bearer only with staging. Internal `/mcp` requires
 `Authorization: Bearer <SSH_MCP_BEARER_TOKEN>`.
 

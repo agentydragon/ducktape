@@ -1,6 +1,6 @@
 """Matrix: Synapse (Helm) with its CNPG Postgres, the Element web client, and their routes.
 
-Hand-written beside the generated output: the SOPS Secrets (signing key, registration,
+Hand-written beside this generator: the SOPS Secrets (signing key, registration,
 macaroon and Redis secrets, admin credentials). Matrix OIDC/SSO: the sso-providers
 Terraform manages the Authentik provider and writes the `matrix-oidc-config` Secret, which
 Reflector copies into this namespace.
@@ -69,11 +69,11 @@ _ELEMENT = "element-web"
 _ELEMENT_HTTP = ServiceRef.for_app(namespace=NAMESPACE, name=_ELEMENT, port=Port(name="http", number=80))
 _ELEMENT_CONFIG_MAP = "element-web-config"
 SOPS_FILES = (
-    "synapse-signing-key.sops.yaml",
-    "synapse-registration-secret.sops.yaml",
-    "synapse-macaroon-secret.sops.yaml",
-    "synapse-redis-password.sops.yaml",
-    "synapse-admin-credentials.sops.yaml",
+    "cluster/cdk8s/matrix/synapse-signing-key.sops.yaml",
+    "cluster/cdk8s/matrix/synapse-registration-secret.sops.yaml",
+    "cluster/cdk8s/matrix/synapse-macaroon-secret.sops.yaml",
+    "cluster/cdk8s/matrix/synapse-redis-password.sops.yaml",
+    "cluster/cdk8s/matrix/synapse-admin-credentials.sops.yaml",
 )
 
 _ELEMENT_CONFIG = {

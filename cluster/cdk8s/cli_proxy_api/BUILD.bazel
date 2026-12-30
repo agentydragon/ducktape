@@ -5,7 +5,9 @@ py_library(
     srcs = ["cli_proxy_api.py"],
     data = [
         "astra-6.3.json",
+        "client-key.sops.yaml",
         "config.yaml",
+        "management-key.sops.yaml",
         "upstream-models.json",
     ],
     visibility = [

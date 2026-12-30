@@ -560,7 +560,7 @@ def generate_manifests(root: Path) -> None:
             clickhouse_operator_artifact,
             clickhouse_operator.namespace_chart,
             clickhouse_operator.helmrelease_chart,
-            siblings=["operator-values.sops.yaml"],
+            siblings=[copy_source_file(root, clickhouse_operator.OUTPUT_DIR, clickhouse_operator.VALUES_SECRET_FILE)],
         ),
         monitoring_crds_kustomization,
     )
@@ -805,7 +805,13 @@ def generate_manifests(root: Path) -> None:
     clickhouse_kustomization = clickhouse_installation.clickhouse(
         flux_chart,
         write_directory(
-            root, clickhouse_artifact, *clickhouse_installation.CHARTS, siblings=clickhouse_installation.SOPS_FILES
+            root,
+            clickhouse_artifact,
+            *clickhouse_installation.CHARTS,
+            siblings=[
+                copy_source_file(root, clickhouse_installation.OUTPUT_DIR, source)
+                for source in clickhouse_installation.SOPS_FILES
+            ],
         ),
         clickhouse_operator_kustomization,
         external_secrets_operator_kustomization,
@@ -1346,7 +1352,12 @@ def generate_manifests(root: Path) -> None:
     matrix_app_artifact = artifact("matrix-app", matrix.OUTPUT_DIR)
     matrix_kustomization = matrix.matrix(
         flux_chart,
-        write_directory(root, matrix_app_artifact, matrix.chart, siblings=matrix.SOPS_FILES),
+        write_directory(
+            root,
+            matrix_app_artifact,
+            matrix.chart,
+            siblings=[copy_source_file(root, matrix.OUTPUT_DIR, source) for source in matrix.SOPS_FILES],
+        ),
         cnpg_kustomization,
         seaweedfs_operator_kustomization,
     )
@@ -1655,7 +1666,7 @@ def generate_manifests(root: Path) -> None:
             root,
             cli_proxy_api_artifact,
             cli_proxy_api.chart,
-            siblings=cli_proxy_api.KEY_FILES,
+            siblings=[copy_source_file(root, cli_proxy_api.OUTPUT_DIR, source) for source in cli_proxy_api.KEY_FILES],
             components=["./image-pins"],
         ),
         external_secrets_operator_kustomization,
@@ -1939,7 +1950,9 @@ def generate_manifests(root: Path) -> None:
             root,
             ssh_mcp_artifact,
             functools.partial(ssh_mcp_backend.chart, config=ssh_config, mesh=mesh),
-            siblings=ssh_mcp_generation.KEY_FILES,
+            siblings=[
+                copy_source_file(root, ssh_mcp_generation.OUTPUT_DIR, source) for source in ssh_mcp_generation.KEY_FILES
+            ],
             namespace=ssh_mcp_config.NAMESPACE,
             components=["./image-pins"],
         ),

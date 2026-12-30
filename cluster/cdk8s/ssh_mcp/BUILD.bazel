@@ -54,6 +54,11 @@ py_library(
 py_library(
     name = "generation",
     srcs = ["generation.py"],
+    data = [
+        "keys.sops.yaml",
+        "keys-agentplane.sops.yaml",
+        "keys-atlas.sops.yaml",
+    ],
     deps = [
         ":config",
         "//cluster/cdk8s:flux",
