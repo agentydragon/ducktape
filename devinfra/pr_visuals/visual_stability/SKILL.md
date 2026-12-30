@@ -42,14 +42,17 @@ Diff the pixels, then compare the two captures' `diagnostics` records. Identical
 pixels means raster or a hover, focus or color state. Name the source line that produces the difference
 before changing anything. Causes seen so far:
 
-| Difference                          | Usual cause                                                                                   |
-| ----------------------------------- | --------------------------------------------------------------------------------------------- |
-| ID or age text                      | Random UUID, live clock against fixed fixture times, or a count that depends on load order    |
-| Dot, badge or spinner               | Capture raced a debounce, a sync, a mark-as-read or a reconnecting stream                     |
-| Underline or background             | Pointer left over a control                                                                   |
-| Empty chart or panel                | Data arrived, but the plot draws in a later frame                                             |
-| Text one device pixel off           | Sticky layer rastered again after the repaint. Check whether the capture resized the viewport |
-| Different status text from a server | Two backend events race. Order them in the test                                               |
+| Difference                          | Usual cause                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| ID or age text                      | Random UUID, live clock against fixed fixture times, or a count that depends on load order       |
+| Dot, badge or spinner               | Capture raced a debounce, a sync, a mark-as-read or a reconnecting stream                        |
+| Underline or background             | Pointer left over a control, or a capture before a tap's hover style, which lands a moment later |
+| Empty chart or panel                | Data arrived, but the plot draws in a later frame                                                |
+| Text one device pixel off           | Sticky layer rastered again after the repaint. Check whether the capture resized the viewport    |
+| Different status text from a server | Two backend events race. Order them in the test                                                  |
+
+**Gotcha:** in headless Chromium, `matches(":hover")` can be false while the hover style is drawn. Check the
+computed style instead.
 
 Wait for the state the screenshot is meant to show. Never sleep, mask pixels, allow a diff threshold or
 drop the screenshot. Fix a cause shared by many tests in the harness. If the race is in the product, fix
