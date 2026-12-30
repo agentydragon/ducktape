@@ -103,6 +103,8 @@ visual("test_session_suspended_environment", "both", async (page, capture) => {
   await field.fill("Pick up the rollout review after resuming.");
   await field.press("Enter");
   await expect(field).toHaveValue("Pick up the rollout review after resuming.");
+  // The Drafts button is marked until the typed text has synced.
+  await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();
   await capture();
 });
 
