@@ -371,7 +371,11 @@ message ReadSessionEventsRequest {
   // Maximum serialized size of entries in this page. Zero uses the server default. If the next
   // entry alone exceeds the limit, the call fails with RESOURCE_EXHAUSTED and its cursor so the
   // caller can select a smaller range or read that entry's body separately.
-  uint32 max_bytes = 10 [(buf.validate.field).uint32 = { lte: 3145728 }, (agentplane.proto.agent_field_description) = "Bound the serialized EventEntry bytes in this page; zero uses the server default."];
+  uint32 max_bytes = 10 [
+    (buf.validate.field).uint32.lte = 3145728,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (agentplane.proto.agent_field_description) = "Bound the serialized EventEntry bytes in this page; omit or set to zero for the server default."
+  ];
 }
 
 message TurnIds {
