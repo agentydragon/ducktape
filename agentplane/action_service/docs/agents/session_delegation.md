@@ -290,27 +290,32 @@ Call `sessions__SubmitInput` to start the task explicitly with a separate input:
 }
 ```
 
-History answers whether the turn completed. Call `history_wait__wait_for_turn` (`wait_seconds` is 0–30,
-and the Action also stops when this execution runs low on budget). Pass `after_cursor` from a
-previous History read once earlier turns are known, so an older completion cannot answer for the
-new input:
+Use Session notifications to wake up, then confirm the specific input in History. Check once
+immediately too: short turns can finish between activity snapshots. Pass the command UUID
+from `SubmitInput` to `history__ReadSessionEvents`:
 
 ```json
 {
   "session_id": "11111111-1111-4111-8111-111111111111",
-  "after_cursor": "<through_cursor from the previous history__ListSessionTurns>",
-  "wait_seconds": 30
+  "commands": { "command_ids": ["22222222-2222-4222-8222-222222222222"] },
+  "limit": 100
 }
 ```
 
-A wait that ends without a completion still succeeds: it reports `completed: false` with the cursor
-reached, which becomes the next `after_cursor`. A completed wait names the turn and its status; its
-final assistant message is in the turn's events. Whether the Dispatcher delivered this command
-is its own read, `sessions__GetDispatch`:
+Find `harness_user_message_confirmed` with that UUID in `origin_command_ids`. Match its
+`turn_id` to the turn list below and check the status and answer. A confirmation alone
+doesn't prove completion. A command can also fail or settle without starting a turn.
+A queued command can have no History entries yet; check delivery with `sessions__GetDispatch`:
 
 ```json
 { "command_id": "22222222-2222-4222-8222-222222222222" }
 ```
+
+Without a notification subscription, `history_wait__wait_for_turn` can bound the wait
+for **any** completion. Pass `session_id`, `after_cursor` from the pre-submit History read
+and `wait_seconds` greater than zero and at most 30. On timeout, continue from
+`resume_after_cursor`. Confirm the command as above even when the wait succeeds: a
+different turn can finish first.
 
 The Dispatcher Session record and the History summary are two reads of the same Session UUID:
 
@@ -378,7 +383,7 @@ agentplane actions result '<request ID from submit>'
 ```
 
 Put the substituted `sessions__CreateSession` input in `create-session.json` first. Then use
-`sessions/SubmitInput`, `history_wait/wait_for_turn`, `sessions/GetDispatch`, `sessions/GetSession`,
+`sessions/SubmitInput`, `sessions/GetDispatch`, `sessions/GetSession`,
 `history/GetSessionSummary`, `history/ListSessionTurns`, and `history/ReadSessionEvents` with
 their respective recipe inputs.
 Retain each submission's Action idempotency key and request ID as well as the Session and command IDs.
@@ -395,7 +400,7 @@ see `agentplane session-dispatcher --help`.
   interruption is not rollback of effects.
 - If creation's reply is uncertain, read `sessions__GetSession` and `history__GetSessionSummary`
   with the same Session UUID. If input's reply is uncertain, read `sessions__GetDispatch` with the
-  same command UUID to learn whether delivery started, then `history_wait__wait_for_turn` or
+  same command UUID to learn whether delivery started, then
   `history__ReadSessionEvents` with `"commands": {"command_ids": ["<command_id>"]}` for the
   input's admission and the entries settling it. Continue read-only reconciliation and inspect any
   observed effects; never send the uncertain work again under a new ID. A refused read, an elapsed
