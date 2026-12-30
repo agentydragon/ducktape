@@ -116,6 +116,36 @@ polling. Measure each interval per delivery before taking percentiles.
 Admission records a journal entry. It doesn't establish when the model
 received the update or whether it acted on it.
 
+### When did the notice enter a model call?
+
+In a separate 20-hour sample, all 144 Thread deliveries matched a Langfuse
+generation whose input contained the notice. From admission to the first
+matching call took **1.37 s median, 8.60 s p95** per delivery. The 140 distinct
+notices had an 8.13 s p95: one notice can cover several deliveries.
+
+For **50 of 142 deliveries** with an observed read, the request started before
+the first matching call. For seven it even preceded notice preparation. A worker
+already reading the mailbox can see a change before the model gets the prompt.
+For the other 92, the request started 5.54 s median and 18.29 s p95 after the
+call began. That includes response generation. Keep these groups separate
+when evaluating a faster wake or a more informative prompt.
+
+To repeat the match with authorized access:
+
+1. Fix the same UTC window for the [paired query](notice_to_read.sql) and
+   Langfuse. Leave five minutes after the last eligible notice for calls to
+   appear. Use the Dispatcher command's exact notice text, including the
+   inbox ID and both cursors, as the join key. Compute its SHA-256 digest
+   before exporting. Keep digests and relative timing data private.
+2. In the relevant project's `events_full` generations, normalize escaped
+   quotes in `input` and extract **all** complete notice envelopes. Group by
+   the same digest and take the earliest `start_time`. A call can carry
+   several notices and later calls can repeat the entire conversation.
+3. Join each delivery to its first matching call. Count unmatched deliveries
+   and check for matches before admission. Span start is a proxy for the
+   model's first opportunity. Missing spans, truncated inputs and quoted
+   notices can affect that estimate. Timing alone cannot establish causality.
+
 ## Generate busy mailboxes
 
 Use the same synthetic arrivals for every policy. Change the seed to sample

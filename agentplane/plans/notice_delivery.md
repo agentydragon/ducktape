@@ -32,9 +32,10 @@ extending only the CI window saved prompts for both worker speeds without increa
 p95 time to read Thread changes.
 
 For reads we could pair through Actions, most of the wait came between sampler
-admission and the first read request. Match each admitted notice to the first model
-request containing it to find out how much of that wait the delivery mechanism
-can change.
+admission and the first read request. In a [Langfuse sample](../x/inbox_delivery/README.md#when-did-the-notice-enter-a-model-call),
+about a third of observed read requests started before the first model call carrying
+the notice. Score first read and first model opportunity separately. Include workers
+that keep reading during a turn when testing whether to suppress a repeat prompt.
 
 Compare an idle shortcut separately. A fast worker may be idle between every check.
 Try a shorter first wait after sustained inactivity, keep a limit on early sends and
