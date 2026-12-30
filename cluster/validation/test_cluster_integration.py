@@ -63,7 +63,7 @@ async def _build_namespace_override(owner: str, spec: FluxKustomizationSpec, dir
     return load_k8s_resources(stdout)
 
 
-def _build_cluster(parsed: ParsedCluster, repo_root: Path) -> ParsedCluster:
+def _build_cluster(parsed: ParsedCluster, rendered_tree: Path) -> ParsedCluster:
     async def build(owner: str, spec: FluxKustomizationSpec, directory: Path) -> tuple[str, list[K8sResource]]:
         # Flux temporarily rewrites kustomization.yaml. Give each namespace override a private source,
         # even when another owner builds the same path with a different targetNamespace.
@@ -73,13 +73,13 @@ def _build_cluster(parsed: ParsedCluster, repo_root: Path) -> ParsedCluster:
             if ref and ref.kind == EXTERNAL_ARTIFACT_KIND:
                 key = (ref.namespace or spec.namespace, ref.name)
                 try:
-                    stage_artifact_copies(repo_root, source, parsed.artifact_copies[key])
+                    stage_artifact_copies(rendered_tree, source, parsed.artifact_copies[key])
                 except (ValueError, FileNotFoundError, KeyError) as error:
                     raise ValueError(f"{owner}: cannot stage ExternalArtifact {key}: {error}") from error
-                directory = source / directory.relative_to(repo_root)
+                directory = source / directory.relative_to(rendered_tree)
             elif spec.target_namespace:
-                shutil.copytree(repo_root, source, dirs_exist_ok=True)
-                directory = source / directory.relative_to(repo_root)
+                shutil.copytree(rendered_tree, source, dirs_exist_ok=True)
+                directory = source / directory.relative_to(rendered_tree)
 
             if not directory.is_dir():
                 raise FileNotFoundError(f"{owner}: {spec.path} is missing from its source")
@@ -94,7 +94,7 @@ def _build_cluster(parsed: ParsedCluster, repo_root: Path) -> ParsedCluster:
                 *(
                     build(owner, spec, directory)
                     for owner, spec in parsed.flux_kustomizations.items()
-                    if (directory := spec.local_dir(repo_root)) is not None
+                    if (directory := spec.local_dir(rendered_tree)) is not None
                 )
             )
         )
@@ -103,14 +103,14 @@ def _build_cluster(parsed: ParsedCluster, repo_root: Path) -> ParsedCluster:
 
 
 @pytest.fixture(scope="session")
-def parsed_cluster(repo_root: Path) -> ParsedCluster:
-    return parse_cluster(repo_root)
+def parsed_cluster(rendered_tree: Path) -> ParsedCluster:
+    return parse_cluster(rendered_tree)
 
 
 @pytest.fixture(scope="session")
-def cluster(parsed_cluster: ParsedCluster, repo_root: Path) -> ParsedCluster:
+def cluster(parsed_cluster: ParsedCluster, rendered_tree: Path) -> ParsedCluster:
     """Build every local owner. A missing directory or failed build fails the fixture."""
-    return _build_cluster(parsed_cluster, repo_root)
+    return _build_cluster(parsed_cluster, rendered_tree)
 
 
 def test_flux_configmaps_and_secrets_have_namespaces(cluster: ParsedCluster) -> None:
@@ -229,7 +229,7 @@ def test_external_secret_store_wiring_uses_each_flux_owners_target_namespace(tmp
 
 
 def test_session_archive_importers_receive_the_backup_credentials(
-    parsed_cluster: ParsedCluster, repo_root: Path, tmp_path: Path
+    parsed_cluster: ParsedCluster, rendered_tree: Path, tmp_path: Path
 ) -> None:
     owner = parsed_cluster.flux_kustomizations["ai-session-archive"]
     # Flux dry-run masks the ciphertext even if the owner has no decryption key.
@@ -241,7 +241,7 @@ def test_session_archive_importers_receive_the_backup_credentials(
     source = owner.source_ref
     assert source is not None
     stage_artifact_copies(
-        repo_root, tmp_path, parsed_cluster.artifact_copies[source.namespace or owner.namespace, source.name]
+        rendered_tree, tmp_path, parsed_cluster.artifact_copies[source.namespace or owner.namespace, source.name]
     )
     # Flux dry-run masks SOPS payloads. Use Kustomize here to verify which file the importer actually receives.
     kustomize = Runfiles.CreateOrRaise().root() / "multitool/tools/kustomize/kustomize"
@@ -250,7 +250,7 @@ def test_session_archive_importers_receive_the_backup_credentials(
     [secret] = [doc for doc in resources if doc["kind"] == "Secret"]
     jobs = [doc for doc in resources if doc["kind"] == "CronJob"]
     assert jobs
-    expected = (repo_root / "secrets/shared/session-backup.yaml").read_bytes()
+    expected = (rendered_tree / "secrets/shared/session-backup.yaml").read_bytes()
     for job in jobs:
         pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
         [importer] = [container for container in pod["containers"] if "--credentials-file" in container.get("args", [])]
@@ -310,9 +310,9 @@ def test_retry_policy(parsed_cluster: ParsedCluster) -> None:
     assert not errors, "\n".join(errors)
 
 
-def test_no_orphaned_files(parsed_cluster: ParsedCluster, repo_root: Path) -> None:
+def test_no_orphaned_files(parsed_cluster: ParsedCluster, rendered_tree: Path) -> None:
     """All active YAML files must be referenced by a kustomization.yaml."""
-    errors = find_orphaned_files(parsed_cluster, repo_root)
+    errors = find_orphaned_files(parsed_cluster, rendered_tree)
     assert not errors, "\n".join(errors)
 
 

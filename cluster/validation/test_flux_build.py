@@ -12,8 +12,8 @@ from cluster.validation.flux import parse_flux_kustomizations
 from cluster.validation.k8s import load_k8s_resources
 
 
-def test_flux_build_renders_tree(repo_root: Path, runfiles: Runfiles) -> None:
-    sync = repo_root / "cluster/k8s/flux/flux-system/gotk-sync.yaml"
+def test_flux_build_renders_tree(rendered_tree: Path, runfiles: Runfiles) -> None:
+    sync = rendered_tree / "cluster/k8s/flux/flux-system/gotk-sync.yaml"
     root = parse_flux_kustomizations(sync)["flux-system"]
     result = subprocess.run(
         [
@@ -24,7 +24,7 @@ def test_flux_build_renders_tree(repo_root: Path, runfiles: Runfiles) -> None:
             "--namespace",
             root.namespace,
             "--path",
-            repo_root / root.path,
+            rendered_tree / root.path,
             "--kustomization-file",
             sync,
             "--dry-run",

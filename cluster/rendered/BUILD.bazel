@@ -30,6 +30,7 @@ rendered_tree(
         "//tf/gitops/sso-providers:flux_source_files",
     ],
     synthesized = "//cluster/cdk8s:synthesized_manifests",
+    visibility = ["//cluster/validation:__pkg__"],
 )
 
 py_library(
