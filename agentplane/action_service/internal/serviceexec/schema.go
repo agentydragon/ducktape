@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
@@ -61,11 +62,22 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 		case protoreflect.BoolKind:
 			prop["type"] = "boolean"
 		case protoreflect.EnumKind:
+			// The names list only defined nonzero values, so it carries defined_only and a not_in of zero.
+			r := rules.GetEnum()
 			var names []string
 			for j := 0; j < f.Enum().Values().Len(); j++ {
 				v := f.Enum().Values().Get(j)
-				if v.Number() != 0 {
+				n := int32(v.Number())
+				if n != 0 && (len(r.GetIn()) == 0 || slices.Contains(r.GetIn(), n)) && !slices.Contains(r.GetNotIn(), n) {
 					names = append(names, string(v.Name()))
+				}
+			}
+			if r != nil {
+				r.ClearDefinedOnly()
+				r.SetIn(nil)
+				r.SetNotIn(nil)
+				if proto.Size(r) == 0 {
+					rules.ClearEnum()
 				}
 			}
 			prop["type"], prop["enum"] = "string", names
@@ -106,9 +118,6 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 			if r.HasMaxLen() {
 				prop["maxLength"] = r.GetMaxLen()
 				r.ClearMaxLen()
-				if proto.Size(r) == 0 {
-					rules.ClearString()
-				}
 			}
 			if r.HasMinLen() {
 				prop["minLength"] = r.GetMinLen()
@@ -117,16 +126,27 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 				}
 				r.ClearMinLen()
 				rules.ClearIgnore()
-				if proto.Size(r) == 0 {
-					rules.ClearString()
-				}
 			}
 			if r.GetUuid() {
 				prop["pattern"] = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+			} else if r.HasPattern() {
+				// Both search unanchored. JSON Schema reads ECMA-262 and protovalidate RE2,
+				// which agree on the plain classes, anchors and quantifiers these APIs use.
+				prop["pattern"] = r.GetPattern()
+				r.ClearPattern()
 			}
 			if r.GetMinBytes() > 0 || r.GetUuid() {
 				prop["minLength"] = 1
 				required = append(required, name)
+			}
+			if r != nil {
+				r.ClearUuid()
+				if r.GetMinBytes() == 1 {
+					r.ClearMinBytes()
+				}
+				if proto.Size(r) == 0 {
+					rules.ClearString()
+				}
 			}
 		case protoreflect.Int32Kind:
 			prop["type"] = "integer"

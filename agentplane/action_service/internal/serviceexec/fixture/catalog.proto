@@ -44,6 +44,21 @@ message PutItemRequest {
     (buf.validate.field).string = {min_len: 1, max_bytes: 8}
   ];
   uint32 quantity = 2 [(buf.validate.field).uint32 = {gte: 1, lte: 10}];
+  Label label = 3;
+}
+
+enum Shelf {
+  SHELF_UNSPECIFIED = 0;
+  SHELF_TOP = 1;
+  SHELF_MIDDLE = 2;
+  SHELF_BOTTOM = 3;
+}
+
+message Label {
+  string batch_uid = 1 [(buf.validate.field).string.uuid = true];
+  string code = 2 [(buf.validate.field).string = {min_bytes: 1, pattern: "^[A-Z]{2}[0-9]$"}];
+  Shelf shelf = 3 [(buf.validate.field).enum = {defined_only: true, not_in: [0, 2]}];
+  Shelf overflow_shelf = 4 [(buf.validate.field).enum = {in: [1, 2]}];
 }
 
 message PutItemResponse {
