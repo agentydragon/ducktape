@@ -49,10 +49,9 @@ func DefaultTiming() Timing {
 	return Timing{Sweep: 30 * time.Second, Retry: 5 * time.Second, Send: 10 * time.Second}
 }
 
-// Notifier pushes to every subscription what changed among the requests awaiting a Decision since its browser was
-// last told: one push per pass, which shows the newest request that came to await a Decision, or, when none did,
-// retracts the newest that left. The browser's service worker rebuilds its one notification from the requests as they
-// stand, so a push per request would only make a browser that was offline replay a burst.
+// Notifier sends at most one push per subscription per pass. It shows the newest request that came to await
+// a Decision or retracts the newest that left if others still wait. The browser rebuilds its one notification
+// from current requests, so a push per request would only make a browser that was offline replay a burst.
 //
 // The rows are the authority. Any replica's Notifier delivers to any subscription, under the subscription's advisory
 // lock, which another replica's pass skips; the lock outlives no session, so a replica that dies gives it back. A push
@@ -180,6 +179,9 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 	}
 	message, ledger := n.message(requests, shown)
 	if message == nil {
+		if len(ledger) > 0 {
+			return record(ctx, conn, subscription, ledger)
+		}
 		return nil
 	}
 	payload, err := json.Marshal(message)
@@ -259,6 +261,10 @@ func (n *Notifier) message(requests []store.ActionRequest, shown map[uuid.UUID]b
 			Kind: kindShow, ActionID: newest.ID.String(), ActionGroup: newest.Action.Group, ActionName: newest.Action.Name,
 			Version: newest.Version, URL: n.baseURL + "/#/actions/" + newest.ID.String(),
 		}, ledger
+	case len(left) > 0 && len(left) == len(shown):
+		// Web Push requires a visible notification. Let open clients dismiss the last
+		// notification from their live watch, but retire these requests from the ledger.
+		return nil, ledger
 	case len(left) > 0:
 		newest := left[len(left)-1]
 		return retract{

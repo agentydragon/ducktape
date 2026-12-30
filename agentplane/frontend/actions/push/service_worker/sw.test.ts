@@ -50,7 +50,7 @@ type Notice = {
 
 type TestEvent = {
   action?: string;
-  data?: { json(): unknown } | null;
+  data?: string | { json(): unknown } | null;
   notification?: { data: unknown; close(): void };
 };
 
@@ -340,11 +340,10 @@ describe("service worker notifications", () => {
     await waiting;
 
     worker.setPending([]);
-    await show(worker, retract);
+    await dispatch(worker, "message", { data: "agentplane-actions-empty" });
     releaseLookup({ threads: [{ threadId: "stale", subject: "Old subject" }] });
     await firstPush;
-    expect(worker.notices).toHaveLength(1);
-    expect(worker.notices[0]?.silent).toBe(true);
+    expect(worker.notices).toHaveLength(0);
   });
 
   it("renders SSH exec with its target, command, and timeout", async () => {
@@ -589,14 +588,38 @@ describe("service worker notifications", () => {
     expect(notice.requireInteraction).toBe(true);
   });
 
-  it("clears the notification once nothing waits, and degrades without session authority", async () => {
-    const worker = loadWorker({ pending: [] });
-    const retracted = await show(worker, retract);
-    expect(retracted.silent).toBe(true);
-    expect(retracted.actions).toBeUndefined();
-    expect(worker.closed).toEqual(["agentplane-pending"]);
+  it("dismisses the last notice without a replacement when the live watch empties", async () => {
+    const worker = loadWorker();
+    await show(worker);
+    await dispatch(worker, "message", { data: "agentplane-actions-empty" });
+    expect(worker.closed).toEqual([]);
 
+    worker.setPending([]);
+    await dispatch(worker, "message", { data: "agentplane-actions-empty" });
+    expect(worker.notices).toHaveLength(1);
+    expect(worker.closed).toEqual(["agentplane-pending"]);
+  });
+
+  it("does not post an empty notification for a late push", async () => {
+    const worker = loadWorker({ pending: [] });
+    for (const message of [stalePush, retract]) {
+      await dispatch(worker, "push", { data: { json: () => message } });
+    }
+    expect(worker.notices).toHaveLength(0);
+  });
+
+  it("distinguishes a failed refresh from an empty queue and keeps retractions quiet", async () => {
+    const worker = loadWorker();
     worker.setPending(null);
-    expect((await show(worker)).actions).toBeUndefined();
+    const notice = await show(worker, retract);
+    expect(notice.body).toContain("Could not check");
+    expect(notice.actions).toBeUndefined();
+    expect(notice.silent).toBe(true);
+    expect(notice.requireInteraction).toBe(false);
+    expect(worker.closed).toEqual([]);
+
+    const arrival = await show(worker);
+    expect(arrival.actions).toBeUndefined();
+    expect(arrival.requireInteraction).toBe(true);
   });
 });

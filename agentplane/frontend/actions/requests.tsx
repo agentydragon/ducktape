@@ -180,6 +180,12 @@ export function useActionRequests(enabled = true): {
   const stream = useOptionalStreamStatus("Actions", enabled ? watch.connection : null);
   const requests = useMemo(() => [...(watch.items ?? [])].sort(newestFirst), [watch.items]);
 
+  // The final decision does not send Web Push: waking a browser that way requires a visible notice.
+  const empty = watch.current && requests.every((request) => request.state !== ActionState.DECISION_PENDING);
+  useEffect(() => {
+    if (empty) navigator.serviceWorker?.controller?.postMessage("agentplane-actions-empty");
+  }, [empty]);
+
   // A pending request missing from a new snapshot was decided elsewhere: refetch its cached detail.
   const shown = useRef<readonly ActionRequest[]>([]);
   useEffect(() => {
