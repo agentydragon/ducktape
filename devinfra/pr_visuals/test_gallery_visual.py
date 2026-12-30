@@ -5,20 +5,23 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-import pytest
 import pytest_bazel
 from PIL import Image, ImageDraw
-from playwright.async_api import expect
+from playwright.async_api import Playwright, ViewportSize, expect
 
 from devinfra.pr_visuals.bundle import build_bundle, target_slug
 from devinfra.pr_visuals.collected import CollectedAsset, CollectedVariant, CollectedVisualTest
 from devinfra.pr_visuals.metadata import ReviewResult
-from testing.frontend_visual.capture import VisualHarness, VisualPage
-from testing.frontend_visual.viewports import Viewport
+from devinfra.testing.output_writer import BoundTestOutputs
+from testing.frontend_visual.capture import VisualPage, open_visual_page, playwright_trace
+from testing.frontend_visual.context import FROZEN_NOW_MS, deterministic_browser_context
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
+# gazelle:include_dep //util:playwright
+pytest_plugins = ("util.playwright",)
 
 HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"
 BASE_SHA = "fedcba9876543210fedcba9876543210fedcba98"
@@ -209,12 +212,24 @@ async def _assert_sample_frame_ratios(view: VisualPage) -> None:
     assert all(abs(ratio - 1.6) < 0.03 for ratio in ratios), ratios
 
 
-async def test_generated_gallery_layout(visual: VisualHarness, tmp_path: Path) -> None:
+@asynccontextmanager
+async def _open_page(
+    playwright: Playwright, test_outputs: BoundTestOutputs, device: str, viewport: ViewportSize
+) -> AsyncIterator[VisualPage]:
+    async with (
+        deterministic_browser_context(playwright, viewport=viewport, frozen_now_ms=FROZEN_NOW_MS) as context,
+        playwright_trace(context, test_outputs, device),
+        open_visual_page(context, test_outputs, title="PR visual gallery") as view,
+    ):
+        yield view
+
+
+async def test_generated_gallery_layout(playwright: Playwright, test_outputs: BoundTestOutputs, tmp_path: Path) -> None:
     bundle, high_slug = _gallery_bundle(tmp_path)
     index_url = (bundle / "index.html").absolute().as_uri()
     detail_url = (bundle / "tests" / high_slug / "index.html").absolute().as_uri()
 
-    async with visual.open(viewport=Viewport(width=1440, height=1000), trace_checkpoint="desktop") as view:
+    async with _open_page(playwright, test_outputs, "desktop", {"width": 1440, "height": 1000}) as view:
         await view.page.goto(index_url, wait_until="load")
         await expect(view.page.locator("h2").first).to_contain_text("Mixed dimensions and statuses")
         await expect(view.page.locator(".assets .sample-frame")).to_have_count(2)
@@ -260,7 +275,7 @@ async def test_generated_gallery_layout(visual: VisualHarness, tmp_path: Path) -
         await _assert_sample_frame_ratios(view)
         await view.capture("gallery-detail-desktop", full_page=True)
 
-    async with visual.open(viewport=Viewport(width=412, height=915), trace_checkpoint="mobile") as view:
+    async with _open_page(playwright, test_outputs, "mobile", {"width": 412, "height": 915}) as view:
         await view.page.goto(detail_url, wait_until="load")
         columns = await view.page.locator(f'figure[id="{_asset_key("dashboard.png").review_filename}"] .pair').evaluate(
             "pair => getComputedStyle(pair).gridTemplateColumns.split(' ').length"

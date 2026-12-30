@@ -48,7 +48,7 @@ Automatic with a shared harness:
 
 - TypeScript component suites (`ts_visual_suite`): `capture()` from
   [`visual`](../../testing/frontend_visual/visual_page.ts) does the same as `VisualPage.capture()` below.
-- Python browser tests (`py_visual_test`, or `py_test` with a real server):
+- Python browser tests (`py_test` with the `visual` tag):
   `VisualPage.capture()` from `testing.frontend_visual.capture` writes a PNG and
   registers it; see <../../testing/frontend_visual/README.md>.
 - Other Python image producers (e.g. GNOME shell captures):

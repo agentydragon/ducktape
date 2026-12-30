@@ -1,7 +1,7 @@
 """Deterministic pages and screenshot publication for ordinary Playwright tests.
 
-Tests own readiness, actions and assertions. Loading a harness does not drive it; capturing
-never clicks, scrolls, or parks the pointer. The session owns health checks and output identity.
+Tests own readiness, actions and assertions. Capturing never clicks, scrolls, or parks the pointer.
+The page owns health checks and output identity.
 """
 
 from __future__ import annotations
@@ -11,33 +11,17 @@ import os
 import shutil
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
 from typing import Literal, Self
-from urllib.parse import urlencode
 
-from playwright.async_api import BrowserContext, Locator, Page, Playwright, Route
-from pydantic import JsonValue, TypeAdapter
+from playwright.async_api import BrowserContext, Locator, Page
 from python.runfiles import Runfiles
 
 from devinfra.testing.output_writer import BoundTestOutputs
-from testing.frontend_visual.context import DISABLE_ANIMATIONS_CSS, FROZEN_NOW_MS, deterministic_browser_context
-from testing.frontend_visual.page_capture import WAIT_TIMEOUT_MS, PageErrors, RequestFence, repaint, wait_for_stable
-from testing.frontend_visual.viewports import Viewport
-
-# `document.fonts.check` is true for a family no `@font-face` declares, so on its own it passes when the
-# stylesheet declaring the font never arrived (or the name is misspelled) and the page renders in a fallback.
-# A face loads only once laid-out text uses it, so this is asked of a mounted, painted scene, after
-# `document.fonts.ready` has covered a load that frame started.
-_FONT_STATUS_JS = """async family => {
-    await document.fonts.ready;
-    const declared = Array.from(document.fonts).some((face) => face.family.replace(/^["']|["']$/g, "") === family);
-    if (!declared) return "undeclared";
-    return document.fonts.check(`16px "${family}"`) ? "loaded" : "unloaded";
-}"""
+from testing.frontend_visual.page_capture import PageErrors, repaint, wait_for_stable
 
 
 def _trace_enabled(case_id: str) -> bool:
@@ -106,106 +90,14 @@ _CAPTURE_DIAGNOSTICS_JS = (
 ).read_text(encoding="utf-8")
 
 
-_PATHS_BY_URL = TypeAdapter(dict[str, str])
-
-
-@dataclass(frozen=True)
-class InlinePage:
-    """What an in-memory harness document is assembled from, besides the bundle."""
-
-    stylesheet_paths: tuple[Path, ...]
-    # Navigating here loads the document, so the page has this origin and what hangs on one (storage, a
-    # cross-origin frame).
-    url: str
-
-    @classmethod
-    def from_env(cls) -> InlinePage:
-        """What `py_visual_test(page_url = ...)` sets: runfiles paths (`rlocationpath`) of the stylesheets, space-separated."""
-        runfiles_root = Runfiles.CreateOrRaise().root()
-        return cls(
-            stylesheet_paths=tuple(runfiles_root / path for path in os.environ["STYLESHEET_PATHS"].split()),
-            url=os.environ["PAGE_URL"],
-        )
-
-
-@dataclass(frozen=True)
-class HarnessConfig:
-    harness_path: Path
-    title: str
-    expected_font_family: str | None
-    # None: the harness is the `file://` page beside its bundle.
-    inline_page: InlinePage | None = None
-    # URL prefix -> the HTML file the request fence answers it with; see `RequestFence`.
-    served_documents: Mapping[str, Path] = field(default_factory=dict)
-
-    @classmethod
-    def from_env(cls) -> HarnessConfig:
-        """What `py_visual_test` sets: runfiles paths (`rlocationpath`) of harness assets and capture metadata."""
-        runfiles_root = Runfiles.CreateOrRaise().root()
-        return cls(
-            harness_path=runfiles_root / os.environ["HARNESS_PATH"],
-            title=os.environ["VISUAL_TITLE"],
-            expected_font_family=os.environ.get("EXPECTED_FONT_FAMILY"),
-            inline_page=InlinePage.from_env() if "PAGE_URL" in os.environ else None,
-            served_documents={
-                url: (runfiles_root / path)
-                for url, path in _PATHS_BY_URL.validate_json(os.environ.get("SERVED_DOCUMENTS", "{}")).items()
-            },
-        )
-
-    @property
-    def harness_url(self) -> str:
-        """The harness page: `index.html` beside the bundle, or beside the `dist/` directory holding it."""
-        directory = self.harness_path.parent
-        index = (directory.parent if directory.name == "dist" else directory) / "index.html"
-        if not index.exists():
-            raise FileNotFoundError(f"harness index.html not found for {self.harness_path}")
-        # absolute(), not resolve(): the page pulls its bundle by relative path, which only exists beside
-        # the runfiles symlink, not beside whatever it points to.
-        return index.absolute().as_uri()
-
-    @property
-    def bundle_script(self) -> str:
-        return self.harness_path.read_text(encoding="utf-8")
-
-
-def inline_page_html(page: InlinePage, *, bundle_script: str, window_globals: Mapping[str, JsonValue] | None) -> str:
-    """The in-memory harness document: stylesheets, then `window_globals`, then the bundle.
-
-    The animation-pinning CSS goes in with the stylesheets so it is in effect before anything mounts.
-    """
-    css = "".join(path.read_text(encoding="utf-8") for path in page.stylesheet_paths) + DISABLE_ANIMATIONS_CSS
-    assignments = f"Object.assign(window, {_script_literal(dict(window_globals or {}))});"
-    return (
-        "<!doctype html><html><head><meta charset='utf-8'>"
-        + f"<style>{css}</style></head><body><div id='app'></div>"
-        + f"<script>{assignments}</script><script>{bundle_script}</script></body></html>"
-    )
-
-
-def _script_literal(value: JsonValue) -> str:
-    # `<` is escaped so a string value cannot close the script element.
-    return json.dumps(value).replace("<", "\\u003c")
-
-
 class VisualPage:
     """An instrumented page; enter before navigation to check errors for its whole lifetime."""
 
-    def __init__(
-        self,
-        page: Page,
-        *,
-        outputs: BoundTestOutputs,
-        title: str,
-        fence: RequestFence | None = None,
-        expected_font_family: str | None = None,
-    ) -> None:
+    def __init__(self, page: Page, *, outputs: BoundTestOutputs, title: str) -> None:
         self.page = page
         self.errors = PageErrors(page)
         self.outputs = outputs
         self.title = title
-        self.fence = fence
-        self.expected_font_family = expected_font_family
 
     def __enter__(self) -> Self:
         return self
@@ -231,8 +123,6 @@ class VisualPage:
     async def check(self, *, context: str) -> None:
         self.errors.assert_none(context=context)
         await wait_for_stable(self.page)
-        if self.fence is not None:
-            self.fence.assert_none_escaped(context=context)
         self.errors.assert_none(context=context)
 
     async def capture(
@@ -250,10 +140,6 @@ class VisualPage:
         if target is not None and full_page:
             raise ValueError("choose an element or a full page, not both")
         await self.check(context=context)
-        if self.expected_font_family:
-            status = await self.page.evaluate(_FONT_STATUS_JS, self.expected_font_family)
-            if status != "loaded":
-                raise AssertionError(f"{context}: {self.expected_font_family} font did not load ({status})")
         await repaint(self.page)
         sample = (
             await target.evaluate_all(_CAPTURE_DIAGNOSTICS_JS)
@@ -307,82 +193,3 @@ async def open_visual_page(
     async with await context.new_page() as page:
         with VisualPage(page, outputs=outputs, title=title) as view:
             yield view
-
-
-class VisualHarness:
-    def __init__(self, playwright: Playwright, config: HarnessConfig, outputs: BoundTestOutputs) -> None:
-        self.playwright = playwright
-        self.config = config
-        self.outputs = outputs
-
-    @property
-    def output_dir(self) -> Path:
-        return self.outputs.output_dir
-
-    @property
-    def case_id(self) -> str:
-        return self.outputs.case_id
-
-    @asynccontextmanager
-    async def open(
-        self,
-        *,
-        viewport: Viewport | None = None,
-        color_scheme: Literal["light", "dark"] = "light",
-        query: Mapping[str, str] | None = None,
-        window_globals: Mapping[str, JsonValue] | None = None,
-        frozen_now_ms: int = FROZEN_NOW_MS,
-        trace_checkpoint: str | None = None,
-    ) -> AsyncIterator[VisualPage]:
-        config = self.config
-        viewport = viewport or Viewport()
-        if config.inline_page is None and window_globals is not None:
-            raise ValueError("window globals require an inline harness")
-        if config.inline_page is not None and query is not None:
-            raise ValueError("an inline harness is selected by window globals, not query")
-        async with (
-            deterministic_browser_context(
-                self.playwright,
-                viewport=viewport.size,
-                frozen_now_ms=frozen_now_ms,
-                color_scheme=color_scheme,
-                device_scale_factor=viewport.device_scale_factor,
-                extra_args=["--allow-file-access-from-files"] if config.inline_page is None else [],
-            ) as context,
-            playwright_trace(context, self.outputs, trace_checkpoint),
-        ):
-            page = await context.new_page()
-            page.set_default_timeout(WAIT_TIMEOUT_MS)
-            fence = RequestFence(
-                (lambda request: request.url.startswith("file://"))
-                if config.inline_page is None
-                else (lambda _: False),
-                served_documents={
-                    url: path.read_text(encoding="utf-8") for url, path in config.served_documents.items()
-                },
-            )
-            with VisualPage(
-                page,
-                outputs=self.outputs,
-                title=config.title,
-                fence=fence,
-                expected_font_family=config.expected_font_family,
-            ) as view:
-                await fence.install(page)
-                if config.inline_page is None:
-                    url = config.harness_url
-                    if query:
-                        url += f"?{urlencode(query)}"
-                    await page.goto(url, wait_until="domcontentloaded")
-                else:
-                    html = inline_page_html(
-                        config.inline_page, bundle_script=config.bundle_script, window_globals=window_globals
-                    )
-
-                    async def fulfill(route: Route) -> None:
-                        await route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
-
-                    await page.route(config.inline_page.url, fulfill)
-                    await page.goto(config.inline_page.url, wait_until="load")
-                yield view
-                await view.check(context=self.case_id)
