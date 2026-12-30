@@ -70,8 +70,7 @@ Writer rollout by vocabulary:
 - **Runs:** one instance, namespace `haku-console` in the ducktape cluster. API and static shell roll separately.
 - **Cut:** `fast`, once both are on the new version. Until then
   [adjacent releases overlap](#vocabularies-across-a-roll).
-- **Keep:** Agent identities, credentials and authority records. The
-  [historical tool-call data](#historical-tool-call-data) is expendable: the owner approved deleting it.
+- **Keep:** Agent identities, credentials and authority records.
 
 ## Test
 
