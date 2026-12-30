@@ -89,7 +89,7 @@ func TestAuthoredThread(t *testing.T) {
 	app := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.AppURI))
 	actions := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
 	agent := &identitypb.Identity{Name: "coder", Uid: "uid"}
-	asAgent := grpcmethods.WithActionDelegation(t, ctx, auth.Identity{Name: "coder", UID: "uid"})
+	legacy := grpcmethods.WithActionDelegation(t, ctx, auth.Identity{Name: "coder", UID: "uid"})
 	id := uuid.NewString()
 	create := &pb.CreateThreadRequest{ThreadId: id, Agent: agent}
 	if _, err := app.CreateThread(ctx, create); err != nil {
@@ -97,24 +97,24 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	session := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: agent}, Provenance: &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}}}
 	connection := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: agent}, Provenance: &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{ConnectionId: uuid.NewString(), GrantId: uuid.NewString()}}}
+	delegated := func(d *delegationpb.Delegation) context.Context {
+		t.Helper()
+		raw, err := auth.MarshalDelegation(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, string(raw))
+	}
 	for _, host := range []struct {
 		actor        string
 		valid, wrong *delegationpb.Delegation
 	}{{peertls.CentralSamplerURI, session, connection}, {peertls.MCPEdgeURI, connection, session}} {
 		client := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, host.actor))
-		delegated := func(d *delegationpb.Delegation) context.Context {
-			t.Helper()
-			raw, err := auth.MarshalDelegation(d)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, string(raw))
-		}
 		read := &pb.ReadThreadRequest{ThreadId: id}
 		if _, err := client.ReadThread(delegated(host.valid), read); err != nil {
 			t.Fatal(err)
 		}
-		for _, bad := range []context.Context{ctx, asAgent, delegated(host.wrong)} {
+		for _, bad := range []context.Context{ctx, legacy, delegated(host.wrong)} {
 			if _, err := client.ReadThread(bad, read); err == nil {
 				t.Fatalf("%s accepted wrong provenance", host.actor)
 			}
@@ -125,7 +125,7 @@ func TestAuthoredThread(t *testing.T) {
 			t.Fatal("read another agent's thread")
 		}
 		write := &pb.PostThreadMessageRequest{ThreadId: id, IdempotencyKey: uuid.NewString(), Body: "direct"}
-		for _, bad := range []context.Context{ctx, asAgent, delegated(host.wrong), delegated(foreign)} {
+		for _, bad := range []context.Context{ctx, legacy, delegated(host.wrong), delegated(foreign)} {
 			if _, err := client.PostThreadMessage(bad, write); err == nil {
 				t.Fatal("unauthorized direct write")
 			}
@@ -154,14 +154,21 @@ func TestAuthoredThread(t *testing.T) {
 			t.Fatalf("conflicting replay: %v", err)
 		}
 	}
-	if _, err := actions.CreateThread(asAgent, create); err == nil {
+	if _, err := actions.CreateThread(legacy, create); err == nil {
 		t.Fatal("delegated thread creation")
 	}
-	other := grpcmethods.WithActionDelegation(t, ctx, auth.Identity{Name: "other", UID: "uid2"})
-	if list, err := actions.ListThreads(other, &pb.ListThreadsRequest{IncludeClosed: true}); err != nil || len(list.Threads) != 0 {
+	if _, err := actions.ReadThread(legacy, &pb.ReadThreadRequest{ThreadId: id}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("retired Action delegation: %v", err)
+	}
+	sampler := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.CentralSamplerURI))
+	asAgent := delegated(session)
+	unrelated := proto.CloneOf(session)
+	unrelated.EffectiveCaller = &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: "other", Uid: "uid2"}}
+	other := delegated(unrelated)
+	if list, err := sampler.ListThreads(other, &pb.ListThreadsRequest{IncludeClosed: true}); err != nil || len(list.Threads) != 0 {
 		t.Fatalf("unrelated Identity: %v %v", list, err)
 	}
-	if _, err := actions.ReadThread(other, &pb.ReadThreadRequest{ThreadId: id}); status.Code(err) != codes.NotFound {
+	if _, err := sampler.ReadThread(other, &pb.ReadThreadRequest{ThreadId: id}); status.Code(err) != codes.NotFound {
 		t.Fatalf("other reader: %v", err)
 	}
 	direct := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, ""))
@@ -197,13 +204,13 @@ func TestAuthoredThread(t *testing.T) {
 	if err != nil || len(listed.Threads) != 1 || listed.Threads[0].ThreadId != newer {
 		t.Fatalf("newest first: %v %v", listed, err)
 	}
-	next, err := actions.ListThreads(asAgent, &pb.ListThreadsRequest{AfterThreadId: newer})
+	next, err := sampler.ListThreads(asAgent, &pb.ListThreadsRequest{AfterThreadId: newer})
 	if err != nil || len(next.Threads) != 1 || next.Threads[0].ThreadId != id {
 		t.Fatalf("exclusive list cursor: %v %v", next, err)
 	}
 
 	post := &pb.PostThreadMessageRequest{ThreadId: id, Body: "first", IdempotencyKey: "post"}
-	first, err := actions.PostThreadMessage(asAgent, post)
+	first, err := sampler.PostThreadMessage(asAgent, post)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +234,7 @@ func TestAuthoredThread(t *testing.T) {
 	if _, err := app.EditThreadMessage(ctx, edit); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("wrong author: %v", err)
 	}
-	updated, err := actions.EditThreadMessage(asAgent, edit)
+	updated, err := sampler.EditThreadMessage(asAgent, edit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,29 +243,29 @@ func TestAuthoredThread(t *testing.T) {
 		t.Fatalf("edit watch %v %v", frame, err)
 	}
 
-	retry, err := actions.PostThreadMessage(asAgent, post)
+	retry, err := sampler.PostThreadMessage(asAgent, post)
 	if err != nil || !proto.Equal(retry, first) {
 		t.Fatalf("post receipt %v %v", retry, err)
 	}
-	editRetry, err := actions.EditThreadMessage(asAgent, edit)
+	editRetry, err := sampler.EditThreadMessage(asAgent, edit)
 	if err != nil || !proto.Equal(editRetry, updated) {
 		t.Fatalf("edit receipt: %v %v", editRetry, err)
 	}
 	edit.IdempotencyKey = "stale"
-	if _, err := actions.EditThreadMessage(asAgent, edit); status.Code(err) != codes.Aborted {
+	if _, err := sampler.EditThreadMessage(asAgent, edit); status.Code(err) != codes.Aborted {
 		t.Fatalf("stale edit: %v", err)
 	}
 	latest, err := app.ReadThread(ctx, &pb.ReadThreadRequest{ThreadId: id})
 	if err != nil || len(latest.Messages) != 2 || !proto.Equal(latest.Messages[1], updated.Message) {
 		t.Fatalf("latest: %v %v", latest, err)
 	}
-	before, err := actions.ReadThread(asAgent, &pb.ReadThreadRequest{
+	before, err := sampler.ReadThread(asAgent, &pb.ReadThreadRequest{
 		ThreadId: id, Cursor: &pb.ReadThreadRequest_BeforePosition{BeforePosition: second.Message.Position},
 	})
 	if err != nil || len(before.Messages) != 1 || !proto.Equal(before.Messages[0], updated.Message) {
 		t.Fatalf("page before second message: %v %v", before, err)
 	}
-	old, err := actions.ReadThreadMessage(asAgent, &pb.ReadThreadMessageRequest{ThreadId: id, MessageId: first.Message.MessageId, Revision: 1})
+	old, err := sampler.ReadThreadMessage(asAgent, &pb.ReadThreadMessageRequest{ThreadId: id, MessageId: first.Message.MessageId, Revision: 1})
 	if err != nil || !proto.Equal(old.Message, first.Message) {
 		t.Fatalf("old: %v %v", old, err)
 	}
@@ -274,7 +281,7 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	window(id, "")
 	closeReq := &pb.SetThreadClosedRequest{ThreadId: id, Closed: proto.Bool(true)}
-	if _, err := actions.SetThreadClosed(asAgent, closeReq); err == nil {
+	if _, err := sampler.SetThreadClosed(asAgent, closeReq); err == nil {
 		t.Fatal("agent closed Thread")
 	}
 	for range 2 {
@@ -289,17 +296,17 @@ func TestAuthoredThread(t *testing.T) {
 	if all, err := app.ListThreads(ctx, &pb.ListThreadsRequest{IncludeClosed: true, Limit: 1}); err != nil || len(all.Threads) != 1 || all.Threads[0].ClosedAt == nil {
 		t.Fatalf("include closed: %v %v", all, err)
 	}
-	if retry, err := actions.PostThreadMessage(asAgent, post); err != nil || !proto.Equal(retry, first) {
+	if retry, err := sampler.PostThreadMessage(asAgent, post); err != nil || !proto.Equal(retry, first) {
 		t.Fatalf("receipt after close: %v %v", retry, err)
 	}
 	reply := &pb.PostThreadMessageRequest{ThreadId: id, Body: "late reply", IdempotencyKey: "late"}
-	if _, err := actions.PostThreadMessage(asAgent, reply); status.Code(err) != codes.FailedPrecondition {
+	if _, err := sampler.PostThreadMessage(asAgent, reply); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("late reply: %v", err)
 	}
 	if _, err := app.EditThreadMessage(ctx, &pb.EditThreadMessageRequest{ThreadId: id, MessageId: second.Message.MessageId, ExpectedRevision: 1, Body: "late edit", IdempotencyKey: "late-edit"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("late edit: %v", err)
 	}
-	if history, err := actions.ReadThread(asAgent, &pb.ReadThreadRequest{ThreadId: id}); err != nil || len(history.Messages) != 2 || history.Thread.ClosedAt == nil {
+	if history, err := sampler.ReadThread(asAgent, &pb.ReadThreadRequest{ThreadId: id}); err != nil || len(history.Messages) != 2 || history.Thread.ClosedAt == nil {
 		t.Fatalf("closed history %v %v", history, err)
 	}
 	if _, err := app.SetThreadClosed(ctx, &pb.SetThreadClosedRequest{ThreadId: id, Closed: proto.Bool(false), ExpectedLifecycleVersion: 1}); err != nil {
@@ -318,10 +325,10 @@ func TestAuthoredThread(t *testing.T) {
 	if _, err := app.CreateThread(ctx, create); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := actions.PostThreadMessage(asAgent, post); status.Code(err) != codes.NotFound {
+	if _, err := sampler.PostThreadMessage(asAgent, post); status.Code(err) != codes.NotFound {
 		t.Fatalf("revoked: %v", err)
 	}
-	if list, err := actions.ListThreads(asAgent, &pb.ListThreadsRequest{IncludeClosed: true}); err != nil || len(list.Threads) != 1 || list.Threads[0].ThreadId != newer {
+	if list, err := sampler.ListThreads(asAgent, &pb.ListThreadsRequest{IncludeClosed: true}); err != nil || len(list.Threads) != 1 || list.Threads[0].ThreadId != newer {
 		t.Fatalf("membership after revocation: %v %v", list, err)
 	}
 	window(newer, id)
