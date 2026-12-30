@@ -16,7 +16,6 @@ py_library(
 py_library(
     name = "transactions",
     srcs = ["transactions.py"],
-    visibility = ["//dashboard/frontend/spend:__pkg__"],
     deps = [
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
@@ -75,6 +74,9 @@ py_library(
     srcs = ["export_visual_data.py"],
     deps = [
         ":sustainability",
+        ":transactions",
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:models",
         "//finance/plaid/spend:reconciliation",
         "//finance/plaid/spend:sustainability",
     ],

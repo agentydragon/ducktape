@@ -19,14 +19,27 @@ typed_lint_sources(
 # Responses serialized by the Python models that the API uses.
 genrule(
     name = "data",
-    outs = ["sustainability.json"],
-    cmd = "$(execpath //dashboard/frontend/spend/testing:export_visual_data_bin) --sustainability $(execpath sustainability.json)",
+    outs = [
+        "sustainability.json",
+        "transactions.json",
+    ],
+    cmd = """
+        $(execpath //dashboard/frontend/spend/testing:export_visual_data_bin) \\
+            --sustainability $(execpath sustainability.json) \\
+            --transactions $(execpath transactions.json)
+    """,
     tools = ["//dashboard/frontend/spend/testing:export_visual_data_bin"],
 )
 
 js_library(
     name = "sustainability_json",
     srcs = ["sustainability.json"],
+    tags = ["no-lint"],
+)
+
+js_library(
+    name = "transactions_json",
+    srcs = ["transactions.json"],
     tags = ["no-lint"],
 )
 
@@ -93,6 +106,34 @@ spend_visual_suite(
         "//dashboard/frontend/spend:schema",
         "//dashboard/frontend/spend:sustainability",
         "//util/frontend:deferred_test_utils",
+    ],
+)
+
+ts_library(
+    name = "transactions_data",
+    srcs = ["transactions_data.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":transactions_json",
+        "//dashboard/frontend/spend:schema",
+        "//dashboard/frontend/spend:types",
+    ],
+)
+
+spend_visual_suite(
+    shard_count = 3,
+    suite = "transactions",
+    title = "transactions",
+    deps = [
+        ":mount",
+        ":page_checks",
+        ":transactions_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//dashboard/frontend/spend:styles",
+        "//dashboard/frontend/spend:transactions",
+        "//dashboard/frontend/spend:types",
     ],
 )
 
