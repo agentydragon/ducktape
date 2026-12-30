@@ -187,18 +187,6 @@ class CodexTitleCandidateRow(Base):
     )
 
 
-class CodexTitleBackfillRow(Base):
-    """Retained migration state for existing databases and older importer rollback."""
-
-    __tablename__ = "codex_title_backfill"
-
-    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="RESTRICT"), primary_key=True)
-    snapshot_id: Mapped[str | None] = mapped_column(String(64))
-    native_session_id: Mapped[str | None] = mapped_column(String)
-    latest_snapshot_seeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    complete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-
-
 class FileVersionRow(Base):
     __tablename__ = "file_versions"
 
