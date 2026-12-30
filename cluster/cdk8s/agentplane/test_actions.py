@@ -18,6 +18,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    EGRESS_PROXY_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
@@ -28,6 +29,7 @@ from agentplane.net.peertls.config import (
 from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
+    egress,
     github_observer,
     history_service,
     mcp_edge,
@@ -41,6 +43,7 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.monitoring import alloy_endpoints
+from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.testing.manifests import find_resource
 from cluster.cdk8s.testing.promtool import PromtoolRules
 
@@ -73,6 +76,7 @@ def _render_actions(app: App, env: Environment, *, connect_github_observer: bool
         database_url=EnvValue.from_value("postgres://unused"),
         history=history_service.service(env.namespace),
         dispatcher=session_dispatcher.sessions_service(env.namespace),
+        egress=egress.admin(env.namespace),
         connect_github_observer=connect_github_observer,
         placement=None,
         registry_secret_name=None,
@@ -303,6 +307,8 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
         actions.THREADS_GROUP: (threads.service(namespace), THREADS_URI),
         actions.ACTIONS_GROUP: (actions.service(namespace), ACTIONS_URI),
         actions.POLICY_GROUP: (policy_controller.tls_service(namespace), POLICY_CONTROLLER_URI),
+        actions.EGRESS_RULES_GROUP: (egress.admin(namespace), EGRESS_PROXY_URI),
+        actions.EGRESS_ADMIN_GROUP: (egress.admin(namespace), EGRESS_PROXY_URI),
     }
     endpoints = staging_settings["grpc_endpoints"]
     service_groups = {
@@ -352,6 +358,8 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
             history_wait=None,
             actions=None,
             policy=None,
+            egress_rules=None,
+            egress_admin=None,
         ),
     )
     assert actions.history_service_callers(env_without_actions) == {}
@@ -380,6 +388,8 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
         (actions.ACTIONS_GROUP, {actions.NAME}),
         # The Action Service reaches PolicyService for its own reads whatever the groups.
         (actions.POLICY_GROUP, set()),
+        (actions.EGRESS_RULES_GROUP, {egress.NAME}),
+        (actions.EGRESS_ADMIN_GROUP, {egress.NAME}),
     ],
 )
 def test_service_action_groups_scope_endpoints_and_egress(
@@ -399,6 +409,8 @@ def test_service_action_groups_scope_endpoints_and_egress(
             history_wait=group if group_key == actions.HISTORY_WAIT_GROUP else None,
             actions=group if group_key == actions.ACTIONS_GROUP else None,
             policy=group if group_key == actions.POLICY_GROUP else None,
+            egress_rules=group if group_key == actions.EGRESS_RULES_GROUP else None,
+            egress_admin=group if group_key == actions.EGRESS_ADMIN_GROUP else None,
         ),
     )
     docs = _render_actions(scratch_app, env)
@@ -408,7 +420,7 @@ def test_service_action_groups_scope_endpoints_and_egress(
     assert set(settings["grpc_endpoints"]) == {settings["action_groups"][group_key]["executor"]["endpoint"]}
 
     policy = find_resource(docs, "CiliumNetworkPolicy", actions.NAME)["spec"]
-    group_services = {session_dispatcher.NAME, history_service.NAME, actions.NAME}
+    group_services = {session_dispatcher.NAME, history_service.NAME, actions.NAME, egress.NAME}
     service_egress = {
         endpoint["matchLabels"].get("app.kubernetes.io/name")
         for rule in policy["egress"]
@@ -447,6 +459,30 @@ def test_service_action_groups_scope_endpoints_and_egress(
     # Only the policy group's Action Service profile writes Identities, grants and policy records.
     policy_writers = {*policy_settings["writer_services"], *policy_settings.get("policy_manager_services", [])}
     assert (ACTIONS_URI in policy_writers) == (group_key == actions.POLICY_GROUP)
+    egress_chart = Chart(scratch_app, "egress-test", disable_resource_name_hashes=True)
+    egress.Egress(
+        egress_chart,
+        "egress",
+        env,
+        database_url=EnvValue.from_value("postgres://unused"),
+        runners=Pods.for_app(namespace=env.namespace, name="test-runner"),
+        placement=None,
+        registry_secret_name=None,
+    ).add_platform_resources()
+    egress_docs = egress_chart.to_json()
+    egress_settings = mounted_settings.egress(egress_docs)
+    egress_group = group_key in {actions.EGRESS_RULES_GROUP, actions.EGRESS_ADMIN_GROUP}
+    assert ("service_delegation" in egress_settings) == egress_group
+    # Only the egress_admin group's Action Service profile reads every caller's decisions.
+    assert (ACTIONS_URI in egress_settings["admin_grpc_service_callers"]) == (group_key == actions.EGRESS_ADMIN_GROUP)
+    egress_ingress = find_resource(egress_docs, "CiliumNetworkPolicy", egress.NAME)["spec"]["ingress"]
+    admits_actions = any(
+        endpoint.get("matchLabels") == own_pods
+        and {"port": str(egress.admin(env.namespace).pod_port), "protocol": "TCP"} in rule["toPorts"][0]["ports"]
+        for rule in egress_ingress
+        for endpoint in rule.get("fromEndpoints", [])
+    )
+    assert admits_actions == egress_group
     assert actions.session_dispatcher_delegation_enabled(env) == (group_key == actions.SESSIONS_GROUP)
     assert bool(actions.history_service_callers(env)) == (
         group_key in {actions.HISTORY_GROUP, actions.HISTORY_WAIT_GROUP}

@@ -14,6 +14,7 @@ from python.runfiles import Runfiles
 
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls.config import (
+    ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
@@ -88,7 +89,7 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     assert sorted(config["allowed_service_account_namespaces"]) == sorted(
         [staging.ENV.namespace, *staging.ENV.egress.external_workload_namespaces]
     )
-    assert config["admin_grpc_service_callers"] == [APP_URI]
+    assert config["admin_grpc_service_callers"] == [APP_URI, ACTIONS_URI]
     assert pod["automountServiceAccountToken"] is True
     assert config["local_api_server"] == {
         "host": KUBERNETES_HOST,
@@ -168,7 +169,16 @@ def test_standing_approvals_never_select_service_authority(staging_manifests: li
     service_profile = one(
         key for key, profile in profiles.items() if profile["execution_mode"] == "EXECUTION_PROFILE_MODE_ACTION_SERVICE"
     )
-    groups = {"environments", "sessions", "history", "history_wait", "threads", "policy"}
+    groups = {
+        "environments",
+        "sessions",
+        "history",
+        "history_wait",
+        "threads",
+        "policy",
+        "egress_rules",
+        "egress_admin",
+    }
     for group in groups:
         settings_group = settings["action_groups"][group]
         assert settings_group["caller_profile_id"] == caller_profile

@@ -24,14 +24,17 @@ import asyncio
 import textwrap
 from datetime import UTC, datetime
 
+from google.protobuf import json_format
 from pydantic import BaseModel, ConfigDict, Field
 
+from agentplane.action_service.api import action_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.egress.api.egress_admin_pb2 import Decision
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment import runtime_grant
+from agentplane.system_tests.driver.action_cli import submit_from_shell
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import Environments
@@ -187,6 +190,47 @@ async def the_model_call_itself_goes_through_the_proxy(
     assert served.method == "CONNECT", f"the model call did not traverse the proxy as CONNECT: {served!r}"
     assert not served.policy, f"the exact-origin SVID route should not use an egress policy: {served!r}"
     assert not served.substituted, f"the SVID route must not substitute a bearer: {served!r}"
+
+
+async def its_identity_reads_its_own_egress_rules_and_decisions_through_actions(
+    cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
+) -> None:
+    """From its shell, with no model turn, the Environment's Identity runs the egress Actions as itself: its rules,
+    its own decisions, which hold the model call the proxy admitted, and a refusal for decisions that are not its own.
+
+    Run after `the_model_call_itself_goes_through_the_proxy` on the same Environment.
+    """
+    rules = await submit_from_shell(cluster, view, "egress_rules", "GetRules", {}, title="Read my egress rules")
+    assert rules.state == action_service_pb2.ACTION_STATE_SUCCEEDED, rules
+    identity = await environment_identity(cluster, view)
+    assert json_format.MessageToDict(rules.execution.result)["identity"] == {
+        "name": identity.name,
+        "uid": identity.uid,
+    }, rules
+
+    own = await submit_from_shell(
+        cluster,
+        view,
+        "egress_admin",
+        "ListDecisions",
+        {"filter": {"identity_uid": identity.uid}},
+        title="List my egress decisions",
+    )
+    assert own.state == action_service_pb2.ACTION_STATE_SUCCEEDED, own
+    hosts = {decision["host"] for decision in json_format.MessageToDict(own.execution.result).get("decisions", [])}
+    assert f"llm-ingress.{cluster.namespace}.svc.cluster.local" in hosts, own
+
+    others = await submit_from_shell(
+        cluster,
+        view,
+        "egress_admin",
+        "ListDecisions",
+        {"filter": {"unauthenticated": {}}},
+        title="List unauthenticated egress refusals",
+    )
+    assert others.state == action_service_pb2.ACTION_STATE_SUCCEEDED, others
+    rpc_error = json_format.MessageToDict(others.execution.result).get("rpc_error", {})
+    assert rpc_error.get("code") == "PERMISSION_DENIED", others
 
 
 async def _granted_request(cluster: Cluster) -> tuple[str, int, str]:

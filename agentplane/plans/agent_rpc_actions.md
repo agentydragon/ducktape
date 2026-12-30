@@ -5,12 +5,9 @@ Remove candidates here as they land.
 
 ## P1: keep work moving between Sessions
 
-Egress needs a new endpoint and [Action group](../action_service/README.md#direct-tools).
-
-| Service and candidate RPCs                                                          | Agent task and first check                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Egress](../egress/api/egress_rules.proto): `GetRules`                              | Check the caller's permitted routes and credential placeholders before an external call. Requires a verified caller path to this service. Never return credentials or the bridge's own rules. |
-| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Use caller-scoped reads for policy and progress. Review cancellation separately as a write. Test withdrawal racing execution.                                                                 |
+| Service and candidate RPCs                                                          | Agent task and first check                                                                                                    |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Use caller-scoped reads for policy and progress. Review cancellation separately as a write. Test withdrawal racing execution. |
 
 ## P2: address narrower gaps when a caller needs them
 

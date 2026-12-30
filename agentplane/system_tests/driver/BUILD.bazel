@@ -860,6 +860,14 @@ py_test(
 py_library(
     name = "action_cli",
     srcs = ["action_cli.py"],
+    deps = [
+        ":cluster",
+        ":environment",
+        "//agentplane/action_service/api:action_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "@pypi//more_itertools",
+        "@pypi//protobuf",
+    ],
 )
 
 py_library(
