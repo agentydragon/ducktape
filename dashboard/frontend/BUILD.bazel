@@ -108,7 +108,7 @@ ts_library(
     srcs = ["event_stream.ts"],
     tsconfig = ":tsconfig",
     visibility = [
-        "//dashboard/frontend/quota:__pkg__",
+        "//dashboard/frontend/quota:__subpackages__",
         "//dashboard/frontend/spend:__pkg__",
         "//dashboard/frontend/visual:__pkg__",
     ],

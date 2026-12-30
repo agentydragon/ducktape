@@ -40,7 +40,7 @@ CLI snapshots (`../cli/test_quota_text.py`) load those models directly; GNOME an
 are generated through `to_view(...).model_dump(mode="json")`, the same snake_case view contract
 served by `/api/quota/v1/quotas` and the desktop daemon. GNOME passes that payload through `_loadViewData`.
 The scenarios feed GNOME renders (`../gnome/quota/test_render.py`) and dashboard screenshots in both
-themes (`//dashboard/frontend/quota:screenshots`).
+themes (`//dashboard/frontend/quota/visual:visual_quota_test`).
 
 GNOME layout bugs: reproduce in `//dashboard/gnome/quota:test_render` with `GNOME_LAYOUT_DEBUG=1` and read
 the actor tree and overlay it publishes (<../../gnome/README.md#layout-debugging>); assert the
