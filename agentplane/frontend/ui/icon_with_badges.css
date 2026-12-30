@@ -50,10 +50,9 @@
   color: var(--mantine-color-text);
 }
 
-/* Outline the unread dot and icon silhouettes without replacing the strokes that draw SVG glyphs. */
-.agentplane-icon-upper-start,
-.agentplane-icon-upper-end,
-:is(.agentplane-icon-lower-start, .agentplane-icon-lower-end) svg {
+/* Outline corner glyphs without replacing their SVG strokes. */
+:is(.agentplane-icon-upper-start, .agentplane-icon-upper-end, .agentplane-icon-lower-start, .agentplane-icon-lower-end)
+  svg {
   --reverse: calc(-1 * var(--badge-outline));
   filter: drop-shadow(var(--badge-outline) 0 var(--mantine-color-body))
     drop-shadow(var(--reverse) 0 var(--mantine-color-body))

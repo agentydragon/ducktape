@@ -41,7 +41,9 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   function unread(thread: Thread) {
     const change = threadStates?.get(thread.threadId)?.seenChange ?? 0n;
     return threadStates !== null && change < thread.lastChange ? (
-      <span role="img" aria-label="Unread changes" className="authored-unread" />
+      <svg role="img" aria-label="Unread changes" width="8" height="8" fill="var(--mantine-primary-color-filled)">
+        <circle cx="4" cy="4" r="4" />
+      </svg>
     ) : null;
   }
   const end = useRef<HTMLDivElement>(null);
