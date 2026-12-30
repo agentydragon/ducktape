@@ -916,6 +916,7 @@ py_test(
         "//finance/augur/policy:cash_band_household",
         "//finance/augur/sim/testing:accounts",
         "//finance/augur/sim/testing:bills",
+        "//finance/augur/sim/testing:rollouts",
         "//finance/augur/sim/testing:scripted",
         "@pypi//more_itertools",
         "@pypi//pytest",
@@ -1539,7 +1540,6 @@ py_test(
     name = "target_allocation_test",
     srcs = ["target_allocation_test.py"],
     deps = [
-        ":books",
         ":capture",
         ":fixed_point",
         ":holdings",
@@ -1554,6 +1554,7 @@ py_test(
         "//finance/augur/policy:cash_band_household",
         "//finance/augur/sim/testing:accounts",
         "//finance/augur/sim/testing:bills",
+        "//finance/augur/sim/testing:rollouts",
         "//finance/augur/sim/testing:series",
         "@pypi//more_itertools",
         "@pypi//numpy",

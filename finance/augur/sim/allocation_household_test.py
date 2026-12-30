@@ -16,7 +16,7 @@ from more_itertools import one
 from finance.augur.model.series import SecurityKey, SecuritySymbol
 from finance.augur.policy.cash_band_household import CashBandHousehold, CpiIndexed, Reinvest, SecuritySleeve
 from finance.augur.sim.actions import LotSale, Sell
-from finance.augur.sim.books import AccountRef, Book, SecurityLotState
+from finance.augur.sim.books import AccountRef, SecurityLotState
 from finance.augur.sim.capture import FinancialCapture, FinancialOutput
 from finance.augur.sim.fixed_point import MONEY_FACTOR_SCALE, quantity_scale_for_asset
 from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, LotId
@@ -30,6 +30,7 @@ from finance.augur.sim.tax_indexation import FixedNominalLaw
 from finance.augur.sim.tax_profile import TaxProfile, compile_profile
 from finance.augur.sim.testing.accounts import account, ref
 from finance.augur.sim.testing.bills import biller
+from finance.augur.sim.testing.rollouts import output_book
 from finance.augur.sim.testing.scripted import Scripted
 from finance.augur.sim.world import World
 
@@ -211,16 +212,14 @@ def run(case: Situation) -> list[FinancialOutput]:
     return outputs
 
 
-def book(output: FinancialOutput, month: int) -> Book:
-    return one(row for row in output.months if row.month == month)
-
-
 def cash(output: FinancialOutput, month: int, agent_id: AgentId = ALICE, account_id: AccountId = CHECKING) -> int:
-    return one(row.balance for row in book(output, month).balances if row.account == ref(agent_id, account_id))
+    return one(row.balance for row in output_book(output, month).balances if row.account == ref(agent_id, account_id))
 
 
 def lots(output: FinancialOutput, month: int, *, purchased_in: int | None = None) -> list[SecurityLotState]:
-    return [row for row in book(output, month).lots if purchased_in is None or row.purchase_month == purchased_in]
+    return [
+        row for row in output_book(output, month).lots if purchased_in is None or row.purchase_month == purchased_in
+    ]
 
 
 def spending_paid(output: FinancialOutput) -> int:
@@ -385,7 +384,7 @@ def test_fifo_across_two_purchase_dates_preserves_basis_and_tax_character() -> N
         (0, 2 * SCALE, 20_000, 40_000),
         (1, 1 * SCALE, 15_000, 20_000),
     ]
-    gains = one(row for row in book(output, 13).capital_gains if row.agent_id == ALICE)
+    gains = one(row for row in output_book(output, 13).capital_gains if row.agent_id == ALICE)
     assert (gains.long_term_gain, gains.short_term_gain) == (20_000, 5000)
 
 

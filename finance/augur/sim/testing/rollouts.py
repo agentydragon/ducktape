@@ -3,6 +3,7 @@
 from more_itertools import one
 
 from finance.augur.sim.books import AccountRef, Book
+from finance.augur.sim.capture import FinancialOutput
 from finance.augur.sim.ids import AccountId, AgentId
 from finance.augur.sim.results import Rollout
 
@@ -11,6 +12,11 @@ def book(rollout: Rollout, month: int) -> Book:
     """The traced book at `month`."""
     assert rollout.trace is not None
     return one(entry for entry in rollout.trace.books if entry.month == month)
+
+
+def output_book(output: FinancialOutput, month: int) -> Book:
+    """The captured book at `month`."""
+    return one(row for row in output.months if row.month == month)
 
 
 def cash(rollout: Rollout, agent_id: AgentId, month: int) -> float:

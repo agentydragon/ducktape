@@ -14,7 +14,6 @@ from more_itertools import one
 
 from finance.augur.model.series import SecurityKey, SecuritySymbol
 from finance.augur.policy.cash_band_household import CashBandHousehold, Reinvest, SecuritySleeve
-from finance.augur.sim.books import Book
 from finance.augur.sim.capture import FinancialCapture, FinancialOutput
 from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta
 from finance.augur.sim.holdings import Disposition
@@ -24,6 +23,7 @@ from finance.augur.sim.money import USD
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.testing.accounts import ref
 from finance.augur.sim.testing.bills import biller
+from finance.augur.sim.testing.rollouts import output_book
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.world import World
 
@@ -145,11 +145,7 @@ def run(case: Situation) -> FinancialOutput:
 
 def units(output: FinancialOutput, *, month: int) -> dict[str, float]:
     """Every lot's remaining units as of one snapshot, by lot id."""
-    return {row.lot_id: row.units_remaining / row.quantity_scale for row in book(output, month).lots}
-
-
-def book(output: FinancialOutput, month: int) -> Book:
-    return one(row for row in output.months if row.month == month)
+    return {row.lot_id: row.units_remaining / row.quantity_scale for row in output_book(output, month).lots}
 
 
 def alice_cash(output: FinancialOutput) -> list[int]:
@@ -278,7 +274,7 @@ def test_a_purchase_records_the_price_its_rollout_paid() -> None:
     column would report 0, making the whole proceeds a gain on the eventual sale."""
 
     output = run(Situation(opening_cash=100_000, floor=10_000, ceiling=20_000, reinvest=REINVEST))
-    bought = one(row for row in book(output, 1).lots if row.lot_id == "allocation_sale_buy_s1_0")
+    bought = one(row for row in output_book(output, 1).lots if row.lot_id == "allocation_sale_buy_s1_0")
 
     assert bought.basis_remaining == 85_000 * QUANTA_PER_UNIT
 
@@ -295,7 +291,7 @@ def test_successive_purchases_create_separate_lots() -> None:
         Situation(opening_cash=0, floor=0, ceiling=1_000, income=30_000, income_months=(2, None), reinvest=REINVEST)
     )
     rows = sorted(
-        (row for row in book(output, HORIZON).lots if row.lot_id.startswith("allocation_sale_buy_s1_")),
+        (row for row in output_book(output, HORIZON).lots if row.lot_id.startswith("allocation_sale_buy_s1_")),
         key=lambda row: row.lot_id,
     )
 
