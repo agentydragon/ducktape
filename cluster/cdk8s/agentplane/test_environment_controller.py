@@ -199,6 +199,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert set(receiver.service_delegation.methods) == {
         "/agentplane.environments.v1.EnvironmentService/ListEnvironments",
         "/agentplane.environments.v1.EnvironmentService/GetEnvironment",
+        "/agentplane.environments.v1.EnvironmentService/GetEnvironmentByName",
         "/agentplane.environments.v1.EnvironmentService/WatchEnvironment",
         "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
         "/agentplane.environments.v1.EnvironmentService/GetStoragePool",
