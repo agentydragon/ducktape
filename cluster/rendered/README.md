@@ -19,6 +19,12 @@ so that agents can later stop regenerating and committing manifests. Flux still 
 | Pull request | `rendered-pr/<n>` | The base render, then the render of the PR's merge commit above it. |
 | PR closed    | `rendered-pr/<n>` | Deleted (`rendered-manifests-cleanup.yml`).                         |
 
+Flux image automation pushes pins to `devel` as `[skip ci]` commits, for which GitHub
+starts no push workflow. After each such push Flux sends a `repository_dispatch`
+([`render-dispatch` Alert](../cdk8s/flux_image_automation_ghcr.py)) that renders
+`devel`'s tip. An hourly schedule does the same when an event is lost. Both skip the
+render when `rendered` already holds that tip.
+
 The rendered tree has the same paths as `devel`, so repointing a `GitRepository` changes
 its `ref.branch` and nothing else. Both branches have their own history, unrelated to
 `devel`'s, so a clone of `rendered` is small.
@@ -73,6 +79,7 @@ comment. A difference means either stale committed manifests, which
 
 - Flux does not read `rendered`. Before it does, the branch needs a protection rule that
   admits only the publisher, and image automation must keep writing its pins to `devel`.
+- The `render-dispatch` Alert has not been observed delivering an event.
 - Drop `--verify-committed` when the committed manifests go.
 - No fork pull request has run the pipeline yet; the fork caller is unobserved.
 - The comment lists files. It does not group changes by Flux Kustomization or expand

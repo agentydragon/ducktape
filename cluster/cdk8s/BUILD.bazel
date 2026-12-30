@@ -2060,6 +2060,8 @@ py_library(
         ":ducktape_flux",
         ":image_automation",
         ":manifest_roots",
+        "//cluster/cdk8s/providers/flux:alert",
+        "//cluster/cdk8s/providers/flux:provider",
         "@pypi//cdk8s",
     ],
 )

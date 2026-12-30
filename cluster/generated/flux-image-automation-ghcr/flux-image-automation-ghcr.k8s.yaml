@@ -48,3 +48,30 @@ spec:
   update:
     path: ./cluster/k8s
     strategy: Setters
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata:
+  name: render-dispatch
+  namespace: flux-system
+spec:
+  address: https://github.com/agentydragon/ducktape
+  secretRef:
+    name: ducktape-automation-github-app
+  type: githubdispatch
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Alert
+metadata:
+  annotations:
+    description: Asks GitHub to render the manifests after an image pin push.
+  name: render-dispatch
+  namespace: flux-system
+spec:
+  eventSeverity: info
+  eventSources:
+    - kind: ImageUpdateAutomation
+      name: all-images
+      namespace: flux-system
+  providerRef:
+    name: render-dispatch

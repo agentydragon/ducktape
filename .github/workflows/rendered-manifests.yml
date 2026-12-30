@@ -1,21 +1,56 @@
-# Dry run of the rendered-manifests pipeline (cluster/rendered/README.md) for devel pushes
-# and same-repository pull requests. Fork pull requests get it from
-# trusted-fork-pr-ci.yml; rendered-manifests-cleanup.yml removes a closed pull request's
-# branch.
+# Dry run of the rendered-manifests pipeline (cluster/rendered/README.md) for devel and
+# same-repository pull requests. Fork pull requests get it from trusted-fork-pr-ci.yml;
+# rendered-manifests-cleanup.yml removes a closed pull request's branch.
 name: Rendered manifests
 
 on:
   push:
     branches: [devel]
   pull_request:
+  # Flux image automation pushes pins to devel as `[skip ci]` commits, which start no push
+  # workflow. Flux sends this event after each such push
+  # (cluster/cdk8s/flux_image_automation_ghcr.py); the schedule catches a lost event.
+  repository_dispatch:
+    types: [ImageUpdateAutomation/all-images.flux-system]
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # A dispatch or schedule run renders devel's tip, and only when `rendered` lacks it.
+  stale:
+    name: Check whether rendered is behind devel
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      stale: ${{ steps.compare.outputs.stale }}
+    steps:
+      - name: Compare the rendered tip's source with devel
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The trailer is cluster/rendered/publish.py's SOURCE_TRAILER.
+        run: |
+          message=$(gh api "repos/$GITHUB_REPOSITORY/commits/rendered" --jq .commit.message)
+          if grep -qxF "Rendered-From: $GITHUB_SHA" <<<"$message"; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
+
   rendered-manifests:
+    needs: stale
     # GitHub never exposes repository secrets to pull_request workflows from forks.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      !cancelled() && (
+        github.event_name == 'push' ||
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+        needs.stale.outputs.stale == 'true'
+      )
     uses: ./.github/workflows/render-manifests.yml
     permissions:
       contents: write

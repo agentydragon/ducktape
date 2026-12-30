@@ -39,11 +39,12 @@ on:
         default: true
 
 # A devel render queues behind the one in flight; GitHub keeps only the newest pending
-# run, and the publisher refuses to move the branch backwards. A pull request's newer
-# push replaces its older render.
+# run, and the publisher refuses to move the branch backwards. Dispatched and scheduled
+# runs share devel's group, so one can displace a pending push render; the next run
+# renders the tip it left behind. A pull request's newer push replaces its older render.
 concurrency:
   group: rendered-manifests-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  cancel-in-progress: ${{ github.event.pull_request != null }}
 
 permissions:
   contents: read
@@ -94,7 +95,7 @@ jobs:
         uses: ./.github/actions/bb-remote
         with:
           run_from_commit: ${{ steps.source.outputs.sha }}
-          script: python3 -m cluster.rendered.render ${{ github.event_name != 'push' && '--with-first-parent' || '' }}
+          script: python3 -m cluster.rendered.render ${{ github.event.pull_request != null && '--with-first-parent' || '' }}
 
       # The tars are artifacts of the outer runner invocation, which bb names only in its log.
       - name: Download rendered trees
@@ -139,13 +140,13 @@ jobs:
           path: ${{ runner.temp }}/rendered
 
       - name: Publish the rendered branch
-        if: github.event_name == 'push'
+        if: github.event.pull_request == null
         run: >-
           python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
           branch --branch rendered --source "$SOURCE_COMMIT"
 
       - name: Publish the pull request render
-        if: github.event_name != 'push'
+        if: github.event.pull_request != null
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
