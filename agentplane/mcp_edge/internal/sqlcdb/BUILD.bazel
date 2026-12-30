@@ -2,6 +2,14 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_test")
 load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
 
+filegroup(
+    name = "schema",
+    srcs = [
+        "schema/unread_columns.sql",
+        "//agentplane/mcp_edge/migrations:sql",
+    ],
+)
+
 sqlc_go_library(
     name = "sqlcdb",
     srcs = ["transaction.go"],
@@ -10,7 +18,7 @@ sqlc_go_library(
         "connection_enrollment.version": "int64",
         "connection_enrollment.connection_version": "*int64",
     },
-    schema = "//agentplane/mcp_edge/migrations:sql",
+    schema = ":schema",
     deps = ["//agentplane/postgres"],
 )
 
