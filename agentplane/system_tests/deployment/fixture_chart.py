@@ -189,7 +189,6 @@ APP_SERVICE = app_component.service(NAMESPACE)
 APP_ORIGIN = APP_SERVICE.url
 ACTIONS_SERVICE = actions.service(NAMESPACE)
 MCP_EDGE_SERVICE = mcp_edge.tls_service(NAMESPACE)
-MCP_EDGE_HTTP_SERVICE = mcp_edge.http_service(NAMESPACE)
 APP_CLIENT_ID = "test-app-login"
 APP_CLIENT_SECRET = "test-k3s-app-client-secret"
 _MCP_LINKAGE_CLIENT_ID = "test-mcp-linkage"

@@ -1,11 +1,8 @@
-"""The app's session cookie names and the OIDC credentials supplied by Secret inputs."""
+"""The OIDC credentials supplied by Secret inputs."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
-
-SECURE_COOKIE = "__Host-agentplane_session"
-INSECURE_COOKIE = "agentplane_session"
 
 
 class OIDCSecretInputs(BaseModel):
