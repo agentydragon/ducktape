@@ -67,13 +67,14 @@ func (*unusedExecutor) Execute(context.Context, store.ExecutionRequest, *worker.
 
 func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) {
 	groups := newCatalog(t, `{
-		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"actions": {"test-action": {"description": "d"}}},
+		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}},
 		"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"available": false, "actions": {"test-action": {"description": "d"}}},
-		"test-unbound": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"actions": {"test-action": {"description": "d"}}}
+			"available": false},
+		"test-unbound": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}
 	}`)
+	for _, group := range groups.Groups() {
+		group.Actions["test-action"] = catalog.ActionDefinition{Description: "d"}
+	}
 	executor := &unusedExecutor{}
 	router := executors{catalog: groups, byGroup: map[string]worker.Executor{"test-group": executor, "test-offline": executor}}
 	for _, route := range []struct {
@@ -197,7 +198,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +339,7 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +396,7 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}

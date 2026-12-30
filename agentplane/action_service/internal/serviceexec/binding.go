@@ -92,7 +92,7 @@ func (g *Group) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.A
 			return result, nil
 		}
 		if read {
-			return RPCReadResult(title, out, err)
+			return nil, rpcReadFailure(title, err)
 		}
 		return nil, worker.ErrOutcomeUnknown
 	}

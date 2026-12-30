@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
@@ -297,11 +296,7 @@ func resolve(g *Group, group, action string, includeHidden bool) (*Group, Action
 // them against config.proto first; New adds what the schema can't state.
 //
 // Its errors name keys and fields, never a value: an MCP server's configuration can hold a credential.
-// patternBudget bounds each Action input schema's regex matches, as argumentschema.Compile takes it.
-func New(
-	groups map[string]*actionconfig.ActionGroup, profiles map[string]*actionconfig.ExecutionProfile,
-	patternBudget time.Duration,
-) (*Catalog, error) {
+func New(groups map[string]*actionconfig.ActionGroup, profiles map[string]*actionconfig.ExecutionProfile) (*Catalog, error) {
 	c := &Catalog{
 		groups: make(map[string]*Group, len(groups)), profiles: make(map[string]*action_servicepb.ExecutionProfile, len(profiles)),
 		changed: make(chan struct{}),
@@ -313,7 +308,7 @@ func New(
 	}
 	presentationBindings := make(map[string]string)
 	for _, key := range slices.Sorted(maps.Keys(groups)) {
-		group, err := newGroup(key, groups[key], patternBudget)
+		group, err := newGroup(key, groups[key])
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
@@ -337,7 +332,7 @@ func New(
 	return c, nil
 }
 
-func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Duration) (*Group, error) {
+func newGroup(key string, s *actionconfig.ActionGroup) (*Group, error) {
 	executor, err := binding(key, s.GetExecutor())
 	if err != nil {
 		return nil, fmt.Errorf("executor: %w", err)
@@ -349,19 +344,8 @@ func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Durati
 		Description:      s.GetDescription(),
 		Executor:         executor,
 		Available:        s.GetAvailable(),
-		Actions:          make(map[string]ActionDefinition, len(s.GetActions())),
+		Actions:          make(map[string]ActionDefinition),
 		HiddenActions:    make(map[string]struct{}, len(s.GetHiddenActions())),
-	}
-	for _, name := range slices.Sorted(maps.Keys(s.GetActions())) {
-		action := s.GetActions()[name]
-		definition, err := newAction(action, patternBudget)
-		if err != nil {
-			return nil, fmt.Errorf("Action %s: %w", name, err)
-		}
-		if mcp, ok := executor.(MCPBinding); ok {
-			definition = mcp.WithPresentation(name, definition)
-		}
-		g.Actions[name] = definition
 	}
 	for _, name := range s.GetHiddenActions() {
 		g.HiddenActions[name] = struct{}{}
@@ -403,25 +387,6 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	default:
 		return nil, errors.New("unsupported executor kind")
 	}
-}
-
-func newAction(s *actionconfig.Action, patternBudget time.Duration) (ActionDefinition, error) {
-	schema, err := jsonObject(s.GetInputSchema())
-	if err != nil {
-		return ActionDefinition{}, fmt.Errorf("input_schema %w", err)
-	}
-	validation, compiled := inspectSchema(schema, patternBudget)
-	action := ActionDefinition{
-		Description: s.GetDescription(), InputSchema: schema, Title: s.Title, InputSchemaValidation: validation,
-		Arguments: compiled,
-	}
-	if a := s.GetAnnotations(); a != nil {
-		action.Annotations = &ToolAnnotations{
-			Title: a.Title, ReadOnlyHint: a.ReadOnlyHint, DestructiveHint: a.DestructiveHint,
-			IdempotentHint: a.IdempotentHint, OpenWorldHint: a.OpenWorldHint,
-		}
-	}
-	return action, nil
 }
 
 // ValidateActionNames validates that configured Action names exactly match the executor's offered Actions.

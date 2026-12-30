@@ -22,23 +22,25 @@ import (
 
 // testCatalog holds an MCP group whose direct tools name an Action it offers and one it does not, an MCP group that
 // is unavailable, and a sandbox group.
-const testCatalog = `{
-	"test-mcp": {"title": "test MCP group", "description": "test MCP group description",
-		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test MCP executor", "config": {"url": "https://mcp.test.example/mcp"}},
-		"actions": {
-			"test-read": {"description": "test read description", "title": "Test read",
-				"input_schema": {"type": "object", "properties": {"test-path": {"type": "string"}}, "required": ["test-path"]},
-				"annotations": {"readOnlyHint": true, "openWorldHint": false}},
-			"test-list": {"description": "test list description"},
-			"test-delete": {"description": "test delete description"}},
-		"direct_tools": ["test-read", "test-undiscovered"]},
-	"test-offline": {"title": "test offline group", "description": "test offline group description",
-		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test offline executor"}, "available": false,
-		"actions": {"test-read": {"description": "test read description"}}, "direct_tools": ["test-read"]},
-	"test-sandbox": {"title": "test sandbox group", "description": "test sandbox group description",
-		"executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "test pod executor", "namespace": "test-namespace",
-			"templates": {"test-template": "a test box"}, "max_timeout": "1800s"}}
-}`
+func testCatalog(t *testing.T) *catalog.Catalog {
+	t.Helper()
+	groups := newCatalog(t, `{
+	"test-mcp": {"title": "test MCP group", "description": "test MCP group description", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test MCP executor", "config": {"url": "https://mcp.test.example/mcp"}}, "direct_tools": ["test-read", "test-undiscovered"]},
+	"test-offline": {"title": "test offline group", "description": "test offline group description", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test offline executor"}, "available": false, "direct_tools": ["test-read"]},
+	"test-sandbox": {"title": "test sandbox group", "description": "test sandbox group description", "executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "test pod executor", "namespace": "test-namespace", "templates": {"test-template": "a test box"}, "max_timeout": "1800s"}}
+}`)
+	offerTool(t, groups, "test-mcp", "test-read", "test read description", `{"type":"object","properties":{"test-path":{"type":"string"}},"required":["test-path"]}`)
+	groups.Update("test-mcp", func(g *catalog.Group) {
+		read := g.Actions["test-read"]
+		read.Title = new("Test read")
+		read.Annotations = &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}
+		g.Actions["test-read"] = read
+	})
+	offerTool(t, groups, "test-mcp", "test-list", "test list description", `{}`)
+	offerTool(t, groups, "test-mcp", "test-delete", "test delete description", `{}`)
+	offerTool(t, groups, "test-offline", "test-read", "test read description", `{}`)
+	return groups
+}
 
 // offlineHealth is the test-offline group's connection as an MCP executor would report it.
 func offlineHealth(detail string) *action_servicepb.McpHealth {
@@ -122,7 +124,7 @@ func equalGroups(got, want []*action_servicepb.ActionGroup) bool {
 }
 
 func TestTheCatalogReadsTheSameForEveryPrincipalButForHealthDetail(t *testing.T) {
-	groups := newCatalog(t, testCatalog)
+	groups := testCatalog(t)
 	health := offlineHealth("test detail naming https://mcp.test.example")
 	groups.Update("test-offline", func(group *catalog.Group) { group.Health = health })
 	s := serveWith(t, groups)
@@ -145,7 +147,7 @@ func TestTheCatalogReadsTheSameForEveryPrincipalButForHealthDetail(t *testing.T)
 }
 
 func TestGetActionAnswersEveryPrincipalAndRefusesWhatTheCatalogDoesNotOffer(t *testing.T) {
-	s := serveWith(t, newCatalog(t, testCatalog))
+	s := serveWith(t, testCatalog(t))
 	for name, token := range map[string]string{"a caller": callerCertificate, "a service reader": readerCertificate, "an operator": s.operatorToken} {
 		got, err := s.client.GetAction(as(t, token), &action_servicepb.GetActionRequest{GroupKey: "test-mcp", ActionKey: "test-read"})
 		if err != nil || !proto.Equal(got.GetAction(), testReadAction(t)) {
@@ -169,7 +171,7 @@ func TestGetActionAnswersEveryPrincipalAndRefusesWhatTheCatalogDoesNotOffer(t *t
 }
 
 func TestNativeActionServiceServesTheCatalogReads(t *testing.T) {
-	s := serveWith(t, newCatalog(t, testCatalog))
+	s := serveWith(t, testCatalog(t))
 	listed, err := s.client.ListActionGroups(as(t, callerCertificate), &action_servicepb.ListActionGroupsRequest{})
 	if err != nil || !equalGroups(listed.GetActionGroups(), testCatalogViews(t, nil)) {
 		t.Errorf("the catalog: %v, %v", listed, err)
@@ -248,7 +250,7 @@ func TestOpenGroupWatchFollowsDiscoveryByAnotherRequest(t *testing.T) {
 }
 
 func TestAGroupWatchSendsTheMCPGroupsThenEachChangeItsPrincipalSees(t *testing.T) {
-	groups := newCatalog(t, testCatalog)
+	groups := testCatalog(t)
 	s := serveWith(t, groups)
 	workload := s.watchMCPGroups(t, as(t, callerCertificate))
 	operator := s.watchMCPGroups(t, as(t, s.operatorToken))
@@ -281,7 +283,7 @@ func TestAGroupWatchSendsTheMCPGroupsThenEachChangeItsPrincipalSees(t *testing.T
 const holdDeadline = 3 * time.Second
 
 func TestAGroupWatchOfACatalogThatDoesNotChangeHoldsUntilTheClientsDeadline(t *testing.T) {
-	s := serveWith(t, newCatalog(t, testCatalog))
+	s := serveWith(t, testCatalog(t))
 	ctx, cancel := context.WithTimeout(as(t, callerCertificate), holdDeadline)
 	defer cancel()
 	stream := s.watchMCPGroups(t, ctx)
@@ -326,7 +328,7 @@ func TestAGroupWatchOpensWithEachMCPGroupInKeyOrder(t *testing.T) {
 }
 
 func TestAGroupWatchRenewsOnDrainAndEndsOnceItsCredentialIsRevoked(t *testing.T) {
-	groups := newCatalog(t, testCatalog)
+	groups := testCatalog(t)
 	s := serveWith(t, groups)
 	refused := s.watchMCPGroups(t, as(t, otherCertificate))
 	grpcstream.Opening(t, refused)
@@ -345,7 +347,7 @@ func TestAGroupWatchRenewsOnDrainAndEndsOnceItsCredentialIsRevoked(t *testing.T)
 }
 
 func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
-	groups := newCatalog(t, testCatalog)
+	groups := testCatalog(t)
 	s := serveWith(t, groups)
 	stream, err := s.client.WatchActionGroups(as(t, callerCertificate), &action_servicepb.WatchActionGroupsRequest{
 		FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"available"}},
@@ -364,7 +366,7 @@ func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
 }
 
 func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {
-	s := serveWith(t, newCatalog(t, testCatalog))
+	s := serveWith(t, testCatalog(t))
 	for _, request := range []*action_servicepb.WatchActionGroupsRequest{
 		{ExecutorKinds: []action_servicepb.ExecutorKind{0}},
 		{ExecutorKinds: []action_servicepb.ExecutorKind{999}},
@@ -381,7 +383,7 @@ func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {
 }
 
 func TestMCPPageGroupFilterThroughNativeGRPC(t *testing.T) {
-	s := serveWith(t, newCatalog(t, testCatalog))
+	s := serveWith(t, testCatalog(t))
 	stream, err := s.client.WatchActionGroups(as(t, callerCertificate), &action_servicepb.WatchActionGroupsRequest{
 		ExecutorKinds: []action_servicepb.ExecutorKind{action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP},
 	})
