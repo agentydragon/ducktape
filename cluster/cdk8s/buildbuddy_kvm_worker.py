@@ -1,7 +1,7 @@
 """The VM-isolated BuildBuddy workers for opt-in KVM tests."""
 
 from cdk8s import ApiObjectMetadata, App, Chart, Size
-from cdk8s_plus_34 import Cpu, k8s
+from cdk8s_plus_34 import Cpu, Role, RolePolicyRule, k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecIgnore, KustomizationSpecIgnoreTarget
 from keda_scaledobject_crds.sh import keda
 from kubevirt_virtualmachinepool_crds.io.kubevirt.pool import (
@@ -48,8 +48,8 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import (
 )
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import cilium, goldilocks, node_scheduling, piraeus_storage
-from cluster.cdk8s.api_resource import custom_resource
+from cluster.cdk8s import agent_access_profiles, cilium, goldilocks, node_scheduling, piraeus_storage
+from cluster.cdk8s.api_resource import custom_resource, named_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gitlab import image_automation
@@ -270,6 +270,8 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
 
 def _pool_worker_template(*, image_pull_secret: str) -> VirtualMachinePoolSpecVirtualMachineTemplate:
     """One worker: a VM with a per-VM SSD work disk, in the pool's template types."""
+    # buildbuddy-kvm-pool-reader exposes this entire template. Keep the API key in a
+    # referenced Secret; remove the grant before embedding secrets here or in cloud-init.
     return container_disk_pool_template(
         labels=_WORKER_LABELS,
         image=_IMAGE,
@@ -421,6 +423,17 @@ def chart(app: App) -> Chart:
             ),
         },
     )
+    Role(
+        chart,
+        "pool-reader",
+        metadata=ApiObjectMetadata(
+            name=agent_access_profiles.role_ref("buildbuddy-kvm-pool-read").name, namespace=NAMESPACE
+        ),
+        rules=[
+            RolePolicyRule(resources=[named_resource("pool.kubevirt.io", "virtualmachinepools", NAME)], verbs=["get"])
+        ],
+    )
+    agent_access_profiles.bind_static_role(chart, "buildbuddy-kvm-pool-read")
     # Each worker registers its own executor in pool `kvm-vm` and runs one action at a time.
     VirtualMachinePool(
         chart,
