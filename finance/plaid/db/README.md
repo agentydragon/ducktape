@@ -46,9 +46,7 @@ The sync path reads the generated SDK's raw HTTP response and parses JSON decima
 `Decimal` before validating Plaid payloads; the SDK's normal response decoder would turn them into
 binary floats first. Financial columns use PostgreSQL `NUMERIC` and SQLAlchemy `Numeric(asdecimal=True)`;
 the application keeps balances, transaction amounts, holding quantities, prices, cost basis and values,
-and investment-transaction values as `Decimal`. API-event JSON represents these decimals as strings,
-and migration backfills cast each stored column's retained text representation to `NUMERIC` without
-currency-scale rounding.
+and investment-transaction values as `Decimal`. API-event JSON represents these decimals as strings.
 
 ## Spend snapshot invalidation
 
@@ -78,15 +76,8 @@ greater than the selected capture's API event ID is treated as unapplied, and re
 fail closed. This catches a response that produced no rows or whose application did
 not commit; a newer complete capture moves the boundary past that event.
 
-Migration `0010` matched each retained historical batch to exactly one successful
-API receipt using its Item, sync window and complete retained holding JSON. It also
-recovered covered accounts and balances from that receipt. A batch applied before a
-later endpoint failed was retained; deleted Items and accounts were not recreated.
-Missing or ambiguous matches aborted that migration transaction.
-
-Migration `0011` requires every holding row to reference its capture; it fails if
-any unassigned rows remain and leaves their data untouched. Startup migrations
-serialize with a transaction advisory lock and roll back on validation failure.
+Every holding row references its capture. Startup migrations serialize with a transaction
+advisory lock.
 
 ## Sandbox smoke test
 
