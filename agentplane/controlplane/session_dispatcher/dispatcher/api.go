@@ -102,8 +102,8 @@ type Service struct {
 	CentralTarget      *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
-	// IdentityNames and EnvironmentNames read a UID's current name from process-local views. Mailbox
-	// messages store only sender UIDs; responses carry these names as labels.
+	// IdentityNames and EnvironmentNames read a UID's current name from process-local views. Records
+	// name Identities and mailbox senders by UID; responses carry these names as labels.
 	IdentityNames    func(uid string) (auth.Identity, bool, error)
 	EnvironmentNames func(uid string) (string, bool, error)
 	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
@@ -116,8 +116,8 @@ type Service struct {
 }
 
 // NewIsolatedServiceForTest runs a Dispatcher fixture without an Environment schema.
-func NewIsolatedServiceForTest(db *sql.DB, queueCap int) *Service {
-	return &Service{Store: store.NewIsolatedStoreForTest(db, queueCap)}
+func NewIsolatedServiceForTest(db *sql.DB, queueCap int, identityNames func(uid string) (auth.Identity, bool, error)) *Service {
+	return &Service{Store: store.NewIsolatedStoreForTest(db, queueCap), IdentityNames: identityNames}
 }
 
 // NewDeliveryWorker shares this Service's Store and opens a notification listener.
@@ -165,6 +165,25 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcherService_AppendMailboxEvent_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcherService_AppendMailboxMessage_FullMethodName:  rule,
 	}
+}
+
+// namedIdentity is identity with the name the Identity view holds for its UID now, empty once deleted.
+func (s *Service) namedIdentity(ctx context.Context, identity *identitypb.Identity) (*identitypb.Identity, error) {
+	current, _, err := s.IdentityNames(identity.GetUid())
+	if err != nil {
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Identity view unavailable", err)
+	}
+	return &identitypb.Identity{Name: current.Name, Uid: identity.GetUid()}, nil
+}
+
+// describeSession is DescribeSession with the execution Identity's current name.
+func (s *Service) describeSession(ctx context.Context, row *store.Session) (*dispatcherpb.Session, error) {
+	session, err := DescribeSession(row)
+	if err != nil || session.Identity == nil {
+		return session, err
+	}
+	session.Identity, err = s.namedIdentity(ctx, session.Identity)
+	return session, err
 }
 
 func identityKey(id *identitypb.Identity) reader.Identity {
@@ -520,9 +539,6 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err := row.AuthorizeCreateRetry(caller); err != nil {
 			return nil, apiError(err)
 		}
-		if named.Name == "" {
-			named.Name = row.ExecutionIdentity.GetName()
-		}
 		sessionPlacement, err := placement.PlacementFromRequest(request)
 		if err != nil {
 			return nil, apiError(store.ErrSessionConflict)
@@ -530,7 +546,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err := row.MatchRequest(sessionPlacement, named, request.GetSpec(), request.SetupScript); err != nil {
 			return nil, apiError(err)
 		}
-		session, err := DescribeSession(row)
+		session, err := s.describeSession(ctx, row)
 		if err != nil {
 			return nil, apiError(err)
 		}
@@ -573,9 +589,6 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 			return nil, status.Error(codes.FailedPrecondition, "Environment execution identity is incomplete")
 		}
 		execution.Identity = identity
-	}
-	if named.Name == "" {
-		named.Name = execution.Identity.GetName()
 	}
 	if !store.SameIdentity(named, execution.Identity) {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as")
@@ -622,7 +635,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 			return nil, apiError(err)
 		}
 	}
-	session, err := DescribeSession(row)
+	session, err := s.describeSession(ctx, row)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -648,7 +661,7 @@ func (s *Service) GetSession(ctx context.Context, request *dispatcherpb.GetSessi
 	if err != nil {
 		return nil, apiError(err)
 	}
-	session, err := DescribeSession(row)
+	session, err := s.describeSession(ctx, row)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -695,7 +708,7 @@ func (s *Service) ListSessions(ctx context.Context, request *dispatcherpb.ListSe
 		response.NextPageToken = base64.RawURLEncoding.EncodeToString([]byte(rows[len(rows)-1].SessionID))
 	}
 	for _, row := range rows {
-		session, err := DescribeSession(row)
+		session, err := s.describeSession(ctx, row)
 		if err != nil {
 			return nil, apiError(err)
 		}

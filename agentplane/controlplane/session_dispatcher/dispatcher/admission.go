@@ -39,7 +39,7 @@ func (s *Service) CloseSession(ctx context.Context, request *dispatcherpb.CloseS
 	if err != nil {
 		return nil, apiError(err)
 	}
-	session, err := DescribeSession(row)
+	session, err := s.describeSession(ctx, row)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (s *Service) setAdmission(ctx context.Context, sessionID string, change fun
 	if err != nil {
 		return nil, apiError(err)
 	}
-	return DescribeSession(row)
+	return s.describeSession(ctx, row)
 }
 
 // abortClosedTurn interrupts the turn a closed Session's activity shows as running, through the same

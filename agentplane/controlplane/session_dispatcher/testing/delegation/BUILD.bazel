@@ -18,6 +18,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
+        "//agentplane/policy/client/identitycache",
         "//agentplane/postgres/migrate",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/grpcserver",

@@ -595,8 +595,4 @@ in
   home.file.".ansible.cfg".source = (pkgs.formats.ini { }).generate "ansible.cfg" {
     defaults.collections_path = "~/.ansible/collections";
   };
-
-  home.activation.warnLegacyNpmGlobal = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    [[ -d "$HOME/.npm-global" ]] && echo "⚠️  WARNING: Remove legacy ~/.npm-global directory (replaced by pnpm)"
-  '';
 }

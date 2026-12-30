@@ -72,7 +72,7 @@ func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog Environ
 	queue := store.NewIsolatedStoreForTest(postgres.Open(t, databaseURL), 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel, store.SessionNotifyChannel)
 	service := &Service{
-		Store: queue, Environments: catalog, Hub: hub, WatchLease: time.Minute,
+		Store: queue, Environments: catalog, Hub: hub, WatchLease: time.Minute, IdentityNames: identityNames(testExecutionIdentity()),
 		DispatcherServices: sets.New(peertls.AppURI),
 	}
 	worker := &DeliveryWorker{Store: queue, Catalog: catalog, Wake: testWake{}, Delivery: runtime, Hub: hub, Ready: make(chan struct{})}

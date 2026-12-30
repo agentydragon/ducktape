@@ -51,11 +51,11 @@ func (s *Service) authorizeSessionWatch(ctx context.Context, owner store.Identit
 
 // Preserve the complete WatchSessions snapshot in the inbox. Only compare
 // status, excluding observation times and retry deadlines.
-func (s *Service) sessionSnapshot(recipient *identitypb.Identity, target *store.Session, previous *dispatcherpb.SessionStatus) ([]byte, *dispatcherpb.SessionStatus, error) {
+func (s *Service) sessionSnapshot(ctx context.Context, recipient *identitypb.Identity, target *store.Session, previous *dispatcherpb.SessionStatus) ([]byte, *dispatcherpb.SessionStatus, error) {
 	if !s.canWatchSession(recipient, target.ExecutionIdentity) {
 		return nil, nil, nil
 	}
-	current, err := DescribeSession(target)
+	current, err := s.describeSession(ctx, target)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -119,7 +119,10 @@ func (s *Service) reconcileSessionSubscriptions(ctx context.Context) error {
 		}
 		for _, row := range rows {
 			after = row.SubscriptionID
-			if err := s.Store.DeliverSessionSnapshot(ctx, row.SessionID, row.SubscriptionID, caller, s.sessionSnapshot); err != nil {
+			snapshot := func(recipient *identitypb.Identity, target *store.Session, previous *dispatcherpb.SessionStatus) ([]byte, *dispatcherpb.SessionStatus, error) {
+				return s.sessionSnapshot(ctx, recipient, target, previous)
+			}
+			if err := s.Store.DeliverSessionSnapshot(ctx, row.SessionID, row.SubscriptionID, caller, snapshot); err != nil {
 				// A broken assignment must not starve the rest of the page.
 				deliveryErr = errors.Join(deliveryErr, err)
 			}

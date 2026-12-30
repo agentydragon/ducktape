@@ -321,7 +321,6 @@ py_test(
         ":state",
         ":store",
         "//:conftest",
-        "//util:alembic_upgrade",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",

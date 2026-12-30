@@ -22,7 +22,7 @@ func (s *Store) ListOpenSessionClaims(ctx context.Context) ([]SessionClaim, erro
 	}
 	var claims []SessionClaim
 	for _, row := range rows {
-		claims = append(claims, SessionClaim{SessionID: row.SessionID, Identity: &identitypb.Identity{Name: row.ExecutionIdentityName, Uid: row.ExecutionIdentityUID}})
+		claims = append(claims, SessionClaim{SessionID: row.SessionID, Identity: &identitypb.Identity{Uid: row.ExecutionIdentityUID}})
 	}
 	return claims, nil
 }
@@ -36,7 +36,7 @@ func (s *Store) ListEnvironmentSessionClaims(ctx context.Context, environmentUID
 	}
 	var claims []SessionClaim
 	for _, row := range rows {
-		claims = append(claims, SessionClaim{SessionID: row.SessionID, Identity: &identitypb.Identity{Name: row.ExecutionIdentityName, Uid: row.ExecutionIdentityUID}})
+		claims = append(claims, SessionClaim{SessionID: row.SessionID, Identity: &identitypb.Identity{Uid: row.ExecutionIdentityUID}})
 	}
 	return claims, nil
 }

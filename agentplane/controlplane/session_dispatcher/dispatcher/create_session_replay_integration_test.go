@@ -94,7 +94,7 @@ func TestCreateSessionReplaysReceiptAfterHandoff(t *testing.T) {
 	ctx := admitted(t)
 	queue := testStore(t, 3)
 	inventory := &authorityInventory{snapshot: EnvironmentSnapshot{Name: "host", UID: environmentUID}, identity: testExecutionIdentity()}
-	service := &Service{Store: queue, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queue, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory}
 	id := uuid.NewString()
 	original := nativeCreateRequest(id, environmentUID, testExecutionIdentity())
 	original.SetupScript = proto.String("echo original\n")

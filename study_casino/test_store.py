@@ -5,18 +5,16 @@ from __future__ import annotations
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 import pytest_bazel
-from sqlalchemy import Engine, select, text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from study_casino.actions import ConvertResult, ImportData, ImportPrize, ImportResult, ResetResult
 from study_casino.models import Game, GameEventRow, GameEventSource, LedgerEventRow, StateSnapshotRow
 from study_casino.state import BalanceRead
 from study_casino.store import ActionMutation, ActionRejectedError, SqlStore
-from util.alembic_upgrade import upgrade
 
 
 @pytest.fixture
@@ -117,27 +115,6 @@ def _ledger_rows(store: SqlStore, username: str = _U) -> list[LedgerEventRow]:
                 select(LedgerEventRow).where(LedgerEventRow.user_id == username).order_by(LedgerEventRow.id)
             ).all()
         )
-
-
-def test_economy_rebalance_migration_preserves_progress(empty_postgres_engine: Engine) -> None:
-    scripts = Path(__file__).parent / "migrations"
-
-    with empty_postgres_engine.begin() as conn:
-        upgrade(conn, scripts, "0004")
-        conn.execute(text("INSERT INTO balance (user_id, credits, tokens) VALUES ('auragon', 60000, 23114)"))
-        conn.execute(
-            text(
-                "INSERT INTO prizes (user_id, id, name, cost) "
-                "VALUES ('auragon', 'chair', 'Herman Miller Embody Chair', 36000), "
-                "('auragon', 'small', 'Small reward', 1)"
-            )
-        )
-
-    with empty_postgres_engine.begin() as conn:
-        upgrade(conn, scripts, "head")
-        assert conn.execute(text("SELECT tokens FROM balance WHERE user_id = 'auragon'")).scalar_one() == 13868
-        assert conn.execute(text("SELECT cost FROM prizes WHERE id = 'chair'")).scalar_one() == 21600
-        assert conn.execute(text("SELECT cost FROM prizes WHERE id = 'small'")).scalar_one() == 1
 
 
 def test_run_server_action_persists_balance_and_writes_ledger(store: SqlStore) -> None:

@@ -111,11 +111,11 @@ SELECT session_id FROM session_record WHERE environment_uid = $1 AND environment
 -- Closed detached Sessions cannot reopen; their claims expire at the next sync. Live
 -- Environments retain claims even across a reversible close. Keep the two claim conditions equal.
 -- name: ListOpenSessionClaims :many
-SELECT session_id, execution_identity_name::text AS execution_identity_name, execution_identity_uid::text AS execution_identity_uid FROM session_record
+SELECT session_id, execution_identity_uid::text AS execution_identity_uid FROM session_record
 WHERE environment_deleted_at IS NULL OR (retain_detached_input AND closed_at IS NULL);
 
 -- name: ListEnvironmentSessionClaims :many
-SELECT session_id, execution_identity_name::text AS execution_identity_name, execution_identity_uid::text AS execution_identity_uid FROM session_record
+SELECT session_id, execution_identity_uid::text AS execution_identity_uid FROM session_record
 WHERE environment_uid = $1 AND NOT (environment_deleted_at IS NULL OR (retain_detached_input AND closed_at IS NULL));
 
 -- name: SessionsWatchVersion :one

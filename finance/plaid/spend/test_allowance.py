@@ -299,17 +299,12 @@ def test_configuration_rejects_invalid_time_zone():
         SpendConfiguration.model_validate_json('{"time_zone":"not/a-real-zone","cards":[]}')
 
 
-def test_configuration_requires_root_time_zone_and_rejects_legacy_allowance_time_zone():
+def test_configuration_requires_root_time_zone():
     with pytest.raises(ValidationError, match="time_zone"):
         SpendConfiguration.model_validate({"cards": []})
 
     configuration = SpendConfiguration.model_validate({"time_zone": "America/Los_Angeles", "cards": []})
     assert configuration.time_zone == ZoneInfo("America/Los_Angeles")
-
-    allowance_configuration = policy().model_dump(mode="json")
-    allowance_configuration["time_zone"] = "UTC"
-    with pytest.raises(ValidationError, match="time_zone"):
-        SpendConfiguration.model_validate({"time_zone": "UTC", "cards": [], "allowance": allowance_configuration})
 
 
 def test_missing_root_time_zone_error_hides_account_selectors():

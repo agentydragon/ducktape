@@ -1,0 +1,171 @@
+# Renders the tree Flux reads and publishes it (cluster/rendered/README.md). Dry run:
+# Flux still reads devel, and nothing deploys from the branches this writes.
+#
+# Callers name their job `rendered-manifests`, so the PR check is
+# `rendered-manifests / Result` for a same-repository and a fork pull request alike.
+name: Render manifests
+
+on:
+  workflow_call:
+    secrets:
+      BUILDBUDDY_API_KEY:
+        description: "BuildBuddy remote execution and cache credential"
+        required: true
+    inputs:
+      source_commit:
+        description: "Exact commit to render (defaults to github.sha); a pull request's merge commit"
+        required: false
+        type: string
+        default: ""
+      pr_head_sha:
+        description: "Expected PR head parent when the source commit is a pull request's merge commit"
+        required: false
+        type: string
+        default: ""
+      allow_unsafe_pr_checkout:
+        description: "Opt in to checkout's pull_request_target fork checkout after the caller establishes trust"
+        required: false
+        type: boolean
+        default: false
+      publisher_ref:
+        description: "Ref to run the publisher from (defaults to the source commit); a fork caller passes devel"
+        required: false
+        type: string
+        default: ""
+      render:
+        description: "False reports a passing Result without rendering, for an author the caller does not trust"
+        required: false
+        type: boolean
+        default: true
+
+# A devel render queues behind the one in flight; GitHub keeps only the newest pending
+# run, and the publisher refuses to move the branch backwards. A pull request's newer
+# push replaces its older render.
+concurrency:
+  group: rendered-manifests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_COMMIT: ${{ inputs.source_commit || github.sha }}
+
+jobs:
+  render:
+    name: Render
+    if: inputs.render
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+          # verify-source reads both parents of a pull request's merge commit.
+          fetch-depth: 2
+          allow-unsafe-pr-checkout: ${{ inputs.allow_unsafe_pr_checkout }}
+          # Launcher actions, helpers, rc imports and pins. bb remote checks out the full
+          # commit on the BuildBuddy runner.
+          sparse-checkout: |
+            .github/actions
+            devinfra/bazel
+            devinfra/buildbuddy/ci
+            devinfra/ci
+            nix
+
+      - name: Resolve and verify source revision
+        id: source
+        env:
+          EXPECTED_HEAD_SHA: ${{ inputs.pr_head_sha }}
+        run: python3 devinfra/ci/pr_mergeability.py verify-source
+
+      - name: Install pinned BuildBuddy CLIs
+        run: |
+          python3 devinfra/buildbuddy/ci/install_clis.py \
+            --pins nix/artifact-pins.json --bin-dir "$RUNNER_TEMP/buildbuddy-bin"
+          echo "$RUNNER_TEMP/buildbuddy-bin" >> "$GITHUB_PATH"
+
+      # A pull request's source is its merge commit, whose first parent is the base.
+      - name: Render on BuildBuddy
+        uses: ./.github/actions/bb-remote
+        with:
+          run_from_commit: ${{ steps.source.outputs.sha }}
+          script: python3 -m cluster.rendered.render ${{ github.event_name != 'push' && '--with-first-parent' || '' }}
+
+      # The tars are artifacts of the outer runner invocation, which bb names only in its log.
+      - name: Download rendered trees
+        run: |
+          log="$RUNNER_TEMP/bb-remote-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB.log"
+          invocation=$(grep -om1 'Streaming remote runner logs to: .*/invocation/[0-9a-f-]*' "$log" | sed 's|.*/||')
+          bbapi artifact download "$invocation" '*/rendered-*.tar' --all -o "$RUNNER_TEMP/rendered"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rendered-trees
+          path: ${{ runner.temp }}/rendered/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Holds the write token, so it never runs a fork's code: a fork caller passes
+  # `publisher_ref: devel`. The tars are data, written straight into Git objects.
+  publish:
+    name: Publish
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Every commit, no trees or files: the publisher compares commit ancestry and reads
+      # the few trees it needs on demand. The working tree holds only the publisher.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.publisher_ref || env.SOURCE_COMMIT }}
+          fetch-depth: 0
+          filter: tree:0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            cluster/rendered/
+            cluster/cdk8s/manifest_roots.py
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: rendered-trees
+          path: ${{ runner.temp }}/rendered
+
+      - name: Publish the rendered branch
+        if: github.event_name == 'push'
+        run: >-
+          python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
+          branch --branch rendered --source "$SOURCE_COMMIT"
+
+      - name: Publish the pull request render
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: >-
+          python3 -m cluster.rendered.publish --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
+          pull-request --repository "$GITHUB_REPOSITORY" --number "$NUMBER" --head-source "$SOURCE_COMMIT"
+
+  # The one check to require. A skipped job passes a required check, so requiring
+  # Publish alone would pass a pull request whose render failed.
+  result:
+    name: Result
+    needs: [render, publish]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the render and its publication
+        if: inputs.render && (needs.render.result != 'success' || needs.publish.result != 'success')
+        run: |
+          echo "::error::Rendered manifests were not published (render: ${{ needs.render.result }}, publish: ${{ needs.publish.result }})."
+          exit 1
+      - name: Report that this author gets no render
+        if: "!inputs.render"
+        run: echo "::notice::No rendered manifest diff - this fork's author is not trusted to run without review."
