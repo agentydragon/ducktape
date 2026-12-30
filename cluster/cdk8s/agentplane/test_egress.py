@@ -181,7 +181,10 @@ def test_standing_approvals_never_select_service_authority(staging_manifests: li
     }
     for group in groups:
         settings_group = settings["action_groups"][group]
-        assert settings_group["caller_profile_id"] == caller_profile
+        if group == "history_wait":
+            assert settings_group["caller_profile_id"] == caller_profile
+        else:
+            assert "caller_profile_id" not in settings_group
         assert settings_group["service_profile_id"] == service_profile
 
     # A standing grant selecting service authority for these groups would bypass operator review.
