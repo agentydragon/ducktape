@@ -333,6 +333,13 @@ observed failures:
 2. **It would have finished.** Show that operation completing after the old limit, in
    the failing attempt or in a run that reproduces the same slowness.
 
+A Playwright timeout often means the expected state never came, so treat it as a failed
+expectation until the trace says otherwise. App browser and frontend visual tests save a
+trace for every case in the test's undeclared outputs, with frames, DOM, network and
+console. Read what the page showed when the wait expired. Recording continues through
+teardown, so later frames can show whether the expected state arrived on its own. For a
+suite that saves no trace, add one before arguing about its limit.
+
 This covers every limit: Bazel `size` and `timeout`, test-runner and assertion
 defaults, fixture waits and production deadlines. A pass on retry, a typical duration
 near the limit, or no failures in runs that never passed the old limit proves neither
