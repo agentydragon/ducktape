@@ -826,11 +826,23 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 		"failing watch":       {http.StatusBadGateway, decision.Unavailable, decision.Unavailable},
 		"revoked credential":  {http.StatusForbidden, decision.TokenRejected, decision.TokenRejected},
 		"changed incarnation": {http.StatusForbidden, decision.TokenRejected, decision.TokenRejected},
+		"expired certificate": {http.StatusForbidden, decision.TokenRejected, decision.TokenRejected},
 	} {
 		t.Run(change, func(t *testing.T) {
 			l := newLab(t)
 			upstream, counted := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("allowed")) }))
-			_, client := l.tunnel(t, portOf(upstream), true)
+			proxyTLS := l.proxyClientTLS
+			// x509 validity has whole seconds: this leaves the CONNECT and the first request at least two.
+			expires := time.Now().Add(3 * time.Second).Truncate(time.Second)
+			if change == "expired certificate" {
+				var err error
+				leaf := l.proxyCA.IssueWithValidity(t, l.workload.URI, time.Now().Add(-time.Minute), expires, x509.ExtKeyUsageClientAuth)
+				if proxyTLS, err = leaf.ClientTLSConfig(peertls.EgressProxyURI); err != nil {
+					t.Fatal(err)
+				}
+				proxyTLS.NextProtos = []string{"http/1.1"}
+			}
+			_, client := l.tunnelWith(t, proxyTLS, portOf(upstream), true, "")
 			send := func() int { return tunnelStatus(t, client, portOf(upstream)) }
 			if got := send(); got != 200 {
 				t.Fatalf("initial request=%d", got)
@@ -848,6 +860,9 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 					record.Binding = registration.Pod{Name: "test-replacement-pod", UID: replacement}
 					l.workload.Update(t)
 				}
+			case "expired certificate":
+				// The certificate expires while its tunnel stays open; nothing renews the TLS session.
+				time.Sleep(time.Until(expires) + time.Millisecond)
 			}
 			if got := send(); got != c.status {
 				t.Fatalf("revoked request=%d", got)

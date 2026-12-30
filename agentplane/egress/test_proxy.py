@@ -1,15 +1,15 @@
-"""Black-box tests of the built Go `egress-proxy` process.
+"""Black-box tests of the built Go `egress-proxy` process, for what needs other binaries or `main.go`'s wiring.
 
-A real client goes through the binary to a scripted upstream. The proxy intercepts with a throwaway
-CA the client trusts, verifies the upstream's certificate against a second throwaway CA, takes its
-identity and policy from a real envtest API server, and appends decisions to PostgreSQL. Every
-assertion is on what the client and the upstream actually saw.
+A real client goes through the binary to a scripted upstream: `psql`, gRPC core's proxy support, the egress sidecar,
+two replicas sharing one history, and termination by signal. The proxy intercepts with a throwaway CA the client trusts,
+verifies the upstream's certificate against a second throwaway CA, takes its identity and policy from a real envtest API
+server, and appends decisions to PostgreSQL. Every assertion is on what the client and the upstream actually saw. The
+proxy's own decisions, authentication and protocol handling are tested in Go (`internal/proxy`, `identity/auth`).
 """
 
 from __future__ import annotations
 
 import asyncio
-import datetime
 import http.client
 import io
 import json
@@ -32,14 +32,12 @@ import pytest
 import pytest_bazel
 import yaml
 from aiohttp import web
-from cryptography import x509
 from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s_client
 from more_itertools import one
 from sqlalchemy import create_engine, text
 from tenacity import AsyncRetrying, stop_after_attempt
 
-from agentplane.controlplane.environments.api import environment_service_pb2 as env_pb
 from agentplane.controlplane.environments.testing.controller_site import controller_site
 from agentplane.egress.api import egress_rules_pb2, egress_rules_pb2_grpc
 from agentplane.egress.config_pb2 import DecisionWatchQueues, Postgres, Settings, UpstreamPools
@@ -50,16 +48,9 @@ from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, ENVIRONMENT_CONTROLLER_URI
-from agentplane.policy.api import policy_service_pb2
+from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
-from agentplane.policy.testing.workload_registrations import (
-    Registration,
-    request_registration,
-    request_standing_registration,
-)
 from agentplane.proto.database_pool_pb2 import DatabasePool
-from agentplane.proto.identity_pb2 import Identity
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 from agentplane.testing.retry import exception_attempts
@@ -69,7 +60,6 @@ from agentplane.testing.tls import (
     issue_leaf,
     issue_workload_leaf,
     make_ca,
-    server_tls_context,
     workload_uri,
     write_ca,
 )
@@ -83,23 +73,20 @@ ENVIRONMENT_NAMESPACE = "agentplane-egress-test-environments"
 CREDENTIALS_NAMESPACE = "agentplane-egress-test-credentials"
 UPSTREAM_HOST = "localhost"
 ENVIRONMENT_A = "sb-a"
+# Another ServiceAccount: a caller presents its token, which the sidecar must discard.
 ENVIRONMENT_B = "sb-b"
-BINDING_B = f"{ENVIRONMENT_B}-private-policy"
-# Workload Identities have distinct names from the Pod ServiceAccounts they run beside.
+# The workload Identity has a distinct name from the Pod ServiceAccount it runs beside.
 SUBJECT_A = f"{ENVIRONMENT_A}-identity"
-SUBJECT_B = f"{ENVIRONMENT_B}-identity"
 
 
 @dataclass
 class RecordingUpstream:
-    """HTTP and HTTPS listeners that record every request's method, path, and headers."""
+    """An HTTP listener that records every request's method, path, and headers."""
 
     slow_started: asyncio.Event = field(default_factory=asyncio.Event)
     slow_release: asyncio.Event = field(default_factory=asyncio.Event)
     port: int = 0
-    http_port: int = 0
     requests: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
-    bodies: list[bytes] = field(default_factory=list, repr=False)
 
     async def handle(self, request: web.Request) -> web.Response:
         if request.path == "/public/slow":
@@ -107,23 +94,18 @@ class RecordingUpstream:
             await self.slow_release.wait()
         headers = {k.lower(): v for k, v in request.headers.items()}
         self.requests.append((request.method, request.path_qs, headers))
-        self.bodies.append(await request.read())
         return web.Response(text="upstream ok")
 
 
 @asynccontextmanager
-async def recording_upstream(cert_path: Path, key_path: Path) -> AsyncIterator[RecordingUpstream]:
+async def recording_upstream() -> AsyncIterator[RecordingUpstream]:
     upstream = RecordingUpstream()
     app = web.Application()
     app.router.add_route("*", "/{tail:.*}", upstream.handle)
     runner = web.AppRunner(app)
     await runner.setup()
-    https_site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=server_tls_context(cert_path, key_path))
-    await https_site.start()
+    await web.TCPSite(runner, "127.0.0.1", 0).start()
     upstream.port = one(runner.addresses)[1]
-    http_site = web.TCPSite(runner, "127.0.0.1", 0)
-    await http_site.start()
-    upstream.http_port = one(address[1] for address in runner.addresses if address[1] != upstream.port)
     try:
         yield upstream
     finally:
@@ -187,15 +169,6 @@ def block_history_writes(database_url: str) -> Iterator[None]:
             connection.execute(text("SET LOCAL lock_timeout = '5s'"))
             connection.execute(text("LOCK TABLE egress_decision IN SHARE MODE"))
             yield
-
-
-@dataclass(frozen=True)
-class SeededEnvironment:
-    environment_uid: str
-    pod_uid: str
-    identity_uid: str
-    # The runner's registration, accepted for its Pod.
-    runner: Registration
 
 
 def replica_settings(
@@ -420,10 +393,10 @@ _CONTRACT_PATH = "/google.devtools.build.v1.PublishBuildEvent/PublishBuildToolEv
 BINDING = f"{ENVIRONMENT_A}-{_CONTRACT_CREDENTIAL}"
 
 
-async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_only: bool = False) -> SeededEnvironment:
-    """Workload A's bound Environment and destination tokens. A is bound to a policy that
-    substitutes the contract credential on the contract paths and admits `/public/**` as is. Both
-    Identities are created through `policy`, whose start created `NAMESPACE`."""
+async def seed(server: KubernetesApiServer, policy: PolicyController) -> str:
+    """Workload A's running Environment, and the credential URI its runner's registration was accepted with for its
+    Pod. A is bound to a policy that substitutes the contract credential on the contract path and admits `/public/**`
+    as is. Its Identity is created through `policy`, whose start created `NAMESPACE`."""
     core = k8s_client.CoreV1Api(server.api)
     for namespace in (ENVIRONMENT_NAMESPACE, CREDENTIALS_NAMESPACE):
         await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
@@ -439,10 +412,7 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
             metadata=k8s_client.V1ObjectMeta(name=_CONTRACT_CREDENTIAL), string_data={"key": "contract-secret"}
         ),
     )
-    identities = {
-        name: await policy.create_identity(name=name, description=f"Environment {name} test Identity")
-        for name in (SUBJECT_A, SUBJECT_B)
-    }
+    identity = await policy.create_identity(name=SUBJECT_A, description=f"Environment {SUBJECT_A} test Identity")
     async with policy.client(POLICY_MANAGER_URI) as manager:
         credential = await manager.create_egress_credential(
             _CONTRACT_CREDENTIAL,
@@ -459,7 +429,7 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
                     {
                         "http": {
                             "hosts": [UPSTREAM_HOST],
-                            "paths": ["/contract", "/contract-sse", "/contract-ws", _CONTRACT_PATH],
+                            "paths": [_CONTRACT_PATH],
                             "credentialRef": {"uid": credential.identity.uid},
                         }
                     },
@@ -470,85 +440,10 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
         await manager.create_policy_binding(
             BINDING, {"subject": {"identity": {"name": SUBJECT_A}}, "policySetRefs": [{"name": _CONTRACT_CREDENTIAL}]}
         )
-        await manager.create_policy_set(
-            "environment-b-private-policy",
-            {"grants": [{"http": {"hosts": [UPSTREAM_HOST], "paths": ["/private-b-only"]}}]},
-        )
-        await manager.create_policy_binding(
-            BINDING_B,
-            {"subject": {"identity": {"name": SUBJECT_B}}, "policySetRefs": [{"name": "environment-b-private-policy"}]},
-        )
-    identity_uid = identities[SUBJECT_A].identity.uid
     site = await controller_site(server, policy, ENVIRONMENT_NAMESPACE)
-    if vmi_only:
-        return await seed_vmi(server, policy, identity_uid)
-    environment = await site.create(ENVIRONMENT_A, identity_uid)
-    pod_uid, credential_id = await site.run_pod(environment)
-    async with policy.client(ENVIRONMENT_CONTROLLER_URI) as registrations:
-        current = await registrations.inspect_workload_registration(site.owner(environment))
-        assert current is not None
-        assert current.credential_id == credential_id
-    runner = Registration(
-        current.record_uid, credential_id, workload_uri(ENVIRONMENT_NAMESPACE, ENVIRONMENT_A, credential_id)
-    )
-    return SeededEnvironment(environment_uid=environment.uid, pod_uid=pod_uid, identity_uid=identity_uid, runner=runner)
-
-
-async def seed_vmi(server: KubernetesApiServer, policy: PolicyController, identity_uid: str) -> SeededEnvironment:
-    site = await controller_site(server, policy, ENVIRONMENT_NAMESPACE)
-    # envtest has no KubeVirt. Exercise the interval after VMI binding and before launcher Pod discovery.
-    environment = await site.service.CreateEnvironment(
-        env_pb.CreateEnvironmentRequest(
-            name=ENVIRONMENT_A, spec=await site.vm_spec(), acting_identity_uid=identity_uid
-        ),
-        timeout=10,
-    )
-    owner = policy_service_pb2.WorkloadRegistrationOwner(
-        namespace=ENVIRONMENT_NAMESPACE,
-        name=ENVIRONMENT_A,
-        environment_uid=environment.uid,
-        subject=Identity(name=SUBJECT_A, uid=identity_uid),
-    )
-    unbound = await request_registration(
-        policy, server, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
-    )
-    bound = await request_registration(
-        policy,
-        server,
-        policy_service_pb2.EnsureWorkloadRegistrationRequest(
-            owner=owner, vmi_uid=str(uuid4()), expected_credential_id=unbound.credential_id
-        ),
-    )
-    return SeededEnvironment(environment_uid=environment.uid, pod_uid="", identity_uid=identity_uid, runner=bound)
-
-
-def environment_a_owner(environment_uid: str, identity_uid: str) -> policy_service_pb2.WorkloadRegistrationOwner:
-    return policy_service_pb2.WorkloadRegistrationOwner(
-        namespace=ENVIRONMENT_NAMESPACE,
-        name=ENVIRONMENT_A,
-        environment_uid=environment_uid,
-        subject=Identity(name=SUBJECT_A, uid=identity_uid),
-    )
-
-
-async def register_runner(
-    server: KubernetesApiServer,
-    policy: PolicyController,
-    owner: policy_service_pb2.WorkloadRegistrationOwner,
-    pod_uid: str,
-) -> Registration:
-    """Register a fresh credential for `owner`'s runner and bind it to Pod `pod_uid`, as the Environment Controller does
-    for each Pod it starts."""
-    unbound = await request_registration(
-        policy, server, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
-    )
-    return await request_registration(
-        policy,
-        server,
-        policy_service_pb2.EnsureWorkloadRegistrationRequest(
-            owner=owner, pod_uid=pod_uid, pod_name=owner.name, expected_credential_id=unbound.credential_id
-        ),
-    )
+    environment = await site.create(ENVIRONMENT_A, identity.identity.uid)
+    _, credential_id = await site.run_pod(environment)
+    return workload_uri(ENVIRONMENT_NAMESPACE, ENVIRONMENT_A, credential_id)
 
 
 async def revoke_binding(policy: PolicyController) -> None:
@@ -568,20 +463,11 @@ class Egress:
     policy: PolicyController
     interception_ca: CertificateAuthority
     upstream_ca: CertificateAuthority
-    runtime_ca: CertificateAuthority
     runtime_ca_file: Path
     upstream: RecordingUpstream
     opaque_upstream: AdmissionUpstream
-    environment_uid: str
-    pod_uid: str
-    identity_uid: str
-    runner: Registration
     tmp_path: Path
     database_url: str
-
-    @property
-    def runner_owner(self) -> policy_service_pb2.WorkloadRegistrationOwner:
-        return environment_a_owner(self.environment_uid, self.identity_uid)
 
     @property
     def proxy_listener(self) -> Listener:
@@ -591,19 +477,11 @@ class Egress:
     def svid_url(self) -> str:
         return f"https://localhost:{self.proxy_listener.port}"
 
-    def url(self, path: str) -> str:
-        return f"https://{UPSTREAM_HOST}:{self.upstream.port}{path}"
-
 
 @pytest.fixture
 async def egress(
-    request: pytest.FixtureRequest,
-    tmp_path: Path,
-    history_db_url: str,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
+    tmp_path: Path, history_db_url: str, postgres_admin_url: str, database_names: DatabaseNames
 ) -> AsyncIterator[Egress]:
-    vmi_only = getattr(request, "param", None) == "vmi-only"
     interception_ca = make_ca("agentplane-egress-test-interception")
     upstream_ca = make_ca("agentplane-egress-test-upstream")
     runtime_ca = make_ca("agentplane-egress-test-runtime")
@@ -614,20 +492,19 @@ async def egress(
             NAMESPACE,
             tmp_path / "policy-controller",
             workload_namespace=ENVIRONMENT_NAMESPACE,
-            reconcile=not vmi_only,
             postgres_admin_url=postgres_admin_url,
             database_names=database_names,
         ) as policy,
-        recording_upstream(*issue_leaf(upstream_ca, UPSTREAM_HOST, tmp_path)) as upstream,
+        recording_upstream() as upstream,
         admission_upstream(history_db_url, "CONNECT") as opaque_upstream,
     ):
-        seeded = await seed(api, policy, vmi_only=vmi_only)
+        runner_uri = await seed(api, policy)
         svid_server_directory = tmp_path / "svid-server"
         svid_server_directory.mkdir()
         svid_server = issue_workload_leaf(runtime_ca, EGRESS_PROXY_URI, svid_server_directory, dns_name="localhost")
         client_directory = tmp_path / "runner-client"
         client_directory.mkdir()
-        client_certificate = issue_workload_leaf(runtime_ca, seeded.runner.uri, client_directory)
+        client_certificate = issue_workload_leaf(runtime_ca, runner_uri, client_directory)
         client_tls = ssl.create_default_context(cadata=(runtime_ca.cert_pem + interception_ca.cert_pem).decode())
         client_tls.load_cert_chain(*(str(path) for path in client_certificate))
         runtime_ca_file = write_ca(runtime_ca, tmp_path, "runtime")[0]
@@ -649,59 +526,12 @@ async def egress(
                 policy=policy,
                 interception_ca=interception_ca,
                 upstream_ca=upstream_ca,
-                runtime_ca=runtime_ca,
                 runtime_ca_file=runtime_ca_file,
                 upstream=upstream,
                 opaque_upstream=opaque_upstream,
-                environment_uid=seeded.environment_uid,
-                pod_uid=seeded.pod_uid,
-                identity_uid=seeded.identity_uid,
-                runner=seeded.runner,
                 tmp_path=tmp_path,
                 database_url=history_db_url,
             )
-
-
-def issue_runner_svid(egress: Egress, directory: Path, *, valid_for: datetime.timedelta) -> tuple[Path, Path]:
-    directory.mkdir()
-    return issue_workload_leaf(
-        egress.runtime_ca, egress.runner.uri, directory, dns_name="localhost", valid_for=valid_for
-    )
-
-
-async def rotate_runner_credential(egress: Egress) -> None:
-    """Issue the runner a fresh credential ID for the same Pod: its binding is cleared, then bound again."""
-    await register_runner(egress.api, egress.policy, egress.runner_owner, egress.pod_uid)
-
-
-def proxy_svid_client_context(egress: Egress, certificate: tuple[Path, Path]) -> ssl.SSLContext:
-    context = ssl.create_default_context(cadata=(egress.runtime_ca.cert_pem + egress.interception_ca.cert_pem).decode())
-    context.load_cert_chain(*(str(path) for path in certificate))
-    return context
-
-
-async def svid_request(
-    client: aiohttp.ClientSession,
-    egress: Egress,
-    proxy_tls: ssl.SSLContext,
-    path: str,
-    *,
-    headers: dict[str, str] | None = None,
-    target_url: str | None = None,
-) -> tuple[int, dict[str, str]]:
-    request_options: dict[str, Any] = {"proxy": egress.svid_url, "ssl": proxy_tls, "headers": headers or {}}
-    url = target_url or f"http://{UPSTREAM_HOST}:{egress.upstream.http_port}{path}"
-    async with client.get(url, **request_options) as response:
-        await response.read()
-        return response.status, {name.lower(): value for name, value in response.headers.items()}
-
-
-def rules_credentials(egress: Egress, certificate: tuple[Path, Path]) -> grpc.ChannelCredentials:
-    return grpc.ssl_channel_credentials(
-        root_certificates=egress.runtime_ca.cert_pem,
-        private_key=certificate[1].read_bytes(),
-        certificate_chain=certificate[0].read_bytes(),
-    )
 
 
 async def test_postgres_uses_secret_for_the_matching_role_and_database_through_sidecar(
@@ -821,32 +651,6 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                 assert "canceling statement due to user request" in output
 
 
-async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_description(egress: Egress) -> None:
-    async with grpc.aio.secure_channel(
-        f"localhost:{egress.replica.admin_listener.port}", rules_credentials(egress, egress.client_certificate)
-    ) as channel:
-        client = egress_rules_pb2_grpc.EgressRulesServiceStub(channel)
-        request = egress_rules_pb2.GetRulesRequest()
-        response = await client.GetRules(
-            request, metadata=(("x-agentplane-subject", f"{ENVIRONMENT_NAMESPACE}/{ENVIRONMENT_B}"),), timeout=5
-        )
-        assert response.identity.name == SUBJECT_A
-        credentials = [
-            rule.credential for policy in response.policies for rule in policy.rules if rule.HasField("credential")
-        ]
-        contract = one(credential for credential in credentials if credential.name == _CONTRACT_CREDENTIAL)
-        assert contract.description == "a test credential"
-        assert contract.placeholder == placeholder_of(_CONTRACT_CREDENTIAL)
-        with pytest.raises(grpc.aio.AioRpcError) as failure:
-            await client.GetRules(request, metadata=(("authorization", "Bearer forged"),), timeout=5)
-        assert failure.value.code() == grpc.StatusCode.UNAUTHENTICATED
-        await rotate_runner_credential(egress)
-        with pytest.raises(grpc.aio.AioRpcError) as failure:
-            await client.GetRules(request, timeout=5)
-        assert failure.value.code() == grpc.StatusCode.UNAUTHENTICATED
-    assert not egress.upstream.requests
-
-
 async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credentials(egress: Egress) -> None:
     caller_token = await egress.api.workload_token(
         ServiceAccountRef(namespace=ENVIRONMENT_NAMESPACE, name=ENVIRONMENT_B), ["ignored-caller-token"]
@@ -880,181 +684,11 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
     assert not egress.upstream.requests
 
 
-async def test_rules_grpc_refuses_forged_and_expired_clients(egress: Egress) -> None:
-    uri = egress.runner.uri
-    forged_directory = egress.tmp_path / "forged-rules-client"
-    forged_directory.mkdir()
-    forged = issue_workload_leaf(make_ca("untrusted-runner-ca"), uri, forged_directory)
-    expired = issue_runner_svid(
-        egress, egress.tmp_path / "expired-rules-client", valid_for=datetime.timedelta(milliseconds=100)
-    )
-    expires = x509.load_pem_x509_certificate(expired[0].read_bytes()).not_valid_after_utc
-    remaining = expires - datetime.datetime.now(datetime.UTC)
-    if remaining >= datetime.timedelta(0):
-        await asyncio.sleep(remaining.total_seconds() + 0.01)
-    for certificate in (forged, expired):
-        async with grpc.aio.secure_channel(
-            f"localhost:{egress.replica.admin_listener.port}", rules_credentials(egress, certificate)
-        ) as channel:
-            with pytest.raises(grpc.aio.AioRpcError) as failure:
-                await egress_rules_pb2_grpc.EgressRulesServiceStub(channel).GetRules(
-                    egress_rules_pb2.GetRulesRequest(), timeout=5
-                )
-            assert failure.value.code() == grpc.StatusCode.UNAVAILABLE
-    assert not egress.upstream.requests
-
-
-async def test_svid_listener_maps_live_environment_and_ignores_forged_subject_header(egress: Egress) -> None:
-    async with aiohttp.ClientSession() as client:
-        status, _ = await svid_request(client, egress, egress.client_tls, "/public/svid")
-        assert status == 200
-        status, headers = await svid_request(
-            client,
-            egress,
-            egress.client_tls,
-            "/private-b-only",
-            headers={"X-Agentplane-Subject": f"{ENVIRONMENT_NAMESPACE}/{ENVIRONMENT_B}"},
-        )
-    assert status == 403, headers
-    assert json.loads(headers["x-agentplane-egress"])["reason"] == "no-rule"
-    assert [path for _, path, _ in egress.upstream.requests] == ["/public/svid"]
-
-
-@pytest.mark.parametrize("revocation", ["cleared", "rotated"])
-async def test_svid_listener_rejects_a_revoked_runner_credential(egress: Egress, revocation: str) -> None:
-    if revocation == "rotated":
-        await rotate_runner_credential(egress)
-    else:
-        # The owner clearing its binding revokes the credential.
-        await request_registration(
-            egress.policy, egress.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=egress.runner_owner)
-        )
-    async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, egress.client_tls, "/public/revoked")
-    assert status == 403, headers
-    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
-    assert not egress.upstream.requests
-
-
-async def test_svid_listener_rejects_removed_and_replaced_environment_credentials(egress: Egress) -> None:
-    """The old certificate loses access when its registration is revoked, even across name reuse."""
-    site = await controller_site(egress.api, egress.policy, ENVIRONMENT_NAMESPACE)
-    target = env_pb.CreateEnvironmentResponse(name=ENVIRONMENT_A, uid=egress.environment_uid)
-    async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, egress.client_tls, "/public/running")
-    assert status == 200, headers
-
-    await site.remove(target)
-    async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, egress.client_tls, "/public/removed")
-    assert status == 403, headers
-    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
-
-    replacement = await site.create(ENVIRONMENT_A, egress.identity_uid)
-    assert replacement.uid != egress.environment_uid
-    await site.run_pod(replacement)
-    async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, egress.client_tls, "/public/replaced")
-    assert status == 403, headers
-    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
-    assert [path for _, path, _ in egress.upstream.requests] == ["/public/running"]
-
-
-async def test_untrusted_workload_token_header_is_not_forwarded(egress: Egress) -> None:
-    async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(
-            client,
-            egress,
-            egress.client_tls,
-            "/public/untrusted-header",
-            headers={"X-Agentplane-Workload-Token": "attacker-controlled token"},
-        )
-    assert status == 200, headers
-    assert len(egress.upstream.requests) == 1
-    _, path, forwarded_headers = egress.upstream.requests[0]
-    assert path == "/public/untrusted-header"
-    assert "x-agentplane-workload-token" not in forwarded_headers
-
-
-STANDING_REGISTRATION = "standing-a"
-
-
-async def test_a_standing_registration_authenticates_its_subject_without_a_pod(egress: Egress) -> None:
-    """A registration with no owner and no binding proves its subject alone: it reaches that subject's rules,
-    no forwarded Pod token binds to it, and revoking the registration revokes it."""
-    owner = policy_service_pb2.StandingWorkloadRegistration(
-        namespace=ENVIRONMENT_NAMESPACE, name=STANDING_REGISTRATION, declaration_uid=str(uuid4())
-    )
-    standing = await request_standing_registration(egress.policy, egress.api, owner, identity_name=SUBJECT_A)
-    directory = egress.tmp_path / "standing-client"
-    directory.mkdir()
-    proxy_tls = proxy_svid_client_context(
-        egress, issue_workload_leaf(egress.runtime_ca, standing.uri, directory, dns_name="localhost")
-    )
-    async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/standing")
-        assert status == 200, headers
-        status, headers = await svid_request(
-            client,
-            egress,
-            proxy_tls,
-            "/public/standing-with-untrusted-token",
-            headers={"X-Agentplane-Workload-Token": "attacker-controlled token"},
-        )
-        assert status == 200, headers
-        assert "x-agentplane-workload-token" not in egress.upstream.requests[-1][2]
-
-        async with egress.policy.client(POLICY_MANAGER_URI) as provider:
-            await provider.revoke_standing_registration(owner, record_uid=standing.record_uid)
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/pruned")
-    assert status == 403, headers
-    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
-    assert [path for _, path, _ in egress.upstream.requests] == [
-        "/public/standing",
-        "/public/standing-with-untrusted-token",
-    ]
-    # Both authenticated decisions name the subject and no Pod.
-    async for attempt in exception_attempts(timeout=10, interval=0.05):
-        with attempt:
-            assert await asyncio.to_thread(_source_pod_uids, egress.database_url, SUBJECT_A) == [None, None]
-
-
-@pytest.mark.parametrize("egress", ["vmi-only"], indirect=True)
-async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
-    """A bound incarnation authenticates only once its owner has named the Pod it runs in: a VM's registration
-    accepted for its VMI before its launcher Pod is named proves no Pod."""
-    async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, egress.client_tls, "/public/no-pod")
-    assert status == 403, headers
-    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
-    assert not egress.upstream.requests
-
-
-async def test_svid_certificate_expiry_denies_requests_inside_an_open_connect_tunnel(egress: Egress) -> None:
-    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client", valid_for=datetime.timedelta(seconds=3))
-    proxy_tls = proxy_svid_client_context(egress, certificate)
-    expires = x509.load_pem_x509_certificate(certificate[0].read_bytes()).not_valid_after_utc
-    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=1)) as client:
-        status, _ = await svid_request(
-            client, egress, proxy_tls, "/public/before-expiry", target_url=egress.url("/public/before-expiry")
-        )
-        assert status == 200
-        remaining = expires - datetime.datetime.now(datetime.UTC)
-        if remaining >= datetime.timedelta(0):
-            await asyncio.sleep(remaining.total_seconds() + 0.01)
-        status, headers = await svid_request(
-            client, egress, proxy_tls, "/public/after-expiry", target_url=egress.url("/public/after-expiry")
-        )
-    assert status == 403, headers
-    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
-    assert [path for _, path, _ in egress.upstream.requests] == ["/public/before-expiry"]
-
-
 @asynccontextmanager
 async def recording_grpc_upstream(
-    keypair: tuple[bytes, bytes] | None, *, finished: asyncio.Event
+    keypair: tuple[bytes, bytes], *, finished: asyncio.Event
 ) -> AsyncIterator[tuple[int, asyncio.Queue[tuple[tuple[str, str], ...]]]]:
-    """A gRPC server recording the metadata of a bidirectional call: TLS with a keypair, else plaintext."""
+    """A TLS gRPC server recording the metadata of a bidirectional call."""
     requests: asyncio.Queue[tuple[tuple[str, str], ...]] = asyncio.Queue()
 
     async def stream(request_iterator: AsyncIterator[bytes], context: grpc.aio.ServicerContext) -> AsyncIterator[bytes]:
@@ -1080,11 +714,7 @@ async def recording_grpc_upstream(
             ),
         )
     )
-    port = (
-        server.add_insecure_port("127.0.0.1:0")
-        if keypair is None
-        else server.add_secure_port("127.0.0.1:0", grpc.ssl_server_credentials([(keypair[1], keypair[0])]))
-    )
+    port = server.add_secure_port("127.0.0.1:0", grpc.ssl_server_credentials([(keypair[1], keypair[0])]))
     await server.start()
     try:
         yield port, requests
@@ -1094,13 +724,6 @@ async def recording_grpc_upstream(
 
 def read_keypair(cert_path: Path, key_path: Path) -> tuple[bytes, bytes]:
     return cert_path.read_bytes(), key_path.read_bytes()
-
-
-async def test_health_reports_ready_only_once_the_tunnel_accepts(egress: Egress) -> None:
-    """Readiness gates every Service this Pod backs, and the tunnel is the one that carries traffic."""
-    _, writer = await asyncio.open_connection("localhost", egress.proxy_listener.port, ssl=egress.client_tls)
-    writer.close()
-    await writer.wait_closed()
 
 
 @asynccontextmanager
@@ -1192,24 +815,10 @@ WHERE subject_identity = :name
 """)
 
 
-_SUBJECT_SOURCE_PODS = text("""
-SELECT source_pod_uid FROM egress_decision
-WHERE subject_identity = :name
-""")
-
 _UNAVAILABLE_DECISIONS = text("""
 SELECT count(*) FROM egress_decision
 WHERE reason = 'unavailable' AND host = :host AND method = :method
 """)
-
-
-def _source_pod_uids(database_url: str, subject: str) -> list[str | None]:
-    """The source Pod UIDs the subject's decisions recorded in the shared history."""
-    with ExitStack() as stack:
-        engine = create_engine(database_url)
-        stack.callback(engine.dispose)
-        with engine.connect() as connection:
-            return [row.source_pod_uid for row in connection.execute(_SUBJECT_SOURCE_PODS, {"name": subject})]
 
 
 def _decisions_of(database_url: str, subject: str) -> list[tuple[UUID, str, str | None]]:
@@ -1374,18 +983,18 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
             postgres_admin_url=postgres_admin_url,
             database_names=database_names,
         ) as second_policy,
-        recording_upstream(*issue_leaf(ca, UPSTREAM_HOST, tmp_path)) as upstream,
+        recording_upstream() as upstream,
     ):
         # The replicas have independent live Environment objects and client SVIDs, under the same test root.
-        seeded = [await seed(first_api, first_policy), await seed(second_api, second_policy)]
+        runner_uris = [await seed(first_api, first_policy), await seed(second_api, second_policy)]
         server_directory = tmp_path / "replica-proxy-server"
         server_directory.mkdir()
         server_certificate = issue_workload_leaf(ca, EGRESS_PROXY_URI, server_directory, dns_name="localhost")
         client_contexts = []
-        for index, environment in enumerate(seeded):
+        for index, runner_uri in enumerate(runner_uris):
             directory = tmp_path / f"replica-client-{index}"
             directory.mkdir()
-            certificate = issue_workload_leaf(ca, environment.runner.uri, directory)
+            certificate = issue_workload_leaf(ca, runner_uri, directory)
             context = client_tls_context(ca)
             context.load_cert_chain(*(str(path) for path in certificate))
             client_contexts.append(context)
@@ -1432,7 +1041,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                 denied_reason: str | None = None,
             ) -> None:
                 async with client.get(
-                    f"http://{UPSTREAM_HOST}:{upstream.http_port}/public/{path}",
+                    f"http://{UPSTREAM_HOST}:{upstream.port}/public/{path}",
                     proxy=f"https://localhost:{replica.proxy_listener.port}",
                     ssl=context,
                     trace_request_ctx={"port": replica.proxy_listener.port},
@@ -1499,7 +1108,7 @@ async def test_go_proxy_finishes_an_admitted_request_after_sigterm(egress: Egres
 
         async def slow_status() -> int:
             async with client.get(
-                f"http://{UPSTREAM_HOST}:{upstream.http_port}/public/slow", proxy=egress.svid_url, ssl=egress.client_tls
+                f"http://{UPSTREAM_HOST}:{upstream.port}/public/slow", proxy=egress.svid_url, ssl=egress.client_tls
             ) as response:
                 await response.read()
                 return response.status
@@ -1524,141 +1133,9 @@ async def test_go_proxy_finishes_an_admitted_request_after_sigterm(egress: Egres
     assert len(upstream.requests) == 1
 
 
-async def test_header_substitution(egress: Egress) -> None:
-    async with (
-        aiohttp.ClientSession() as client,
-        client.get(
-            egress.url("/contract"),
-            proxy=egress.svid_url,
-            ssl=egress.client_tls,
-            headers={"x-buildbuddy-api-key": placeholder_of(_CONTRACT_CREDENTIAL)},
-        ) as response,
-    ):
-        assert response.status == 200
-        await response.read()
-    assert one(egress.upstream.requests)[2]["x-buildbuddy-api-key"] == "contract-secret"
-    assert "proxy-authorization" not in one(egress.upstream.requests)[2]
-
-
-async def test_real_binding_revocation_denies_the_next_connection(egress: Egress) -> None:
-    async with aiohttp.ClientSession() as client:
-
-        async def request_status() -> int:
-            try:
-                async with client.get(
-                    egress.url("/contract"),
-                    proxy=egress.svid_url,
-                    ssl=egress.client_tls,
-                    headers={"x-buildbuddy-api-key": placeholder_of(_CONTRACT_CREDENTIAL)},
-                ) as response:
-                    await response.read()
-                    return response.status
-            except aiohttp.ClientHttpProxyError as error:
-                return error.status
-
-        assert await request_status() == 200
-        await revoke_binding(egress.policy)
-        async for attempt in exception_attempts(timeout=10, interval=0.05):
-            with attempt:
-                assert await request_status() == 403
-        before = len(egress.upstream.requests)
-        assert await request_status() == 403
-        assert len(egress.upstream.requests) == before
-
-
-async def test_incremental_sse_and_websocket(egress: Egress) -> None:
-    finish = asyncio.Event()
-
-    async def sse(request: web.Request) -> web.StreamResponse:
-        response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
-        await response.prepare(request)
-        await response.write(b"data: first\n\n")
-        await finish.wait()
-        await response.write_eof()
-        return response
-
-    async def websocket(request: web.Request) -> web.WebSocketResponse:
-        response = web.WebSocketResponse()
-        await response.prepare(request)
-        async for message in response:
-            assert message.type is aiohttp.WSMsgType.TEXT
-            await response.send_str(f"upstream:{message.data}")
-        return response
-
-    app = web.Application()
-    app.router.add_get("/contract-sse", sse)
-    app.router.add_get("/contract-ws", websocket)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(
-        runner,
-        "127.0.0.1",
-        0,
-        ssl_context=server_tls_context(*issue_leaf(egress.upstream_ca, UPSTREAM_HOST, egress.tmp_path)),
-    )
-    await site.start()
-    port = one(runner.addresses)[1]
-    try:
-        async with aiohttp.ClientSession() as client:
-            async with client.get(
-                f"https://{UPSTREAM_HOST}:{port}/contract-sse", proxy=egress.svid_url, ssl=egress.client_tls
-            ) as response:
-                assert response.status == 200
-                async with asyncio.timeout(5):
-                    assert await response.content.readline() == b"data: first\n"
-                # The server is still waiting here: completion cannot explain the read.
-                assert not finish.is_set()
-                finish.set()
-                await response.read()
-            async with client.ws_connect(
-                f"https://{UPSTREAM_HOST}:{port}/contract-ws", proxy=egress.svid_url, ssl=egress.client_tls
-            ) as websocket_client:
-                await websocket_client.send_str("first")
-                async with asyncio.timeout(5):
-                    assert (await websocket_client.receive()).data == "upstream:first"
-                await websocket_client.send_str("second")
-                async with asyncio.timeout(5):
-                    assert (await websocket_client.receive()).data == "upstream:second"
-    finally:
-        finish.set()
-        await runner.cleanup()
-
-
-async def test_denial_has_zero_upstream_tcp_accepts(egress: Egress) -> None:
-    accepted: list[asyncio.StreamWriter] = []
-    observed = asyncio.Event()
-
-    async def accept(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        accepted.append(writer)
-        observed.set()
-        writer.close()
-        await writer.wait_closed()
-
-    # Plain raw TCP sees accepts even if the proxy would fail its subsequent TLS
-    # handshake. Counting aiohttp handlers would miss this security boundary.
-    async with await asyncio.start_server(accept, "127.0.0.1", 0) as upstream:
-        port = upstream.sockets[0].getsockname()[1]
-        async with (
-            aiohttp.ClientSession() as client,
-            client.get(
-                f"https://{UPSTREAM_HOST}:{port}/not-admitted", proxy=egress.svid_url, ssl=egress.client_tls
-            ) as response,
-        ):
-            assert response.status == 403
-            await response.read()
-        assert accepted == []
-        # Positive control proves the accept counter is attached to a live socket.
-        _, writer = await asyncio.open_connection("127.0.0.1", port)
-        async with asyncio.timeout(5):
-            await observed.wait()
-        writer.close()
-        await writer.wait_closed()
-        assert len(accepted) == 1
-
-
-@pytest.mark.parametrize("tls", [True, False], ids=["tls-h2", "h2c"])
-async def test_interactive_grpc_before_eof(egress: Egress, monkeypatch: pytest.MonkeyPatch, tls: bool) -> None:
-    keypair = read_keypair(*issue_leaf(egress.upstream_ca, UPSTREAM_HOST, egress.tmp_path)) if tls else None
+async def test_interactive_grpc_before_eof(egress: Egress, monkeypatch: pytest.MonkeyPatch) -> None:
+    """gRPC core's `https_proxy` support reaches a TLS upstream through the sidecar and the proxy."""
+    keypair = read_keypair(*issue_leaf(egress.upstream_ca, UPSTREAM_HOST, egress.tmp_path))
     finished = asyncio.Event()
     async with (
         recording_grpc_upstream(keypair, finished=finished) as (port, requests),
@@ -1670,20 +1147,11 @@ async def test_interactive_grpc_before_eof(egress: Egress, monkeypatch: pytest.M
             )
         ) as sidecar,
     ):
-        monkeypatch.setenv(
-            "https_proxy" if tls else "grpc_proxy",
-            f"http://{sidecar.proxy_listener.host}:{sidecar.proxy_listener.port}",
-        )
+        monkeypatch.setenv("https_proxy", f"http://{sidecar.proxy_listener.host}:{sidecar.proxy_listener.port}")
         monkeypatch.setenv("no_proxy", "")
-        channel = (
-            grpc.aio.secure_channel(
-                f"{UPSTREAM_HOST}:{port}",
-                grpc.ssl_channel_credentials(root_certificates=egress.interception_ca.cert_pem),
-            )
-            if tls
-            else grpc.aio.insecure_channel(f"{UPSTREAM_HOST}:{port}")
-        )
-        async with channel:
+        async with grpc.aio.secure_channel(
+            f"{UPSTREAM_HOST}:{port}", grpc.ssl_channel_credentials(root_certificates=egress.interception_ca.cert_pem)
+        ) as channel:
             call = channel.stream_stream(
                 _CONTRACT_PATH, request_serializer=lambda value: value, response_deserializer=lambda value: value
             )(metadata=(("x-buildbuddy-api-key", placeholder_of(_CONTRACT_CREDENTIAL)),), timeout=10)

@@ -50,15 +50,10 @@ py_library(
     name = "workload_registrations",
     srcs = ["workload_registrations.py"],
     deps = [
-        ":policy_controller_process",
-        "//agentplane/net/peertls:config",
-        "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
-        "//agentplane/testing:retry",
         "//agentplane/testing:tls",
         "@pypi//kubernetes_asyncio",
-        "@pypi//protobuf",
     ],
 )
 
