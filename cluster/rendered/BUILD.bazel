@@ -55,6 +55,7 @@ py_library(
     srcs = ["publish.py"],
     deps = [
         ":pins",
+        ":trailer",
         "//cluster/cdk8s:manifest_roots",
         "@pypi//pygit2",
         "@pypi//pygithub",
@@ -119,4 +120,10 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
+)
+
+py_library(
+    name = "trailer",
+    srcs = ["trailer.py"],
+    visibility = ["//cluster/exporters/rendered_branch_lag:__pkg__"],
 )
