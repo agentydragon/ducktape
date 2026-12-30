@@ -419,6 +419,13 @@ def test_service_action_groups_scope_endpoints_and_egress(
         for endpoint in rule.get("fromEndpoints", [])
     )
     assert admits_itself == (group_key == actions.ACTIONS_GROUP)
+    threads_chart = Chart(scratch_app, "threads-test", disable_resource_name_hashes=True)
+    threads.Threads(threads_chart, "threads", env, callers=[])
+    # A receiver lets the Action Service run its Actions as their caller only while their group is on.
+    assert ("service_delegation" in settings) == (group_key == actions.ACTIONS_GROUP)
+    assert ("service_delegation" in mounted_settings.threads(threads_chart.to_json())) == (
+        group_key == actions.THREADS_GROUP
+    )
     assert actions.session_dispatcher_delegation_enabled(env) == (group_key == actions.SESSIONS_GROUP)
     assert bool(actions.history_service_callers(env)) == (
         group_key in {actions.HISTORY_GROUP, actions.HISTORY_WAIT_GROUP}

@@ -645,9 +645,9 @@ no direct service-reader or bearer role, and its effective Identity still needs 
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before
 enabling it or deploying a sampler client that calls these methods.
 
-The service always admits its own SVID on its own API for the `grpc` executor: reflection, and
-`QueryActionRequests` with Action provenance as the request's caller or, under an Action Service profile, as
-itself, a reader of every request.
+The service always admits its own SVID to reflection on its own API, for the `grpc` executor. When
+`service_delegation` names that SVID, it also admits it to each Action method: with Action provenance as the
+request's caller or, under an Action Service profile, as itself, a reader of every request.
 
 These settings require the listener's SPIFFE client trust and default to no service grants.
 Receiver settings no longer accept `reader_accounts` or `connection_delegation_actor`; Connection

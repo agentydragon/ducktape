@@ -10,6 +10,7 @@ package agentplane.action_service.config;
 // which would otherwise cover every API message.
 import "agentplane/action_service/api/execution_profile_mode.proto";
 import "agentplane/action_service/api/executor_kind.proto";
+import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
@@ -58,6 +59,11 @@ message Settings {
     id: "settings.subscription_dispatcher"
     message: "subscription_dispatcher must present the Actions SVID to spiffe://agentplane/session-dispatcher"
     expression: "!has(this.subscription_dispatcher) || this.subscription_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.subscription_dispatcher.tls.client_uri)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.service_delegation"
+    message: "service_delegation names no methods: the Action Service delegates only its Action methods"
+    expression: "!has(this.service_delegation) || this.service_delegation.methods.size() == 0"
   };
 
   // The single gRPC listener; its spiffe auth admits service and workload SVIDs.
@@ -145,6 +151,10 @@ message Settings {
     pattern: "^[a-z][a-z0-9_-]*$"
     max_len: 200
   }];
+
+  // Services that may call this API's Action methods as an Identity: the Action Service itself, when a grpc_endpoints
+  // peer mounts it. Absent, none may.
+  agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 41;
 }
 
 message LinkageTiming {
