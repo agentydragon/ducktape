@@ -501,23 +501,6 @@ spec:
     name: seaweedfs
     namespace: seaweedfs
 ---
-apiVersion: seaweed.seaweedfs.com/v1
-kind: S3Credentials
-metadata:
-  name: langfuse-archive
-  namespace: langfuse
-spec:
-  identityRef:
-    name: langfuse-archive
-  reclaimPolicy: Delete
-  seaweedRef:
-    name: seaweedfs
-    namespace: seaweedfs
-  secretRef:
-    accessKeyField: AWS_ACCESS_KEY_ID
-    name: langfuse-archive-s3-credentials
-    secretKeyField: AWS_SECRET_ACCESS_KEY
----
 apiVersion: v1
 kind: ConfigMap
 metadata:
