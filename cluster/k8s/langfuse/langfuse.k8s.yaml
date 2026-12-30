@@ -502,7 +502,7 @@ metadata:
   name: langfuse-archive
   namespace: langfuse
 spec:
-  reclaimPolicy: Retain
+  reclaimPolicy: Delete
   seaweedRef:
     name: seaweedfs
     namespace: seaweedfs
@@ -515,7 +515,7 @@ metadata:
 spec:
   identityRef:
     name: langfuse-archive
-  reclaimPolicy: Retain
+  reclaimPolicy: Delete
   seaweedRef:
     name: seaweedfs
     namespace: seaweedfs
