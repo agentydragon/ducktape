@@ -10,8 +10,8 @@ cursor measures that failure.
 
 Changing the timer alone can't distinguish these cases. The
 [staging settings](../../../cluster/cdk8s/agentplane/control_plane_workload.py)
-delay a lone update by 2 s, yet updates every 2.1 s can each prompt the agent.
-The 10 s limit bounds batching time. It doesn't bound a tool wait or time to
+allow 2 s of quiet for default entries and 15 s for routine CI. The respective
+10 s and 30 s caps bound batching time. Neither bounds a tool wait or time to
 action. See the [replay](README.md#timing-replay) for why even a longer
 cooldown can produce more prompts.
 

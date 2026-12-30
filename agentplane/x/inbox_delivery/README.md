@@ -16,7 +16,7 @@ bbr test --config=rbe //agentplane/x/inbox_delivery:test_replay
 
 ## Timing replay
 
-[main.py](main.py) replays 30 events 2.05 seconds apart (just outside the staging
+[main.py](main.py) replays 30 events 2.05 seconds apart (just outside the original
 quiet window), and 25 arrivals from one public PR's CI, rounded to relative
 100 ms offsets. Only the timings are recorded. The fast worker reads and
 acknowledges immediately and works for 500 ms per prompt.
@@ -29,7 +29,7 @@ delays across insertion points, not production percentiles.
 
 | Policy            | Storm prompts | Storm p95 read | Recorded prompts | Recorded p95 read |
 | ----------------- | ------------: | -------------: | ---------------: | ----------------: |
-| Current debounce  |            30 |         3.90 s |               15 |            3.60 s |
+| Original debounce |            30 |         3.90 s |               15 |            3.60 s |
 | 5 s quiet window  |             6 |         9.70 s |               12 |            9.50 s |
 | Also wait for ack |            30 |         3.90 s |               15 |            3.60 s |
 | 5 s cooldown      |            13 |         4.70 s |               17 |            4.30 s |
@@ -39,7 +39,7 @@ delays across insertion points, not production percentiles.
 | Budgeted bypass   |            15 |         4.75 s |               17 |            3.60 s |
 | 10 s cooldown     |             7 |         9.50 s |               14 |            9.10 s |
 
-Current debounce and ack take two seconds to send the first prompt in both
+Original debounce and ack take two seconds to send the first prompt in both
 base traces. With 5 s of quiet, both traces reach the 10 s cap before the
 first send. The others send immediately. A fast worker can be idle between every pair
 of updates. Even the 5 s cooldown produces **more** prompts on the recorded trace
@@ -65,12 +65,10 @@ the last send). The longer quiet window trades prompt count for correction
 latency. The arrival-only export mixes all sources. The [CI-only comparison](#which-delay-to-target)
 needs a category alongside each gap.
 
-For a follow-up, give each subscription a bounded quiet window and maximum
-wait. Let the agent request longer CI batching within those bounds. Schedule
-the earliest deadline, then combine pending updates into one prompt. If an
-authorized operator edit is due at 3 s and CI at 5 s, send at 3 s with the
-edit first and a compact CI snapshot. New CI arrivals must never postpone
-the edit. Compare that policy with an idle shortcut on the same inputs.
+Dispatcher now uses two classes. If an operator edit is due at 3 s and
+CI at 15 s, send at 3 s with both. New CI arrivals cannot postpone the
+edit. [Test an idle wake](../../plans/notice_delivery.md#what-to-try-first)
+separately from a change to the deadlines.
 
 Vary the [prompt contents](prior_art.md#experiment-vary-content-before-timing)
 independently. Measure prompts per burst and whether the worker changes
@@ -78,24 +76,58 @@ course before acting. Showing only a CI summary can still hide a correction.
 
 ## Which delay to target
 
-In a seven-day replay, extending the quiet window **only for CI** reduced
-prompt count by 10% for the fast worker and 16% for the slow worker. Giving
-every source the longer wait saved more prompts but delayed Thread changes.
+In a seven-day replay, moving CI from 5 s to 15 s of quiet cut prompts by
+**23% for the fast worker and 21% for the slow worker**. Compared with the
+original policy, the reductions were 31% and 34%. Thread read p95 held steady
+or improved, but CI read p95 reached about half a minute.
 
-| Slow worker policy         | Prompts per 100 entries | Thread read p95 | Thread reads over 10 s |
-| -------------------------- | ----------------------: | --------------: | ---------------------: |
-| Current                    |                    58.7 |          5.23 s |                     0% |
-| Wait for ack up to the cap |                    49.9 |          4.96 s |                  0.06% |
-| 5 s quiet for all          |                    42.6 |          7.63 s |                  2.62% |
-| 5 s quiet for CI only      |                    49.0 |          4.94 s |                     0% |
+| Quiet / cap for CI             | Fast prompts/100 | Slow prompts/100 | Slow Thread read p95 | Slow CI read p95 |
+| ------------------------------ | ---------------: | ---------------: | -------------------: | ---------------: |
+| Original 2 s / 10 s, one class |            58.67 |            58.67 |               5.23 s |           7.56 s |
+| 5 s / 10 s                     |            52.78 |            49.19 |               4.97 s |          10.37 s |
+| 15 s / 30 s                    |            40.49 |            38.71 |               4.50 s |          31.56 s |
 
-These are simulated reads on recorded arrivals. Keep the gap export's 60 s
-clamp. Classify CI by the event keys in [notice sources](notice_sources.sql)
-and score actual Thread post and edit positions, excluding lifecycle events.
-For the CI-only variant, consider entries beyond both the covered and
-acknowledged cursors. Take the earliest of three deadlines: 5 s after the
-newest CI entry, 2 s after the newest other entry and 10 s after the oldest
-pending entry. Ignore absent categories. Send a single prompt for the batch.
+These are simulated prompts per 100 deliveries and delays to first read.
+Dispatcher actually prepared 58.6 notices per 100 deliveries under the original
+policy that week. The comparison uses the same arrivals for all rows: 36,147
+deliveries across 100 mailboxes, including 1,644 Thread posts and edits.
+The slow worker reads 2 s into each 8 s turn and acknowledges 3 s later.
+In a separate comparison on these arrivals, giving **all** traffic 5 s of
+quiet raised slow Thread read p95 to 7.63 s and put 2.62% over 10 s.
+
+The table used a separate replay with a category alongside each gap.
+The gap-only CLI cannot recover these categories. To repeat it:
+
+1. Keep the 60 s gap clamp. Classify CI by the event keys in
+   [notice sources](notice_sources.sql). Score actual Thread posts and edits,
+   excluding lifecycle events.
+2. Start after both the covered and acknowledged cursors. For each nonempty
+   class take the earlier of newest plus quiet and oldest plus cap. Use 2 s / 10 s
+   for non-CI. In the original row treat everything as one class.
+3. Send one prompt covering both classes at the earliest deadline. Recompute
+   on arrival, acknowledgement and timer expiry.
+
+**Classification limit:** the historical CI category included failures and
+omitted workflow jobs. [GitHub Observer](https://github.com/agentydragon/ducktape/pull/29411)
+only opts routine updates into batching. The replay cannot establish live
+savings or failure latency.
+
+### Measure after rollout
+
+After a full day with both services on the new policy, use the stored
+`mailbox_delivery.batchable` flag. Replay all three policies on the same
+arrivals. Compare with prepared notices per 100 deliveries from the
+[notice cursor ranges](notice_sources.sql). Split notices into default only,
+batchable only and mixed so a combined prompt counts once. For ongoing
+metrics, count deliveries by class and notices by that split, and record
+batch size and oldest pending age by class. Keep Session and PR IDs out of labels.
+
+Measure [idle time waiting for a useful result](../../plans/notice_delivery.md#what-to-try-first)
+separately from end-to-end delay. For Thread edits and failures report first
+read p95, fraction over 10 s and unmatched counts separately. Identify failures
+from authoritative outcomes; a default-class entry alone cannot tell you this.
+
+### From notice to first read
 
 **Observed reads took longer.** In a separate seven-day window, matching
 Thread deliveries to notices, sampler admissions and successful self-reads
@@ -278,7 +310,7 @@ both cursors. An acknowledgement covers the read snapshot, never the later tail.
 Append and read at the same time include that entry. Recheck after acknowledgements
 and timer expiry. Every prompt costs a worker turn, even an empty read.
 
-- **Debounce** models [current timing](../../controlplane/session_dispatcher/internal/store/mailbox_notice.go):
+- **Debounce** models [default-class timing](../../controlplane/session_dispatcher/internal/store/mailbox_notice.go):
   earlier of 2 s after newest and 10 s after oldest unannounced entry.
   **Ack** waits until that same cap if a previous notice still lacks an ack.
 - **Cooldown** spaces prompts by `gap` from the previous send. **Burst** keeps
