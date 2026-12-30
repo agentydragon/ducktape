@@ -191,7 +191,8 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert list(receiver.volume_managers) == [ACTIONS_URI]
     assert list(receiver.direct_creators) == [ACTIONS_URI]
     assert list(receiver.service_deleters) == [ACTIONS_URI]
-    assert list(receiver.storage_pool_writers) == [CROSSPLANE_PROVIDER_AGENTPLANE_URI]
+    assert set(receiver.storage_pool_writers) == {CROSSPLANE_PROVIDER_AGENTPLANE_URI, ACTIONS_URI}
+    assert list(receiver.identity_binders) == [ACTIONS_URI]
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.HasField("service_delegation")
