@@ -246,11 +246,6 @@ at admission without a rule: such a group reflects an Agentplane service, which 
 itself. Its Decision has reason `OWN_IDENTITY` and no evidence. Discovery includes each such
 Action/profile pair among the auto-approval candidates whatever the caller's bindings hold.
 
-A grant with `autoApprove: {callerIdentity: {}}` matches all Actions running under the
-caller's delegated authority. Only the resolved execution mode determines this match. The rule accepts
-no arguments, Action list or profile selector. Discovery includes each configured Action/profile pair
-in that mode among the auto-approval candidates. The backend still checks the caller's grants.
-
 For rules listing Actions, a string `policy.executionProfileId` matches that exact resolved
 profile ID. A null or omitted selector matches only unprofiled requests. Within that scope, `exact_actions` matches a listed Action by name; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so

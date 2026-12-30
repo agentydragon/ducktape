@@ -137,10 +137,6 @@ rule: the Action Service allows it at admission, and the called Agentplane servi
 Identity may do. This is the lasting rule for Agentplane's own RPCs: any agent may call any of them as
 itself without approval. The Decision has reason `OWN_IDENTITY` and no policy evidence.
 
-A bound `autoApprove: {callerIdentity: {}}` auto-approves any Action whose resolved execution **mode**
-is `caller_identity`, including writes and future Actions. It takes no Action list or profile ID.
-The backend still authorizes the caller. Service and unprofiled requests need separate rules.
-
 Rules listing Actions match the resolved profile ID, Action and arguments. For these rules a null
 or omitted `policy.executionProfileId` matches only unprofiled requests.
 A request without a matching rule waits for the operator, or is refused when submitted as

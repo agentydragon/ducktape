@@ -42,8 +42,8 @@ message CredentialRef {
 }
 
 message ActionPolicy {
-  reserved 1 to 6;
-  reserved "type", "schema", "owner", "repository", "entities", "actions_v2";
+  reserved 1 to 6, 13;
+  reserved "type", "schema", "owner", "repository", "entities", "actions_v2", "caller_identity";
 
   oneof evaluator {
     ExactMatch exact_actions = 8;
@@ -51,10 +51,7 @@ message ActionPolicy {
     GitHubRepository github_repository = 10;
     GitHubPublicRepository github_public_repository = 11;
     EntityControl home_assistant_entity_control = 12;
-    // Matches by resolved mode alone. Neither actions nor execution_profile_id is allowed.
-    CallerIdentityMode caller_identity = 13;
   }
-  message CallerIdentityMode {}
   message ExactMatch {}
   message GitHubPublicRepository {}
   message GitHubRepository {

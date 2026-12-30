@@ -93,12 +93,12 @@ exports `rendered_branch_lag_seconds`: the age of the oldest `devel` commit that
 records, 0 when `rendered` is caught up. It grows whatever stopped the render: a failed or
 hung workflow, a publisher refusing a hand edit, or Actions not running.
 
+`RenderedBranchStale` fires once the lag has stayed over 15 minutes for 5 minutes, and
+`RenderedBranchLagMissing` when the metric stops arriving (`cluster/cdk8s/monitoring/rules.py`).
 A commit that skips CI stays unrendered until the next push and counts toward the lag.
 
 ## Not done yet
 
-- No alert on `rendered_branch_lag_seconds` yet (§ Lag); a failed render or publish on
-  `devel` stops deploys silently until the next push succeeds.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.

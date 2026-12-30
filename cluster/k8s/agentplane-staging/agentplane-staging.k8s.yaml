@@ -4165,10 +4165,7 @@ data:
         - spiffe_id: spiffe://agentplane/actions
       methods:
         - /agentplane.history_service.HistoryService/FollowSession
-        - /agentplane.history_service.HistoryService/ReadSessionObservations
         - /agentplane.history_service.HistoryService/ReadSessionViewEntities
-        - /agentplane.history_service.HistoryService/ReadEntityEvidence
-        - /agentplane.history_service.HistoryService/ReadNativeFrames
         - /agentplane.history_service.HistoryService/WatchSessionSummaries
     rpc:
       listen_address: 0.0.0.0:8080
@@ -7146,7 +7143,7 @@ data:
     2. Inspect `agentplane rpc actions GetActionPolicy '{}'`: if `synced` is true, match the exact Action group/name and
        intended arguments against `auto_approve_if`. Check argument-schema constraints,
        owner/repository constraints, and any server-side repository visibility requirement.
-    3. A `caller_identity` rule matches any Action whose resolved profile runs as the caller, regardless of profile ID. For rules listing Actions, check the exact profile ID; an omitted selector matches only unprofiled requests. A confirmed match is expected to auto-approve. No match, or `synced: false`, requires operator
+    3. A rule matches the exact profile ID; an omitted selector matches only unprofiled requests. A confirmed match is expected to auto-approve. No match, or `synced: false`, requires operator
        approval; an unresolved constraint may require it. Bindings can expire, policy can change, and
        server-side checks can fail. The submitted decision is authoritative. Do not submit requests
        just to discover whether they prompt the operator.

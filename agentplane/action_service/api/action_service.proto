@@ -643,6 +643,7 @@ enum PolicyKind {
   POLICY_KIND_GITHUB_REPOSITORY = 3;
   POLICY_KIND_GITHUB_PUBLIC_REPOSITORY = 4;
   POLICY_KIND_HOME_ASSISTANT_ENTITY_CONTROL = 5;
+  // Only on stored votes: no policy of this kind remains to cast it.
   POLICY_KIND_CALLER_IDENTITY = 6;
 }
 
@@ -981,8 +982,10 @@ message EffectivePolicy {
 
 // An auto-approve policy: a request that matches it is allowed. Its evaluator and optional profile selector must both match.
 message Policy {
+  reserved 7;
+  reserved "caller_identity";
+
   // For listed Actions, omission matches only unprofiled requests; a value matches that exact profile ID.
-  // Unused by caller_identity.
   optional string execution_profile_id = 6;
   oneof kind {
     ExactActionsPolicy exact_actions = 1;
@@ -990,7 +993,6 @@ message Policy {
     GitHubRepositoryPolicy github_repository = 3;
     GitHubPublicRepositoryPolicy github_public_repository = 4;
     HomeAssistantEntityControlPolicy home_assistant_entity_control = 5;
-    CallerIdentityPolicy caller_identity = 7;
   }
 }
 
@@ -1009,9 +1011,6 @@ message EntityPermission {
   // The services a call may use on the entity, sorted.
   repeated string services = 2;
 }
-
-// Matches any Action running under the caller's own delegated authority, regardless of profile ID.
-message CallerIdentityPolicy {}
 
 // Matches a listed Action by name alone. Groups appear once each, in group order.
 message ExactActionsPolicy {

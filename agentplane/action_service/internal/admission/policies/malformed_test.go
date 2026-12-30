@@ -12,8 +12,6 @@ import (
 func TestRejectMalformedApprovals(t *testing.T) {
 	for _, raw := range []string{
 		`{"autoApprove":{"allowAll":{}}}`,
-		`{"autoApprove":{"callerIdentity":{},"actions":{"github":{"names":["x"]}}}}`,
-		`{"autoApprove":{"callerIdentity":{},"executionProfileId":"caller"}}`,
 		`{"autoApprove":{"exactActions":{}}}`,
 		`{"autoApprove":{"exactActions":{},"actions":{"github":{"names":[]}}}}`,
 		`{"autoApprove":{"exactActions":{"extra":1},"actions":{"github":{"names":["x"]}}}}`,
@@ -25,7 +23,6 @@ func TestRejectMalformedApprovals(t *testing.T) {
 		`{"autoApprove":{"homeAssistantEntityControl":{},"actions":{"ha-test":{"names":["ha_call_service"]}}}}`,
 		`{"autoApprove":{"exactActions":{},"actions":{"github":{"names":["Not.A.Key"]}}}}`,
 		`{"autoApprove":{"exactActions":{},"argumentSchema":{},"actions":{"github":{"names":["x"]}}}}`,
-		`{"autoApprove":{"callerIdentity":{}},"readStoragePoolInventory":{}}`,
 		`{"autoApprove":{"actions":{"ha-test":{"names":["ha_bulk_control"]}},"homeAssistantEntityControl":{"entities":{"light.test":{"services":["toggle"]}}}}}`,
 		`{"autoApprove":{"actions":{"ha-test":{"names":["ha_call_service","ha_bulk_control"]}},"homeAssistantEntityControl":{"entities":{"light.test":{"services":["toggle"]}}}}}`,
 		`{"autoApprove":{"actions":{"ha-test":{"names":["ha_call_service"]}},"homeAssistantEntityControl":{"entities":{"light":{"services":["turn_on"]}}}}}`,

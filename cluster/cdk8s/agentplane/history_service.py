@@ -50,10 +50,7 @@ EGRESS_POLICY = "runner-ingress"
 # Delegation covers every HistoryService Action method; these are the reads it covers besides those.
 _HISTORY_READ_METHODS = (
     "/agentplane.history_service.HistoryService/FollowSession",
-    "/agentplane.history_service.HistoryService/ReadSessionObservations",
     "/agentplane.history_service.HistoryService/ReadSessionViewEntities",
-    "/agentplane.history_service.HistoryService/ReadEntityEvidence",
-    "/agentplane.history_service.HistoryService/ReadNativeFrames",
     "/agentplane.history_service.HistoryService/WatchSessionSummaries",
 )
 

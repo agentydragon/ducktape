@@ -91,8 +91,8 @@ type EnvironmentAccess struct {
 	Environments []EnvironmentSelector `json:"environments"`
 }
 
-// +kubebuilder:validation:XValidation:rule="[has(self.callerIdentity), has(self.exactActions), has(self.argumentSchema), has(self.githubRepository), has(self.githubPublicRepository), has(self.homeAssistantEntityControl)].filter(p, p).size() == 1",message="Select exactly one variant."
-// +kubebuilder:validation:XValidation:rule="has(self.callerIdentity) ? (!has(self.actions) && !has(self.executionProfileId)) : has(self.actions)",message="caller_identity takes no actions or profile ID; other evaluators require actions."
+// +kubebuilder:validation:XValidation:rule="[has(self.exactActions), has(self.argumentSchema), has(self.githubRepository), has(self.githubPublicRepository), has(self.homeAssistantEntityControl)].filter(p, p).size() == 1",message="Select exactly one variant."
+// +kubebuilder:validation:XValidation:rule="has(self.actions)",message="Every evaluator requires actions."
 type ActionApproval struct {
 	// +kubebuilder:validation:MinProperties=1
 	Actions map[string]ActionGroupNames `json:"actions,omitempty"`
@@ -102,8 +102,7 @@ type ActionApproval struct {
 	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_-]*$`
 	ExecutionProfileID *string `json:"executionProfileId,omitempty"`
 
-	CallerIdentity *Marker `json:"callerIdentity,omitempty"`
-	ExactActions   *Marker `json:"exactActions,omitempty"`
+	ExactActions *Marker `json:"exactActions,omitempty"`
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Type=object

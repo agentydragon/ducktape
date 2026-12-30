@@ -22,24 +22,6 @@ func TestRejectUnknownConstraints(t *testing.T) {
 	}
 }
 
-func TestCallerIdentityTakesNoConstraints(t *testing.T) {
-	policy := &pb.ActionPolicy{Evaluator: &pb.ActionPolicy_CallerIdentity{CallerIdentity: &pb.ActionPolicy_CallerIdentityMode{}}}
-	if err := CheckAction(policy); err != nil {
-		t.Fatal(err)
-	}
-	withProfile := proto.CloneOf(policy)
-	withProfile.ExecutionProfileId = new("caller")
-	withActions := proto.CloneOf(policy)
-	withActions.Actions = map[string]*pb.ActionNames{"group": {Names: []string{"read"}}}
-	withUnknown := proto.CloneOf(policy)
-	withUnknown.ProtoReflect().SetUnknown([]byte{0x0a, 0x01, 0x78})
-	for _, bad := range []*pb.ActionPolicy{withProfile, withActions, withUnknown, {}} {
-		if CheckAction(bad) == nil {
-			t.Errorf("accepted %v", bad)
-		}
-	}
-}
-
 func TestActionPolicyWireContract(t *testing.T) {
 	action := (&pb.ActionPolicy{}).ProtoReflect().Descriptor()
 	entity := (&pb.ActionPolicy_EntityControl{}).ProtoReflect().Descriptor()
