@@ -17,7 +17,6 @@ sqlc_go_library(
         "session_history.execution_identity_name": "*string",
         "session_history.execution_identity_uid": "*string",
         "session_history_summary.attached": "[]byte",
-        "session_history_summary.end": "[]byte",
     },
     schema = "//agentplane/history_service/migrations:sql",
     visibility = ["//agentplane/history_service:__subpackages__"],
