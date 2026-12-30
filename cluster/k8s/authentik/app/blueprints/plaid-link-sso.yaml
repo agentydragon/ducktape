@@ -1,0 +1,15 @@
+version: 1
+metadata:
+  name: SSO - Plaid Link Admin Access
+entries:
+  - model: authentik_providers_proxy.proxyprovider
+    state: absent
+    identifiers:
+      name: plaid-link
+
+  - model: authentik_policies.policybinding
+    state: present
+    identifiers:
+      target: !Find [authentik_core.application, [slug, plaid-link]]
+      group: !Find [authentik_core.group, [name, authentik Admins]]
+      order: 0

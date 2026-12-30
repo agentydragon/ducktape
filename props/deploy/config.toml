@@ -1,0 +1,47 @@
+auto_migrate = true
+auto_sync_specimens = true
+backend_url = "http://props:8000"
+# Agents reach the LLM proxy (split out of the backend) here, not the dashboard,
+# so the API server can roll without disrupting in-flight agents. See
+# props/deploy/llm-proxy-deployment.yaml.
+llm_proxy_url = "http://props-llm-proxy:8000"
+# Default evaluator: the grader supervisor auto-grades critic runs with this
+# model. GPT-6.2 Sol via LiteLLM keeps grading off the home GPU host.
+grader_model = "codex-gpt-6-sol"
+
+[executor]
+type = "kubernetes"
+namespace = "props"
+image_pull_secret = "props-registry-pull"
+
+[agent_env]
+# Agents connect to the CNPG primary (read-write) service. Must match the
+# backend's PGHOST (deployment.yaml). The old Bitnami "props-postgresql"
+# service no longer exists since the CNPG migration, so a stale value here
+# makes every critic/grader crash at Database.from_env() before any work.
+PGHOST = "props-db-rw"
+PGPORT = "5432"
+PGDATABASE = "eval_results"
+
+# In-cluster LiteLLM. Chat-shaped models use props' /v1/chat/completions
+# endpoint directly so LiteLLM stays on its native chat path.
+[upstreams.litellm]
+url = "http://litellm.litellm.svc.cluster.local:4000/v1"
+api_key_env = "LITELLM_API_KEY"
+
+# GPT-6.2 Sol via the Codex subscription route in LiteLLM. The subscription
+# route is flat-rate, so Props records no per-token charge for grading.
+# `name` is props' own exposed model name (recorded in eval results and named by
+# grader_model above) and deliberately keeps its pre-#4823 spelling; only the
+# LiteLLM-facing upstream_model moves to the scheme name.
+[[models]]
+name = "codex-gpt-6-sol"
+upstream = "litellm"
+upstream_model = "chatgpt-sub/ant-messages/gpt-6.2-sol"
+api_shape = "anthropic"
+input_usd_per_1m_tokens = 0
+cached_input_usd_per_1m_tokens = 0
+output_usd_per_1m_tokens = 0
+context_window_tokens = 372000
+max_output_tokens = 128000
+max_parallel_agents = 8

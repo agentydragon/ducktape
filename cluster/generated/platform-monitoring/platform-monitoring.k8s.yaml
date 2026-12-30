@@ -1,0 +1,1365 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  labels:
+    app.kubernetes.io/part-of: flux
+  name: flux-system
+  namespace: flux-system
+spec:
+  podMetricsEndpoints:
+    - path: /metrics
+      port: http-prom
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: flux
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    app.kubernetes.io/name: cilium-agent
+    app.kubernetes.io/part-of: monitoring
+  name: cilium-agent
+  namespace: monitoring
+spec:
+  endpoints:
+    - path: /metrics
+      port: metrics
+      scheme: http
+      scrapeTimeout: 10s
+  namespaceSelector:
+    matchNames:
+      - kube-system
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cilium-agent
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    app.kubernetes.io/name: hubble
+    app.kubernetes.io/part-of: monitoring
+  name: hubble
+  namespace: monitoring
+spec:
+  endpoints:
+    - path: /metrics
+      port: hubble-metrics
+      scheme: http
+      scrapeTimeout: 10s
+  namespaceSelector:
+    matchNames:
+      - kube-system
+  selector:
+    matchLabels:
+      k8s-app: hubble
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: talos-etcd-metrics
+    app.kubernetes.io/part-of: monitoring
+  name: talos-etcd-metrics
+  namespace: monitoring
+spec:
+  clusterIP: None
+  externalIPs: []
+  ports:
+    - name: metrics
+      port: 2381
+      protocol: TCP
+      targetPort: 2381
+  selector: {}
+  type: ClusterIP
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  labels:
+    endpointslice.kubernetes.io/managed-by: ducktape-static
+    kubernetes.io/service-name: talos-etcd-metrics
+  name: talos-etcd-metrics
+  namespace: monitoring
+addressType: IPv4
+endpoints:
+  - addresses:
+      - 10.42.0.16
+    conditions:
+      ready: true
+    hostname: ovh-ns104952
+    nodeName: ovh-ns104952
+  - addresses:
+      - 10.42.0.17
+    conditions:
+      ready: true
+    hostname: ovh-ns104963
+    nodeName: ovh-ns104963
+  - addresses:
+      - 10.42.0.19
+    conditions:
+      ready: true
+    hostname: ovh-ns1001419
+    nodeName: ovh-ns1001419
+ports:
+  - name: metrics
+    port: 2381
+    protocol: TCP
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  labels:
+    app.kubernetes.io/name: talos-etcd-metrics
+    app.kubernetes.io/part-of: monitoring
+  name: talos-etcd
+  namespace: monitoring
+spec:
+  endpoints:
+    - path: /metrics
+      port: metrics
+      relabelings:
+        - sourceLabels:
+            - __meta_kubernetes_endpointslice_endpoint_hostname
+          targetLabel: node
+      scrapeTimeout: 10s
+  namespaceSelector:
+    matchNames:
+      - monitoring
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: talos-etcd-metrics
+      app.kubernetes.io/part-of: monitoring
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agentplane-notification-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: agentplane-notifications
+      rules:
+        - alert: AgentplaneNotificationProviderUnavailable
+          annotations:
+            description: No provider replica reports a complete Dispatcher snapshot. Check replicas and Dispatcher connectivity.
+            summary: No ready github subscription watch
+          expr: max(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/github-observer"}) == 0
+          for: 5m
+          labels:
+            provider: github
+            severity: warning
+        - alert: AgentplaneNotificationProviderUnavailable
+          annotations:
+            description: No provider replica reports a complete Dispatcher snapshot. Check replicas and Dispatcher connectivity.
+            summary: No ready actions subscription watch
+          expr: max(agentplane_notification_provider_watch_ready{provider="actions",job="agentplane/actions"}) == 0
+          for: 5m
+          labels:
+            provider: actions
+            severity: warning
+        - alert: AgentplaneNotificationProviderTelemetryMissing
+          annotations:
+            description: No readiness samples from any replica. Check the provider deployment, OTLP export and metrics ingestion.
+            summary: Missing github subscription watch metrics
+          expr: absent(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/github-observer"})
+          for: 5m
+          labels:
+            provider: github
+            severity: warning
+        - alert: AgentplaneNotificationProviderTelemetryMissing
+          annotations:
+            description: No readiness samples from any replica. Check the provider deployment, OTLP export and metrics ingestion.
+            summary: Missing actions subscription watch metrics
+          expr: absent(agentplane_notification_provider_watch_ready{provider="actions",job="agentplane/actions"})
+          for: 5m
+          labels:
+            provider: actions
+            severity: warning
+        - alert: AgentplaneNotificationDecisionStalled
+          annotations:
+            description: A ready watch has reported decisions older than five minutes for five minutes. Check reconciliation retries and Dispatcher receipts.
+            summary: Subscription decisions stalled for {{ $labels.provider }}
+          expr: max by (provider) (agentplane_notification_provider_oldest_pending_seconds{job=~"agentplane/(actions|github-observer)"} and (agentplane_notification_provider_watch_ready == 1)) > 300
+          for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: client-certificate-expiry-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: client-certificate-expiry
+      rules:
+        - alert: KubeClientCertificateExpiration
+          annotations:
+            description: The first percentile of API client certificate remaining lifetimes is below 7 days. Observations with 30 minutes or less remaining are excluded.
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeclientcertificateexpiration
+            summary: Client certificate is about to expire.
+          expr: |-
+            histogram_quantile(
+              0.01,
+              clamp_min(
+                sum without (namespace, service, endpoint) (
+                  rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver"}[5m])
+                )
+                  - ignoring (le) group_left ()
+                sum without (namespace, service, endpoint, le) (
+                  rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le=~"1800([.]0+)?"}[5m])
+                ),
+                0
+              )
+                or
+              sum without (namespace, service, endpoint) (
+                rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver"}[5m])
+              )
+            ) < 604800 and on (job, cluster, instance) apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0
+          for: 5m
+          labels:
+            severity: warning
+        - alert: KubeClientCertificateExpiration
+          annotations:
+            description: The first percentile of API client certificate remaining lifetimes is below 24 hours. Observations with 30 minutes or less remaining are excluded.
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeclientcertificateexpiration
+            summary: Client certificate is about to expire.
+          expr: |-
+            histogram_quantile(
+              0.01,
+              clamp_min(
+                sum without (namespace, service, endpoint) (
+                  rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver"}[5m])
+                )
+                  - ignoring (le) group_left ()
+                sum without (namespace, service, endpoint, le) (
+                  rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le=~"1800([.]0+)?"}[5m])
+                ),
+                0
+              )
+                or
+              sum without (namespace, service, endpoint) (
+                rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver"}[5m])
+              )
+            ) < 86400 and on (job, cluster, instance) apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0
+          for: 5m
+          labels:
+            severity: critical
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: control-plane-io-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: control-plane-io
+      rules:
+        - expr: |
+            max by (node, disk, device_path) (
+              label_replace(
+                label_replace(
+                  max by (node, device) (
+                    node_filesystem_size_bytes{mountpoint="/var", device=~"/dev/.+"}
+                    * on (namespace, pod) group_left (node)
+                      max by (namespace, pod, node) (
+                        kube_pod_info{namespace="monitoring", pod=~"prometheus-node-exporter-.+"}
+                      )
+                  ),
+                  "disk", "$1", "device", "/dev/(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+)(p?[0-9]+)?"
+                ),
+                "device_path", "/dev/$1", "disk", "(.+)"
+              )
+            ) > bool 0
+          record: cluster:talos_system_disk_device_info
+        - alert: ControlPlaneSystemDiskBusy
+          annotations:
+            description: Device {{ $labels.device_path }} backing Talos /var on control-plane node {{ $labels.node }} has been busy for more than 50% of wall time over 15 minutes. Talos EPHEMERAL and etcd use this system disk.
+            summary: Control-plane system disk {{ $labels.device_path }} is busy on {{ $labels.node }}
+          expr: |
+            label_replace(
+              rate(node_disk_io_time_seconds_total[10m]),
+              "disk", "$1", "device", "(.+)"
+            )
+            * on (namespace, pod) group_left (node)
+              max by (namespace, pod, node) (
+                kube_pod_info{namespace="monitoring", pod=~"prometheus-node-exporter-.+"}
+              )
+            * on (node, disk) group_left (device_path) cluster:talos_system_disk_device_info{disk!~"(loop|ram|fd|dm-|sr|nbd|drbd).*"}
+            * on (node) group_left () max by (node) (kube_node_role{role="control-plane"} == 1)
+            > 0.50
+          for: 15m
+          labels:
+            severity: warning
+        - alert: WorkerSystemDiskBusy
+          annotations:
+            description: Device {{ $labels.device_path }} backing Talos /var on worker node {{ $labels.node }} has been busy for more than 80% of wall time over 15 minutes, measured over rolling 10-minute windows. Sustained system disk use can delay kubelet image and container operations.
+            summary: Worker system disk {{ $labels.device_path }} is heavily used on {{ $labels.node }}
+          expr: |
+            (
+              label_replace(
+                rate(node_disk_io_time_seconds_total[10m]),
+                "disk", "$1", "device", "(.+)"
+              )
+              * on (namespace, pod) group_left (node)
+                max by (namespace, pod, node) (
+                  kube_pod_info{namespace="monitoring", pod=~"prometheus-node-exporter-.+"}
+                )
+              * on (node, disk) group_left (device_path) cluster:talos_system_disk_device_info{disk!~"(loop|ram|fd|dm-|sr|nbd|drbd).*"}
+              > 0.80
+            )
+            unless on (node) max by (node) (kube_node_role{role="control-plane"} == 1)
+          for: 15m
+          labels:
+            severity: warning
+        - alert: ControlPlanePodSystemDiskWriterHigh
+          annotations:
+            description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is writing {{ $value | humanize1024 }}B/s to {{ $labels.device_path }}, the device backing Talos /var, for more than 10 minutes, which can contend with etcd.
+            summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} is writing heavily to {{ $labels.device_path }}
+          expr: |
+            sum by (namespace, pod, node, device_path) (
+              label_replace(
+                rate(
+                  container_fs_writes_bytes_total{
+                    device=~"/dev/.+", container!="", pod!="", namespace!="kube-system"
+                  }[10m]
+                ),
+                "device_path", "$1", "device", "(.+)"
+              )
+              * on (node, device_path) group_left () cluster:talos_system_disk_device_info{disk!~"(loop|ram|fd|dm-|sr|nbd|drbd).*"}
+              * on (node) group_left () max by (node) (kube_node_role{role="control-plane"} == 1)
+            ) > 1048576
+          for: 10m
+          labels:
+            severity: warning
+        - alert: ControlPlaneLeasePutLatency
+          annotations:
+            description: p99 apiserver lease PUT latency on {{ $labels.instance }} has exceeded 500ms for 10 minutes. This is an early signal for leader-election and node-lease write path contention.
+            summary: Apiserver lease PUT latency is high on {{ $labels.instance }}
+          expr: |
+            histogram_quantile(
+              0.99,
+              sum by (instance, le) (
+                rate(apiserver_request_duration_seconds_bucket{resource="leases", verb="PUT", scope="resource"}[10m])
+              )
+            ) > 0.5
+          for: 10m
+          labels:
+            severity: warning
+        - alert: ControlPlaneLeasePutLatency
+          annotations:
+            description: p99 apiserver lease PUT latency on {{ $labels.instance }} has exceeded 2s for 5 minutes. Leader election and node heartbeats may time out.
+            summary: Apiserver lease PUT latency is critical on {{ $labels.instance }}
+          expr: |
+            histogram_quantile(
+              0.99,
+              sum by (instance, le) (
+                rate(apiserver_request_duration_seconds_bucket{resource="leases", verb="PUT", scope="resource"}[10m])
+              )
+            ) > 2
+          for: 5m
+          labels:
+            severity: critical
+    - name: kubelet-runtime
+      rules:
+        - alert: KubeletRuntimeOperationErrors
+          annotations:
+            description: |
+              Kubelet on {{ $labels.node }} recorded at least 20 additional {{ $labels.operation_type }} runtime operation failures in the last 15 minutes. Check kubelet and container runtime logs; retries can hide failed pod or container operations.
+            summary: Kubelet {{ $labels.operation_type }} failures are recurring on {{ $labels.node }}
+          expr: |
+            # Kubelet errors may be retried, and this counter is absent until an error occurs.
+            # Count only lifecycle failures and require a high repeated count to avoid retry noise.
+            sum by (node, operation_type) (
+              increase(
+                kubelet_runtime_operations_errors_total{
+                  job="kubelet",
+                  operation_type=~"(run|stop|remove)_podsandbox|(create|start|stop|remove)_container"
+                }[15m]
+              )
+            ) >= 20
+          for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: disk-usage-rules
+  namespace: monitoring
+spec:
+  groups:
+    - name: disk-usage
+      rules:
+        - expr: group by (node, device, mountpoint) (node_filesystem_size_bytes{fstype=~"ext4|xfs",device!="",device!~"/dev/drbd.*"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"}))
+          record: disk_usage:mount:info
+        - expr: max by (node, device) (node_filesystem_size_bytes{fstype=~"ext4|xfs",device!="",device!~"/dev/drbd.*"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"}))
+          record: disk_usage:filesystem_size_bytes
+        - expr: max by (node, device) (node_filesystem_free_bytes{fstype=~"ext4|xfs",device!="",device!~"/dev/drbd.*"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"}))
+          record: disk_usage:filesystem_free_bytes
+        - expr: max by (node, device) (node_filesystem_avail_bytes{fstype=~"ext4|xfs",device!="",device!~"/dev/drbd.*"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"}))
+          record: disk_usage:filesystem_avail_bytes
+        - expr: |
+            max by (node, device, media) (
+              label_replace(
+                group by (node, device) (disk_usage:mount:info),
+                "disk", "$1", "device", "/dev/(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+)(p?[0-9]+)?"
+              )
+              * on (node, disk) group_left (media)
+                max by (node, disk, media) (
+                  label_replace(label_replace(label_replace(label_replace(label_replace(
+                    node_disk_info * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"}),
+                    "disk", "$1", "device", "(.+)"),
+                    "media", "HDD", "rotational", "1"),
+                    "media", "SSD", "rotational", "0"),
+                    "media", "virtual", "model", "QEMU_.*"),
+                    "media", "virtual", "device", "vd[a-z]+")
+                )
+              or on (node, device)
+              label_replace(group by (node, device) (disk_usage:mount:info), "media", "unknown", "", "")
+            )
+          record: disk_usage:filesystem:info
+        - expr: |
+            max by (namespace, pod, volume, persistentvolumeclaim, node, path) (
+              max by (namespace, pod, volume, persistentvolumeclaim) (kube_pod_spec_volumes_persistentvolumeclaims_info)
+              * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{node!=""})
+              * on (namespace, persistentvolumeclaim) group_left (persistentvolume)
+                label_replace(
+                  max by (namespace, persistentvolumeclaim, volumename) (kube_persistentvolumeclaim_info),
+                  "persistentvolume", "$1", "volumename", "(.+)"
+                )
+              * on (persistentvolume) group_left (path)
+                label_replace(
+                  label_replace(
+                    max by (persistentvolume, host_path, local_path) (kube_persistentvolume_info),
+                    "path", "$1", "host_path", "(.+)"
+                  ),
+                  "path", "$1", "local_path", "(.+)"
+                )
+            )
+          record: disk_usage:pvc_path:info
+        - expr: |
+            max by (namespace, pod, volume, persistentvolumeclaim, node, device) (
+              label_replace(
+                disk_usage:pvc_path:info,
+                "mountpoint", "$1", "path", "(/[^/]+/[^/]+/[^/]+)(/.*)?"
+              )
+              * on (node, mountpoint) group_left (device) disk_usage:mount:info
+              or on (namespace, pod, volume)
+              label_replace(
+                disk_usage:pvc_path:info,
+                "mountpoint", "$1", "path", "(/[^/]+/[^/]+)(/.*)?"
+              )
+              * on (node, mountpoint) group_left (device) disk_usage:mount:info
+              or on (namespace, pod, volume)
+              label_replace(
+                disk_usage:pvc_path:info,
+                "mountpoint", "$1", "path", "(/[^/]+)(/.*)?"
+              )
+              * on (node, mountpoint) group_left (device) disk_usage:mount:info
+              or on (namespace, pod, volume)
+              label_replace(
+                disk_usage:pvc_path:info,
+                "mountpoint", "/", "path", "/.*"
+              )
+              * on (node, mountpoint) group_left (device) disk_usage:mount:info
+            )
+          record: disk_usage:pvc_filesystem:info
+        - expr: |
+            sum by (node, device, namespace, persistentvolumeclaim, component) (
+              label_replace(
+                label_replace(
+                  max by (namespace, pod, collection) (
+                    SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal"}
+                  ),
+                  "component", "SeaweedFS (default collection)", "collection", ""
+                ),
+                "component", "SeaweedFS: $1", "collection", "(.+)"
+              )
+              * on (namespace, pod) group_left (node, device, persistentvolumeclaim)
+                disk_usage:pvc_filesystem:info{namespace="seaweedfs"}
+            )
+          labels:
+            category: SeaweedFS
+          record: disk_usage:seaweedfs_volume_server_used_bytes
+        - expr: |
+            sum by (node, device, namespace, persistentvolumeclaim) (
+              max by (namespace, pod) (
+                SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="deleted_bytes"}
+              )
+              * on (namespace, pod) group_left (node, device, persistentvolumeclaim)
+                disk_usage:pvc_filesystem:info{namespace="seaweedfs"}
+            )
+          labels:
+            category: SeaweedFS deleted, awaiting vacuum
+            component: SeaweedFS deleted, awaiting vacuum
+          record: disk_usage:seaweedfs_deleted_volume_server_used_bytes
+        - expr: |
+            sum by (node, device, namespace, persistentvolumeclaim) (
+              (
+                max by (namespace, pod) (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTables{namespace="clickhouse"})
+                + max by (namespace, pod) (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTablesSystem{namespace="clickhouse"})
+              )
+              * on (namespace, pod) group_left (node, device, persistentvolumeclaim)
+                disk_usage:pvc_filesystem:info{namespace="clickhouse"}
+            )
+          labels:
+            category: ClickHouse
+            component: ClickHouse
+          record: disk_usage:clickhouse_merge_tree_used_bytes
+        - expr: |
+            sum by (node, device, namespace, persistentvolumeclaim, component) (
+              label_replace(
+                max by (namespace, pod, datname) (cnpg_pg_database_size_bytes{datname!~"template0|template1"}),
+                "component", "Postgres: $1", "namespace", "(.+)"
+              )
+              * on (namespace, pod) group_left (node, device, persistentvolumeclaim)
+                disk_usage:pvc_filesystem:info{volume="pgdata"}
+            )
+          labels:
+            category: Postgres (CNPG)
+          record: disk_usage:cnpg_database_used_bytes
+        - expr: |
+            disk_usage:seaweedfs_volume_server_used_bytes
+            or disk_usage:seaweedfs_deleted_volume_server_used_bytes
+            or disk_usage:clickhouse_merge_tree_used_bytes
+            or disk_usage:cnpg_database_used_bytes
+          record: disk_usage:application_used_bytes
+        - expr: |
+            label_replace(
+              label_join(
+                max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes)
+                * on (namespace, persistentvolumeclaim) group_left (node, device)
+                  max by (namespace, persistentvolumeclaim, node, device) (disk_usage:pvc_filesystem:info),
+                "component", "/", "namespace", "persistentvolumeclaim"
+              ),
+              "component", "PVC: $1", "component", "(.+)"
+            )
+          labels:
+            category: Kubelet-measured PVCs
+          record: disk_usage:kubelet_pvc_fallback_used_bytes
+        - expr: |
+            disk_usage:application_used_bytes
+            or (
+              disk_usage:kubelet_pvc_fallback_used_bytes
+              unless on (namespace, persistentvolumeclaim) disk_usage:application_used_bytes
+            )
+          record: disk_usage:component_used_bytes
+        - expr: |
+            disk_usage:filesystem_size_bytes - disk_usage:filesystem_free_bytes
+            - on (node, device) (
+              sum by (node, device) (disk_usage:component_used_bytes)
+              or on (node, device) 0 * disk_usage:filesystem_size_bytes
+            )
+          record: disk_usage:unattributed_bytes
+    - name: piraeus-storage
+      rules:
+        - expr: max by (node, storage_pool) (linstor_storage_pool_capacity_total_bytes{driver="LVM_THIN"} > 0)
+          record: disk_usage:pool_capacity_bytes
+        - expr: max by (node, storage_pool) (linstor_storage_pool_capacity_free_bytes{driver="LVM_THIN"} >= 0)
+          record: disk_usage:pool_free_bytes
+        - expr: disk_usage:pool_capacity_bytes - disk_usage:pool_free_bytes
+          record: disk_usage:pool_used_bytes
+        - expr: |
+            max by (resource, volume) (
+              label_replace(
+                label_replace(
+                  linstor_volume_definition_size_bytes,
+                  "resource", "$1", "name", "(.+)"
+                ),
+                "volume", "$1", "volume_number", "(.+)"
+              )
+            )
+          record: disk_usage:volume_definition_size_bytes
+        - expr: |
+            (
+              max by (resource, persistentvolume) (
+                label_replace(
+                  kube_persistentvolume_info{csi_driver="linstor.csi.linbit.com",csi_volume_handle!=""},
+                  "resource", "$1", "csi_volume_handle", "(.+)"
+                )
+              )
+              * on (persistentvolume) group_left (namespace, persistentvolumeclaim, phase)
+                (
+                  max by (persistentvolume, namespace, persistentvolumeclaim) (
+                    label_replace(label_replace(
+                      kube_persistentvolume_claim_ref,
+                      "namespace", "$1", "claim_namespace", "(.+)"),
+                      "persistentvolumeclaim", "$1", "name", "(.+)")
+                  )
+                  * on (persistentvolume) group_left (phase)
+                    max by (persistentvolume, phase) (kube_persistentvolume_status_phase == 1)
+                )
+            )
+            or on (resource)
+            max by (resource, persistentvolume) (
+              label_replace(
+                kube_persistentvolume_info{csi_driver="linstor.csi.linbit.com",csi_volume_handle!=""},
+                "resource", "$1", "csi_volume_handle", "(.+)"
+              )
+            )
+            * on (persistentvolume) group_left (phase)
+              max by (persistentvolume, phase) (kube_persistentvolume_status_phase == 1)
+          record: disk_usage:piraeus_volume:info
+        - expr: |
+            group by (node, storage_pool, resource, volume) (linstor_volume_state)
+            and on (node, storage_pool) disk_usage:pool_capacity_bytes
+          record: disk_usage:diskful_volume:info
+        - expr: |
+            (
+              group by (node, storage_pool, resource) (disk_usage:diskful_volume:info)
+              * on (resource) group_left (persistentvolume, namespace, persistentvolumeclaim, phase)
+                disk_usage:piraeus_volume:info
+            )
+            or on (node, storage_pool, resource)
+              group by (node, storage_pool, resource) (disk_usage:diskful_volume:info)
+          record: disk_usage:volume:info
+        - expr: |
+            sum by (node, storage_pool, resource) (linstor_volume_allocated_size_bytes >= 0)
+            * on (node, storage_pool, resource)
+              group_left (persistentvolume, namespace, persistentvolumeclaim, phase)
+              disk_usage:volume:info
+          record: disk_usage:volume_allocated_bytes
+        - expr: |
+            sum by (node, storage_pool, resource) (
+              disk_usage:diskful_volume:info
+              * on (resource, volume) group_left ()
+                disk_usage:volume_definition_size_bytes
+            )
+            * on (node, storage_pool, resource)
+              group_left (persistentvolume, namespace, persistentvolumeclaim, phase)
+              disk_usage:volume:info
+          record: disk_usage:volume_capacity_bytes
+        - expr: |-
+            sum by (node, storage_pool) (disk_usage:volume_capacity_bytes)
+            or on (node, storage_pool) (
+              (0 * disk_usage:pool_capacity_bytes) unless on (node, storage_pool) disk_usage:volume:info
+            )
+          record: disk_usage:pool_committed_bytes
+        - expr: max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_used_bytes)
+          record: disk_usage:pvc_used_bytes
+        - alert: PiraeusPoolExhaustionPredicted
+          annotations:
+            description: The pool has less than 25% physical free space and its six-hour linear trend predicts exhaustion within 24 hours. Check actual free space, recent migrations, snapshots and growth before acting. PVC commitments may exceed physical capacity by design.
+            summary: Piraeus pool {{ $labels.node }}/{{ $labels.storage_pool }} may fill within 24 hours
+          expr: |-
+            (predict_linear(disk_usage:pool_free_bytes[6h], 24 * 3600) < 0)
+            and (disk_usage:pool_free_bytes / disk_usage:pool_capacity_bytes < 0.25)
+            and (count_over_time(disk_usage:pool_free_bytes[6h]) >= 100)
+            and (disk_usage:pool_free_bytes offset 6h)
+          for: 1h
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: crossplane-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: crossplane
+      rules:
+        - alert: CrossplaneReconciliationStalled
+          annotations:
+            description: Check the resource's Synced condition and provider logs. The desired generation has not reconciled successfully for 15 minutes.
+            summary: Crossplane has not synced {{ $labels.customresource_kind }} {{ $labels.namespace }}/{{ $labels.name }}
+          expr: |
+            kube_customresource_crossplane_generation{paused!="true"}
+            unless ignoring (status)
+              (kube_customresource_crossplane_synced_generation{status="True"}
+                == ignoring (status) kube_customresource_crossplane_generation)
+          for: 15m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: external-secrets-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: external-secrets
+      rules:
+        - alert: ExternalSecretNotReady
+          annotations:
+            description: |
+              ExternalSecret {{ $labels.namespace }}/{{ $labels.name }} has reported Ready=False for more than 10 minutes. For Kubernetes-provider mirrors, this usually means the source Secret/key is missing or unreadable.
+            summary: ExternalSecret {{ $labels.namespace }}/{{ $labels.name }} is not Ready
+          expr: externalsecret_status_condition{condition="Ready",status="False"} == 1
+          for: 10m
+          labels:
+            severity: warning
+        - alert: ClusterExternalSecretNotReady
+          annotations:
+            description: |
+              ClusterExternalSecret {{ $labels.name }} has reported Ready=False for more than 10 minutes. Check failed namespaces and generated ExternalSecret children.
+            summary: ClusterExternalSecret {{ $labels.name }} is not Ready
+          expr: clusterexternalsecret_status_condition{condition="Ready",status="False"} == 1
+          for: 10m
+          labels:
+            severity: warning
+        - alert: ExternalSecretsControllerBacklogged
+          annotations:
+            description: |
+              External Secrets {{ $labels.controller }} has queued work while all workers are busy for more than 15 minutes. Short-refresh mirrors may stop propagating source Secret updates even while Ready=True remains stale.
+            summary: External Secrets {{ $labels.controller }} controller is saturated with queued work
+          expr: |
+            sum by (controller) (
+              workqueue_depth{controller=~"externalsecret|clusterexternalsecret|secretstore|clustersecretstore"}
+            ) > 0
+            and on (controller)
+            controller_runtime_active_workers{controller=~"externalsecret|clusterexternalsecret|secretstore|clustersecretstore"}
+              >= controller_runtime_max_concurrent_reconciles{controller=~"externalsecret|clusterexternalsecret|secretstore|clustersecretstore"}
+          for: 15m
+          labels:
+            severity: warning
+        - alert: ExternalSecretsControllerLongRunningWorker
+          annotations:
+            description: |
+              A single External Secrets {{ $labels.controller }} worker has been processing one item for more than two minutes. With low concurrency, this can starve unrelated mirrors and leave target Secrets stale.
+            summary: External Secrets {{ $labels.controller }} worker has been running for {{ $value | humanizeDuration }}
+          expr: workqueue_longest_running_processor_seconds{controller=~"externalsecret|clusterexternalsecret|secretstore|clustersecretstore"} > 120
+          for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: flux-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: flux
+      rules:
+        - alert: FluxKustomizationNotReady
+          annotations:
+            description: Flux Kustomization {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} for more than 15 minutes.
+            summary: Flux Kustomization {{ $labels.namespace }}/{{ $labels.name }} is not Ready
+          expr: |
+            kube_customresource_flux_kustomization_ready{status!="True"} == 1
+            unless on (namespace, name) (kube_customresource_flux_kustomization_suspended == 1)
+          for: 15m
+          labels:
+            severity: warning
+        - alert: FluxHelmReleaseNotReady
+          annotations:
+            description: Flux HelmRelease {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} for more than 15 minutes.
+            summary: Flux HelmRelease {{ $labels.namespace }}/{{ $labels.name }} is not Ready
+          expr: |
+            kube_customresource_flux_helmrelease_ready{status!="True"} == 1
+            unless on (namespace, name) (kube_customresource_flux_helmrelease_suspended == 1)
+          for: 15m
+          labels:
+            severity: warning
+        - alert: FluxGitRepositoryNotReady
+          annotations:
+            description: Flux GitRepository {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} for more than 15 minutes.
+            summary: Flux GitRepository {{ $labels.namespace }}/{{ $labels.name }} is not Ready
+          expr: |
+            kube_customresource_flux_gitrepository_ready{status!="True"} == 1
+            unless on (namespace, name) (kube_customresource_flux_gitrepository_suspended == 1)
+          for: 15m
+          labels:
+            severity: warning
+        - alert: FluxMainGitRepositoryArtifactLarge
+          annotations:
+            description: GitRepository flux-system/flux-system artifact is {{ $value | humanize1024 }}B, increasing source unpack/write pressure for every dependent Kustomization.
+            summary: Flux main GitRepository artifact is large
+          expr: kube_customresource_flux_gitrepository_artifact_size_bytes{namespace="flux-system",name="flux-system"} > 16777216
+          for: 30m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: github-quota-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: github-quota
+      rules:
+        - alert: GitHubGraphQLQuotaBurnRateHigh
+          annotations:
+            description: |
+              Sustained above the 5000/hour budget, so this hour's bucket will exhaust before it resets. Attribution is only possible while this is firing: sample the bucket at 5s resolution to get the shape, and check the connection recorder and pod flow metrics against the same window.
+            summary: GitHub GraphQL points for {{ $labels.github_account }} burning at {{ $value | humanize }}/s
+          expr: deriv(github_graphql_rate_used[5m]) > 1.4
+          for: 2m
+          labels:
+            severity: warning
+        - alert: GitHubGraphQLQuotaExhausted
+          annotations:
+            description: |
+              A retained observation reported zero remaining points. Ordinary GraphQL operations can fail until reset; rate-only probes may still work, and HTTP status varies. This alert remains active briefly after reset. Exhaustion entirely between the one-minute scrapes cannot be detected. REST `/rate_limit` can disagree with this bucket.
+            summary: GitHub GraphQL quota for {{ $labels.github_account }} was exhausted in the last 5 minutes
+          expr: min by (github_account) (min_over_time(github_graphql_rate_remaining[5m])) == 0
+          labels:
+            severity: warning
+        - alert: GitHubGraphQLQuotaObservationsMissing
+          annotations:
+            description: |
+              No remaining-quota sample has been retained for five minutes. Check discovery, Alloy collection/remote write, and the exporter for this account. Missing observations cannot establish that quota stayed nonzero. Explicitly failed scrapes are covered separately by TargetDown after ten minutes.
+            summary: GitHub GraphQL quota observations for {{ $labels.github_account }} are missing
+          expr: |
+            (
+              absent_over_time(github_graphql_rate_remaining{github_account="agentydragon"}[5m])
+              unless on ()
+              (max(up{job="github-graphql-rate-exporter-agentydragon",namespace="monitoring"}) == 0)
+            )
+            or
+            (
+              absent_over_time(github_graphql_rate_remaining{github_account="agentydragon-agent"}[5m])
+              unless on ()
+              (max(up{job="github-graphql-rate-exporter-agentydragon-agent",namespace="monitoring"}) == 0)
+            )
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: grocy-mcp-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: grocy-mcp
+      rules:
+        - alert: GrocyMcpNoTools
+          annotations:
+            description: |
+              The Grocy MCP server is reachable on its metrics port, but its local FastMCP registry reports zero advertised tools. Clients can authenticate successfully and still see an empty tool list. Check the pod logs for OpenAPI generation, TOOL_OVERRIDES, or batch tool registration failures.
+            summary: Grocy MCP {{ $labels.namespace }}/{{ $labels.pod }} is advertising zero tools
+          expr: grocy_mcp_tools{namespace=~"grocy-.+"} == 0
+          for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: io-pressure-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: io-pressure
+      rules:
+        - alert: NodeIOPressure
+          annotations:
+            description: All non-idle tasks on {{ $labels.node }} were stalled on I/O at once for {{ $value | humanizePercentage }} of the time, sustained for an hour. Image pulls and Pod starts there slow down with it. container_pressure_io_stalled_seconds_total on that node shows who is waiting; ContainerPageCacheThrash names the container when the reads are its own evicted files.
+            summary: "{{ $labels.node }} is stalled on disk I/O"
+          expr: |
+            max by (node) (
+              rate(node_pressure_io_stalled_seconds_total[5m])
+              * on (namespace, pod) group_left (node)
+                max by (namespace, pod, node) (
+                  kube_pod_info{namespace="monitoring", pod=~"prometheus-node-exporter-.+"}
+                )
+            )
+            > 0.2
+          for: 1h
+          labels:
+            severity: warning
+        - alert: ContainerPageCacheThrash
+          annotations:
+            description: "Container {{ $labels.container }} of {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is stalled on I/O {{ $value | humanizePercentage }} of the time while taking more than 5 major page faults/s: the kernel keeps evicting its mapped files, usually its own binary, and it reads them back from disk. It stays Ready and is never OOM-killed; the node's disk saturates instead. Raise its memory limit above heap plus mapped files (cluster/docs/lessons_learned/2026_09_07_eso_memory_limit_thrash.md)."
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} {{ $labels.container }} is thrashing its page cache"
+          expr: |
+            (
+              max by (node, namespace, pod, container) (
+                rate(container_pressure_io_stalled_seconds_total{container!=""}[5m])
+              )
+              > 0.3
+            )
+            and on (node, namespace, pod, container)
+            (
+              max by (node, namespace, pod, container) (
+                rate(container_memory_failures_total{failure_type="pgmajfault", scope="container", container!=""}[5m])
+              )
+              > 5
+            )
+          for: 15m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mcp-auth-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: mcp-auth
+      rules:
+        - alert: McpUpstreamTokenRefreshFailed
+          annotations:
+            description: |
+              {{ $value | printf "%.0f" }} token refresh failure(s) in the last hour on {{ $labels.namespace }}/{{ $labels.pod }} (outcome={{ $labels.outcome }}). outcome=transient means Authentik was unreachable/5xx (client got 503 and may recover on its own); outcome=oauth means Authentik genuinely rejected a grant — the claude.ai connector is likely dead until manually reconnected; outcome=storage means the MCP server could not persist OAuth state to its local store such as Valkey (client got 503 and may retry). Check Settings → Connectors in claude.ai, authentik-server health, and the MCP namespace's state-store pods.
+            summary: "MCP server {{ $labels.namespace }}/{{ $labels.pod }} failed a token refresh (outcome: {{ $labels.outcome }})"
+          expr: increase(mcp_auth_upstream_refresh_failures_total[1h]) > 0
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: roaming-node-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: roaming-node-alerts
+      rules:
+        - alert: RoamingNodeOffline
+          annotations:
+            description: Inhibits alerts about {{ $labels.node }} while it is marked out of service.
+            summary: Roaming node {{ $labels.node }} is offline
+          expr: |-
+            max by (node) (kube_node_spec_taint{job="kube-state-metrics",key="node.kubernetes.io/out-of-service"} == 1)
+            and on (node)
+            max by (node) (kube_node_spec_taint{job="kube-state-metrics",key="node-role.kubernetes.io/roaming"} == 1)
+          labels:
+            severity: none
+    - name: roaming-node-workload-alerts
+      rules:
+        - alert: AlloyRuleSyncFailing
+          annotations:
+            description: PrometheusRules may be missing from the ruler. Check Alloy mimir.rules.kubernetes errors and Mimir tenant limits.
+            summary: Alloy repeatedly failed to synchronize rules to Mimir
+          expr: sum(increase(mimir_rules_events_failed_total{job="alloy",type="sync-mimir"}[10m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+        - alert: AlloyNodeUnavailable
+          annotations:
+            description: This Ready node has no Ready node-local Alloy pod (alloy-talos or alloy-nixos) successfully scraping and forwarding its own metrics. Offline nodes are excluded.
+            summary: Node-local Alloy is unavailable on {{ $labels.node }}
+          expr: |-
+            max by (node) (kube_node_status_condition{condition="Ready",status="true"} == 1)
+            unless on (node)
+            max by (node) (
+              kube_pod_info{namespace="monitoring",created_by_kind="DaemonSet",created_by_name=~"alloy-talos|alloy-nixos"}
+              * on (namespace, pod) group_left
+                max by (namespace, pod) (kube_pod_status_ready{namespace="monitoring",condition="true"} == 1)
+              * on (namespace, pod) group_left
+                max by (namespace, pod) (up{namespace="monitoring",service=~"alloy-talos|alloy-nixos"} == 1)
+            )
+          for: 10m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: network-health-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: network-health
+      rules:
+        - alert: OvhNicReceiveLoss
+          annotations:
+            description: The OVH eno1 driver reports more than 100 missed receive packets per million received packets for 15 minutes. This host-level signal covers all ingress traffic; compare missed, no-buffer, FIFO, and per-queue counters before attributing loss to a workload or protocol.
+            summary: OVH {{ $labels.node }} {{ $labels.device }} is losing receive packets ({{ $value | humanize }} ppm)
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_ethtool_received_missed_errors{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_ethtool_received_packets_total{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 100)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            level: warning
+            severity: warning
+        - alert: OvhNicReceiveLoss
+          annotations:
+            description: The OVH eno1 driver reports more than 1000 missed receive packets per million received packets for 10 minutes. This host-level signal covers all ingress traffic; compare missed, no-buffer, FIFO, and per-queue counters before attributing loss to a workload or protocol.
+            summary: OVH {{ $labels.node }} {{ $labels.device }} has severe receive packet loss ({{ $value | humanize }} ppm)
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_ethtool_received_missed_errors{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_ethtool_received_packets_total{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 1000)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 10m
+          keep_firing_for: 5m
+          labels:
+            level: severe
+            severity: warning
+        - alert: NebulaTransmitLoss
+          annotations:
+            description: The host has dropped more than 1 Nebula transmit packet per second and more than 100 packets per million transmitted for 15 minutes. These interface counters include all tunnel traffic and do not identify an individual workload or destination.
+            summary: "{{ $labels.node }} {{ $labels.device }} is dropping Nebula transmit packets"
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_network_transmit_drop_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_network_transmit_packets_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 100)
+            and on (node, device) (max by (node, device) (rate(node_network_transmit_drop_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 1)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            severity: warning
+        - alert: LinuxSoftnetDrops
+          annotations:
+            description: Linux has reported softnet packet drops on this CPU for at least 15 minutes. Check receive processing pressure, CPU scheduling, and the NIC queue counters on the same node.
+            summary: "{{ $labels.node }} CPU {{ $labels.cpu }} is dropping softnet packets"
+          expr: (max by (node, cpu) (rate(node_softnet_dropped_total{job="node-exporter"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 0) and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ovh-dns-probes
+  namespace: monitoring
+spec:
+  groups:
+    - name: ovh-dns-probes
+      rules:
+        - alert: OVHDNSProbeFailures
+          annotations:
+            description: At least three DNS exchanges or Kubernetes Service lookups failed in five minutes over {{ $labels.protocol }}. Compare Blackbox probe_success with probe_dns_query_succeeded to distinguish a rejected answer from a failed exchange.
+            summary: DNS probes from {{ $labels.node }} to {{ $labels.server }} have failed
+          expr: sum by (node,server,server_type,protocol) ((count_over_time(probe_dns_query_succeeded{job="monitoring/ovh-dns-probes",name!="kubernetes.default.svc.cluster.local"}[5m]) - sum_over_time(probe_dns_query_succeeded{job="monitoring/ovh-dns-probes",name!="kubernetes.default.svc.cluster.local"}[5m])) or (count_over_time(probe_success{job="monitoring/ovh-dns-probes",name="kubernetes.default.svc.cluster.local"}[5m]) - sum_over_time(probe_success{job="monitoring/ovh-dns-probes",name="kubernetes.default.svc.cluster.local"}[5m]))) >= 3
+          for: 1m
+          labels:
+            severity: warning
+        - alert: OVHDNSProbeMissing
+          annotations:
+            description: Check node-local Alloy, kube-dns Service and ready EndpointSlice discovery.
+            summary: No vip DNS probe results from {{ $labels.node }}
+          expr: group by (node) (kube_node_info{job="kube-state-metrics",node=~"ovh-ns1001419|ovh-ns102453|ovh-ns103656|ovh-ns103711|ovh-ns104952|ovh-ns104963"}) unless on (node) (probe_success{job="monitoring/ovh-dns-probes",server_type="vip"})
+          for: 5m
+          labels:
+            severity: warning
+        - alert: OVHDNSProbeHasNoBackends
+          annotations:
+            description: Check node-local Alloy, kube-dns Service and ready EndpointSlice discovery.
+            summary: No backend DNS probe results from {{ $labels.node }}
+          expr: group by (node) (kube_node_info{job="kube-state-metrics",node=~"ovh-ns1001419|ovh-ns102453|ovh-ns103656|ovh-ns103711|ovh-ns104952|ovh-ns104963"}) unless on (node) (probe_success{job="monitoring/ovh-dns-probes",server_type="backend"})
+          for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: replication
+  namespace: seaweedfs
+spec:
+  groups:
+    - name: seaweedfs-maintenance
+      rules:
+        - expr: |-
+            (
+              time() - max by (namespace, pod, uid) (
+                max_over_time(
+                  (
+                    kube_pod_container_status_last_terminated_timestamp{
+                      namespace="seaweedfs", container="volume"
+                    }
+                    and on (namespace, pod, uid, container)
+                    (
+                      kube_pod_container_status_last_terminated_reason{
+                        namespace="seaweedfs", container="volume", reason="OOMKilled"
+                      } == 1
+                    )
+                  )[24h:1m]
+                )
+              )
+            ) < 86400
+          record: seaweedfs:volume_server_oom_last_24h_age_seconds
+        - alert: SeaweedFSReplicationRepairFailed
+          annotations:
+            description: At least two scheduled replication-repair Jobs failed since the last success. Check Job logs for volume copy or tail DNS timeouts (ducktape#25665), then check replica placement separately. Balancing can fail after repair succeeds.
+            summary: SeaweedFS replication repair or balancing failed repeatedly
+          expr: |
+            count(
+              (
+                max by (job_name) (kube_job_created{namespace="seaweedfs",job_name=~"replication-repair-[0-9]+"})
+                > scalar(max(kube_cronjob_status_last_successful_time{namespace="seaweedfs",cronjob="replication-repair"}) or vector(0))
+              )
+              and on (job_name) (kube_job_failed{namespace="seaweedfs",condition="true"} == 1)
+            ) >= 2
+            and on () (kube_cronjob_spec_suspend{namespace="seaweedfs",cronjob="replication-repair"} == 0)
+          for: 5m
+          labels:
+            severity: warning
+        - alert: SeaweedFSFilerLogPurgeOverdue
+          annotations:
+            description: Check the filer-log-purge AdminScript, CronJob and Job logs in seaweedfs. Verify filer connectivity and inspect /topics/.system/log before retrying. See cluster/docs/runbooks/seaweedfs_filer_logs.md.
+            summary: SeaweedFS filer log retention is overdue
+          expr: time() - (max(kube_cronjob_status_last_successful_time{namespace="seaweedfs",cronjob="filer-log-purge"}) or max(kube_cronjob_created{namespace="seaweedfs",cronjob="filer-log-purge"}) or vector(0)) > 36 * 3600
+          for: 1h
+          labels:
+            severity: warning
+    - name: seaweedfs-volume-density
+      rules:
+        - expr: |
+            sum by (collection) (
+              clamp_min(
+                max by (collection, pod) (SeaweedFS_volumeServer_volumes{namespace="seaweedfs",type="volume",collection!=""})
+                - floor(max by (collection, pod) (SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection!=""}) / 1048576),
+                0
+              )
+            )
+          record: seaweedfs:small_volume_replicas:lower_bound
+        - alert: SeaweedFSSparseVolumes
+          annotations:
+            description: At least 36 tiny replicas persisted for an hour. Check volume.list and volume-server outages before planning consolidation. Small replicas can contain live data. See Storage workload and collector details.
+            summary: SeaweedFS {{ $labels.collection }} has at least {{ $value }} replicas under 1 MiB
+          expr: seaweedfs:small_volume_replicas:lower_bound >= 36
+          for: 1h
+          labels:
+            severity: warning
+    - name: seaweedfs-replication
+      rules:
+        - alert: SeaweedFSReplicaPlacementMismatch
+          annotations:
+            description: "{{ $value }} SeaweedFS volume(s) have not matched their target replica placement for 15m (replication 001 = 2 copies). The replication-repair AdminScript attempts copy-only repair hourly; check its CronJob/Job status and available volume slots if the mismatch persists. It never trims excess or misplaced replicas, so review those deliberately. Suspend the AdminScript and wait for any active Job before planned volume-server maintenance. For an immediate manual repair, inspect `volume.list` and run `volume.fix.replication -apply -doDelete=false` under `lock` from a master pod (`weed shell` reads commands on stdin)."
+            summary: SeaweedFS has {{ $value }} volume(s) off their replica count
+          expr: sum(SeaweedFS_master_replica_placement_mismatch) > 0
+          for: 15m
+          labels:
+            severity: warning
+    - name: seaweedfs-volume-health
+      rules:
+        - alert: SeaweedFSMasterHeartbeatStreamErrorsHigh
+          annotations:
+            description: The SeaweedFS master heartbeat error counter increased by more than 10 in the trailing 5 minutes for 2 minutes. This records heartbeat stream errors; it does not prove that a volume server missed the master's 15-second timeout or left the topology. Check the master and volume-server logs, heartbeat traffic, and replica placement.
+            summary: SeaweedFS master heartbeat stream errors are elevated
+          expr: sum(increase(SeaweedFS_master_received_heartbeats{namespace="seaweedfs",type="error"}[5m])) > 10
+          for: 2m
+          labels:
+            severity: warning
+        - alert: SeaweedFSVolumeServerOOMKilled
+          annotations:
+            description: kube-state-metrics reports the latest volume-container termination for this pod as OOMKilled within the past 15 minutes. Check previous pod logs, events, memory usage and replica placement.
+            summary: SeaweedFS volume server {{ $labels.pod }} was OOMKilled recently
+          expr: seaweedfs:volume_server_oom_last_24h_age_seconds < 15 * 60
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: s3-gateway-alerts
+  namespace: seaweedfs
+spec:
+  groups:
+    - name: seaweedfs-s3-gateway
+      rules:
+        - alert: SeaweedS3RequestErrorsHigh
+          annotations:
+            description: For {{ $labels.service }} {{ $labels.type }}, either at least 5% of at least 20 requests in each trailing 5-minute window returned 5xx for 10 minutes, or at least 4 requests returned 5xx in the trailing 15 minutes while fewer than 60 requests of that type were made. Either condition must remain true for 10 minutes. A compact burst of four failures can satisfy the low-volume branch while those errors remain inside the rolling 15-minute window; failures spread near the window boundary may not. Request types are evaluated separately, so read traffic cannot dilute write errors. Expected S3 4xx responses and client cancellations (499) are excluded.
+            summary: SeaweedFS S3 {{ $labels.service }} {{ $labels.type }} requests are returning 5xx
+          expr: |
+            (
+              (
+                sum by (namespace, service, type) (
+                  increase(
+                    SeaweedFS_s3_request_total{
+                      namespace="seaweedfs",
+                      service=~"seaweedfs-s3|public-s3",
+                      code=~"5.."
+                    }[5m]
+                  )
+                )
+                /
+                on (namespace, service, type)
+                sum by (namespace, service, type) (
+                  increase(
+                    SeaweedFS_s3_request_total{
+                      namespace="seaweedfs",
+                      service=~"seaweedfs-s3|public-s3"
+                    }[5m]
+                  )
+                )
+              ) >= 0.05
+              and on (namespace, service, type)
+              sum by (namespace, service, type) (
+                increase(
+                  SeaweedFS_s3_request_total{
+                    namespace="seaweedfs",
+                    service=~"seaweedfs-s3|public-s3"
+                  }[5m]
+                )
+              ) >= 20
+            )
+            or
+            (
+              sum by (namespace, service, type) (
+                increase(
+                  SeaweedFS_s3_request_total{
+                    namespace="seaweedfs",
+                    service=~"seaweedfs-s3|public-s3",
+                    code=~"5.."
+                  }[15m]
+                )
+              ) >= 4
+              and on (namespace, service, type)
+              sum by (namespace, service, type) (
+                increase(
+                  SeaweedFS_s3_request_total{
+                    namespace="seaweedfs",
+                    service=~"seaweedfs-s3|public-s3"
+                  }[15m]
+                )
+              ) < 60
+            )
+          for: 10m
+          labels:
+            severity: warning
+    - name: seaweedfs-s3-gateway-latency
+      rules:
+        - alert: SeaweedS3GatewayLatencyHigh
+          annotations:
+            description: The 95th percentile of GET time-to-first-byte exceeded 30s, or the 95th percentile of DELETE/LIST request duration exceeded 5s, with at least 20 requests of that type in each trailing 5-minute window for 15 minutes. GET uses time-to-first-byte because download size affects total duration. PUT, POST, and COPY full duration is excluded because payload size can explain it.
+            summary: SeaweedFS S3 {{ $labels.service }} {{ $labels.type }} latency is high
+          expr: |
+            (
+              (
+                histogram_quantile(
+                  0.95,
+                  sum by (namespace, service, type, le) (
+                    rate(
+                      SeaweedFS_s3_time_to_first_byte_millisecond_bucket{
+                        namespace="seaweedfs",
+                        service=~"seaweedfs-s3|public-s3",
+                        type="GET"
+                      }[5m]
+                    )
+                  )
+                ) / 1000 > 30
+                and on (namespace, service, type)
+                sum by (namespace, service, type) (
+                  increase(
+                    SeaweedFS_s3_request_total{
+                      namespace="seaweedfs",
+                      service=~"seaweedfs-s3|public-s3",
+                      type="GET"
+                    }[5m]
+                  )
+                ) >= 20
+              )
+              or
+              (
+                histogram_quantile(
+                  0.95,
+                  sum by (namespace, service, type, le) (
+                    rate(
+                      SeaweedFS_s3_request_seconds_bucket{
+                        namespace="seaweedfs",
+                        service=~"seaweedfs-s3|public-s3",
+                        type=~"DELETE|LIST"
+                      }[5m]
+                    )
+                  )
+                ) > 5
+                and on (namespace, service, type)
+                sum by (namespace, service, type) (
+                  increase(
+                    SeaweedFS_s3_request_total{
+                      namespace="seaweedfs",
+                      service=~"seaweedfs-s3|public-s3",
+                      type=~"DELETE|LIST"
+                    }[5m]
+                  )
+                ) >= 20
+              )
+            )
+          for: 15m
+          labels:
+            severity: warning
+    - name: seaweedfs-s3-gateway-metrics
+      rules:
+        - alert: SeaweedS3GatewayTargetMissing
+          annotations:
+            description: No `up` samples have been discovered for the expected {{ $labels.service }} metrics service in seaweedfs for 15 minutes. This indicates missing target discovery or ServiceMonitor wiring. A discovered target whose scrape returns `up=0` is handled by TargetDown.
+            summary: SeaweedFS S3 metrics target {{ $labels.service }} is missing
+          expr: absent_over_time(up{namespace="seaweedfs",service="seaweedfs-s3"}[10m])
+          for: 5m
+          labels:
+            severity: warning
+        - alert: SeaweedS3GatewayTargetMissing
+          annotations:
+            description: No `up` samples have been discovered for the expected {{ $labels.service }} metrics service in seaweedfs for 15 minutes. This indicates missing target discovery or ServiceMonitor wiring. A discovered target whose scrape returns `up=0` is handled by TargetDown.
+            summary: SeaweedFS S3 metrics target {{ $labels.service }} is missing
+          expr: absent_over_time(up{namespace="seaweedfs",service="public-s3"}[10m])
+          for: 5m
+          labels:
+            severity: warning
+        - alert: SeaweedS3GatewayTargetCountLow
+          annotations:
+            description: The number of discovered `up` targets for {{ $labels.service }} is below the Kubernetes Deployment's desired replica count for 10 minutes. This detects a missing pod target even while another replica is healthy. A target that is discovered but returns `up=0` is handled by TargetDown.
+            summary: SeaweedFS S3 metrics targets for {{ $labels.service }} are below desired replicas
+          expr: |
+            count by (namespace, service) (
+              max by (namespace, service, pod) (
+                up{namespace="seaweedfs",service="seaweedfs-s3"}
+              )
+            )
+            < on (namespace, service)
+            label_replace(
+              max by (namespace, deployment) (
+                kube_deployment_spec_replicas{namespace="seaweedfs",deployment="seaweedfs-s3"}
+              ),
+              "service", "$1", "deployment", "(.*)"
+            )
+          for: 10m
+          labels:
+            severity: warning
+        - alert: SeaweedS3GatewayTargetCountLow
+          annotations:
+            description: The number of discovered `up` targets for {{ $labels.service }} is below the Kubernetes Deployment's desired replica count for 10 minutes. This detects a missing pod target even while another replica is healthy. A target that is discovered but returns `up=0` is handled by TargetDown.
+            summary: SeaweedFS S3 metrics targets for {{ $labels.service }} are below desired replicas
+          expr: |
+            count by (namespace, service) (
+              max by (namespace, service, pod) (
+                up{namespace="seaweedfs",service="public-s3"}
+              )
+            )
+            < on (namespace, service)
+            label_replace(
+              max by (namespace, deployment) (
+                kube_deployment_spec_replicas{namespace="seaweedfs",deployment="public-s3"}
+              ),
+              "service", "$1", "deployment", "(.*)"
+            )
+          for: 10m
+          labels:
+            severity: warning
+        - alert: SeaweedS3GatewayMetricsMissing
+          annotations:
+            description: This pod has had successful metric scrapes but the always-exported SeaweedFS_s3_in_flight_requests gauge has been absent for 10 minutes. The expression is per pod, so a healthy sibling does not mask a malformed exporter. If the target itself is absent, SeaweedS3GatewayTargetCountLow or SeaweedS3GatewayTargetMissing covers it; if the scrape returns `up=0`, TargetDown covers it.
+            summary: SeaweedFS S3 gauge metrics are missing from {{ $labels.service }} pod {{ $labels.pod }}
+          expr: |
+            (
+              up{namespace="seaweedfs",service="seaweedfs-s3"} == 1
+            )
+            unless on (namespace, service, pod)
+            max by (namespace, service, pod) (
+              present_over_time(
+                SeaweedFS_s3_in_flight_requests{namespace="seaweedfs",service="seaweedfs-s3"}[10m]
+              )
+            )
+          for: 5m
+          labels:
+            severity: warning
+        - alert: SeaweedS3GatewayMetricsMissing
+          annotations:
+            description: This pod has had successful metric scrapes but the always-exported SeaweedFS_s3_in_flight_requests gauge has been absent for 10 minutes. The expression is per pod, so a healthy sibling does not mask a malformed exporter. If the target itself is absent, SeaweedS3GatewayTargetCountLow or SeaweedS3GatewayTargetMissing covers it; if the scrape returns `up=0`, TargetDown covers it.
+            summary: SeaweedFS S3 gauge metrics are missing from {{ $labels.service }} pod {{ $labels.pod }}
+          expr: |
+            (
+              up{namespace="seaweedfs",service="public-s3"} == 1
+            )
+            unless on (namespace, service, pod)
+            max by (namespace, service, pod) (
+              present_over_time(
+                SeaweedFS_s3_in_flight_requests{namespace="seaweedfs",service="public-s3"}[10m]
+              )
+            )
+          for: 5m
+          labels:
+            severity: warning

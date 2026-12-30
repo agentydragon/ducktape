@@ -1,0 +1,38 @@
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-inventree-secret-store
+spec:
+  conditions:
+    - namespaces: [claude-sandbox]
+  provider:
+    kubernetes:
+      server:
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+          namespace: default
+      auth:
+        serviceAccount:
+          name: external-secrets
+          namespace: external-secrets-system
+      remoteNamespace: inventree
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterExternalSecret
+metadata:
+  name: inventree-api-token
+spec:
+  namespaces:
+    - claude-sandbox
+  externalSecretSpec:
+    refreshInterval: 1m
+    secretStoreRef:
+      name: kubernetes-inventree-secret-store
+      kind: ClusterSecretStore
+    target:
+      name: inventree-api-token
+    dataFrom:
+      - extract:
+          key: inventree-api-token
