@@ -154,8 +154,7 @@ comment next to the `depends_on` entry.
 
 ## Mixing with hand-written Flux manifests
 
-The root `cluster/k8s/kustomization.yaml` includes `flux/`; the hand-written
-`cluster/k8s/flux/kustomization.yaml` includes the generated central chart and the
+The hand-written `cluster/k8s/flux/kustomization.yaml` includes the generated central chart and the
 hand-written bootstrap/source resources. `test_flux_build` runs the Flux CLI against the bootstrap
 Kustomization's configured path and checks that it includes the app graph.
 `cluster/validation` checks dependencies across application owners in the rendered tree.

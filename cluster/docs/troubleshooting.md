@@ -424,5 +424,4 @@ resource in `cluster/k8s/flux/kustomization.yaml` or a generated Kustomization's
 at once.
 
 The Bazel test `//cluster/validation:test_cluster_integration` catches dangling
-resource references in `cluster/k8s/kustomization.yaml` (its orphaned-files and
-dependency checks), preventing this class of silent wedge from reaching `devel`.
+resource references in the rendered tree (its orphaned-files and dependency checks), preventing this class of silent wedge from reaching `devel`.
