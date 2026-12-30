@@ -163,7 +163,7 @@ a TLS-only probe or an unrestricted source does not exercise this check.
 
 Keep the node-entity rule and add the backend pods on their `targetPort` with the
 same `serverNames` — the Authentik server pods on 9000 in
-<../k8s/agentplane-staging/agentplane-staging.k8s.yaml>. Verify all three from the
+the generated `cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml` (on the `rendered` branch). Verify all three from the
 client's network namespace: canonical SNI → 200, wrong SNI with the canonical
 `Host` → 403, direct plaintext to `backend:9000` → reset (SNI scoping is intact).
 
