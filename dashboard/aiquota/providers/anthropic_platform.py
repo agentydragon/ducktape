@@ -8,7 +8,6 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict
 
-from dashboard.aiquota.config import AnthropicPlatformSettings
 from dashboard.aiquota.models import (
     AnthropicPlatformCredits,
     AnthropicPlatformCreditValue,
@@ -19,7 +18,6 @@ from dashboard.aiquota.models import (
     ProviderFetch,
 )
 from dashboard.aiquota.providers.base import Provider
-from dashboard.aiquota.providers.client import ProviderClientFactory
 
 API_TIMEOUT_SECS = 20.0
 
@@ -43,10 +41,6 @@ class _CreditsResponse(BaseModel):
 
 class AnthropicPlatformProvider(Provider):
     name = "anthropic_platform"
-
-    def __init__(self, settings: AnthropicPlatformSettings, client_factory: ProviderClientFactory) -> None:
-        self.settings = settings
-        self.client_factory = client_factory
 
     async def fetch(self) -> ProviderFetch:
         now = datetime.now(UTC)

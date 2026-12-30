@@ -7,7 +7,6 @@ from decimal import Decimal
 import httpx
 from pydantic import BaseModel
 
-from dashboard.aiquota.config import OpenAIPlatformSettings
 from dashboard.aiquota.models import (
     FetchError,
     FetchSuccess,
@@ -17,7 +16,6 @@ from dashboard.aiquota.models import (
     account_capture_key,
 )
 from dashboard.aiquota.providers.base import Provider
-from dashboard.aiquota.providers.client import ProviderClientFactory
 
 
 class _Grant(BaseModel):
@@ -58,10 +56,6 @@ class _CreditGrantsResponse(BaseModel):
 
 class OpenAIPlatformProvider(Provider):
     name = "openai_platform"
-
-    def __init__(self, settings: OpenAIPlatformSettings, client_factory: ProviderClientFactory) -> None:
-        self.settings = settings
-        self.client_factory = client_factory
 
     async def fetch(self) -> ProviderFetch:
         now = datetime.now(UTC)

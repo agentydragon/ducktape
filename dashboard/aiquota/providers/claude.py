@@ -291,8 +291,7 @@ class ClaudeProvider(Provider):
         client_factory: ProviderClientFactory,
         management_client: CLIProxyAPIManagementClient | None = None,
     ) -> None:
-        self.settings = settings
-        self.client_factory = client_factory
+        super().__init__(settings, client_factory)
         self.management_client = management_client
         self._organization_id: UUID | None = None
 

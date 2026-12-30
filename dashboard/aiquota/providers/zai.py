@@ -15,7 +15,6 @@ from pydantic.alias_generators import to_camel
 from dashboard.aiquota.config import ZaiSettings
 from dashboard.aiquota.models import FetchError, FetchSuccess, ProviderFetch, QuotaWindow
 from dashboard.aiquota.providers.base import Provider
-from dashboard.aiquota.providers.client import ProviderClientFactory
 
 logger = logging.getLogger(__name__)
 
@@ -90,10 +89,6 @@ def _to_success(quota: _QuotaResponse) -> FetchSuccess:
 
 class ZaiProvider(Provider):
     name = "zai"
-
-    def __init__(self, settings: ZaiSettings, client_factory: ProviderClientFactory) -> None:
-        self.settings = settings
-        self.client_factory = client_factory
 
     async def fetch(self) -> ProviderFetch:
         now = datetime.now(UTC)

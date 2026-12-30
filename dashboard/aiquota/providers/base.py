@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import Protocol, runtime_checkable
 
 from dashboard.aiquota.models import HistoryObservation, ProviderFetch
+from dashboard.aiquota.providers.client import ProviderClientFactory
 
 
 class Provider(ABC):
@@ -16,6 +17,10 @@ class Provider(ABC):
     account_label: str | None = None
     plan_type: str | None = None
     account_tier: str | None = None
+
+    def __init__(self, settings: object, client_factory: ProviderClientFactory) -> None:
+        self.settings = settings
+        self.client_factory = client_factory
 
     @abstractmethod
     async def fetch(self) -> ProviderFetch: ...
