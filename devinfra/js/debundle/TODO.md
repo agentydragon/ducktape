@@ -37,8 +37,8 @@ Reduce the first difference to a public regression and block the affected path u
    input. [Lodash](integration/library_splits/lodash/README.md) still
    needs implementation-defined function text for strict startup.
 2. **Make selector failures actionable.** Extend the bounded
-   [first mismatch hint](SPEC.md#outcomes) to windows with multiple top-level
-   statement gaps. Keep the interactive budget.
+   [first mismatch hint](SPEC.md#outcomes) to templates with more than two
+   top-level statement gaps. Keep the interactive budget.
 3. **Measure scaling on changed orders.** Vary shared prefix length, crossings
    and live objects independently. Include a late refusal. Measure time and
    peak memory on [complete entries](debug/operations_perf/README.md#compare-two-builds).
