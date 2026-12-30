@@ -198,14 +198,14 @@
                 <${Anchor} href=${"reliability/"}> ${"Reliability"} <//>
               <//>
               <${Text} component="p" my="sm"
-                >21–27 December UTC. At least 15 of 2,252 heads recovered on the
-                same tested revision. Six retries recovered inside a sample of
-                70 Bazel jobs. ${" "}
-                <${Anchor} href="reliability/#rollout"
-                  >Follow test fixes and open PRs<//
+                >23–29 December UTC. 18 of 2,804 PR heads failed a required
+                check and then passed on the same commit. Bazel's retry rescued
+                a test in 123 of 2,225 PR test runs. ${" "}
+                <${Anchor} href="reliability/#fixes"
+                  >See whether earlier fixes held<//
                 ><//
               >
-              <${ManifestStamp} src=${"reliability/manifest.json?v=20261229"} />
+              <${ManifestStamp} src=${"reliability/manifest.json?v=20261230"} />
               <${Text} component="p" my="sm">
                 <${Anchor} href=${"reliability/evidence.json"}>
                   ${"evidence"}
@@ -224,7 +224,7 @@
               <//>
               <${Text} component="p" my="sm"
                 >Screenshots that change when nothing relevant did: how often
-                PRs show them, the causes, and the five PRs that address
+                PRs show them, the causes, and the nine merged PRs that address
                 them.<//
               >
               <${ManifestStamp} src=${"visual-reliability/manifest.json"} />
