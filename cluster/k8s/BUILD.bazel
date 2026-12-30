@@ -1,14 +1,5 @@
 load("//cluster/rendered:defs.bzl", "flux_source_files")
 
-filegroup(
-    name = "cluster_all_files",
-    srcs = glob(
-        ["**"],
-        exclude = ["flux/flux-system/**"],
-    ),
-    visibility = ["//cluster:__subpackages__"],
-)
-
 exports_files(
     ["haku/mailbox/nginx.conf"],
     visibility = ["//cluster/cdk8s/haku:__pkg__"],
