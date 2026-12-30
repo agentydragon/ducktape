@@ -6,8 +6,10 @@ py_library(
     name = "app",
     srcs = ["app.py"],
     data = [
-        "//cluster/k8s/home-assistant/app:Caddyfile",
-        "//cluster/k8s/home-assistant/app:configuration.yaml.conf",
+        "Caddyfile",
+        "break-glass-credentials.sops.yaml",
+        "configuration.yaml.conf",
+        "home-location.sops.yaml",
     ],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
@@ -80,8 +82,10 @@ py_library(
 py_library(
     name = "namespace",
     srcs = ["namespace.py"],
+    data = ["credentials-secret.sops.yaml"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
+        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",

@@ -33,6 +33,7 @@ py_library(
     srcs = ["namespace.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
+        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
@@ -54,7 +55,10 @@ py_library(
 py_library(
     name = "app",
     srcs = ["app.py"],
-    data = ["//cluster/k8s/authentik/app/blueprints:authentik_blueprints"],
+    data = glob([
+        "*.sops.yaml",
+        "blueprints/*.yaml",
+    ]),
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         ":db",
@@ -151,7 +155,7 @@ py_library(
 py_test(
     name = "test_blueprint_contracts",
     srcs = ["test_blueprint_contracts.py"],
-    data = ["//cluster/k8s/authentik/app/blueprints:authentik_blueprints"],
+    data = glob(["blueprints/*.yaml"]),
     deps = [
         "//:conftest",
         "@pypi//pydantic",

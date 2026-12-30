@@ -2,7 +2,7 @@
 
 Hubble UI has no built-in auth -- anyone reaching port 8081 sees all cluster network
 flows -- so ingress is restricted to the Authentik proxy outpost (a native blueprint in
-`cluster/k8s/authentik/app/blueprints/`) and Gatus. Traffic flows: Gateway ->
+`cluster/cdk8s/authentik/blueprints/`) and Gatus. Traffic flows: Gateway ->
 ak-outpost-hubble-outpost (auth) -> hubble-ui backend. For direct access:
 `kubectl port-forward -n kube-system svc/hubble-ui 8080:80`.
 """

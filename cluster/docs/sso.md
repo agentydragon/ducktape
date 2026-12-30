@@ -33,7 +33,7 @@ the workload reads its credentials before changing Secret keys or namespaces.
   writes directly to its own namespace.
 
 For the full inventory, search Terraform for `authentik_provider_{oauth2,proxy}`
-and check [deployed blueprints](../k8s/authentik/app/blueprints/).
+and check [deployed blueprints](../cdk8s/authentik/blueprints/).
 [Issue #987](https://github.com/agentydragon/ducktape/issues/987) tracks consolidation.
 
 **Gotcha — give every `allowed_redirect_uris` entry a `redirect_uri_type`.** Authentik
@@ -50,7 +50,7 @@ its permissions in an `authentik_rbac.role` blueprint entry instead, which avoid
 
 ### Blueprint-managed providers (migration backlog)
 
-Active proxy providers remain under `k8s/authentik/app/blueprints/` while issue #987
+Active proxy providers remain under `cdk8s/authentik/blueprints/` while issue #987
 migrates their ownership. These backends still require identity-aware proxy
 authentication; moving them to Terraform must preserve `authentik_provider_proxy`, the
 application policy, embedded-outpost membership, and the backend NetworkPolicy.
@@ -103,7 +103,7 @@ Always add a `state: absent` tombstone entry — never just remove the `state: p
 block. The worker re-applies blueprints every 60 min; the absent entry is what actually
 removes the stale resource. Follow the `CLEANUP` tombstone convention from <../../STYLE.md>.
 Place absent entries in the app's existing blueprint, or in a dedicated cleanup blueprint
-under `k8s/authentik/app/blueprints/` when the app itself is gone.
+under `cdk8s/authentik/blueprints/` when the app itself is gone.
 Remove the entries after a few reconcile cycles once confirmed clean.
 
 When migrating a provider from blueprints to Terraform, tombstone only objects that the

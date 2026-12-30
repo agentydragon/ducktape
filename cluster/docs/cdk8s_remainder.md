@@ -21,7 +21,7 @@ configuration typed.
 
 ### Authentik blueprints: ownership first
 
-`cluster/k8s/authentik/app/blueprints/*.yaml` uses `!Find`, `!KeyOf`, object
+`cluster/cdk8s/authentik/blueprints/*.yaml` uses `!Find`, `!KeyOf`, object
 identifiers, and `state: absent` cleanup entries. `embedded-outpost.yaml` repeats
 proxy-provider membership. These are Authentik's declarative language, not CRDs;
 `cdk8s import` cannot model them as Kubernetes objects.

@@ -147,7 +147,7 @@ tgarchive/backup/
 !/cluster/k8s/agents/plaid-mcp/image-pins/
 /cluster/k8s/aiquota/kustomization.yaml
 /cluster/k8s/att-gateway-exporter-secrets/kustomization.yaml
-/cluster/k8s/authentik/app/kustomization.yaml
+/cluster/k8s/authentik/
 /cluster/k8s/buildbuddy-kvm-worker/kustomization.yaml
 /cluster/k8s/cli-proxy-api/*
 !/cluster/k8s/cli-proxy-api/image-pins/
@@ -157,7 +157,10 @@ tgarchive/backup/
 /cluster/k8s/github-secrets-sync-secrets/kustomization.yaml
 /cluster/k8s/haku/console/kustomization.yaml
 /cluster/k8s/haku/mailbox/kustomization.yaml
-/cluster/k8s/home-assistant/app/kustomization.yaml
+/cluster/k8s/home-assistant/*
+!/cluster/k8s/home-assistant/app/
+/cluster/k8s/home-assistant/app/*
+!/cluster/k8s/home-assistant/app/image-pins/
 /cluster/k8s/home-switch/
 /cluster/k8s/host-firewall/kustomization.yaml
 /cluster/k8s/langfuse/kustomization.yaml
