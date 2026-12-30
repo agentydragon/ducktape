@@ -19,9 +19,6 @@ class ConsoleConfigFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     access_profiles: list[AccessProfile] = Field(min_length=1)
-    # CLEANUP(added 2026-11-07): Unused. Remove it once every haku-console Pod reads a ConfigMap
-    #   without it, because images reject unknown keys.
-    default_access_profile_id: str | None = None
 
     @model_validator(mode="after")
     def _require_unique_identity(self) -> ConsoleConfigFile:
