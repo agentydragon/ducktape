@@ -10,8 +10,10 @@ Getting these wrong is destructive or silently corrupting.
   `bazel run //cluster:bootstrap`. Persistent-auth resources (keypairs, CSI tokens, signing
   keys) carry `prevent_destroy`. Never remove a `prevent_destroy` rule unless the user says
   "including persistent auth" or "from scratch".
-- **Commit and push before reconciling Flux** — it reads the git remote; reconciling
-  uncommitted work applies the old state and looks like a failed change.
+- **Merge and wait for the render before reconciling Flux** — it reads the `rendered`
+  branch, which CI publishes about three minutes after a `devel` push
+  (<rendered/README.md>). Reconciling earlier applies the old state and looks like a
+  failed change.
 - **A backing database restore can invalidate IDs in OpenTofu state.** Preserve the
   state and identify the reconciler before repairing affected bindings. Authentik and
   Forgejo examples are in [Resource ID Desync After Wiping a Backing Datastore](docs/troubleshooting.md#resource-id-desync-after-wiping-a-backing-datastore).

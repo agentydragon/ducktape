@@ -12,7 +12,8 @@ never split across the roots, and never nested inside another Kustomization's pa
 artifact copy in the other root. The Flux Kustomization graph is one generated chart at
 `cluster/k8s/flux/kustomizations.k8s.yaml`;
 the neighboring `flux/kustomization.yaml` keeps bootstrap and source objects hand-written.
-Flux reads `devel` as it always has. Regenerate with `bb run //cluster/cdk8s:generate_manifests`
+Flux reads the CI render of this tree from the `rendered` branch
+(<../rendered/README.md>). Regenerate with `bb run //cluster/cdk8s:generate_manifests`
 (writes into the local checkout), or use the
 [remote generation and patch retrieval recipe](../../devinfra/buildbuddy/docs/remote.md#run-repository-writers-remotely-and-retrieve-a-patch)
 to run the writer on BuildBuddy and apply its output locally;

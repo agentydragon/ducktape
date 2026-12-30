@@ -30,10 +30,13 @@ from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.plaid_mcp import finance_config
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux/ducktape-flux"
-# This repository and the branch Flux deploys, for every GitRepository that checks it out.
+# This repository, for every GitRepository that checks it out.
 REPOSITORY_URL = "https://github.com/agentydragon/ducktape.git"
+# The source branch. Only sources that read files outside the Flux source roots check it out.
 BRANCH = "devel"
-# The branch CI renders BRANCH to (cluster/rendered/README.md). Image automation writes its pins there.
+# The branch CI renders BRANCH to (cluster/rendered/README.md) and Flux deploys. Image automation
+# writes its pins there. The hand-written bootstrap source names it too
+# (cluster/k8s/flux/flux-system/gotk-sync.yaml).
 RENDERED_BRANCH = "rendered"
 # `GitRepository.spec.timeout` for every source of this repository: the `ducktape` source below,
 # `drift_watch`'s, `flux_image_automation_ghcr`'s and the hand-written bootstrap source, which carries the
@@ -137,7 +140,7 @@ def chart(app: App) -> Chart:
         spec=GitRepositorySpec(
             interval="30m",
             timeout=CLONE_TIMEOUT,
-            ref=GitRepositorySpecRef(branch=BRANCH),
+            ref=GitRepositorySpecRef(branch=RENDERED_BRANCH),
             # sparseCheckout accepts directories.
             sparse_checkout=[f"{root}/" for root in FLUX_SOURCE_ROOTS],
             url=REPOSITORY_URL,

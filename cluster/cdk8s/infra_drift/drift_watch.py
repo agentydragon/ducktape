@@ -50,6 +50,7 @@ def chart(app: App) -> Chart:
         ),
         spec=GitRepositorySpec(
             interval="10m",
+            # The source branch: the rendered branch holds only the Flux source roots.
             ref=GitRepositorySpecRef(branch=ducktape_flux.BRANCH),
             # This source clones the whole repository history like any other ducktape source, so it
             # races the same 60s default: it failed `unable to clone ... context deadline exceeded` on

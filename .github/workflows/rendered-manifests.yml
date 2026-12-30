@@ -1,5 +1,5 @@
-# Dry run of the rendered-manifests pipeline (cluster/rendered/README.md) for devel pushes
-# and same-repository pull requests. Fork pull requests get it from
+# The rendered-manifests pipeline (cluster/rendered/README.md) for devel pushes, which
+# deploy, and same-repository pull requests. Fork pull requests get it from
 # trusted-fork-pr-ci.yml; rendered-manifests-cleanup.yml removes a closed pull request's
 # branch.
 name: Rendered manifests

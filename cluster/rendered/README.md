@@ -1,9 +1,9 @@
 # Rendered manifests
 
-Dry run of deploying from a rendered branch. Today cdk8s output is committed on `devel`
-beside its generator, and Flux reads `devel`. This pipeline renders the same tree in CI,
-so that agents can later stop regenerating and committing manifests. Flux still reads
-`devel`; nothing deploys from the branches below.
+Flux deploys from the `rendered` branch, which CI renders from each `devel` commit. cdk8s
+output is still committed on `devel` beside its generator; the pipeline exists so that
+agents can later stop regenerating and committing it. A merge reaches the cluster once its
+render is published, about three minutes after the push.
 
 `.github/workflows/render-manifests.yml` runs two steps.
 
@@ -17,7 +17,7 @@ A Bazel glob stops at a package boundary, so every package with files under the 
 calls `flux_source_files()` (`defs.bzl`) and the target lists each one.
 
 **Gotcha:** a new package under a root is missing from the tree until it calls
-`flux_source_files()` and is listed. The dry-run check below reports it.
+`flux_source_files()` and is listed. The committed-manifests check below reports it.
 
 ## Pull request diff
 
@@ -78,7 +78,7 @@ render only in pin values under that directory counts as a render for the guards
 **Gotcha:** every line that mentions the marker must be a pin line. Any other mention
 fails the render, pull request renders included.
 
-## Dry-run check
+## Committed-manifests check
 
 While manifests are still committed, `--verify-committed` compares each Flux source root of
 a render with the same root in its source commit. They must be identical trees. On `devel`
@@ -88,11 +88,8 @@ comment. A difference means either stale committed manifests, which
 
 ## Not done yet
 
-- Flux deploys from `devel`, whose pins no longer move, so a new image does not reach the
-  cluster until the `flux-system` and `ducktape-flux` sources read `rendered`. Before that:
-  watch the image automation commit a pin to `rendered` and the next render keep it, give
-  the workflow an input for `--replace-hand-edit`, and protect the branch against deletion
-  and force-pushes.
+- Nothing alerts when `rendered` falls behind `devel`. A failed render or publish on
+  `devel` stops deploys until the next push succeeds.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.

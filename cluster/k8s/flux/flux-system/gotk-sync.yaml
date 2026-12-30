@@ -10,8 +10,10 @@ spec:
   # every push, so polling is only the net for a lost delivery. `ducktape-flux/ducktape` carries the
   # same interval; keep the two in step.
   interval: 30m
+  # `rendered`, not `devel`: CI renders each devel commit to that branch (cluster/rendered/README.md).
+  # `ducktape-flux/ducktape` reads the same branch; keep the two in step.
   ref:
-    branch: devel
+    branch: rendered
   sparseCheckout:
     - cluster/k8s/
     - props/deploy/
@@ -23,7 +25,7 @@ spec:
   # failures since 2026-10-09, mostly `unable to clone '...ducktape.git': context deadline exceeded`,
   # one TLS handshake timeout among them.
   #
-  # Losing costs more here than anywhere else in the tree. This is the bootstrap root: the devel commit
+  # Losing costs more here than anywhere else in the tree. This is the bootstrap root: the rendered commit
   # it stores is the commit every other source and Kustomization is eventually applied from, and a
   # source serving a stale artifact after a failed fetch says so only in an event nobody watches.
   #
