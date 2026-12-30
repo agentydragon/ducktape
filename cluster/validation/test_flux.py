@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-import pytest
 import pytest_bazel
 import yaml
 
@@ -55,30 +54,16 @@ def _git_repository(path: Path, namespace: str, name: str) -> dict[str, Any]:
     return source
 
 
-@pytest.mark.parametrize(
-    ("namespace", "name", "manifest"),
-    [
-        ("ducktape-flux", "ducktape", "cluster/k8s/flux/ducktape-flux/ducktape-flux.k8s.yaml"),
-        ("flux-system", "flux-system", _BOOTSTRAP_SYNC),
-    ],
-)
-def test_artifact_copies_are_in_the_source_checkout(
-    rendered_tree: Path, namespace: str, name: str, manifest: str
-) -> None:
-    source = _git_repository(rendered_tree / manifest, namespace, name)
+def test_artifact_copies_are_in_the_rendered_tree(rendered_tree: Path) -> None:
+    """One missing copy source fails its whole ArtifactGenerator, not only that artifact."""
     generators = rendered_tree / "cluster/generated/artifact-generators/artifact-generators.k8s.yaml"
-    [(generator, alias)] = [
-        (doc["spec"], ref["alias"])
-        for doc in yaml.safe_load_all(generators.read_text())
-        for ref in doc["spec"]["sources"]
-        if ref["kind"] == "GitRepository"
-        and (ref.get("namespace", doc["metadata"]["namespace"]), ref["name"]) == (namespace, name)
-    ]
-    for artifact in generator["artifacts"]:
-        for copy in artifact["copy"]:
-            # The artifact builder supports literal files and whole-directory copies ending in /**.
-            path = Path(copy["from"]).relative_to(f"@{alias}")
-            assert any(path.is_relative_to(root) for root in source["sparseCheckout"]), (name, artifact["name"], path)
+    for generator in yaml.safe_load_all(generators.read_text()):
+        for artifact in generator["spec"]["artifacts"]:
+            for copy in artifact["copy"]:
+                # The artifact builder supports literal files and whole-directory copies ending in /**.
+                path = Path(copy["from"]).relative_to("@repo")
+                source = rendered_tree / (path.parent if path.name == "**" else path)
+                assert source.exists(), (artifact["name"], path)
 
 
 def test_bootstrap_source_fetches_anonymously(rendered_tree: Path) -> None:
