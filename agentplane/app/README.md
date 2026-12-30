@@ -333,18 +333,18 @@ live inventory snapshot; suspended/deleted Environments disable runner controls.
 retained items are labelled incomplete rather than actively streaming. Environments
 owns Runtime attachment; loading a Session never rebuilds its history.
 
-`browser/test_session_browser.py` loads the built SPA in hermetic Chromium against real application
-processes, PostgreSQL and History through a real HTTP/2 ingress. Only the runner source,
-Kubernetes and authentication boundaries are controlled. Its cases are split across Bazel
-shards. Traces and screenshots are test artifacts; inspect the images as well as results.
+The `browser/test_session_*_browser.py` suites load the built SPA in hermetic Chromium against real
+application processes, PostgreSQL and History through a real HTTP/2 ingress. Only the runner source,
+Kubernetes and authentication boundaries are controlled. Traces and screenshots are test artifacts;
+inspect the images as well as results.
 
-Coverage includes older-item streaming, selective bodies/debug, archived Sessions,
-reload/offline/reconnect, admission responses ahead of projection, lost HTTP replies, exact
-same-ID retries, and failed/noop outcomes after history eviction and explicit dismissal.
-Fault injection holds History's streams while ingestion continues. A suffix the fold
-cannot apply preserves verified history, reports the verified cursor, and disables controls.
-Scrolling checks cover live growth, reader anchors, desktop/phone layouts, and returning to the
-bottom before a queued scroll event. The remaining server-memory and open-cost gates are listed in
+They cover a command's path from the composer through the Dispatcher to the runner and back, failed
+turns and settled outcomes across reload, transferred commands, drafts across tabs and App replicas,
+archived Sessions, lazy evidence and chronological debug, logout across tabs, and the window's live
+growth, paging and offline gaps. Delivery recovery (lost replies, exact same-ID retries, receipts
+across tabs), the window's cursors and reconnects, a suffix the fold cannot apply, and row layout
+are covered by the frontend's vitest specs and TS visual suites under `../frontend/sessions/`.
+The remaining server-memory and open-cost gates are listed in
 [the acceptance record](../debug/conversation_acceptance.md).
 
 Staging runs two app replicas on separate nodes with `RollingUpdate` (`maxUnavailable: 0`,

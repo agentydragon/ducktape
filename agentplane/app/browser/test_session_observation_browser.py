@@ -45,7 +45,6 @@ from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
-from testing.frontend_visual.viewports import DESKTOP, MOBILE
 
 
 async def open_debug_history(page: Page) -> None:
@@ -262,11 +261,8 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await page.screenshot(path=undeclared_outputs_dir() / "projected-session-reconnected.png")
 
 
-@pytest.mark.parametrize(
-    ("viewport", "viewport_name"), [(DESKTOP, "desktop"), (MOBILE, "phone")], ids=["desktop", "phone"]
-)
 async def test_chronological_debug_is_lazy_paged_and_keeps_the_session(
-    review_session_browser: SessionBrowser, review_view: VisualPage, viewport_name: str
+    review_session_browser: SessionBrowser, review_view: VisualPage
 ) -> None:
     session_browser = review_session_browser
     page, source = session_browser.page, session_browser.source
@@ -322,7 +318,7 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_session(
     # The JSON shows stderr's raw bytes as base64; the decoded text sits beside it.
     stderr_record = dialog.locator(f'[data-debug-observation="{stderr.cursor}"]')
     await expect(stderr_record.get_by_text("Debug stderr retained", exact=True)).to_be_visible()
-    await review_view.capture(label=f"Chronological debug on {viewport_name}")
+    await review_view.capture(label="Chronological debug")
     await dialog.get_by_role("button", name="Older observations", exact=True).click()
     await expect(observations).to_have_count(30)
     await expect(observations.last).to_have_attribute("data-debug-observation", str(last.cursor - 30))

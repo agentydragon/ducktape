@@ -1,4 +1,4 @@
-"""Connect the App to test peers and optionally gate History delivery in front of the browser."""
+"""Connect the App to test peers and serve it to the browser through a recording proxy."""
 
 import asyncio
 import json
@@ -8,7 +8,6 @@ import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -33,7 +32,6 @@ from agentplane.controlplane.environments.testing.environment_service_process im
     EnvironmentServiceProcess,
     run_environment_service,
 )
-from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import APP_URI
@@ -60,48 +58,11 @@ class GatewayAccess:
     environment_runtime_ca: CertificateAuthority | None = None
 
 
-@dataclass(frozen=True)
-class ReplayHeld:
-    cursor: int
-
-
-class ReplayAction(StrEnum):
-    RELEASE = "release"
-    DISCONNECT = "disconnect"
-
-
-class ReplayGate:
-    def __init__(self, after_cursor: int) -> None:
-        self.after_cursor = after_cursor
-        self.observations: asyncio.Queue[ReplayHeld] = asyncio.Queue()
-        self.release: asyncio.Future[ReplayAction] | None = None
-        # Reads wait out a disconnect: only a release lets them through.
-        self.released = asyncio.Event()
-
-    async def hold(self, cursor: int) -> ReplayAction:
-        if self.release is None:
-            self.release = asyncio.get_running_loop().create_future()
-        if not self.release.done():
-            self.observations.put_nowait(ReplayHeld(cursor))
-        pending = self.release
-        action = await asyncio.shield(pending)
-        if action is ReplayAction.DISCONNECT and self.release is pending:
-            self.release = None
-        return action
-
-    def send(self, action: ReplayAction) -> None:
-        assert self.release is not None
-        assert not self.release.done()
-        self.release.set_result(action)
-        if action is ReplayAction.RELEASE:
-            self.released.set()
-
-
 class BrowserProxy:
-    """Forward real app HTTP bytes; hold History's frames and reads past the test's delivery fence."""
+    """Forward real app HTTP bytes, recording each request's phases."""
 
-    def __init__(self, client: httpx.AsyncClient, gate: ReplayGate | None) -> None:
-        self.client, self.gate = client, gate
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self.client = client
         self.trace_path = undeclared_outputs_dir() / f"browser-proxy-{uuid4().hex}.jsonl"
 
     def _record(self, request_id: str, path: str, phase: str, status: int | None = None) -> None:
@@ -185,73 +146,20 @@ class BrowserProxy:
             streaming = response.headers.get("content-type", "").startswith(
                 ("text/event-stream", "application/connect+json", "application/connect+proto")
             )
-            selected = self.gate is not None and path == procedure("history", "FollowSession")
-            read = (
-                self.gate is not None
-                and path == procedure("history", "ReadSessionEvents")
-                and response.status_code == httpx.codes.OK
-            )
-            started = False
-            if streaming and not selected:
+            if streaming:
                 await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
-                started = True
-            chunks = response.aiter_raw() if streaming else _whole_body(response)
-            async for chunk in _envelopes(chunks) if selected else chunks:
-                if selected:
-                    assert self.gate is not None
-                    cursor = _covered_through(chunk)
-                    if cursor > self.gate.after_cursor and await self.gate.hold(cursor) is ReplayAction.DISCONNECT:
-                        if not started:
-                            await send({"type": "http.response.start", "status": 503, "headers": []})
-                        await send({"type": "http.response.body", "body": b"", "more_body": False})
-                        return
-                if read:
-                    assert self.gate is not None
-                    # A read tells the browser nothing past the fence before the replay does.
-                    if _read_through(chunk) > self.gate.after_cursor:
-                        await self.gate.released.wait()
-                if not started:
-                    await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
-                    started = True
-                await send({"type": "http.response.body", "body": chunk, "more_body": True})
-            if not started:
+                async for chunk in response.aiter_raw():
+                    await send({"type": "http.response.body", "body": chunk, "more_body": True})
+            else:
+                whole = b"".join([chunk async for chunk in response.aiter_raw()])
                 await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
+                await send({"type": "http.response.body", "body": whole, "more_body": True})
             await send({"type": "http.response.body", "body": b"", "more_body": False})
-
-
-async def _envelopes(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
-    """Regroup a Connect stream's bytes into its enveloped messages: a flags byte, a 4-byte length, the message."""
-    buffer = bytearray()
-    async for chunk in chunks:
-        buffer.extend(chunk)
-        while len(buffer) >= 5 and len(buffer) >= 5 + (length := int.from_bytes(buffer[1:5])):
-            yield bytes(buffer[: 5 + length])
-            del buffer[: 5 + length]
-    assert not buffer, f"Connect stream ended inside an envelope: {bytes(buffer[:5])!r}"
-
-
-def _covered_through(envelope: bytes) -> int:
-    """The cursor a FollowSession envelope brings the browser through; zero for the end of the stream."""
-    end_of_stream = 0x02
-    if envelope[0] & end_of_stream:
-        return 0
-    assert envelope[0] == 0, f"compressed FollowSession envelope: {envelope[:5]!r}"
-    return history_service_pb2.FollowSessionResponse.FromString(envelope[5:]).through_cursor
-
-
-def _read_through(body: bytes) -> int:
-    """The last cursor a ReadSessionEvents page tells the browser of."""
-    page = history_service_pb2.ReadSessionEventsResponse.FromString(body)
-    return max((entry.cursor for entry in [*page.entries, *page.context.entries]), default=0)
 
 
 async def _disconnected(receive: Receive) -> None:
     while (await receive())["type"] != "http.disconnect":
         pass
-
-
-async def _whole_body(response: httpx.Response) -> AsyncIterator[bytes]:
-    yield b"".join([chunk async for chunk in response.aiter_raw()])
 
 
 @contextmanager
@@ -284,7 +192,6 @@ async def app_process(
     gateway: GatewayAccess | None,
     environment_service: EnvironmentServiceProcess | None = None,
     browser_login: bool = False,
-    replay_gate: ReplayGate | None = None,
     config: dict[str, object] | None = None,
     certificate: BrowserCertificate | None = None,
     oidc_provider_options: OIDCProviderOptions | None = None,
@@ -367,10 +274,10 @@ async def app_process(
                     await app.authenticate()
                 else:
                     app.login_ca.load_verify_locations(cafile=str(certificate.directory / "certificate.pem"))
-                if browser_login or replay_gate is not None:
+                if browser_login:
                     async with (
                         httpx.AsyncClient(base_url=app.url, timeout=65) as upstream,
-                        serve_app_in_loop(BrowserProxy(upstream, replay_gate)) as proxy,
+                        serve_app_in_loop(BrowserProxy(upstream)) as proxy,
                     ):
                         app.url = proxy
                         yield app

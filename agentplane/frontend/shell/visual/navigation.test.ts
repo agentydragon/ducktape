@@ -94,7 +94,11 @@ async function openPhoneNavigation(page: Page) {
   }
 }
 
-visual("test_storage_settings_preserve_saved_session_totals_on_upgrade", desktop, async (page) => {
+visual("test_storage_settings_preserve_saved_session_totals_on_upgrade", desktop, async (page, capture) => {
+  // Chromium's origin-wide estimate varies with unrelated writes; give the site usage a fixed one.
+  await page.evaluate(() => {
+    navigator.storage.estimate = async () => ({ usage: 1.5 * 2 ** 20, quota: 4 * 2 ** 30 });
+  });
   // Seed v1 thread totals before mounting the app triggers the database upgrade.
   await page.evaluate(async () => {
     const { storageBuckets } = navigator as Navigator & {
@@ -122,6 +126,13 @@ visual("test_storage_settings_preserve_saved_session_totals_on_upgrade", desktop
   const storage = page.getByRole("tabpanel", { name: "Storage", exact: true });
   await expect(storage.getByText("2 sessions", { exact: true })).toBeVisible();
   await expect(storage.getByText("1.5 KiB of saved history", { exact: true })).toBeVisible();
+  await expect(storage.getByText("1.5 MiB of 4.0 GiB used (estimated)", { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    navigator.storage.estimate = async () => ({ usage: 3 * 2 ** 20, quota: 4 * 2 ** 30 });
+  });
+  await storage.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(storage.getByText("3.0 MiB of 4.0 GiB used (estimated)", { exact: true })).toBeVisible();
+  await capture({ target: page.getByRole("dialog") });
 });
 
 visual("test_session_notice_badges", desktop, async (page, capture) => {

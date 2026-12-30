@@ -8,13 +8,17 @@ persisted data or APIs used by other clients.
 # Session browser tests
 
 Session browser cases live in the cache, delivery, drafts, navigation, observation, and volume
-targets, with 12 shards total. For a single case, filter its owning target and pass
+targets, with 7 shards total. For a single case, filter its owning target and pass
 `--test_sharding_strategy=disabled` so sibling shards in that target do not start. Keep the
 configured shard counts for the full suite.
 
 ```bash
-bbr test //agentplane/app/browser:test_session_delivery_browser --test_sharding_strategy=disabled --test_filter=test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped
+bbr test //agentplane/app/browser:test_session_delivery_browser --test_sharding_strategy=disabled --test_filter=test_settled_command_reason_survives_leaving_the_tail_and_reload
 ```
+
+A browser case earns its place by crossing processes: the built SPA against the real App, History and
+Dispatcher. Test one component's behavior (delivery recovery, the window's cursors, the fold, layout)
+in its frontend vitest spec or TS visual suite instead.
 
 The first visit to a seeded Session lists its turns and follows their Events before tail rows appear:
 wait for the tail row with `Locator.wait_for(state="visible")`, not a sleep or a longer target timeout.

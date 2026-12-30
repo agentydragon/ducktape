@@ -154,17 +154,11 @@ class TimedSessionViewEvent(_Recorded):
     event: SessionViewEvent
 
 
-class EstimateError(_Recorded):
-    error: float = Field(description="`measured - estimate` of a row's first reading, in pixels.")
-    remembered: bool = Field(description="Whether the estimate was an earlier visit's reading, not the flat guess.")
-
-
 def script_path() -> Path:
     return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/testing/session_view_marks.js"
 
 
 _EVENTS = TypeAdapter(list[TimedSessionViewEvent])
-_ESTIMATE_ERRORS = TypeAdapter(list[EstimateError])
 
 
 async def events(page: Page, since: float = 0.0) -> list[TimedSessionViewEvent]:
@@ -173,12 +167,6 @@ async def events(page: Page, since: float = 0.0) -> list[TimedSessionViewEvent]:
         await page.evaluate(
             "since => (window.__sessionViewTiming?.events() ?? []).filter(entry => entry.at >= since)", since
         )
-    )
-
-
-async def estimate_errors(page: Page) -> list[EstimateError]:
-    return _ESTIMATE_ERRORS.validate_python(
-        await page.evaluate("() => window.__sessionViewTiming?.estimateErrors() ?? []")
     )
 
 
