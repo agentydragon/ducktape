@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 
 import { deferred } from "../../../../util/frontend/testing/deferred";
 import { useEventStream } from "../../event_stream";
+import { fakeEventSource, type FakeEventSource } from "../../testing/event_source";
 import { App } from "../app";
 import { ProviderCard } from "../board";
 import { Dashboard } from "../dashboard";
@@ -35,21 +36,7 @@ function mountCard(quotas: AllQuotasView): void {
   );
 }
 
-const opened = deferred<FixtureEventSource>();
-class FixtureEventSource extends EventTarget {
-  static readonly CLOSED = 2;
-  readyState = 1;
-  onerror: (() => void) | null = null;
-
-  constructor() {
-    super();
-    opened.resolve(this);
-  }
-
-  close(): void {
-    this.readyState = FixtureEventSource.CLOSED;
-  }
-}
+const opened = deferred<FakeEventSource>();
 
 function LiveQuota() {
   return <App stream={useEventStream<AllQuotasView>("/api/quota/v1/events")} />;
@@ -58,7 +45,10 @@ function LiveQuota() {
 /** Mounts the app at `now` on an event stream that waits for `sendView`. */
 function mountLive(now: string): void {
   Date.now = () => Date.parse(now);
-  window.EventSource = FixtureEventSource as unknown as typeof EventSource;
+  window.EventSource = fakeEventSource((source) => {
+    source.open();
+    opened.resolve(source);
+  });
   mount(<LiveQuota />);
 }
 
@@ -80,7 +70,7 @@ window.quota = {
   mountCard,
   mountLive,
   sendView: async (quotas) => {
-    (await opened.promise).dispatchEvent(new MessageEvent("view", { data: JSON.stringify(quotas) }));
+    (await opened.promise).send("view", quotas);
   },
-  interruptStream: async () => (await opened.promise).onerror!(),
+  interruptStream: async () => (await opened.promise).interrupt(),
 };

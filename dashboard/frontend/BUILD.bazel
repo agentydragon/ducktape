@@ -103,6 +103,19 @@ vite_bundle(
     visibility = ["//dashboard/server:__pkg__"],
 )
 
+# The Spend lint program reads the source.
+exports_files(
+    ["testing/event_source.ts"],
+    visibility = ["//dashboard/frontend/spend:__pkg__"],
+)
+
+ts_library(
+    name = "event_source_test_utils",
+    testonly = True,
+    srcs = ["testing/event_source.ts"],
+    tsconfig = ":tsconfig",
+)
+
 ts_library(
     name = "event_stream",
     srcs = ["event_stream.ts"],
