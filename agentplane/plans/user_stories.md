@@ -90,8 +90,8 @@ Missing:
   OpenAI-safe set), the transcripts the agent may read, and whether a judge sits on its channel.
   Each part stays separately configurable, and backends see the resolved parts, not the tier name.
 - **Delegation across tiers.** One candidate uses the objects Rai uses: it creates an Environment
-  from a template its identity may use, opens a Session, sends an `Input`, and reads the
-  Session's events. Its prompt tells it which templates and RBAC configurations it may create
+  from a launch configuration its identity may use, opens a Session, sends an `Input`, and reads the
+  Session's events. Its prompt tells it which launch and RBAC configurations it may create
   without asking, that doing so is allowed, and how to start and monitor an agent. This candidate
   needs no additional task/delegation object. A2A for communication remains an
   [open alternative](multiagent_communication.md#prior-art-and-protocol-scope); its

@@ -74,7 +74,7 @@ constraint (about 365 MB a year by the October estimate).
 delete the Environment, keep its independent HarnessStore and reattach its Sessions to a new
 Environment with a fresh workspace. Dropping the workspace of an Environment that keeps its
 UID is not built. A missing claim blocks the next start with
-[`VolumeLayoutMismatch`](../controlplane/environments/internal/controller/workspace.go).
+[`VolumeLayoutMismatch`](../controlplane/environments/internal/controller/attached_volumes.go).
 Sketch: a request on a suspended Environment deletes the claim and clears
 `status.volumes.workspace`, so the next start creates a fresh one.
 

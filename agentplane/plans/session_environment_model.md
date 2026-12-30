@@ -39,7 +39,7 @@ proposal and its task.
   The proposal permits zero or more named targets, each shared by many Sessions.
 - Each Session has its own inbox. Preserve [subscription destinations](service_and_storage_boundaries.md#which-records-have-independent-utility)
   across placement changes. Participants publish [Thread messages](../thread_service/README.md)
-  as their [Identity](../action_service/threads/executor.go), independently of
+  as their [Identity](../thread_service/api/threads.proto), independently of
   model context and History. Review [many-to-many navigation](../x/feedback/thread_feedback.md).
 
 <a id="central-session-environment-independence"></a>
@@ -100,7 +100,7 @@ ID. Explicitly attach it to B. Verify history, files, delivery of the queued
 message and rejection of stale delivery from A.
 [Deletion scenario](../system_tests/scenarios/session_deletion.py) ·
 [CLI](../cli/internal/session_dispatcher/session_dispatcher.go) ·
-[Action](../action_service/session_dispatcher/executor.go).
+[`AttachSession` Action](../controlplane/session_dispatcher/api/session_dispatcher.proto).
 
 ### Moving a shared HarnessStore
 

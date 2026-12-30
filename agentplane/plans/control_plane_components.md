@@ -60,7 +60,7 @@ Isolate Kubernetes types from lifecycle decisions, API reads and credential stat
 | Component                     | Keep or grow                                                                                                | Move out                                                                                                       |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Dispatcher                    | Session identity, command receipts, queue, continuation and delivery leases                                 | Resolve an eligible Environment and route through control-plane services; never inspect a VMI                  |
-| Environment API and placement | Authorization, registrations, profiles, requirements, placement, desired generation                         | Delegate backend template validation and rendering; keep existing API representations at the edges             |
+| Environment API and placement | Authorization, registrations, profiles, requirements, placement, desired generation                         | Delegate backend spec validation and rendering; keep existing API representations at the edges                 |
 | Lifecycle                     | Admission, wake budget, idle policy, shutdown barriers, desired versus observed state                       | Move Pod phase, VM run strategy, launcher selection and child cleanup to the Kubernetes package                |
 | Kubernetes compute            | Combine `kubeobserve`, rendering, concrete workload decisions, watches and VM credential annotations        | Return typed facts and requests for authorization; receive no Session store, Runtime client or SQL handle      |
 | Volume manager                | Volume purpose, layout, exclusive reservation, durable allocation token, pin and retention                  | Move claim I/O and interpretation to Kubernetes storage. Keep the transactional parts of `recordstore` here    |
@@ -70,9 +70,8 @@ Isolate Kubernetes types from lifecycle decisions, API reads and credential stat
 Start with consumer-owned Go interfaces in Environment management. Put small shared value
 types in a leaf package. The composition root registers implementations by installation.
 The lifecycle package must compile without Kubernetes, KubeVirt, Prometheus or controller-runtime
-imports. Keep the existing Kubernetes-specific template schema: placement sees an immutable
-profile revision and its guarantees; the selected adapter loads the exact revision through a
-read-only catalog and validates it. Do not resolve a mutable template name on retry.
+imports. Keep the typed Pod and VM spec stored on each Environment: placement sees an immutable
+profile revision and its guarantees; the selected adapter loads that exact spec and validates it.
 
 ## Go boundaries
 
@@ -82,8 +81,8 @@ drives Compute. Remaining:
 
 - The only Compute implementation is an [adapter inside the controller](../controlplane/environments/internal/controller/compute_adapter.go).
   It reports every accepted step as submitted and leaves `Expected`, `Permit` and `Launch`
-  empty. Installation is the namespace, epoch the Environment UID and profile revision
-  the template UID. Give each its real value.
+  empty. Installation is the namespace, and epoch and profile revision are both the
+  Environment UID. Give each its real value.
 - Nothing implements Storage. [Claim code](../controlplane/environments/internal/volumebacking/)
   still interprets PVCs itself.
 - Use distinct types for the string identifiers. Persist provider-specific evidence in typed
@@ -121,9 +120,9 @@ kubernetes:
   enabled_workload_types: [POD, KUBEVIRT_VM]
 ```
 
-Default new installations to Pod only. Generate the allowlist and templates from the
+Default new installations to Pod only. Generate the allowlist and launch presets from the
 same chart settings, mapping `vm_environments` to `KUBEVIRT_VM`. Preserve existing opt-ins on upgrade. Enforce the allowlist inside
-the backend even for templates submitted directly through the API.
+the backend even for specs submitted directly through the API.
 
 Discovery checks availability; it never enables a type. For example, installing the
 KubeVirt CRDs must not enable VM placement. If an enabled type lacks a prerequisite
@@ -244,4 +243,4 @@ Use [active Session checks](../controlplane/README.md#rollout-with-active-sessio
 
 - Exercise lifecycle with a fake [compute driver](../controlplane/environments/internal/compute/) and storage provider, real PostgreSQL and a local Runtime. Queue work on a suspended host, lose a start reply and replace the boot during reconnect. Require one wake, one delivery and no storage release. Repeat with real Kubernetes watches in isolation.
 - Verify Pod and VM parity for [observations](../controlplane/environments/internal/kubeobserve/), [lifecycle](../controlplane/environments/internal/lifecycle/) and [claim handling](../controlplane/environments/internal/volumebacking/). A failed read cannot establish absence.
-- Check [host attribution](../controlplane/environments/internal/hostresources/) independently of guest readings. Test monitoring egress and namespace RBAC. Admit approved templates and deny unauthorized ServiceAccounts, Secret mounts and privileged workloads.
+- Check [host attribution](../controlplane/environments/internal/hostresources/) independently of guest readings. Test monitoring egress and namespace RBAC. Admit approved specs and deny unauthorized ServiceAccounts, Secret mounts and privileged workloads.
