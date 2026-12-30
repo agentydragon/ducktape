@@ -808,7 +808,7 @@ func TestReadSequencesRequiresAPositiveBatchAndNonzeroSequences(t *testing.T) {
 }
 
 var (
-	testIdentityWriter      = IdentityWriter{Identity{Name: "test-agent", UID: "test-agent-uid"}}
+	testIdentityWriter      = IdentityWriter{Identity{UID: "test-agent-uid"}}
 	testIdentityEnvironment = Environment{Name: "test-environment", UID: "test-environment-uid"}
 )
 
@@ -936,7 +936,7 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 	store := testStore(t)
 	db := store.db
 	serviceWriter := ServiceWriter{SPIFFEID: "spiffe://agentplane/central-sampler"}
-	identity := Identity{Name: "test-central-agent", UID: "test-central-agent-uid"}
+	identity := Identity{UID: "test-central-agent-uid"}
 	sessionID := uuid.New()
 	for range 2 {
 		if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, testIdentityEnvironment, &identity); err != nil {
@@ -974,7 +974,7 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 		}
 		return slices.ContainsFunc(sessions, func(session RecordedSession) bool { return session.SessionID == sessionID })
 	}
-	if !listed(OwnedByIdentity(identity)) || listed(OwnedByIdentity(Identity{Name: identity.Name, UID: "successor"})) || listed(ReadScope{}) {
+	if !listed(OwnedByIdentity(identity)) || listed(OwnedByIdentity(Identity{UID: "successor"})) || listed(ReadScope{}) {
 		t.Fatal("service writer provenance widened or replaced the Session's execution Identity scope")
 	}
 
@@ -1022,9 +1022,8 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 		}
 		return slices.ContainsFunc(sessions, func(session RecordedSession) bool { return session.SessionID == sessionID })
 	}
-	successor := Identity{Name: identity.Name, UID: "test-successor-uid"}
-	if !listed(OwnedByIdentity(identity)) || listed(OwnedByIdentity(successor)) ||
-		!listed(OwnedByIdentity(Identity{Name: "test-other-agent", UID: identity.UID})) || !listed(OwnedByIdentity(Identity{UID: identity.UID})) {
+	successor := Identity{UID: "test-successor-uid"}
+	if !listed(OwnedByIdentity(identity)) || listed(OwnedByIdentity(successor)) {
 		t.Fatal("an Identity-run Session is read by exactly its execution Identity incarnation")
 	}
 	if listed(ReadScope{}) {
@@ -1049,7 +1048,7 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	if err := store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: attached}); err != nil {
 		t.Fatal(err)
 	}
-	attached.ExecutionIdentity = &identitypb.Identity{Name: successor.Name, Uid: successor.UID}
+	attached.ExecutionIdentity = &identitypb.Identity{Uid: successor.UID}
 	err = store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: attached})
 	assertError(t, err, ErrExecutionIdentityMismatch)
 }
@@ -1061,7 +1060,7 @@ func TestAnUnownedSessionCannotAcquireAnIdentityFromALaterWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	appendEntries(t, store, sessionID, entries(1, 1)...)
-	identity := Identity{Name: "test-later-agent", UID: "test-later-agent-uid"}
+	identity := Identity{UID: "test-later-agent-uid"}
 	_, err := store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{}, &identity)
 	assertError(t, err, ErrExecutionIdentityMismatch)
 	err = store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: &sessionpb.Attached{
@@ -1090,7 +1089,7 @@ func samplerHTTPBodyStore(t *testing.T) (*Store, uuid.UUID, Identity) {
 	t.Helper()
 	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SamplerServiceActor: testSamplerSPIFFEID})
 	sessionID := uuid.New()
-	identity := Identity{Name: "provider-body-test", UID: uuid.NewString()}
+	identity := Identity{UID: uuid.NewString()}
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Environment{}, &identity); err != nil {
 		t.Fatal(err)
 	}

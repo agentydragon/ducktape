@@ -366,8 +366,8 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 
 	db := postgres.Open(t, dsn)
 	store := storage.NewStore(db, storage.Options{})
-	// No live Policy identity exists for the retained name/UID.
-	identity := storage.Identity{Name: "retired", UID: uuid.NewString()}
+	// No live Policy identity exists for the retained UID.
+	identity := storage.Identity{UID: uuid.NewString()}
 	executor := storage.Environment{Name: "executor", UID: uuid.NewString()}
 	seed := func(writer string) string {
 		t.Helper()
@@ -382,7 +382,7 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 	}
 	req := &session_ingresspb.SamplerJournalBinding{
 		SessionId: seed(peertls.CentralSamplerURI), SourceId: journalEntry(1).GetOrigin().GetSourceId(),
-		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
+		ExecutionIdentity: &identitypb.Identity{Uid: identity.UID},
 		Executor:          &identitypb.EnvironmentTarget{Namespace: "test", Name: executor.Name, Uid: executor.UID},
 	}
 	retention := session_ingresspb.NewSamplerJournalRetentionServiceClient(sampler)

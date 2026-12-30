@@ -294,10 +294,10 @@ func TestFindingSessionsNeedsANonEmptyName(t *testing.T) {
 func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
 	f := newFixture(t)
 	name := environmentName("paged-")
-	owner := storage.Identity{Name: "owner", UID: uuid.NewString()}
+	owner := storage.Identity{UID: uuid.NewString()}
 	if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history
- (id,last_cursor,environment_name,execution_identity_name,execution_identity_uid)
- SELECT gen_random_uuid(),0,$1,$2,$3 FROM generate_series(1,$4)`, name, owner.Name, owner.UID, maxSummaries+1); err != nil {
+ (id,last_cursor,environment_name,execution_identity_uid)
+ SELECT gen_random_uuid(),0,$1,$2 FROM generate_series(1,$3)`, name, owner.UID, maxSummaries+1); err != nil {
 		t.Fatal(err)
 	}
 	reader := f.reader.WithReadScope(storage.OwnedByIdentity(owner))
@@ -318,7 +318,7 @@ func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
 		t.Fatal("wrong page boundary")
 	}
 	req.AfterSessionId = first.NextAfterSessionId
-	other := f.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{Name: owner.Name, UID: uuid.NewString()}))
+	other := f.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{UID: uuid.NewString()}))
 	if page, err := other.FindSessions(t.Context(), req); err != nil || len(page.Sessions) != 0 || page.NextAfterSessionId != "" {
 		t.Fatalf("other owner: %v, %v", page, err)
 	}

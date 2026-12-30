@@ -91,7 +91,7 @@ func (s *Service) Push(stream pushStream) error {
 		}
 		caller = delegatingServiceSamplerPusher{
 			actor:     storage.ServiceWriter{SPIFFEID: admission.Actor.SPIFFEID},
-			identity:  storage.Identity{Name: admission.EffectiveCaller.Name, UID: admission.EffectiveCaller.UID},
+			identity:  storage.Identity{UID: admission.EffectiveCaller.UID},
 			sessionID: session.GetSessionId(),
 		}
 	default:
@@ -129,7 +129,7 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 		}
 	}
 	return identityPusher{
-		writer:      storage.IdentityWriter{Identity: storage.Identity{Name: caller.Identity.Name, UID: caller.Identity.UID}},
+		writer:      storage.IdentityWriter{Identity: storage.Identity{UID: caller.Identity.UID}},
 		environment: storage.Environment{Name: owner.Name, UID: owner.UID},
 	}, nil
 }
@@ -219,7 +219,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		if identity.GetUid() == "" {
 			return status.Error(codes.InvalidArgument, "execution identity is incomplete")
 		}
-		announced := storage.Identity{Name: identity.GetName(), UID: identity.GetUid()}
+		announced := storage.Identity{UID: identity.GetUid()}
 		switch caller := caller.(type) {
 		case identityPusher:
 			if announced.UID != caller.writer.UID {

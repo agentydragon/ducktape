@@ -475,7 +475,7 @@ func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, st
 	t.Cleanup(cleanup)
 	select {
 	case admitted := <-service.captured:
-		return admitted, storage.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}, storage.Environment{Name: workload.Environment.Name, UID: string(workload.Environment.UID)}
+		return admitted, storage.Identity{UID: string(workload.Identity.UID)}, storage.Environment{Name: workload.Environment.Name, UID: string(workload.Environment.UID)}
 	case <-time.After(5 * time.Second):
 		cleanup()
 		t.Fatal("shared auth middleware did not admit the direct fixture call")

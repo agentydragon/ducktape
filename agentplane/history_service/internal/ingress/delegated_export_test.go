@@ -27,13 +27,13 @@ func TestTheExporterActsForTheIdentityASessionExecutesAs(t *testing.T) {
 	}
 	cursor := assertSamplerHistoryMatchesSource(t, fixture, delegated, "test-model-delegated")
 	assertSamplerExportCheckpoint(t, fixture, delegated, &cursor)
-	var writerName, identityName, identityUID string
-	if err := fixture.historyDB.QueryRowContext(t.Context(), "SELECT writer_service_uri, execution_identity_name, execution_identity_uid FROM session_history WHERE id=$1", delegated).
-		Scan(&writerName, &identityName, &identityUID); err != nil {
+	var writerName, identityUID string
+	if err := fixture.historyDB.QueryRowContext(t.Context(), "SELECT writer_service_uri, execution_identity_uid FROM session_history WHERE id=$1", delegated).
+		Scan(&writerName, &identityUID); err != nil {
 		t.Fatal(err)
 	}
-	if writerName != transport.CentralSamplerURI || identityName != identity.Name || identityUID != identity.Uid {
-		t.Fatalf("History binding writer=%s identity=%s/%s, want the central sampler acting for %v", writerName, identityName, identityUID, identity)
+	if writerName != transport.CentralSamplerURI || identityUID != identity.Uid {
+		t.Fatalf("History binding writer=%s identity=%s, want the central sampler acting for %v", writerName, identityUID, identity)
 	}
 
 	fixture.ingress.mu.Lock()
