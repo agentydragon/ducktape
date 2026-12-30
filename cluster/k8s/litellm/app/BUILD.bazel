@@ -1,3 +1,0 @@
-load("//cluster/rendered:defs.bzl", "flux_source_files")
-
-flux_source_files()

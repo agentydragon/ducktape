@@ -310,6 +310,8 @@ def test_committed_file_the_render_lacks_is_reported(source_repository: SourceRe
     committed = {
         f"{root}/fake-app/fake-kept.yaml": "kept\n",
         f"{root}/fake-app/fake-unlisted.yaml": "unlisted\n",
+        # Bazel packaging, which the render leaves out.
+        f"{root}/fake-app/BUILD.bazel": "fake\n",
         "fake-outside-the-roots.yaml": "outside\n",
     }
     source = source_repository.commit(committed)

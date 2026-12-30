@@ -81,7 +81,8 @@ fails the render, pull request renders included.
 ## Committed files
 
 `--verify-committed` checks that every file committed under a Flux source root in the source
-commit is in the render with the same content. On `devel` a difference fails the job after
+commit is in the render with the same content, except `BUILD.bazel` files, which the render
+leaves out. On `devel` a difference fails the job after
 publishing; on a pull request it is also reported in the comment. It catches a hand-written
 file that no `flux_source_files` target lists, which the render would silently drop from the
 deploy. Generated output is not committed; Git ignores what the generator writes.
