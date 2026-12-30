@@ -14,7 +14,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler
     newTag: devel-20261230203258-3f796da # {"$imagepolicy": "flux-system:agentplane-central-sampler:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app
-    newTag: devel-20261230202216-3e489ce # {"$imagepolicy": "flux-system:agentplane-app:tag"}
+    newTag: devel-20261230203323-3f796da # {"$imagepolicy": "flux-system:agentplane-app:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane
     newTag: devel-20261230202421-3e489ce # {"$imagepolicy": "flux-system:agentplane-control-plane:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools
