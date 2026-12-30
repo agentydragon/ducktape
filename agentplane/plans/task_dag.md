@@ -320,15 +320,12 @@ historical entries without metadata and replay after inbox expiry. Run [visual a
 
 ### `CI_WAKE_PACING` — reduce routine CI wakeups
 
-**Open design, independent of presentation.** Replay a busy PR and compare wakes and latency for
-failures, review requests and completion. Try grouping routine GitHub check and status updates
-by PR and commit. Deliver failures, review requests and merge events immediately.
-
-Can a Session author a background poller and wake itself
-on a meaningful change? Evaluate process completion or an explicit signal (including Code Mode's
-`notify()` and its turn lifetime) across the central sampler and Codex and Claude running inside
-an Environment. Compare bounded coalescing or filtering without growing a subscription language.
-Check restart, cancellation, missed or duplicate signals and durable inbox acknowledgement separately.
+**Design first (operator, 2026-12-30).** Use a busy PR to exercise
+[notice delivery across harnesses](notice_delivery.md). Establish what each harness can
+observe about an active turn, then coalesce while the model provably has had no chance
+to process the previous notice. Tune batching only where the evidence supports it.
+Measure delays and missed work as well as wakes: can a worker expecting routine CI
+updates overlook a correction in the same batch? Independent of Inspect presentation.
 
 ### Subscription authorization before broader sources
 
@@ -1763,8 +1760,9 @@ flowchart TD
     RUNNER_BUSY_TRACKING -. related .-> AGENT_RESUME_NOTICE
     ENVIRONMENT_SUSPEND_MODES_DESIGN[Decision: distinct suspend modes, section 4] -. multi-mode notice .-> AGENT_RESUME_NOTICE
     RUNNER_BUSY_TRACKING[Unscheduled: the runner counts terminals and background processes as busy]
-    SESSION_ACTIVITY_STREAM[Unscheduled: schedule inbox notices by Session idleness]
-    SAMPLER_NOTICE_DELIVERY_DESIGN[Unscheduled: use sampler progress to schedule inbox notices]
+    SESSION_ACTIVITY_STREAM[Design: establish turn activity across harnesses]
+    SAMPLER_NOTICE_DELIVERY_DESIGN[Design: identify an opportunity to process a notice]
+    SESSION_ACTIVITY_STREAM --> SAMPLER_NOTICE_DELIVERY_DESIGN --> CI_WAKE_PACING[Design: evaluate batching on busy PRs]
     RESUME_CREDENTIALS_VALID[Decision: optional grants versus resume prerequisites]
     VOLUME_LAYOUT_CONVERSION -. future incompatible edits only .-> ENVIRONMENT_SPEC_EDIT
     WORKSPACE_NODE_PORTABILITY -. related .-> ENVIRONMENT_ARCHIVE
@@ -1935,14 +1933,15 @@ Schedule implementation only after review.
 
 ### `SESSION_ACTIVITY_STREAM` — schedule inbox notices by Session idleness
 
-**Unscheduled.** Compare [current inbox timing](../controlplane/session_dispatcher/dispatcher/README.md#contract)
+**Design first.** Map [turn observations](notice_delivery.md) for Codex, Claude and the central sampler.
+Compare [current inbox timing](../controlplane/session_dispatcher/dispatcher/README.md#contract)
 with one minute of Session idleness capped at ten minutes from the first pending entry.
 Decide whether Dispatcher can use [host observations](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
 and how notices progress when activity is unknown. Keep Environment suspension on live Runtime facts.
 
 ### `SAMPLER_NOTICE_DELIVERY_DESIGN` — schedule inbox notices by agent progress in the sampler
 
-**Unscheduled decision.** Compare timing ordinary input notices with delivering pending work
+**Design after the activity survey.** Compare timing ordinary input notices with delivering pending work
 at a safe sampler turn boundary. Start with coalescing while a notice is queued or the agent
 has had no chance to act. Define that opportunity using queued input, model turns and tool waits.
 Admission alone cannot establish progress. Keep entries durable, acknowledgements explicit
@@ -2061,7 +2060,7 @@ flowchart TD
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
-    SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
+    SESSION_ACTIVITY_STREAM[Design: establish turn activity across harnesses, section 7]
     THREAD_READ_POLICY[Blocked: ServiceAccount archive reads, section 3]
 ```
 
