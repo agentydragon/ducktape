@@ -268,10 +268,9 @@ class Console(Construct):
                 # wrong -- check for a leak before accepting.
                 memory=MemoryResources(request=Size.mebibytes(128), limit=Size.gibibytes(3)),
             ),
-            # The image-coupled migration Job completes before this workload reconciles; normal
-            # boot still constructs authenticated clients and validates schema read
-            # compatibility before binding its port. Five minutes separates "still starting"
-            # from "wedged".
+            # Before binding its port, boot constructs authenticated clients and checks that it can
+            # read the schema, which the migration Job may still be changing. Five minutes separates
+            # "still starting" from "wedged".
             startup=Probe.from_tcp_socket(port=_API.pod_port, failure_threshold=60, period_seconds=Duration.seconds(5)),
             # httpGet /healthz, not tcpSocket, so liveness detects an API process that accepts
             # connections but can no longer serve its handlers.
