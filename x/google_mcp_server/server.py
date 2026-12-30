@@ -18,12 +18,10 @@ import uvicorn
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.types import ASGIApp
 
-from mcp_infra.static_bearer import StaticBearerGuard
+from mcp_infra.static_bearer import StaticBearerGuard, healthz
 from x.google_mcp_server import gmail as gmail_tools, google_calendar as calendar_tools
 from x.google_mcp_server.gmail_client import GmailToolsClient
 from x.google_mcp_server.google_calendar_client import CalendarToolsClient
@@ -48,10 +46,6 @@ def create_app(*, google_access_token: str, bearer: str) -> Starlette:
     calendar_app = calendar_tools.build_mcp(CalendarToolsClient(service("calendar", "v3"))).http_app(
         path="/mcp", stateless_http=True
     )
-
-    async def healthz(request: Request) -> JSONResponse:
-        del request
-        return JSONResponse({"ok": True})
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:

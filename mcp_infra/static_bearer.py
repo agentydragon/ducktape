@@ -2,6 +2,7 @@
 
 import hmac
 
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -25,3 +26,9 @@ class StaticBearerGuard:
                 await JSONResponse({"error": "unauthorized"}, status_code=401)(scope, receive, send)
                 return
         await self._app(scope, receive, send)
+
+
+async def healthz(request: Request) -> JSONResponse:
+    """Liveness/readiness probe answering `{"ok": True}`."""
+    del request
+    return JSONResponse({"ok": True})

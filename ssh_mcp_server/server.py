@@ -19,12 +19,10 @@ from fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.types import ASGIApp
 
-from mcp_infra.static_bearer import StaticBearerGuard
+from mcp_infra.static_bearer import StaticBearerGuard, healthz
 from ssh_mcp_server.settings import SshSettings, TargetConfig
 
 logger = logging.getLogger(__name__)
@@ -199,10 +197,6 @@ def _read_bounded_sync(stream: Any, limit: int) -> tuple[str, bool]:
 
 def create_app(settings: SshSettings, bearer: str) -> Starlette:
     mcp_app = build_mcp(settings).http_app(path="/mcp", stateless_http=True)
-
-    async def healthz(request: Request) -> JSONResponse:
-        del request
-        return JSONResponse({"ok": True})
 
     protected: ASGIApp = StaticBearerGuard(mcp_app, token=bearer)
     return Starlette(routes=[Route("/healthz", healthz), Mount("/", app=protected)], lifespan=mcp_app.lifespan)
