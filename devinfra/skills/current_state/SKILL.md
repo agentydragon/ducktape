@@ -42,9 +42,9 @@ GitHub search ignores `#`, so search PRs by label. Find merged work with `git lo
   writes, unused proto fields, aliases and redirects, settings or flags with one value everywhere,
   compatibility views and triggers, upgrade tests for migrations that already ran.
 - Tests that something removed stays removed: a deleted route returns 404, an old field, setting or flag is absent or
-  rejected, an old name isn't in a schema, manifest or source file. They are dead weight once the removal is past
-  the app's cut. Keep tests of a rule that holds today: access and approval boundaries, no leaked secrets, rejecting unknown input in
-  general. If one test does both, keep the current rule and drop the old name. Policy:
+  rejected, an old name isn't in a schema, manifest or source file. Delete these immediately; they need no cut and no
+  evidence from section 3. Keep tests of a rule that holds today: access and approval boundaries, no leaked secrets,
+  rejecting unknown input in general. If one test does both, keep the current rule and drop the old name. Policy:
   [Removed stays removed](https://github.com/agentydragon/ducktape/blob/devel/STYLE.md#testing).
 - Migrations after the baseline, and finished background migrations.
 - Docs, comments, plans and dashboards that describe any of the above.
