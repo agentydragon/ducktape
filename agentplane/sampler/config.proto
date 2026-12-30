@@ -163,9 +163,9 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
-  // Persist source references on sampler context records after all replicas can read them.
+  // CLEANUP(added 2026-12-30): Remove both fields, their cdk8s props and staging's values once staging runs a
+  //   Sampler image that always writes context sources and APB v1 blocks. The previous image needs them set.
   bool context_source_writes = 28;
-  // Write APB v1 zstd blocks after all replicas can read them.
   bool event_block_v2_writes = 29;
   // Journal every frame exchanged with the Code Mode host as a `javascript` boundary record.
   // Off records none; cell, tool and executor evidence is unaffected. Each `session/execute`
@@ -324,10 +324,8 @@ message Settings {
     shutdown_budget_seconds, lease_seconds;
 
   agentplane.proto.DatabasePool database_pool = 91 [(buf.validate.field).required = true];
-  // Older settings files omit this block. When present all three limits are mandatory.
-  BufferLimits buffer_limits = 92;
-  // Older projections omit the block. All four fields are required together.
-  ToolBudgets tool_budgets = 93;
+  BufferLimits buffer_limits = 92 [(buf.validate.field).required = true];
+  ToolBudgets tool_budgets = 93 [(buf.validate.field).required = true];
 }
 
 // Yield ceilings use the tool protocol's integral milliseconds.

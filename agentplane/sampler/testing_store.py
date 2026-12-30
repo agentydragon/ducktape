@@ -79,7 +79,7 @@ def _json(value: str | bytes | bytearray | memoryview | None) -> dict[str, Any] 
 
 
 def _content_references(kind: str, payload: dict[str, Any]) -> list[str]:
-    """References in sampler's typed Responses and Anthropic storage records only."""
+    """References in sampler's sourced context, typed Responses and Anthropic storage records only."""
     refs: list[str] = []
 
     def add(value: Any) -> None:
@@ -89,7 +89,9 @@ def _content_references(kind: str, payload: dict[str, Any]) -> list[str]:
         assert value, f"empty {kind} content reference"
         refs.append(value)
 
-    if kind == "openai_request":
+    if kind == "sampler_context_record":
+        add(payload["native_id"])
+    elif kind == "openai_request":
         add(payload.get("instructions_ref"))
         for value in payload.get("tool_refs", []):
             add(value)
@@ -169,7 +171,7 @@ class Store:
             next_level: list[str] = []
             for content_id in level:
                 kind, payload = self._content_cache[content_id]
-                if kind in {"openai_request", "anthropic_message", "anthropic_request"}:
+                if kind in {"sampler_context_record", "openai_request", "anthropic_message", "anthropic_request"}:
                     assert isinstance(payload, dict), f"sampler content {content_id} is not an object"
                     next_level.extend(_content_references(kind, payload))
             level = list(dict.fromkeys(next_level))
@@ -189,6 +191,9 @@ class Store:
         return result
 
     def _restore_record(self, api: str, content_id: str) -> dict[str, Any]:
+        kind, payload = self._content_cache[content_id]
+        if kind == "sampler_context_record":
+            content_id = payload["native_id"]
         if api == "responses":
             return dict(self._content(content_id, "openai_item"))
         if api == "chat_completions":

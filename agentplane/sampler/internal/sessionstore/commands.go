@@ -141,7 +141,7 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 		return persistSession(ctx, tx, session)
 	})
 	if err == nil && started != nil {
-		s.publishTurnCheckpoint(ctx, started, "input")
+		publishTurnCheckpoint(ctx, started, "input")
 	}
 	return next, err
 }
@@ -322,7 +322,7 @@ func (s *Store) DrainSteeringCommands(ctx context.Context, owner Owner, sessionI
 		return false, err
 	}
 	if updated != nil {
-		s.publishTurnCheckpoint(ctx, updated, "steering")
+		publishTurnCheckpoint(ctx, updated, "steering")
 	}
 	return applied, nil
 }

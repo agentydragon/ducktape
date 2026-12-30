@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
 )
@@ -27,7 +28,7 @@ func TestPlanExecCommandClampsYield(t *testing.T) {
 		{`{"cmd":"true","yield_time_ms":99999}`, 30_000},
 		{`{"cmd":"true","yield_time_ms":1234}`, 1234},
 	} {
-		plan, err := planExecCommand(json.RawMessage(tc.args), "/work", testBash, samplersettings.DefaultToolBudgets())
+		plan, err := planExecCommand(json.RawMessage(tc.args), "/work", testBash, storetest.Settings().Tools())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +53,7 @@ func TestExecCommandExpectedIncarnationArgument(t *testing.T) {
 	if err != nil || args.ExpectedIncarnationUID == nil || *args.ExpectedIncarnationUID != "incarnation-uid" {
 		t.Fatalf("parsed expected incarnation UID=%v error=%v", args.ExpectedIncarnationUID, err)
 	}
-	property, ok := toolcontract.ExecCommandDefinition(samplersettings.DefaultToolBudgets()).InputSchema.Properties["expected_incarnation_uid"]
+	property, ok := toolcontract.ExecCommandDefinition(storetest.Settings().Tools()).InputSchema.Properties["expected_incarnation_uid"]
 	if !ok || property.Type != "string" || property.Description == "" {
 		t.Fatalf("expected incarnation tool schema property=%+v, found=%v", property, ok)
 	}
@@ -75,7 +76,7 @@ func TestPlanExecCommandResolvesShellAndWorkdir(t *testing.T) {
 		{"unknown fields ignored and null means omitted", `{"cmd":"echo hi","tty":null,"future_field":1}`, testBash, []string{"/bin/bash", "-lc", "echo hi"}, "/work"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := planExecCommand(json.RawMessage(tc.args), "/work", tc.shell, samplersettings.DefaultToolBudgets())
+			plan, err := planExecCommand(json.RawMessage(tc.args), "/work", tc.shell, storetest.Settings().Tools())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +98,7 @@ func TestPlanWriteStdinYieldBounds(t *testing.T) {
 		{`{"session_id":1000,"yield_time_ms":60000}`, 60_000},
 		{`{"session_id":1000,"yield_time_ms":999999}`, 300_000},
 	} {
-		plan, err := planWriteStdin(json.RawMessage(tc.args), samplersettings.DefaultToolBudgets())
+		plan, err := planWriteStdin(json.RawMessage(tc.args), storetest.Settings().Tools())
 		if err != nil {
 			t.Fatal(err)
 		}

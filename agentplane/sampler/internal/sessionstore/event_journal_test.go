@@ -152,7 +152,9 @@ func TestSplitJournalFlush(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")
 	before := session.Cursor
-	// The standalone writer must split a batch above its entry cap.
+	// One-event blocks never beat their standalone rows, so every event stays standalone and the
+	// standalone writer must split a batch above its entry cap.
+	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 1, Level: 3}
 	const events = eventblock.MaxEntries + 1
 	observe := wakeups.Observe(t, store.DB(), dsn, OutboxChannel)
 	flush := func(rejectLast bool) error {

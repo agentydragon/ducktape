@@ -128,7 +128,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		}
 	})
 
-	settings := samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
+	settings := samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second),
 		TurnTimeout:                   turnTimeout,
 		ProviderResponseHeaderTimeout: durationpb.New(time.Duration(headerSeconds) * time.Second),
@@ -284,7 +284,7 @@ func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 		_ = writeProviderTurnEvent(w, flusher, map[string]any{"type": responses.EventCompleted, "response": map[string]any{"id": "fixture-response", "status": "completed"}})
 	})
 	global, extended := 1, 5
-	settings := samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
+	settings := samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second), ProviderResponseHeaderTimeout: durationpb.New(time.Duration(global) * time.Second),
 		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(provider.URL), Auth: testsupport.BearerAuth("fixture-credential")}},
 		Models:      map[string]*samplerconfig.Model{"fixture-model": {Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()}, ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(), ReasoningEfforts: []string{"", "high"}, ResponseHeaderTimeout: durationpb.New(time.Duration(extended) * time.Second)}},

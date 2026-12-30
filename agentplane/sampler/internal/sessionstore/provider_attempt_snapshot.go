@@ -41,10 +41,9 @@ func turnCheckpoint(ctx context.Context) *turnCheckpointState {
 	return checkpoint
 }
 
-// Publish only after commit. Without source writes a reload drops record
-// origins, so retain that behavior during a rollback of the record format.
-func (s *Store) publishTurnCheckpoint(ctx context.Context, conversation *Conversation, source string) {
-	if checkpoint := turnCheckpoint(ctx); checkpoint != nil && s.contextSourceWrites {
+// Publish only after commit.
+func publishTurnCheckpoint(ctx context.Context, conversation *Conversation, source string) {
+	if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
 		checkpoint.snapshot.Store(&turnSnapshot{conversation: conversation, source: source})
 	}
 }
@@ -148,7 +147,7 @@ func (s *Store) FinishToolAndBeginSampling(ctx context.Context, owner Owner, int
 		state, readErr := s.ReadProviderFinish(ctx, owner, tool.snapshot.intentID)
 		switch {
 		case readErr == nil && state.Open:
-			s.publishTurnCheckpoint(ctx, tool.snapshot.conversation, "settlement")
+			publishTurnCheckpoint(ctx, tool.snapshot.conversation, "settlement")
 			err = nil
 		case errors.Is(readErr, protocol.ErrMissing):
 			// The transaction rolled back. Save just the result below.

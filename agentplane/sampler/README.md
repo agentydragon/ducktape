@@ -77,41 +77,7 @@ reports them and the Goose schema version to the App only.
 Goose 86 retires both executor UID passes. On a database with Sessions it requires both to have finished;
 see the [upgrade instructions](../postgres/background/README.md#squashes).
 
-Migration 0050 requires the original admission source ID and timestamp on every command.
-Before upgrading a restored database, check for missing values with the following query.
-
-```sql
-SELECT count(*) FROM sampler_command
-WHERE admission_origin_source_id IS NULL
-   OR admission_event_at_seconds IS NULL
-   OR admission_event_at_nanos IS NULL;
-```
-
-If any rows need repair, keep the previous metadata-writing release and its journal available.
-Under the Session lock, recover each admission from the original event at its admission sequence.
-Verify the source, command ID, payload and reconstructed event before filling the missing fields.
-The migration fails on incomplete data. Only roll back to releases that write all three fields.
-
-See [effect recovery](docs/effect_json_rollout.md) for settlement nullness, retry suppression and the legacy column drop.
-
-For image rollback, check [provider intent requirements](SPEC.md#continuation-and-schema-compatibility),
-[sampling recovery](SPEC.md#sampling-recovery) and [journal packing and verification](#apb-v1-journal-blocks-and-verification).
-Before rollout, drain writers that do not maintain the recovery projection. Check for unresolved
-sampling attempts with missing dispatch evidence:
-
-```sql
-SELECT count(*) FROM sampler_intent
-WHERE effect_kind = 'sampling' AND result_json IS NULL AND dispatch_sequence IS NULL;
-```
-
-If any remain, settle them with a compatible journal-reading release while the journal is intact.
-A zero count cannot establish started-item coverage after an incompatible writer.
-
-`context_source_writes` enables sourced context entries. Deploy the reader to every sampler
-replica before enabling writes. With the setting omitted, the sampler reads both formats and
-writes bare native records. After enabling writes, keep a reader that understands sourced context
-entries as the rollback floor. Disabling writes and rolling that reader preserves existing
-entries and stops adding sources to new records.
+See [effect recovery](docs/effect_json_rollout.md) for settlement nullness and retry suppression.
 
 `//agentplane/sampler/cmd:service_image` packages the service and pinned code-mode host.
 The [k3s acceptance scenarios](../system_tests/README.md#central-sampler) run that image in its
@@ -223,8 +189,6 @@ SSE framing and incomplete transport reads. This also applies to retries and com
 Response objects in events and results are kept as summaries; the request fields they echo and
 the terminal `output` array are dropped. Full bodies are the proxy's record
 ([provider recording](../docs/adr_provider_recording.md)).
-The retired response summary backfills rewrote whole response objects. Records split
-into fragments stayed intact.
 An attempt's `correlation_id` links its dispatch, events and result.
 
 Historical `provider_wire/received` records retain their cursors and fragment digests after
@@ -249,7 +213,7 @@ Sampler compares each APB v1 block with its events' standalone encodings. For a 
 least 4 KiB, the standalone encoding uses gzip when compression saves space. An APB block
 compresses the framed, unwrapped protobuf bytes with zstd.
 
-With `event_block_v2_writes` enabled, each append combines pending events with the bounded
+Each append combines pending events with the bounded
 persisted tail in the same transaction. It seals a contiguous run when the byte or entry target
 is reached, or a gap or unpackable frame ends the run. If the block is smaller than the
 standalone encoding, it writes the block directly and removes any rows the block replaces.
@@ -284,8 +248,8 @@ changing the active turn, or reaching the deadline makes the Session ready. The 
 collection time. Queue wait, retries and RPC time are separate.
 
 For a staging trial, set `history_export_coalesce_window=50ms` and
-`history_export_coalesce_entries=64` in [the staging Sampler configuration](../../cluster/cdk8s/agentplane/staging.py)
-after the image with these settings is available. Compare against window zero with the page
+`history_export_coalesce_entries=64` in [the staging Sampler configuration](../../cluster/cdk8s/agentplane/staging.py).
+Compare against window zero with the page
 size, History byte limits, and workload held fixed. Track committed entries and bytes per append,
 ordinary inserts and packing deletes per cursor, and History WAL per cursor. Measure outbox
 commit to visible History and Thread separately for sparse, busy, first and terminal observations.
@@ -302,10 +266,8 @@ that floor before resuming. These readers do not advance the floor or enable del
 The direct, read-only two-database [`audit-journal` preview](docs/journal_audit.md) measures exact
 local/History duplicates and reports them as unprotected candidates; it never deletes rows.
 
-Before deploying this APB-only block reader, disable the old gzip block writer on every replica.
-Use the previous mixed-format image to repack and verify all retained journals, confirm zero legacy
-blocks, account for any gaps, and verify replay from a supported backup restore. Use that image for
-restores that still contain legacy blocks. See the [rollout checks](../journal/eventblock/rollout.md).
+The reader accepts only APB v1 blocks. For a backup with other blocks, follow the
+[block format checks](../journal/eventblock/rollout.md).
 
 ### Protect a journal prefix in History
 

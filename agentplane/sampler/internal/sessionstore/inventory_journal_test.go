@@ -137,7 +137,6 @@ func TestLiveSealUnwrapsCompressedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	postgres.Exec(t, store.DB(), `UPDATE sampler_event SET entry=$3 WHERE session_id=$1 AND sequence=$2`, session.ID, 3, compressed.Bytes())
-	store.eventBlockV2Writes = true
 	store.eventBlockProfile = eventblock.DefaultProfile(4)
 	if err := appendOneJournalEvent(t.Context(), store, session.ID); err != nil {
 		t.Fatal(err)

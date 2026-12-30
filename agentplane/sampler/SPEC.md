@@ -45,20 +45,15 @@ incarnation, and returns it in the first response. Before using the execution se
 atomically stores that verified incarnation and the execution-session ID under its owner lease.
 All later calls fence on that incarnation. Retained legacy Session configurations keep their
 existing executor and incarnation binding through a separate, wire-compatible stored configuration
-message. Older readers need UID placement support before new writers are enabled. Creation retries compare
-immutable configuration,
+message. Creation retries compare immutable configuration,
 independently of changes to the stored incarnation. History announcements carry the derived
 `EnvironmentDestination` and repeat the placement equality check. The
 Dispatcher requires and supplies the complete execution Identity named by the executor's Environment,
 retaining it in the immutable configuration across retries and restarts. The authenticated sampler
 actor remains the journal producer identity and is retained separately by History. Deployed History and
 Gateway connections verify the exact receiver service URI and present
-`spiffe://agentplane/central-sampler` over mTLS. Their typed client settings retain a legacy token
-choice until the separate outbound-setting cleanup; a selected SVID connection never falls back
-to a bearer. During the Runtime proxy cutover, `gateway.tls.server_uri` may pin
-`spiffe://agentplane/session-dispatcher` (Gateway) or `spiffe://agentplane/sandbox-controller`
-(Environments). Each connection verifies only its configured identity; it never falls back between
-receivers. Staging selects the Environments receiver at `environments.<namespace>.svc:8082`.
+`spiffe://agentplane/central-sampler` over mTLS. `gateway.tls.server_uri` must be
+`spiffe://agentplane/runtime-proxy`, the `runtime-gateway` Service's identity.
 The Dispatcher uses its one configured central sampler target; callers select the V1 placement. Model and effort must be server-configured. HarnessHost RPCs require a verified client
 service SVID in the exact `service_callers` allowlist. `SamplerAdminService` compaction and recovery RPCs
 use the separate `admin_service_callers` allowlist; those callers use the same verified service-SVID
@@ -508,7 +503,7 @@ asynchronous output remains separate from the call's first result. Cell and nest
 intents link to the originating model call and, once known, its cell handle under the same owner
 generation. These links survive compaction without renumbering the original transcript. Provider
 records remain the source for rendering and continuation; an output link does not authorize another
-execution. The `0054` archive index remains synchronized while older sampler writers may still use it.
+execution.
 
 A retained item carries its source through compaction. Two native occurrences can reference the
 same source, such as an environment diff in the transcript and a full rendering in the active
@@ -771,7 +766,7 @@ failure (zero disables retries). An eligible failure before that deadline schedu
 at the usual backoff, even if it comes due just after the deadline. The window does not cancel an in-flight
 request. PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to
 32,767 total attempts per step.
-The legacy `provider_attempt_budget` still governs host-loss recovery, but does not cap transient retries.
+`provider_attempt_budget` governs host-loss recovery, but does not cap transient retries.
 Changed routing or parser profiles fail the command rather than silently rerouting its request.
 Compaction also pins its kept-suffix and effort-restoration policy, so a configuration change
 cannot apply a frozen summary to a different suffix.
@@ -829,15 +824,13 @@ reconnect window or its retried read also fails, it marks that process abandoned
 observed cursor and buffered output, then lets the scheduler continue. Failures to persist operation results,
 native frames, or ownership state remain operational failures rather than catchable remote tool
 errors.
-The Sampler's `tool_budgets` block controls nested tool waits and image sizes. Older settings
-files may omit it for the defaults below. Supply all four fields together. Keep the defaults
-during rollout because older Samplers ignore the block.
+The Sampler's required `tool_budgets` block controls nested tool waits and image sizes:
 
-- `foreground_yield_ms` (30000, minimum 250) caps `exec_command` and nonempty `write_stdin`.
-- `background_yield_ms` (300000, minimum 5000) caps empty `write_stdin` polls.
-- `view_image_bytes` limits raw file bytes before and during reading (1–33554432, default 32 MiB).
+- `foreground_yield_ms` (minimum 250) caps `exec_command` and nonempty `write_stdin`.
+- `background_yield_ms` (minimum 5000) caps empty `write_stdin` polls.
+- `view_image_bytes` limits raw file bytes before and during reading (1–33554432).
 - `prompt_image_input_bytes` limits each inline image's base64 payload before decoding
-  (1–1073741824, default 1 GiB). The separate Code Mode frame and image resizing limits still apply.
+  (1–1073741824). The separate Code Mode frame and image resizing limits still apply.
 
 Nested `view_image` has no external effect: missing, unreadable, oversized
 or non-image files reject the cell's tool promise with upstream's message and resolve the intent.
@@ -1174,8 +1167,7 @@ The journal cursor, interrupts and lease checks still come from PostgreSQL at th
 
 Each sampling or compaction intent records the owner generation. Its attempt records the step,
 1-based attempt number, predecessor, PostgreSQL-clock lease and any retry due time. The step
-records the accepted command and finite budget. The initial
-backfill gave existing intents one attempt to avoid granting extra retries. The conversation
+records the accepted command and finite budget. The conversation
 owner lock remains the first fence: attempt expiry is observable but never transfers
 Session ownership. Renew, evidence writes and Finish require the current owner generation and a live
 attempt lease. Retry begin creates a fresh intent ID in the same step only after the predecessor is
@@ -1208,17 +1200,15 @@ a turn records an empty turn ID. NULL dispatch metadata, out-of-range sequences 
 without sources (or vice versa) fail recovery and leave the attempt unresolved. Successful
 settlement clears the projection in its transaction.
 
-Every writer, including a rollback image, must record dispatch and source-linked item facts in
-the same transactions as the journal events. The [legacy invalidation trigger was retired](https://github.com/agentydragon/ducktape/pull/23399).
-A journal append by an incompatible writer can leave dispatch metadata present but stale,
-so these checks cannot prove that all started items were recorded.
+Every writer must record dispatch and source-linked item facts in the same transactions as the
+journal events. A journal append without them can leave dispatch metadata present but stale, so
+these checks cannot prove that all started items were recorded.
 
 ### Continuation and schema compatibility
 
 Sampling appends new records without editing the sampled prefix, including historical handle
 notices and encrypted reasoning. Prepared requests still replay their original records and controls.
-Compaction writes its deterministically ordered snapshot only to the new active context. The
-snapshot record, origin and control formats stay readable by older samplers for rollback.
+Compaction writes its deterministically ordered snapshot only to the new active context.
 
 Compaction atomically verifies the expected active context and lease before replacing it and
 settling its intent/command. It never rewrites the transcript. New responses append to both the

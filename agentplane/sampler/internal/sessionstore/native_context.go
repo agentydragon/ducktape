@@ -61,7 +61,7 @@ func newNativeContext(api protocol.APIStyle) (protocol.Context, error) {
 	return native.NewContext(), nil
 }
 
-func (conversation *Conversation) storeContext(store *contentdb.Store, native protocol.Context, writeSources bool) (string, error) {
+func (conversation *Conversation) storeContext(store *contentdb.Store, native protocol.Context) (string, error) {
 	if conversation.storedContexts == nil {
 		conversation.storedContexts = map[protocol.Context]contextCheckpoint{}
 	}
@@ -77,7 +77,7 @@ func (conversation *Conversation) storeContext(store *contentdb.Store, native pr
 			return "", err
 		}
 		origin := native.OriginAt(base.Count + i)
-		if writeSources && origin.Kind != protocol.RecordOriginUnknown {
+		if origin.Kind != protocol.RecordOriginUnknown {
 			entry := storedContextRecord{NativeID: id, Origin: origin}
 			if err := entry.validate(); err != nil {
 				return "", err

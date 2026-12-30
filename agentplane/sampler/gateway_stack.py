@@ -280,7 +280,6 @@ async def gateway_stack(
                     history_target=history.ingress_target,
                     history_tls=history.history_tls,
                 )
-                sampler_settings.event_block_v2_writes = True
                 if executor_reconnect_timeout_s is not None:
                     sampler_settings.executor_reconnect_timeout.FromSeconds(executor_reconnect_timeout_s)
                 async with (

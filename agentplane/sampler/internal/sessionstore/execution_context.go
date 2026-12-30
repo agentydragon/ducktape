@@ -30,7 +30,7 @@ type (
 
 // appendExecutionSnapshot records the handles at compaction commit in the replacement
 // context. An empty snapshot is meaningful here: a summary can mention retired handles.
-func (s *Store) appendExecutionSnapshot(objects content.ContentWriter, conversation *Conversation, native protocol.Context, state *ExecutionState) error {
+func appendExecutionSnapshot(objects content.ContentWriter, conversation *Conversation, native protocol.Context, state *ExecutionState) error {
 	snapshot := modelExecutionSnapshot{Cells: []modelCell{}, Processes: []modelProcess{}}
 	for _, cell := range state.Cells {
 		snapshot.Cells = append(snapshot.Cells, modelCell{cell.ID, cell.Status})
@@ -46,16 +46,13 @@ func (s *Store) appendExecutionSnapshot(objects content.ContentWriter, conversat
 	}
 	slices.SortFunc(snapshot.Cells, func(a, b modelCell) int { return strings.Compare(a.CellID, b.CellID) })
 	slices.SortFunc(snapshot.Processes, func(a, b modelProcess) int { return cmp.Compare(a.SessionID, b.SessionID) })
-	var origin protocol.RecordOrigin
-	if s.contextSourceWrites {
-		sourceID, err := putRecordObject(objects, ExecutionSnapshotObject{
-			ConversationID: conversation.ID, modelExecutionSnapshot: snapshot,
-		})
-		if err != nil {
-			return err
-		}
-		origin = protocol.RecordOrigin{Kind: protocol.RecordOriginExecutionSnapshot, ObjectID: sourceID}
+	sourceID, err := putRecordObject(objects, ExecutionSnapshotObject{
+		ConversationID: conversation.ID, modelExecutionSnapshot: snapshot,
+	})
+	if err != nil {
+		return err
 	}
+	origin := protocol.RecordOrigin{Kind: protocol.RecordOriginExecutionSnapshot, ObjectID: sourceID}
 	raw, err := json.Marshal(snapshot)
 	if err != nil {
 		return err

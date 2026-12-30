@@ -46,10 +46,8 @@ type Store struct {
 	providerRetry              providerRetryPolicy
 	workingSetBytes            int
 	workingSetEntries          int
-	eventBlockV2Writes         bool
 	eventBlockProfile          eventblock.Profile
 	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
-	contextSourceWrites        bool
 	// now dates the model-visible environment context.
 	now func() time.Time
 }
@@ -70,10 +68,8 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		providerRetry: providerRetryPolicy{
 			backoff: settings.ProviderRetry(), window: settings.ProviderRetryWindow(),
 		},
-		eventBlockV2Writes:  settings.GetEventBlockV2Writes(),
-		eventBlockProfile:   settings.PackingProfile(),
-		idleJournalPacker:   new(atomic.Pointer[eventblock.Packer]),
-		contextSourceWrites: settings.GetContextSourceWrites(),
+		eventBlockProfile: settings.PackingProfile(),
+		idleJournalPacker: new(atomic.Pointer[eventblock.Packer]),
 	}
 }
 
@@ -480,13 +476,9 @@ func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) 
 	session.pendingJournal = nil
 	if len(rows) > 0 {
 		through := session.Cursor - uint64(len(rows))
-		written := through
-		if s.eventBlockV2Writes {
-			var err error
-			written, err = s.writeLiveJournalBlocks(ctx, tx, session, through, rows)
-			if err != nil {
-				return err
-			}
+		written, err := s.writeLiveJournalBlocks(ctx, tx, session, through, rows)
+		if err != nil {
+			return err
 		}
 		if written == session.Cursor {
 			if err := publishJournalCursor(ctx, func(notify bool) error {

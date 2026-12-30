@@ -83,15 +83,14 @@ func appendLiveTestEvents(t *testing.T, store *Store, sessionID string, payloads
 func TestLiveJournalWritesCompletedBlocksDirectly(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
-	// Join the existing uncompressed setup rows, a gzip row from the disabled
-	// path, and pending events in the first block.
+	// Join the existing uncompressed setup rows, a gzip row too large to share a
+	// partial block, and pending events in the first block.
 	appendLiveTestEvents(t, store, session.ID, bytes.Repeat([]byte("persisted gzip entry "), 400))
 	through := session.Cursor + 1
 	want := eventFrames(t, store, session.ID, 1, through)
 	traceLiveJournalInserts(t, store)
 
 	const targetEntries = 5
-	store.eventBlockV2Writes = true
 	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: targetEntries, Level: 3}
 	// Cross the decoder's entry limit mid-block and leave one final partial row.
 	blockCount := eventblock.MaxEntries/targetEntries + 2
@@ -120,7 +119,6 @@ func TestLiveJournalWritesCompletedBlocksDirectly(t *testing.T) {
 func TestLiveJournalWritesProfitablePartialTailDirectly(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
-	store.eventBlockV2Writes = true
 	store.eventBlockProfile = eventblock.DefaultProfile(32)
 	traceLiveJournalInserts(t, store)
 
@@ -177,7 +175,6 @@ func TestLiveJournalKeepsIneligiblePartialTailsOpen(t *testing.T) {
 					_, _ = random.Read(pending[i])
 				}
 			}
-			store.eventBlockV2Writes = true
 			store.eventBlockProfile = eventblock.DefaultProfile(32)
 			traceLiveJournalInserts(t, store)
 
@@ -212,7 +209,6 @@ func TestLiveJournalKeepsOversizedAndUnprofitableRows(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	replaceRowsWithBlock(t, store, session.ID, 1, session.Cursor)
 	traceLiveJournalInserts(t, store)
-	store.eventBlockV2Writes = true
 	store.eventBlockProfile = eventblock.Profile{TargetBytes: 1024, TargetEntries: 2, Level: 3}
 
 	incompressible := make([]byte, 1500)
@@ -311,7 +307,6 @@ func TestLiveTailGuardPreservesCountSealAndReplay(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	appendAPBTestJournalThrough(t, store, session.ID, 3)
 	wantPrefix := eventFrames(t, store, session.ID, 1, 3)
-	store.eventBlockV2Writes = true
 	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 5, Level: 3}
 
 	if rows := queryLiveTail(t, store, session.ID, 3, store.eventBlockProfile); len(rows) != 0 {
@@ -339,7 +334,6 @@ func TestLiveTailGuardPreservesByteCuts(t *testing.T) {
 	appendAPBTestJournalThrough(t, store, session.ID, 4)
 	wantPrefix := eventFrames(t, store, session.ID, 1, 4)
 	profile := eventblock.Profile{TargetBytes: len(wantPrefix[0]) + len(wantPrefix[1]) + 8, TargetEntries: 10, Level: 3}
-	store.eventBlockV2Writes = true
 	store.eventBlockProfile = profile
 
 	if err := appendOneJournalEvent(t.Context(), store, session.ID); err != nil {
@@ -360,7 +354,6 @@ func TestLiveTailGuardPreservesRollbackOnMalformedCompressedRow(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	appendAPBTestJournalThrough(t, store, session.ID, 3)
 	postgres.Exec(t, store.DB(), `UPDATE sampler_event SET entry=$3 WHERE session_id=$1 AND sequence=$2`, session.ID, 1, []byte{0x1f, 0x8b, 0xff})
-	store.eventBlockV2Writes = true
 	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 4, Level: 3}
 
 	if err := appendOneJournalEvent(t.Context(), store, session.ID); err == nil {
@@ -379,7 +372,6 @@ func TestPartialJournalSealRollsBackOnShortDelete(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	appendAPBTestJournalThrough(t, store, session.ID, 3)
 	prefix := eventFrames(t, store, session.ID, 1, 3)
-	store.eventBlockV2Writes = true
 	store.eventBlockProfile = eventblock.DefaultProfile(32)
 	const pending = 8
 	appendPartial := func() error {
