@@ -8,7 +8,6 @@ sqlc_go_library(
         "session_history.source_id": "*string",
         "session_history.writer_service_uri": "*string",
         "session_history.writer_identity_uid": "*string",
-        "session_history.environment_name": "*string",
         "session_history.environment_uid": "*string",
         "session_history.execution_identity_uid": "*string",
         "session_history_summary.attached": "[]byte",

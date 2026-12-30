@@ -73,7 +73,7 @@ class Threads(Construct):
             watch_lease=Duration(seconds=300),
             # The Threads group runs its Actions as their caller.
             service_delegation=delegation_pb2.ServiceDelegation(
-                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+                direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
             )
             if env.actions.threads is not None
             else None,

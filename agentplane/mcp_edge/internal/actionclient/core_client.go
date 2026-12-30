@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -16,6 +17,7 @@ import (
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -73,7 +75,7 @@ func (c *Config) resolve(ctx context.Context) (connections.ResolvedGrant, error)
 	return *grant, nil
 }
 
-func (c *Config) delegated(ctx context.Context) (context.Context, connections.ResolvedGrant, error) {
+func (c *Config) envelope(ctx context.Context) (*delegationpb.Delegation, connections.ResolvedGrant, error) {
 	grant, err := c.resolve(ctx)
 	if err != nil {
 		return nil, connections.ResolvedGrant{}, err
@@ -85,6 +87,32 @@ func (c *Config) delegated(ctx context.Context) (context.Context, connections.Re
 		Provenance: &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{
 			ConnectionId: grant.ConnectionID.String(), GrantId: grant.GrantID.String(),
 		}},
+	}
+	return envelope, grant, nil
+}
+
+// ToolContext resolves the Connection again at dispatch. The peer connection
+// also serves workload-only reflection, so only the unary call is delegated.
+func (c *Config) ToolContext(ctx context.Context) (context.Context, error) {
+	md, _ := metadata.FromOutgoingContext(ctx)
+	if len(md.Get("authorization"))+len(md.Get(auth.DelegationMetadataKey)) != 0 {
+		return nil, status.Error(codes.Unauthenticated, "unexpected outgoing credential")
+	}
+	envelope, _, err := c.envelope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := auth.MarshalDelegation(envelope)
+	if err != nil {
+		return nil, err
+	}
+	return metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, string(raw)), nil
+}
+
+func (c *Config) delegated(ctx context.Context) (context.Context, connections.ResolvedGrant, error) {
+	envelope, grant, err := c.envelope(ctx)
+	if err != nil {
+		return nil, connections.ResolvedGrant{}, err
 	}
 	delegated, err := workloadgrpc.WithDelegation(ctx, envelope)
 	if err != nil {

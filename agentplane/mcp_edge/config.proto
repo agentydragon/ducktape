@@ -34,6 +34,7 @@ message Settings {
     expression: "(has(this.direct_wait) ? this.direct_wait : duration('30s')) <= (has(this.max_wait) ? this.max_wait : duration('30s'))"
   };
 
+  repeated agentplane.net.peertls.ToolPeer tool_peers = 25;
   agentplane.net.peertls.ClientTLS actions_tls = 1;
   // The gRPC listener using the edge's workload SVID. Certificate-less callers reach the operator OIDC gate.
   agentplane.identity.auth.listener.Listener rpc = 20 [(buf.validate.field).required = true];
