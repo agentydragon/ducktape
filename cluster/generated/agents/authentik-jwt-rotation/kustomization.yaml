@@ -40,7 +40,7 @@ configMapGenerator:
             expected_claims:
               email: haku@allegedly.works
             k8s_secret:
-              path: cluster/k8s/haku/mailbox/haku-mail-token.sops.yaml
+              path: cluster/cdk8s/haku/mailbox/haku-mail-token.sops.yaml
               name: haku-mail-token
               namespace: flux-system
               token_key: jwt
@@ -57,7 +57,7 @@ configMapGenerator:
             token_field: token
             exchange_scopes: openid profile email ak_proxy
             k8s_secret:
-              path: cluster/k8s/agents/alloy-otlp-bearer/alloy-otlp-bearer.sops.yaml
+              path: cluster/cdk8s/alloy-otlp-bearer.sops.yaml
               name: alloy-otlp-bearer
               namespace: flux-system
               token_key: token
