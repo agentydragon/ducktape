@@ -25,6 +25,9 @@ file table, the diff when it is short, and a link to GitHub's compare view of th
 commits on `rendered-pr/<n>`. A pull request that never changes the rendered tree gets no
 comment.
 
+`rendered-manifests-cleanup.yml` deletes `rendered-pr/<n>` when the pull request closes, and
+hourly sweeps the ones a still-running render pushed after that.
+
 ## The pull request check
 
 Every pull request reports `rendered-manifests / Result`. It fails unless the render and

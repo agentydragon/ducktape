@@ -1,11 +1,15 @@
 # Deletes `rendered-pr/<number>` when its pull request closes. pull_request_target, so the
 # token can delete the branch for a fork's pull request too; no pull request code runs.
-# TODO: a render run that finishes after this pushes the branch back (cluster/rendered/TODO.md).
+# A render run still in flight at the close pushes the branch after that delete, so an
+# hourly sweep removes every such branch whose pull request is closed.
 name: Rendered manifests cleanup
 
 on:
   pull_request_target:
     types: [closed]
+  schedule:
+    - cron: "43 * * * *"
+  workflow_dispatch: {}
 
 permissions:
   contents: write
@@ -13,6 +17,7 @@ permissions:
 jobs:
   remove-branch:
     name: Remove the rendered pull request branch
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -22,3 +27,18 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/$REF" --silent; then
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/$REF"
           fi
+
+  sweep:
+    name: Remove branches of closed pull requests
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/sweep-rendered-pr-branches.sh
