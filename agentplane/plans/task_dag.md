@@ -1650,18 +1650,19 @@ PolicyService already has [`GrantIdentityPolicyBinding` and `RevokeIdentityPolic
 with an expiry and retry key, and the [Identity page](../frontend/identities/identity_page.tsx) calls both.
 Missing:
 
-1. **RPCs.** Accept a duration as an alternative to `expires_at`, counted from when the grant is
-   created. Waiting for approval then does not use it up, and a retry with the same key does not extend
-   it. Add an update that extends or shortens one grant, and a paged list of an Identity's grants,
-   since Actions cannot use the watch.
+1. **RPCs.** Keep `expires_at` as the only way to specify a deadline. The initial request fixes
+   the timestamp. Approval and retries preserve it: a request for access until 14:00 approved
+   at 13:45 grants 15 minutes. Add an update that sets a new expiry and a paged list of an
+   Identity's grants, since Actions cannot use the watch.
 2. **Actions.** Annotate list, grant, update and revoke. They join the PolicyService group from
    [#28702](https://github.com/agentydragon/ducktape/pull/28702). Require manual approval for grant,
    update and revoke at first.
-3. **Approval card.** Show who asks, the target Identity, what each PolicySet allows, the duration and
+3. **Approval card.** Show who asks, the target Identity, what each PolicySet allows, the expiry and
    the reason. Warn if a set would let the Identity approve Actions or change policy. After approval
    show the time left, with revoke and extend.
-4. **Identity page.** Show pending requests beside current grants. Add extend and a custom duration;
-   today's choices are 1 hour, 4 hours, 1 day, 7 days and until revoked.
+4. **Identity page.** Show pending requests beside current grants. Offer relative times as
+   shortcuts for choosing an expiry. Convert the choice to a timestamp once at submission.
+   Keep "until revoked" as a separate choice.
 
 Decide:
 
