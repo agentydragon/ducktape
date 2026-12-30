@@ -10,6 +10,10 @@ import {
   type Execution,
 } from "../../action_service/api/action_service_pb";
 import { ExecutionProfileMode } from "../../action_service/api/execution_profile_mode_pb";
+import { EnvironmentService } from "../../controlplane/environments/api/environment_service_pb";
+import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { HistoryService } from "../../history_service/api/history_service_pb";
+import { actionGroup } from "./rpc";
 
 /** The tool renderers and notification text consume the argument JSON the caller submitted. */
 export function actionArguments(request: ActionRequest): JsonObject {
@@ -36,11 +40,24 @@ export function supportsSessionReadProfile(profile: ActionProfile): boolean {
   );
 }
 
-export type PresentedAction = ActionIdentity & { presentationContract?: string };
+export type PresentedAction = ActionIdentity & { presentationContract?: string; rpcMethod?: string };
 
 export function actionIdentity(request: ActionRequest): PresentedAction {
   if (request.action === undefined) throw new Error("The Action Service omitted ActionRequest.action.");
-  return { ...request.action, presentationContract: request.presentationContract };
+  return { ...request.action, presentationContract: request.presentationContract, rpcMethod: request.rpcMethod };
+}
+
+const rpcGroups = new Map<string, string>();
+for (const service of [EnvironmentService, SessionDispatcherService, HistoryService]) {
+  const group = actionGroup(service);
+  for (const method of service.methods) rpcGroups.set(`/${service.typeName}/${method.name}`, group);
+}
+
+/** Use the recorded method across mounts. Only receipts without a method use the original group lookup. */
+export function presentationGroup(action: PresentedAction): string | undefined {
+  if (!action.rpcMethod) return action.group;
+  if (!action.rpcMethod.endsWith(`/${action.name}`)) return undefined;
+  return rpcGroups.get(action.rpcMethod);
 }
 
 /** The contract: prefix contains a colon, which an ActionGroup key cannot contain. */
@@ -49,7 +66,10 @@ export function actionPresentation<T>(
   action: PresentedAction
 ): T | undefined {
   const contract = action.presentationContract;
-  if (!contract) return registry.get(action.group)?.get(action.name);
+  if (!contract) {
+    const group = presentationGroup(action);
+    return group === undefined ? undefined : registry.get(group)?.get(action.name);
+  }
   const match = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/.exec(contract);
   const [, family, operation] = match ?? [];
   if (!family || !operation) return undefined;

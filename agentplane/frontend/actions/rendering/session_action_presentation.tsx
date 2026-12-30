@@ -79,7 +79,7 @@ export function rpcCall<M extends UnaryMethod>(method: M, view: RpcView<M>): Rpc
   };
 }
 
-/** One service's Action presentations, keyed by the group and name the Action Service admits each RPC under. `other`
+/** One service's Action presentations, keyed by registry group and method name. `other`
  * holds the group's Actions that are not reflected RPCs. */
 export function rpcPresentationGroup(
   service: DescService,

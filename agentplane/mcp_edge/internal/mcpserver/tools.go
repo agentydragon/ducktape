@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -300,10 +301,10 @@ type actionSummary struct {
 	InputSchemaValidation schemaValidationView    `json:"input_schema_validation"`
 }
 
-// Advertise the UID-only form on the canonical direct tool and Action discovery entry.
-func toolInputSchema(group string, action *pb.Action) *structpb.Struct {
+// Advertise the UID-only form for every mount of CreateSession.
+func toolInputSchema(action *pb.Action) *structpb.Struct {
 	schema := action.GetInputSchema()
-	if group != "sessions" || action.GetName() != "CreateSession" {
+	if action.GetRpcMethod() != dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName {
 		return schema
 	}
 	schema = proto.CloneOf(schema)
@@ -347,7 +348,7 @@ func summarize(group string, available bool, action *pb.Action, fields []string)
 		InputSchemaValidation: schemaValidation(action.GetInputSchemaValidation()),
 	}
 	if slices.Contains(fields, "input_schema") {
-		view.InputSchema = show(object(toolInputSchema(group, action)))
+		view.InputSchema = show(object(toolInputSchema(action)))
 	}
 	if slices.Contains(fields, "description") {
 		view.Description = show(action.GetDescription())

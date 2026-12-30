@@ -40,7 +40,8 @@ func actionView(group, name string, action catalog.ActionDefinition, directProfi
 		return nil, fmt.Errorf("%w: %s/%s input schema: %w", errCatalogAction, group, name, err)
 	}
 	view := &action_servicepb.Action{
-		Group: group, Name: name, Description: action.Description, InputSchema: schema, Title: action.Title, DirectToolProfileId: directProfileID,
+		RpcMethod: action.RPCMethod,
+		Group:     group, Name: name, Description: action.Description, InputSchema: schema, Title: action.Title, DirectToolProfileId: directProfileID,
 	}
 	view.ProfileMode = action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED
 	if action.AllowedProfiles != nil {

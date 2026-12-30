@@ -1,6 +1,5 @@
-// Native Actions are reflected gRPC methods: the Action Service admits each under its service's `action_group` and
-// the method's own name, and records its arguments and result as the method's proto JSON. The frontend reads both
-// with the generated descriptors, so a renderer is typed by the method it presents.
+// Native Actions record the full RPC method and its proto JSON arguments and result.
+// Renderers decode them with the generated descriptors.
 import {
   fromJson,
   getOption,
@@ -24,7 +23,7 @@ export type UnaryMethod<I extends DescMessage = DescMessage, O extends DescMessa
 export type MethodInput<M extends UnaryMethod> = MessageShape<M["input"]>;
 export type MethodOutput<M extends UnaryMethod> = MessageShape<M["output"]>;
 
-/** The Action group a reflected service's methods are admitted under. */
+/** Registry key shared by all mounts and by receipts predating method recording. */
 export function actionGroup(service: DescService): string {
   const group = getOption(service, action_group);
   if (!group) throw new Error(`${service.typeName} has no action_group option.`);

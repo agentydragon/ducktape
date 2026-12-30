@@ -42,6 +42,19 @@ function stored(returned: Record<string, unknown> = {}): CallToolResult {
 }
 
 describe("Action presentation slots", () => {
+  it("uses the recorded RPC across mounts and refuses an unrelated service on the original mount", () => {
+    const method = SessionDispatcherService.method.getSession;
+    const canonical = create(ActionIdentitySchema, rpcAction(method));
+    const alias = { ...canonical, group: "second", rpcMethod: `/${method.parent.typeName}/${method.name}` };
+    const unrelated = { ...canonical, rpcMethod: "/other.Service/GetSession" };
+    const renderer = actionPresentation(ACTION_RENDERERS, canonical);
+    expect(renderer).toBeDefined();
+    expect(actionPresentation(ACTION_RENDERERS, alias)).toBe(renderer);
+    expect(actionPresentation(ACTION_RENDERERS, unrelated)).toBeUndefined();
+    expect(actionPresentation(ACTION_NOTIFICATION_FORMATTERS, alias)).toBeDefined();
+    expect(actionPresentation(ACTION_NOTIFICATION_FORMATTERS, unrelated)).toBeUndefined();
+  });
+
   it("selects a reviewed contract across mount and tool aliases and checks its payload", async () => {
     const args = { draft_id: "sample-draft" };
     const alias = create(ActionIdentitySchema, { group: "personal-mail", name: "remove_draft" });
