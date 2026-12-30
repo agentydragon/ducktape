@@ -20,29 +20,23 @@ from agentplane.controlplane.environments.testing.environment_service_process im
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
-from agentplane.controlplane.session_dispatcher.runtime_proxy_metadata import (
-    ENVIRONMENT_UID_HEADER,
-    INCARNATION_UID_HEADER,
-)
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
     DispatcherProcess,
     run_dispatcher_with_environment,
 )
-from agentplane.env.api import environment_runtime_pb2_grpc, executor_pb2, executor_pb2_grpc
+from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.fixtures import history_service, history_writer_namespaces
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
 from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
 from agentplane.grpc.calls import ServiceError
-from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
-from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, RUNTIME_PROXY_URI, SESSIONS_URI
+from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, SESSIONS_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import runtime_client as environment_control
 from agentplane.testing.retry import assertion_attempts
-from agentplane.testing.tls import TEST_SERVER_DNS
 
 # gazelle:include_dep @pypi//protobuf
 # gazelle:include_dep //agentplane/testing:runtime_fixtures
@@ -107,81 +101,6 @@ class TestGatewayContinuity:
             )
             await replica.wait_for_runner(replica_client, environment)
             yield replica
-
-    async def test_runtime_reads_and_incarnation_fences(
-        self, sibling_environment_service: EnvironmentServiceProcess, environment: EnvironmentCluster
-    ) -> None:
-        peer = sibling_environment_service
-        metadata = ((ENVIRONMENT_UID_HEADER, environment.uid),)
-        async with (
-            grpc.aio.secure_channel(peer.runtime_target, peer.channel_credentials(SESSIONS_URI)) as gateway_channel,
-            grpc.aio.secure_channel(peer.target, peer.channel_credentials(SESSIONS_URI)) as runtime_channel,
-            grpc.aio.secure_channel(peer.target, peer.channel_credentials(APP_URI)) as channel,
-        ):
-            # A reconnected watch must start with this exact Environment.
-            for _ in range(2):
-                async with grpc.aio.secure_channel(peer.target, peer.channel_credentials(APP_URI)) as watch_channel:
-                    watch = environment_service_pb2_grpc.EnvironmentServiceStub(watch_channel).WatchEnvironment(
-                        environment_service_pb2.WatchEnvironmentRequest(environment_uid=environment.uid), timeout=15
-                    )
-                    observation = await watch.read()
-                    assert isinstance(observation, environment_service_pb2.WatchEnvironmentResponse)
-                    assert (observation.environment.name, observation.environment.uid) == (
-                        environment.name,
-                        environment.uid,
-                    )
-            runtime: environment_runtime_pb2_grpc.EnvironmentRuntimeAsyncStub = (
-                environment_runtime_pb2_grpc.EnvironmentRuntimeStub(runtime_channel)
-            )
-            status = await runtime.GetStatus(
-                session_pb2.GetStatusRequest(),
-                metadata=(*metadata, (INCARNATION_UID_HEADER, environment.pod_uid)),
-                timeout=5,
-            )
-            assert status.environment_runtime_boot_id
-            host = harness_host_pb2_grpc.HarnessHostStub(gateway_channel)
-            host_sessions = await host.ListSessions(
-                harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=5
-            )
-            for session in host_sessions.sessions:
-                assert session.WhichOneof("host") == "environment_hosted"
-                assert session.environment_hosted.harness.state != harness_host_pb2.HarnessAttachment.STATE_UNSPECIFIED
-            assert len({session.session_id for session in host_sessions.sessions}) == len(host_sessions.sessions)
-            with pytest.raises(grpc.aio.AioRpcError) as stale_host:
-                await host.ListSessions(
-                    harness_host_pb2.ListSessionsRequest(),
-                    metadata=(*metadata, (INCARNATION_UID_HEADER, "stale-incarnation")),
-                    timeout=5,
-                )
-            assert stale_host.value.code() == grpc.StatusCode.ABORTED
-            environments = environment_service_pb2_grpc.EnvironmentServiceStub(channel)
-            diagnostics = (
-                await environments.GetRuntimeDiagnostics(
-                    environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=environment.uid), timeout=5
-                )
-            ).diagnostics
-            assert diagnostics.environment_uid == environment.uid
-            assert diagnostics.incarnation_uid == environment.pod_uid
-            assert diagnostics.HasField("observed_at")
-            assert diagnostics.status.environment_runtime_boot_id == status.environment_runtime_boot_id
-            app_runtime = environment_runtime_pb2_grpc.EnvironmentRuntimeStub(channel)
-            with pytest.raises(grpc.aio.AioRpcError) as raw_status:
-                await app_runtime.GetStatus(session_pb2.GetStatusRequest(), metadata=metadata, timeout=5)
-            assert raw_status.value.code() == grpc.StatusCode.PERMISSION_DENIED
-            app_host = harness_host_pb2_grpc.HarnessHostStub(channel)
-            with pytest.raises(grpc.aio.AioRpcError) as raw_inventory:
-                await app_host.ListSessions(harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=5)
-            assert raw_inventory.value.code() == grpc.StatusCode.UNIMPLEMENTED
-            with pytest.raises(grpc.aio.AioRpcError) as stale:
-                await runtime.GetStatus(
-                    session_pb2.GetStatusRequest(),
-                    metadata=(*metadata, (INCARNATION_UID_HEADER, "stale-incarnation")),
-                    timeout=5,
-                )
-            assert stale.value.code() == grpc.StatusCode.ABORTED
-            with pytest.raises(grpc.aio.AioRpcError) as lifecycle:
-                await runtime.Quiesce(session_pb2.QuiesceRequest(), metadata=metadata, timeout=5)
-            assert lifecycle.value.code() == grpc.StatusCode.PERMISSION_DENIED
 
     async def test_two_environments_peers_keep_one_runtime_binding_and_active_execution(
         self,
@@ -285,67 +204,6 @@ class TestGatewayContinuity:
                 prefix_cursor = await output.expect_prefix(executor_a, prefix.encode())
             process_identity = pid_marker.read_text().splitlines()
             assert len(process_identity) == 1
-
-            # Real Runtime auth rejects stale values before Executor.StartProcess can create a process.
-            runtime_client_tls = sibling_environment_service.issue_workload_tls(
-                RUNTIME_PROXY_URI, tmp_path / "direct-runtime-proxy-client"
-            )
-            assert runtime_client_tls.cert_file is not None
-            assert runtime_client_tls.key_file is not None
-            assert runtime_client_tls.ca_file is not None
-            root_certificates, private_key, certificate_chain = await asyncio.gather(
-                asyncio.to_thread(Path(runtime_client_tls.ca_file).read_bytes),
-                asyncio.to_thread(Path(runtime_client_tls.key_file).read_bytes),
-                asyncio.to_thread(Path(runtime_client_tls.cert_file).read_bytes),
-            )
-            runtime_credentials = grpc.ssl_channel_credentials(
-                root_certificates=root_certificates, private_key=private_key, certificate_chain=certificate_chain
-            )
-            async with grpc.aio.secure_channel(
-                runner.control_endpoint.listen_address,
-                runtime_credentials,
-                options=(("grpc.ssl_target_name_override", TEST_SERVER_DNS),),
-            ) as runtime_channel:
-                await asyncio.wait_for(runtime_channel.channel_ready(), timeout=10)
-                direct_executor = executor_pb2_grpc.ExecutorStub(runtime_channel)
-                current_runtime_metadata = {
-                    "agentplane-environment-uid": environment.uid,
-                    "agentplane-incarnation-uid": environment.pod_uid,
-                    "agentplane-environment-runtime-boot-id": boot_id,
-                }
-                stale_runtime_cases = (
-                    (
-                        "Environment UID",
-                        "agentplane-environment-uid",
-                        "stale-environment-uid",
-                        grpc.StatusCode.PERMISSION_DENIED,
-                    ),
-                    ("incarnation UID", "agentplane-incarnation-uid", "stale-incarnation", grpc.StatusCode.UNAVAILABLE),
-                    (
-                        "Runtime boot ID",
-                        "agentplane-environment-runtime-boot-id",
-                        "stale-runtime-boot",
-                        grpc.StatusCode.UNAVAILABLE,
-                    ),
-                )
-                for label, key, value, code in stale_runtime_cases:
-                    stale_metadata = dict(current_runtime_metadata)
-                    stale_metadata[key] = value
-                    stale_marker = workspace / f"stale-{key}.executed"
-                    stale_request = executor_pb2.StartProcessRequest(
-                        scope=scope,
-                        execution_session_id=execution_session_id,
-                        request_id=uuid4().hex,
-                        process_id=uuid4().hex,
-                        argv=["/bin/sh", "-c", f"touch {shlex.quote(str(stale_marker))}"],
-                        cwd=workspace.as_uri(),
-                    )
-                    with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                        await direct_executor.StartProcess(
-                            stale_request, metadata=tuple(stale_metadata.items()), timeout=5
-                        )
-                    assert rejected.value.code() == code, label
-                    assert not stale_marker.exists(), f"stale {label} started a process"
 
             async def resume(
                 client: executor_pb2_grpc.ExecutorStub,

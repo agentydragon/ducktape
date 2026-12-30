@@ -201,6 +201,28 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	if got := backend.calls.Load(); got != 4 {
 		t.Fatalf("stale direct calls reached the Runtime backend: calls=%d", got)
 	}
+	// The Executor on the same listener shares the fence: its stand-in answers Unimplemented
+	// only if a call gets past it.
+	otherEnvironment := metadata.AppendToOutgoingContext(
+		t.Context(),
+		"agentplane-environment-uid", "replaced-environment",
+		"agentplane-incarnation-uid", string(f.pod.UID),
+		"agentplane-environment-runtime-boot-id", "shared-runtime-boot",
+	)
+	directExecutor := executorpb.NewExecutorClient(directConn)
+	for _, stale := range []struct {
+		name string
+		ctx  context.Context
+		want codes.Code
+	}{
+		{"Environment", otherEnvironment, codes.PermissionDenied},
+		{"incarnation", staleIncarnation, codes.Unavailable},
+		{"boot", staleBoot, codes.Unavailable},
+	} {
+		if _, err := directExecutor.StartProcess(stale.ctx, &executorpb.StartProcessRequest{}); status.Code(err) != stale.want {
+			t.Fatalf("Executor StartProcess with a stale %s = %v, want %v", stale.name, err, stale.want)
+		}
+	}
 	select {
 	case err := <-resultB:
 		t.Fatalf("Server B observer stopped while Server A restarted: %v", err)
