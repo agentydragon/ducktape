@@ -282,9 +282,9 @@ func (f fixture) link(t *testing.T, serverID, token string, expiresAt *time.Time
 	}
 	var state uuid.UUID
 	if err := f.db.QueryRowContext(t.Context(), `
-		INSERT INTO mcp_oauth_token_state (id, server_id, access_token, token_type, scope, expires_at, token_revision,
+		INSERT INTO mcp_oauth_token_state (id, server_id, access_token, token_type, expires_at, token_revision,
 			updated_at, refresh_failure_count, refresh_failure_action, refresh_failure_error)
-		VALUES ($1, $2, $3, 'Bearer', '[]', $4, 1, now(), 0, $5, $6)
+		VALUES ($1, $2, $3, 'Bearer', $4, 1, now(), 0, $5, $6)
 		ON CONFLICT (server_id) DO UPDATE SET access_token = excluded.access_token, expires_at = excluded.expires_at,
 			refresh_failure_action = excluded.refresh_failure_action,
 			refresh_failure_error = excluded.refresh_failure_error
@@ -294,7 +294,7 @@ func (f fixture) link(t *testing.T, serverID, token string, expiresAt *time.Time
 	}
 	if _, err := f.db.ExecContext(t.Context(), `
 		INSERT INTO mcp_server_linkage (server_id, server_url, revision, scopes, token_state_id)
-		VALUES ($1, 'https://mcp.test.example/mcp', 1, '[]', $2)
+		VALUES ($1, 'https://mcp.test.example/mcp', 1, '{}', $2)
 		ON CONFLICT (server_id) DO UPDATE SET token_state_id = excluded.token_state_id`, serverID, state); err != nil {
 		t.Fatal(err)
 	}

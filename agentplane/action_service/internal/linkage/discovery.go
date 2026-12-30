@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +19,10 @@ import (
 
 // metadataLimit bounds a metadata document.
 const metadataLimit = 1 << 20
+
+// scopeToken matches an RFC 6749 section 3.3 scope-token: printable ASCII but space, `"` and `\`. Configured scopes
+// carry the same rule as a protovalidate pattern.
+var scopeToken = regexp.MustCompile(`^[\x21\x23-\x5B\x5D-\x7E]+$`)
 
 // discovered is what a server's metadata says a link to it needs.
 type discovered struct {
@@ -129,6 +135,9 @@ func (a *Authority) discoverMetadata(ctx context.Context, server *actionconfig.M
 		found.scopes = resource.ScopesSupported
 	case metadata != nil && metadata.ScopesSupported != nil:
 		found.scopes = metadata.ScopesSupported
+	}
+	if slices.ContainsFunc(found.scopes, func(scope string) bool { return !scopeToken.MatchString(scope) }) {
+		return discovered{}, "rejected", &UnusableError{Reason: "MCP OAuth metadata advertises a scope that is not an RFC 6749 scope-token"}
 	}
 	return found, "success", nil
 }
