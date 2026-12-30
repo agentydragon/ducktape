@@ -3,10 +3,8 @@ package projection
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
@@ -27,13 +25,13 @@ func notify(ctx context.Context, tx *sql.Tx, channel string) error {
 	return postgres.Notify(ctx, tx, channel, "")
 }
 
-// summary carries the current attachment and the optional stream end ({} for clean EOF).
+// summary carries the current attachment and whether the stream ended.
 type summary struct {
 	FirstEventAt   sql.NullTime
 	LastEventAt    sql.NullTime
 	LastTurnStatus sql.NullInt64
 	Attached       *sessionpb.Attached
-	End            json.RawMessage
+	Ended          bool
 	IdleSince      sql.NullTime
 }
 
@@ -45,7 +43,7 @@ func loadSummary(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*summary
 	if err != nil {
 		return nil, err
 	}
-	found := summary{FirstEventAt: row.FirstEventAt, LastEventAt: row.LastEventAt, LastTurnStatus: row.LastTurnStatus, End: row.End, IdleSince: row.IdleSince}
+	found := summary{FirstEventAt: row.FirstEventAt, LastEventAt: row.LastEventAt, LastTurnStatus: row.LastTurnStatus, Ended: row.Ended, IdleSince: row.IdleSince}
 	if row.Attached != nil {
 		found.Attached = new(sessionpb.Attached)
 		if err := proto.Unmarshal(row.Attached, found.Attached); err != nil {
@@ -71,37 +69,17 @@ func (s *summary) store(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) er
 	}
 	return sqlcdb.New(tx).StoreSummary(ctx, sqlcdb.StoreSummaryParams{
 		SessionID: sessionID, FirstEventAt: s.FirstEventAt, LastEventAt: s.LastEventAt, LastTurnStatus: s.LastTurnStatus,
-		Attached: attached, EndState: s.End, IdleSince: s.IdleSince,
+		Attached: attached, Ended: s.Ended, IdleSince: s.IdleSince,
 	})
-}
-
-// sameJSON reports whether two JSON documents hold the same value, whatever their formatting.
-func sameJSON(a, b json.RawMessage) (bool, error) {
-	if a == nil || b == nil {
-		return a == nil && b == nil, nil
-	}
-	var left, right any
-	if err := json.Unmarshal(a, &left); err != nil {
-		return false, err
-	}
-	if err := json.Unmarshal(b, &right); err != nil {
-		return false, err
-	}
-	return reflect.DeepEqual(left, right), nil
 }
 
 func sameTime(a, b sql.NullTime) bool {
 	return a.Valid == b.Valid && a.Time.Equal(b.Time)
 }
 
-func (s *summary) sameAs(other *summary) (bool, error) {
-	attached := proto.Equal(s.Attached, other.Attached)
-	end, err := sameJSON(s.End, other.End)
-	if err != nil {
-		return false, err
-	}
-	return attached && end && sameTime(s.FirstEventAt, other.FirstEventAt) && sameTime(s.LastEventAt, other.LastEventAt) &&
-		sameTime(s.IdleSince, other.IdleSince) && s.LastTurnStatus == other.LastTurnStatus, nil
+func (s *summary) sameAs(other *summary) bool {
+	return proto.Equal(s.Attached, other.Attached) && s.Ended == other.Ended && sameTime(s.FirstEventAt, other.FirstEventAt) && sameTime(s.LastEventAt, other.LastEventAt) &&
+		sameTime(s.IdleSince, other.IdleSince) && s.LastTurnStatus == other.LastTurnStatus
 }
 
 // nextIdleSince is when a harness last became idle: from its start, or from the end of a turn, until the next

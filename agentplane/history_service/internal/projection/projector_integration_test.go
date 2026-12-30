@@ -148,14 +148,14 @@ func (f projectorFixture) summary(t *testing.T, sessionID uuid.UUID) *summary {
 	return found
 }
 
-// ended is the Session's `end` document: nil while its stream continues and `{}` once it ended cleanly.
-func (f projectorFixture) ended(t *testing.T, sessionID uuid.UUID) *string {
+// ended is whether the Session's stream ended.
+func (f projectorFixture) ended(t *testing.T, sessionID uuid.UUID) bool {
 	t.Helper()
-	var document *string
-	if err := f.db.QueryRow(`SELECT "end"::text FROM session_history_summary WHERE session_id = $1`, sessionID).Scan(&document); err != nil {
+	var ended bool
+	if err := f.db.QueryRow(`SELECT ended FROM session_history_summary WHERE session_id = $1`, sessionID).Scan(&ended); err != nil {
 		t.Fatal(err)
 	}
-	return document
+	return ended
 }
 
 func attachedFeed(sessionID uuid.UUID, attached *sessionpb.Attached) *historypb.SessionFeedState {
@@ -387,21 +387,21 @@ func TestASessionEndsOnlyOnceItsHarnessLaunchHasAnOutcome(t *testing.T) {
 	lease := f.acquire(t, sessionID)
 
 	f.fold(t, sessionID, lease)
-	if ended := f.ended(t, sessionID); ended != nil {
-		t.Fatalf("end = %s while setup runs, want none", *ended)
+	if f.ended(t, sessionID) {
+		t.Fatal("ended while setup runs")
 	}
 	// Setup succeeded; the harness is still launching.
 	f.appendTo(t, f.history, sessionID, entry(2, &eventpb.Event{Observation: &eventpb.Event_SetupFinished{SetupFinished: &eventpb.SetupFinished{}}}))
 	f.fold(t, sessionID, lease)
-	if ended := f.ended(t, sessionID); ended != nil {
-		t.Fatalf("end = %s while the harness launches, want none", *ended)
+	if f.ended(t, sessionID) {
+		t.Fatal("ended while the harness launches")
 	}
 	f.appendTo(t, f.history, sessionID, entry(3, &eventpb.Event{Observation: &eventpb.Event_HarnessLaunchFailed{
 		HarnessLaunchFailed: &eventpb.HarnessLaunchFailed{Reason: "test failure"},
 	}}))
 	f.fold(t, sessionID, lease)
-	if ended := f.ended(t, sessionID); ended == nil || *ended != "{}" {
-		t.Fatalf("end = %v after the launch failed, want {}", ended)
+	if !f.ended(t, sessionID) {
+		t.Fatal("not ended after the launch failed")
 	}
 }
 
@@ -413,30 +413,30 @@ func TestAnAdmittedInputKeepsADormantSessionOpenUntilItsStartupOutcome(t *testin
 		LaunchOutcome: sessionpb.LaunchOutcome_LAUNCH_OUTCOME_STARTED,
 	})
 	lease := f.acquire(t, sessionID)
-	ended := func(entries ...*eventlogpb.EventEntry) *string {
+	ended := func(entries ...*eventlogpb.EventEntry) bool {
 		f.appendTo(t, f.history, sessionID, entries...)
 		f.fold(t, sessionID, lease)
 		return f.ended(t, sessionID)
 	}
 
-	if got := ended(); got == nil || *got != "{}" {
-		t.Fatalf("end = %v for a stopped harness, want {}", got)
+	if !ended() {
+		t.Fatal("not ended for a stopped harness")
 	}
 	admitted := entry(3, &eventpb.Event{Observation: &eventpb.Event_CommandAdmitted{CommandAdmitted: &eventpb.CommandAdmitted{
 		Command: &commandpb.Command{
 			CommandId: "wake", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "continue"}},
 		},
 	}}})
-	if got := ended(admitted); got != nil {
-		t.Fatalf("end = %s with an admitted input, want none", *got)
+	if ended(admitted) {
+		t.Fatal("ended with an admitted input")
 	}
 	launchFailed := entry(4, &eventpb.Event{Observation: &eventpb.Event_HarnessLaunchFailed{HarnessLaunchFailed: &eventpb.HarnessLaunchFailed{Reason: "failed"}}})
-	if got := ended(launchFailed); got != nil {
-		t.Fatalf("end = %s while the input has no outcome, want none", *got)
+	if ended(launchFailed) {
+		t.Fatal("ended while the input has no outcome")
 	}
 	commandFailed := entry(5, &eventpb.Event{Observation: &eventpb.Event_CommandFailed{CommandFailed: &eventpb.CommandFailed{CommandId: "wake", Reason: "failed"}}})
-	if got := ended(commandFailed); got == nil || *got != "{}" {
-		t.Fatalf("end = %v once the input failed, want {}", got)
+	if !ended(commandFailed) {
+		t.Fatal("not ended once the input failed")
 	}
 }
 
@@ -733,22 +733,5 @@ func TestABatchFetchedBeforeAnotherAdvancedTheFoldIsRefused(t *testing.T) {
 	}
 	if _, through := checkpointOf(t, f.db, sessionID); through != 2 {
 		t.Fatalf("checkpoint through %d, want 2", through)
-	}
-}
-
-func TestSummaryKeepsOpaqueJSON(t *testing.T) {
-	f := newProjectorFixture(t)
-	id := f.retained(t, f.history)
-	attachment := &sessionpb.Attached{ActiveTurnId: "a\x00b"}
-	ended := `{ "message" : "a\ud800b" }`
-	if err := withTx(t, f.db, func(tx *sql.Tx) error {
-		s := summary{Attached: attachment, End: []byte(ended)}
-		return s.store(t.Context(), tx, id)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	got := f.summary(t, id)
-	if !proto.Equal(got.Attached, attachment) || string(got.End) != ended {
-		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.Attached, got.End, attachment, ended)
 	}
 }
