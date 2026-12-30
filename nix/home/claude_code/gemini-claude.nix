@@ -1,5 +1,5 @@
 # `gemini-claude`: Claude Code on Google Gemini via the cluster LiteLLM proxy, reading the
-# litellm_gemini_key sops secret — a gemini-scoped virtual key (SSOT in cluster/k8s/litellm/crossplane-keys).
+# litellm_gemini_key sops secret — a gemini-scoped virtual key (SSOT in cluster/cdk8s/litellm).
 # LiteLLM translates Claude Code's Anthropic /v1/messages calls to the `gemini/` provider;
 # the upstream reaches Google with the in-cluster GEMINI_API_KEY, so this key never carries
 # it. WebFetch/WebSearch are disabled: they are Anthropic-hosted server tools a non-Anthropic

@@ -768,7 +768,7 @@ Assuming a uniform 10–30 calls per task would distort the comparison.
 #### Proxy traffic
 
 Langfuse observations for the 30-day window reported as 2026-07-29 to
-2026-08-28, with traffic on 26 days. The [LiteLLM proxy](../../cluster/k8s/litellm/app/)
+2026-08-28, with traffic on 26 days. The [LiteLLM proxy](../../cluster/cdk8s/litellm/)
 saw `codex-claude`, in-cluster Codex runners, `public-coder-agent` and Haku.
 It missed the workstation Codex CLI and direct Claude Code traffic.
 The three GPT-5.6 routes used `cli-proxy-api`.

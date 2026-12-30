@@ -61,7 +61,7 @@ creation_rules:
   # LiteLLM's instance master key and encryption salt are Flux-only Secrets.
   # The master key is mirrored into selected runtime namespaces after Flux
   # decrypts it; neither consumer needs the age private key.
-  - path_regex: cluster/k8s/litellm/secrets/litellm-(master-key|salt-key)\.sops\.yaml$
+  - path_regex: cluster/cdk8s/litellm/litellm-(master-key|salt-key)\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -172,7 +172,7 @@ creation_rules:
   # BuildBuddy org-admin API key for managing encrypted BuildBuddy secrets.
   # Flux applies it for the BuildBuddy Crossplane provider; admin and personal
   # machine user keys derived from ~/.ssh/id_ed25519 can also decrypt it.
-  - path_regex: cluster/k8s/litellm/keys-tf/buildbuddy-org-admin-api-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/litellm/buildbuddy-org-admin-api-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -201,8 +201,8 @@ creation_rules:
   # ActivityWatch central write token — Flux applies the Secret and the write-proxy
   # sidecar checks it (cluster-secrets), AND the synced desktops read the same value
   # as $AW_DEST_TOKEN for the importer (user keys). One value, both sides. More
-  # specific than the generic cluster/k8s/* rule below, so this match wins.
-  - path_regex: cluster/k8s/activitywatch/activitywatch-write-token\.sops\.yaml$
+  # specific than the generic cluster rule below, so this match wins.
+  - path_regex: cluster/cdk8s/activitywatch/activitywatch-write-token\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -217,7 +217,7 @@ creation_rules:
   # in-cluster (cluster-secrets), AND tofu running on user machines needs to read
   # the password to set PG_CONN_STR (user keys). More specific than the generic
   # cluster/k8s/* rule below, so this match wins.
-  - path_regex: cluster/k8s/tofu-state/db/credentials\.sops\.yaml$
+  - path_regex: cluster/cdk8s/tofu-state-db-credentials\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -244,8 +244,8 @@ creation_rules:
   # (which reads the password and writes the argon2 hash into atuin's DB) and
   # home-manager sops-nix on each NixOS host (which feeds the same plaintext
   # password to `atuin login`). Single source of truth — no duplication.
-  # More specific than the generic cluster/k8s/* rule below, so this match wins.
-  - path_regex: cluster/k8s/user-agentydragon/atuin-user-password\.sops\.yaml$
+  # More specific than the generic cluster rule below, so this match wins.
+  - path_regex: cluster/cdk8s/atuin-user-password\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -287,7 +287,7 @@ creation_rules:
           - *cluster-secrets
 
   # Per-machine Atlas inference keys are readable by Flux and their workstation.
-  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-rugged-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/litellm/litellm-atlas-inference-rugged-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -295,7 +295,7 @@ creation_rules:
           - *cluster-secrets
           - *rugged-agentydragon
 
-  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-iguana-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/litellm/litellm-atlas-inference-iguana-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -303,7 +303,7 @@ creation_rules:
           - *cluster-secrets
           - *iguana-agentydragon
 
-  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-atlas-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/litellm/litellm-atlas-inference-atlas-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -311,7 +311,7 @@ creation_rules:
           - *cluster-secrets
           - *atlas-agentydragon
 
-  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-wyrm2-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/litellm/litellm-atlas-inference-wyrm2-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -322,7 +322,7 @@ creation_rules:
   # Crossplane's laptop client tokens are applied in-cluster and consumed from
   # the same SOPS files by home-manager. Keep each token readable
   # by Flux and the machines that run its client; Codex also serves agent-box.
-  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-codex-clients-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/litellm/litellm-codex-clients-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -334,7 +334,7 @@ creation_rules:
           - *iguana-agentydragon
           - *gecko-agentydragon
           - *agent-box-codex-user
-  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-(claude-subscription|gemini|antigravity)-clients-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/litellm/litellm-(claude-subscription|gemini|antigravity)-clients-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:

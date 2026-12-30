@@ -138,7 +138,8 @@ tgarchive/backup/
 /cluster/generated/
 /cluster/k8s/**/*.k8s.yaml
 /cluster/parked/**/*.k8s.yaml
-/cluster/k8s/activitywatch/kustomization.yaml
+/cluster/k8s/activitywatch/*
+!/cluster/k8s/activitywatch/image-pins/
 /cluster/k8s/agentplane-staging/kustomization.yaml
 /cluster/k8s/agents/airlock/kustomization.yaml
 /cluster/k8s/agents/alloy-otlp-bearer/kustomization.yaml
@@ -165,10 +166,10 @@ tgarchive/backup/
 /cluster/k8s/host-firewall/kustomization.yaml
 /cluster/k8s/langfuse/kustomization.yaml
 /cluster/k8s/litellm/app/kustomization.yaml
-/cluster/k8s/litellm/crossplane-keys/kustomization.yaml
-/cluster/k8s/litellm/keys-tf/kustomization.yaml
+/cluster/k8s/litellm/crossplane-keys/
+/cluster/k8s/litellm/keys-tf/
 /cluster/k8s/litellm/kustomization.yaml
-/cluster/k8s/litellm/secrets/kustomization.yaml
+/cluster/k8s/litellm/secrets/
 /cluster/k8s/llm-archive/kustomization.yaml
 /cluster/k8s/matrix/
 /cluster/k8s/monitoring/
@@ -179,6 +180,6 @@ tgarchive/backup/
 /cluster/k8s/session-backup/
 /cluster/k8s/ssh-mcp/*
 !/cluster/k8s/ssh-mcp/image-pins/
-/cluster/k8s/tofu-state/kustomization.yaml
-/cluster/k8s/user-agentydragon/kustomization.yaml
+/cluster/k8s/tofu-state/
+/cluster/k8s/user-agentydragon/
 /cluster/parked/tetragon/kustomization.yaml

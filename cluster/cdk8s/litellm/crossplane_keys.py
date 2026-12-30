@@ -47,6 +47,16 @@ from model_catalog.catalog import SERVED_ROUTES
 from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LANES
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm/crossplane-keys"
+KEY_FILES = (
+    "cluster/cdk8s/litellm/litellm-claude-subscription-clients-key.sops.yaml",
+    "cluster/cdk8s/litellm/litellm-codex-clients-key.sops.yaml",
+    "cluster/cdk8s/litellm/litellm-gemini-clients-key.sops.yaml",
+    "cluster/cdk8s/litellm/litellm-antigravity-clients-key.sops.yaml",
+    "cluster/cdk8s/litellm/litellm-atlas-inference-wyrm2-key.sops.yaml",
+    "cluster/cdk8s/litellm/litellm-atlas-inference-rugged-key.sops.yaml",
+    "cluster/cdk8s/litellm/litellm-atlas-inference-iguana-key.sops.yaml",
+    "cluster/cdk8s/litellm/litellm-atlas-inference-atlas-key.sops.yaml",
+)
 NAME = "litellm-crossplane-keys"
 _PROVIDER_CONFIG_SECRET = "litellm-crossplane-provider-credentials"
 

@@ -440,7 +440,10 @@ def generate_manifests(root: Path) -> None:
         user_agentydragon.NAME,
         # The SOPS sibling turns on Flux decryption.
         write_directory(
-            root, user_agentydragon_artifact, user_agentydragon.chart, siblings=["atuin-user-password.sops.yaml"]
+            root,
+            user_agentydragon_artifact,
+            user_agentydragon.chart,
+            siblings=[copy_source_file(root, user_agentydragon.OUTPUT_DIR, user_agentydragon.ATUIN_PASSWORD_FILE)],
         ),
         wait=None,
         timeout="10m",
@@ -987,7 +990,11 @@ def generate_manifests(root: Path) -> None:
     tofu_state_manifest = write_charts(root, tofu_state.OUTPUT_DIR, tofu_state.chart)
     tofu_state_db_kustomization = tofu_state.tofu_state_db(
         flux_chart,
-        write_directory(root, tofu_state_db_artifact, siblings=[tofu_state.CREDENTIALS_FILE, tofu_state_manifest]),
+        write_directory(
+            root,
+            tofu_state_db_artifact,
+            siblings=[copy_source_file(root, tofu_state.OUTPUT_DIR, tofu_state.CREDENTIALS_FILE), tofu_state_manifest],
+        ),
         cnpg_kustomization,
         seaweedfs_operator_kustomization,
     )
@@ -1582,9 +1589,11 @@ def generate_manifests(root: Path) -> None:
             root,
             activitywatch_artifact,
             activitywatch_app.chart,
-            siblings=["activitywatch-write-token.sops.yaml", "activitywatch-read-token.sops.yaml"],
+            siblings=[
+                copy_source_file(root, activitywatch_app.OUTPUT_DIR, source) for source in activitywatch_app.SOPS_FILES
+            ],
             components=["./image-pins"],
-            config_map_generator=activitywatch_app.CONFIG_MAPS,
+            config_map_generator=activitywatch_app.config_maps(root),
         ),
         timeout="5m",
         depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
@@ -2074,7 +2083,11 @@ def generate_manifests(root: Path) -> None:
     litellm_keys_tf_kustomization = flux.flux_kustomization(
         flux_chart,
         "litellm-keys-tf",
-        write_directory(root, litellm_keys_tf_artifact, siblings=["buildbuddy-org-admin-api-key.sops.yaml"]),
+        write_directory(
+            root,
+            litellm_keys_tf_artifact,
+            siblings=[copy_source_file(root, litellm_keys.OUTPUT_DIR, litellm_keys.ADMIN_API_KEY_FILE)],
+        ),
         timeout="20m",
         depends_on=flux.flux_kustomization_depends_on_many(litellm_kustomization),
         description="Provide the BuildBuddy org-admin API key used by LiteLLM's live-test sync.",
@@ -2087,14 +2100,8 @@ def generate_manifests(root: Path) -> None:
             litellm_crossplane_keys_artifact,
             litellm_crossplane_keys.chart,
             siblings=[
-                "litellm-claude-subscription-clients-key.sops.yaml",
-                "litellm-codex-clients-key.sops.yaml",
-                "litellm-gemini-clients-key.sops.yaml",
-                "litellm-antigravity-clients-key.sops.yaml",
-                "litellm-atlas-inference-wyrm2-key.sops.yaml",
-                "litellm-atlas-inference-rugged-key.sops.yaml",
-                "litellm-atlas-inference-iguana-key.sops.yaml",
-                "litellm-atlas-inference-atlas-key.sops.yaml",
+                copy_source_file(root, litellm_crossplane_keys.OUTPUT_DIR, source)
+                for source in litellm_crossplane_keys.KEY_FILES
             ],
         ),
         crossplane_litellm_provider_kustomization,

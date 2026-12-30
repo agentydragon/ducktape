@@ -1,7 +1,7 @@
 """The litellm namespace's provider credentials: ESO copies of canonical keys held
 elsewhere, owned by the `litellm` Kustomization.
 
-Hand-written beside the generated output: `litellm-master-key.sops.yaml` and
+Hand-written beside this module: `litellm-master-key.sops.yaml` and
 `litellm-salt-key.sops.yaml`.
 """
 
@@ -21,7 +21,7 @@ from external_secrets_crds.io.external_secrets import (
 from cluster.cdk8s import external_creds
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import write_kustomization
-from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.litellm.endpoint import NAMESPACE
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
@@ -30,7 +30,7 @@ from cluster.cdk8s.secret_ref import SecretRef
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm/secrets"
 _NAME = "litellm-secrets"
 ANTHROPIC_API_KEY = SecretRef(namespace=NAMESPACE, name="litellm-anthropic-key").key("api-key")
-_SOPS_FILES = ("litellm-master-key.sops.yaml", "litellm-salt-key.sops.yaml")
+_SOPS_FILES = ("cluster/cdk8s/litellm/litellm-master-key.sops.yaml", "cluster/cdk8s/litellm/litellm-salt-key.sops.yaml")
 _TANA_REFRESH_TOKEN = "tana-firebase-refresh-token"
 # ESO template for LiteLLM's EXPORTERS: the Langfuse OTLP exporter, owned by `langfuse_otel` so
 # LITELLM_OTEL_LANGFUSE_SPAN_SCOPE applies to it (cluster/cdk8s/litellm/docs/langfuse_tracing.md).
@@ -181,4 +181,10 @@ def _chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
-    write_kustomization(root / OUTPUT_DIR, resources=[*_SOPS_FILES, write_charts(root, OUTPUT_DIR, _chart)])
+    write_kustomization(
+        root / OUTPUT_DIR,
+        resources=[
+            *(copy_source_file(root, OUTPUT_DIR, source) for source in _SOPS_FILES),
+            write_charts(root, OUTPUT_DIR, _chart),
+        ],
+    )

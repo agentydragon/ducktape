@@ -687,7 +687,7 @@ def _activitywatch_read(
             # The API half of what the read route admits; its web UI stays unreachable.
             _rule(credential, host, method="GET", paths=["/api/0/**"]),
             # Both spellings of the query endpoint, as the route answers both (its anchored block in
-            # cluster/k8s/activitywatch/bearer-proxy.conf.template): a spelling this fence refuses
+            # cluster/cdk8s/activitywatch/bearer-proxy.conf.template): a spelling this fence refuses
             # dies with `403 denied; reason=no-rule` before the route could redirect it. Two paths
             # rather than one glob: `*` does not cross a `/` and `/api/0/query/**` does not match the
             # bare `/api/0/query`, so no single pattern covers both without also admitting

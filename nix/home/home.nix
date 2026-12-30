@@ -161,25 +161,25 @@ in
     }
     // lib.optionalAttrs (gatewayEnabled "codex-claude") {
       litellm_codex_key = {
-        sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-codex-clients-key.sops.yaml;
+        sopsFile = ../../cluster/cdk8s/litellm/litellm-codex-clients-key.sops.yaml;
         key = "stringData/api-key";
       };
     }
     // lib.optionalAttrs (gatewayEnabled "gemini-claude") {
       litellm_gemini_key = {
-        sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-gemini-clients-key.sops.yaml;
+        sopsFile = ../../cluster/cdk8s/litellm/litellm-gemini-clients-key.sops.yaml;
         key = "stringData/api-key";
       };
     }
     // lib.optionalAttrs (gatewayEnabled "antigravity-claude") {
       litellm_antigravity_key = {
-        sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-antigravity-clients-key.sops.yaml;
+        sopsFile = ../../cluster/cdk8s/litellm/litellm-antigravity-clients-key.sops.yaml;
         key = "stringData/api-key";
       };
     }
     // lib.optionalAttrs (gatewayEnabled "litellm-claude") {
       litellm_claude_subscription_key = {
-        sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-claude-subscription-clients-key.sops.yaml;
+        sopsFile = ../../cluster/cdk8s/litellm/litellm-claude-subscription-clients-key.sops.yaml;
         key = "stringData/api-key";
       };
     };

@@ -12,7 +12,7 @@ in
 
   config = {
     sops.secrets.${secretName} = {
-      sopsFile = ../../../cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-${cfg.machine}-key.sops.yaml;
+      sopsFile = ../../../cluster/cdk8s/litellm/litellm-atlas-inference-${cfg.machine}-key.sops.yaml;
       key = "stringData/api-key";
     };
 

@@ -33,7 +33,7 @@
   };
 
   sops.secrets.atuin_user_password = {
-    sopsFile = ../../../cluster/k8s/user-agentydragon/atuin-user-password.sops.yaml;
+    sopsFile = ../../../cluster/cdk8s/atuin-user-password.sops.yaml;
     key = "stringData/user_password";
     mode = "0600";
   };

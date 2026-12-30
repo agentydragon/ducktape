@@ -1413,6 +1413,7 @@ py_library(
 py_library(
     name = "user_agentydragon",
     srcs = ["user_agentydragon.py"],
+    data = ["atuin-user-password.sops.yaml"],
     deps = [
         ":manifest_roots",
         ":namespaces",
@@ -2205,6 +2206,7 @@ py_test(
 py_library(
     name = "tofu_state",
     srcs = ["tofu_state.py"],
+    data = ["tofu-state-db-credentials.sops.yaml"],
     deps = [
         ":flux",
         ":manifest_roots",

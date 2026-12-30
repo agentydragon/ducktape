@@ -43,6 +43,7 @@ py_library(
 py_library(
     name = "keys",
     srcs = ["keys.py"],
+    data = ["buildbuddy-org-admin-api-key.sops.yaml"],
     deps = [
         "//cluster/cdk8s:manifest_roots",
     ],
@@ -51,6 +52,16 @@ py_library(
 py_library(
     name = "crossplane_keys",
     srcs = ["crossplane_keys.py"],
+    data = [
+        "litellm-antigravity-clients-key.sops.yaml",
+        "litellm-atlas-inference-atlas-key.sops.yaml",
+        "litellm-atlas-inference-iguana-key.sops.yaml",
+        "litellm-atlas-inference-rugged-key.sops.yaml",
+        "litellm-atlas-inference-wyrm2-key.sops.yaml",
+        "litellm-claude-subscription-clients-key.sops.yaml",
+        "litellm-codex-clients-key.sops.yaml",
+        "litellm-gemini-clients-key.sops.yaml",
+    ],
     deps = [
         ":endpoint",
         "//cluster/cdk8s:flux",
@@ -161,6 +172,10 @@ py_library(
 py_library(
     name = "secrets",
     srcs = ["secrets.py"],
+    data = [
+        "litellm-master-key.sops.yaml",
+        "litellm-salt-key.sops.yaml",
+    ],
     visibility = [
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
