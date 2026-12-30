@@ -131,6 +131,16 @@ class ServiceRef(_Service):
             name=name, port=port, pods=Pods.for_app(namespace=namespace, name=name), target_port=target_port
         )
 
+    @staticmethod
+    def grpc_service(*, namespace: str, name: str) -> ServiceRef:
+        """The gRPC Service (port 8080) named after its Pods."""
+        return ServiceRef.for_app(namespace=namespace, name=name, port=Port(name="grpc", number=8080))
+
+    @staticmethod
+    def http_service(*, namespace: str, name: str) -> ServiceRef:
+        """The HTTP Service (port 8080) named after its Pods."""
+        return ServiceRef.for_app(namespace=namespace, name=name, port=Port(name="http", number=8080))
+
     @property
     def pod_port(self) -> int:
         return self.port.number if self.target_port is None else self.target_port

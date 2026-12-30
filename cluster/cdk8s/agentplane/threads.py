@@ -18,7 +18,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Pods, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "threads"
@@ -26,7 +26,7 @@ CONFIG_FILE_ENV = "AGENTPLANE_THREAD_SERVICE_CONFIG_FILE"
 
 
 def service(namespace: str) -> ServiceRef:
-    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8080))
+    return ServiceRef.grpc_service(namespace=namespace, name=NAME)
 
 
 class Threads(Construct):

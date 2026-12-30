@@ -20,7 +20,7 @@ _IMAGE = "mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a
 
 
 def http_service(namespace: str) -> ServiceRef:
-    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8080))
+    return ServiceRef.http_service(namespace=namespace, name=NAME)
 
 
 def tls_service(namespace: str) -> ServiceRef:

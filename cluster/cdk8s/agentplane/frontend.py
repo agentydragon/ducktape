@@ -11,14 +11,14 @@ from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy, deny_all_egress
-from cluster.cdk8s.service_ref import Port, ServiceRef
+from cluster.cdk8s.service_ref import ServiceRef
 
 NAME = "frontend"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-frontend"
 
 
 def service(namespace: str) -> ServiceRef:
-    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8080))
+    return ServiceRef.http_service(namespace=namespace, name=NAME)
 
 
 class Frontend(Construct):
