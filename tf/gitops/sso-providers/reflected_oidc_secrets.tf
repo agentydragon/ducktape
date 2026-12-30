@@ -112,32 +112,3 @@ resource "kubernetes_secret" "reflected_oidc" {
 
   data = local.reflected_oidc_secret_data[each.key]
 }
-
-moved {
-  from = kubernetes_secret.ai_session_archive_oidc
-  to   = kubernetes_secret.reflected_oidc["ai_session_archive"]
-}
-moved {
-  from = kubernetes_secret.claude_session_sync_oidc
-  to   = kubernetes_secret.reflected_oidc["claude_session_sync"]
-}
-moved {
-  from = kubernetes_secret.cli_proxy_api_admin_oidc
-  to   = kubernetes_secret.reflected_oidc["cli_proxy_api_admin"]
-}
-moved {
-  from = kubernetes_secret.grafana_oidc
-  to   = kubernetes_secret.reflected_oidc["grafana"]
-}
-moved {
-  from = kubernetes_secret.langfuse_oidc
-  to   = kubernetes_secret.reflected_oidc["langfuse"]
-}
-moved {
-  from = kubernetes_secret.matrix_oidc
-  to   = kubernetes_secret.reflected_oidc["matrix"]
-}
-moved {
-  from = kubernetes_secret.props_oidc
-  to   = kubernetes_secret.reflected_oidc["props"]
-}
