@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from ai_session_archive.database import CodexTitleBackfillRow, CodexTitleObservationRow, ResticSnapshotRow, SessionRow
+from ai_session_archive.database import CodexTitleObservationRow, ResticSnapshotRow, SessionRow
 from ai_session_archive.models import Harness
 from ai_session_archive.restic import ResticCommandError
 from ai_session_archive.source_paths import HarnessRoot
@@ -77,7 +77,6 @@ def test_codex_titles_from_fresh_imports(tmp_path: Path, postgres_engine: Engine
     assert ingestor.ingest().snapshots_incomplete == 0
     with factory() as db:
         assert db.scalar(select(SessionRow.title)) is None
-        assert db.get(CodexTitleBackfillRow, "host") is None
 
     # A partially captured index must not hide the good SQLite image.
     (codex / "session_index.jsonl").write_text('{"id":"unfinished"')
@@ -89,7 +88,6 @@ def test_codex_titles_from_fresh_imports(tmp_path: Path, postgres_engine: Engine
     assert report.codex_metadata_partial == 1
     with factory() as db:
         assert db.scalar(select(SessionRow.title)) == "First name"
-        assert db.get(CodexTitleBackfillRow, "host") is None
         observation = db.get(CodexTitleObservationRow, ("host", second_snapshot.id, "thread-one"))
         assert observation is not None
         assert observation.title_source == "sqlite_name"
