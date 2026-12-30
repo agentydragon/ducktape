@@ -2524,7 +2524,7 @@ data:
       max_idle_conns_per_host: 20
     route_grants:
       policy_namespace: agentplane-staging
-      mode: ROUTE_GRANT_MODE_OBSERVE
+      mode: ROUTE_GRANT_MODE_ENFORCE
       max_body_bytes: 33554432
 immutable: false
 ---
