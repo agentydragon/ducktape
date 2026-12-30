@@ -31,6 +31,7 @@ type noIdentities struct{}
 func (noIdentities) GetIdentityName(context.Context, string) (string, bool, error) {
 	return "", false, nil
 }
+
 func (noIdentities) GetIdentityUID(context.Context, string) (string, bool, error) {
 	return "", false, nil
 }
