@@ -14,14 +14,15 @@ import {
   ActionRequestSchema,
   ActionState,
   DecisionSchema,
-  ListActionRequestHistoryResponseSchema,
+  QueryActionRequestsRequest_Order,
+  QueryActionRequestsResponseSchema,
   MatchedPolicySchema,
   PolicyDecision_ReasonCode,
   PolicyDecisionSchema,
   PolicyEvidenceSchema,
   PolicyKind,
   PolicySource,
-  type ListActionRequestHistoryResponse,
+  type QueryActionRequestsResponse,
   type ActionGroup,
   type ActionRequest,
 } from "../../action_service/api/action_service_pb";
@@ -62,7 +63,7 @@ async function renderHistory(
       if (groups instanceof Error) throw groups;
       return { actionGroups: groups };
     }),
-    rpcRoute(ActionService.method.listActionRequestHistory, async () => {
+    historyRoute(async () => {
       await groupsAnswered;
       if (rows instanceof Error) throw rows;
       return historyPage(rows);
@@ -77,8 +78,24 @@ async function renderHistory(
   return container;
 }
 
-function historyPage(actionRequests: ActionRequest[], nextCursor?: string): ListActionRequestHistoryResponse {
-  return create(ListActionRequestHistoryResponseSchema, { actionRequests, nextCursor });
+function historyPage(actionRequests: ActionRequest[], nextCursor?: string): QueryActionRequestsResponse {
+  return create(QueryActionRequestsResponseSchema, { actionRequests, nextCursor });
+}
+
+// The page reads QueryActionRequests in ORDER_LEFT_PENDING; the handler sees its cursor and filter.
+function historyRoute(
+  answer: (page: {
+    cursor?: string;
+    includeAutoAllowed: boolean;
+  }) => QueryActionRequestsResponse | Promise<QueryActionRequestsResponse>
+) {
+  return rpcRoute(ActionService.method.queryActionRequests, (input) => {
+    expect(input.order).toBe(QueryActionRequestsRequest_Order.LEFT_PENDING);
+    return answer({
+      cursor: input.page.case === "cursor" ? input.page.value : undefined,
+      includeAutoAllowed: !input.excludePolicyAllowed,
+    });
+  });
 }
 
 function group(key: string, executorKind: ExecutorKind): ActionGroup {
@@ -266,7 +283,7 @@ describe("ActionHistory", () => {
     const cursors: string[] = [];
     installActionRpc([
       rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) => {
+      historyRoute(({ cursor }) => {
         cursors.push(cursor ?? "");
         return cursor === "page2"
           ? historyPage([request(ActionState.SUCCEEDED, 2)])
@@ -295,7 +312,7 @@ describe("ActionHistory", () => {
     const requests: Array<{ cursor?: string; includeAutoAllowed?: boolean }> = [];
     installActionRpc([
       rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
+      historyRoute((input) => {
         requests.push(input);
         const all = input.includeAutoAllowed === true;
         return historyPage(
@@ -343,7 +360,7 @@ describe("ActionHistory", () => {
         update.version = 3n;
         return { actionRequest: update };
       }),
-      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) =>
+      historyRoute(({ cursor }) =>
         cursor ? historyPage([older]) : historyPage([request(ActionState.DENIED, 1)], "page2")
       ),
     ]);
@@ -365,7 +382,7 @@ describe("ActionHistory", () => {
     const cursors: string[] = [];
     installActionRpc([
       rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) => {
+      historyRoute(({ cursor }) => {
         cursors.push(cursor ?? "");
         if (!cursor) return historyPage([request(ActionState.DENIED, 1)], "page2");
         if (fail) throw new ConnectError("try again", Code.Unavailable);
@@ -391,7 +408,7 @@ describe("ActionHistory", () => {
     const requests: Array<{ includeAutoAllowed?: boolean }> = [];
     installActionRpc([
       rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
-      rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
+      historyRoute((input) => {
         requests.push(input);
         return historyPage([]);
       }),

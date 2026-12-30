@@ -11,7 +11,8 @@ import {
   type ActionGroup,
   type ActionRequest,
   type Decision,
-  type ListActionRequestHistoryResponse,
+  type QueryActionRequestsResponse,
+  QueryActionRequestsRequest_Order,
 } from "../../action_service/api/action_service_pb";
 import { ExecutorKind } from "../../action_service/api/executor_kind_pb";
 import {
@@ -189,11 +190,13 @@ export async function getGrocyReferenceSummaries(
   return new Map(references.map((summary) => [summary.key, summary]));
 }
 
-export async function actionHistory(
-  cursor?: string,
-  includeAutoAllowed = true
-): Promise<ListActionRequestHistoryResponse> {
-  const response = await actions.listActionRequestHistory({ limit: 50, includeAutoAllowed, cursor });
+export async function actionHistory(cursor?: string, includeAutoAllowed = true): Promise<QueryActionRequestsResponse> {
+  const response = await actions.queryActionRequests({
+    limit: 50,
+    order: QueryActionRequestsRequest_Order.LEFT_PENDING,
+    excludePolicyAllowed: !includeAutoAllowed,
+    page: cursor === undefined ? { case: undefined } : { case: "cursor", value: cursor },
+  });
   response.actionRequests.forEach(validateActionRequest);
   return response;
 }
