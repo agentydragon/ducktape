@@ -7,6 +7,7 @@ import { type MailboxSubscription } from "../../controlplane/session_dispatcher/
 import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { useOperatorThreadStates } from "../threads/operator_thread_states";
+import { Placeholder } from "../ui/placeholder";
 import { sessionPath } from "../references/paths";
 import { IconArrowLeft, IconArrowRight, IconMessages, SessionIcon } from "../ui/icons";
 import { attachedID, attachments, currentAttachment, deliveryStopped, pendingThread, threadPath } from "./attachments";
@@ -41,14 +42,24 @@ export function useThreadAttachment(session: string): ThreadAttachment | undefin
   return attachment;
 }
 
-export function BackToThread({ session, id }: { session: string; id: string }): JSX.Element {
-  const { rows } = useOperatorThreadStates();
-  const title = rows?.get(id)?.title || id;
+export function BackToThread({ id }: { id: string }): JSX.Element {
+  const { rows, status } = useOperatorThreadStates();
+  const title =
+    rows === null ? (
+      <Placeholder
+        shape="word"
+        width="12ch"
+        waitingFor={status?.name ?? "Operator thread state"}
+        since={status?.connection.since ?? null}
+      />
+    ) : (
+      rows.get(id)?.title || id
+    );
   return (
     <Anchor
       size="sm"
       component={Link}
-      to={threadPath(id, session)}
+      to={threadPath(id)}
       aria-label="Back to Thread"
       title="Back to Thread"
       style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
@@ -106,6 +117,16 @@ export function useDelivery(id: string, session: string): ThreadDelivery {
   const [observed, setObserved] = useState(false);
   const [caughtUp, setCaughtUp] = useState(false);
   const status = useOptionalStreamStatus("Thread delivery", connection);
+  // Discovery can replace or detach a Session without remounting the conversation.
+  const [target, setTarget] = useState(session);
+  if (session !== target) {
+    setTarget(session);
+    setConnection(null);
+    setDelivery(undefined);
+    setCurrentSession(undefined);
+    setObserved(false);
+    setCaughtUp(false);
+  }
   useEffect(() => {
     if (!session) return;
     let expiry: number | undefined;
@@ -119,7 +140,6 @@ export function useDelivery(id: string, session: string): ThreadDelivery {
         setDelivery(undefined);
         return;
       }
-      sessionStorage.setItem("agentplane:authored:session:" + id, session);
       const stopped = deliveryStopped(current);
       setCurrentSession(!stopped && current.accepted !== false ? session : undefined);
       setDelivery(

@@ -3,7 +3,7 @@ import { AppService } from "../../app/api/app_service_pb";
 import { rpcRoute, type Route } from "./fetch_mock";
 import { SceneFlags } from "./scene_flags";
 
-export const frontendConfigFlags: SceneFlags<"authoredThreads"> = new SceneFlags();
+export const frontendConfigFlags: SceneFlags<"authoredThreads" | "runningThread"> = new SceneFlags();
 
 export const frontendConfigRoutes: Route[] = [
   rpcRoute(AppService.method.getFrontendConfig, () => ({
