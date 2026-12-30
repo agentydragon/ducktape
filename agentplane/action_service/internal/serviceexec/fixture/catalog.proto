@@ -4,6 +4,7 @@ package agentplane.action_service.fixture;
 
 import "agentplane/proto/action.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec/fixture/catalogpb";
 
@@ -51,6 +52,8 @@ message PutItemRequest {
   ];
   uint32 quantity = 2 [(buf.validate.field).uint32 = {gte: 1, lte: 10}];
   Label label = 3;
+  map<string, Label> spare_labels = 4 [(buf.validate.field).map.max_pairs = 2];
+  google.protobuf.Struct attributes = 5;
 }
 
 enum Shelf {
@@ -83,4 +86,6 @@ message InternalLookupResponse {}
 message Item {
   string display_name = 1;
   uint32 quantity = 2;
+  map<string, Label> spare_labels = 3;
+  google.protobuf.Struct attributes = 4;
 }
