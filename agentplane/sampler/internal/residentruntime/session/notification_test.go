@@ -351,6 +351,19 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// A Dispatcher notice is ordinary input, separate from Code Mode notify().
+			// Admit it while the tool intent is still pending.
+			const notice = `Agentplane inbox notice: {"inbox_id":"11111111-1111-4111-8111-111111111111","acknowledged_at_preparation":6,"through_at_preparation":9}`
+			checkHost := func(pending uint32) {
+				t.Helper()
+				rows, err := store.HostSessionsByID(ctx, session.OwnerKey, []string{session.ID})
+				if err != nil || len(rows) != 1 || rows[0].GetActiveTurnId() != "turn" || rows[0].GetPendingCommands() != pending {
+					t.Fatalf("expected active turn with %d pending: rows=%v err=%v", pending, rows, err)
+				}
+			}
+			checkHost(0)
+			storetest.AdmitInput(t, store, session.ID, "notice", notice)
+			checkHost(1)
 			if err := store.FinishTool(ctx, owner, cell, call, sessionstore.ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "tool-finished"}}}); err != nil {
 				t.Fatal(err)
 			}
@@ -362,6 +375,13 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 					return
+				}
+				if n == 1 {
+					for _, marker := range []string{"tool-finished", "11111111-1111-4111-8111-111111111111"} {
+						if got := strings.Count(string(body), marker); got != 1 {
+							t.Errorf("first post-tool request has %d copies of %s, want 1", got, marker)
+						}
+					}
 				}
 				for marker, queued := range map[string]bool{"late-notify": tt.notify, "late-steering": true} {
 					want := 0
@@ -389,6 +409,11 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 				if got, err := advanceFixture(t, runtime, owner, nil, session); err != nil || got != want {
 					t.Fatalf("advance=%q err=%v, want %q", got, err, want)
 				}
+			}
+			advance(sessionstore.TurnSteer)
+			checkHost(0)
+			if got := requests.Load(); got != 0 {
+				t.Fatalf("steering sent %d provider requests before sampling", got)
 			}
 			if tt.atCompletion {
 				advance(sessionstore.TurnSample)

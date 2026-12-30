@@ -4,14 +4,58 @@ Design before changing [Dispatcher timing](../controlplane/session_dispatcher/di
 Today a notice can clear the in-flight check while the model is still working from a request
 that predates it. A burst then consumes context with repeated prompts to read the same inbox.
 
-## Establish what each harness knows
+## What each harness knows
 
-For native Codex, native Claude and the central sampler, trace a notice from Dispatcher
-submission through the input queue to the first model request that includes it. Record which
-steps each host can actually observe. Distinguish active, idle and unknown. Include a tool
-wait inside a turn, cancellation, stale observations, restart and a change of host.
-Show where a signal comes from, when it expires and how to relate it to this Session,
-turn and notice. An active turn alone says nothing about which inputs it has seen.
+The [Dispatcher](../controlplane/session_dispatcher/internal/store/mailbox_notice.go) fixes
+the inbox ID and acknowledged and covered cursors in an ordinary `SubmitInput`. It queues
+the command and records coverage together. Track the Session and command ID across retries;
+the cursor identifies the entries covered, not a turn. Admission, failure, cancellation
+and unknown delivery all release today's in-flight check. None proves a model request.
+
+The tests below start at the host with notice-shaped input. They use mock providers to
+observe actual request bodies. They do not measure delivery latency across services.
+
+- **Native Codex.** In [test_turns.py](../env/e2e/test_turns.py), the first request
+  asks for a shell tool. The shell signals it is waiting and cannot finish until the test
+  releases it. During that wait History records admission of the second command and the
+  live host reports the original turn ID. The attach snapshot still says idle. Codex
+  confirms the second command separately on that turn. The first post-tool request
+  contains the notice and tool result. Match confirmation by `origin_command_ids` and
+  turn ID; the runner cannot read the provider request from this event.
+- **Native Claude.** The same gate admits a notice followed by another input. Claude
+  includes both in the next request's tool result. The adapter joins the lifecycle
+  starts with the tool result to confirm both commands together on the same turn.
+  Waiting for a separate user echo would miss this case. Neither native trace requires
+  History to deliver the confirmation before the provider receives the request.
+- **Central sampler.** In [TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce](../sampler/internal/residentruntime/session/notification_test.go),
+  admitting ordinary input during an outstanding tool raises pending commands from zero
+  to one. After tool settlement, draining steering returns it to zero on the same active
+  turn with **zero** provider requests since admission. The first sample includes the
+  notice and tool result. In the after-tool case a second input admitted just after
+  `ReadAdvance` misses that sample and reaches the second. Code Mode `notify()` uses a
+  separate queue. Only the sampler can directly associate prepared context with a
+  provider attempt; a future signal would need to bind the included command IDs to
+  that attempt and turn. Preparation alone cannot prove dispatch or a response.
+
+### When evidence stops applying
+
+Read the [Dispatcher activity projection](../controlplane/session_dispatcher/dispatcher/snapshots.go)
+for the current Session and placement. An observed turn ID means active, including tool
+waits. An observed empty ID means no active turn at that snapshot; check pending work
+separately. Before the first observation, on stream loss, an expired observation lease
+or a mismatched host, treat activity as unknown. Environment down is a separate wake
+decision. See the [native reconnect](../controlplane/session_dispatcher/dispatcher/activity_observer_integration_test.go)
+and [central lease](../controlplane/session_dispatcher/dispatcher/central_activity_integration_test.go) tests.
+
+Discard any inference tied to a previous turn, host or ownership epoch on cancellation,
+restart or handoff. Reconcile the original command before retrying: an interrupt can
+[drop joined Codex inputs](../env/native/codex/test_active_turn.py) or
+[leave queued Claude inputs for another request](../env/native/claude/test_active_turn.py).
+For a future coalescer, bound any extra hold by the existing maximum wait from the
+oldest unannounced entry. On missing evidence, failed attempts or expiry, return to
+today's eligibility checks, including the in-flight guard and wake policy. Recheck
+new entries even after a response. Only explicit acknowledgement advances the handled
+prefix.
 
 ## Coalesce before tuning timers
 
