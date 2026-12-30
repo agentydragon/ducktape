@@ -56,7 +56,7 @@ function outputParts(body: string): ReactNode {
                 key={index}
                 alt="Tool result"
                 loading="lazy"
-                style={{ maxWidth: "100%", height: "auto" }}
+                style={{ alignSelf: "flex-start", maxWidth: "100%", maxHeight: "32rem" }}
                 src={`data:image/png;base64,${png}`}
               />
             );
@@ -583,8 +583,8 @@ function ToolCard({
               <PayloadView reference={outputRef}>
                 {(text) =>
                   item.outputPartsJson && !raw ? (
-                    <Stack gap="xs">
-                      <Text size="sm">
+                    <Stack gap="xs" px="md" pb="sm">
+                      <Text size="sm" c="dimmed">
                         {recovery === RecoveryDisposition.REVISED ? "Continuation output" : "Output"}
                       </Text>
                       {outputParts(text)}
