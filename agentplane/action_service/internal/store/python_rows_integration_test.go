@@ -89,7 +89,7 @@ func TestRequestsPythonStoredAreReadAndWrittenBack(t *testing.T) {
 }
 
 // decideAsPython records a policy Decision on the pending request the way Python does, with the document as its
-// evidence and a reason code this release does not name.
+// evidence.
 func (f fixture) decideAsPython(t *testing.T, id uuid.UUID, evidence json.RawMessage) {
 	t.Helper()
 	encoded, err := encodePolicyEvidence(policyEvidence(t, evidence))
@@ -98,7 +98,7 @@ func (f fixture) decideAsPython(t *testing.T, id uuid.UUID, evidence json.RawMes
 	}
 	postgres.Exec(t, f.db, `
 		INSERT INTO action_decision (id, request_id, verdict, provider, idempotency_key, decided_at, reason_code, policy_evidence_proto)
-		VALUES ($1, $2, 'deny', 'action_policy_set', $3, now(), 'test_unnamed_reason', $4)`,
+		VALUES ($1, $2, 'deny', 'action_policy_set', $3, now(), 'policy_set_auto_approve', $4)`,
 		uuid.New(), id, "auto:"+id.String(), encoded)
 	postgres.Exec(t, f.db, `UPDATE action_request SET state = 'denied', version = 2, updated_at = now(), history_at = now() WHERE id = $1`, id)
 	postgres.Exec(t, f.db, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, 2, 'denied', now())`, id)
@@ -114,7 +114,7 @@ func TestPolicyEvidencePythonStoredIsReadAndWrittenBack(t *testing.T) {
 			evidence := policyEvidence(t, vector.Input)
 			id := f.insertMinimalRequest(t, otherCaller.Account, "python-decided")
 			f.decideAsPython(t, id, vector.Stored)
-			want := PolicyDecision{ReasonCode: action_servicepb.PolicyDecision_REASON_CODE_UNKNOWN, Evidence: evidence}
+			want := PolicyDecision{ReasonCode: action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE, Evidence: evidence}
 			if read := f.get(t, id).Decision; read == nil || !reflect.DeepEqual(read.Decider, want) {
 				t.Errorf("read decision %+v, want %+v", read, want)
 			}

@@ -170,9 +170,7 @@ func (s *Service) decide(ctx context.Context, caller store.Owner, group *catalog
 			return policies.Allow{Vote: store.ProviderVote{
 				Verdict: store.VerdictAllow,
 				Policy: store.PolicyDecision{
-					// CLEANUP(added 2026-12-30): write REASON_CODE_OWN_IDENTITY once the agentplane-mcp-edge image pin
-					//   includes the commit that adds it: an older edge fails a Decision whose reason code it does not name.
-					ReasonCode:        action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE,
+					ReasonCode:        action_servicepb.PolicyDecision_REASON_CODE_OWN_IDENTITY,
 					ReasonDescription: &description,
 				},
 			}}

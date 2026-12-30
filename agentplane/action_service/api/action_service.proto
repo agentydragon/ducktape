@@ -559,13 +559,10 @@ message OperatorDecision {
 message PolicyDecision {
   enum ReasonCode {
     REASON_CODE_UNSPECIFIED = 0;
-    // A policy bound to the caller auto-approved the request. Until the Action Service writes REASON_CODE_OWN_IDENTITY,
-    // also an Agentplane RPC the caller makes as itself.
+    // A policy bound to the caller auto-approved the request.
     REASON_CODE_AUTO_APPROVE = 1;
-    // A newer release recorded a reason this release does not name.
-    REASON_CODE_UNKNOWN = 2;
     // An Agentplane RPC the caller makes as itself: the called service authorizes it, so no policy was evaluated.
-    REASON_CODE_OWN_IDENTITY = 3;
+    REASON_CODE_OWN_IDENTITY = 2;
   }
   ReasonCode reason_code = 1;
   // A bounded explanation, safe for the caller to read.

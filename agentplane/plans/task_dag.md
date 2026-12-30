@@ -1051,12 +1051,11 @@ The Action Service now approves a service group's Actions under its caller profi
 repeats it: staging binds the `auto-approve-caller-identity` PolicySet to all Identities
 ([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test fixture lists Actions in
 [`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py). Remove them once the
-`agentplane-action-service` image pin includes the code. Once the `agentplane-mcp-edge` pin names
-`REASON_CODE_OWN_IDENTITY`, write it for these Decisions instead of `REASON_CODE_AUTO_APPROVE`. Then
-remove the `callerIdentity` evaluator once no stored PolicySet uses it.
+`agentplane-action-service` image pin includes the code; then remove the `callerIdentity` evaluator
+once no stored PolicySet uses it.
 
 **Exit:** the PolicySet, its binding, `caller_session_rule` and the `callerIdentity` evaluator are
-gone, and own-Identity Decisions carry `REASON_CODE_OWN_IDENTITY`. Receivers still list delegated methods one by one; that is
+gone. Receivers still list delegated methods one by one; that is
 [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
 
 #### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service

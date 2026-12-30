@@ -135,8 +135,7 @@ authenticated caller. In `action_service` mode Actions uses its workload SVID.
 An Identity's request for an Action of a group with a `caller_profile_id`, under that profile, needs no
 rule: the Action Service allows it at admission, and the called Agentplane service decides what that
 Identity may do. This is the lasting rule for Agentplane's own RPCs: any agent may call any of them as
-itself without approval. The Decision has no policy evidence; its reason is `AUTO_APPROVE` until the Action
-Service writes `OWN_IDENTITY`.
+itself without approval. The Decision has reason `OWN_IDENTITY` and no policy evidence.
 
 A bound `autoApprove: {callerIdentity: {}}` auto-approves any Action whose resolved execution **mode**
 is `caller_identity`, including writes and future Actions. It takes no Action list or profile ID.

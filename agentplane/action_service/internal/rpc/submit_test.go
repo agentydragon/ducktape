@@ -248,8 +248,8 @@ grpc_endpoints:
 		t.Fatal(err)
 	}
 	decision := got.GetDecision()
-	if got.GetState() != allowed || decision.GetPolicy().GetReasonCode() != action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE || decision.GetPolicy().GetEvidence() != nil {
-		t.Errorf("caller-profile receipt in %v with decision %v; want allowed with no policy evidence", got.GetState(), decision)
+	if got.GetState() != allowed || decision.GetPolicy().GetReasonCode() != action_servicepb.PolicyDecision_REASON_CODE_OWN_IDENTITY || decision.GetPolicy().GetEvidence() != nil {
+		t.Errorf("caller-profile receipt in %v with decision %v; want allowed as its own Identity, with no policy evidence", got.GetState(), decision)
 	}
 	request = envelope(t, "as-service", "sessions", "post", map[string]any{})
 	request.ExecutionProfileId = new("service")

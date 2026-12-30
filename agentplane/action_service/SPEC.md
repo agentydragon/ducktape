@@ -243,7 +243,7 @@ admission; the Action Service does not persist a readiness condition. It never j
 
 An Identity's request for an Action of a group with a `caller_profile_id`, under that profile, is allowed
 at admission without a rule: such a group reflects an Agentplane service, which authorizes the Identity
-itself. Its Decision has reason `AUTO_APPROVE` (`OWN_IDENTITY` once the MCP edge names it) and no evidence. Discovery includes each such
+itself. Its Decision has reason `OWN_IDENTITY` and no evidence. Discovery includes each such
 Action/profile pair among the auto-approval candidates whatever the caller's bindings hold.
 
 A grant with `autoApprove: {callerIdentity: {}}` matches all Actions running under the
@@ -278,7 +278,7 @@ A later edit, expiry or deletion changes the next Action's Decision. Dispatch re
 authority. The Decision records bindings with their resource versions, sets with their generations,
 and the matching policy.
 A Decision names exactly one decider: an operator, with the operator's note, or a policy, with its reason code,
-description and evidence. A reason code this release does not name reads as `REASON_CODE_UNKNOWN`.
+description and evidence. A stored reason code this release does not name fails the read.
 The request is persisted only once evaluation has finished, together with any auto-decision, so a
 request is observable as pending only while it waits for a human.
 

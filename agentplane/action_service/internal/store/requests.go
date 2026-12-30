@@ -279,7 +279,11 @@ func loadDecisions(ctx context.Context, q *sql.Tx, ids []uuid.UUID) (map[uuid.UU
 			if reasonCode == nil {
 				return nil, fmt.Errorf("policy decision %s has no reason code", decision.ID)
 			}
-			policy := PolicyDecision{ReasonCode: reasonCodeFromStored(*reasonCode), ReasonDescription: reasonDescription}
+			code, known := reasonCodeFromStored(*reasonCode)
+			if !known {
+				return nil, fmt.Errorf("policy decision %s has unknown reason code %q", decision.ID, *reasonCode)
+			}
+			policy := PolicyDecision{ReasonCode: code, ReasonDescription: reasonDescription}
 			if evidence != nil {
 				policy.Evidence, err = decodeStoredPolicyEvidenceProto(evidence)
 				if err != nil {
