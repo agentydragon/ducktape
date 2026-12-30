@@ -536,17 +536,17 @@ func TestTheServiceGatesTheOperatorServicesOverGRPC(t *testing.T) {
 	}
 }
 
-// listOverGRPC lists the requests the bearer's account may read, until the call answers code.
-func listOverGRPC(t *testing.T, service running, bearer string, code codes.Code) *action_servicepb.ListActionRequestsResponse {
+// queryOverGRPC lists the requests the bearer's account may read, until the call answers code.
+func queryOverGRPC(t *testing.T, service running, bearer string, code codes.Code) *action_servicepb.QueryActionRequestsResponse {
 	t.Helper()
-	var listed *action_servicepb.ListActionRequestsResponse
+	var listed *action_servicepb.QueryActionRequestsResponse
 	var err error
 	if waited := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
-		listed, err = service.actions.ListActionRequests(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+bearer),
-			&action_servicepb.ListActionRequestsRequest{})
+		listed, err = service.actions.QueryActionRequests(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+bearer),
+			&action_servicepb.QueryActionRequestsRequest{})
 		return status.Code(err) == code, nil
 	}); waited != nil {
-		t.Fatalf("ListActionRequests answered %v, never %v", err, code)
+		t.Fatalf("QueryActionRequests answered %v, never %v", err, code)
 	}
 	return listed
 }
@@ -554,7 +554,7 @@ func listOverGRPC(t *testing.T, service running, bearer string, code codes.Code)
 func TestTheServiceRejectsAValidKubernetesBearer(t *testing.T) {
 	service := start(t, kube.Config, &catalog.Catalog{})
 	waitReady(t, service)
-	listOverGRPC(t, service, readerToken, codes.Unauthenticated)
+	queryOverGRPC(t, service, readerToken, codes.Unauthenticated)
 }
 
 // A submission is admitted against the configured catalog and the groups' Executors, behind the Gate's policy index.

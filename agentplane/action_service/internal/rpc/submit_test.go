@@ -72,7 +72,7 @@ func (s *served) bind(t *testing.T, rules ...*resourcepb.Grant) {
 // listByKey is the caller's requests submitted under key.
 func (s *served) listByKey(t *testing.T, token, key string) []*action_servicepb.ActionRequest {
 	t.Helper()
-	listed, err := s.client.ListActionRequests(as(t, token), &action_servicepb.ListActionRequestsRequest{IdempotencyKey: &key})
+	listed, err := s.client.QueryActionRequests(as(t, token), &action_servicepb.QueryActionRequestsRequest{IdempotencyKey: &key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func TestASubmissionIsRefusedBeforeAnythingIsStored(t *testing.T) {
 		_, err := s.submitAs(t, callerCertificate, tc.request)
 		wantCode(t, name, err, tc.code)
 	}
-	if listed, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{}); err != nil || len(listed.GetActionRequests()) != 0 {
+	if listed, err := s.client.QueryActionRequests(as(t, callerCertificate), &action_servicepb.QueryActionRequestsRequest{}); err != nil || len(listed.GetActionRequests()) != 0 {
 		t.Errorf("stored %v, %v", listed, err)
 	}
 	// No refusal spent the key.
@@ -466,7 +466,7 @@ func TestOnlyAnAdmittedWorkloadIdentitySubmits(t *testing.T) {
 	if _, err := s.client.SubmitActionRequest(t.Context(), request); err == nil {
 		t.Error("a submission without a bearer was accepted")
 	}
-	listed, err := s.client.ListActionRequests(as(t, s.operatorToken), &action_servicepb.ListActionRequestsRequest{})
+	listed, err := s.client.QueryActionRequests(as(t, s.operatorToken), &action_servicepb.QueryActionRequestsRequest{})
 	if err != nil || len(listed.GetActionRequests()) != 0 {
 		t.Errorf("stored %v, %v", listed, err)
 	}

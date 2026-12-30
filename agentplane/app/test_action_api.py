@@ -35,6 +35,7 @@ ACTION_AUDIENCE = "test-actions"
 ACTION_POLICY_SUBJECT_NAMESPACE = "action-federation-tests"
 ACTION_POLICY_SUBJECT_NAME = "test-runner"
 ACTION_POLICY_IDENTITY_UID = "635c9d97-4b2e-46e1-9f91-8e195cb0df02"
+QUERY_AFTER_ID = "00000000-0000-4000-8000-000000000001"
 
 
 @dataclass
@@ -101,14 +102,14 @@ async def federation_review(
             yield FederationReview(app, service, provider, app.oidc_issuer)
 
 
-async def _list_action_requests(review: FederationReview) -> httpx.Response:
+async def _query_action_requests(review: FederationReview) -> httpx.Response:
     async with review.browser() as browser:
         return await rpc(
             browser,
             "actions",
-            "ListActionRequests",
-            action_service_pb2.ListActionRequestsRequest(
-                state=[action_service_pb2.ACTION_STATE_DECISION_PENDING], limit=3, after_id="last-id"
+            "QueryActionRequests",
+            action_service_pb2.QueryActionRequestsRequest(
+                states=[action_service_pb2.ACTION_STATE_DECISION_PENDING], limit=3, after_id=QUERY_AFTER_ID
             ),
         )
 
@@ -129,20 +130,20 @@ async def test_action_facade_exchanges_a_signed_login_and_builds_the_rpc(federat
     assert review.provider.client_assertions == []
 
     async with httpx.AsyncClient(base_url=review.app.url, headers={"Origin": review.app.url}) as anonymous:
-        assert (await rpc(anonymous, "actions", "ListActionRequests")).status_code == 401
+        assert (await rpc(anonymous, "actions", "QueryActionRequests")).status_code == 401
 
-    response = await _list_action_requests(review)
+    response = await _query_action_requests(review)
 
     assert response.status_code == 200, response.text
     assert len(review.provider.client_assertions) == 1
     assert len(review.service.calls) == 1
     call = review.service.calls[0]
-    request = cast(action_service_pb2.ListActionRequestsRequest, call.request)
-    assert call.method == "ListActionRequests"
-    assert request.idempotency_key == ""
+    request = cast(action_service_pb2.QueryActionRequestsRequest, call.request)
+    assert call.method == "QueryActionRequests"
+    assert not request.HasField("idempotency_key")
     assert request.limit == 3
-    assert request.after_id == "last-id"
-    assert list(request.state) == [action_service_pb2.ACTION_STATE_DECISION_PENDING]
+    assert request.after_id == QUERY_AFTER_ID
+    assert list(request.states) == [action_service_pb2.ACTION_STATE_DECISION_PENDING]
     assert call.bearer_token is not None
     assert call.bearer_token.startswith("Bearer ")
 
@@ -163,7 +164,7 @@ async def test_action_facade_exchanges_a_signed_login_and_builds_the_rpc(federat
 
     async with review.browser() as browser:
         # Connect ignores unknown ProtoJSON enum names. A scalar is invalid for a repeated field.
-        invalid = await rpc(browser, "actions", "ListActionRequests", {"state": "ACTION_STATE_DECISION_PENDING"})
+        invalid = await rpc(browser, "actions", "QueryActionRequests", {"states": "ACTION_STATE_DECISION_PENDING"})
     assert invalid.status_code == 400
     assert invalid.json()["code"] == "invalid_argument"
     assert len(review.service.calls) == 1
@@ -175,7 +176,7 @@ async def test_action_exchange_uses_a_rotated_login_token_once(
     review = federation_review
     await _expire_login_access_token(engine)
     for _ in range(2):
-        response = await _list_action_requests(review)
+        response = await _query_action_requests(review)
         assert response.status_code == 200, response.text
 
     assert len(review.provider.refresh_tokens) == 1
@@ -192,7 +193,7 @@ async def test_refused_refresh_requires_a_new_operator_login(
 ) -> None:
     review = federation_review
     await _expire_login_access_token(engine)
-    response = await _list_action_requests(review)
+    response = await _query_action_requests(review)
 
     assert response.status_code == 401, response.text
     assert response.json() == {"detail": {"code": "operator_reauthentication_required"}}

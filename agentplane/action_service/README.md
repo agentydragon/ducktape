@@ -340,15 +340,14 @@ Action output-schema metadata is added.
 `GetActionRequest` reads one current receipt; it has no wait options. `WatchActionRequest` is the
 generated server stream, beginning with the current receipt and continuing on committed changes
 until the `until` condition holds or the client deadline ends. The MCP wait options above remain
-available to MCP callers. `ListActionRequests` takes `limit` (1 through 128; 50 when absent) and one
-of two continuations: `cursor`, the previous page's `next_cursor` (absent on the last page), or
-`after_id`, the last request the caller already has. The page starts after that position in
-newest-first order, whatever `state` or `idempotency_key` filter applies. An `after_id` the caller
-does not own fails `NOT_FOUND`.
+available to MCP callers.
 
-`QueryActionRequests` reads whole requests, as `ListActionRequests` does, and takes its `idempotency_key`,
-`limit` and one of `cursor` or `after_id`. It also filters by `caller_identity_uids`, `states`, `group`, `name`
-(needs `group`), `created_since` (inclusive) and `created_before` (exclusive). `field_mask` keeps only the
+`QueryActionRequests` reads whole requests, newest first. It takes `limit` (1 through 128; 50 when absent)
+and one of two continuations: `cursor`, the previous page's `next_cursor` (absent on the last page), or
+`after_id`, the last request the caller already has. The page starts after that position in newest-first
+order, whatever filter applies. An `after_id` the caller may not read fails `NOT_FOUND`. It filters by
+`idempotency_key`, `caller_identity_uids`, `states`, `group`, `name` (needs `group`), `created_since`
+(inclusive) and `created_before` (exclusive). `field_mask` keeps only the
 named `ActionRequest` paths of each request, and always `id`. An Identity naming another Identity's UID fails
 `PERMISSION_DENIED`. It is the one RPC of this API annotated as an
 Action, and its handler checks the request's protovalidate rules. A `grpc` group mounting this service on a
@@ -420,7 +419,7 @@ structured `action: {group, name}`, rejects unknown or unavailable groups/Action
 and validates arguments against the advertised JSON Schema before persistence or provider
 evaluation. Invalid arguments fail `INVALID_ARGUMENT` without reserving the idempotency key. An accepted
 key is reserved for its caller: `SubmitActionRequest` refuses a repeat with `ALREADY_EXISTS`, and
-`ListActionRequests` with `idempotency_key` returns the request it named, combinable with `state`.
+`QueryActionRequests` with `idempotency_key` returns the request it named, combinable with the other filters.
 Dispatch uses the executor bound to that group. `store.Store` owns persistence and lifecycle,
 not a second admission registry. Built-in executors supply their typed contracts' definitions at
 startup; the catalog owns admission and routing thereafter.
@@ -635,7 +634,7 @@ Connection delegation methods. The live effective Identity's PolicyBindings rema
 grants. An actor's own bindings or reader role never become the effective caller's grants.
 
 The optional `session_delegation_service` setting names only the Central Sampler SVID. It admits
-Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`, `ListActionRequests`,
+Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`, `QueryActionRequests`,
 `GetActionRequest`, and `WatchActionRequest`; all other methods remain refused. The sampler receives
 no direct service-reader or bearer role, and its effective Identity still needs its own live Action
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before

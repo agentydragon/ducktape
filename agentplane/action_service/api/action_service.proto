@@ -73,15 +73,8 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
-  // The requests the caller may read, newest first. `limit` bounds a page; continue with `cursor` set to the previous
-  // page's `next_cursor`, or with `after_id` set to the last request's `id`; a page without `next_cursor` is the last.
-  // An `after_id` that is unknown or that the caller may not read fails `NOT_FOUND`.
-  rpc ListActionRequests(ListActionRequestsRequest) returns (ListActionRequestsResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
-
-  // Besides the readers above, this service's own SVID reads every request here without delegation, which is how
-  // the Action's EXECUTION_PROFILE_MODE_ACTION_SERVICE profile runs.
+  // Besides the callers that may read a request, this service's own SVID reads every request here without delegation,
+  // which is how the Action's EXECUTION_PROFILE_MODE_ACTION_SERVICE profile runs.
   rpc QueryActionRequests(QueryActionRequestsRequest) returns (QueryActionRequestsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
@@ -222,26 +215,6 @@ message SubmitActionRequestRequest {
 
 message SubmitActionRequestResponse {
   ActionRequest action_request = 1;
-}
-
-message ListActionRequestsRequest {
-  // Only requests in these states; empty selects every state.
-  repeated ActionState state = 1;
-  // Only the request submitted under this key: recovers a submission whose response was lost.
-  optional string idempotency_key = 2;
-  // At most this many requests, 1 to 128; 50 when absent.
-  optional int32 limit = 3;
-  // The `id` (UUID) of the last request already held; the page starts after it, newest first. Not with `cursor`.
-  optional string after_id = 4;
-  // The previous page's `next_cursor`. Opaque; absent for the first page. An invalid cursor fails `INVALID_ARGUMENT`.
-  // Not with `after_id`.
-  optional string cursor = 5;
-}
-
-message ListActionRequestsResponse {
-  repeated ActionRequest action_requests = 1;
-  // Absent on the last page.
-  optional string next_cursor = 2;
 }
 
 message QueryActionRequestsRequest {

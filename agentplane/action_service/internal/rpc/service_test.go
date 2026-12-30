@@ -161,50 +161,6 @@ func TestAnOperatorsDecisionAndACallersCancellationNameWhoActed(t *testing.T) {
 	}
 }
 
-func TestListingSelectsByStateOrKeyAndPagesNewestFirst(t *testing.T) {
-	s := serve(t)
-	first := s.submit(t, s.caller, "test-first")
-	second := s.submit(t, s.caller, "test-second")
-	third := s.decide(t, s.submit(t, s.caller, "test-third"), store.VerdictDeny)
-	pending := action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING
-	denied := action_servicepb.ActionState_ACTION_STATE_DENIED
-	for name, tc := range map[string]struct {
-		request *action_servicepb.ListActionRequestsRequest
-		want    []store.ActionRequest
-	}{
-		"every request":            {&action_servicepb.ListActionRequestsRequest{}, []store.ActionRequest{third, second, first}},
-		"pending":                  {&action_servicepb.ListActionRequestsRequest{State: []action_servicepb.ActionState{pending}}, []store.ActionRequest{second, first}},
-		"denied":                   {&action_servicepb.ListActionRequestsRequest{State: []action_servicepb.ActionState{denied}}, []store.ActionRequest{third}},
-		"by key":                   {&action_servicepb.ListActionRequestsRequest{IdempotencyKey: proto.String("test-second")}, []store.ActionRequest{second}},
-		"the first page":           {&action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(2)}, []store.ActionRequest{third, second}},
-		"the page after the first": {&action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(2), AfterId: proto.String(second.ID.String())}, []store.ActionRequest{first}},
-	} {
-		got, err := s.client.ListActionRequests(as(t, callerCertificate), tc.request)
-		want := make([]string, len(tc.want))
-		for i, request := range tc.want {
-			want[i] = request.ID.String()
-		}
-		if err != nil || !slices.Equal(orderedIDs(got.GetActionRequests()), want) {
-			t.Errorf("%s: %v, %v; want %v", name, orderedIDs(got.GetActionRequests()), err, want)
-		}
-	}
-
-	firstPage, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(2)})
-	if err != nil || firstPage.NextCursor == nil {
-		t.Fatalf("the first page of two: %v, %v; want a next cursor", firstPage, err)
-	}
-	lastPage, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(2), Cursor: firstPage.NextCursor})
-	if err != nil || !slices.Equal(orderedIDs(lastPage.GetActionRequests()), []string{first.ID.String()}) || lastPage.NextCursor != nil {
-		t.Errorf("the page at the next cursor: %v, %v; want only %s and no next cursor", lastPage, err, first.ID)
-	}
-
-	others := s.submit(t, s.otherCaller, "test-others")
-	for name, after := range map[string]string{"an unknown request": uuid.NewString(), "another caller's request": others.ID.String()} {
-		_, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{AfterId: proto.String(after)})
-		wantCode(t, "after "+name, err, codes.NotFound)
-	}
-}
-
 func TestQueryingFindsTheCallersRequestsByActionTimeAndKey(t *testing.T) {
 	s := serve(t)
 	first := s.submit(t, s.caller, "test-first")
@@ -246,10 +202,12 @@ func TestQueryingFindsTheCallersRequestsByActionTimeAndKey(t *testing.T) {
 		CallerIdentityUids: []string{s.otherCaller.Identity.UID},
 	})
 	wantCode(t, "another Identity's requests", err, codes.PermissionDenied)
-	_, err = s.client.QueryActionRequests(as(t, callerCertificate), &action_servicepb.QueryActionRequestsRequest{
-		Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: others.ID.String()},
-	})
-	wantCode(t, "after another caller's request", err, codes.NotFound)
+	for name, after := range map[string]string{"an unknown request": uuid.NewString(), "another caller's request": others.ID.String()} {
+		_, err = s.client.QueryActionRequests(as(t, callerCertificate), &action_servicepb.QueryActionRequestsRequest{
+			Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: after},
+		})
+		wantCode(t, "after "+name, err, codes.NotFound)
+	}
 
 	page := query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(1)})
 	if got := page.GetActionRequests()[0]; got.GetDecision().GetVerdict() != action_servicepb.Verdict_VERDICT_DENY ||
@@ -273,16 +231,18 @@ func TestQueryingFindsTheCallersRequestsByActionTimeAndKey(t *testing.T) {
 	}
 }
 
-func TestAListWithoutALimitIsAPageOfFifty(t *testing.T) {
+func TestAQueryWithoutALimitIsAPageOfFifty(t *testing.T) {
 	s := serve(t)
 	for i := range 51 {
 		s.submit(t, s.caller, fmt.Sprintf("test-request-%d", i))
 	}
-	first, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{})
+	first, err := s.client.QueryActionRequests(as(t, callerCertificate), &action_servicepb.QueryActionRequestsRequest{})
 	if err != nil || len(first.GetActionRequests()) != 50 || first.NextCursor == nil {
 		t.Fatalf("the first page: %d requests, next cursor %v, %v; want 50 and a next cursor", len(first.GetActionRequests()), first.GetNextCursor(), err)
 	}
-	last, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{Cursor: first.NextCursor})
+	last, err := s.client.QueryActionRequests(as(t, callerCertificate), &action_servicepb.QueryActionRequestsRequest{
+		Page: &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: first.GetNextCursor()},
+	})
 	if err != nil || len(last.GetActionRequests()) != 1 || last.NextCursor != nil {
 		t.Errorf("the last page: %d requests, next cursor %v, %v; want 1 and none", len(last.GetActionRequests()), last.GetNextCursor(), err)
 	}
@@ -329,10 +289,6 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 	s := serve(t)
 	ctx := as(t, callerCertificate)
 	request := s.submit(t, s.caller, "test-request").ID.String()
-	list := func(request *action_servicepb.ListActionRequestsRequest) error {
-		_, err := s.client.ListActionRequests(ctx, request)
-		return err
-	}
 	history := func(request *action_servicepb.ListActionRequestHistoryRequest) error {
 		_, err := s.client.ListActionRequestHistory(ctx, request)
 		return err
@@ -347,34 +303,28 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 	}
 	_, getErr := s.client.GetActionRequest(ctx, &action_servicepb.GetActionRequestRequest{RequestId: "test-not-a-uuid"})
 	for name, err := range map[string]error{
-		"a request ID that is not a UUID":           getErr,
-		"an unspecified state":                      list(&action_servicepb.ListActionRequestsRequest{State: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED}}),
-		"a state the API does not define":           list(&action_servicepb.ListActionRequestsRequest{State: []action_servicepb.ActionState{99}}),
-		"a page of no requests":                     list(&action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(0)}),
-		"a page of 129 requests":                    list(&action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(129)}),
-		"an after_id that is not a UUID":            list(&action_servicepb.ListActionRequestsRequest{AfterId: proto.String("test-not-a-uuid")}),
-		"a list cursor the service never gave":      list(&action_servicepb.ListActionRequestsRequest{Cursor: proto.String("test-not-a-cursor")}),
-		"a history page of no requests":             history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(0)}),
-		"a history page of 101 requests":            history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(101)}),
-		"a cursor the service never gave":           history(&action_servicepb.ListActionRequestHistoryRequest{Cursor: proto.String("test-not-a-cursor")}),
-		"events of a request ID that is not a UUID": events(&action_servicepb.ListActionRequestEventsRequest{RequestId: "test-not-a-uuid"}),
-		"a negative after_sequence":                 events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, AfterSequence: -1}),
-		"a page of no events":                       events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(0)}),
-		"a page of 129 events":                      events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(129)}),
-		"a query page of no requests":               query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(0)}),
-		"a query page of 129 requests":              query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(129)}),
-		"a query of an unspecified state":           query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED}}),
-		"a query of an Action of no group":          query(&action_servicepb.QueryActionRequestsRequest{Name: proto.String("test-action")}),
-		"a query time before year 1":                query(&action_servicepb.QueryActionRequestsRequest{CreatedSince: &timestamppb.Timestamp{Seconds: -62135596801}}),
-		"a query cursor the service never gave":     query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: "test-not-a-cursor"}}),
-		"a query after_id that is not a UUID":       query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: "test-not-a-uuid"}}),
-		"a query mask of a field requests lack":     query(&action_servicepb.QueryActionRequestsRequest{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"test_no_such_field"}}}),
+		"a request ID that is not a UUID":            getErr,
+		"a history page of no requests":              history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(0)}),
+		"a history page of 101 requests":             history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(101)}),
+		"a cursor the service never gave":            history(&action_servicepb.ListActionRequestHistoryRequest{Cursor: proto.String("test-not-a-cursor")}),
+		"events of a request ID that is not a UUID":  events(&action_servicepb.ListActionRequestEventsRequest{RequestId: "test-not-a-uuid"}),
+		"a negative after_sequence":                  events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, AfterSequence: -1}),
+		"a page of no events":                        events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(0)}),
+		"a page of 129 events":                       events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(129)}),
+		"a query page of no requests":                query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(0)}),
+		"a query page of 129 requests":               query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(129)}),
+		"a query of an unspecified state":            query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED}}),
+		"a query of a state the API does not define": query(&action_servicepb.QueryActionRequestsRequest{States: []action_servicepb.ActionState{99}}),
+		"a query of an Action of no group":           query(&action_servicepb.QueryActionRequestsRequest{Name: proto.String("test-action")}),
+		"a query time before year 1":                 query(&action_servicepb.QueryActionRequestsRequest{CreatedSince: &timestamppb.Timestamp{Seconds: -62135596801}}),
+		"a query cursor the service never gave":      query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: "test-not-a-cursor"}}),
+		"a query after_id that is not a UUID":        query(&action_servicepb.QueryActionRequestsRequest{Page: &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: "test-not-a-uuid"}}),
+		"a query mask of a field requests lack":      query(&action_servicepb.QueryActionRequestsRequest{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"test_no_such_field"}}}),
 	} {
 		wantCode(t, name, err, codes.InvalidArgument)
 	}
 	// The largest pages are accepted.
 	for name, err := range map[string]error{
-		"a page of 128 requests":         list(&action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(128)}),
 		"a history page of 100 requests": history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(100)}),
 		"a page of 128 events":           events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(128)}),
 		"a query page of 128 requests":   query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(128)}),
@@ -415,8 +365,8 @@ func TestNativeActionServiceReadsRequests(t *testing.T) {
 	if err != nil || answered.GetActionRequest().GetId() != request {
 		t.Fatalf("receipt: %v, %v", answered, err)
 	}
-	listed, err := s.client.ListActionRequests(as(t, s.operatorToken), &action_servicepb.ListActionRequestsRequest{
-		State: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING},
+	listed, err := s.client.QueryActionRequests(as(t, s.operatorToken), &action_servicepb.QueryActionRequestsRequest{
+		States: []action_servicepb.ActionState{action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING},
 	})
 	if err != nil || !slices.Equal(orderedIDs(listed.GetActionRequests()), []string{request}) {
 		t.Errorf("pending requests: %v, %v", listed, err)

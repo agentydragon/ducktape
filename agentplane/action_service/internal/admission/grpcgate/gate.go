@@ -83,7 +83,6 @@ var methodPolicies = map[string]methodPolicy{
 	discovery.Method: methodServiceReaderAction,
 	action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName:                      methodServiceReaderAction,
 	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
-	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,
 	action_servicepb.ActionService_QueryActionRequests_FullMethodName:                         methodServiceReaderAction,
 	action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    methodServiceReaderAction,
 	action_servicepb.ActionService_GetActionRequest_FullMethodName:                            methodServiceReaderAction,

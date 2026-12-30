@@ -29,9 +29,9 @@ import (
 )
 
 const (
-	// maxListLimit bounds a page of ListActionRequests and of ListActionRequestEvents.
+	// maxListLimit bounds a page of ListActionRequestEvents.
 	maxListLimit = 128
-	// defaultListLimit is the page of ListActionRequests without a limit.
+	// defaultListLimit is the page of QueryActionRequests without a limit.
 	defaultListLimit = 50
 	// defaultHistoryLimit and maxHistoryLimit bound a page of ListActionRequestHistory.
 	defaultHistoryLimit = 50
@@ -89,37 +89,6 @@ func instant(field string, value *timestamppb.Timestamp) (*time.Time, error) {
 	}
 	at := value.AsTime()
 	return &at, nil
-}
-
-func (s *Service) ListActionRequests(ctx context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
-	states, err := requestedStates(request.GetState())
-	if err != nil {
-		return nil, err
-	}
-	filter := store.ListFilter{States: states, IdempotencyKey: request.IdempotencyKey, Limit: defaultListLimit, Cursor: request.Cursor}
-	bound, err := limit("limit", request.Limit, maxListLimit)
-	if err != nil {
-		return nil, err
-	}
-	if bound != nil {
-		filter.Limit = *bound
-	}
-	if request.AfterId != nil {
-		after, err := canonicaluuid.Parse(*request.AfterId)
-		if err != nil {
-			return nil, invalidRequest("after_id must be a UUID")
-		}
-		filter.AfterID = &after
-	}
-	requests, next, err := s.store.List(ctx, grpcgate.Admitted(ctx).Principal, filter)
-	if err != nil {
-		return nil, err
-	}
-	views, err := requestViews(requests)
-	if err != nil {
-		return nil, err
-	}
-	return &action_servicepb.ListActionRequestsResponse{ActionRequests: views, NextCursor: next}, nil
 }
 
 func (s *Service) QueryActionRequests(ctx context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {

@@ -77,7 +77,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 	bearerCtx, bearerCancel := context.WithTimeout(t.Context(), callDeadline)
 	defer bearerCancel()
 	bearerCtx = metadata.AppendToOutgoingContext(bearerCtx, "authorization", "Bearer "+readerToken)
-	if _, err := action_servicepb.NewActionServiceClient(bearerConn).ListActionRequests(bearerCtx, &action_servicepb.ListActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := action_servicepb.NewActionServiceClient(bearerConn).QueryActionRequests(bearerCtx, &action_servicepb.QueryActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("bearer call on the shared listener: %v", err)
 	}
 	for i, workload := range []workloadauthtesting.Workload{owner, other} {
@@ -86,13 +86,13 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 		defer cancel()
 		actions := action_servicepb.NewActionServiceClient(conn)
 		waitAdmitted(t, actions)
-		response, err := actions.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
+		response, err := actions.QueryActionRequests(ctx, &action_servicepb.QueryActionRequestsRequest{})
 		if err != nil || len(response.GetActionRequests()) != 0 {
 			t.Fatalf("Identity caller %s claimed a same-named ServiceAccount request: %v, %v", workload.Identity.Name, response, err)
 		}
 		if i == 0 {
 			mixed := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+readerToken)
-			if _, err := action_servicepb.NewActionServiceClient(conn).ListActionRequests(mixed, &action_servicepb.ListActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
+			if _, err := action_servicepb.NewActionServiceClient(conn).QueryActionRequests(mixed, &action_servicepb.QueryActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
 				t.Fatalf("SVID plus bearer was accepted: %v", err)
 			}
 			operatorWatch, err := operator_action_servicepb.NewOperatorActionServiceClient(conn).WatchMcpServers(ctx, &operator_action_servicepb.WatchMcpServersRequest{})
@@ -108,7 +108,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 			}
 			grpcstream.Opening(t, watch)
 			workload.Revoke(t)
-			_, err = action_servicepb.NewActionServiceClient(conn).ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
+			_, err = action_servicepb.NewActionServiceClient(conn).QueryActionRequests(ctx, &action_servicepb.QueryActionRequestsRequest{})
 			if status.Code(err) != codes.Unauthenticated {
 				t.Fatalf("deleted Environment on existing TLS connection: %v", err)
 			}
@@ -137,9 +137,9 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 			conn := dialService(t, service.address, credentials.NewTLS(security))
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
-			_, err = action_servicepb.NewActionServiceClient(conn).ListActionRequests(
+			_, err = action_servicepb.NewActionServiceClient(conn).QueryActionRequests(
 				metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+readerToken),
-				&action_servicepb.ListActionRequestsRequest{},
+				&action_servicepb.QueryActionRequestsRequest{},
 			)
 			if status.Code(err) != codes.Unavailable {
 				t.Fatalf("invalid leaf failed after transport admission: %v", err)
@@ -198,7 +198,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
 
-	if _, err := connect(unbound).ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := connect(unbound).QueryActionRequests(ctx, &action_servicepb.QueryActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Errorf("an Identity no binding names: %v, want UNAUTHENTICATED", err)
 	}
 
@@ -226,7 +226,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	if receipt.GetDelegatingActor() != nil || receipt.GetProvenance() != nil {
 		t.Fatalf("direct Identity call acquired delegated attribution: %v", receipt)
 	}
-	listed, err := caller.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
+	listed, err := caller.QueryActionRequests(ctx, &action_servicepb.QueryActionRequestsRequest{})
 	if err != nil || len(listed.GetActionRequests()) != 1 || listed.GetActionRequests()[0].GetId() != receipt.GetId() {
 		t.Errorf("the Identity lists %v, %v; want its own request alone", listed, err)
 	}
@@ -324,23 +324,12 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 		!proto.Equal(sessionReceipt.GetSessionProvenance(), sessionEnvelope.GetSession()) || sessionReceipt.GetConnectionProvenance() != nil {
 		t.Fatalf("sampler receipt lost effective caller or typed attribution: %v", sessionReceipt)
 	}
-	listedBySampler, err := sampler.ListActionRequests(sessionCtx, &action_servicepb.ListActionRequestsRequest{})
-	if err != nil {
-		t.Fatalf("Session-delegated idempotency recovery: %v", err)
-	}
 	queriedBySampler, err := sampler.QueryActionRequests(sessionCtx, &action_servicepb.QueryActionRequestsRequest{IdempotencyKey: proto.String("test-sampler-session-submit")})
 	if err != nil || len(queriedBySampler.GetActionRequests()) != 1 || queriedBySampler.GetActionRequests()[0].GetId() != sessionReceipt.GetId() {
 		t.Fatalf("Session-delegated query by key: %v, %v; want the Session receipt alone", queriedBySampler, err)
 	}
 	if _, err := sampler.GetActionRequest(sessionCtx, &action_servicepb.GetActionRequestRequest{RequestId: sessionReceipt.GetId()}); err != nil {
 		t.Fatalf("Session-delegated receipt read: %v", err)
-	}
-	foundSessionReceipt := false
-	for _, listed := range listedBySampler.GetActionRequests() {
-		foundSessionReceipt = foundSessionReceipt || listed.GetId() == sessionReceipt.GetId()
-	}
-	if !foundSessionReceipt {
-		t.Fatalf("idempotency recovery omitted Session receipt %s: %v", sessionReceipt.GetId(), listedBySampler.GetActionRequests())
 	}
 	watchCtx, stopWatch := context.WithCancel(sessionCtx)
 	defer stopWatch()
@@ -424,7 +413,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 		})
 	}
 	bound.Revoke(t)
-	if _, err := caller.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := caller.QueryActionRequests(ctx, &action_servicepb.QueryActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("revoked workload still read Actions with a live Identity and policy binding: %v", err)
 	}
 }
@@ -443,7 +432,7 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 			client := action_servicepb.NewActionServiceClient(conn)
 			ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 			defer cancel()
-			_, err := client.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
+			_, err := client.QueryActionRequests(ctx, &action_servicepb.QueryActionRequestsRequest{})
 			if actor == peertls.GitHubObserverURI {
 				if err != nil {
 					t.Fatal(err)
@@ -455,7 +444,7 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 				t.Fatalf("service mutated: %v", err)
 			}
 			mixed := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+readerToken)
-			if _, err := client.ListActionRequests(mixed, &action_servicepb.ListActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
+			if _, err := client.QueryActionRequests(mixed, &action_servicepb.QueryActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
 				t.Fatalf("bearer fallback: %v", err)
 			}
 			operatorWatch, err := operator_action_servicepb.NewOperatorActionServiceClient(conn).WatchMcpServers(ctx, &operator_action_servicepb.WatchMcpServersRequest{})
