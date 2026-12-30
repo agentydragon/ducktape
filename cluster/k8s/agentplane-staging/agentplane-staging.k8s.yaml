@@ -4870,8 +4870,6 @@ data:
       "logs": "/var/log/central-sampler",
       "history_target": "history-service.agentplane-staging.svc.cluster.local:8080",
       "max_live_sessions": 32,
-      "context_source_writes": true,
-      "event_block_v2_writes": true,
       "history_export_page_entries": 512,
       "history_export_pages_per_turn": 4,
       "event_block_profile": {
