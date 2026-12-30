@@ -19,7 +19,6 @@ import { environmentOperatingMode, environmentPhase } from "../../../environment
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
-import type { ActionPresentation } from "../presentation";
 
 function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
   const state = value.observedState;
@@ -129,108 +128,103 @@ function VolumeResult({ volume }: { volume: Volume | undefined }): ReactNode {
 
 const methods = EnvironmentService.method;
 
-export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] =
-  rpcPresentationGroup(EnvironmentService, [
-    rpcRead(listEnvironmentsRead, {
-      label: "List environments",
-      result: ({ result }) => (
-        <Stack gap="sm">
-          {result.items.length ? (
-            result.items.map((item) => <Environment key={item.uid} value={item} />)
-          ) : (
-            <Text size="sm">No eligible environments.</Text>
-          )}
-          {result.nextPageToken && (
-            <Text size="sm" c="dimmed">
-              More environments available.
-            </Text>
-          )}
-        </Stack>
-      ),
-    }),
-    rpcRead(getEnvironmentRead, {
-      label: "Inspect environment",
-      args: ({ args }) => <EnvironmentLink uid={args.environmentUid} size="sm" />,
-      result: ({ result }) =>
-        result.environment ? (
-          <Environment value={result.environment} />
+export const environmentsPresentationGroup = rpcPresentationGroup(EnvironmentService, [
+  rpcRead(listEnvironmentsRead, {
+    label: "List environments",
+    result: ({ result }) => (
+      <Stack gap="sm">
+        {result.items.length ? (
+          result.items.map((item) => <Environment key={item.uid} value={item} />)
         ) : (
-          <Text size="sm">No environment returned.</Text>
-        ),
-    }),
-    rpcRead(listVolumesRead, {
-      label: "List volumes",
-      result: ({ result }) => (
-        <Stack gap="sm">
-          {result.volumes.length ? (
-            result.volumes.map((item) => <VolumeEntry key={item.uid} value={item} />)
-          ) : (
-            <Text size="sm">No retained volumes.</Text>
-          )}
-          {result.nextAfterUid && (
-            <Text size="sm" c="dimmed">
-              More volumes available.
-            </Text>
-          )}
-        </Stack>
-      ),
-    }),
-    rpcRead(getVolumeRead, {
-      label: "Inspect volume",
-      args: ({ args }) => (
-        <Text size="sm">
-          Details of <VolumeLabel uid={args.uid} />.
-        </Text>
-      ),
-      result: ({ result }) => <VolumeResult volume={result.volume} />,
-    }),
-    rpcCall(methods.createVolume, {
-      label: "Create volume",
-      args: ({ args }) => (
-        <Text size="sm">
-          Creates a {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
-          {args.layout !== VolumeLayout.UNSPECIFIED && `, stored as ${VolumeLayout[args.layout]},`} in storage pool{" "}
-          {args.poolUid}.
-        </Text>
-      ),
-      result: ({ result }) => <VolumeResult volume={result.volume} />,
-    }),
-    rpcCall(methods.deleteVolume, {
-      label: "Delete volume",
-      args: ({ args }) => (
-        <Text size="sm">
-          Permanently deletes <VolumeLabel uid={args.uid} /> and its data.
-        </Text>
-      ),
-      result: () => <Text size="sm">Volume deleted.</Text>,
-    }),
-    rpcCall(methods.createEnvironment, {
-      label: "Create environment",
-      args: ({ args }) => <NewEnvironment args={args} />,
-      result: ({ result }) => (
-        <Text size="sm">
-          Created <EnvironmentLink uid={result.uid} recordedName={result.name} />.
-        </Text>
-      ),
-    }),
-    rpcCall(methods.deleteEnvironment, {
-      label: "Delete environment",
-      args: ({ args }) => (
-        <Text size="sm">
-          Begins tearing down <EnvironmentLink uid={args.environmentUid} />. Its retained volumes become available
-          afterwards.
-        </Text>
-      ),
-      result: () => <Text size="sm">Teardown started.</Text>,
-    }),
-    rpcCall(methods.resumeEnvironment, {
-      label: "Resume environment",
-      args: ({ args }) => <EnvironmentLink uid={args.environmentUid} size="sm" />,
-      result: ({ result }) => (
-        <Stack gap={4}>
-          <EnvironmentLink uid={result.environmentUid} size="sm" />
-          <Text size="sm">{ResumeOutcome[result.outcome]}</Text>
-        </Stack>
-      ),
-    }),
-  ]);
+          <Text size="sm">No eligible environments.</Text>
+        )}
+        {result.nextPageToken && (
+          <Text size="sm" c="dimmed">
+            More environments available.
+          </Text>
+        )}
+      </Stack>
+    ),
+  }),
+  rpcRead(getEnvironmentRead, {
+    label: "Inspect environment",
+    args: ({ args }) => <EnvironmentLink uid={args.environmentUid} size="sm" />,
+    result: ({ result }) =>
+      result.environment ? <Environment value={result.environment} /> : <Text size="sm">No environment returned.</Text>,
+  }),
+  rpcRead(listVolumesRead, {
+    label: "List volumes",
+    result: ({ result }) => (
+      <Stack gap="sm">
+        {result.volumes.length ? (
+          result.volumes.map((item) => <VolumeEntry key={item.uid} value={item} />)
+        ) : (
+          <Text size="sm">No retained volumes.</Text>
+        )}
+        {result.nextAfterUid && (
+          <Text size="sm" c="dimmed">
+            More volumes available.
+          </Text>
+        )}
+      </Stack>
+    ),
+  }),
+  rpcRead(getVolumeRead, {
+    label: "Inspect volume",
+    args: ({ args }) => (
+      <Text size="sm">
+        Details of <VolumeLabel uid={args.uid} />.
+      </Text>
+    ),
+    result: ({ result }) => <VolumeResult volume={result.volume} />,
+  }),
+  rpcCall(methods.createVolume, {
+    label: "Create volume",
+    args: ({ args }) => (
+      <Text size="sm">
+        Creates a {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
+        {args.layout !== VolumeLayout.UNSPECIFIED && `, stored as ${VolumeLayout[args.layout]},`} in storage pool{" "}
+        {args.poolUid}.
+      </Text>
+    ),
+    result: ({ result }) => <VolumeResult volume={result.volume} />,
+  }),
+  rpcCall(methods.deleteVolume, {
+    label: "Delete volume",
+    args: ({ args }) => (
+      <Text size="sm">
+        Permanently deletes <VolumeLabel uid={args.uid} /> and its data.
+      </Text>
+    ),
+    result: () => <Text size="sm">Volume deleted.</Text>,
+  }),
+  rpcCall(methods.createEnvironment, {
+    label: "Create environment",
+    args: ({ args }) => <NewEnvironment args={args} />,
+    result: ({ result }) => (
+      <Text size="sm">
+        Created <EnvironmentLink uid={result.uid} recordedName={result.name} />.
+      </Text>
+    ),
+  }),
+  rpcCall(methods.deleteEnvironment, {
+    label: "Delete environment",
+    args: ({ args }) => (
+      <Text size="sm">
+        Begins tearing down <EnvironmentLink uid={args.environmentUid} />. Its retained volumes become available
+        afterwards.
+      </Text>
+    ),
+    result: () => <Text size="sm">Teardown started.</Text>,
+  }),
+  rpcCall(methods.resumeEnvironment, {
+    label: "Resume environment",
+    args: ({ args }) => <EnvironmentLink uid={args.environmentUid} size="sm" />,
+    result: ({ result }) => (
+      <Stack gap={4}>
+        <EnvironmentLink uid={result.environmentUid} size="sm" />
+        <Text size="sm">{ResumeOutcome[result.outcome]}</Text>
+      </Stack>
+    ),
+  }),
+]);

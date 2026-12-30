@@ -28,9 +28,9 @@ export const ACTION_RENDERERS: ActionRegistry = new Map([
   grocyPresentationGroup,
   tanaPresentationGroup,
   sandboxPresentationGroup,
-  environmentsPresentationGroup,
-  sessionsPresentationGroup,
-  historyPresentationGroup,
+  ...environmentsPresentationGroup,
+  ...sessionsPresentationGroup,
+  ...historyPresentationGroup,
   historyWaitPresentationGroup,
   sshPresentationGroup,
 ]);

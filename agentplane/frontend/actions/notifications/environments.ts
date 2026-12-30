@@ -2,13 +2,13 @@ import { EnvironmentService } from "../../../controlplane/environments/api/envir
 import { volumeNoun } from "../../environments/volume_purpose";
 import { formatBytes } from "../../ui/format_bytes";
 import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../reads/environments";
-import { actionGroup } from "../rpc";
+import { rpcEntries } from "../rpc";
 import { environmentReference, readDecision, rpcNotification } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision, RecordNames } from "./types";
 
 const methods = EnvironmentService.method;
 
-export const environmentActionGroup: string = actionGroup(EnvironmentService);
+export const environmentEntries = <T>(handlers: T) => rpcEntries(EnvironmentService, handlers);
 
 export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
   rpcNotification(methods.listEnvironments, () => "List environments"),
