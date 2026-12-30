@@ -371,7 +371,9 @@ export function EnvironmentPage({
     <Stack>
       <TopbarTitle>
         <PageTitleBar
-          status={displayedEnvironment && <EnvironmentStatusTrigger stale={!environment} environment={displayedEnvironment} />}
+          status={
+            displayedEnvironment && <EnvironmentStatusTrigger stale={!environment} environment={displayedEnvironment} />
+          }
           parent={
             <Anchor component="button" type="button" size="sm" c="dimmed" onClick={onBack}>
               Environments

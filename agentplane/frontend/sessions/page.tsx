@@ -244,17 +244,19 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     <ChronologicalDebugProvider key={sessionId} sessionId={sessionId}>
       <TopbarTitle>
         <PageTitleBar
-          status={sessionItem && (
-            <SessionStatusIndicator
-              sessionId={sessionId}
-              kind={topbarStatus.kind}
-              label={topbarStatus.label}
-              stale={topbarStatus.stale}
-              closed={topbarStatus.closed}
-              status={notices.bySession.get(sessionItem.metadata.sessionId)}
-              live={notices.live.has(sessionItem.metadata.sessionId)}
-            />
-          )}
+          status={
+            sessionItem && (
+              <SessionStatusIndicator
+                sessionId={sessionId}
+                kind={topbarStatus.kind}
+                label={topbarStatus.label}
+                stale={topbarStatus.stale}
+                closed={topbarStatus.closed}
+                status={notices.bySession.get(sessionItem.metadata.sessionId)}
+                live={notices.live.has(sessionItem.metadata.sessionId)}
+              />
+            )
+          }
           name={
             <SessionTitle
               sessionId={sessionId}
@@ -268,7 +270,12 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
               }
             />
           }
-          details={sessionItem && (sessionItem.historical ? "Historical transcript · read only" : `${environmentLabel} · ${harnessLabel(harness)}`)}
+          details={
+            sessionItem &&
+            (sessionItem.historical
+              ? "Historical transcript · read only"
+              : `${environmentLabel} · ${harnessLabel(harness)}`)
+          }
           related={attachment?.id && <BackToThread session={sessionId} id={attachment.id} />}
         />
       </TopbarTitle>

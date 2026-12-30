@@ -238,15 +238,19 @@ function Messenger({
     <Stack flex={1} mih={0} pt="md" w="100%" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
         <PageTitleBar
-          status={linked && (
-            <SessionStatusIndicator
-              threadId={id}
-              {...status}
-              status={currentSession ? details?.notices.bySession.get(currentSession) : undefined}
-              live={!!currentSession && details?.notices.live.has(currentSession)}
-            />
-          )}
-          parent={!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
+          status={
+            linked ? (
+              <SessionStatusIndicator
+                threadId={id}
+                {...status}
+                status={currentSession ? details?.notices.bySession.get(currentSession) : undefined}
+                live={!!currentSession && details?.notices.live.has(currentSession)}
+              />
+            ) : (
+              !observed &&
+              session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />
+            )
+          }
           name={
             <InlineName
               className="agentplane-conversation-title-name"

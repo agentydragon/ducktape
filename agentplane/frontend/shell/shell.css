@@ -115,7 +115,15 @@
   line-height: 1.25;
 }
 
-.agentplane-page-title-status,
+.agentplane-page-title-status {
+  flex: none;
+}
+
+.agentplane-page-title-details:empty,
+.agentplane-page-title-related:empty {
+  display: none;
+}
+
 .agentplane-page-title-parent,
 .agentplane-page-title-name,
 .agentplane-page-title-details,
