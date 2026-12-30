@@ -31,4 +31,5 @@ repeated per-metric captions; keep transaction-specific classification reasons i
 
 Suites in [`visual/`](visual/) each mount one page or panel with JSON that Bazel builds from the API's Python models
 ([`testing/export_visual_data.py`](testing/export_visual_data.py)). To add a scenario, add it there, then capture it in
-`<suite>.test.ts`.
+`<suite>.test.ts`. The suite in [`../visual/`](../visual/) mounts the whole dashboard and tests its routing, event
+streams and sign-in.

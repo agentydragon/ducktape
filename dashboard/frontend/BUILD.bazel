@@ -4,6 +4,8 @@ load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/js:vitest.bzl", "vitest_config", "vitest_test_for")
 
+package(default_visibility = ["//dashboard/frontend:__subpackages__"])
+
 ts_config(
     name = "tsconfig",
     src = "tsconfig.json",
@@ -38,8 +40,8 @@ dashboard_vitest_test(
 )
 
 ts_library(
-    name = "main",
-    srcs = ["main.tsx"],
+    name = "dashboard",
+    srcs = ["dashboard.tsx"],
     tsconfig = ":tsconfig",
     deps = [
         ":event_stream",
@@ -47,9 +49,7 @@ ts_library(
         ":routes",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/react-router",
         "//dashboard/frontend/quota:app",
         "//dashboard/frontend/quota:board_css",
@@ -59,6 +59,21 @@ ts_library(
         "//dashboard/frontend/spend:app",
         "//dashboard/frontend/spend:styles",
         "//dashboard/frontend/spend:summary",
+    ],
+)
+
+ts_library(
+    name = "main",
+    srcs = ["main.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        ":dashboard",
+        ":event_stream",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/react-router",
     ],
 )
 
@@ -85,10 +100,7 @@ vite_bundle(
         ":main",
     ],
     base = "/static/",
-    visibility = [
-        "//dashboard/frontend/spend:__pkg__",
-        "//dashboard/server:__pkg__",
-    ],
+    visibility = ["//dashboard/server:__pkg__"],
 )
 
 ts_library(
@@ -98,6 +110,7 @@ ts_library(
     visibility = [
         "//dashboard/frontend/quota:__pkg__",
         "//dashboard/frontend/spend:__pkg__",
+        "//dashboard/frontend/visual:__pkg__",
     ],
     deps = [
         ":routes",
