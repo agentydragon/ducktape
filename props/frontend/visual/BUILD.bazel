@@ -178,4 +178,19 @@ props_visual_suite(
     ],
 )
 
+props_visual_suite(
+    page_url = "https://props.test/",
+    suite = "navigation",
+    title = "navigation",
+    deps = [
+        ":viewport",
+        "//props/frontend:app",
+        "//props/frontend:app_css",
+        "//props/frontend:node_modules/@types/react",
+        "//props/frontend:node_modules/@types/react-dom",
+        "//props/frontend:node_modules/react-dom",
+        "//props/frontend/src/lib:schema",
+    ],
+)
+
 check_vitest_specs()

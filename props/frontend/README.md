@@ -17,6 +17,7 @@ critic run counts.
 
 Suites in [`visual/`](visual/) each mount one group of components with data from `visual/fixtures/`, so a
 change reruns only the suites that show it. They fail on uncaught page errors and unexpected requests.
+`navigation` runs the whole app from a web origin to cover links, history and requests.
 No checked-in baselines: rendered PNGs are reviewed on the PR (<../../devinfra/pr_visuals/README.md>).
 To add a scene, mount it in `<suite>.fixture.tsx` and capture it in `<suite>.test.ts`:
 

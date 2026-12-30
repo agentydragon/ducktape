@@ -1,14 +1,11 @@
-# gazelle:exclude test_navigation.py
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
-load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
-load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 
 # Link npm packages for this workspace member.
 npm_link_all_packages(name = "node_modules")
@@ -88,6 +85,7 @@ ts_library(
     name = "app",
     srcs = ["src/App.tsx"],
     tsconfig = ":tsconfig",
+    visibility = ["//props/frontend:__subpackages__"],
     deps = [
         ":node_modules/@mantine/core",
         ":node_modules/@mantine/notifications",
@@ -210,47 +208,4 @@ vite_bundle(
         ":main",
     ],
     visibility = ["//props/backend:__pkg__"],
-)
-
-ts_library(
-    name = "harness_lib",
-    srcs = ["tests/harness/harness.tsx"],
-    tags = ["no-lint"],
-    tsconfig = ":tsconfig",
-    deps = [
-        ":app",
-        ":app_css",
-        ":node_modules/@types/react",
-        ":node_modules/@types/react-dom",
-        ":node_modules/react",
-        ":node_modules/react-dom",
-    ],
-)
-
-vite_script(
-    name = "harness_bundle",
-    testonly = True,
-    srcs = [":harness_lib"],
-    out = "tests/harness/dist/harness.js",
-    development = True,
-    entry_point = "tests/harness/harness.js",
-    out_css = "tests/harness/dist/harness.css",
-)
-
-py_visual_test(
-    name = "navigation",
-    size = "small",
-    harness = "tests/harness/dist/harness.js",
-    inline_page = True,
-    page_url = "https://props.test/",
-    stylesheets = ["tests/harness/dist/harness.css"],
-    test_deps = [
-        "//testing/frontend_visual:capture",
-        "@pypi//playwright",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-    test_module = "props.frontend.test_navigation",
-    test_srcs = ["test_navigation.py"],
-    title = "Props navigation",
 )
