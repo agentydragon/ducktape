@@ -3,8 +3,11 @@
 import argparse
 import json
 import math
+import sys
 from bisect import bisect_right
+from collections.abc import Iterable
 from dataclasses import asdict, replace
+from itertools import accumulate
 
 from agentplane.x.inbox_delivery.simulation import Config, Policy, replay
 from agentplane.x.inbox_delivery.worker import Decision, Snapshot, evaluate
@@ -38,6 +41,59 @@ CI = [
     218900,
 ]
 STORM = [2050 * i for i in range(30)]
+FAST = Config(Policy.COOLDOWN)
+SLOW = replace(FAST, turn=8000, read_after=2000, ack_after=3000)
+VARIANTS = [*((p, 5000) for p in Policy), (Policy.COOLDOWN, 10000)]
+
+
+def read_traces(lines: Iterable[str]) -> list[list[int]]:
+    traces = []
+    for line in lines:
+        arrivals = json.loads(line)
+        if not isinstance(arrivals, list) or any(type(t) is not int for t in arrivals):
+            raise ValueError("Expected an array of integer milliseconds per mailbox")
+        if arrivals:
+            traces.append(arrivals)
+    if not traces:
+        raise ValueError("No mailbox entries")
+    return traces
+
+
+def read_export(raw: str) -> list[list[int]]:
+    """Parse the single unaligned psql row from arrival_gaps.sql."""
+    count, entries, data = raw.split("|", 2)
+    if int(count) == 0:
+        raise ValueError("No mailbox entries")
+    gaps = json.loads(data)
+    if len(gaps) != int(count) or sum(map(len, gaps)) != int(entries):
+        raise ValueError("Incomplete gap export")
+    return sorted((list(accumulate(row)) for row in gaps), key=len, reverse=True)
+
+
+def print_row(scenario: str, config: Config, prompts: int, empty: int, delays: list[int], *extra: int) -> None:
+    gap = config.gap if config.policy not in (Policy.DEBOUNCE, Policy.ACK) else "-"
+    delays.sort()
+    print(scenario, config.policy, gap, prompts, empty, *extra, delays[math.ceil(len(delays) * 0.95) - 1], delays[-1])
+
+
+def report_traces(traces: list[list[int]]) -> None:
+    print("mailboxes", len(traces), "entries", sum(map(len, traces)))
+    print("worker policy gap prompts empty fewer tied more entry_read_p95_ms worst_ms")
+    for worker, base in [("fast", FAST), ("slow", SLOW)]:
+        baseline = [len(replay(t, replace(base, policy=Policy.DEBOUNCE)).prompts) for t in traces]
+        for policy, gap in VARIANTS:
+            config = replace(base, policy=policy, gap=gap)
+            prompts = empty = 0
+            delays: list[int] = []
+            fewer = more = 0
+            for arrivals, original in zip(traces, baseline, strict=True):
+                run = replay(arrivals, config)
+                fewer += len(run.prompts) < original
+                more += len(run.prompts) > original
+                prompts += len(run.prompts)
+                empty += run.empty_reads
+                delays.extend(r - t for r, t in zip(run.reads, arrivals, strict=True))
+            print_row(worker, config, prompts, empty, delays, fewer, len(traces) - fewer - more, more)
 
 
 def corrections(arrivals: list[int], config: Config) -> list[int]:
@@ -47,31 +103,22 @@ def corrections(arrivals: list[int], config: Config) -> list[int]:
         index = bisect_right(arrivals, at)
         run = replay([*arrivals[:index], at, *arrivals[index:]], config)
         delays.append(run.reads[index] - at)
-    return sorted(delays)
+    return delays
 
 
 def report() -> None:
     print("scenario policy gap prompts empty first_send_ms correction_read_p95_ms worst_ms")
     for scenario, arrivals, base in [
-        ("fast", STORM, Config(Policy.COOLDOWN)),
-        ("slow", STORM, Config(Policy.COOLDOWN, turn=8000, read_after=2000, ack_after=3000)),
-        ("tool", STORM, Config(Policy.COOLDOWN, busy_until=30000)),
-        ("ci", CI, Config(Policy.COOLDOWN)),
+        ("fast", STORM, FAST),
+        ("slow", STORM, SLOW),
+        ("tool", STORM, replace(FAST, busy_until=30000)),
+        ("ci", CI, FAST),
     ]:
-        for policy, gap in [*((p, 5000) for p in Policy), (Policy.COOLDOWN, 10000)]:
+        for policy, gap in VARIANTS:
             config = replace(base, policy=policy, gap=gap)
             run = replay(arrivals, config)
             delays = corrections(arrivals, config)
-            print(
-                scenario,
-                policy,
-                gap if policy not in (Policy.DEBOUNCE, Policy.ACK) else "-",
-                len(run.prompts),
-                run.empty_reads,
-                run.prompts[0].sent,
-                delays[math.ceil(len(delays) * 0.95) - 1],
-                delays[-1],
-            )
+            print_row(scenario, config, len(run.prompts), run.empty_reads, delays, run.prompts[0].sent)
 
 
 def respond(snapshot: Snapshot) -> Decision:
@@ -82,12 +129,25 @@ def respond(snapshot: Snapshot) -> Decision:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--gap-export", action="store_true", help="Read arrival_gaps.sql output from stdin")
+    mode.add_argument(
+        "--traces", action="store_true", help="Replay one JSON array of arrival times (ms) per stdin line"
+    )
+    mode.add_argument(
         "--worker", choices=["before", "after"], help="Replay the correction over JSON lines on stdin/stdout"
     )
     parser.add_argument("--busy-ms", type=int, default=0, help="Worker initially unavailable for this long")
     args = parser.parse_args()
-    if args.worker:
+    if args.gap_export:
+        traces = read_export(sys.stdin.read())
+        report_traces(traces)
+        if len(traces) > 1:
+            print("Without the busiest mailbox:")
+            report_traces(traces[1:])
+    elif args.traces:
+        report_traces(read_traces(sys.stdin))
+    elif args.worker:
         score = evaluate(args.busy_ms, -1 if args.worker == "before" else 1, respond)
         print(json.dumps(asdict(score)))
     else:

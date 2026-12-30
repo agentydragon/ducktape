@@ -46,6 +46,74 @@ Worker speed matters. On the storm with an 8 s worker (read at 2 s, acknowledge
 Waiting for ack gives 8 prompts and no empty reads. Both get a 7.5 s p95.
 With an initial 30 s tool wait, every policy has a worst read delay of 30 s.
 
+## Replay existing mailboxes
+
+Feed `--traces` one JSON array per mailbox, with nondecreasing integer
+milliseconds since its first entry. Keep simultaneous entries. For example:
+
+```sh
+bazel run //agentplane/x/inbox_delivery:main_bin -- --traces <<'EOF_TRACES'
+[0, 2050, 4100, 6150]
+[0, 0, 400, 25000]
+EOF_TRACES
+```
+
+For each authorized Session, fix a last cursor before paging through
+`ReadMailbox`. Use entry timestamps in cursor order through that cutoff.
+Keep only offsets locally. Omit IDs, contents and absolute timestamps.
+Each nonempty mailbox starts with a fresh worker and timers. The report
+sums prompts and empty reads, then pools time to first read across **entries**.
+It doesn't inject corrections. Repeat without the busiest mailbox to check
+whether one CI run drives the result.
+
+For a fixed-window export, group by mailbox and take gaps in cursor order.
+Start each array at zero, round gaps to milliseconds and sum them cumulatively
+to get the offsets above. To limit timing detail, try clamping gaps to
+0–60,000 ms. This preserves the scheduler's short timers, but can shorten
+the time a queued worker has to catch up. Each window starts without any
+backlog from before the cutoff.
+
+Compare the debounce baseline with History over the same cursor range.
+Match admitted notice commands to `HarnessUserMessageConfirmed` by origin
+command ID. Count distinct inputs separately from turns: several notices
+can reach one turn. At each preparation, compare the acknowledged cursor
+with the previous notice's through cursor. A lower value identifies a
+potential batch, not a wasted prompt. Acknowledgement can lag a useful read.
+Historical timings describe the running policy; worker speed and reactions
+under alternative policies are still simulated.
+
+### Repeat the seven-day analysis
+
+With authorized read access to replicas, run from the repo root. Use
+`psql` service configuration for the Session Dispatcher and Actions databases.
+The two exports use independent rolling windows. Keep the timing data private.
+
+```sh
+psql -XqAt -v ON_ERROR_STOP=1 -d session_dispatcher -f agentplane/x/inbox_delivery/arrival_gaps.sql |
+  bazel run //agentplane/x/inbox_delivery:main_bin -- --gap-export
+psql -X -v ON_ERROR_STOP=1 -d actions -f agentplane/x/inbox_delivery/read_to_ack.sql
+```
+
+[Arrival gaps](arrival_gaps.sql) emits one row: mailbox count, entry count
+and arrays of clamped gaps. The replay checks both counts, converts gaps
+to offsets and repeats without the busiest mailbox. The columns `fewer`,
+`tied` and `more` count mailboxes by change in prompts versus debounce
+for the same worker. Compare both counts and p95. An immediate wake can
+split a burst even when the cooldown limits the peak prompt rate.
+
+[Read to ack](read_to_ack.sql) uses successful self-mailbox Actions. For
+each distinct last cursor returned beyond the acknowledged prefix, time
+the first such read completion to the first later acknowledgement completion
+covering that cursor. Report matched endpoints separately: a single ack can
+cover many reads, and the window can end before an ack. Percentiles (25th,
+50th, 75th and 95th) exclude unmatched reads. The counts at 3 s and 10 s
+check the slow worker assumption and the debounce cap respectively.
+
+Direct RPCs bypass this sample. Compare mailbox counts before generalizing.
+These are completion times at Actions, not evidence of when a model processed
+an input. If acknowledgement lags by multiple reads, the serial worker's
+empty reads and savings are scenarios, not forecasts.
+
 ## What the scheduler knows
 
 [simulation.py](simulation.py) uses ordered arrival times, the last covered and
