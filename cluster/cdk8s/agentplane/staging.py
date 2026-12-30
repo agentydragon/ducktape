@@ -1240,7 +1240,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=rules)),
         )
     agent_access_profiles.bind_accounts(chart, kubernetes_accounts_namespace(env.namespace))
-    _add_accounts_and_identities(chart, env)
+    proxy_accounts = _add_accounts_and_identities(chart, env)
     # The issuer serves Environments' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
     workload_writers = policy_controller_config.WorkloadWriterNamespaces(
@@ -1387,22 +1387,26 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         "kubernetes-accounts",
         namespace=kubernetes_accounts_namespace(env.namespace),
         proxy_namespace=env.namespace,
+        impersonate=proxy_accounts,
     )
     add_staging_egress_credentials(chart, env=env)
     return chart
 
 
-def _add_accounts_and_identities(chart: Chart, env: Environment) -> None:
+def _add_accounts_and_identities(chart: Chart, env: Environment) -> list[ServiceAccount]:
     """Declare proxy accounts independently of RBAC and of which callers can use them."""
 
+    accounts: list[ServiceAccount] = []
+
     def add_account(account: KubernetesAccountRef, description: str) -> None:
-        KubernetesAccount(
+        rendered = KubernetesAccount(
             chart,
             f"kubernetes-account-{account.name}",
             account=account,
             policy_namespace=env.namespace,
             description=description,
         )
+        accounts.append(rendered.service_account)
 
     add_account(shared_diagnostics(env.namespace), "Read-only namespace diagnostics every agent may use.")
     for preset in ("public-coder", "finance-agent", "haku"):
@@ -1417,6 +1421,7 @@ def _add_accounts_and_identities(chart: Chart, env: Environment) -> None:
     add_account(
         kubernetes_account_ref.account(env.namespace, "claude-ai"), "The claude-ai agent's own Kubernetes identity."
     )
+    return accounts
 
 
 def _add_preset_identities(chart: Chart, env: Environment) -> None:
