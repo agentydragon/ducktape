@@ -358,8 +358,8 @@ before offering to change the Sessions too.
 
 Review [access groups](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments)
 and [send authority](task_dag.md#delivery_destination_authority_design--assign-session-send-authority-and-internal-fences)
-without a required Environment. Keep the existing Environment inbox policy
-until a reviewed replacement covers shared, absent, changing and deleted
+without a required Environment. Inbox sends target the recipient Session's
+Identity; a grouping must cover shared, absent, changing and deleted
 targets. Separate Session control, interrupt, History read, inbox send,
 read and acknowledgement, attach, wake and execution authority. Recheck
 live policy before effects. Never lend broker privileges to a caller.

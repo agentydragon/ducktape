@@ -130,10 +130,10 @@ Session execution and inbox ownership use recorded Identity, MCP Connections del
 live Identity, and components authenticate with role service SVIDs
 ([rollout record](../docs/sandbox_identity_cutover_2026_11_12/README.md)). The remaining lanes:
 
-| Remaining lane                    | Current outcome                                              | Remaining boundary                                                                                                                                        |
-| --------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session inbox cross-Identity send | Inbox owner and History workload reads use recorded Identity | Current send rule remains Environment/tag-targeted; target/group model and launcher-grant lifetime are unresolved under `SESSION_ACCESS_GROUPING_DESIGN`. |
-| Sub-Session entry                 | Identity placement needs `create` and `bind_session`         | `SESSION_SUBAGENT_DELEGATION` covers parent authority. Admission leaves the workload cutover closed.                                                      |
+| Remaining lane                    | Current outcome                                              | Remaining boundary                                                                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session inbox cross-Identity send | Inbox owner and History workload reads use recorded Identity | A send needs a `send_inbox_message` grant pinning the recipient's Identity. Grouping many Identities under one grant and launcher-grant lifetime are unresolved under `SESSION_ACCESS_GROUPING_DESIGN`. |
+| Sub-Session entry                 | Identity placement needs `create` and `bind_session`         | `SESSION_SUBAGENT_DELEGATION` covers parent authority. Admission leaves the workload cutover closed.                                                                                                    |
 
 The environment-free central Session has its own track:
 [Environment-free central Sessions](#environment-free-central-sessions).
@@ -2390,6 +2390,12 @@ binding and recovery. Preserve presets and show the scope of shared grants.
 Identity for [Session access](../policy/client/sessionaccess/README.md), mailbox sends included
 (its `send_inbox_message` operation; inbox tags removed, operator 2026-12-29). Decide launcher lifetime
 independently.
+
+**Open: one grant for many Identities (operator, 2026-12-30).** Inbox tags let one grant reach every
+Environment carrying a tag, so many Identities could share a `public-coder` tag and be messaged under
+one permission. A `send_inbox_message` grant now pins one Identity UID, so staging launches each
+preset group as one shared Identity. Consider a more generic grouping, such as Identity groups, that
+one grant can target ("a bunch of sessions you can message concisely").
 
 Choose what to group, who owns membership and grants, and whether to reshape
 or retire `HISTORY_ENVIRONMENT_RECORD`. Review [independent permissions](session_environment_model.md#session-access-grouping-and-tags),
