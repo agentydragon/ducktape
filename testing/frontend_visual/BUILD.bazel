@@ -39,6 +39,12 @@ ts_library(
     ],
 )
 
+filegroup(
+    name = "visual_index_html",
+    srcs = ["assets/visual_index.html"],
+    visibility = ["//visibility:public"],
+)
+
 typed_lint_sources(
     name = "typed_lint_srcs",
     visibility = ["//visibility:public"],

@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Locator, type Page } from "playwright";
 import { publishFile } from "../../devinfra/testing/output_writer";
@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-interface Viewport {
+export interface Viewport {
   width: number;
   height: number;
   scale: number;
@@ -156,6 +156,17 @@ async function launch(scale: number) {
   return { browser, assets, root };
 }
 
+/** The harness page, or a file beside it, that `url` names on the page's own origin. */
+function harnessFile(harness: string, pageUrl: string, url: string): string | null {
+  const page = new URL(pageUrl);
+  const { origin, pathname } = new URL(url);
+  const directory = page.pathname.slice(0, page.pathname.lastIndexOf("/") + 1);
+  if (origin !== page.origin || !pathname.startsWith(directory)) return null;
+  if (pathname === page.pathname) return harness;
+  const file = join(dirname(harness), pathname.slice(directory.length));
+  return fs.existsSync(file) ? file : null;
+}
+
 /** Where to capture `clip`, in document coordinates: inside the viewport if it fits, so Playwright doesn't resize it.
  *
  * `fullPage` on a page taller than the viewport has Chromium grow the viewport for the capture. That rasters sticky
@@ -220,9 +231,13 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
     const errors: Error[] = [];
     page.on("pageerror", (e) => errors.push(e));
     page.setDefaultTimeout(15000);
+    const harness = join(root, env("HARNESS_PATH"));
+    const pageUrl = process.env.PAGE_URL;
     await page.route("**/*", (route) => {
       const url = route.request().url();
       if (url.startsWith("file:")) return route.continue();
+      const file = pageUrl && harnessFile(harness, pageUrl, url);
+      if (file) return route.fulfill({ path: file });
       errors.push(new Error("Unexpected request: " + url));
       return route.abort();
     });
@@ -231,7 +246,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       (!process.env.VISUAL_TRACE_CAPTURE_NAME || process.env.VISUAL_TRACE_CAPTURE_NAME === caseId);
     if (trace) await context.tracing.start({ screenshots: true, snapshots: true, title: caseId });
     try {
-      await page.goto(pathToFileURL(join(root, env("HARNESS_PATH"))).href);
+      await page.goto(pageUrl ?? pathToFileURL(harness).href);
       await body(
         page,
         async ({ checkpoint, label, target, include, clearHover } = {}) => {
