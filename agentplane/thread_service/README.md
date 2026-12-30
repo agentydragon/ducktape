@@ -11,7 +11,7 @@ the operator and alone can create Threads and revoke membership. Workload SVIDs 
 PolicyService. The actors `service_delegation` names, staging's Action Service, can delegate an exact live
 Identity for the Action methods.
 A Thread has at most one agent Identity. All its Sessions share authorship and edit rights.
-The [staging Action group](../../cluster/cdk8s/agentplane/staging.py) uses `caller_identity`.
+MCP Edge and Central Sampler call Threads directly under the agent Identity.
 [Actions](api/threads.proto) expose `ListThreads`, `ReadThread`, `ReadThreadMessage`,
 `PostThreadMessage` and `EditThreadMessage`. Writes take an `idempotency_key` from the caller.
 [Action provenance](../proto/delegation.proto) identifies the request and execution, without proving

@@ -101,7 +101,6 @@ py_library(
     srcs = ["egress.py"],
     deps = [
         ":egress_platform",
-        "//agentplane/action_service/api:action_service_pb2",
         "//agentplane/app/testing:client",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",

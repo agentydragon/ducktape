@@ -155,8 +155,19 @@ func (g *Group) Current(ctx context.Context) *Group {
 	return &snapshot
 }
 
+// Reflected reports whether agents invoke this group directly under their
+// own identity. The history_wait executor still offers a durable caller path.
+func (g *Group) Reflected() bool {
+	binding, ok := g.Executor.(ServiceBinding)
+	return ok && binding.Kind == action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC
+}
+
 // ResolveDirectTools updates a private snapshot, never the shared group.
 func (g *Group) ResolveDirectTools() {
+	if g.Reflected() {
+		g.DirectTools = nil
+		return
+	}
 	if g.CallerProfileID == "" {
 		return
 	}
@@ -425,6 +436,14 @@ func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[
 	for name, definition := range actions {
 		if strings.Contains(name, "__") {
 			return nil, fmt.Errorf("invalid direct Action name %q", name)
+		}
+		if group.Reflected() {
+			if group.ServiceProfileID == "" {
+				return nil, fmt.Errorf("reflected RPCs require a service profile")
+			}
+			definition.AllowedProfiles = []string{group.ServiceProfileID}
+			actions[name] = definition
+			continue
 		}
 		definition.AllowedProfiles = []string{group.CallerProfileID}
 		if group.ServiceProfileID != "" {

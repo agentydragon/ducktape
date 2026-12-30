@@ -169,7 +169,7 @@ func TestANameNoGroupOffersAsADirectToolIsAnUnknownTool(t *testing.T) {
 	}
 }
 
-func TestDirectCallPinsRegistrationWithoutRefreshingUnrelatedPeers(t *testing.T) {
+func TestLegacyCallerRPCDoesNotFallBackToSubmission(t *testing.T) {
 	catalog := proto.CloneOf(directCatalog)
 	action := catalog.ActionGroups[0].Actions[0]
 	action.AllowedProfileIds = []string{"caller", "service"}
@@ -201,7 +201,7 @@ func TestDirectCallPinsRegistrationWithoutRefreshingUnrelatedPeers(t *testing.T)
 	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"test-mcp__alpha","arguments":{}}}`
 	response := post(t, h.url(), mcpHeaders("Bearer "+callerToken), call)
 	body, err := io.ReadAll(response.Body)
-	if err != nil || reads.Load() != 1 || !submitted.Load() {
+	if err != nil || reads.Load() != 1 || submitted.Load() {
 		t.Fatalf("catalog reads %d, response %s, error %v", reads.Load(), body, err)
 	}
 }

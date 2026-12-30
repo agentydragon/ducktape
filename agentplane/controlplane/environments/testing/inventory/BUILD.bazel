@@ -20,6 +20,7 @@ go_library(
         "//agentplane/grpc/actionstatus",
         "//agentplane/grpc/discovery",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:identity_go_proto",

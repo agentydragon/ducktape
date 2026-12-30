@@ -74,23 +74,23 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 				"test-dispatcher":   actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI),
 			}
 		})
-	session, _, _ := connectExternal(t, ca, policy, actions.address, upstream, caller)
+	session, _, _ := connectExternal(t, ca, policy, actions.address, upstream, caller,
+		testToolPeer("environments", environments, peertls.EnvironmentControllerURI, environmentpb.EnvironmentService_ServiceDesc.ServiceName, callerProfile),
+		testToolPeer("sessions", dispatcherAddress, peertls.SessionDispatcherURI, dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName, callerProfile),
+	)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
 	waitForAutoApproval(t, ctx, session, callerProfile)
+	waitForDirectTool(t, ctx, session, "environments__ListEnvironments")
 
-	catalog, err := session.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The Action Service approves every Action under a caller profile without a rule, so the policy's short list does
-	// not narrow the tools: the receiving service authorizes each call.
+	catalog := waitForDirectTool(t, ctx, session, "sessions__CreateSession")
+	// The receiving service authorizes direct tools independently of the old caller policy.
 	for _, name := range []string{
 		"environments__ListEnvironments", "environments__GetEnvironment", "sessions__CreateSession",
 		"sessions__SubmitInput", "sessions__GetSession", "sessions__GetDispatch", "sessions__CancelDispatch", "sessions__InterruptTurn",
 	} {
 		if !toolListed(catalog.Tools, name) {
-			t.Fatalf("missing caller-profile tool %q in %v", name, toolNames(catalog.Tools))
+			t.Fatalf("missing direct tool %q in %v", name, toolNames(catalog.Tools))
 		}
 	}
 	definition := callToolJSON(t, session, "get_action", map[string]any{

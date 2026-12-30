@@ -52,7 +52,7 @@ func (s *Service) actionPolicy(ctx context.Context, identityUID *string, unknown
 	if refresh {
 		var wg sync.WaitGroup
 		for _, group := range s.catalog.Groups() {
-			if group.CallerProfileID != "" && group.ObservedActions == nil {
+			if !group.Reflected() && group.CallerProfileID != "" && group.ObservedActions == nil {
 				wg.Go(func() { group.Current(ctx) })
 			}
 		}

@@ -74,9 +74,15 @@ func (c Catalog) withDirectTools(bindings []*directtools.Binding) Catalog {
 		for i, action := range group.Actions {
 			if action.GetName() == binding.Name {
 				found = true
-				if !c.Ready(action) {
-					group.Actions[i] = binding.Action
+				// Reflection owns the direct tool and its arguments. The
+				// Actions watch can only add explicit service authority.
+				combined := proto.CloneOf(binding.Action)
+				for _, id := range action.GetAllowedProfileIds() {
+					if c.Profiles[id].GetMode() == pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE && id != binding.CallerProfile {
+						combined.AllowedProfileIds = append(combined.AllowedProfileIds, id)
+					}
 				}
+				group.Actions[i] = combined
 				break
 			}
 		}

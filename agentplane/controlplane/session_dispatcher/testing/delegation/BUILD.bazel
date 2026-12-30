@@ -16,6 +16,7 @@ go_library(
         "//agentplane/grpc/discovery",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/client/identitycache",

@@ -81,6 +81,9 @@ func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb
 		if direct {
 			schema["required"] = []string{"arguments"}
 			description += "\nOmit execution_profile_id to call directly as your Session Identity. To request another profile via Actions, specify its ID."
+		} else if action.GetRpcMethod() != "" {
+			schema["required"] = []string{"arguments", "execution_profile_id"}
+			description += "\nDirect RPC unavailable. Requesting Action Service authority requires an explicit execution_profile_id."
 		} else {
 			description += profileDescription(action.GetAllowedProfileIds(), profiles)
 		}
@@ -262,6 +265,11 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 			return empty, empty, err
 		}
 		return r.finishActionTool(ctx, intent, encoded)
+	}
+	// A stale tool or a failed reflection refresh must never turn a
+	// caller RPC into a submission under the sole remaining profile.
+	if kind == pb.ExecutorKind_EXECUTOR_KIND_GRPC && (profileID == nil || snapshot.Profiles[*profileID].GetMode() != pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE || !slices.Contains(action.GetAllowedProfileIds(), *profileID)) {
+		return reject("Direct RPC is unavailable. Refresh the tool list.")
 	}
 	// RecordToolIntent committed this key before any submission. A lost response is recovered
 	// by that exact key; neither approval waits nor transport failures submit another Action.

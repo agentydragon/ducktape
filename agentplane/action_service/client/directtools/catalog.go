@@ -94,7 +94,7 @@ func (b *Binding) Check(group *pb.ActionGroup) error {
 		return fmt.Errorf("conflicting executor for %s", b.Group)
 	}
 	for _, action := range group.GetActions() {
-		if action.GetName() == b.Name && (action.GetRpcMethod() != b.Path || !slices.Contains(action.GetAllowedProfileIds(), b.CallerProfile)) {
+		if action.GetName() == b.Name && action.GetRpcMethod() != b.Path {
 			return fmt.Errorf("conflicting tool bindings for %s/%s", b.Group, b.Name)
 		}
 	}

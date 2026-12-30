@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -68,10 +69,9 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err = methods.WithServiceDelegation(
-		[]string{environmentpb.EnvironmentService_ListEnvironments_FullMethodName, environmentpb.EnvironmentService_GetEnvironment_FullMethodName},
-		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
-	)
+	methods, err = methods.WithConfiguredDelegation(&delegationconfig.ServiceDelegation{
+		DirectTools: new(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: new(peertls.ActionsURI)}},
+	}, identities, &environmentpb.EnvironmentService_ServiceDesc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI})
+	methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI, peertls.MCPEdgeURI})
 	if err != nil {
 		t.Fatal(err)
 	}

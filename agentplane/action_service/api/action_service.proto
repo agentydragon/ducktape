@@ -205,7 +205,7 @@ message SubmitActionRequestRequest {
   optional string description = 5;
   // Refuse a request no policy decides instead of leaving it for an operator.
   bool decided_only = 6;
-  // Selects an allowed execution profile. One-profile Actions select it implicitly; multi-profile Actions require
+  // Selects an allowed execution profile. Reflected RPCs and multi-profile Actions require
   // this field. It is part of the envelope, not Action arguments.
   optional string execution_profile_id = 7;
   // Reject a profiled Action, including a sole implicit profile. Lets a client pin an unprofiled
@@ -879,7 +879,7 @@ message Action {
   // Status of Agentplane's tool-schema check. Missing or UNSPECIFIED never implies enforcement.
   InputSchemaValidation input_schema_validation = 7;
   // UNPROFILED means no profile declaration and preserves the Action's existing executor behavior. PROFILED means
-  // the caller must select one of allowed_profile_ids, except a sole option is selected implicitly.
+  // the caller must select one of allowed_profile_ids, except a sole option on a non-RPC Action is implicit.
   ActionProfileMode profile_mode = 8;
   // Sorted IDs returned by ListExecutionProfiles. Empty only for UNPROFILED Actions.
   repeated string allowed_profile_ids = 9;
@@ -938,7 +938,7 @@ message CallerActionPolicy {
   repeated EffectivePolicy auto_approve_if = 4;
   // Distinct (group, name, execution profile ID) combinations named by at least one rule in auto_approve_if,
   // sorted by those fields. Includes explicitly listed Actions even when absent from the catalog,
-  // plus the catalog's matching Action/profile pairs for caller_identity.
+  // plus the hand-written history wait's caller profile when configured.
   // An individual request is auto-approved only when it satisfies all conditions of a rule for that combination.
   repeated AutoApprovalCandidate auto_approval_candidates = 5;
 }

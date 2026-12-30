@@ -45,6 +45,8 @@ _ENDPOINT_BY_GROUP = {
 class WorkloadActions:
     cli: Path
     origin: str
+    sessions: str
+    history: str
 
 
 @asynccontextmanager
@@ -161,16 +163,18 @@ async def workload_actions(
             )
         )
         bound.socket.close()
-        origin = await stack.enter_async_context(
-            workload_cli_origin(
-                ca=ca,
-                ca_file=ca_file,
-                workload_uri=environment.environment_runtime_identity_uri,
-                target=target,
-                server_uri=ACTIONS_URI,
-                service_prefix="/agentplane.action_service.ActionService/",
+
+        async def route(address: str, uri: str, service: str) -> str:
+            return await stack.enter_async_context(
+                workload_cli_origin(
+                    ca=ca,
+                    ca_file=ca_file,
+                    workload_uri=environment.environment_runtime_identity_uri,
+                    target=address,
+                    server_uri=uri,
+                    service_prefix=f"/{service}/",
+                )
             )
-        )
 
         def install_cli() -> Path:
             destination = directory / "agentplane"
@@ -180,4 +184,13 @@ async def workload_actions(
             return destination
 
         cli = await asyncio.to_thread(install_cli)
-        yield WorkloadActions(cli, origin)
+        yield WorkloadActions(
+            cli,
+            await route(target, ACTIONS_URI, "agentplane.action_service.ActionService"),
+            await route(
+                dispatcher.target,
+                SESSION_DISPATCHER_URI,
+                "agentplane.runner_gateway.dispatcher.SessionDispatcherService",
+            ),
+            await route(history.read_target, HISTORY_SERVICE_URI, "agentplane.history_service.HistoryService"),
+        )

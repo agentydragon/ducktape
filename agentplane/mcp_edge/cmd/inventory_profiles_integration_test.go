@@ -16,6 +16,7 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -56,10 +57,13 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 			}
 		})
 	operator := operatorpb.NewOperatorActionServiceClient(dialSVID(t, actions.address, ca, peertls.AppURI, peertls.ActionsURI))
-	session, _, token := connectExternal(t, ca, policy, actions.address, upstream, caller)
+	session, _, token := connectExternal(t, ca, policy, actions.address, upstream, caller,
+		testToolPeer("environments", environments, peertls.EnvironmentControllerURI, environmentpb.EnvironmentService_ServiceDesc.ServiceName, callerProfile),
+	)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
 	waitForAutoApproval(t, ctx, session, callerProfile)
+	waitForDirectTool(t, ctx, session, "environments__ListEnvironments")
 
 	submit := func(profile string) string {
 		t.Helper()
@@ -79,11 +83,12 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 		}
 		return id
 	}
-	assertInventory := func(id string, want ...*identitypb.EnvironmentTarget) {
+	direct := func() *mcp.CallToolResult {
 		t.Helper()
-		result := callToolResult(t, session, "get_action_result", map[string]any{
-			"request_id": id, "wait": map[string]any{"wait_seconds": 30, "wait_until": "terminal"},
-		})
+		return callToolResult(t, session, "environments__ListEnvironments", map[string]any{"limit": 10})
+	}
+	assertInventory := func(result *mcp.CallToolResult, want ...*identitypb.EnvironmentTarget) {
+		t.Helper()
 		data, err := json.Marshal(result.StructuredContent)
 		if err != nil {
 			t.Fatal(err)
@@ -93,7 +98,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 			t.Fatalf("decode inventory: %v (%s)", err, data)
 		}
 		if len(inventory.GetItems()) != len(want) || inventory.GetNextPageToken() != "" {
-			t.Fatalf("inventory for %s: %v, want %v", id, &inventory, want)
+			t.Fatalf("inventory: %v, want %v", &inventory, want)
 		}
 		for i, target := range want {
 			if item := inventory.GetItems()[i]; item.GetName() != target.GetName() || item.GetUid() != target.GetUid() {
@@ -111,15 +116,11 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	}
 
 	foreignTarget := addEnvironment("foreign", foreign.Name)
-	assertInventory(submit(callerProfile))
+	assertInventory(direct())
 	owned := addEnvironment("owned", caller.Name)
-	id := submit(callerProfile)
-	assertInventory(id, owned)
-	if got := receipt(id); got.GetDecision().GetPolicy() == nil {
-		t.Fatalf("caller inventory did not auto-approve: %v", got)
-	}
+	assertInventory(direct(), owned)
 
-	id = submit(serviceProfile)
+	id := submit(serviceProfile)
 	pendingResult := callToolResult(t, session, "get_action_result", map[string]any{"request_id": id})
 	pending, _ := pendingResult.StructuredContent.(map[string]any)
 	if pending["state"] != "decision_pending" || len(pending) != 2 || pending["request_id"] != id {
@@ -134,7 +135,9 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	assertInventory(id, foreignTarget, owned)
+	assertInventory(callToolResult(t, session, "get_action_result", map[string]any{
+		"request_id": id, "wait": map[string]any{"wait_seconds": 30, "wait_until": "terminal"},
+	}), foreignTarget, owned)
 	if got := receipt(id); got.GetDecision().GetOperator() == nil {
 		t.Fatalf("service inventory did not record operator approval: %v", got)
 	}

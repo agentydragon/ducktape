@@ -18,7 +18,7 @@ from agentplane.env.native.testing.model_endpoint import ModelExchange
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import wait_for_history_session
-from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI
+from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, SESSIONS_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.sampler.gateway_stack import GatewayStack
@@ -28,7 +28,7 @@ from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, submission
 
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
-policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI)
+policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI, SESSIONS_URI)
 
 
 @pytest.mark.parametrize("delegated", [True])
@@ -51,11 +51,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                         "autoApprove": {
                             "exactActions": {},
                             "executionProfileId": CALLER_PROFILE,
-                            "actions": {
-                                "sessions": {"names": ["CreateSession", "SubmitInput", "GetSession", "GetDispatch"]},
-                                "history": {"names": ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents"]},
-                                "history_wait": {"names": ["wait_for_turn"]},
-                            },
+                            "actions": {"history_wait": {"names": ["wait_for_turn"]}},
                         }
                     }
                 ]
@@ -111,7 +107,16 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 await exchange.send(*response_stream([Message(answer)], model="test-model").events)
 
         async def run_cli(*arguments: str) -> str:
-            command = shlex.join(["env", f"AGENTPLANE_ACTIONS_URL={actions.origin}", str(actions.cli), *arguments])
+            command = shlex.join(
+                [
+                    "env",
+                    f"AGENTPLANE_ACTIONS_URL={actions.origin}",
+                    f"AGENTPLANE_SESSIONS_URL={actions.sessions}",
+                    f"AGENTPLANE_HISTORY_URL={actions.history}",
+                    str(actions.cli),
+                    *arguments,
+                ]
+            )
             command_id = str(uuid4())
             prompt = f"Run this CLI command: {command_id}"
             await stack.dispatcher.submit_input(parent, command_id, prompt)
@@ -144,25 +149,36 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             assert isinstance(output, str)
             return output
 
-        async def submit(
-            group: str, name: str, arguments: dict, *, state: action_service_pb2.ActionState
-        ) -> action_service_pb2.ActionRequest:
+        async def wait_for_turn(**arguments: object) -> dict:
             output = await run_cli(
                 "--json",
-                *submission(group, name, arguments, profile=CALLER_PROFILE, title="Delegate through CLI", wait=True),
+                *submission(
+                    "history_wait",
+                    "wait_for_turn",
+                    arguments,
+                    profile=CALLER_PROFILE,
+                    title="Wait for child",
+                    wait=True,
+                ),
             )
             receipts = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
             assert len(receipts) == 1, output
             receipt = Parse(receipts[0], action_service_pb2.ActionRequest())
-            assert (receipt.action.group, receipt.action.name) == (group, name)
             assert receipt.caller_identity == environment.execution_identity
-            assert receipt.state == state, receipt
-            return receipt
+            assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, receipt
+            return MessageToDict(receipt.execution.result)
 
-        async def succeeded(group: str, name: str, **arguments: object) -> dict:
-            return MessageToDict(
-                (await submit(group, name, arguments, state=action_service_pb2.ACTION_STATE_SUCCEEDED)).execution.result
-            )
+        async def rpc(group: str, name: str, *, error: str | None = None, **arguments: object) -> dict:
+            output = await run_cli("--json", "rpc", group, name, json.dumps(arguments))
+            responses = [line for line in output.splitlines() if line.startswith("{")]
+            assert len(responses) == 1, output
+            result = json.loads(responses[0])
+            assert isinstance(result, dict), output
+            if error:
+                assert result["error"]["code"] == error, output
+            else:
+                assert "error" not in result, output
+            return result
 
         for group, expected_action in (
             ("sessions", "SubmitInput"),
@@ -189,15 +205,13 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             }
 
         for session_id, harness in ((native, "HARNESS_CODEX"), (central, "HARNESS_CENTRAL_SAMPLER")):
-            denied = await succeeded("sessions", "CreateSession", **creation(session_id, harness))
-            assert denied["rpc_error"]["code"] == "PERMISSION_DENIED"
+            await rpc("sessions", "CreateSession", error="PERMISSION_DENIED", **creation(session_id, harness))
             for group, name in (("sessions", "GetSession"), ("history", "GetSessionSummary")):
-                absent = await succeeded(group, name, session_id=session_id)
-                assert absent["rpc_error"]["code"] == "NOT_FOUND"
+                await rpc(group, name, error="NOT_FOUND", session_id=session_id)
 
         await open_native(native, instructions=instructions)
-        existing = await succeeded("sessions", "GetSession", session_id=native)
-        assert existing["session"]["session_id"] == native
+        existing = await rpc("sessions", "GetSession", session_id=native)
+        assert existing["session"]["sessionId"] == native
         assert existing["session"]["identity"] == MessageToDict(environment.execution_identity)
         await manager.create_policy_set(
             "bind-child",
@@ -231,13 +245,13 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             },
         )
         await manager.wait_for_binding("bind-child", "EnvironmentReady", timeout_s=15, poll_s=0.1)
-        created = await succeeded("sessions", "CreateSession", **creation(central, "HARNESS_CENTRAL_SAMPLER"))
+        created = await rpc("sessions", "CreateSession", **creation(central, "HARNESS_CENTRAL_SAMPLER"))
         assert created["session"]["identity"] == MessageToDict(environment.execution_identity)
         retained = await stack.dispatcher.get_session(central)
         assert retained.placement.central_sampler_v1.executor_environment_uid == environment.uid
 
         async def list_turns(child: str) -> history_service_pb2.ListSessionTurnsResponse:
-            listed = await succeeded("history", "ListSessionTurns", session_id=child, limit=10)
+            listed = await rpc("history", "ListSessionTurns", session_id=child, limit=10)
             return Parse(json.dumps(listed), history_service_pb2.ListSessionTurnsResponse())
 
         for child in (native, central):
@@ -255,24 +269,18 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 command_id = str(uuid4())
 
                 expected_child = (child_input, answer, child == central)
-                child_submission = await succeeded(
+                child_submission = await rpc(
                     "sessions", "SubmitInput", session_id=child, command_id=command_id, text=child_input
                 )
-                assert child_submission["dispatch"]["session_id"] == child
-                waited = await succeeded(
-                    "history_wait",
-                    "wait_for_turn",
-                    session_id=child,
-                    after_cursor=str(listed.through_cursor),
-                    wait_seconds=30,
-                )
+                assert child_submission["dispatch"]["sessionId"] == child
+                waited = await wait_for_turn(session_id=child, after_cursor=str(listed.through_cursor), wait_seconds=30)
                 assert waited["completed"]
                 assert waited["turn"]["status"] == "TURN_STATUS_COMPLETED"
                 expected_child = None
-                dispatch = await succeeded("sessions", "GetDispatch", command_id=command_id)
-                assert dispatch["dispatch"]["session_id"] == child
-                summary = await succeeded("history", "GetSessionSummary", session_id=child)
-                assert summary["summary"]["session_id"] == child
+                dispatch = await rpc("sessions", "GetDispatch", command_id=command_id)
+                assert dispatch["dispatch"]["sessionId"] == child
+                summary = await rpc("history", "GetSessionSummary", session_id=child)
+                assert summary["summary"]["sessionId"] == child
                 expected.append(answer)
                 inputs.append((child_input, command_id))
                 listed = await list_turns(child)
@@ -281,7 +289,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 assert [turn.status for turn in turns] == [event_pb2.TURN_STATUS_COMPLETED] * len(expected)
                 # The CLI's output reaches the test through the parent's exec_command output, which
                 # Codex truncates, so the read leaves out the bulky kinds (boundary records, deltas).
-                read = await succeeded(
+                read = await rpc(
                     "history",
                     "ReadSessionEvents",
                     session_id=child,

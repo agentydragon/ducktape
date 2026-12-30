@@ -333,7 +333,7 @@
         }
        ],
        "default": null,
-       "description": "An ID returned by list_execution_profiles and allowed by this Action. Omit for an unprofiled Action or a sole allowed profile; required when the Action accepts multiple profiles."
+       "description": "An ID returned by list_execution_profiles and allowed by this Action. Required for reflected RPCs and Actions with multiple profiles. Use direct RPC tools to act as yourself. Omit for unprofiled Actions."
       }
      },
      "required": [

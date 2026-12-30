@@ -189,14 +189,14 @@ func externalPolicy(t *testing.T, ca *transporttesting.CA) *policyservice.Fixtur
 }
 
 func connectExternal(t *testing.T, ca *transporttesting.CA, policy *policyservice.Fixture, actionAddress string,
-	upstream *oidcUpstream, identity auth.Identity,
+	upstream *oidcUpstream, identity auth.Identity, peers ...*peertlsconfig.ToolPeer,
 ) (*mcp.ClientSession, connection_servicepb.ConnectionServiceClient, string) {
 	t.Helper()
 	edgeDB := integrationDatabase.Clone(t)
 	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
 		t.Fatal(err)
 	}
-	edgeURL, rpcAddress := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
+	edgeURL, rpcAddress := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream, peers...)
 	appConn := dialSVID(t, rpcAddress, ca, peertls.AppURI, peertls.MCPEdgeURI)
 	connectionClient := connection_servicepb.NewConnectionServiceClient(appConn)
 	operatorToken, err := upstream.token(operatorSubject, operatorAudience, operatorAudience)
@@ -551,7 +551,7 @@ func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, 
 
 func startEdge(
 	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, actionAddress string,
-	upstream *oidcUpstream,
+	upstream *oidcUpstream, peers ...*peertlsconfig.ToolPeer,
 ) (string, string) {
 	t.Helper()
 	grpcListener := listenertest.Loopback(t)
@@ -578,6 +578,7 @@ func startEdge(
 	t.Cleanup(docs.Close)
 	c := config{
 		settings: &mcpedgeconfig.Settings{
+			ToolPeers:  peers,
 			ActionsTls: clientTLSSettings(transporttesting.ClientTLS(serving, peertls.MCPEdgeURI, peertls.ActionsURI)),
 			Rpc: &listenerconfig.Listener{
 				ListenAddress: proto.String(grpcListener.Addr().String()),
@@ -738,6 +739,24 @@ func authorizationFetcher(
 
 func withOperator(ctx context.Context, bearer string) context.Context {
 	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+bearer)
+}
+
+func testToolPeer(group, target, uri, service, profile string) *peertlsconfig.ToolPeer {
+	return &peertlsconfig.ToolPeer{Group: &group, Target: &target, ServerUri: &uri, Service: &service, CallerProfileId: &profile}
+}
+
+func waitForDirectTool(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string) *mcp.ListToolsResult {
+	t.Helper()
+	for {
+		catalog, err := session.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatalf("waiting for %s: %v", name, err)
+		}
+		if toolListed(catalog.Tools, name) {
+			return catalog
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func toolListed(tools []*mcp.Tool, name string) bool {
