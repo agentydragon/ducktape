@@ -19,9 +19,8 @@ class ConsoleConfigFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     access_profiles: list[AccessProfile] = Field(min_length=1)
-    # CLEANUP(added 2026-11-07): Unused. Once every haku-console Pod runs an image where this is
-    #   optional, stop setting it in cluster/cdk8s/haku/console_config.py; remove it here once every
-    #   Pod reads a ConfigMap without it, because images reject unknown keys.
+    # CLEANUP(added 2026-11-07): Unused. Remove it once every haku-console Pod reads a ConfigMap
+    #   without it, because images reject unknown keys.
     default_access_profile_id: str | None = None
 
     @model_validator(mode="after")
