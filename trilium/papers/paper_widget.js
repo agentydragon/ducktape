@@ -146,9 +146,6 @@ Existing topics:
       topicTitleToIdMap.set(topicNote.title.toLowerCase(), topicNote.noteId);
     }
 
-    // TODO: for each topic, add a button to add relation.
-    // sort in order: 1. recommended topics in that order, 2. not
-    // recommended. click -> add topic relation.
     this.$suggestedTopics.empty();
     const alreadyDisplayed = new Set();
     for (const topicTitle of jsonObject) {
@@ -194,7 +191,7 @@ Existing topics:
     }
   }
 
-  // TODO: show other topics, allow for adding
+  // TODO: show the topics that were not suggested, allow adding them
 
   async entitiesReloadedEvent({ loadResults }) {
     if (

@@ -187,8 +187,6 @@ def sync():
         should_exist[paper.arxiv_id] = paper
     print(f"no arxiv id: {len(no_arxiv_id)}")
     # TODO: split apart stuff I finished reading / did not finish reading
-    # TODO: Existing papers: make sure their name is correct according to priority.
-    # (for now leaving at existing priority)
 
     # Rename existing ones:
     for arxiv_id, paper in (t := tqdm(should_exist.items())):
