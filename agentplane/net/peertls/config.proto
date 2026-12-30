@@ -36,7 +36,7 @@ message ToolPeer {
   string service = 3 [(buf.validate.field).required = true];
   string group = 4 [(buf.validate.field).required = true];
   reserved 5;
-  reserved "caller_profile_id";
+  reserved caller_profile_id;
 }
 
 // A service's `policy_service` block: PolicyService over mutual TLS with the service's SVID.
