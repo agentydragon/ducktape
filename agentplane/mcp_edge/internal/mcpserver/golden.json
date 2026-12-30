@@ -5874,7 +5874,10 @@
       },
       "title": "Direct tool call",
       "decidedOnly": true,
-      "requireUnprofiled": true
+      "requireUnprofiled": true,
+      "directTool": {
+       "executorKind": "EXECUTOR_KIND_MCP"
+      }
      },
      "response": {
       "actionRequest": {
@@ -6089,7 +6092,10 @@
       "arguments": {},
       "title": "Direct tool call",
       "decidedOnly": true,
-      "requireUnprofiled": true
+      "requireUnprofiled": true,
+      "directTool": {
+       "executorKind": "EXECUTOR_KIND_POD"
+      }
      },
      "response": {
       "actionRequest": {
@@ -6234,7 +6240,10 @@
       "arguments": {},
       "title": "Direct tool call",
       "decidedOnly": true,
-      "requireUnprofiled": true
+      "requireUnprofiled": true,
+      "directTool": {
+       "executorKind": "EXECUTOR_KIND_POD"
+      }
      },
      "response": {
       "actionRequest": {
@@ -6394,7 +6403,10 @@
       "arguments": {},
       "title": "Direct tool call",
       "decidedOnly": true,
-      "requireUnprofiled": true
+      "requireUnprofiled": true,
+      "directTool": {
+       "executorKind": "EXECUTOR_KIND_POD"
+      }
      },
      "response": {
       "actionRequest": {
@@ -6528,7 +6540,10 @@
       "arguments": {},
       "title": "Direct tool call",
       "decidedOnly": true,
-      "requireUnprofiled": true
+      "requireUnprofiled": true,
+      "directTool": {
+       "executorKind": "EXECUTOR_KIND_MCP"
+      }
      },
      "code": "PERMISSION_DENIED",
      "message": "test-binding: lists test-mcp/alpha only; test reason é"
@@ -6566,7 +6581,10 @@
       },
       "title": "Direct tool call",
       "decidedOnly": true,
-      "requireUnprofiled": true
+      "requireUnprofiled": true,
+      "directTool": {
+       "executorKind": "EXECUTOR_KIND_MCP"
+      }
      },
      "code": "INVALID_ARGUMENT",
      "message": "arguments do not match the advertised Action schema"
@@ -6604,7 +6622,10 @@
       },
       "title": "Direct tool call",
       "decidedOnly": true,
-      "requireUnprofiled": true
+      "requireUnprofiled": true,
+      "directTool": {
+       "executorKind": "EXECUTOR_KIND_MCP"
+      }
      },
      "code": "UNAVAILABLE",
      "message": "ActionGroup is temporarily unavailable"
