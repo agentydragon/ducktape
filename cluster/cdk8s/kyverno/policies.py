@@ -98,7 +98,9 @@ def require_gitops_chart(app: App) -> Chart:
         # Authentik (creates outpost Deployments from provider CRs)
         ("authentik", "authentik"),
         # Stakater Reloader (triggers rolling restarts on secret changes)
-        ("reloader-reloader", "kube-system"),
+        # Reloader runs in its own `reloader` namespace (cluster/cdk8s/reloader.py),
+        # not kube-system; the exemption must name the SA's actual namespace.
+        ("reloader-reloader", "reloader"),
         # Piraeus reconciles GitOps-managed storage CRs into satellite DaemonSets.
         ("piraeus-operator", "piraeus-datastore"),
     ]
