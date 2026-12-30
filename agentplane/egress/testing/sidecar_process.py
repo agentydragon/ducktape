@@ -73,7 +73,6 @@ async def sidecar_process(
     workload_routes: Mapping[str, WorkloadRoute] = MappingProxyType({}),
     platform_routes: Mapping[str, PlatformRoute] = MappingProxyType({}),
     postgres_listener_host: str = "127.0.0.1",
-    extra_settings: Mapping[str, object] = MappingProxyType({}),
 ) -> AsyncIterator[SidecarProcess]:
     with ExitStack() as listeners, TemporaryDirectory(prefix="egress-sidecar-") as directory:
         sidecar = SidecarProcess(
@@ -96,9 +95,7 @@ async def sidecar_process(
         )
         settings_path = Path(directory) / "settings.yaml"
         protovalidate.validate(settings)
-        settings_values = MessageToDict(settings, preserving_proto_field_name=True)
-        settings_values.update(extra_settings)
-        settings_path.write_text(yaml.safe_dump(settings_values))
+        settings_path.write_text(yaml.safe_dump(MessageToDict(settings, preserving_proto_field_name=True)))
         readiness = sidecar.readiness_listener
         async with go_process(
             _BINARY,

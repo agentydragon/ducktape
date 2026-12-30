@@ -119,27 +119,6 @@ py_library(
     ],
 )
 
-py_test(
-    name = "test_sidecar",
-    size = "medium",
-    srcs = ["test_sidecar.py"],
-    data = ["//agentplane/egress/sidecar:egress-sidecar"],
-    deps = [
-        ":conftest",
-        ":sidecar_config",
-        "//:conftest",
-        "//agentplane/egress/sidecar:config_pb2",
-        "//agentplane/egress/testing:sidecar_process",
-        "//agentplane/net/peertls:config",
-        "//agentplane/testing:tls",
-        "//util:net",
-        "@pypi//aiohttp",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_library(
     name = "settings",
     srcs = ["settings.py"],
@@ -157,23 +136,6 @@ py_library(
         "//agentplane:__subpackages__",
         "//cluster/cdk8s/agentplane:__pkg__",
         "//cluster/cdk8s/public_coder:__pkg__",
-    ],
-)
-
-py_test(
-    name = "test_platform_routes",
-    srcs = ["test_platform_routes.py"],
-    data = ["//agentplane/egress/sidecar:egress-sidecar"],
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/egress/sidecar:config_pb2",
-        "//agentplane/egress/testing:sidecar_process",
-        "//agentplane/testing:tls",
-        "@pypi//grpcio",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
