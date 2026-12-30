@@ -192,6 +192,14 @@ async def test_lazy_scoped_evidence_and_native_expansion(
             headers=operator_auth,
         )
         assert [row["cursor"] for row in forward.json()["observations"]] == ["7", "8", "9"]
+        between = await rpc(
+            client,
+            "history",
+            "ReadSessionObservations",
+            observations_request(after_cursor=3, before_cursor=7),
+            headers=operator_auth,
+        )
+        assert [row["cursor"] for row in between.json()["observations"]] == ["4", "5", "6"]
         first_archive = await rpc(
             client,
             "history",
@@ -205,7 +213,6 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         )
         assert empty_archive.json().get("observations", []) == []
         invalid_bounds: tuple[dict[str, object], ...] = (
-            {"sessionId": str(session_id), "beforeCursor": "7", "afterCursor": "3"},
             {"sessionId": str(session_id), "beforeCursor": "-1"},
             {"sessionId": str(session_id), "beforeCursor": str(2**64)},
             {"sessionId": str(session_id), "limit": 0},

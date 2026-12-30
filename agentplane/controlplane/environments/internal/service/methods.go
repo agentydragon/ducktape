@@ -20,6 +20,7 @@ type Callers struct {
 	Operators          []string
 	WakeExecutors      []string
 	StoragePoolWriters []string
+	IdentityBinders    []string
 }
 
 // Methods admits workload Identities only for inventory, runtime diagnostics and resume.
@@ -62,6 +63,12 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	deleters, err := auth.Services(slices.Compact(deleteServices))
 	if err != nil {
 		return nil, fmt.Errorf("environment deleters: %w", err)
+	}
+	binderServices := slices.Concat(c.Managers, c.IdentityBinders)
+	slices.Sort(binderServices)
+	binders, err := auth.Services(slices.Compact(binderServices))
+	if err != nil {
+		return nil, fmt.Errorf("Identity binders: %w", err)
 	}
 	poolServices := slices.Concat(c.Managers, c.StoragePoolWriters)
 	slices.Sort(poolServices)
@@ -109,7 +116,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                 deleters,
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:          managers,
 		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:         managers,
-		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            managers,
+		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            binders,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 create,
 		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName:                 poolManagers,
 		environmentpb.EnvironmentService_GetStoragePool_FullMethodName:                    poolReaders,

@@ -501,14 +501,11 @@ func TestSignedOIDCLoginUsesPKCEAndRotatesCookie(t *testing.T) {
 		t.Fatalf("authorization parameters = %v, want state, nonce, and S256 PKCE", query)
 	}
 	pendingID := cookieRowID(t, f.auths[0], pendingCookie)
-	var payloadText string
-	if err := f.dbs[0].QueryRowContext(t.Context(), `SELECT payload::text FROM operator_browser_session WHERE id=$1`, pendingID).Scan(&payloadText); err != nil {
-		t.Fatal(err)
+	stored, err := f.auths[0].store.Read(t.Context(), session.ID(pendingID))
+	if err != nil || stored == nil {
+		t.Fatalf("pending session = %v, %v", stored, err)
 	}
-	var pending map[string]session.Attempt
-	if err := json.Unmarshal([]byte(payloadText), &pending); err != nil {
-		t.Fatal(err)
-	}
+	pending := stored.PendingLogins
 	attempt, exists := pending[query.Get("state")]
 	if len(pending) != 1 || !exists || attempt.Nonce != query.Get("nonce") || !validPKCE(attempt.CodeVerifier, query.Get("code_challenge")) {
 		t.Fatalf("stored pending login = %+v, want provider-bound nonce and verifier", pending)

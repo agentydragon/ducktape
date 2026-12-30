@@ -193,6 +193,7 @@ func New(
 		Deleters:                sets.New(settings.GetServiceDeleters()...),
 		WakeExecutors:           sets.New(settings.GetWakeExecutors()...),
 		StoragePoolWriters:      sets.New(settings.GetStoragePoolWriters()...),
+		IdentityBinders:         sets.New(settings.GetIdentityBinders()...),
 		MinimumIdleSuspendAfter: settings.GetMinimumIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {
@@ -215,6 +216,7 @@ func New(
 		Operators:          settings.GetServiceOperators(),
 		WakeExecutors:      settings.GetWakeExecutors(),
 		StoragePoolWriters: settings.GetStoragePoolWriters(),
+		IdentityBinders:    settings.GetIdentityBinders(),
 	}.Methods(svids)
 	if err != nil {
 		return nil, err

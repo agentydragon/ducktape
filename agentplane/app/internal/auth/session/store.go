@@ -7,11 +7,14 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pendingloginpb "github.com/agentydragon/ducktape/agentplane/app/internal/auth/session/pendinglogin"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -22,11 +25,12 @@ const SessionUpdatesChannel = "agentplane_operator_sessions"
 // ID is the one-way database key for a signed browser-session handle.
 type ID string
 
-// Attempt is the app-owned state for one authorization-code flow, persisted with the session.
+// Attempt is the app-owned state for one authorization-code flow, persisted with the session as a
+// pendingloginpb.PendingLogin.
 type Attempt struct {
-	Nonce        string    `json:"nonce"`
-	CodeVerifier string    `json:"code_verifier"`
-	ExpiresAt    time.Time `json:"expires_at"`
+	Nonce        string
+	CodeVerifier string
+	ExpiresAt    time.Time
 }
 
 // Tokens are the provider tokens persisted for a logged-in browser session.
@@ -137,12 +141,13 @@ func decodeSession(saved sqlcdb.GetSessionRow, err error) (*Record, error) {
 		return nil, err
 	}
 	row := Record{ID: ID(saved.ID), ExpiresAt: saved.ExpiresAt, AbsoluteExpiresAt: saved.AbsoluteExpiresAt}
-	payload := saved.Payload
-	if err := json.Unmarshal([]byte(payload), &row.PendingLogins); err != nil {
-		return nil, fmt.Errorf("decode browser session payload: %w", err)
+	var pending pendingloginpb.PendingLogins
+	if err := proto.Unmarshal(saved.PendingLogins, &pending); err != nil {
+		return nil, fmt.Errorf("decode pending logins of browser session: %w", err)
 	}
-	if row.PendingLogins == nil {
-		row.PendingLogins = map[string]Attempt{}
+	row.PendingLogins = make(map[string]Attempt, len(pending.GetByState()))
+	for state, attempt := range pending.GetByState() {
+		row.PendingLogins[state] = Attempt{Nonce: attempt.GetNonce(), CodeVerifier: attempt.GetCodeVerifier(), ExpiresAt: attempt.GetExpiresAt().AsTime()}
 	}
 	if saved.OperatorIssuer != nil {
 		row.Login = &Login{Issuer: *saved.OperatorIssuer}
@@ -165,13 +170,23 @@ func decodeSession(saved sqlcdb.GetSessionRow, err error) (*Record, error) {
 	return &row, nil
 }
 
+func encodePendingLogins(attempts map[string]Attempt) ([]byte, error) {
+	pending := &pendingloginpb.PendingLogins{ByState: make(map[string]*pendingloginpb.PendingLogin, len(attempts))}
+	for state, attempt := range attempts {
+		pending.ByState[state] = &pendingloginpb.PendingLogin{
+			Nonce: attempt.Nonce, CodeVerifier: attempt.CodeVerifier, ExpiresAt: timestamppb.New(attempt.ExpiresAt),
+		}
+	}
+	return proto.Marshal(pending)
+}
+
 // Create inserts a pending browser session and returns its opaque cookie handle.
 func (s *Store) Create(ctx context.Context, payload map[string]Attempt, absolute time.Time) (string, error) {
 	handle, err := newHandle()
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(payload)
+	pending, err := encodePendingLogins(payload)
 	if err != nil {
 		return "", err
 	}
@@ -183,7 +198,7 @@ func (s *Store) Create(ctx context.Context, payload map[string]Attempt, absolute
 		ID:                string(IDForHandle(handle)),
 		ExpiresAt:         deadline,
 		AbsoluteExpiresAt: absolute,
-		Payload:           data,
+		PendingLogins:     pending,
 	})
 	if err != nil {
 		return "", err
@@ -212,7 +227,7 @@ func (s *Store) CompleteLogin(ctx context.Context, pendingID ID, payload map[str
 	if err != nil {
 		return "", false, err
 	}
-	data, err := json.Marshal(payload)
+	pending, err := encodePendingLogins(payload)
 	if err != nil {
 		return "", false, err
 	}
@@ -232,7 +247,7 @@ func (s *Store) CompleteLogin(ctx context.Context, pendingID ID, payload map[str
 		ID:                   string(IDForHandle(handle)),
 		ExpiresAt:            deadline,
 		AbsoluteExpiresAt:    absolute,
-		Payload:              data,
+		PendingLogins:        pending,
 		OperatorIssuer:       &login.Issuer,
 		OperatorSubject:      &login.Subject,
 		OperatorUsername:     &login.Username,
@@ -290,11 +305,11 @@ func (s *Store) SavePending(ctx context.Context, id ID, before, after map[string
 		}
 		return false, nil
 	}
-	data, err := json.Marshal(merged)
+	pending, err := encodePendingLogins(merged)
 	if err != nil {
 		return false, err
 	}
-	if err := sqlcdb.New(tx).SetPayload(ctx, string(id), data); err != nil {
+	if err := sqlcdb.New(tx).SetPendingLogins(ctx, string(id), pending); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

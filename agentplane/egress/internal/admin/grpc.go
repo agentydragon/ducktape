@@ -146,6 +146,9 @@ func (s *Service) ListDecisions(ctx context.Context, request *egressadminpb.List
 	if err != nil {
 		return nil, err
 	}
+	if err := requireReadable(ctx, subject); err != nil {
+		return nil, err
+	}
 	records, err := s.decisions.Recent(ctx, subject)
 	if err != nil {
 		return nil, historyFailure(err)
@@ -287,6 +290,25 @@ func windowChange(previous, current []*egressadminpb.Decision) windowUpdate {
 		}
 	}
 	return update
+}
+
+// requireReadable admits a service peer to every subject's decisions and a delegated Identity to its own.
+func requireReadable(ctx context.Context, subject decision.Subject) error {
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return err
+	}
+	switch caller := admission.(type) {
+	case auth.ServiceAdmission:
+		return nil
+	case auth.DelegatedServiceIdentityAdmission:
+		if own, ok := subject.(decision.Identity); ok && own.UID == caller.EffectiveCaller.UID {
+			return nil
+		}
+		return status.Error(codes.PermissionDenied, "an Identity reads only its own decisions")
+	default:
+		return status.Error(codes.PermissionDenied, "decisions caller is not admitted")
+	}
 }
 
 // subjectOf is the decisions' subject the filter selects; nil selects the refusals that never

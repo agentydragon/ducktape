@@ -454,7 +454,7 @@ sends no bearer; `GetHealth` does not. `Watch` is not served.
 
 Every `EgressAdminService` call authenticates an exact service SPIFFE ID from `admin_grpc_service_callers`
 over mTLS before reading anything, and `EgressAdminService` is mounted only when that list is nonempty
-(<SPEC.md> § Decisions). The health service is always mounted. On shutdown the server ends the open
+(<SPEC.md> § Decisions). Its Action methods also admit a delegated Identity (<SPEC.md> § Actions). The health service is always mounted. On shutdown the server ends the open
 watches, then stops gracefully: other calls in flight finish within the drain deadline.
 See <../docs/grpc_services.md>.
 

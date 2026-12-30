@@ -1,0 +1,19 @@
+syntax = "proto3";
+// PendingLogins is stored in operator_browser_session.pending_logins.
+package agentplane.app.session;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/app/internal/auth/session/pendinglogin;pendingloginpb";
+
+// The authorization-code flows a browser session has started and not finished.
+message PendingLogins {
+  // By the flow's OAuth state.
+  map<string, PendingLogin> by_state = 1;
+}
+
+message PendingLogin {
+  string nonce = 1;
+  string code_verifier = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
