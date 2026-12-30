@@ -1,4 +1,5 @@
 .agentplane-icon-with-badges {
+  --badge-outline: 0.75px;
   /* Badges hug the bottom of the glyph; their width does not push the label away. */
   position: relative;
   display: inline-flex;
@@ -35,7 +36,8 @@
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  -webkit-text-stroke: 1.5px var(--mantine-color-body);
+  /* Half the stroke sits behind the text fill. */
+  -webkit-text-stroke: calc(2 * var(--badge-outline)) var(--mantine-color-body);
   paint-order: stroke fill;
 }
 
@@ -46,8 +48,17 @@
   display: inline-flex;
   transform: translateY(-50%);
   color: var(--mantine-color-text);
-  background: var(--mantine-color-body);
-  border-radius: 50%;
+}
+
+/* Outline the unread dot and icon silhouettes without replacing the strokes that draw SVG glyphs. */
+.agentplane-icon-upper-start,
+.agentplane-icon-upper-end,
+:is(.agentplane-icon-lower-start, .agentplane-icon-lower-end) svg {
+  --reverse: calc(-1 * var(--badge-outline));
+  filter: drop-shadow(var(--badge-outline) 0 var(--mantine-color-body))
+    drop-shadow(var(--reverse) 0 var(--mantine-color-body))
+    drop-shadow(0 var(--badge-outline) var(--mantine-color-body))
+    drop-shadow(0 var(--reverse) var(--mantine-color-body));
 }
 
 /* A corner glyph is the size of the badge digits, not of the text the mark sits in (icon_size.css). */

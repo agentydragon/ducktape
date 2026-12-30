@@ -519,7 +519,8 @@ The browser watches summaries in batches and opens a detail watch for the visibl
 
 The Environment status icon in the sidebar, Environment list, and Environment header has a fixed-width slot so warnings do not shift names.
 Its lower-right corner shows a red memory stick for low memory and a red disk for low space or inodes when the Environments service reports resource pressure.
-Notification counts are colored, outlined digits with no background.
+Corner badges use a page-colored outline that follows the shape of the icon, unread dot, or notification digits.
+Notification counts are colored digits with no background.
 Hover or open the icon for the lifecycle headline, a brief readiness explanation, and at most two active resource warnings (critical first). A ready Environment without warnings shows only workspace disk usage when available. Warning rows mark affected resources with red icons. Pin the preview to reveal the Open Status link for the full conditions, containers, and readings. Memory, disk space, and inodes all show the percentage used.
 The Environment list also spells out the warnings beside status. The Status tab shows
 per-container RAM and backing filesystem bytes and inodes with sample age. An absent or
