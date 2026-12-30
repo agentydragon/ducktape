@@ -15,6 +15,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
+
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/reflection"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -427,5 +436,71 @@ func TestSessionToolSchemaPreservesCatalogAndRequiredNames(t *testing.T) {
 		if proto.Equal(got, original) != slices.Contains(required, any("name")) {
 			t.Errorf("CreateSession: expected only optional names to be removed, got %v", got)
 		}
+	}
+}
+
+type readPeer struct {
+	pb.UnimplementedActionServiceServer
+}
+
+func (readPeer) QueryActionRequests(context.Context, *pb.QueryActionRequestsRequest) (*pb.QueryActionRequestsResponse, error) {
+	return &pb.QueryActionRequestsResponse{}, nil
+}
+
+type writePeer struct {
+	threadspb.UnimplementedThreadServiceServer
+	calls atomic.Int32
+}
+
+func (p *writePeer) PostThreadMessage(context.Context, *threadspb.PostThreadMessageRequest) (*threadspb.PostThreadMessageResponse, error) {
+	p.calls.Add(1)
+	return nil, status.Error(codes.PermissionDenied, "not a participant")
+}
+
+func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
+	server := grpc.NewServer()
+	pb.RegisterActionServiceServer(server, readPeer{})
+	writer := new(writePeer)
+	threadspb.RegisterThreadServiceServer(server, writer)
+	reflection.Register(server)
+	target := grpcserver.Serve(t, server)
+	hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{{Group: proto.String("actions"), CallerProfileId: proto.String("self"), Service: proto.String(pb.ActionService_ServiceDesc.ServiceName), Target: &target}, {Group: proto.String("threads"), CallerProfileId: proto.String("self"), Service: proto.String(threadspb.ThreadService_ServiceDesc.ServiceName), Target: &target}}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hosts.Close()
+	var calls atomic.Int32
+	core := &fakeCore{unary: func(context.Context, string, proto.Message) (proto.Message, error) {
+		calls.Add(1)
+		return nil, status.Error(codes.Unavailable, "catalog offline")
+	}}
+	session := newHarness(t, core, Options{MaxWaitSeconds: 30, Reflected: hosts, ToolContext: func(ctx context.Context) (context.Context, error) { return ctx, nil }}).connect(t, callerToken)
+	deadline := time.Now().Add(10 * time.Second)
+	for len(hosts.Bindings()) < 6 {
+		if time.Now().After(deadline) {
+			t.Fatal("reflection did not populate the cold catalog")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	const name = "actions__QueryActionRequests"
+	listed, err := session.ListTools(t.Context(), nil)
+	if err != nil || !slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == name }) {
+		t.Fatalf("list: %v, %v", listed, err)
+	}
+	before := calls.Load()
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{}})
+	if err != nil || result.IsError || before == 0 || calls.Load() != before {
+		t.Fatalf("result=%v err=%v catalog calls %d -> %d", result, err, before, calls.Load())
+	}
+
+	const post = "threads__PostThreadMessage"
+	if !slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
+		return tool.Name == post && tool.Annotations != nil && !tool.Annotations.ReadOnlyHint
+	}) {
+		t.Fatal("missing reflected write or incorrect read-only hint")
+	}
+	result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: post, Arguments: map[string]any{"thread_id": "a57ce162-f3ee-4c1c-ab10-1187e10ae123", "idempotency_key": "one", "body": "hello"}})
+	if err != nil || !result.IsError || writer.calls.Load() != 1 || calls.Load() != before {
+		t.Fatalf("denied write: %v error=%v receiver=%d Actions=%d -> %d", result, err, writer.calls.Load(), before, calls.Load())
 	}
 }

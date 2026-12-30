@@ -14,6 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
+	"google.golang.org/grpc/credentials"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
@@ -189,7 +192,21 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 	if err != nil {
 		return nil, err
 	}
+	var reflected *directtools.Hosts
+	if len(c.settings.GetToolPeers()) > 0 {
+		reflected, err = directtools.Open(ctx, c.settings.GetToolPeers(), func(uri string) (credentials.TransportCredentials, error) {
+			tls := peertls.ClientTLSFromConfig(c.settings.GetActionsTls())
+			tls.ServerURI = uri
+			return tls.Credentials()
+		})
+		if err != nil {
+			_ = connection.Close()
+			return nil, err
+		}
+		context.AfterFunc(ctx, reflected.Close)
+	}
 	mcp := mcpserver.NewHandler(action_servicepb.NewActionServiceClient(connection), authority.VerifyBearer, mcpserver.Options{
+		Reflected: reflected, ToolContext: client.ToolContext,
 		MaxWaitSeconds: c.maxWait().Seconds(), DirectWaitSeconds: c.directWait().Seconds(), DocsURL: c.settings.GetDocsUrl(), DocsTimeout: c.docsTimeout(),
 		ResourceMetadataURL: authority.ResourceMetadataURL(), Logger: slog.Default(),
 	})

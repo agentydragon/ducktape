@@ -214,6 +214,69 @@ _SERVICE_GROUPS = {
 }
 
 
+def _endpoints(
+    env: Environment, history: ServiceRef, dispatcher: ServiceRef, egress: ServiceRef
+) -> dict[str, tuple[ServiceRef, str]]:
+    return {
+        _SESSIONS_ENDPOINT: (dispatcher, SESSION_DISPATCHER_URI),
+        _HISTORY_ENDPOINT: (history, HISTORY_SERVICE_URI),
+        _THREADS_ENDPOINT: (threads.service(env.namespace), THREADS_URI),
+        _ACTIONS_ENDPOINT: (service(env.namespace), ACTIONS_URI),
+        _POLICY_ENDPOINT: (policy_controller.tls_service(env.namespace), POLICY_CONTROLLER_URI),
+        _EGRESS_ENDPOINT: (egress, EGRESS_PROXY_URI),
+    }
+
+
+def configure_tools(
+    scope: Construct, env: Environment, history: ServiceRef, dispatcher: ServiceRef, egress: ServiceRef
+) -> tuple[peertls_config_pb2.ToolPeer, ...]:
+    """Pin both hosts to the same services and caller profiles as Actions."""
+    endpoints = _endpoints(env, history, dispatcher, egress)
+    groups = configured_service_action_groups(env)
+    peers = []
+    used: set[str] = set()
+    for key, props in groups.items():
+        if key == HISTORY_WAIT_GROUP:
+            continue
+        endpoint = _SERVICE_GROUPS[key][2]
+        target, uri = endpoints[endpoint]
+        peers.append(
+            peertls_config_pb2.ToolPeer(
+                group=key,
+                service=SERVICE_BY_GROUP[key],
+                target=target.authority,
+                server_uri=uri,
+                caller_profile_id=props.caller_profile_id,
+            )
+        )
+        if endpoint != _ACTIONS_ENDPOINT:
+            used.add(endpoint)
+    clients = {"mcp-edge": Pods.for_app(namespace=env.namespace, name="mcp-edge")}
+    if env.central_sampler is not None and env.central_sampler.actions is not None:
+        clients[central_sampler.NAME] = central_sampler.pods(env.namespace)
+    for endpoint in sorted(used):
+        target, _ = endpoints[endpoint]
+        name = f"rpc-tool-{endpoint}"
+        NetworkPolicy(
+            scope,
+            name,
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            endpoint_selector=target.pods.selector,
+            ingress=[pods.admit(target.pod_port) for pods in clients.values()],
+        )
+    if used:
+        for client, pods in clients.items():
+            name = f"rpc-tool-client-{client}"
+            NetworkPolicy(
+                scope,
+                name,
+                metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+                endpoint_selector=pods.selector,
+                egress=[endpoints[key][0].egress() for key in sorted(used)],
+            )
+    return tuple(peers)
+
+
 def _service_action_groups(groups: Mapping[str, ServiceActionGroupProps]) -> dict[str, config_pb2.ActionGroup]:
     """Each group offers every Action under both of its profiles."""
     description = "Uses the authority selected for the Action. See its allowed execution profiles."
@@ -293,14 +356,7 @@ class Actions(Construct):
 
         props = env.actions
         service_groups = _service_action_groups(configured_service_action_groups(env))
-        endpoints = {
-            _SESSIONS_ENDPOINT: (dispatcher, SESSION_DISPATCHER_URI),
-            _HISTORY_ENDPOINT: (history, HISTORY_SERVICE_URI),
-            _THREADS_ENDPOINT: (threads.service(env.namespace), THREADS_URI),
-            _ACTIONS_ENDPOINT: (self.service, ACTIONS_URI),
-            _POLICY_ENDPOINT: (policy_controller.tls_service(env.namespace), POLICY_CONTROLLER_URI),
-            _EGRESS_ENDPOINT: (egress, EGRESS_PROXY_URI),
-        }
+        endpoints = _endpoints(env, history, dispatcher, egress)
         web_push = (
             config_pb2.WebPush(
                 subject=props.web_push.subject,

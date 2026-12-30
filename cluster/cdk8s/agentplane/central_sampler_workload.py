@@ -22,6 +22,7 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from google.protobuf import duration_pb2
 
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI, RUNTIME_PROXY_URI, SESSIONS_URI
 from agentplane.proto import database_pool_pb2
 from agentplane.sampler import config_pb2
@@ -63,6 +64,7 @@ class CentralSampler(Construct):
         env: Environment,
         *,
         database_url: EnvValue,
+        tool_peers: tuple[peertls_config_pb2.ToolPeer, ...] = (),
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
     ) -> None:
@@ -134,6 +136,8 @@ class CentralSampler(Construct):
         )
         for group, routes in props.context_compatibility_route_groups.items():
             settings.context_compatibility_route_groups[group].routes.extend(routes)
+        if props.actions is not None:
+            settings.actions.tool_peers.extend(tool_peers)
         settings_file = SettingsFile(
             self,
             "settings",
