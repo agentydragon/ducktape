@@ -182,12 +182,13 @@ jobs:
           --repo "$HISTORY" --tar-dir "$RUNNER_TEMP/rendered" --verify-committed
           pull-request --repository "$GITHUB_REPOSITORY" --number "$NUMBER" --head-source "$SOURCE_COMMIT"
 
-      # After publishing: a schema catalog outage must not hold back a deploy.
+      # After publishing: a schema catalog outage must not hold back a deploy. Only the
+      # generator's output: the pre-commit hook validates the hand-written files on `devel`.
       - name: Validate the rendered manifests against their schemas
         run: |
           tree=$(mktemp -d)
           tar -xf "$RUNNER_TEMP/rendered/rendered-$SOURCE_COMMIT.tar" -C "$tree"
-          find "$tree"/cluster/{k8s,generated,parked} -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 |
+          find "$tree"/cluster/{k8s,generated,parked} -type f -name '*.k8s.yaml' -print0 |
             xargs -0 cluster/kubeconform.sh
 
   # The one check to require. A skipped job passes a required check, so requiring

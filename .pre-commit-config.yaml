@@ -219,12 +219,25 @@ repos:
         stages: [prepare-commit-msg]
 
       # Kubernetes manifest validation of changed hand-written files. The render job runs the
-      # same script on the whole rendered tree, generated manifests included.
+      # same script on the generator's output, which is not committed.
       - id: kubeconform
         name: kubeconform (cluster)
         language: system
         entry: cluster/kubeconform.sh
-        files: ^cluster/(k8s|generated|parked)/.*\.(yaml|yml)$
+        files: ^cluster/(k8s|parked)/.*\.(yaml|yml)$
+        exclude: |
+          (?x)^(
+            # kustomize config files (kustomize.config.k8s.io/v1beta1) — not K8s resources
+            cluster/(k8s|parked)/.*/kustomization\.yaml|
+            # Authentik blueprints are not K8s manifests, skip validation
+            cluster/k8s/authentik/app/blueprints/.*|
+            # Authelia configuration files consumed via configMapGenerator, not K8s manifests
+            cluster/parked/authelia/(configuration|users)\.yml|
+            # Parked GitHub Actions workflows, not K8s manifests
+            cluster/parked/public-coder-agent/ci/.*|
+            # A partial HelmRelease the tofu-controller image-pins Component patches in
+            cluster/k8s/tofu-controller-image-pins/helmrelease-image\.yaml
+          )$
         types: [yaml]
 
       # Checkov uses the same file-based invocation as its upstream hook.
