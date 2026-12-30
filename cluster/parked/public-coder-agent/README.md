@@ -48,7 +48,7 @@ are ready.
    `@public-coder-agent:allegedly.works` was deactivated and erased on 2026-12-18, and Synapse
    does not reuse deactivated user IDs, so pick a new localpart.
 
-Before switching the app on, port the [archived workflow](ci/openclaw-image.yml)
+Before switching the app on, port the [archived workflow](../../../openclaw/parked_image_ci/openclaw-image.yml)
 to the [Nix image roster](../../docs/container-images.md#adding-a-new-container-image)
 as `openclaw-image`. Use the GitLab repository in the [image pins](app/image-pins/kustomization.yaml)
 and restore [pull-secret reflection](../../docs/container-images.md#gitlab-hosted-images)
@@ -57,7 +57,7 @@ for this namespace. The old workflow calls the removed `nix-image.yml`.
 The [roster runner](../../../devinfra/ci/nix_images.py) runs `smoke` on the
 host with the built archive at `result`. Port the workflow's Docker wrapper
 so it extracts `openclaw.json5` from the [rendered config](https://github.com/agentydragon/ducktape/blob/rendered/cluster/parked/public-coder-agent/app/app.k8s.yaml)
-and mounts it alongside the [in-container script](ci/smoke-openclaw-image.sh).
+and mounts it alongside the [in-container script](../../../openclaw/parked_image_ci/smoke-openclaw-image.sh).
 Publish and pin the fresh image. Ensure it contains the gRPC-capable
 `agentplane` CLI and verify `agentplane egress rules` through the sidecar.
 Verify model budgets and credentials first. Memory search is disabled. The
