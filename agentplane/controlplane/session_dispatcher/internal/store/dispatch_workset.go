@@ -19,17 +19,14 @@ const (
 // ReadDispatchWorkset returns a replacement snapshot; its query names the state sets it merges. Its checkpoint
 // tracks dispatch versions. A row committed beyond this checkpoint can
 // be shown early and its Session notification triggers another snapshot.
-func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, caller Caller, after int64, resuming bool, active, recent int32) (*dispatcherpb.DispatchWorkset, int64, error) {
-	through, err := s.dispatchWatchFrontier(ctx, after, resuming)
+func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, caller Caller, after int64, active, recent int32) (*dispatcherpb.DispatchWorkset, int64, error) {
+	through, err := s.dispatchWatchFrontier(ctx, after)
 	if err != nil {
 		return nil, 0, err
 	}
 	result := &dispatcherpb.DispatchWorkset{SessionId: sessionID, ActiveLimit: active, RecentPerCategoryLimit: recent}
 	scope := ScopeOf(caller)
 	err = s.snapshot(ctx, func(q *sqlcdb.Queries) error {
-		if err := validateDispatchCoverage(ctx, q, after, resuming); err != nil {
-			return err
-		}
 		rows, err := q.DispatchWorkset(ctx, sqlcdb.DispatchWorksetParams{
 			SessionID: sessionID, Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 			ActiveLimit: active + 1, RecentLimit: recent + 1,

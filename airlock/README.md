@@ -35,6 +35,13 @@ access token stays on the server and is not needed after login. OAuth connection
 starts require an exact same-origin POST and callbacks must match the authenticated
 operator session.
 
+## Compatibility
+
+- **Runs:** one instance, namespace `airlock` in the ducktape cluster.
+- **Cut:** `fast`.
+- **Outside:** redirect URIs registered with Oura and BSC. `/oauth/callback/<legacy-name>` stays until both use
+  `/oauth/callback`.
+
 ## Running
 
 ```bash

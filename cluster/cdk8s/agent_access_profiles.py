@@ -246,7 +246,12 @@ PRESET_ROLE_SETS = {
 STATIC_GRANTS = {
     # Independently scoped legacy OAuth identity, not an alias for the Haku profile. Widening it
     # fails test_agent_rbac.py's test_legacy_agentplane_accounts_are_not_haku_profile_aliases.
-    "claude-ai": ("agentplane-sandbox-read", "haku-console-metadata", "clickhouse-diagnostics"),
+    "claude-ai": (
+        "agentplane-sandbox-read",
+        "haku-console-metadata",
+        "clickhouse-diagnostics",
+        "agentplane-policy-read",
+    ),
     # Preserve redundant narrow inventory bindings; Coinbase access is explicitly approved.
     "haku": (*SHARED_DIAGNOSTICS, *PUBLIC_INVENTORY, *HAKU_EXTRAS, "coinbase-credentials", "ovh-billing-credentials"),
 }

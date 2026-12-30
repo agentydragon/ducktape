@@ -54,6 +54,13 @@ expiry, whichever comes first. Logout requires a same-origin POST to `/auth/logo
   Blackjack hands persist between actions. Reads include `/casino/stats`,
   `/admin/casino/stats?user=`, `/me` and `/healthz`.
 
+## Compatibility
+
+- **Runs:** one instance, namespace `study-casino` in the ducktape cluster.
+- **Cut:** backend `fast`; anything an open tab or installed PWA still uses, `on rollout + 4 days`.
+- **Outside:** JSON files users exported, which `POST /actions/import` reads back. No cut is set for these; ask.
+- **Keep:** the historical ledger and game rows under [State and replay](#state-and-replay), and what replays them.
+
 ## Build
 
 ```bash

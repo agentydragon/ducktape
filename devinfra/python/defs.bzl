@@ -74,8 +74,7 @@ def py_test(name, size = "small", requires_docker = False, uses_syrupy = False, 
     # Prepend mode would put e.g. cluster/cdk8s on sys.path for a conftest there, letting
     # cluster/cdk8s/agentplane shadow the top-level agentplane package.
     # consider_namespace_packages: the repo has no __init__.py files, so without it pytest
-    # registers empty stand-in parent modules (`haku`, `haku.console`) that hide the real
-    # namespace packages spanning the main repo and external repos like @ducktape_haku.
+    # registers empty stand-in parent modules that hide the real namespace packages.
     # Passed via the environment, not `args`: pydantic-settings classes with `cli_parse_args`
     # read sys.argv.
     env = {

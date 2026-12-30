@@ -31,14 +31,6 @@ Agent -> CredentialBinding -> AuthorizationGrant | StaticCredential
   profile is an identity label only and does not enable tool execution, auto-approval, or a
   Console-held server.
 
-## Retained tool-call and grant data
-
-The historical `mcp_tool_calls`, `mcp_tool_call_principals`, and Kubernetes grant tables, enum,
-ORM mappings, and migrations remain in Postgres. The Console no longer accepts, executes, lists, or
-decides tool calls, and its application has no data readers or writers for those tables. Keeping the
-schema and rows is a data-retention boundary: this retirement does not drop or rewrite stored audit,
-identity, or grant data. The generic Agent Sandbox constructs remain available to other workspaces.
-
 ## Credential boundary
 
 Client-side credential deletion is generally invisible to Haku. `last_seen_at` is observation, not

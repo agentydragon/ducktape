@@ -118,12 +118,9 @@ ts_library(
     deps = [
         ":accounts",
         ":origin",
-        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/frontend/ui:time_ago",
-        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -159,6 +156,8 @@ ts_library(
         "//:node_modules/react-router",
         "//agentplane/egress/api:egress_rules_pb",
         "//agentplane/frontend/egress:credential_watch",
+        "//agentplane/frontend/policy:effective_sets",
+        "//agentplane/frontend/policy:metadata",
         "//agentplane/frontend/policy:watch",
         "//agentplane/frontend/shell:topbar",
         "//agentplane/frontend/ui:icons",

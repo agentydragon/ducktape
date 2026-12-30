@@ -45,10 +45,10 @@ export function useLocalIssueReceipts(
   // Read exact revisions for saved issues outside the workset. Visible issues already have their revision.
   const worksetIssues = JSON.stringify((snapshot?.recentIssues ?? NO_ISSUES).map(noticeKey));
   const canRead = snapshot !== null && !view.stale;
-  // A changed workset revision or lost coverage invalidates earlier evidence even if the selected IDs match.
+  // A changed workset revision invalidates earlier evidence even if the selected IDs match.
   const generation = useMemo(
-    () => ({ canRead, localIds, readReceipts, coverageLost: view.coverageLost, worksetIssues }),
-    [canRead, localIds, readReceipts, view.coverageLost, worksetIssues]
+    () => ({ canRead, localIds, readReceipts, worksetIssues }),
+    [canRead, localIds, readReceipts, worksetIssues]
   );
   const [result, setResult] = useState<{ generation: typeof generation; evidence: LocalDeliveryEvidence } | null>(null);
   useEffect(() => {

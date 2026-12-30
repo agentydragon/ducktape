@@ -1,4 +1,5 @@
 import { expect } from "playwright/test";
+import type { Page } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual, mobile } from "../../../../testing/frontend_visual/visual_page";
 import type {} from "./volumes.fixture";
@@ -7,8 +8,21 @@ vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.volumes.mountRoute(route));
 
+/** A collapsible launch section's toggle, named by its title followed by its summary. */
+function section(page: Page, title: "Pod resources" | "Volumes") {
+  return page
+    .getByRole("group", { name: "Environment", exact: true })
+    .getByRole("button", { name: new RegExp(`^${title}`) });
+}
+
+async function open(page: Page, title: "Pod resources" | "Volumes") {
+  await section(page, title).click();
+  await expect(section(page, title)).toHaveAttribute("aria-expanded", "true");
+}
+
 visual("test_volumes_picker", "both", async (page, capture) => {
   await mount(page, "/environments");
+  await open(page, "Volumes");
   await page
     .getByRole("radiogroup", { name: "Workspace volume source" })
     .getByText("Use existing", { exact: true })
@@ -122,10 +136,11 @@ visual("test_volumes_session_link_shows_name", "both", async (page, capture) => 
 visual("test_environment_form_test_coder_preset_layout", "both", async (page, capture) => {
   await mount(page, "/environments?preset=test-coder");
   await expect(page.getByRole("combobox", { name: "Launch preset" })).toBeVisible();
-  const workspace = page.getByRole("group", { name: "Workspace volume" });
-  await expect(workspace.getByRole("combobox", { name: "Storage pool" })).toHaveValue("builds");
-  await expect(workspace.getByLabel("Capacity (GiB)")).toHaveValue("20");
-  await expect(page.getByRole("textbox", { name: "Memory limit" })).toHaveValue("8Gi");
+  // Collapsed, each section summarizes the preset's values.
+  await expect(section(page, "Pod resources")).toHaveAttribute("aria-expanded", "false");
+  await expect(section(page, "Pod resources")).toContainText("8Gi memory");
+  await expect(section(page, "Volumes")).toContainText("New 20.0 GiB workspace volume on builds");
+  await expect(page.getByRole("group", { name: "Workspace volume" })).toHaveCount(0);
   await expect(
     page.getByText(
       "Fills the Pod or VM, storage, and the Identity or its policy sets. Session defaults stay in app configuration."
@@ -145,10 +160,19 @@ visual("test_environment_form_test_coder_preset_layout", "both", async (page, ca
     await expect(row.locator("td").nth(0).locator(".agentplane-mark")).toHaveCount(1);
   }
   await capture({ target: page.locator("#app") });
+  await open(page, "Pod resources");
+  await open(page, "Volumes");
+  const workspace = page.getByRole("group", { name: "Workspace volume" });
+  await expect(workspace.getByRole("combobox", { name: "Storage pool" })).toHaveValue("builds");
+  await expect(workspace.getByLabel("Capacity (GiB)")).toHaveValue("20");
+  await expect(page.getByRole("textbox", { name: "Memory limit" })).toHaveValue("8Gi");
+  await page.mouse.move(0, 0);
+  await capture({ target: page.getByRole("group", { name: "Environment", exact: true }), checkpoint: "expanded" });
 });
 
 visual("test_launch_storage_recovery", "both", async (page, capture) => {
   await mount(page, "/environments?preset=test-coder");
+  await open(page, "Volumes");
   const store = page.getByRole("group", { name: "Harness store" });
   await expect(store.getByRole("combobox", { name: "Storage pool" })).toHaveValue("builds");
   await expect(store.getByLabel("Capacity (bytes)")).toHaveValue("8000000000");
@@ -160,6 +184,7 @@ visual("test_launch_storage_recovery", "both", async (page, capture) => {
   await expect(recovery).toContainText("Unconfirmed");
   await capture({ target: recovery });
   await recovery.getByRole("button", { name: "Edit launch" }).click();
+  await open(page, "Volumes");
   await page
     .getByRole("radiogroup", { name: "Workspace volume source" })
     .getByText("Use existing", { exact: true })
@@ -178,6 +203,7 @@ visual("test_launch_storage_recovery", "both", async (page, capture) => {
 
 visual("test_environment_form_vm", "both", async (page, capture) => {
   await mount(page, "/environments?preset=test-coder");
+  await open(page, "Pod resources");
   const memory = page.getByRole("textbox", { name: "Memory limit" });
   await expect(memory).toHaveValue("8Gi");
   await page.getByText("VM", { exact: true }).click();

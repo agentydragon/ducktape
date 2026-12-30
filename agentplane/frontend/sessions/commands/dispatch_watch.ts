@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError } from "@connectrpc/connect";
 import { DeliveryState, DispatchSchema } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { followConnect } from "../../transport/connect";
 import type { StreamConnection } from "../../transport/stream_reader";
@@ -168,14 +167,6 @@ function watchBatch(
         } else if (!caughtUp && reported.phase !== "connecting") {
           report({ phase: "connecting", since: reported.since });
         }
-      },
-      onError: (reason) => {
-        if (!(reason instanceof ConnectError) || reason.code !== Code.OutOfRange) return;
-
-        resumeToken = null;
-        snapshotPending = true;
-        held = new Set();
-        void store.recordDispatchWatchCoverageLoss(asked);
       },
     }
   );

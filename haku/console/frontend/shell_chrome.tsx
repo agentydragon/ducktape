@@ -16,8 +16,7 @@ import { CameraIcon, ChecklistIcon, ClockIcon, CloseIcon, HomeIcon, MapPinIcon, 
 import type { ConsoleNavigationView, ConsoleView } from "./routing";
 import { SUCCESS_COLOR } from "./theme";
 import { formatTimestamp } from "./time";
-import type { PreviewVariant } from "./tool_rendering/vocabulary";
-import { VariantControl } from "./variant_control";
+import { type PreviewVariant, VariantControl } from "./variant_control";
 
 export interface ShellChromeProps {
   // Capability request panel open-state, parent-controlled so a new bridge request can
@@ -203,7 +202,7 @@ function GeolocationApprovalCard({
             </Field>
             {approval.options && (
               <Field label="Options">
-                <CodeBlock language="json" value={JSON.stringify(approval.options, null, 2)} />
+                <CodeBlock value={JSON.stringify(approval.options, null, 2)} />
               </Field>
             )}
             <details className="haku-shell-disclosure">

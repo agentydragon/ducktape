@@ -34,7 +34,7 @@ migration provider used in production.
 ## Schema changes and baselines
 
 - Add changes as new versioned Goose SQL files or explicitly registered Go migrations. Applied
-  migrations are immutable unless the operator explicitly selects a squash. No unversioned
+  migrations are immutable, except for a squash past the [compatibility cut](../../README.md#compatibility). No unversioned
   startup data converters or recurring validation of a retired migration framework.
 - A squash must preserve deployed Goose history, schema object identities and data. Test fresh
   creation and startup at the deployed version. A baseline at an already applied version is

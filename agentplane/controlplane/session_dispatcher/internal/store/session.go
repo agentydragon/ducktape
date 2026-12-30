@@ -81,13 +81,15 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A legacy Session attributed only through retired columns reads as unattributed.
 	o.Attribution, err = serviceProof{
 		actor: r.ServiceSpiffeID, name: r.DelegatedIdentityName, uid: r.DelegatedIdentityUID,
 		requestID: r.ActionRequestID, executionID: r.ActionExecutionID,
 	}.attribution(o.Attribution)
 	if err != nil {
 		return nil, err
+	}
+	if o.Attribution == nil {
+		return nil, errors.New("Session records no creator")
 	}
 	o.DeliveryBlocker, err = unmarshalDeliveryBlocker(r.DeliveryBlocker)
 	if err != nil {

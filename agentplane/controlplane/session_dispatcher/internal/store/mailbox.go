@@ -74,9 +74,12 @@ func (MailboxEvent) mailboxContent() {}
 // MailboxMessage is a direct message from a verified sender Identity. The sender's idempotency key
 // is unique per sender and mailbox.
 type MailboxMessage struct {
-	ID                    uuid.UUID
+	ID                uuid.UUID
+	SenderIdentityUID string
+	// CLEANUP(added 2026-12-30): Remove SenderIdentityName and SenderEnvironmentName in the change that
+	//   stops writing them, once staging runs an image built with this comment (the previous image reads them).
+	// Written for the previous image only; readers name the sender by UID.
 	SenderIdentityName    string
-	SenderIdentityUID     string
 	SenderEnvironmentName string
 	SenderEnvironmentUID  string
 	IdempotencyKey        string
@@ -100,8 +103,7 @@ func mailboxEntryFrom(row sqlcdb.MailboxItem) (*MailboxEntry, error) {
 		entry.Content = MailboxEvent{Provider: row.Provider.String, SourceEventKey: row.SourceEventKey.String, SubscriptionIDs: row.SubscriptionIds, Payload: row.Payload}
 	case mailboxMessageKind:
 		message := MailboxMessage{
-			SenderIdentityName: row.SenderIdentityName.String, SenderIdentityUID: row.SenderIdentityUID.String,
-			SenderEnvironmentName: row.SenderEnvironmentName.String, IdempotencyKey: row.IdempotencyKey.String,
+			SenderIdentityUID: row.SenderIdentityUID.String, IdempotencyKey: row.IdempotencyKey.String,
 			FromSession: optionalString(row.FromSession),
 		}
 		if row.MessageID != nil {
@@ -279,13 +281,6 @@ func appendMailboxEvent(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mail
 // AppendMailboxMessage appends a direct message from a verified sender. A retry under the same
 // sender and idempotency key with the same body and label returns the existing entry.
 func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, message MailboxMessage, limits MailboxLimits, caller Caller) (*MailboxEntry, error) {
-	return s.AppendMailboxMessageWithLookup(ctx, sessionID, message, limits, caller, nil)
-}
-
-// AppendMailboxMessageWithLookup resolves labels for new service messages only.
-// The lookup must be local because it runs under the same lock as replay and quota checks.
-// A workload already has both labels from its authenticated credential.
-func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID string, message MailboxMessage, limits MailboxLimits, caller Caller, lookup func() (string, string, error)) (*MailboxEntry, error) {
 	if err := requireServiceCaller(caller); err != nil {
 		return nil, err
 	}
@@ -299,43 +294,25 @@ func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID st
 		return nil, ErrMailboxMessageBodyInvalid
 	}
 	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mailbox *Mailbox) (*MailboxEntry, error) {
-		rows, err := q.MailboxMessageByKey(ctx, sqlcdb.MailboxMessageByKeyParams{
+		row, err := q.MailboxMessageByKey(ctx, sqlcdb.MailboxMessageByKeyParams{
 			SessionID: sessionID, Kind: mailboxMessageKind,
 			SenderIdentityUID: message.SenderIdentityUID, IdempotencyKey: message.IdempotencyKey,
 		})
-		if err != nil {
-			return nil, err
-		}
-		if len(rows) > 1 {
-			return nil, ErrMailboxEntryConflict
-		}
-		if len(rows) == 1 {
-			existing, err := mailboxEntryFrom(rows[0])
+		if err == nil {
+			existing, err := mailboxEntryFrom(row)
 			if err != nil {
 				return nil, err
 			}
+			// Another Environment of the same Identity may retry.
 			stored := existing.Content.(MailboxMessage)
-			// Another Environment of the same Identity may retry. A name
-			// attached to the original UID must still agree with its label.
-			if (message.SenderIdentityName != "" && stored.SenderIdentityName != message.SenderIdentityName) ||
-				(message.SenderEnvironmentUID != "" && message.SenderEnvironmentUID == stored.SenderEnvironmentUID &&
-					message.SenderEnvironmentName != "" && stored.SenderEnvironmentName != message.SenderEnvironmentName) {
-				return nil, ErrMailboxEntryConflict
-			}
 			if stored.Body != message.Body || (stored.FromSession == nil) != (message.FromSession == nil) ||
 				stored.FromSession != nil && *stored.FromSession != *message.FromSession {
 				return nil, ErrMailboxEntryConflict
 			}
 			return existing, nil
 		}
-		if lookup != nil {
-			message.SenderIdentityName, message.SenderEnvironmentName, err = lookup()
-			if err != nil {
-				return nil, err
-			}
-		}
-		if message.SenderIdentityName == "" || (message.SenderEnvironmentUID != "" && message.SenderEnvironmentName == "") {
-			return nil, errors.New("missing verified sender labels")
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
 		}
 		pending, err := q.CountPendingSenderMessages(ctx, sqlcdb.CountPendingSenderMessagesParams{
 			SessionID: sessionID, Kind: mailboxMessageKind, Acknowledged: mailbox.Acknowledged,

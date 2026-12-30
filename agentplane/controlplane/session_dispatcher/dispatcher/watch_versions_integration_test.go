@@ -3,9 +3,7 @@ package dispatcher
 import (
 	"context"
 	"errors"
-	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -228,93 +225,10 @@ func TestVersionWatchResumesOnlyChangedRowsAndRejectsDifferentFilter(t *testing.
 	}
 	// The token carries no authority: applying the same position as another Identity
 	// still filters every live and retained row by the current caller's retained owner.
-	batch, err := queueStore.ReadDispatchChanges(ctx, filter, store.IdentityCaller{Identity: &identitypb.Identity{Name: "test-stranger", Uid: environmentUID}}, 0, false)
+	batch, err := queueStore.ReadDispatchChanges(ctx, filter, store.IdentityCaller{Identity: &identitypb.Identity{Name: "test-stranger", Uid: environmentUID}}, 0)
 	if err != nil || len(batch.Changes) != 0 {
 		t.Fatalf("position conferred authority: %+v %v", batch, err)
 	}
-}
-
-// pausedCheckpointWatch holds a send after the snapshot transaction has committed.
-// Writers and pruning must proceed; a watch falling behind during that send must error.
-type pausedCheckpointWatch struct {
-	*channelWatch
-	release chan struct{}
-}
-
-func (w *pausedCheckpointWatch) Send(frame *dispatcherpb.WatchDispatchesResponse) error {
-	if err := w.channelWatch.Send(frame); err != nil {
-		return err
-	}
-	if frame.GetCaughtUp() != nil {
-		select {
-		case <-w.release:
-		case <-w.ctx.Done():
-			return w.ctx.Err()
-		}
-	}
-	return nil
-}
-
-func TestVersionWatchReportsLegacyFloorOnResumeAndReconnectingStream(t *testing.T) {
-	ctx := admitted(t)
-	queueStore, databaseURL := testStoreWithURL(t, 5)
-	filter := testSessionDispatchFilter("test-expired-session")
-	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), environmentUID, input("test-expired-command", "test-input")); err != nil {
-		t.Fatal(err)
-	}
-	listenerURL := postgres.URLWithApplicationName(t, databaseURL, "test-dispatch-retention-reconnect")
-	hub := testwakeups.NewHub(t, listenerURL.String(), store.NotifyChannel)
-	watchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stream := &pausedCheckpointWatch{channelWatch: &channelWatch{ctx: watchCtx, frames: make(chan *dispatcherpb.WatchDispatchesResponse, 8)}, release: make(chan struct{})}
-	defer close(stream.release)
-	service := &Service{Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
-	done := make(chan error, 1)
-	go func() { done <- service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{Filter: filter}, stream) }()
-	watch := &versionWatch{stream: stream.channelWatch, done: done, cancel: cancel}
-	watch.next(t)
-	token := watch.next(t).GetResumeToken()
-	generation := hub.Generation()
-	var terminated bool
-	if err := queueStore.DB.QueryRowContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-		WHERE application_name='test-dispatch-retention-reconnect' AND datname=current_database()`).Scan(&terminated); err != nil || !terminated {
-		t.Fatalf("terminate watch listener: %t %v", terminated, err)
-	}
-	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=999999 WHERE singleton"); err != nil {
-		t.Fatal("advance legacy cursor floor:", err)
-	}
-	stream.release <- struct{}{}
-	select {
-	case err := <-done:
-		if status.Code(err) != codes.OutOfRange || !strings.Contains(status.Convert(err).Message(), "resync") {
-			t.Fatalf("active stream accepted cursor below legacy floor: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("active watch accepted a cursor below the legacy floor")
-	}
-	if len(stream.frames) != 0 {
-		t.Fatal("expired stream sent a checkpoint below the legacy floor")
-	}
-	err := service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{Filter: filter, ResumeToken: token}, &collectedWatch{ctx: ctx})
-	if status.Code(err) != codes.OutOfRange || !strings.Contains(status.Convert(err).Message(), "resync") {
-		t.Fatalf("resumed stream below legacy floor: %v", err)
-	}
-	reconnected, cancelReconnect := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancelReconnect()
-	for hub.Generation() <= generation || !hub.Connected() {
-		if reconnected.Err() != nil {
-			t.Fatal("watch listener did not change generation and reconnect")
-		}
-		runtime.Gosched()
-	}
-	fresh := startVersionWatch(t, ctx, queueStore, hub, filter, "")
-	if frame := fresh.next(t); frame.GetDispatch() == nil || frame.GetDispatch().GetCommandId() != "test-expired-command" {
-		t.Fatalf("fresh snapshot omitted current dispatch: %v", frame)
-	}
-	if fresh.next(t).GetCaughtUp() == nil {
-		t.Fatal("fresh snapshot after explicit coverage loss missing checkpoint")
-	}
-	fresh.stop(t)
 }
 
 func TestVersionWatchReplicasReadHeldReceiptsFromHubWakeup(t *testing.T) {

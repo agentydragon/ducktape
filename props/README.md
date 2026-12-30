@@ -78,6 +78,13 @@ per-snapshot directories whose `BUILD.bazel` (`specimen_targets()`) sets slug, c
 train/valid/test split, plus issue YAMLs (true and false positives). Direnv sets
 `ADGN_PROPS_SPECIMENS_ROOT`. Format: <specimens/docs/authoring_guide.md>.
 
+## Compatibility
+
+- **Runs:** nowhere. Suspended since 2026-08-20.
+- **Cut:** immediate.
+- **Outside:** backups. Reviving from one means upgrading it with older code first.
+- **Keep:** `specimens/` exactly as captured, legacy code included.
+
 ## Cluster deployment
 
 `props/deploy/` is the one Kustomize package (namespace, CNPG database, secrets, RBAC, app). It

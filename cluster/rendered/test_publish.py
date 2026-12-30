@@ -1,0 +1,175 @@
+import io
+import tarfile
+from pathlib import Path
+
+import pytest
+import pytest_bazel
+
+from cluster.rendered.conftest import SourceRepository
+from cluster.rendered.publish import (
+    COMMENT_MARKER,
+    DivergedSourceError,
+    FileChange,
+    HandEditedBranchError,
+    Published,
+    PullRequestRender,
+    Skipped,
+    changed_files,
+    commit_tar,
+    publish_branch,
+    publish_pull_request,
+    render_comment,
+    rendered_source,
+)
+from testing.git_repo import git, ref_oid
+
+_BRANCH = "fake-rendered"
+_MANIFEST = "cluster/generated/fake-app/fake-app.k8s.yaml"
+
+
+def _write_tar(path: Path, files: dict[str, str]) -> Path:
+    with tarfile.open(path, "w") as tar:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content.encode())
+            tar.addfile(info, io.BytesIO(content.encode()))
+    return path
+
+
+def _publish(
+    repository: SourceRepository, tmp_path: Path, source: str, content: str, **kwargs: bool
+) -> Published | Skipped:
+    return publish_branch(
+        repository.path,
+        remote="origin",
+        branch=_BRANCH,
+        tar_path=_write_tar(tmp_path / f"rendered-{source}.tar", {_MANIFEST: content}),
+        source=source,
+        replace_hand_edit=kwargs.get("replace_hand_edit", False),
+    )
+
+
+def _branch_file(repository: SourceRepository, branch: str = _BRANCH) -> str:
+    return git(repository.origin, "show", f"{branch}:{_MANIFEST}")
+
+
+def test_first_publish_creates_branch_recording_its_source(source_repository: SourceRepository, tmp_path: Path) -> None:
+    source = source_repository.commit({"fake_generator.py": "one\n"})
+
+    outcome = _publish(source_repository, tmp_path, source, "one\n")
+
+    assert isinstance(outcome, Published)
+    assert ref_oid(source_repository.origin, _BRANCH) == outcome.commit
+    assert rendered_source(source_repository.path, outcome.commit) == source
+    assert _branch_file(source_repository) == "one\n"
+
+
+def test_newer_source_advances_branch_on_top_of_previous_render(
+    source_repository: SourceRepository, tmp_path: Path
+) -> None:
+    first = _publish(source_repository, tmp_path, source_repository.commit({"fake_generator.py": "one\n"}), "one\n")
+    newer = source_repository.commit({"fake_generator.py": "two\n"})
+
+    outcome = _publish(source_repository, tmp_path, newer, "two\n")
+
+    assert isinstance(first, Published)
+    assert isinstance(outcome, Published)
+    assert ref_oid(source_repository.origin, f"{_BRANCH}^") == first.commit
+    assert _branch_file(source_repository) == "two\n"
+
+
+def test_rerun_and_older_source_leave_branch_alone(source_repository: SourceRepository, tmp_path: Path) -> None:
+    older = source_repository.commit({"fake_generator.py": "one\n"})
+    newer = source_repository.commit({"fake_generator.py": "two\n"})
+    published = _publish(source_repository, tmp_path, newer, "two\n")
+    assert isinstance(published, Published)
+
+    assert isinstance(_publish(source_repository, tmp_path, newer, "two\n"), Skipped)
+    assert isinstance(_publish(source_repository, tmp_path, older, "one\n"), Skipped)
+    assert ref_oid(source_repository.origin, _BRANCH) == published.commit
+
+
+def test_source_off_the_rendered_line_is_rejected(source_repository: SourceRepository, tmp_path: Path) -> None:
+    root = source_repository.commit({"fake_generator.py": "one\n"})
+    _publish(source_repository, tmp_path, source_repository.commit({"fake_generator.py": "two\n"}), "two\n")
+    git(source_repository.path, "checkout", "--quiet", "-b", "fake-side", root)
+    side = source_repository.commit({"fake_generator.py": "side\n"})
+
+    with pytest.raises(DivergedSourceError):
+        _publish(source_repository, tmp_path, side, "side\n")
+
+
+def test_hand_edit_blocks_publishing_until_replaced(source_repository: SourceRepository, tmp_path: Path) -> None:
+    _publish(source_repository, tmp_path, source_repository.commit({"fake_generator.py": "one\n"}), "one\n")
+    # Break glass: someone commits straight to the rendered branch.
+    edit = tmp_path / "break-glass"
+    git(tmp_path, "clone", "--quiet", "--branch", _BRANCH, str(source_repository.origin), str(edit))
+    git(edit, "config", "user.name", "Fake Operator")
+    git(edit, "config", "user.email", "operator@example.invalid")
+    (edit / _MANIFEST).write_text("hand edit\n")
+    git(edit, "commit", "--quiet", "--all", "--message", "Fake incident edit")
+    git(edit, "push", "--quiet", "origin", _BRANCH)
+    newer = source_repository.commit({"fake_generator.py": "two\n"})
+
+    with pytest.raises(HandEditedBranchError):
+        _publish(source_repository, tmp_path, newer, "two\n")
+    assert _branch_file(source_repository) == "hand edit\n"
+
+    assert isinstance(_publish(source_repository, tmp_path, newer, "two\n", replace_hand_edit=True), Published)
+    assert _branch_file(source_repository) == "two\n"
+
+
+def test_pull_request_branch_holds_head_render_over_base_render(
+    source_repository: SourceRepository, tmp_path: Path
+) -> None:
+    base = source_repository.commit({"fake_generator.py": "one\n"})
+    head = source_repository.commit({"fake_generator.py": "two\n"})
+    _write_tar(tmp_path / f"rendered-{base}.tar", {_MANIFEST: "one\n", "cluster/k8s/fake-removed.yaml": "gone\n"})
+    _write_tar(tmp_path / f"rendered-{head}.tar", {_MANIFEST: "one\ntwo\n"})
+
+    render = publish_pull_request(
+        source_repository.path, remote="origin", number=7, tar_dir=tmp_path, base_source=base, head_source=head
+    )
+    # A new push replaces the branch.
+    assert (
+        publish_pull_request(
+            source_repository.path, remote="origin", number=7, tar_dir=tmp_path, base_source=base, head_source=head
+        )
+        == render
+    )
+
+    assert ref_oid(source_repository.origin, "rendered-pr/7") == render.head_commit
+    assert ref_oid(source_repository.origin, "rendered-pr/7^") == render.base_commit
+    assert changed_files(source_repository.path, render.base_commit, render.head_commit) == [
+        FileChange(path=_MANIFEST, added=1, deleted=0),
+        FileChange(path="cluster/k8s/fake-removed.yaml", added=0, deleted=1),
+    ]
+
+
+@pytest.mark.parametrize("name", ["/fake-absolute.yaml", "cluster/../../fake-escape.yaml"])
+def test_tar_path_outside_the_tree_is_rejected(source_repository: SourceRepository, tmp_path: Path, name: str) -> None:
+    source = source_repository.commit({"fake_generator.py": "one\n"})
+
+    with pytest.raises(ValueError, match="unsafe path"):
+        commit_tar(
+            source_repository.path, tar_path=_write_tar(tmp_path / "fake.tar", {name: "x\n"}), source=source, parents=[]
+        )
+
+
+def test_comment_links_the_compare_view_of_the_two_renders() -> None:
+    body = render_comment(
+        repository="fake-owner/fake-repo",
+        render=PullRequestRender(base_commit="b" * 40, head_commit="a" * 40),
+        base_source="c" * 40,
+        head_source="d" * 40,
+        changes=[FileChange(path=_MANIFEST, added=1, deleted=0)],
+        diff="+two\n",
+        committed_differences=[],
+    )
+
+    assert body.startswith(COMMENT_MARKER)
+    assert f"https://github.com/fake-owner/fake-repo/compare/{'b' * 40}...{'a' * 40}" in body
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

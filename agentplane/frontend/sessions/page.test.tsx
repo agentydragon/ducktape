@@ -2475,13 +2475,13 @@ it("revisits paginated acknowledgements on a fresh browser while History is unav
   expect(seenPages).toEqual(["", "2", "3", "4", "5"]);
 });
 
-it("reads a full current reason by command ID and retains the view across expired coverage", async () => {
+it("reads a full current reason by command ID and retains the view while the workset reconnects", async () => {
   const container = await render();
   const watch = await selectedWorksetWatch();
   const updatedAt = fromJson(TimestampSchema, "2026-11-20T12:00:00Z");
   const reason = "Runner effect could not be confirmed while the Environment was unavailable.";
   const row = {
-    commandId: "legacy-dispatch",
+    commandId: "truncated-reason-dispatch",
     operation: Operation.SUBMIT_INPUT,
     state: DeliveryState.UNKNOWN,
     updatedAt,
@@ -2495,7 +2495,7 @@ it("reads a full current reason by command ID and retains the view across expire
           sessionId: SESSION.metadata.sessionId,
           recentIssues: [{ ...row, reason: "Runner effect could not be confirmed", reasonTruncated: true }],
         },
-        resumeToken: "legacy-workset",
+        resumeToken: "saved-workset",
       })
     );
   });
@@ -2508,21 +2508,19 @@ it("reads a full current reason by command ID and retains the view across expire
   const clock = streamRegistry.now;
   streamRegistry.now = () => Date.now() + DEGRADED_AFTER_MS;
   try {
-    await act(async () => watch.refuse(Code.OutOfRange, "coverage expired"));
+    await act(async () => watch.refuse(Code.Unavailable, "test dispatcher unavailable"));
     await vi.waitFor(() => expect(kept()?.textContent).toMatch(/^Last seen \d+ s ago/));
-    expect(container.textContent).toContain("Some earlier Dispatcher changes may be unavailable.");
     expect(panel.textContent).toContain(reason);
     await act(async () => window.dispatchEvent(new Event("online")));
     await settleOutbox();
 
     const replacement = await selectedWorksetWatch(watch);
-    expect(replacement.request.resumeToken).toBe("");
+    expect(replacement.request.resumeToken).toBe("saved-workset");
     await act(async () =>
       replacement.send(worksetFrame({ workset: { sessionId: SESSION.metadata.sessionId }, resumeToken: "fresh" }))
     );
     expect(container.textContent).not.toContain(reason);
     expect(container.querySelector('.agentplane-last-seen[data-stale="true"]')).toBeNull();
-    expect(container.textContent).toContain("Some earlier Dispatcher changes may be unavailable.");
   } finally {
     streamRegistry.now = clock;
   }

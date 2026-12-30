@@ -2,7 +2,6 @@
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { Code } from "@connectrpc/connect";
 import { afterEach, beforeEach, expect, it, type Mock, vi } from "vitest";
 
 import { CommandSchema, type Command } from "../../../proto/command_pb";
@@ -268,42 +267,7 @@ it("keeps an outage's clock and the receipt through a partial catch-up after a c
   expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("resumed-checkpoint");
 });
 
-it("surfaces active-stream OUT_OF_RANGE, clears its cursor, and keeps the warning after resnapshot", async () => {
-  const store = await restoredStore(SESSION);
-  await queued(store, "a");
-  stop = watchDispatches(store, SESSION, ["a"]);
-  await settle();
-  const first = fetchMock.served[0];
-  first.send(dispatchFrame("a", DeliveryState.QUEUED_IN_DISPATCHER, "snapshot-row"));
-  first.send(caughtUp("initial-checkpoint"));
-  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("initial-checkpoint"));
-  first.send(dispatchFrame("a", DeliveryState.DELIVERING_TO_RUNNER, "advanced-checkpoint"));
-  first.send(caughtUp("caught-up-checkpoint"));
-  first.refuse(Code.OutOfRange, "dispatch cursor predates retained legacy floor");
-  await vi.waitFor(() => expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true));
-  await settle();
-  await vi.advanceTimersByTimeAsync(1_000);
-
-  const fresh = fetchMock.served[1];
-  expect(first.request.resumeToken).toBe("");
-  expect(fresh.request.resumeToken).toBe("");
-  expect(store.getSnapshot().dispatchWatch?.connection).toMatchObject({
-    phase: "reconnecting",
-    lastError: expect.stringContaining("dispatch cursor predates retained legacy floor"),
-  });
-  expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
-  fresh.send(dispatchFrame("a", DeliveryState.FAILED, "fresh-row", "2026-10-19T12:00:02Z"));
-  fresh.send(caughtUp("fresh-checkpoint"));
-  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("fresh-checkpoint"));
-  await settle();
-
-  expect(stateOf(store, "a")).toBe(DeliveryState.FAILED);
-  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
-  expect((await restoredStore(SESSION)).getSnapshot().dispatchWatchCoverageLost).toBe(true);
-  expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("fresh-checkpoint");
-});
-
-it("preserves coverage and the resume token when the proxy is unavailable", async () => {
+it("preserves the resume token when the proxy is unavailable", async () => {
   const store = await restoredStore(SESSION);
   await queued(store, "a");
   await store.saveDispatchWatchResumeToken(SESSION, ["a"], "saved-checkpoint");
@@ -315,7 +279,6 @@ it("preserves coverage and the resume token when the proxy is unavailable", asyn
   await vi.advanceTimersByTimeAsync(1_000);
 
   expect(fetchMock.served[0].request.resumeToken).toBe("saved-checkpoint");
-  expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(false);
 });
 
 it("does not advance a saved cursor when persisting a changed receipt fails", async () => {

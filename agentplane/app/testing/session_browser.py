@@ -24,6 +24,7 @@ from agentplane.app.testing.replication_process import EnvironmentsAccess, Gatew
 from agentplane.app.testing.replication_source import (
     ENVIRONMENT,
     SESSION,
+    SOURCE_EPOCH,
     Opened,
     ReplicationSource,
     add_replication_source,
@@ -44,7 +45,11 @@ from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.frontend_visual.context import deterministic_browser_context, disable_animations_script
+from testing.frontend_visual.context import (
+    deterministic_browser_context,
+    disable_animations_script,
+    frozen_clock_script,
+)
 from testing.frontend_visual.viewports import DESKTOP, Viewport
 
 # gazelle:include_dep @pypi//protobuf
@@ -379,6 +384,16 @@ def append_items(session_browser: SessionBrowser, prefix: str, numbers: range) -
         numbers,
         lambda number: f"Window message {number:03d}: " + "measured variable-height text " * (number % 4 + 1),
     )
+
+
+async def freeze_page_clock(page: Page) -> None:
+    """From the next navigation, read the clock ten minutes after `ReplicationSource`'s first event.
+
+    For a capture: the source's ages then read the same whatever day the test runs, and no stream looks
+    disconnected for long enough to show the top bar's spinner. The Authored Threads stream never
+    connects here, so with a live clock the spinner depends on how long the page has been open.
+    """
+    await page.add_init_script(frozen_clock_script((SOURCE_EPOCH + 600) * 1000))
 
 
 def message_composer(page: Page) -> Locator:
