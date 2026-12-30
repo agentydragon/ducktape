@@ -162,7 +162,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorded, ok := queued.Attribution.(*store.ServiceAttribution)
-	if !ok || recorded.ActorSPIFFEID != actor || !proto.Equal(recorded.Identity, ownerIdentity) ||
+	if !ok || recorded.ActorSPIFFEID != actor || !store.SameIdentity(recorded.Identity, ownerIdentity) ||
 		recorded.Action == nil || *recorded.Action != (store.ActionCorrelation{RequestID: requestID, ExecutionID: executionID}) {
 		t.Fatalf("Dispatch attribution = %#v", queued.Attribution)
 	}
@@ -244,7 +244,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, ok := shared.Attribution.(*store.ServiceAttribution); !ok || !proto.Equal(a.Identity, otherIdentity) {
+	if a, ok := shared.Attribution.(*store.ServiceAttribution); !ok || !store.SameIdentity(a.Identity, otherIdentity) {
 		t.Fatalf("shared attribution: %#v", shared.Attribution)
 	}
 	lease, err := queueStore.AcquireSessionLease(t.Context(), owned)
@@ -297,11 +297,11 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("delegated named bind_session create = %v, %v", created, err)
 	}
 	createdRow, err := queueStore.GetSession(t.Context(), createdID)
-	if err != nil || !proto.Equal(createdRow.ExecutionIdentity, ownerIdentity) {
+	if err != nil || !store.SameIdentity(createdRow.ExecutionIdentity, ownerIdentity) {
 		t.Fatalf("delegated created Session executes as %v, %v", createdRow, err)
 	}
 	creator, ok := createdRow.Attribution.(*store.ServiceAttribution)
-	if !ok || !proto.Equal(creator.Identity, otherIdentity) || creator.ActorSPIFFEID != actor || creator.Action == nil ||
+	if !ok || !store.SameIdentity(creator.Identity, otherIdentity) || creator.ActorSPIFFEID != actor || creator.Action == nil ||
 		creator.Action.RequestID != requestID || creator.Action.ExecutionID != executionID {
 		t.Fatalf("delegated creator provenance = %#v", createdRow.Attribution)
 	}

@@ -251,7 +251,7 @@ func TestDeletedEnvironmentRetainsSessionsAndSettlesUnfinishedMaterialization(t 
 func TestRPCAdmissionReturnsSameQueuedReceiptAndConflicts(t *testing.T) {
 	queueStore := testStore(t, 3)
 	service := &Service{
-		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{},
+		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}, IdentityNames: identityNames(testExecutionIdentity()),
 	}
 	ctx := admitted(t)
 	if _, err := createSession(queueStore, ctx, "api-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
@@ -334,7 +334,7 @@ func TestWatchSendsMatchingDispatchesThenCaughtUp(t *testing.T) {
 		}
 	}
 	service := &Service{
-		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: testwakeups.NewHub(t, databaseURL, store.NotifyChannel),
+		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: testwakeups.NewHub(t, databaseURL, store.NotifyChannel), IdentityNames: identityNames(testExecutionIdentity()),
 		WatchLease: 100 * time.Millisecond,
 	}
 	watch := &collectedWatch{ctx: ctx}
@@ -373,7 +373,7 @@ func TestWatchDispatchesPublishesWakeOnlyReceiptChanges(t *testing.T) {
 	watchCtx, cancelWatch := context.WithCancel(base)
 	defer cancelWatch()
 	service := &Service{
-		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: hub, WatchLease: time.Minute,
+		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: hub, WatchLease: time.Minute, IdentityNames: identityNames(testExecutionIdentity()),
 	}
 	stream := &channelWatch{ctx: watchCtx, frames: make(chan *dispatcherpb.WatchDispatchesResponse, 8)}
 	watchDone := make(chan error, 1)
@@ -466,7 +466,7 @@ func TestWatchDispatchesEndsBlockedWriteOnLeaseOrCancellation(t *testing.T) {
 			if tc.cancel {
 				queueStore, databaseURL := testStoreWithURL(t, 5)
 				service := &Service{
-					Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: testwakeups.NewHub(t, databaseURL, store.NotifyChannel),
+					Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: testwakeups.NewHub(t, databaseURL, store.NotifyChannel), IdentityNames: identityNames(testExecutionIdentity()),
 					WatchLease: time.Hour,
 				}
 				request := &dispatcherpb.WatchDispatchesRequest{Filter: &dispatcherpb.DispatchFilter{
@@ -515,7 +515,7 @@ func TestWatchDispatchesEndsBlockedWriteOnLeaseOrCancellation(t *testing.T) {
 func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
 	if _, err := createSession(queueStore, ctx, "api-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1003,7 +1003,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	if ready, err := worker.prepareDispatch(ctx, row, environment, deliveryOwner); err != nil || !ready {
 		t.Fatalf("central command readiness %v %v", ready, err)
 	}
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "environment_suspended"}}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "environment_suspended"}}
 	result, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "central-interrupt", SessionId: opening.SessionID, TurnId: "active-turn"})
 	if err != nil || result.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatalf("central interrupt: %v %v", result, err)
@@ -1013,7 +1013,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "environment_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "environment_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: testExecutionIdentity(),
 		Spec: &sessionpb.SessionSpec{
@@ -1068,7 +1068,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 func TestCreateSessionRejectsNonCanonicalUUIDBeforeRecording(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore}
 	canonical := "abcdefab-cdef-4abc-8def-abcdefabcdef"
 	for _, sessionID := range []string{
 		"not-a-uuid",
@@ -1126,7 +1126,7 @@ func TestEnvironmentCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 			db := postgres.Open(t, databaseURL)
 			restarted := store.NewIsolatedStoreForTest(db, 3)
 			service := &Service{
-				Store: restarted, DispatcherServices: sets.New(peertls.AppURI),
+				Store: restarted, DispatcherServices: sets.New(peertls.AppURI), IdentityNames: identityNames(testExecutionIdentity()),
 				Environments: deletedDuringLookup{
 					snapshot: EnvironmentSnapshot{Name: "environment-api", UID: uid},
 					cleanup: func() {
@@ -1418,7 +1418,7 @@ func TestUnprovenSessionFailureHoldsCommandsAndPreservesOtherPaths(t *testing.T)
 func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
 	for _, invoke := range []func() error{
 		func() error {
 			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "missing-input", SessionId: "missing", Text: "input"})
@@ -1456,7 +1456,7 @@ func TestPrivilegedCommandsRequireLiveSessionPlacement(t *testing.T) {
 	if _, err := createSession(queueStore, ctx, sessionID, uuid.NewString(), &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
 	for _, invoke := range []func() error{
 		func() error {
 			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: uuid.NewString(), SessionId: sessionID, Text: "input"})
@@ -1565,7 +1565,7 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	inventory := &deletingSessionInventory{queueStore: queueStore, sessionID: sessionID, identity: identity}
-	service := &Service{Store: queueStore, Environments: inventory}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, Environments: inventory}
 	if _, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{SessionId: sessionID, CommandId: "deleted-interrupt", TurnId: "turn"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("deleted Session interrupt: %v", err)
 	}

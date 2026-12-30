@@ -19,7 +19,7 @@ func createSessionIdentityFixture(t *testing.T) (*Service, *store.Store, Environ
 	queueStore := testStore(t, 3)
 	runsAs := &identitypb.Identity{Name: "runs-as-identity", Uid: uuid.NewString()}
 	environment := EnvironmentSnapshot{Name: "identity-target", UID: uuid.NewString()}
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: &authorityInventory{snapshot: environment, identity: runsAs}}
+	service := &Service{IdentityNames: identityNames(runsAs), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: &authorityInventory{snapshot: environment, identity: runsAs}}
 	return service, queueStore, environment, runsAs
 }
 
@@ -86,7 +86,7 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 		}
 	}
 	stored, err := queueStore.GetSession(ctx, request.GetSessionId())
-	if err != nil || !proto.Equal(stored.ExecutionIdentity, runsAs) {
+	if err != nil || !store.SameIdentity(stored.ExecutionIdentity, runsAs) {
 		t.Fatalf("stored Session after conflicting retries = %v, %v; want it unchanged", stored, err)
 	}
 }
@@ -94,7 +94,7 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 func TestCreateSessionByUID(t *testing.T) {
 	ctx := admitted(t)
 	service, _, environment, _ := createSessionIdentityFixture(t)
-	service.Environments = testCatalog{environment: environment}
+	service.Environments, service.IdentityNames = testCatalog{environment: environment}, identityNames(testExecutionIdentity())
 	request := nativeCreateRequest(uuid.NewString(), environment.UID, &identitypb.Identity{Uid: testExecutionIdentity().GetUid()})
 	opened, err := service.CreateSession(ctx, request)
 	if err != nil {

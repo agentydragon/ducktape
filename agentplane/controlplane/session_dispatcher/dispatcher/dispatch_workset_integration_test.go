@@ -46,7 +46,7 @@ func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 		t.Fatal("settle failed receipt:", err)
 	}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
-	service := &Service{Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
 	watch := openWorksetWatch(t, ctx, service, sessionID, "")
 	first := watch.next(t)
 	if initial := first.GetWorkset(); len(initial.GetActive()) != 1 || initial.GetActive()[0].GetCommandId() != commandID ||
@@ -114,7 +114,7 @@ func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
-	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	client := appDispatcherClient(t, service)
@@ -154,7 +154,7 @@ func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
 		{1025, 21, 1025, 21},
 	} {
 		other := appDispatcherClient(t, &Service{
-			Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
+			Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI), IdentityNames: identityNames(testExecutionIdentity()),
 			DispatchLimits: &dispatcherconfig.DispatchLimits{Active: &tc.active, RecentPerCategory: &tc.recent},
 		})
 		reopened, err := other.WatchDispatches(ctx, &dispatcherpb.WatchDispatchesRequest{
@@ -197,7 +197,7 @@ func TestDispatchFilterLimitOnReconnect(t *testing.T) {
 	defer cancel()
 	client := func(limit int32) dispatcherpb.SessionDispatcherServiceClient {
 		return appDispatcherClient(t, &Service{
-			Store: queue, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
+			Store: queue, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI), IdentityNames: identityNames(testExecutionIdentity()),
 			DispatchLimits: &dispatcherconfig.DispatchLimits{FilterCommands: &limit},
 		})
 	}

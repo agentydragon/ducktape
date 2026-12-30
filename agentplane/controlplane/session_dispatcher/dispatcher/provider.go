@@ -192,6 +192,11 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 					return watchEnd(ctx, lease, apiError(err))
 				}
 				for _, row := range rows {
+					if row.Identity != nil {
+						if row.Identity, err = s.namedIdentity(ctx, row.Identity); err != nil {
+							return watchEnd(ctx, lease, err)
+						}
+					}
 					current[row.SubscriptionId] = row
 					if until := row.ExpiresAt.AsTime(); earliest.IsZero() || until.Before(earliest) {
 						earliest = until

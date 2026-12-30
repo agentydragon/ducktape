@@ -34,7 +34,7 @@ func TestSessionWatchAsApp(t *testing.T) {
 	if _, err := createSession(queueStore, admitted(t), "test-app-unrecorded-session", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}
+	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	stream, err := appDispatcherClient(t, service).WatchSessions(ctx, &dispatcherpb.WatchSessionsRequest{})
