@@ -3,7 +3,6 @@ package component
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"os"
 	"strings"
@@ -67,7 +66,6 @@ func (c Config) validate() error {
 			return fmt.Errorf("dispatcher_service_delegation: %w", err)
 		}
 		dispatcherMethods := dispatcher.Methods(auth.Rule{})
-		maps.Copy(dispatcherMethods, dispatcher.AdmissionMethods(auth.Rule{}, auth.Rule{}))
 		for _, method := range d.GetMethods() {
 			if _, ok := dispatcherMethods[method]; !ok {
 				return fmt.Errorf("dispatcher_service_delegation method %q must belong to SessionDispatcherService", method)

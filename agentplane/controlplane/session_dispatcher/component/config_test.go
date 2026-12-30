@@ -226,15 +226,6 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 		t.Fatalf("Dispatcher service delegation = %v", d)
 	}
 
-	for _, method := range []string{
-		"/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CloseSession",
-		"/agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReopenSession",
-	} {
-		if _, err := loadTestConfig(t, requiredFile+strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput", method, 1)); err != nil {
-			t.Fatalf("delegating admission method %s was refused: %v", method, err)
-		}
-	}
-
 	for name, settings := range map[string]string{
 		"EnvironmentService method": strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput", "/agentplane.environments.v1.EnvironmentService/ListEnvironments", 1),
 		"unknown method":            strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput", "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/NotAnRPC", 1),
