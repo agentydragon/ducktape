@@ -7,35 +7,16 @@ so that agents can later stop regenerating and committing manifests. Flux still 
 
 `.github/workflows/render-manifests.yml` runs two steps.
 
-1. **Render**, on a BuildBuddy runner (`render.py`). It builds
-   `//cluster/cdk8s:synthesized_manifests` and writes one tar per commit: the hand-written
-   files under `FLUX_SOURCE_ROOTS` (`cluster/cdk8s/manifest_roots.py`) with the synthesized
-   files laid over them.
+1. **Render**, on a BuildBuddy runner (`render.py`). It builds `//cluster/rendered:tree`
+   for each commit: one tar of the hand-written files under `FLUX_SOURCE_ROOTS`
+   (`cluster/cdk8s/manifest_roots.py`) with the synthesized files laid over them.
 2. **Publish**, on the GitHub runner (`publish.py`). It turns each tar into a commit.
 
-`//cluster/rendered:tree` builds the same tar in Bazel, and will replace the render step's
-own assembly. A Bazel glob stops at a package boundary, so every package with files under
-the roots calls `flux_source_files()` (`defs.bzl`) and the target lists each one.
+A Bazel glob stops at a package boundary, so every package with files under the roots
+calls `flux_source_files()` (`defs.bzl`) and the target lists each one.
 
-**Gotcha:** a new package under a root is missing from that tree until it calls
-`flux_source_files()` and is listed.
-
-Bazel does not preserve a source file's executable bit, so its tar has none. The publisher
-marks a file executable when the source commit does.
-
-| Event        | Branch            | Content                                                             |
-| ------------ | ----------------- | ------------------------------------------------------------------- |
-| `devel` push | `rendered`        | One commit per rendered push, each on top of the previous render.   |
-| Pull request | `rendered-pr/<n>` | The base render, then the render of the PR's merge commit above it. |
-| PR closed    | `rendered-pr/<n>` | Deleted (`rendered-manifests-cleanup.yml`).                         |
-
-The rendered tree has the same paths as `devel`, so repointing a `GitRepository` changes
-its `ref.branch` and nothing else. Both branches have their own history, unrelated to
-`devel`'s, so a clone of `rendered` is small.
-
-Each rendered commit names its source in a `Rendered-From:` trailer. A rendered commit is
-a function of its tar, its source commit and its parent, so a rerun produces the same
-commit.
+**Gotcha:** a new package under a root is missing from the tree until it calls
+`flux_source_files()` and is listed. The dry-run check below reports it.
 
 ## Pull request diff
 
@@ -112,8 +93,6 @@ comment. A difference means either stale committed manifests, which
   `ducktape-automation` App. Neither Flux writing `rendered` nor such a rule has been tried.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
-- `render.py` does not build `//cluster/rendered:tree` yet. A pull request's base is
-  rendered from the base commit, so the switch waits until `devel` has the target.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.
 - No fork pull request has run the pipeline yet; the fork caller is unobserved.
 - The comment lists files. It does not group changes by Flux Kustomization or expand

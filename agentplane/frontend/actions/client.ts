@@ -77,8 +77,8 @@ function validateActionRequest(value: ActionRequest): ActionRequest {
   return value;
 }
 
-// The service's largest page of ListActionRequests.
-const LIST_PAGE_SIZE = 128;
+// The service's largest page of QueryActionRequests.
+const QUERY_PAGE_SIZE = 128;
 
 /** Every request in `state` (or in any state), following the service's pages to the last. */
 export async function listActionRequests(
@@ -89,10 +89,10 @@ export async function listActionRequests(
   const requests: ActionRequest[] = [];
   let cursor: string | undefined;
   do {
-    const response = await client.listActionRequests({
-      limit: LIST_PAGE_SIZE,
-      state: state === undefined ? [] : [state],
-      cursor,
+    const response = await client.queryActionRequests({
+      limit: QUERY_PAGE_SIZE,
+      states: state === undefined ? [] : [state],
+      page: cursor === undefined ? { case: undefined } : { case: "cursor", value: cursor },
     });
     requests.push(...response.actionRequests.map(validateActionRequest));
     cursor = response.nextCursor;

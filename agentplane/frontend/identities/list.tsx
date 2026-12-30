@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Box, Button, Group, Stack, Switch, Table, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Badge, Box, Button, Group, Stack, Switch, Table, Text, Tooltip } from "@mantine/core";
 import { type JSX, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -8,7 +8,7 @@ import { useCredentialMetadata } from "../egress/credential_watch";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { policySetsByUid } from "../policy/metadata";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import { TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { IconTrash } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
@@ -203,9 +203,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
   return (
     <Stack>
       <TopbarTitle>
-        <Title order={1} size="h4">
-          Identities
-        </Title>
+        <PageTitleBar name="Identities" />
       </TopbarTitle>
       <Text c="dimmed" size="sm">
         An identity carries grants independently of the Environments that use it.

@@ -20,13 +20,10 @@ function renameChange(sessionId: string, name: string | null): ReturnType<typeof
 export function SessionTitle({
   sessionId,
   sessionItem,
-  className,
   onRenamed,
 }: {
   sessionId: string;
   sessionItem: SessionListItem | null;
-  /** The root element's, for the caller to place the title. */
-  className?: string;
   onRenamed: (metadata: SessionMetadata) => void;
 }): JSX.Element {
   const change = renameChange(sessionId, sessionItem?.metadata.name ?? null);
@@ -37,7 +34,7 @@ export function SessionTitle({
   });
 
   return (
-    <Group className={className} gap="xs" wrap="nowrap">
+    <Group gap="xs" wrap="nowrap">
       <InlineName
         className="agentplane-conversation-title-name"
         label="Session name"

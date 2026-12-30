@@ -1,12 +1,12 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { TimeAgo } from "../ui/time_ago";
-import { Anchor, Group, Switch, Paper, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Group, Switch, Paper, Stack, Text } from "@mantine/core";
 import { useContext, type JSX, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
 import type { Thread } from "../../thread_service/api/threads_pb";
 import { streamRegistry } from "../transport/stream_status";
-import { TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { sessionListItem } from "../sessions/inventory";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { IconMessageCircle } from "../ui/icons";
@@ -243,8 +243,9 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     </div>
   ) : (
     <Stack w="100%">
-      <TopbarTitle>Authored Threads</TopbarTitle>
-      <Title order={2}>Authored Threads</Title>
+      <TopbarTitle>
+        <PageTitleBar name="Authored Threads" />
+      </TopbarTitle>
       {showClosed}
       {results}
     </Stack>

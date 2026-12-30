@@ -38,7 +38,7 @@ pytest_plugins = ("util.playwright", "testing.frontend_visual.fixtures")
 
 
 SCREENSHOT_VIEWPORT: ViewportSize = {"width": 1280, "height": 1000}
-FROZEN_NOW_MS = 1_779_768_000_000  # 2026-05-15T12:00:00Z.
+FROZEN_NOW_MS = 1_779_768_000_000  # 2026-05-26T04:00:00Z.
 
 
 async def _wait_for_product_chart_geometry(page: Page) -> None:

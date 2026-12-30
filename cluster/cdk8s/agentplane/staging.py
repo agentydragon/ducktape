@@ -836,8 +836,6 @@ def environment() -> Environment:
             }
         ),
         central_sampler=CentralSamplerProps(
-            context_source_writes=True,
-            event_block_v2_writes=True,
             event_block_profile=history_config.EventBlockProfile(
                 read_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
                 write_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),

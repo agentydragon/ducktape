@@ -11,6 +11,34 @@ export interface TopbarSlots {
   actions: HTMLElement | null;
 }
 
+/** The shared page-title layout. Keep related resources in the same trailing position on every
+ * detail page; `parent` is the route back to a containing list or resource. */
+export function PageTitleBar({
+  status,
+  parent,
+  name,
+  details,
+  related,
+}: {
+  status?: ReactNode;
+  parent?: ReactNode;
+  name: ReactNode;
+  details?: ReactNode;
+  related?: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="agentplane-page-title-bar">
+      {status && <span className="agentplane-page-title-status">{status}</span>}
+      {parent && <span className="agentplane-page-title-parent">{parent}</span>}
+      <span className="agentplane-page-title-name" role="heading" aria-level={1}>
+        {name}
+      </span>
+      {details && <span className="agentplane-page-title-details">{details}</span>}
+      {related && <span className="agentplane-page-title-related">{related}</span>}
+    </div>
+  );
+}
+
 export const TopbarContext: Context<TopbarSlots> = createContext<TopbarSlots>({ title: null, actions: null });
 
 /** Portals `children` into the shared topbar's title slot while mounted; renders nothing before

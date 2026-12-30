@@ -9,7 +9,7 @@ import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_sta
 import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
-import { TopbarActions, TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarActions, TopbarTitle } from "../shell/topbar";
 import { interruptTurn } from "../sessions/dispatcher_client";
 import { sessionListItem } from "../sessions/inventory";
 import { UserMessage } from "../../../util/frontend/transcript/message";
@@ -237,36 +237,43 @@ function Messenger({
   return (
     <Stack flex={1} mih={0} pt="md" w="100%" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
-        <Group gap="xs" wrap="nowrap" miw={0}>
-          {linked && (
-            <SessionStatusIndicator
-              threadId={id}
-              {...status}
-              status={currentSession ? details?.notices.bySession.get(currentSession) : undefined}
-              live={!!currentSession && details?.notices.live.has(currentSession)}
+        <PageTitleBar
+          status={
+            linked ? (
+              <SessionStatusIndicator
+                threadId={id}
+                {...status}
+                status={currentSession ? details?.notices.bySession.get(currentSession) : undefined}
+                live={!!currentSession && details?.notices.live.has(currentSession)}
+              />
+            ) : (
+              !observed &&
+              session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />
+            )
+          }
+          name={
+            <InlineName
+              className="agentplane-conversation-title-name"
+              label="Thread name"
+              name={threadStates.rows?.get(id)?.title || null}
+              placeholder={thread?.agent?.name || "Thread"}
+              maxLength={200}
+              // The rename is addressed by Thread ID and needs no current watch, so
+              // editing stays available through a reconnect instead of going dead.
+              disabled={!thread}
+              mark={<PendingMark mutationKey={changeTitle.mutationKey} />}
+              onCommit={(name) => rename.mutate(name)}
             />
-          )}
-          {/* The status mark waits for the subscription that links this Thread to its Session. */}
-          {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
-          <InlineName
-            className="agentplane-conversation-title-name"
-            label="Thread name"
-            name={threadStates.rows?.get(id)?.title || null}
-            placeholder={thread?.agent?.name || "Thread"}
-            maxLength={200}
-            // The rename is addressed by Thread ID and needs no current watch, so
-            // editing stays available through a reconnect instead of going dead.
-            disabled={!thread}
-            mark={<PendingMark mutationKey={changeTitle.mutationKey} />}
-            onCommit={(name) => rename.mutate(name)}
-          />
-          <ReadProgress id={id} />
-          {linked ? (
-            <InspectLink session={session} id={id} titleText={attached?.metadata.name ?? session} />
-          ) : (
-            thread?.agent?.uid && <DiscoverSessions id={id} uid={thread.agent.uid} />
-          )}
-        </Group>
+          }
+          details={<ReadProgress id={id} />}
+          related={
+            linked ? (
+              <InspectLink session={session} id={id} titleText={attached?.metadata.name ?? session} />
+            ) : (
+              thread?.agent?.uid && <DiscoverSessions id={id} uid={thread.agent.uid} />
+            )
+          }
+        />
       </TopbarTitle>
       <TopbarActions>
         {thread && (

@@ -40,13 +40,13 @@ func TestSubmitWritesItsGeneratedKeyBeforeTheRPCAndGetFindsIt(t *testing.T) {
 	if !ok || key == "" || decodeObject(t, c.stdout.String())["idempotencyKey"] != key {
 		t.Fatalf("key announcement %v does not match stdout %q", line, c.stdout.String())
 	}
-	fake.listRequests = func(_ context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
+	fake.queryRequests = func(_ context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
 		if request.IdempotencyKey == nil || request.GetIdempotencyKey() != key {
 			t.Errorf("lookup key = %v, want %q", request.IdempotencyKey, key)
 		}
 		created := testActionRequest("test-submitted-request", action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 		created.IdempotencyKey = key
-		return &action_servicepb.ListActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{created}}, nil
+		return &action_servicepb.QueryActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{created}}, nil
 	}
 	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "get", "--key", key, "--json"); code != 0 || decodeObject(t, stdout)["id"] != "test-submitted-request" {
 		t.Errorf("get by generated key: exit %d, stdout %q", code, stdout)
@@ -110,7 +110,7 @@ func TestRepeatedKeyExitsConflictWithoutALookup(t *testing.T) {
 		return nil, status.Error(codes.AlreadyExists, "key is already used")
 	}
 	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
-	if code != invocation.ExitConflict || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 0 {
+	if code != invocation.ExitConflict || fake.count("SubmitActionRequest") != 1 || fake.count("QueryActionRequests") != 0 {
 		t.Errorf("exit %d, calls %+v, stderr %q; want conflict with no lookup", code, fake.callLog(), stderr)
 	}
 }
@@ -121,7 +121,7 @@ func TestSubmitRefusalIsFinalAndDoesNotLookUpTheKey(t *testing.T) {
 		return nil, status.Error(codes.PermissionDenied, "policy refused")
 	}
 	code, _, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
-	if code != invocation.ExitRefused || fake.count("ListActionRequests") != 0 {
+	if code != invocation.ExitRefused || fake.count("QueryActionRequests") != 0 {
 		t.Errorf("exit %d, calls %+v; want a refusal without lookup", code, fake.callLog())
 	}
 }
@@ -133,7 +133,7 @@ func TestSubmitReportsRPCFailureWithoutLookingUpTheKey(t *testing.T) {
 	}
 	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
 	got := errorOf(t, stderr)
-	if code != invocation.ExitTransient || stdout != "" || got.Message != "failed to do connect handshake: service diagnostic" || got.Source != "grpc" || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 0 {
+	if code != invocation.ExitTransient || stdout != "" || got.Message != "failed to do connect handshake: service diagnostic" || got.Source != "grpc" || fake.count("SubmitActionRequest") != 1 || fake.count("QueryActionRequests") != 0 {
 		t.Fatalf("exit %d, stdout %q, error %+v, calls %+v", code, stdout, got, fake.callLog())
 	}
 }
@@ -144,7 +144,7 @@ func TestSubmitReportsUnreadableResponseWithoutLookingUpTheKey(t *testing.T) {
 		return &action_servicepb.SubmitActionRequestResponse{}, nil
 	}
 	code, _, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
-	if code != invocation.ExitRefused || fake.count("ListActionRequests") != 0 {
+	if code != invocation.ExitRefused || fake.count("QueryActionRequests") != 0 {
 		t.Fatalf("exit %d, calls %+v", code, fake.callLog())
 	}
 }
@@ -164,7 +164,7 @@ func TestSubmitDeadlineAfterTheRPCStartsReportsTheError(t *testing.T) {
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--timeout", "0.2")
-	if code != invocation.ExitTransient || fake.count("SubmitActionRequest") != 1 || fake.count("ListActionRequests") != 0 ||
+	if code != invocation.ExitTransient || fake.count("SubmitActionRequest") != 1 || fake.count("QueryActionRequests") != 0 ||
 		!strings.Contains(stderr, "DeadlineExceeded") {
 		t.Errorf("exit %d, calls %+v, stderr %q; want one submit, the deadline error and no lookup", code, fake.callLog(), stderr)
 	}

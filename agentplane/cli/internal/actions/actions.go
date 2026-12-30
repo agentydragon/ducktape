@@ -111,7 +111,7 @@ func (a *commands) getCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "get {ID | --key KEY}",
 		Short: "Read an Action request",
-		Long: `Calls ActionService.GetActionRequest, or ListActionRequests by idempotency key. Prints the receipt and
+		Long: `Calls ActionService.GetActionRequest, or QueryActionRequests by idempotency key. Prints the receipt and
 exits 0 whatever its state; use wait or result to follow it. Exit 5 if there is no such request.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
@@ -326,7 +326,7 @@ func (a *commands) requestsCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "requests [--state STATE]...",
 		Short: "List this account's Action requests, newest first",
-		Long: `Calls ActionService.ListActionRequests, following pages (128 at most) until --limit items (default 50; 0 is
+		Long: `Calls ActionService.QueryActionRequests, following pages (128 at most) until --limit items (default 50; 0 is
 unlimited). To continue, pass the last item's id as --after.`,
 		Args: cobra.NoArgs,
 		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, _ []string) error {
@@ -339,13 +339,13 @@ unlimited). To continue, pass the last item's id as --after.`,
 				parsedStates = append(parsedStates, state)
 			}
 			fetch := func(after string, size int) ([]*action_servicepb.ActionRequest, error) {
-				request := &action_servicepb.ListActionRequestsRequest{State: parsedStates}
+				request := &action_servicepb.QueryActionRequestsRequest{States: parsedStates}
 				limit := int32(size)
 				request.Limit = &limit
 				if after != "" {
-					request.AfterId = &after
+					request.Page = &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: after}
 				}
-				response, err := client.ListActionRequests(ctx, request)
+				response, err := client.QueryActionRequests(ctx, request)
 				if err != nil {
 					return nil, invocation.GRPCFailure(ctx, err)
 				}

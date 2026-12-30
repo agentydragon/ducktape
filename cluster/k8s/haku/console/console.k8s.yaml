@@ -341,7 +341,6 @@ data:
   config.yaml: |
     access_profiles:
       - id: manual-review
-    default_access_profile_id: manual-review
 immutable: false
 ---
 apiVersion: apps/v1

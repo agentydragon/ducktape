@@ -66,6 +66,11 @@ Markdown. Editing uses the original source. The composer shares the Session’s 
 icons. Scrolling up loads older messages automatically. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.
+The app's topbar uses one page-title layout for Thread, Session, Environment and list pages:
+status, parent route, title, details and a related-resource link have consistent positions and text
+styles. Session and Thread links share the related-resource position. On phones, parent links remain
+available and secondary details may wrap beneath the title; names and related links truncate to fit.
+
 The messenger watches delivery subscriptions and applies message edits and revocation at
 Thread checkpoints. Reconnecting resumes after the last complete checkpoint. The messenger saves the
 latest 50 messages and their checkpoint together in the signed-in operator’s IndexedDB History cache.

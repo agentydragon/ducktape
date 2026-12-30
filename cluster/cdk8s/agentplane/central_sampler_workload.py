@@ -104,8 +104,6 @@ class CentralSampler(Construct):
             ),
             journal_code_mode_frames=props.journal_code_mode_frames,
             background_migrations=database.background_migrations(),
-            context_source_writes=props.context_source_writes or None,
-            event_block_v2_writes=props.event_block_v2_writes or None,
             history_export_page_entries=props.history_export_page_entries,
             history_export_pages_per_turn=props.history_export_pages_per_turn,
             history_export_coalesce_window=props.history_export_coalesce_window,

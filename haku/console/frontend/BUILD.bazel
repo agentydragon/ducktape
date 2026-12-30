@@ -463,7 +463,6 @@ py_visual_test(
     # medium: each of the 4 shards measures 35s alone and up to 63s with nine runs at once; `small` is 60s.
     size = "medium",
     harness = "harness/dist/harness.js",
-    inline_page = True,
     # The shell reads localStorage, frames another origin and resolves same-origin API requests.
     page_url = "https://haku-console.test/",
     # The shell frames Haku's UI, an origin that does not exist here: the fence answers it with a striped

@@ -121,7 +121,7 @@ class Console(Construct):
             self,
             "config",
             metadata=ApiObjectMetadata(name="config", namespace=NAMESPACE),
-            content=yaml_config(console_config.config()),
+            content=yaml_config(console_config.config(), exclude_none=True),
             path="/etc/haku-console/config/config.yaml",
         )
         self._add_deployment(service_account, config)
