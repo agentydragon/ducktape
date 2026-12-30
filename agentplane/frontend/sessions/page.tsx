@@ -297,7 +297,11 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 : [details, environmentRef, harnessName]
               : undefined
           }
-          related={attachment?.id && <BackToThread session={sessionId} id={attachment.id} />}
+          related={
+            attachment?.id && (
+              <BackToThread session={sessionId} id={attachment.id} agentName={session?.identity?.name} />
+            )
+          }
         />
       </TopbarTitle>
       <CommandDeliveryHistory

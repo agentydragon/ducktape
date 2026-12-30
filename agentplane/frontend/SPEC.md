@@ -91,6 +91,7 @@ replacing newer text. Editing a published message stays separate from new-messag
 
 Session rows on Home, the sidebar and Environment pages open the inspector at `/sessions/:sessionId`.
 A Thread row opens the messenger. Inspect Session and Back to Thread switch between the linked views.
+Back to Thread shows the operator’s saved title or, like the messenger, the agent’s name for an untitled Thread.
 Opening a Thread URL in a fresh tab also shows Inspect Session for each current subscription
 to that Thread, even if the Thread is outside the loaded list.
 The inspector hides direct message input while checking subscriptions. With a current or pending

@@ -108,6 +108,9 @@ visual("test_authored_unread_and_title", desktop, async (page, capture) => {
   await title.press("Escape");
   await expect(title).toHaveValue("WAL investigation");
   await capture({ checkpoint: "named-thread" });
+  await page.getByRole("link", { name: "Inspect Session" }).click();
+  await expect(page.getByRole("link", { name: "Back to Thread" })).toHaveText("WAL investigation");
+  await capture({ target: page.locator(".agentplane-topbar"), checkpoint: "named-thread-inspector" });
 });
 
 for (const [id0, attached] of [
@@ -291,6 +294,7 @@ visual("test_authored_direct_thread_inspect", desktop, async (page, capture) => 
 visual("test_authored_inspector", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
   await mount(page, "/sessions/" + IDLE_SESSION);
+  await expect(page.getByRole("link", { name: "Back to Thread" })).toHaveText("public-coder");
   const direct = page.getByRole("checkbox", { name: "Send directly to Session" });
   const editor = page.getByRole("textbox", { name: "Message" });
   await expect(direct).toBeVisible();

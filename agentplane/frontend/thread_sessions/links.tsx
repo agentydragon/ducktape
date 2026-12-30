@@ -41,9 +41,17 @@ export function useThreadAttachment(session: string): ThreadAttachment | undefin
   return attachment;
 }
 
-export function BackToThread({ session, id }: { session: string; id: string }): JSX.Element {
+export function BackToThread({
+  session,
+  id,
+  agentName,
+}: {
+  session: string;
+  id: string;
+  agentName?: string;
+}): JSX.Element {
   const { rows } = useOperatorThreadStates();
-  const title = rows?.get(id)?.title || id;
+  const title = rows?.get(id)?.title || agentName || "Thread";
   return (
     <Anchor
       size="sm"
