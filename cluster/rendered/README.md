@@ -55,8 +55,8 @@ commit, so it reports no check.
 
 ## Image pins
 
-A pin is the value on a line with a Flux `$imagepolicy` marker. Once Flux reads
-`rendered`, pins have one home, the `rendered` branch:
+A pin is the value on a line with a Flux `$imagepolicy` marker. On the `rendered` branch,
+pins under `cluster/k8s` have two writers:
 
 | Writer           | Writes                         | When           |
 | ---------------- | ------------------------------ | -------------- |
@@ -68,8 +68,7 @@ image automation's update path, to the value at the branch tip, keyed by the mar
 reference (`pins.py`). Pins elsewhere, such as under `cluster/parked`, keep the value from
 `devel`: nothing updates them. A merge therefore never changes an
 image. A reference the branch has not seen keeps the value from `devel`, so a pull request
-that adds a pin commits a real tag as its seed. Values on `devel` are seeds only and go
-stale.
+that adds a pin commits a real tag as its seed.
 
 Neither writer forces its push. A publisher that loses the race reads the new tip and
 renders again; the automation retries on its next pass. A tip that differs from the last
@@ -88,10 +87,11 @@ comment. A difference means either stale committed manifests, which
 
 ## Not done yet
 
-- Flux does not read `rendered`, and the publisher does not pass `--carry-pins-under`. One
-  change turns both on and moves the image automation's checkout and push branch to
-  `rendered`. The branch then needs a protection rule that admits the publisher and the
-  `ducktape-automation` App. Neither Flux writing `rendered` nor such a rule has been tried.
+- Flux deploys from `devel`. Pins are written twice during the trial: `all-images` writes
+  them to `devel`, which deploys, and `all-images-rendered` writes them to `rendered`. The
+  two branches' pins under `cluster/k8s` should agree once both automations have run.
+  The cutover removes `all-images` and points the `flux-system` and `ducktape-flux`
+  sources at `rendered`; `devel`'s pins are then seeds only.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.
