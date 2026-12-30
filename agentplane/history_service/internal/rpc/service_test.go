@@ -62,7 +62,7 @@ func useAPIServer(server *kubeapiserver.Server) (err error) {
 
 var (
 	testWriter      = storage.ServiceWriter{SPIFFEID: "spiffe://agentplane/test-history-writer"}
-	testEnvironment = storage.Environment{Name: "test-writer-environment", UID: "test-writer-environment-uid"}
+	testEnvironment = storage.Environment{UID: "test-writer-environment-uid"}
 )
 
 type testServer struct {
@@ -167,7 +167,7 @@ func (s testServer) recordAs(t *testing.T, identity *identitypb.Identity) uuid.U
 	t.Helper()
 	sessionID := uuid.New()
 	if _, err := s.history.BindServiceWriter(t.Context(), sessionID, testWriter,
-		storage.Environment{Name: testEnvironment.Name, UID: uuid.NewString()}, &storage.Identity{UID: identity.GetUid()}); err != nil {
+		storage.Environment{UID: uuid.NewString()}, &storage.Identity{UID: identity.GetUid()}); err != nil {
 		t.Fatal(err)
 	}
 	return sessionID
@@ -302,7 +302,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	if len(batch.GetSummaries()) != 1 || batch.GetSummaries()[0].GetSessionId() != sessionID.String() {
 		t.Errorf("batch %v, want only the recorded Session", batch)
 	}
-	search := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testEnvironment.Name}, Limit: 20}
+	search := &historypb.FindSessionsRequest{EnvironmentUid: testEnvironment.UID, Limit: 20}
 	for {
 		found, err := server.client.FindSessions(ctx, search)
 		if err != nil {
@@ -312,7 +312,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 			break
 		}
 		if found.NextAfterSessionId <= search.AfterSessionId {
-			t.Fatalf("Session %s missing from search for %q", sessionID, testEnvironment.Name)
+			t.Fatalf("Session %s missing from search for %q", sessionID, testEnvironment.UID)
 		}
 		search.AfterSessionId = found.NextAfterSessionId
 	}

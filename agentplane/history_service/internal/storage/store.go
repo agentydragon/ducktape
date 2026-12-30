@@ -81,9 +81,9 @@ type Identity struct{ UID string }
 
 func (i Identity) valid() bool { return i.UID != "" }
 
-// Environment is optional attribution to an execution environment. A UID is recorded with a Name;
-// legacy rows may hold only a Name, and a central Session may have no environment attribution.
-type Environment struct{ Name, UID string }
+// Environment is optional attribution to an execution environment, by its UID. A central Session
+// may have no environment attribution.
+type Environment struct{ UID string }
 
 // ReadScope limits retained reads to exact execution Identities, or
 // explicitly to all Sessions for an existing Pod-bound backend reader. The zero value denies every
@@ -202,7 +202,6 @@ type historyRow struct {
 	// writer is nil while no push has bound the Session.
 	writer            Writer
 	environmentUID    *string
-	environmentName   *string
 	executionIdentity *Identity
 }
 
@@ -254,7 +253,6 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	row.protectedThrough = uint64(lockHistoryRow.ProtectedThrough)
 	row.feedState = lockHistoryRow.FeedState
 	row.environmentUID = lockHistoryRow.EnvironmentUID
-	row.environmentName = lockHistoryRow.EnvironmentName
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 	}
@@ -303,7 +301,7 @@ func (s *Store) BindIdentityWriter(ctx context.Context, sessionID uuid.UUID, wri
 // BindServiceWriter retains a component's exact certificate identity and the separately authenticated
 // execution Identity. Environment attribution is optional and never establishes the Session's read scope.
 func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceWriter, environment Environment, identity *Identity) (Checkpoint, error) {
-	if writer.SPIFFEID == "" || environment.Name != "" && environment.UID == "" {
+	if writer.SPIFFEID == "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
 	return s.bindWriter(ctx, sessionID, writer, environment, identity)
@@ -325,7 +323,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 	if identity != nil && !identity.valid() {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	name, environmentUID := environment.Name, environment.UID
+	environmentUID := environment.UID
 	written := writerColumns(writer)
 	var checkpoint Checkpoint
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.bind_writer", func(tx *sql.Tx) error {
@@ -333,12 +331,9 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 
 		created := false
 		changed := false
-		var environmentUIDValue, environmentNameValue *string
+		var environmentUIDValue *string
 		if environmentUID != "" {
 			environmentUIDValue = &environmentUID
-		}
-		if name != "" {
-			environmentNameValue = &name
 		}
 		var executionIdentityUID *string
 		if identity != nil {
@@ -356,7 +351,6 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			result, err := q.InsertHistory(ctx, sqlcdb.InsertHistoryParams{
 				ID:                   sessionID,
 				EnvironmentUID:       environmentUIDValue,
-				EnvironmentName:      environmentNameValue,
 				WriterIdentityUID:    written[0],
 				WriterServiceURI:     written[1],
 				ExecutionIdentityUID: executionIdentityUID,
@@ -380,7 +374,6 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			if err := q.BindWriter(ctx, sqlcdb.BindWriterParams{
 				ID:                sessionID,
 				EnvironmentUID:    environmentUIDValue,
-				EnvironmentName:   environmentNameValue,
 				WriterIdentityUID: written[0],
 				WriterServiceURI:  written[1],
 			}); err != nil {
@@ -402,24 +395,17 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			return ErrEnvironmentMismatch
 		}
 		if generation > row.exporterGeneration {
-			if err := q.AdvanceExporter(ctx, sqlcdb.AdvanceExporterParams{
-				ID: sessionID, ExporterGeneration: generation, EnvironmentName: &name, EnvironmentUID: &environmentUID,
-			}); err != nil {
+			if err := q.AdvanceExporter(ctx, sessionID, generation, &environmentUID); err != nil {
 				return err
 			}
 			row.environmentUID = optionalString(environmentUID)
-			row.environmentName = environmentNameValue
 			changed = true
 		}
 		if row.writer != nil && sameWriter(row.writer, writer) {
 			switch {
-			case row.environmentUID == nil && row.environmentName != nil && name != "" && *row.environmentName != name:
-				return fmt.Errorf("%w: %s", ErrEnvironmentMismatch, sessionID)
-			case environmentUID != "" && (row.environmentUID == nil ||
-				(*row.environmentUID == environmentUID && row.environmentName == nil && name != "")):
-				// A sealed transfer clears the old name. Only a matching writer
-				// authenticated for the new UID may supply its replacement.
-				if err := q.BindEnvironment(ctx, sessionID, &environmentUID, environmentNameValue); err != nil {
+			case environmentUID != "" && row.environmentUID == nil:
+				// Only a matching writer may fill in a missing UID.
+				if err := q.BindEnvironment(ctx, sessionID, &environmentUID); err != nil {
 					return err
 				}
 				row.environmentUID = optionalString(environmentUID)

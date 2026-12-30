@@ -145,7 +145,7 @@ under `page_token`.
 Use `sessions__ListSessions` (Action `sessions/ListSessions`) to find Dispatcher records,
 including waiting and failed Sessions. Pass `next_page_token` back as `page_token` under the same
 authority. For a known Session UUID, go straight to the exact read. To find retained Sessions by the
-Environment they ran in, including a deleted one, use `history__FindSessions`; read several known
+Environment they ran in, including a deleted one, use `history__FindSessions` with its UID; read several known
 Sessions' summaries at once with `history__BatchGetSessionSummaries`.
 
 History independently filters retained turns by the recorded Identity. An exact lookup can return `NOT_FOUND` for an

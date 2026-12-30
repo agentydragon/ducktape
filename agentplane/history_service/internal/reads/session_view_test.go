@@ -23,7 +23,7 @@ func foldedReply(t *testing.T, f fixture) uuid.UUID {
 	for index := range deltas {
 		entries = append(entries, replyDelta(uint64(3+index), strconv.Itoa(index%10)))
 	}
-	sessionID := f.session(t, f.history, environmentName("session-"), entries...)
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("session-"), entries...)
 	f.fold(t, sessionID)
 	return sessionID
 }
@@ -174,7 +174,7 @@ func TestReadsRefuseAStaleEpochAndAnUnknownSession(t *testing.T) {
 
 func TestASessionTheFoldHasNotReachedReadsAsEmpty(t *testing.T) {
 	f := newFixture(t)
-	sessionID := f.session(t, f.history, environmentName("unfolded-"), turnStarted(1))
+	sessionID := f.session(t, f.history, uniqueEnvironmentUID("unfolded-"), turnStarted(1))
 
 	empty := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(0, 10)})
 	_, held := f.reader.ReadSessionViewEntities(t.Context(), &historypb.ReadSessionViewEntitiesRequest{

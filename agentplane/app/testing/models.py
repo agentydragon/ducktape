@@ -19,7 +19,6 @@ class SessionView(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
-    environment_name: str
     environment_uid: str | None = None
     harness: HarnessField | None
     model: str | None
@@ -76,7 +75,6 @@ def session_view_from_proto_json(
     return SessionView.model_validate(
         {
             "id": metadata["sessionId"],
-            "environment_name": summary.get("environmentName", ""),
             "environment_uid": summary.get("environmentUid"),
             "harness": harness,
             "model": spec.get("model"),

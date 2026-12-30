@@ -16,7 +16,6 @@ go_library(
         "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/history_service/internal/storage",
         "//agentplane/identity/auth",
-        "//agentplane/identity/credentials/workloadid",
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",

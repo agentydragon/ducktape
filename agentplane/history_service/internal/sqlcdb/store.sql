@@ -1,5 +1,5 @@
 -- name: LockHistory :one
-SELECT exporter_generation, source_id, last_cursor, protected_through, feed_state, writer_service_uri, environment_name, environment_uid,
+SELECT exporter_generation, source_id, last_cursor, protected_through, feed_state, writer_service_uri, environment_uid,
         writer_identity_uid, execution_identity_uid
         FROM session_history WHERE id = $1 FOR UPDATE;
 
@@ -11,19 +11,18 @@ SELECT pg_advisory_xact_lock($1);
 
 -- name: InsertHistory :execrows
 INSERT INTO session_history
-                (id, environment_name, environment_uid, writer_identity_uid, writer_service_uri, execution_identity_uid, source_id, last_cursor)
-                VALUES ($1, $2, $3, $4, $5, $6, NULL, 0) ON CONFLICT DO NOTHING;
+                (id, environment_uid, writer_identity_uid, writer_service_uri, execution_identity_uid, source_id, last_cursor)
+                VALUES ($1, $2, $3, $4, $5, NULL, 0) ON CONFLICT DO NOTHING;
 
 -- name: BindWriter :exec
-UPDATE session_history SET environment_name = COALESCE(environment_name, $3), environment_uid = $2,
-                writer_identity_uid = $4, writer_service_uri = $5
+UPDATE session_history SET environment_uid = $2, writer_identity_uid = $3, writer_service_uri = $4
                 WHERE id = $1;
 
 -- name: AdvanceExporter :exec
-UPDATE session_history SET exporter_generation=$2, environment_name=$3, environment_uid=$4 WHERE id=$1;
+UPDATE session_history SET exporter_generation=$2, environment_uid=$3 WHERE id=$1;
 
 -- name: BindEnvironment :exec
-UPDATE session_history SET environment_uid = $2, environment_name = COALESCE(environment_name, $3) WHERE id = $1;
+UPDATE session_history SET environment_uid = $2 WHERE id = $1;
 
 -- name: AppendCursor :exec
 UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1;
@@ -106,16 +105,14 @@ SELECT first_cursor, last_cursor FROM (
             ORDER BY first_cursor, last_cursor;
 
 -- name: FindSessions :many
-SELECT h.id, h.environment_name, h.environment_uid FROM session_history h
-WHERE (h.environment_name = sqlc.narg(exact_name)::text
-    OR h.environment_name ILIKE '%' || sqlc.narg(partial_name)::text || '%'
-    OR h.environment_uid = sqlc.narg(exact_uid)::text)
+SELECT h.id, h.environment_uid FROM session_history h
+WHERE h.environment_uid = sqlc.arg(environment_uid)::text
 AND (sqlc.narg(after_id)::uuid IS NULL OR h.id > sqlc.narg(after_id)::uuid)
 AND (sqlc.arg(unrestricted)::boolean OR
     h.execution_identity_uid = ANY(sqlc.arg(uids)::text[])) ORDER BY h.id LIMIT sqlc.arg(page_size)::int;
 
 -- name: SessionSummaries :many
-SELECT h.id, h.last_cursor, h.environment_name, h.environment_uid,
+SELECT h.id, h.last_cursor, h.environment_uid,
             c.projection_epoch, c.through_cursor, s.first_event_at, s.last_event_at, s.last_model_activity_at,
             s.idle_since, s.last_turn_status, s.attached, s.ended
         FROM session_history h

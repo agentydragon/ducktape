@@ -20,7 +20,6 @@ import (
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -120,17 +119,9 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 	if owner.UID == "" {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not an Environment's")
 	}
-	// The controller registers the runner under the Environment's name.
-	// Keep this label from the verified certificate for History display and
-	// search. Only the Environment UID from Policy can establish the writer.
-	if owner.Name == "" {
-		if registration, err := workloadid.Parse(caller.Workload.CredentialURI); err == nil {
-			owner.Name = registration.Name
-		}
-	}
 	return identityPusher{
 		writer:      storage.IdentityWriter{Identity: storage.Identity{UID: caller.Identity.UID}},
-		environment: storage.Environment{Name: owner.Name, UID: owner.UID},
+		environment: storage.Environment{UID: owner.UID},
 	}, nil
 }
 
@@ -268,15 +259,9 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		c.history = c.history.ForPlacedStream(sessionID, caller.writer, caller.environment, announce.GetExporterGeneration())
 		checkpoint, err = c.history.BindIdentityWriter(ctx, sessionID, caller.writer, caller.environment, executionIdentity)
 	case serviceSamplerPusher:
-		executor := sampler.GetExecutor()
-		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
-			Name: executor.GetTarget().GetName(), UID: environmentUID,
-		}, executionIdentity)
+		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{UID: environmentUID}, executionIdentity)
 	case delegatingServiceSamplerPusher:
-		executor := sampler.GetExecutor()
-		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
-			Name: executor.GetTarget().GetName(), UID: environmentUID,
-		}, executionIdentity)
+		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{UID: environmentUID}, executionIdentity)
 	}
 	if err != nil {
 		return err

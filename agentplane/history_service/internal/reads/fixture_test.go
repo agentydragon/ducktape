@@ -39,14 +39,14 @@ func newFixture(t *testing.T) fixture {
 	}
 }
 
-// session records a Session written by an Environment called `environment`, with the summary row the fold's discovery gives it.
+// session records a Session written by the Environment with UID `environment`, with the summary row the fold's discovery gives it.
 // Its entries are stored with `history`.
 func (f fixture) session(t *testing.T, history *storage.Store, environment string, entries ...*eventlogpb.EventEntry) uuid.UUID {
 	t.Helper()
 	sessionID := uuid.New()
 	writer := storage.ServiceWriter{SPIFFEID: "spiffe://agentplane/test-history-writer"}
 	if _, err := history.BindServiceWriter(t.Context(), sessionID, writer,
-		storage.Environment{Name: environment, UID: "test-uid-of-" + environment}, nil); err != nil {
+		storage.Environment{UID: environment}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.db.Exec("INSERT INTO session_history_summary (session_id) VALUES ($1)", sessionID); err != nil {

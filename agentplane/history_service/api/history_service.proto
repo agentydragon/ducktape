@@ -86,7 +86,7 @@ service HistoryService {
   rpc FindSessions(FindSessionsRequest) returns (FindSessionsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find visible Sessions by the environment they ran in, including deleted environments, in ascending Session ID order. Continue with next_after_session_id as after_session_id and the same environment filter."
+      description: "Find visible Sessions by the UID of the environment they ran in, including deleted environments, in ascending Session ID order. Continue with next_after_session_id as after_session_id and the same environment_uid."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -542,31 +542,20 @@ message SessionSummary {
   // and until the fold meets the event that sets it. Display only: suspension reads the runner's
   // busy state on its Lease.
   google.protobuf.Timestamp idle_since = 15;
-  // The name of the execution environment; the authenticated producer may be a central sampler.
+  reserved 16;
+  reserved "environment_name";
+  // The UID of the execution environment; the authenticated producer may be a central sampler.
   // Absent until recorded.
-  optional string environment_name = 16;
-  // The environment's immutable UID, recorded with any name. Absent until recorded.
   optional string environment_uid = 17;
 }
 
 message FindSessionsRequest {
-  reserved 1 to 3;
-  reserved "sandbox_name", "sandbox_name_contains", "sandbox_uid";
-  oneof environment {
-    option (buf.validate.oneof).required = true;
-    string environment_name = 4 [
-      (buf.validate.field).string.min_len = 1,
-      (agentplane.proto.agent_field_description) = "The environment's exact name."
-    ];
-    string environment_name_contains = 5 [
-      (buf.validate.field).string.min_len = 1,
-      (agentplane.proto.agent_field_description) = "Text the environment's name contains, ignoring case."
-    ];
-    string environment_uid = 6 [
-      (buf.validate.field).string.min_len = 1,
-      (agentplane.proto.agent_field_description) = "The exact environment incarnation."
-    ];
-  }
+  reserved 1 to 5;
+  reserved "sandbox_name", "sandbox_name_contains", "sandbox_uid", "environment_name", "environment_name_contains";
+  string environment_uid = 6 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "The exact environment incarnation."
+  ];
   uint32 limit = 7 [(buf.validate.field).uint32 = { gte: 1 lte: 200 }];
   string after_session_id = 8 [
     (buf.validate.field).string.uuid = true, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
@@ -582,9 +571,8 @@ message FindSessionsResponse {
 
 message SessionEnvironment {
   string session_id = 1;
-  reserved 2;
-  reserved "sandbox";
-  string environment_name = 3;
+  reserved 2, 3;
+  reserved "sandbox", "environment_name";
   optional string environment_uid = 4;
 }
 

@@ -439,11 +439,6 @@ func (c dropJournalProofReply) ProtectPrefix(ctx context.Context, req *session_i
 }
 
 func TestBulkJournalReclamationWithHistory(t *testing.T) {
-	t.Run("current", func(t *testing.T) { bulkJournalReclamation(t, false) })
-	t.Run("retained History name", func(t *testing.T) { bulkJournalReclamation(t, true) })
-}
-
-func bulkJournalReclamation(t *testing.T, namedHistory bool) {
 	ctx := t.Context()
 	f := newSamplerExportFixtureWithOptions(t, storage.Options{SamplerServiceActor: transport.CentralSamplerURI},
 		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
@@ -473,23 +468,9 @@ func bulkJournalReclamation(t *testing.T, namedHistory bool) {
 	if events, err := f.source.Outbox().Events(ctx, id, 0, 100); err != nil || len(events) != len(original) {
 		t.Fatalf("lost reply shortened Sampler journal: %d entries, %v", len(events), err)
 	}
-	if namedHistory {
-		// A lost reply can leave a committed proof in a History row from
-		// before the UID cutover. The retained display name must survive.
-		postgres.Exec(t, f.historyDB, "UPDATE session_history SET environment_name='worker' WHERE id=$1", id)
-	}
 	floor, err = f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, client)
 	if err != nil || floor != tail-1 {
 		t.Fatalf("retry through %d of %d: %v", floor, tail, err)
-	}
-	if namedHistory {
-		snapshot, err := f.source.Outbox().ExportSnapshot(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if postgres.Count(t, f.historyDB, "SELECT count(*) FROM session_history WHERE id=$1 AND source_id=$2 AND environment_uid=$3 AND environment_name='worker'", id, snapshot.SourceID, snapshot.Description.GetExecutor().GetTarget().GetUid()) != 1 {
-			t.Fatal("retry changed the original named History binding")
-		}
 	}
 	if _, err := f.source.Outbox().Events(ctx, id, 0, 100); !errors.Is(err, historyexport.ErrJournalReclaimed) {
 		t.Fatalf("read below reclaimed floor: %v", err)

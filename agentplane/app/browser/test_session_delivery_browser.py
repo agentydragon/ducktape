@@ -16,7 +16,6 @@ from agentplane.app.api import app_service_pb2
 from agentplane.app.browser.session_browser_helpers import click_evidence, wait_for_async_function
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.replication_source import ENVIRONMENT
 from agentplane.app.testing.session_browser import SessionBrowser, freeze_page_clock, message_composer
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
@@ -72,7 +71,9 @@ async def review_session_browser(
 
 
 @pytest.mark.parametrize("viewport", [MOBILE], ids=["phone-raw"])
-async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(session_browser: SessionBrowser) -> None:
+async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
+    session_browser: SessionBrowser, environment: EnvironmentCluster
+) -> None:
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
@@ -124,7 +125,7 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(ses
     await expect(page.get_by_text("Test partial paragraph 29", exact=True)).to_have_count(1)
     await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
     await expect_input_confirmed(page)
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
+    (session,) = await session_browser.store.list_sessions(environment_uid=environment.uid)
     await expect_archived_events(session_browser.event_logs, session.id, source.entries)
     lifecycle = page.locator(f'[data-session-anchor="{failed.cursor}"]')
     await click_evidence(lifecycle)
@@ -174,7 +175,7 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(ses
     )
     await expect_input_confirmed(page)
     assert source.runner.commands.empty()
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
+    (session,) = await session_browser.store.list_sessions(environment_uid=environment.uid)
     archived = await session_browser.event_logs.events(session.id, limit=100)
     assert archived == source.entries
     assert [entry.event.command_admitted.command for entry in archived if entry.event.HasField("command_admitted")] == [
@@ -327,7 +328,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
     session_browser = review_session_browser
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
+    (session,) = await session_browser.store.list_sessions(environment_uid=environment.uid)
     attempted: asyncio.Queue[str] = asyncio.Queue()
     release = asyncio.Event()
     admit = source.runner.admit

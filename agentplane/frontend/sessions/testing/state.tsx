@@ -44,7 +44,7 @@ type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeNam
 export type SessionListItemInit = {
   metadata?: PartialMessage<SessionMetadata> & { archived?: boolean };
   historical?: boolean;
-  summary?: PartialMessage<Omit<SessionSummary, "attached" | "environmentName" | "environmentUid">> & {
+  summary?: PartialMessage<Omit<SessionSummary, "attached" | "environmentUid">> & {
     attached?:
       | (PartialMessage<Omit<Attached, "spec">> & { spec?: MessageInitShape<typeof SessionSpecSchema> | undefined })
       | undefined;

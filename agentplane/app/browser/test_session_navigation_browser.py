@@ -111,7 +111,9 @@ async def navigation(
         yield sessions, sources, ingress
 
 
-async def test_browser_replays_streams_and_reloads_one_exact_session(session_browser: SessionBrowser) -> None:
+async def test_browser_replays_streams_and_reloads_one_exact_session(
+    session_browser: SessionBrowser, environment: EnvironmentCluster
+) -> None:
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
@@ -146,7 +148,7 @@ async def test_browser_replays_streams_and_reloads_one_exact_session(session_bro
     await expect(page.get_by_text(complete_text, exact=True)).to_have_count(1)
     await expect(page.get_by_role("img", name="Streaming", exact=True)).to_have_count(0)
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
-    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
+    (session,) = await session_browser.store.list_sessions(environment_uid=environment.uid)
     assert await session_browser.event_logs.events(session.id, limit=100) == source.entries
 
 

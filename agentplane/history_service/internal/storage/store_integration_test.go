@@ -914,7 +914,7 @@ func TestReadSequencesRequiresAPositiveBatchAndNonzeroSequences(t *testing.T) {
 
 var (
 	testIdentityWriter      = IdentityWriter{Identity{UID: "test-agent-uid"}}
-	testIdentityEnvironment = Environment{Name: "test-environment", UID: "test-environment-uid"}
+	testIdentityEnvironment = Environment{UID: "test-environment-uid"}
 )
 
 func TestPlacedSuccessorReplaysBacklogAndFencesOpenStream(t *testing.T) {
@@ -923,7 +923,7 @@ func TestPlacedSuccessorReplaysBacklogAndFencesOpenStream(t *testing.T) {
 	id := uuid.New()
 	owner := testIdentityWriter.Identity
 	old := testIdentityEnvironment
-	next := Environment{Name: old.Name, UID: uuid.NewString()}
+	next := Environment{UID: uuid.NewString()}
 	a := store.ForPlacedStream(id, testIdentityWriter, old, 7)
 	if _, err := a.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner); err != nil {
 		t.Fatal(err)
@@ -975,7 +975,7 @@ func TestFeedStateKeepsItsEnvironmentHostedPlacement(t *testing.T) {
 	legacy := proto.CloneOf(attached)
 	host := legacy.Spec.Placement.GetEnvironmentHosted()
 	host.EnvironmentUid = ""
-	target := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), old.Name)
+	target := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), "test-environment")
 	target = protowire.AppendString(protowire.AppendTag(target, 2, protowire.BytesType), old.UID)
 	host.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), target))
 	assertError(t, store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: legacy, Sealed: seal}), ErrConflict)
@@ -1022,8 +1022,7 @@ func TestAnIdentityWriterBindsByIncarnationAndEnvironment(t *testing.T) {
 	_, err := store.BindIdentityWriter(t.Context(), sessionID, successor, testIdentityEnvironment, nil)
 	assertError(t, err, ErrWriterMismatch)
 	// One Identity may run several Environments; a Session stays with the one it began in.
-	otherEnvironment := testIdentityEnvironment
-	otherEnvironment.Name, otherEnvironment.UID = "test-other-environment", "test-other-environment-uid"
+	otherEnvironment := Environment{UID: "test-other-environment-uid"}
 	_, err = store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, otherEnvironment, nil)
 	assertError(t, err, ErrEnvironmentMismatch)
 	_, err = store.BindServiceWriter(t.Context(), sessionID, testWriter, Environment{}, nil)
@@ -1057,18 +1056,17 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 		t.Fatalf("replacement Environment UID: %v, want ErrEnvironmentMismatch", err)
 	}
 	var serviceURI, identityUID string
-	var writerIdentityUID, environmentName, environmentUID sql.NullString
+	var writerIdentityUID, environmentUID sql.NullString
 	if err := db.QueryRowContext(t.Context(), `SELECT writer_service_uri, writer_identity_uid, execution_identity_uid,
-		environment_name, environment_uid FROM session_history WHERE id=$1`, sessionID).Scan(
-		&serviceURI, &writerIdentityUID, &identityUID, &environmentName, &environmentUID,
+		environment_uid FROM session_history WHERE id=$1`, sessionID).Scan(
+		&serviceURI, &writerIdentityUID, &identityUID, &environmentUID,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if serviceURI != serviceWriter.SPIFFEID || writerIdentityUID.Valid || identityUID != identity.UID ||
-		!environmentName.Valid || environmentName.String != testIdentityEnvironment.Name ||
 		!environmentUID.Valid || environmentUID.String != testIdentityEnvironment.UID {
-		t.Fatalf("writer=%q writer Identity=%v execution identity=%s environment=%v/%v", serviceURI, writerIdentityUID,
-			identityUID, environmentName, environmentUID)
+		t.Fatalf("writer=%q writer Identity=%v execution identity=%s environment=%v", serviceURI, writerIdentityUID,
+			identityUID, environmentUID)
 	}
 
 	listed := func(scope ReadScope) bool {
@@ -1099,16 +1097,13 @@ func TestAServiceWriterMayBindWithoutEnvironmentProvenance(t *testing.T) {
 		}
 	}
 	var serviceURI string
-	var environmentName, environmentUID sql.NullString
-	if err := store.db.QueryRowContext(t.Context(), `SELECT writer_service_uri, environment_name, environment_uid
-		FROM session_history WHERE id=$1`, sessionID).Scan(&serviceURI, &environmentName, &environmentUID); err != nil {
+	var environmentUID sql.NullString
+	if err := store.db.QueryRowContext(t.Context(), `SELECT writer_service_uri, environment_uid
+		FROM session_history WHERE id=$1`, sessionID).Scan(&serviceURI, &environmentUID); err != nil {
 		t.Fatal(err)
 	}
-	if serviceURI != serviceWriter.SPIFFEID || environmentName.Valid || environmentUID.Valid {
-		t.Fatalf("service writer=%q environment=%v/%v", serviceURI, environmentName, environmentUID)
-	}
-	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Environment{UID: "test-environment-uid"}, nil); err != nil {
-		t.Fatalf("environment UID without a name: %v", err)
+	if serviceURI != serviceWriter.SPIFFEID || environmentUID.Valid {
+		t.Fatalf("service writer=%q environment=%v", serviceURI, environmentUID)
 	}
 }
 
