@@ -1,6 +1,7 @@
 edition = "2023";
 package agentplane.thread_service;
 
+import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
@@ -17,6 +18,8 @@ message Settings {
   google.protobuf.Duration watch_lease = 7 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
   // Omit for standalone authoring without mailbox delivery.
   Dispatcher dispatcher = 8;
+  // Services that may call the Action methods as an Identity. Absent, none may.
+  agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 9;
 
   reserved 6;
   reserved watch_poll_interval;

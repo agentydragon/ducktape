@@ -11,9 +11,9 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/d
 
 message ServiceDelegation {
   repeated ServiceDelegator actors = 1 [(buf.validate.field).repeated.min_items = 1];
-  // Full gRPC method names the actors may call as an Identity.
+  // Full gRPC method names the actors may call as an Identity, besides the receiving service's Action methods, which
+  // it delegates without a listing.
   repeated string methods = 2 [(buf.validate.field).repeated = {
-    min_items: 1
     items: {
       string: {min_len: 1}
     }

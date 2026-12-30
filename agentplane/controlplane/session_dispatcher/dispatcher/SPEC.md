@@ -30,8 +30,8 @@ The database URL comes from the explicit runtime Secret input
 
 `dispatcher_service_callers` grants exact service SPIFFE IDs the component Dispatcher role.
 These callers have their own typed principal and attribution; no account UID or Pod is fabricated.
-`dispatcher_service_delegation` independently grants exact certificate actors and exact Dispatcher
-RPCs typed Identity delegation. It requires Action provenance and a fresh effective Identity UID.
+`dispatcher_service_delegation` independently grants exact certificate actors typed Identity
+delegation on the Dispatcher's Action methods and the exact RPCs it lists. It requires Action provenance and a fresh effective Identity UID.
 Delegated actors never inherit the direct component role. Action-attributed rows use their service
 actor's independent wake grant while keeping the effective Identity in attribution. Direct services
 require a separate service wake grant.
@@ -43,7 +43,8 @@ account-shaped synthetic key.
 
 ## Delegated callers
 
-- `dispatcher_service_delegation` names exact service actors and exact Dispatcher RPC methods.
+- `dispatcher_service_delegation` names exact service actors and any Dispatcher RPC methods besides
+  the Action methods, which it always covers.
   Middleware verifies the actor's SVID, typed Action provenance and the effective Identity's live
   UID before handlers run.
 - Delegated calls use ordinary Identity Session ownership and `bind_session` checks. Actor grants

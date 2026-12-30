@@ -8,6 +8,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/postgres",
         "//agentplane/proto:identity_go_proto",
@@ -33,6 +34,7 @@ go_library(
     deps = [
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:identity_go_proto",

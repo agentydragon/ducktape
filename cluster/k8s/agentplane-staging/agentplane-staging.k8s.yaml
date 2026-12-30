@@ -3796,6 +3796,9 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/threads
       reconcile_timeout: 30s
+    service_delegation:
+      actors:
+        - spiffe_id: spiffe://agentplane/actions
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -11230,6 +11233,9 @@ data:
           key_file: /run/agentplane/workload-tls/tls.key
           client_uri: spiffe://agentplane/actions
         request_timeout: 40s
+    service_delegation:
+      actors:
+        - spiffe_id: spiffe://agentplane/actions
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1

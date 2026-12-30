@@ -12,7 +12,8 @@ messages for semantic reads.
 The required `rpc.auth` enables SPIFFE client trust; `policy_service` and
 `ingress.writer_namespaces` are required for live workload credential checks.
 `reader_service_callers` grants named service SPIFFE IDs the backend-wide read scope. The independent
-`service_delegation` setting grants exact service actors read methods as a live effective Identity;
+`service_delegation` setting grants exact service actors History's Action methods and the read methods
+it lists as a live effective Identity;
 those calls use only that Identity incarnation's retained Sessions. Service certificates do not
 produce a Kubernetes account or Pod proof, and a delegated service actor does not get the direct
 service reader scope.

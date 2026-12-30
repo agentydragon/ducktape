@@ -22,7 +22,8 @@ A delegated call uses the effective caller's permissions. Membership of the acto
 backend allowlist must not select a privileged path for that call. Parentage, creator labels,
 environment handles and provenance identifiers confer no authority.
 
-The receiving backend explicitly trusts the actor to assert a live Identity on designated methods.
+The receiving backend explicitly trusts the actor to assert a live Identity on designated methods:
+its Action methods, which the `(agentplane.proto.action)` option marks, and those its settings list.
 This is a real trust grant: a trusted actor can assert any live Identity in the receiver's policy
 namespace on those methods. Configure it separately from ordinary caller admission and privileged
 backend access; neither implies permission to delegate. Legacy `caller_namespaces` settings never

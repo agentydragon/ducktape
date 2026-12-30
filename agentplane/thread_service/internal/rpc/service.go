@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -32,7 +33,9 @@ type Service struct {
 	Timeout, Lease time.Duration
 }
 
-func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader) (auth.Methods, error) {
+// Methods admits operators through the App, agents as themselves, and delegation's actors as an Identity on the methods
+// it names and every Action method. Absent delegation admits no actor.
+func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader, delegation *delegationconfig.ServiceDelegation) (auth.Methods, error) {
 	operator, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return nil, err
@@ -41,22 +44,23 @@ func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader) (
 	if err != nil {
 		return nil, err
 	}
-	participant, err := member.AllowServiceDelegationFrom([]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities)
-	if err != nil {
-		return nil, err
-	}
 	m := auth.HealthMethods()
 	m[pb.ThreadService_CreateThread_FullMethodName] = operator
 	m[pb.ThreadService_SetThreadClosed_FullMethodName] = operator
 	m[pb.ThreadService_RevokeParticipant_FullMethodName] = operator
-	m[pb.ThreadService_ListThreads_FullMethodName] = participant
-	m[pb.ThreadService_WatchThreads_FullMethodName] = member
-	m[pb.ThreadService_WatchThread_FullMethodName] = member
-	m[pb.ThreadService_ReadThread_FullMethodName] = participant
-	m[pb.ThreadService_ReadThreadMessage_FullMethodName] = participant
-	m[pb.ThreadService_PostThreadMessage_FullMethodName] = participant
-	m[pb.ThreadService_EditThreadMessage_FullMethodName] = participant
-	return m, nil
+	for _, method := range []string{
+		pb.ThreadService_ListThreads_FullMethodName, pb.ThreadService_WatchThreads_FullMethodName,
+		pb.ThreadService_WatchThread_FullMethodName, pb.ThreadService_ReadThread_FullMethodName,
+		pb.ThreadService_ReadThreadMessage_FullMethodName, pb.ThreadService_PostThreadMessage_FullMethodName,
+		pb.ThreadService_EditThreadMessage_FullMethodName,
+	} {
+		m[method] = member
+	}
+	if delegation == nil {
+		return m, nil
+	}
+	config := auth.ServiceDelegationFromConfig(delegation, &pb.ThreadService_ServiceDesc)
+	return m.WithServiceDelegation(config.Methods, config.Actors, identities)
 }
 
 func caller(ctx context.Context) (store.Participant, error) {

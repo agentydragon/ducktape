@@ -76,7 +76,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 	if err != nil {
 		return err
 	}
-	methods, err := rpc.Methods(subjects, ids)
+	methods, err := rpc.Methods(subjects, ids, c.GetServiceDelegation())
 	if err != nil {
 		return err
 	}

@@ -56,8 +56,11 @@ exact method grant.
 
 `AllowServiceDelegationFrom` grants exact service actors permission to assert live Identities on
 service-only or Identity-admitting rules. `Methods.WithServiceDelegation` installs that grant on
-explicit served methods. Direct service authority and delegation authority are independent; a
-service-only rule with no direct callers can still admit its configured service delegators.
+explicit served methods. `ServiceDelegationFromConfig` adds the receiving service's Action methods to
+the methods a settings block lists: an Action runs as its caller only through delegation, so a new
+Action needs no settings entry, and its handler decides what the Identity may do. Direct service
+authority and delegation authority are independent; a service-only rule with no direct callers can
+still admit its configured service delegators.
 
 The actor proves its service identity with its client certificate and sends one typed delegation
 envelope without Authorization metadata. `DelegatedServiceIdentityAdmission` retains the service

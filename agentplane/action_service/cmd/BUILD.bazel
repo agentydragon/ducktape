@@ -38,6 +38,7 @@ go_library(
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/auth/grpc",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/credentials/requester",

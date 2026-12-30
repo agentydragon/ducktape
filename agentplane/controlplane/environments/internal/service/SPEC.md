@@ -383,8 +383,10 @@ Direct service SVIDs have independent, exact-SPIFFE-ID grants through
 `service_readers`, `service_managers`, `direct_creators`,
 and `service_operators`. Managers and direct creators may create. Service operators may
 explicitly resume, including a requested stop; delegated callers never inherit those roles.
-`service_delegation` admits a service actor only for configured read methods and
-`ResumeEnvironment`, using the live effective Identity and its explicit resume grants. Delegation
+`service_delegation` admits a service actor for its configured read methods and every
+EnvironmentService Action method, using the live effective Identity. Only reads and
+`ResumeEnvironment`, with the Identity's explicit resume grants, serve a delegated caller; creating,
+deleting and Volume calls require a direct service caller and refuse it. Delegation
 never supplies operator authority or waives the resume token. This service's `wake_service_callers`
 list grants automatic broker eligibility for EnvironmentService assessments and for service
 requesters of `WakeEnvironment`. Dispatcher has a separate list and owns service wake budgets keyed
