@@ -13,6 +13,7 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
@@ -89,7 +90,7 @@ func newTestRecord(t *testing.T, kind sessionpb.Harness, cwd, setup string) *ret
 	t.Helper()
 	record, err := retained.NewRecord(&sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "environment-uid", Harness: kind}}}, Cwd: cwd, Model: "test-model",
-	}, setup, nil)
+	}, setup, nil, &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"})
 	if err != nil {
 		t.Fatal(err)
 	}

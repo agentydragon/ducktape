@@ -130,11 +130,10 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
-	record, err := retained.NewRecord(spec, request.GetSetupScript(), budget)
+	record, err := retained.NewRecord(spec, request.GetSetupScript(), budget, request.GetExecutionIdentity())
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	record.ExecutionIdentity = proto.CloneOf(request.GetExecutionIdentity())
 	record.PlacementExport = r.config.Launch.GetScopeRuntimeState() && r.config.HarnessStoreUID != ""
 	admitted := false
 	s, err := r.sessions.ReserveFresh(r.lifecycleContext, request.SessionId, func() error {
@@ -363,7 +362,7 @@ func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal
 	if record == nil || envSeal.IncarnationUID == "" || !record.PlacementExport {
 		return nil, status.Error(codes.FailedPrecondition, "previous Environment did not seal this Session")
 	}
-	if owner.GetName() == "" || owner.GetUid() == "" || !proto.Equal(owner, record.ExecutionIdentity) {
+	if !compatibleExecutionIdentity(record.ExecutionIdentity, owner) {
 		return nil, status.Error(codes.FailedPrecondition, "Session execution Identity changed")
 	}
 	if previous.GetContinuation().GetNativeSessionId() == "" || previous.GetEnvironmentUid() == "" ||
@@ -412,12 +411,9 @@ func validateExecutionIdentity(identity *identitypb.Identity) error {
 	return nil
 }
 
-// compatibleExecutionIdentity is compatibleExecutionPrincipal for the Identity the Session executes as.
+// compatibleExecutionIdentity matches the Identity the Session executes as by UID.
 func compatibleExecutionIdentity(retained, incoming *identitypb.Identity) bool {
-	if retained == nil {
-		return incoming == nil
-	}
-	return incoming == nil || proto.Equal(retained, incoming)
+	return retained.GetUid() != "" && incoming.GetUid() == retained.GetUid()
 }
 
 func (r *Runtime) admit(ctx context.Context, guard *harnesshostpb.DeliveryGuard, id string, c *commandpb.Command) (entry *eventlogpb.EventEntry, resultErr error) {

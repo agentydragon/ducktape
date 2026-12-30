@@ -29,9 +29,9 @@ message EnvironmentTarget {
   string uid = 3;
 }
 
-// Execution addresses an Environment by target.name and target.uid.
-// Legacy senders also supply target.namespace and a matching owner. These
-// fields must appear together and never select a principal or routing scope.
+// Executors address an Environment by target.uid alone and refuse an owner or
+// target names (sessionplacement.ValidExecutor). Names never select a principal
+// or routing scope.
 message EnvironmentDestination {
   ServiceAccount owner = 1;
   reserved 2, 3;

@@ -11,6 +11,7 @@ import (
 
 	persistencepb "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate/persistentpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/cosi-project/runtime/pkg/state"
@@ -72,7 +73,7 @@ func syncDirectory(path string) error {
 // The generated protobuf spec is the sole in-memory and on-disk representation.
 type Record = persistencepb.SessionRecordSpec
 
-func NewRecord(spec *sessionpb.SessionSpec, setupScript string, totalContextBudgetTokens *int) (*Record, error) {
+func NewRecord(spec *sessionpb.SessionSpec, setupScript string, totalContextBudgetTokens *int, executionIdentity *identitypb.Identity) (*Record, error) {
 	if spec == nil || spec.GetPlacement().GetEnvironmentHosted() == nil {
 		return nil, errors.New("native session placement is required")
 	}
@@ -83,6 +84,7 @@ func NewRecord(spec *sessionpb.SessionSpec, setupScript string, totalContextBudg
 		Placement: proto.CloneOf(spec.GetPlacement().GetEnvironmentHosted()), Cwd: spec.GetCwd(), InitialModel: spec.GetModel(),
 		InitialReasoningEffort: spec.GetReasoningEffort(), Instructions: spec.GetInstructions(),
 		SetupScript: []byte(setupScript), EventSourceId: uuid.NewString(), PlacementGeneration: 1,
+		ExecutionIdentity: proto.CloneOf(executionIdentity),
 	}
 	if totalContextBudgetTokens != nil {
 		budget := int64(*totalContextBudgetTokens)
