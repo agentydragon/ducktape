@@ -1,0 +1,16 @@
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+
+proto_library(
+    name = "pending_login_proto",
+    srcs = ["pending_login.proto"],
+    visibility = ["//agentplane/app:__subpackages__"],
+    deps = ["@protobuf//:timestamp_proto"],
+)
+
+go_proto_library(
+    name = "pending_login_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/auth/session/pendinglogin",
+    proto = ":pending_login_proto",
+    visibility = ["//agentplane/app/internal/auth:__subpackages__"],
+)
