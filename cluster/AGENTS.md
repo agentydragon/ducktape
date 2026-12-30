@@ -129,8 +129,8 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
 
 - All Flux `Kustomization`s are generated into `k8s/flux/kustomizations.k8s.yaml`, applied by
   the bootstrap `flux-system` Kustomization (`k8s/flux/flux-system/gotk-sync.yaml`). Root
-  `k8s/kustomization.yaml` is applied by nothing; it is the runfiles anchor validation tests
-  use. A directory's `kustomization.yaml` lists only what Flux applies at `spec.path`, never
+  `k8s/kustomization.yaml` is applied by nothing. Validation tests read the rendered tree
+  (`//cluster/rendered:tree`), not the checkout. A directory's `kustomization.yaml` lists only what Flux applies at `spec.path`, never
   its own Flux Kustomization.
 - **Custom resources must transitively depend on the Kustomization installing their
   CRDs/operator**; an operator HelmRelease and its instances go in separate Kustomizations.
