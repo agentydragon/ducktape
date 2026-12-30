@@ -82,8 +82,26 @@ def ts_visual_suite(suite, title, test_rule, tsconfig, deps, **kwargs):
         **kwargs
     )
 
+def ts_visual_suite_for(title_prefix, test_rule, tsconfig, **defaults):
+    """Return a ts_visual_suite macro bound to a frontend's title prefix, test rule and tsconfig label.
+
+    `defaults` are `ts_visual_suite` arguments that a suite can override.
+    """
+
+    def configured_suite(suite, title, deps, **kwargs):
+        ts_visual_suite(
+            suite = suite,
+            title = title_prefix + ": " + title,
+            test_rule = test_rule,
+            tsconfig = tsconfig,
+            deps = deps,
+            **(defaults | kwargs)
+        )
+
+    return configured_suite
+
 def visual_suite(suite, title, test_rule, entry_point, fixture_deps, spec_deps = [], **kwargs):
-    """Pair the spec `<suite>.test.ts` with a browser fixture that `ts_visual_suite` can't compile, such as `.jsx`.
+    """Pair the spec `<suite>.test.ts` with a browser fixture that `ts_visual_suite` can't compile, such as `.jsx` or generated code.
 
     `entry_point` is the fixture's JavaScript, which `fixture_deps` provide with its imports. `spec_deps` are the
     spec's own imports; `kwargs` go to `ts_visual_test`.

@@ -48,8 +48,8 @@ export type SessionListItemInit = {
     attached?:
       | (PartialMessage<Omit<Attached, "spec">> & { spec?: MessageInitShape<typeof SessionSpecSchema> | undefined })
       | undefined;
-    /** The recorded environment; absent leaves it unrecorded, omitted uses the composer fixture. */
-    environment?: { name?: string; uid?: string } | undefined;
+    /** The recorded Environment UID; absent leaves it unrecorded, omitted uses the composer fixture. */
+    environment?: { uid?: string } | undefined;
   };
   session?: MessageInitShape<typeof SessionSchema> | undefined;
 };
@@ -125,7 +125,7 @@ export function sessionListFixture({
   ...init
 }: SessionListItemInit = {}): SessionListItem {
   const sessionId = metadata.sessionId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
-  const defaultEnvironment = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
+  const defaultEnvironment = { uid: "20000000-0000-4000-8000-000000000001" };
   const { environment, ...summaryFields } = summary;
   const environmentInit = Object.hasOwn(summary, "environment") ? environment : defaultEnvironment;
   const spec = {
@@ -225,7 +225,6 @@ export function sessionListFixture({
     foldedThrough: 1n,
     feedStatus: FeedStatus.ACTIVE,
     ...summaryFields,
-    environmentName: environmentInit?.name,
     environmentUid: environmentInit?.uid,
     attached,
   };
@@ -246,7 +245,7 @@ export function sessionListFixture({
 
 export const SESSION: SessionListItem = sessionListFixture({
   metadata: { name: "Test Session" },
-  summary: { environment: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" } },
+  summary: { environment: { uid: "20000000-0000-4000-8000-000000000001" } },
 });
 
 export function viewState({

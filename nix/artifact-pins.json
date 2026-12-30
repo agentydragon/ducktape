@@ -173,8 +173,8 @@
       "sha256": "h5Kg2hZXmtpd6exXOmF8+ih3T4DJXmmYwAd7aTGlLmE="
     },
     "skill-grafana": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-grafana%2Fsha256-cdfcbfefd2fa/grafana.skill",
-      "sha256": "zfy/79L6zDs1TbCsj0pGS4Wxnrx8JBXE7JgtDKRNUW0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-grafana%2Fsha256-ba968deac424/grafana.skill",
+      "sha256": "upaN6sQkRThAMtRNJSU3ak6ISQ4SoX49q+kYcQ6agKE="
     },
     "ducktape-claude-api": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-claude-api%2Fsha256-422dd5300b97/ducktape_claude_api-0.1.0-py3-none-any.whl",
@@ -189,16 +189,16 @@
       "sha256": "a5WF+JTmSan0wSnB1YULfBgn00S81kfIGPXuDxm5wVI="
     },
     "skill-ci_reliability": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-4091eb6eac47/ci_reliability.skill",
-      "sha256": "QJHrbqxH3S/7dtpiNpO2q6v5Q5UGvZ+/5WdzpT8mf18="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-be12bc089f67/ci_reliability.skill",
+      "sha256": "vhK8CJ9nK0A5nywWKCiIqs+dvksctJtvcRiwAZ5rDxU="
     },
     "cpap-gateway-health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-a43f99107e58/cpap_gateway_health-0.1.0-py3-none-any.whl",
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-63b8b0466125/agentplane-cli",
-      "sha256": "Y7iwRmElKzUIH93IjOLAwIiHJpE/vdTNNML6rPEIcxw="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-177692e67920/agentplane-cli",
+      "sha256": "F3aS5nkggYvp86YL29A3dt4kSMivE9jRlnZBnffoOtI="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",

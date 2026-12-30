@@ -235,11 +235,11 @@ func offer(key string, group *catalog.Group, executor interface {
 	Actions() map[string]catalog.ActionDefinition
 }, groups *catalog.Catalog,
 ) error {
-	offered, err := catalog.ApplyActionProfileOverrides(group, executor.Actions())
+	offered, err := catalog.ApplyGroupProfiles(group, executor.Actions())
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
-	if group.CallerProfileID != "" || len(group.ActionProfileOverrides) > 0 {
+	if group.CallerProfileID != "" {
 		profiled, supportsProfiles := executor.(executionProfileSupport)
 		if !supportsProfiles {
 			return fmt.Errorf("ActionGroup %s configures execution profiles, but its executor does not support them", key)
@@ -267,37 +267,22 @@ func offer(key string, group *catalog.Group, executor interface {
 	return nil
 }
 
-// reflectedSchemaCache reflects the service name through cc on each read, with timeout; an empty name reflects
-// nothing and compiles a nil descriptor.
-func reflectedSchemaCache(
-	c config, key string, group *catalog.Group, name protoreflect.FullName,
-	compile func(protoreflect.ServiceDescriptor) (*serviceexec.Group, error), timeout time.Duration, cc grpc.ClientConnInterface,
-) *schemaCache {
-	fetch := func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
-		return new(descriptorpb.FileDescriptorSet), nil
-	}
-	resolve := func(*descriptorpb.FileDescriptorSet) (protoreflect.ServiceDescriptor, error) { return nil, nil }
-	if name != "" {
-		fetch = func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
-			ctx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			return discovery.Files(ctx, cc, name)
-		}
-		resolve = func(files *descriptorpb.FileDescriptorSet) (protoreflect.ServiceDescriptor, error) {
-			return discovery.Resolve(files, name)
-		}
-	}
+func reflectedSchemaCache(c config, key string, group *catalog.Group, name protoreflect.FullName, endpoint grpcEndpoint) *schemaCache {
 	return &schemaCache{
 		group:  key,
 		groups: c.actionGroups,
-		fetch:  fetch,
+		fetch: func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
+			ctx, cancel := context.WithTimeout(ctx, endpoint.timeout)
+			defer cancel()
+			return discovery.Files(ctx, endpoint.connections.Service, name)
+		},
 		build: func(files *descriptorpb.FileDescriptorSet) (*serviceSnapshot, error) {
-			svc, err := resolve(files)
+			svc, err := discovery.Resolve(files, name)
 			if err != nil {
 				return nil, err
 			}
-			handlers, err := compile(svc)
-			if err != nil {
+			handlers := serviceexec.NewGroup(endpoint.connections)
+			if err := handlers.AddUnaryMethods(svc, c.argumentPatternBudget()); err != nil {
 				return nil, err
 			}
 			current := *group
@@ -383,7 +368,7 @@ func (s *schemaCache) Execute(ctx context.Context, request store.ExecutionReques
 }
 
 func (s *serviceSnapshot) attempt(ctx context.Context, groups *catalog.Catalog, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	_, def, ok := catalog.FindAction(s.actions, request.Action.Name)
+	def, ok := s.actions[request.Action.Name]
 	if !ok {
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown service action"), nil
 	}
@@ -668,9 +653,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	for key, group := range c.actionGroups.Groups() {
 		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
-			cache := endpointGroup(c, key, group, binding, endpoints[binding.Endpoint])
-			group.Discover = cache.discover
-			byGroup[key] = cache
+			executor, err := endpointGroup(c, key, group, binding, endpoints[binding.Endpoint])
+			if err != nil {
+				return err
+			}
+			byGroup[key] = executor
 		}
 	}
 	requests := store.New(db)

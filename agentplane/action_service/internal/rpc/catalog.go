@@ -40,7 +40,8 @@ func actionView(group, name string, action catalog.ActionDefinition, directProfi
 		return nil, fmt.Errorf("%w: %s/%s input schema: %w", errCatalogAction, group, name, err)
 	}
 	view := &action_servicepb.Action{
-		Group: group, Name: name, Description: action.Description, InputSchema: schema, Title: action.Title, DirectToolProfileId: directProfileID,
+		RpcMethod: action.RPCMethod,
+		Group:     group, Name: name, Description: action.Description, InputSchema: schema, Title: action.Title, DirectToolProfileId: directProfileID,
 	}
 	view.ProfileMode = action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_UNPROFILED
 	if action.AllowedProfiles != nil {
@@ -59,20 +60,24 @@ func actionView(group, name string, action catalog.ActionDefinition, directProfi
 	return view, nil
 }
 
+func executorView(group *catalog.Group) (action_servicepb.ExecutorKind, string) {
+	switch executor := group.Executor.(type) {
+	case catalog.MCPBinding:
+		return action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP, executor.Description
+	case catalog.PodBinding:
+		return action_servicepb.ExecutorKind_EXECUTOR_KIND_POD, executor.Description
+	case catalog.ServiceBinding:
+		return executor.Kind, executor.Description
+	}
+	return action_servicepb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED, ""
+}
+
 // groupView is the group with its Actions in name order; an unavailable group lists none, and so no direct tool.
 func groupView(key string, group *catalog.Group, healthDetail bool) (*action_servicepb.ActionGroup, error) {
 	view := &action_servicepb.ActionGroup{
 		Key: key, Title: group.Title, Description: group.Description, Available: group.Available,
 	}
-	switch executor := group.Executor.(type) {
-	case catalog.MCPBinding:
-		view.ExecutorKind, view.ExecutorDescription = action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP, executor.Description
-	case catalog.PodBinding:
-		view.ExecutorKind, view.ExecutorDescription = action_servicepb.ExecutorKind_EXECUTOR_KIND_POD, executor.Description
-	case catalog.ServiceBinding:
-		view.ExecutorKind = executor.Kind
-		view.ExecutorDescription = executor.Description
-	}
+	view.ExecutorKind, view.ExecutorDescription = executorView(group)
 	if group.Health != nil {
 		view.Health = proto.CloneOf(group.Health)
 		if !healthDetail {
@@ -120,13 +125,6 @@ func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail, refr
 		// update, alternating upstream versions could keep waking each other.
 		observed := *group
 		observed.Actions = group.ObservedActions
-		if observed.Actions != nil {
-			var err error
-			observed.Actions, err = catalog.NormalizeActionNames(&observed, observed.Actions)
-			if err != nil {
-				return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
-			}
-		}
 		observed.ResolveDirectTools()
 		observed.Available = group.Available && observed.Actions != nil
 		item.group = &observed

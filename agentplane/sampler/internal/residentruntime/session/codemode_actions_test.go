@@ -666,7 +666,8 @@ func actionReceipts(t *testing.T, store *sessionstore.Store, sessionID string) [
 	var receipts []*pb.ActionRequest
 	for _, entry := range entries {
 		boundary := entry.GetEvent().GetBoundaryRecord()
-		if boundary == nil || boundary.GetBoundary() != "tool" || boundary.GetDirection() != "dispatch" {
+		// The tool intent's own dispatch record is its binary request; receipts are JSON.
+		if boundary == nil || boundary.GetBoundary() != "tool" || boundary.GetDirection() != "dispatch" || boundary.GetMediaType() != "application/json" {
 			continue
 		}
 		var evidence struct {

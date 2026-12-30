@@ -13,12 +13,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -35,8 +33,6 @@ const maxKeyLength = 200
 
 // ActionDefinition is one Action's description and parameter contract.
 type ActionDefinition struct {
-	// CanonicalName is the sole discovery, admission, and execution key for this Action.
-	CanonicalName         string
 	Description           string
 	PresentationContract  string
 	PresentationBindingID string
@@ -125,7 +121,7 @@ type Group struct {
 	// Available is whether the group is offered now.
 	Available bool
 	Actions   map[string]ActionDefinition
-	// Discover supplies a request-local set of Actions for a reflected service.
+	// Discover returns offered Actions with names and profile allowlists already resolved.
 	Discover func(context.Context) (map[string]ActionDefinition, error)
 	// ObservedActions is the last discovery published for open watches. Nil means
 	// unavailable. New requests still call Discover, including after failures.
@@ -133,15 +129,11 @@ type Group struct {
 	// Reflected groups derive their profiles and direct tools from each discovery.
 	CallerProfileID  string
 	ServiceProfileID string
-	// ActionProfileOverrides are profile allowlists from settings, applied when an executor offers the Action.
-	ActionProfileOverrides map[string][]string
 	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.
 	HiddenActions map[string]struct{}
 	// DirectTools are the Actions a Connection also sees as MCP tools of its own, named
 	// `<group>__<action>`; nil when the group offers none.
 	DirectTools map[string]*string
-	// DirectToolProfilePins retains configured pins used to select each direct tool's profile.
-	DirectToolProfilePins map[string]*string
 	// Health is this replica's view of an MCP group's connection, as its executor reports it; nil for a group without
 	// one.
 	Health *action_servicepb.McpHealth
@@ -154,11 +146,7 @@ func (g *Group) Current(ctx context.Context) *Group {
 	}
 	snapshot := *g
 	var err error
-	var actions map[string]ActionDefinition
-	actions, err = g.Discover(ctx)
-	if err == nil {
-		snapshot.Actions, err = ApplyActionProfileOverrides(&snapshot, actions)
-	}
+	snapshot.Actions, err = g.Discover(ctx)
 	snapshot.Available = err == nil
 	if err != nil {
 		snapshot.Actions = nil
@@ -292,45 +280,23 @@ func resolve(g *Group, group, action string, includeHidden bool) (*Group, Action
 		return nil, ActionDefinition{}, ErrUnavailable
 	}
 	var definition ActionDefinition
-	var canonical string
 	if known {
-		canonical, definition, known = FindAction(g.Actions, action)
-	}
-	if known {
-		if hiddenAction(g.HiddenActions, canonical) && !includeHidden {
+		definition, known = g.Actions[action]
+		if _, hidden := g.HiddenActions[action]; hidden && !includeHidden {
 			known = false
 		}
 	}
 	if !known {
 		return nil, ActionDefinition{}, fmt.Errorf("%w %s/%s", ErrUnknownAction, group, action)
 	}
-	definition.CanonicalName = canonical
 	return g, definition, nil
-}
-
-// FindAction resolves an exact discovery key.
-func FindAction(actions map[string]ActionDefinition, name string) (string, ActionDefinition, bool) {
-	if definition, ok := actions[name]; ok {
-		definition.CanonicalName = name
-		return name, definition, true
-	}
-	return "", ActionDefinition{}, false
-}
-
-func hiddenAction(hidden map[string]struct{}, name string) bool {
-	_, ok := hidden[name]
-	return ok
 }
 
 // New builds the catalog the `action_groups` and `execution_profiles` settings describe. protovalidate has checked
 // them against config.proto first; New adds what the schema can't state.
 //
 // Its errors name keys and fields, never a value: an MCP server's configuration can hold a credential.
-// patternBudget bounds each Action input schema's regex matches, as argumentschema.Compile takes it.
-func New(
-	groups map[string]*actionconfig.ActionGroup, profiles map[string]*actionconfig.ExecutionProfile,
-	patternBudget time.Duration,
-) (*Catalog, error) {
+func New(groups map[string]*actionconfig.ActionGroup, profiles map[string]*actionconfig.ExecutionProfile) (*Catalog, error) {
 	c := &Catalog{
 		groups: make(map[string]*Group, len(groups)), profiles: make(map[string]*action_servicepb.ExecutionProfile, len(profiles)),
 		changed: make(chan struct{}),
@@ -342,7 +308,7 @@ func New(
 	}
 	presentationBindings := make(map[string]string)
 	for _, key := range slices.Sorted(maps.Keys(groups)) {
-		group, err := newGroup(key, groups[key], patternBudget)
+		group, err := newGroup(key, groups[key])
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
@@ -353,13 +319,7 @@ func New(
 			if id := group.ServiceProfileID; id != "" && c.profiles[id].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
 				return nil, fmt.Errorf("group %s: invalid service profile", key)
 			}
-			for name, ids := range group.ActionProfileOverrides {
-				for _, id := range ids {
-					if id != group.CallerProfileID && id != group.ServiceProfileID {
-						return nil, fmt.Errorf("group %s: %s profile %s outside group defaults", key, name, id)
-					}
-				}
-			}
+
 		}
 		if mcp, ok := group.Executor.(MCPBinding); ok && mcp.PresentationBindingID != "" {
 			if previous, exists := presentationBindings[mcp.PresentationBindingID]; exists {
@@ -372,55 +332,27 @@ func New(
 	return c, nil
 }
 
-func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Duration) (*Group, error) {
+func newGroup(key string, s *actionconfig.ActionGroup) (*Group, error) {
 	executor, err := binding(key, s.GetExecutor())
 	if err != nil {
 		return nil, fmt.Errorf("executor: %w", err)
 	}
 	g := &Group{
-		Title:                  s.GetTitle(),
-		CallerProfileID:        s.GetCallerProfileId(),
-		ServiceProfileID:       s.GetServiceProfileId(),
-		Description:            s.GetDescription(),
-		Executor:               executor,
-		Available:              s.GetAvailable(),
-		Actions:                make(map[string]ActionDefinition, len(s.GetActions())),
-		ActionProfileOverrides: make(map[string][]string),
-		HiddenActions:          make(map[string]struct{}, len(s.GetHiddenActions())),
-		DirectToolProfilePins:  make(map[string]*string, len(s.GetDirectTools())),
-	}
-	for _, name := range slices.Sorted(maps.Keys(s.GetActions())) {
-		action := s.GetActions()[name]
-		definition, err := newAction(action, patternBudget)
-		if err != nil {
-			return nil, fmt.Errorf("Action %s: %w", name, err)
-		}
-		if definition.AllowedProfiles != nil {
-			g.ActionProfileOverrides[name] = slices.Clone(definition.AllowedProfiles)
-		}
-		if action.Description != nil {
-			if mcp, ok := executor.(MCPBinding); ok {
-				definition = mcp.WithPresentation(name, definition)
-			}
-			g.Actions[name] = definition
-		}
+		Title:            s.GetTitle(),
+		CallerProfileID:  s.GetCallerProfileId(),
+		ServiceProfileID: s.GetServiceProfileId(),
+		Description:      s.GetDescription(),
+		Executor:         executor,
+		Available:        s.GetAvailable(),
+		Actions:          make(map[string]ActionDefinition),
+		HiddenActions:    make(map[string]struct{}, len(s.GetHiddenActions())),
 	}
 	for _, name := range s.GetHiddenActions() {
 		g.HiddenActions[name] = struct{}{}
 	}
 	g.DirectTools = make(map[string]*string, len(s.GetDirectTools()))
 	for _, tool := range s.GetDirectTools() {
-		// A direct MCP tool has no profile selector and only submits decided-only requests.
-		var pinned *string
-		if action := s.GetActions()[tool]; action != nil {
-			pinned = action.DirectToolProfileId
-		}
-		g.DirectToolProfilePins[tool] = pinned
-		profileID, err := executionprofile.SelectID(g.ActionProfileOverrides[tool], pinned)
-		if err != nil {
-			return nil, fmt.Errorf("direct_tool_profile_id for %s: %w", tool, err)
-		}
-		g.DirectTools[tool] = profileID
+		g.DirectTools[tool] = nil
 	}
 	return g, nil
 }
@@ -457,123 +389,51 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	}
 }
 
-func newAction(s *actionconfig.Action, patternBudget time.Duration) (ActionDefinition, error) {
-	var allowedProfiles []string
-	if len(s.GetAllowedProfiles()) > 0 {
-		allowedProfiles = slices.Sorted(slices.Values(s.GetAllowedProfiles()))
-	}
-	if s.Description == nil {
-		return ActionDefinition{AllowedProfiles: allowedProfiles}, nil
-	}
-	schema, err := jsonObject(s.GetInputSchema())
-	if err != nil {
-		return ActionDefinition{}, fmt.Errorf("input_schema %w", err)
-	}
-	validation, compiled := inspectSchema(schema, patternBudget)
-	action := ActionDefinition{
-		Description: s.GetDescription(), InputSchema: schema, Title: s.Title, InputSchemaValidation: validation,
-		Arguments: compiled, AllowedProfiles: allowedProfiles,
-	}
-	if a := s.GetAnnotations(); a != nil {
-		action.Annotations = &ToolAnnotations{
-			Title: a.Title, ReadOnlyHint: a.ReadOnlyHint, DestructiveHint: a.DestructiveHint,
-			IdempotentHint: a.IdempotentHint, OpenWorldHint: a.OpenWorldHint,
-		}
-	}
-	return action, nil
-}
-
-// NormalizeActionNames validates that configured Action names exactly match the executor's offered Actions.
-func NormalizeActionNames(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
-	canonicalActions := make(map[string]ActionDefinition, len(actions))
-	for name, definition := range actions {
+// ValidateActionNames validates that configured Action names exactly match the executor's offered Actions.
+func ValidateActionNames(group *Group, actions map[string]ActionDefinition) error {
+	for name := range actions {
 		if !IsActionName(name) {
-			return nil, fmt.Errorf("executor offered invalid Action name %q", name)
+			return fmt.Errorf("executor offered invalid Action name %q", name)
 		}
-		definition.CanonicalName = name
-		canonicalActions[name] = definition
 	}
 
-	profiles := make(map[string][]string, len(group.ActionProfileOverrides))
-	for name, ids := range group.ActionProfileOverrides {
-		if _, offered := canonicalActions[name]; !offered {
-			return nil, fmt.Errorf("profile configuration names Action %s that this executor does not offer", name)
-		}
-		profiles[name] = slices.Clone(ids)
-	}
-
-	hidden := make(map[string]struct{}, len(group.HiddenActions))
 	for name := range group.HiddenActions {
-		if _, offered := canonicalActions[name]; !offered {
-			return nil, fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
+		if _, offered := actions[name]; !offered {
+			return fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
 		}
-		hidden[name] = struct{}{}
 	}
 
-	pins := group.DirectToolProfilePins
-	if pins == nil {
-		pins = group.DirectTools
-	}
-	normalizedPins := make(map[string]*string, len(pins))
-	for name, pin := range pins {
-		if _, offered := canonicalActions[name]; !offered {
-			return nil, fmt.Errorf("direct tool profile pin names Action %s that this executor does not offer", name)
-		}
-		normalizedPins[name] = pin
-	}
-	directTools := make(map[string]*string, len(group.DirectTools))
 	for name := range group.DirectTools {
-		if _, offered := canonicalActions[name]; !offered {
-			return nil, fmt.Errorf("direct_tools names Action %s that this executor does not offer", name)
+		if _, offered := actions[name]; !offered {
+			return fmt.Errorf("direct_tools names Action %s that this executor does not offer", name)
 		}
-		if _, isHidden := hidden[name]; isHidden {
-			return nil, fmt.Errorf("direct_tools names hidden Action %s", name)
+		if _, isHidden := group.HiddenActions[name]; isHidden {
+			return fmt.Errorf("direct_tools names hidden Action %s", name)
 		}
-		profileID, err := executionprofile.SelectID(profiles[name], normalizedPins[name])
-		if err != nil {
-			return nil, fmt.Errorf("direct_tool_profile_id for %s: %w", name, err)
-		}
-		directTools[name] = profileID
 	}
-
-	group.ActionProfileOverrides = profiles
-	group.HiddenActions = hidden
-	group.DirectTools = directTools
-	group.DirectToolProfilePins = normalizedPins
-	return canonicalActions, nil
+	return nil
 }
 
-// ApplyActionProfileOverrides adds the configured per-Action profile allowlists to an executor's offered definitions.
-// A configuration naming an Action its executor does not offer is invalid, never silently ignored.
-func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
-	var err error
-	actions, err = NormalizeActionNames(group, actions)
-	if err != nil {
+// ApplyGroupProfiles validates the roster and assigns the service group's profiles to every Action.
+func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
+	if err := ValidateActionNames(group, actions); err != nil {
 		return nil, err
 	}
-	result := make(map[string]ActionDefinition, len(actions))
+	if group.CallerProfileID == "" {
+		return actions, nil
+	}
 	for name, definition := range actions {
-		if group.CallerProfileID != "" {
-			if !IsActionName(name) || strings.Contains(name, "__") {
-				return nil, fmt.Errorf("invalid direct Action name %q", name)
-			}
-			definition.AllowedProfiles = []string{group.CallerProfileID}
-			if group.ServiceProfileID != "" {
-				definition.AllowedProfiles = append(definition.AllowedProfiles, group.ServiceProfileID)
-				slices.Sort(definition.AllowedProfiles)
-			}
+		if strings.Contains(name, "__") {
+			return nil, fmt.Errorf("invalid direct Action name %q", name)
 		}
-		result[name] = definition
-	}
-	for name, profiles := range group.ActionProfileOverrides {
-		definition, offered := result[name]
-		if !offered {
-			return nil, fmt.Errorf("profile configuration names Action %s that this executor does not offer", name)
+		definition.AllowedProfiles = []string{group.CallerProfileID}
+		if group.ServiceProfileID != "" {
+			definition.AllowedProfiles = append(definition.AllowedProfiles, group.ServiceProfileID)
+			slices.Sort(definition.AllowedProfiles)
 		}
-		definition.AllowedProfiles = slices.Clone(profiles)
-		result[name] = definition
+		actions[name] = definition
 	}
-	return result, nil
+	return actions, nil
 }
 
 // jsonObject is a settings object as JSON; an empty object when it is absent.

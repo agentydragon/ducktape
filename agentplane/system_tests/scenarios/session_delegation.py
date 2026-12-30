@@ -1,4 +1,4 @@
-"""One Identity creates and drives a Session of another through the `sessions`, `history` and `history_wait` Actions,
+"""One Identity creates and drives a Session of another through the `sessions` and `history` Actions,
 and reads the PolicySet granting it that through the `policy` Actions without being able to grant itself more.
 
 The model is scripted: each turn runs one `agentplane` CLI command, whose receipt the scenario reads back
@@ -154,18 +154,35 @@ async def an_identity_drives_a_session_it_was_granted(
             session_view = await client.wait_for_session_view(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
             assert session_view.last_turn_status == "TURN_STATUS_COMPLETED", session_view
 
-    waited = await delegator.submit(
-        "history_wait",
-        "wait_for_turn",
-        {**session, "wait_seconds": 30},
+    # A Session activity change alone cannot identify the turn that processed this command.
+    confirmed = await delegator.submit(
+        "history",
+        "ReadSessionEvents",
+        {**session, "commands": {"command_ids": [command_id]}, "limit": 100},
         profile=CALLER_PROFILE,
-        title="Wait for a test Session's turn",
+        title="Identify the turn that accepted the test command",
         wait=True,
     )
-    assert waited.state == action_service_pb2.ACTION_STATE_SUCCEEDED, waited
-    outcome = json_format.MessageToDict(waited.execution.result)
-    assert outcome["completed"] is True
-    assert outcome["turn"]["status"] == "TURN_STATUS_COMPLETED"
+    assert confirmed.state == action_service_pb2.ACTION_STATE_SUCCEEDED, confirmed
+    events = json_format.MessageToDict(confirmed.execution.result)["entries"]
+    turn_ids = {
+        message["turn_id"]
+        for entry in events
+        if (message := entry["event"].get("harness_user_message_confirmed"))
+        and command_id in message["origin_command_ids"]
+    }
+    listed = await delegator.submit(
+        "history",
+        "ListSessionTurns",
+        {**session, "limit": 1},
+        profile=CALLER_PROFILE,
+        title="Check the test command's turn status",
+        wait=True,
+    )
+    assert listed.state == action_service_pb2.ACTION_STATE_SUCCEEDED, listed
+    (turn,) = json_format.MessageToDict(listed.execution.result)["turns"]
+    assert turn_ids == {turn["turn_id"]}
+    assert turn["status"] == "TURN_STATUS_COMPLETED"
 
     # The delegator has read the worker's History through its grant. The Gateway integration
     # test checks turn selection and event contents through the CLI for both worker types.

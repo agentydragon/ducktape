@@ -1,7 +1,10 @@
 load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
 
 exports_files(
-    ["cilium-values.yaml"],
+    [
+        "cilium-values.yaml",
+        "talos-ccm-release.yaml",
+    ],
     visibility = ["//cluster:__subpackages__"],
 )
 
@@ -24,7 +27,6 @@ tf_module(
     name = "main",
     data = [
         "//:nebula-mesh.json",
-        "//cluster:generated/talos-cloud-controller-manager/helmrelease.k8s.yaml",
         "//cluster/k8s/flux/flux-system:flux_bootstrap_files",
     ],
     providers = [

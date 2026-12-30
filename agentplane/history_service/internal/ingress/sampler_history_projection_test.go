@@ -71,16 +71,15 @@ func TestChatCompletionsReasoningProjectsToHistory(t *testing.T) {
 			t.Fatalf("projected item %q: %v", id, item)
 		}
 		ref := item.GetTextRef()
-		var encoded []byte
-		if err := fixture.historyDB.QueryRowContext(t.Context(), `SELECT text FROM session_view_payload_chunk
+		var text string
+		if err := fixture.historyDB.QueryRowContext(t.Context(), `SELECT content FROM session_view_payload_chunk
 			WHERE session_id = $1 AND projection_epoch = $2 AND owner_cursor = $3 AND owner_id = $4
 			AND field = 'text' AND generation = $5 AND chunk_index = 0`,
-			uuid.MustParse(session), ref.GetProjectionEpoch(), ref.GetOwnerCursor(), ref.GetOwnerId(), ref.GetGeneration()).Scan(&encoded); err != nil {
+			uuid.MustParse(session), ref.GetProjectionEpoch(), ref.GetOwnerCursor(), ref.GetOwnerId(), ref.GetGeneration()).Scan(&text); err != nil {
 			t.Fatal(err)
 		}
-		var text string
-		if err := json.Unmarshal(encoded, &text); err != nil || text != want.text {
-			t.Fatalf("projected text for %q = %q, error %v", id, text, err)
+		if text != want.text {
+			t.Fatalf("projected text for %q = %q", id, text)
 		}
 	}
 }

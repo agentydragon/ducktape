@@ -27,64 +27,59 @@ type Connections struct {
 // and reflected methods. A handler may make any number of calls as that authority.
 type Group struct {
 	connections Connections
-	actions     map[string]catalog.ActionDefinition
-	handlers    map[string]Handler
-	definitions map[string]catalog.ActionDefinition
+	actions     map[string]boundAction
+}
+
+type boundAction struct {
+	definition catalog.ActionDefinition
+	run        Handler
 }
 
 type Handler func(context.Context, grpc.ClientConnInterface, json.RawMessage) (any, error)
 
 func NewGroup(connections Connections) *Group {
-	return &Group{
-		connections: connections, actions: map[string]catalog.ActionDefinition{}, handlers: map[string]Handler{},
-		definitions: map[string]catalog.ActionDefinition{},
-	}
+	return &Group{connections: connections, actions: map[string]boundAction{}}
 }
 
 func (g *Group) Register(name string, def catalog.ActionDefinition, run Handler) error {
-	if _, exists := g.handlers[name]; exists {
+	if _, exists := g.actions[name]; exists {
 		return fmt.Errorf("duplicate action %s", name)
 	}
-	g.actions[name] = def
-	g.handlers[name] = run
-	g.definitions[name] = def
+	g.actions[name] = boundAction{definition: def, run: run}
 	return nil
 }
 
 func (g *Group) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.ClientConnInterface) (any, error) {
 	name := r.Action.Name
-	run, ok := g.handlers[name]
+	action, ok := g.actions[name]
 	if !ok {
 		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
 	}
 	if c == nil {
 		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service unavailable")
 	}
-	if err := catalog.DecodeArguments(ctx, g.definitions[name].Arguments, r.Arguments, nil); err != nil {
+	if err := catalog.DecodeArguments(ctx, action.definition.Arguments, r.Arguments, nil); err != nil {
 		return nil, err
 	}
-	return run(ctx, c, r.Arguments)
+	return action.run(ctx, c, r.Arguments)
 }
 
-func (g *Group) Actions() map[string]catalog.ActionDefinition { return g.actions }
+func (g *Group) Actions() map[string]catalog.ActionDefinition {
+	definitions := make(map[string]catalog.ActionDefinition, len(g.actions))
+	for name, action := range g.actions {
+		definitions[name] = action.definition
+	}
+	return definitions
+}
 
 func (g *Group) SupportsExecutionProfile(action string, mode action_servicepb.ExecutionProfileMode) bool {
 	_, ok := g.actions[action]
 	return ok && (mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY || (mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE && g.connections.Service != nil))
 }
 
+// Attempt distinguishes authority selection failures from ambiguous errors after dispatch.
 func (g *Group) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	return Attempt(ctx, request, g.selectExecution, g.dispatch)
-}
-
-// Attempt keeps failures selecting authority separate from errors after dispatch,
-// when an unclassified failure may mean the operation took effect.
-func Attempt[Backend any](
-	ctx context.Context, request store.ExecutionRequest,
-	selectBackend func(context.Context, store.ExecutionRequest) (context.Context, Backend, error),
-	dispatch func(context.Context, store.ExecutionRequest, Backend) (any, error),
-) (store.ExecutionOutcome, error) {
-	backendContext, peers, err := selectBackend(ctx, request)
+	backendContext, conn, err := g.selectExecution(ctx, request)
 	if err != nil {
 		var refused *Refusal
 		if errors.As(err, &refused) {
@@ -92,12 +87,9 @@ func Attempt[Backend any](
 		}
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE, err.Error()), nil
 	}
-	result, err := dispatch(backendContext, request, peers)
+	result, err := g.dispatch(backendContext, request, conn)
 	var refused *Refusal
-	var outcomeError *OutcomeError
 	switch {
-	case errors.As(err, &outcomeError):
-		return outcomeError.Outcome, nil
 	case errors.As(err, &refused):
 		return worker.Failed(refused.Kind, refused.Message), nil
 	case errors.Is(err, catalog.ErrInvalidArguments):

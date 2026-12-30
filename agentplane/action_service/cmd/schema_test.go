@@ -48,7 +48,7 @@ func podGroup(key, extra string) string {
 }
 
 const (
-	directTool   = "    actions:\n      get: {description: A direct tool., allowed_profiles: [test-caller, test-service]}\n    direct_tools: [get]\n"
+	directTool   = "    direct_tools: [get]\n"
 	testServer   = "mcp_servers:\n  test-server: {server_id: test-server, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\""
 	testMetadata = "mcp_client_metadata: {url: \"https://actions.test/oauth/client-metadata.json\", client_name: Test}\n"
 )
@@ -95,16 +95,13 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 			serviceGroup("test-history", "executor_kind: EXECUTOR_KIND_GRPC, description: A test executor., endpoint: test-endpoint, service: agentplane.history_service.HistoryService") +
 			serviceGroup("test-waits", "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor., endpoint: test-endpoint") + endpointBlock,
 		"mixed-case Action names": "action_groups:\n" + group("test-direct", "mcp",
-			"    actions:\n      ReadMailbox: {description: Read a mailbox., allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"+
-				"    direct_tools: [ReadMailbox]\n    hidden_actions: [ListMailbox]\n"),
+			"    direct_tools: [ReadMailbox]\n    hidden_actions: [ListMailbox]\n"),
 		"mcp, pod and direct tools": "action_groups:\n" +
 			"  test-mcp:\n    title: Test group\n    description: A test group.\n" +
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., presentation_binding_id: test-binding, presentation_contracts: {get: family.get}}\n" +
 			podGroup("test-pod", ", templates: {test-box: A box.}, max_timeout: 1800s") +
-			group("test-direct", "mcp", "    actions:\n"+
-				"      get: {description: Get., allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"+
-				"      pinned: {allowed_profiles: [test-caller, test-service], direct_tool_profile_id: test-service}\n"+
-				"    direct_tools: [get, pinned]\n    hidden_actions: [old]\n"),
+			group("test-direct", "mcp",
+				"    direct_tools: [get]\n    hidden_actions: [old]\n"),
 		"registered MCP clients": testServer + ", client_id: test-client}\n" +
 			"  test-file: {server_id: test-file, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\", client_id_file: /test/client_id}\n",
 		"shared CIMD with its metadata": testServer + ", use_shared_cimd: true}\n" + testMetadata,
@@ -138,8 +135,6 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"separator in a direct-tool group key", "action_groups:\n" + group("test__group", "mcp", directTool),
 			"settings.direct_tool_separator",
 		},
-		{"unconfigured profile", "action_groups:\n" + group("test-group", "mcp",
-			"    actions:\n      get: {allowed_profiles: [test-missing]}\n"), "settings.allowed_profiles"},
 		{"shared CIMD without metadata", testServer + ", use_shared_cimd: true}\n", "settings.mcp_client_metadata"},
 		{"metadata without a shared CIMD server", testMetadata, "settings.mcp_client_metadata"},
 		{
@@ -156,20 +151,6 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		},
 		{"peer without the Action Service SVID", "github_observer: {target: \"p:1\", request_timeout: 5s}\n", "service_peer.caller"},
 		{
-			"profile selected for an Action that is not a direct tool", "action_groups:\n" + group("test-group", "mcp",
-				"    actions:\n      get: {allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"),
-			"action_group.direct_tool_profile",
-		},
-		{
-			"direct tool selecting a profile it does not allow", "action_groups:\n" + group("test-group", "mcp",
-				"    actions:\n      get: {allowed_profiles: [test-caller], direct_tool_profile_id: test-service}\n    direct_tools: [get]\n"),
-			"action_group.direct_tool_profile",
-		},
-		{
-			"direct tool with two profiles and no selection", "action_groups:\n" + group("test-group", "mcp", directTool),
-			"action_group.direct_tool_profile_required",
-		},
-		{
 			"hidden direct tool", "action_groups:\n" + group("test-group", "mcp", "    direct_tools: [get]\n    hidden_actions: [get]\n"),
 			"action_group.hidden_direct_tool",
 		},
@@ -184,8 +165,6 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., max_output_bytes: 10}\n", "executor.pod_fields"},
 		{"mcp executor with a namespace", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., namespace: test-boxes}\n", "executor.namespace"},
-		{"Action without a description or profiles", "action_groups:\n" + group("test-group", "mcp",
-			"    actions:\n      get: {title: Get}\n"), "action.profile_override"},
 		{"client_id and shared CIMD", testServer + ", client_id: test-client, use_shared_cimd: true}\n", "mcp_server.client"},
 		{
 			"shared CIMD with a client secret", testServer + ", use_shared_cimd: true, client_secret_file: /test/secret}\n" + testMetadata,

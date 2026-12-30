@@ -17,7 +17,8 @@ import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_di
 import { NotificationStatus } from "../notifications/notification_status";
 import { OpenInbox } from "../notifications/session_notices";
 import { useRequiredSessionsLive, RoutedSessionsLiveProvider } from "../sessions/live";
-import { EnvironmentsLiveProvider } from "../environments/live";
+import { EnvironmentsLiveProvider, useRequiredEnvironmentsLive } from "../environments/live";
+import { sessionEnvironmentUid } from "../sessions/placement";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { useOffScreenChanges } from "../transport/change_views";
@@ -249,9 +250,11 @@ function TopbarSpinner(): JSX.Element | null {
 function SessionInbox({ sessionId, onClose }: { sessionId: string; onClose: () => void }): JSX.Element {
   const thread = useRequiredSessionsLive().snapshot?.sessionItems.find((t) => t.metadata.sessionId === sessionId);
   const deleted = thread?.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED;
+  const uid = thread?.session ? sessionEnvironmentUid(thread.session) : thread?.summary.environmentUid;
+  const environment = useRequiredEnvironmentsLive().snapshot?.find((candidate) => candidate.uid === uid);
   return (
     <NotificationStatus
-      environment={thread?.summary.environmentName || sessionId}
+      environment={environment?.name || uid?.slice(0, 8) || sessionId}
       sessionIds={[sessionId]}
       deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
       opened
@@ -271,8 +274,8 @@ export default function App({ sessionHistorySync }: { sessionHistorySync: Sessio
         <SessionHistorySyncContext.Provider value={sessionHistorySync}>
           {/* Hash routing: the API serves the bundle at "/" only, so no path has to reach the server. */}
           <HashRouter>
-            <RoutedSessionsLiveProvider>
-              <EnvironmentsLiveProvider>
+            <EnvironmentsLiveProvider>
+              <RoutedSessionsLiveProvider>
                 <ReferenceDirectoryProvider>
                   <DraftPresenceProvider>
                     <OperatorThreadStatesProvider>
@@ -287,8 +290,8 @@ export default function App({ sessionHistorySync }: { sessionHistorySync: Sessio
                     </OperatorThreadStatesProvider>
                   </DraftPresenceProvider>
                 </ReferenceDirectoryProvider>
-              </EnvironmentsLiveProvider>
-            </RoutedSessionsLiveProvider>
+              </RoutedSessionsLiveProvider>
+            </EnvironmentsLiveProvider>
           </HashRouter>
         </SessionHistorySyncContext.Provider>
       </ActionRenderingContext.Provider>

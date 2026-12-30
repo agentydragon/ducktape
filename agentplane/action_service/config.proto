@@ -36,11 +36,6 @@ message Settings {
     expression: "this.action_groups.all(k, size(this.action_groups[k].direct_tools) == 0 || !k.contains('__'))"
   };
   option (buf.validate.message).cel = {
-    id: "settings.allowed_profiles"
-    message: "allowed_profiles names only configured execution_profiles"
-    expression: "this.action_groups.all(g, this.action_groups[g].actions.all(a, this.action_groups[g].actions[a].allowed_profiles.all(p, p in this.execution_profiles)))"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.executor_endpoint"
     message: "an executor's endpoint names one of grpc_endpoints"
     expression: "this.action_groups.all(k, !has(this.action_groups[k].executor.endpoint) || this.action_groups[k].executor.endpoint in this.grpc_endpoints)"
@@ -278,19 +273,9 @@ message ServicePeer {
 // The discovery and ownership unit: one executor binding, many Actions.
 message ActionGroup {
   option (buf.validate.message).cel = {
-    id: "action_group.direct_tool_profile"
-    message: "direct_tool_profile_id must select an allowed profile of a direct tool"
-    expression: "this.actions.all(name, !has(this.actions[name].direct_tool_profile_id) || name in this.direct_tools && this.actions[name].direct_tool_profile_id in this.actions[name].allowed_profiles)"
-  };
-  option (buf.validate.message).cel = {
-    id: "action_group.direct_tool_profile_required"
-    message: "a direct tool with more than one allowed profile selects a direct_tool_profile_id"
-    expression: "this.direct_tools.all(tool, !(tool in this.actions) || size(this.actions[tool].allowed_profiles) <= 1 || has(this.actions[tool].direct_tool_profile_id))"
-  };
-  option (buf.validate.message).cel = {
     id: "action_group.grpc"
     message: "a grpc group offers each annotated method under its caller_profile_id and service_profile_id, with no per-Action settings or direct_tools"
-    expression: "this.executor.executor_kind != 10 || has(this.caller_profile_id) && has(this.service_profile_id) && size(this.actions) == 0 && size(this.direct_tools) == 0"
+    expression: "this.executor.executor_kind != 10 || has(this.caller_profile_id) && has(this.service_profile_id) && size(this.direct_tools) == 0"
   };
   option (buf.validate.message).cel = {
     id: "action_group.hidden_direct_tool"
@@ -315,12 +300,10 @@ message ActionGroup {
   Executor executor = 3 [(buf.validate.field).required = true];
   // Whether the group is offered now.
   bool available = 4 [default = true];
-  map<string, Action> actions = 5 [(buf.validate.field).map.keys.string = {
-    pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
-    max_len: 200
-  }];
+  reserved 5;
+  reserved actions;
   // A grpc or history_wait group offers its Actions under these profiles and makes each a direct tool pinned to the
-  // caller. A history_wait group's per-Action allowed_profiles narrow them.
+  // caller.
   string caller_profile_id = 8 [(buf.validate.field).string.min_len = 1];
   string service_profile_id = 9 [(buf.validate.field).string.min_len = 1];
 
@@ -446,53 +429,6 @@ message Executor {
   // grpc: the full name of the endpoint's service, such as `agentplane.history.HistoryService`. Its methods carrying
   // `(agentplane.proto.action)` are the group's Actions.
   string service = 14 [(buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"];
-}
-
-// One Action's description and parameter contract, or, without a description, an allowed_profiles override of an
-// executor-offered Action.
-message Action {
-  option (buf.validate.message).cel = {
-    id: "action.profile_override"
-    message: "omit description only for an allowed_profiles-only Action override"
-    expression: "has(this.description) || size(this.allowed_profiles) > 0 && !has(this.input_schema) && !has(this.title) && !has(this.annotations)"
-  };
-
-  // Some MCP servers write long ones.
-  string description = 1 [(buf.validate.field).string = {
-    min_len: 1
-    max_len: 20000
-  }];
-  // The JSON Schema a submission's arguments are validated against; execution re-checks the backend's current one.
-  google.protobuf.Struct input_schema = 2;
-  // Display name, as MCP tools carry one.
-  string title = 3;
-  // Advisory: they shape how a client presents the Action as a direct tool, never what the service allows.
-  ToolAnnotations annotations = 4;
-  // Execution profiles this Action accepts; empty keeps its executor's behavior.
-  repeated string allowed_profiles = 5 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {
-        pattern: "^[a-z][a-z0-9_-]*$"
-        max_len: 200
-      }
-    }
-  }];
-  // The allowed profile this Action's direct MCP tool uses.
-  string direct_tool_profile_id = 6 [(buf.validate.field).string = {
-    pattern: "^[a-z][a-z0-9_-]*$"
-    max_len: 200
-  }];
-}
-
-// MCP tool behavior hints. A file may spell each by its MCP protocol name (`readOnlyHint`, this field's JSON name) or
-// by its field name.
-message ToolAnnotations {
-  string title = 1;
-  bool read_only_hint = 2;
-  bool destructive_hint = 3;
-  bool idempotent_hint = 4;
-  bool open_world_hint = 5;
 }
 
 // A service-configured authority context that Agents may select on profile-aware Actions.

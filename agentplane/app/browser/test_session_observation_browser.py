@@ -44,7 +44,6 @@ from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
 
 
@@ -178,7 +177,6 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await click_evidence(first_card)
         await expect(frame).to_contain_text("test-text-delta")
         assert json_format.Parse(await frame.inner_text(), event_log_pb2.EventEntry()) == native
-        await page.screenshot(path=undeclared_outputs_dir() / "projected-evidence-reopened.png")
         await click_evidence(first_card)
         # The reasoning step and the tool call after it are one folded run, anchored at its first step.
         run = page.locator(f'[data-session-anchor="{reasoning.cursor}"]')
@@ -230,7 +228,6 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
             """() => performance.getEntriesByType('resource').some(
                 entry => entry.name.endsWith('/ListSessionTurns') && entry.nextHopProtocol === 'h2')"""
         )
-        await page.screenshot(path=undeclared_outputs_dir() / "projected-session-reloaded.png")
         await expect_projected_cursor(page, source.entries[-1].cursor)
         disconnected = len(requests)
         await page.context.set_offline(True)
@@ -260,7 +257,6 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await expect(
             page.get_by_text("Projected browser prefix and streamed suffix after reconnect again", exact=True)
         ).to_have_count(1)
-        await page.screenshot(path=undeclared_outputs_dir() / "projected-session-reconnected.png")
 
 
 async def test_chronological_debug_is_lazy_paged_and_keeps_the_session(

@@ -120,9 +120,8 @@ from these optional votes.
 
 ## Execution profiles
 
-An execution profile is a service-configured authority context referenced by stable ID. Set a
-nonempty `allowed_profiles` list on an Action that accepts profiles; omit it to preserve the Action's
-existing executor behavior when it is unprofiled. A one-profile Action selects that profile implicitly. An
+An execution profile is a service-configured authority context referenced by stable ID. Configure profiles
+on the group with `caller_profile_id` and `service_profile_id`. A one-profile Action selects that profile implicitly. An
 Action with multiple profiles requires the caller to send `execution_profile_id` in the request
 envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
 falls back to another profile. It stores the resolved profile snapshot with the request so a pending
@@ -361,16 +360,12 @@ group descriptions, or hidden schemas through nested payloads.
 A reflected gRPC group with `caller_profile_id` exposes every annotated unary Action that allows
 that profile as a direct tool pinned to the caller. The hand-written `history_wait` group offers its
 `wait_for_turn` handler the same way. A `grpc` group also sets `service_profile_id`.
-Use `request_action` with that profile to request service authority. In a `history_wait` group,
-per-Action `allowed_profiles` replace the defaults: a service-only Action has no direct tool. Hidden
+Use `request_action` with that profile to request service authority. Hidden
 Actions stay hidden.
 Adding an annotation to a delegated RPC opts it into caller-mode discovery and policy.
 
-Other groups retain explicit direct tools. For a direct tool with multiple allowed profiles, set `direct_tool_profile_id` on its Action
-definition to one of those IDs and include the Action in the group's `direct_tools`. The tool
-description names the profile, and the flat tool arguments stay the Action's own arguments.
-A direct call submits that exact ID with `decided_only`. The generic `request_action` tool can
-submit any allowed profile and wait for an operator when needed.
+Other groups retain explicit direct tools. A direct call submits with `decided_only`.
+The generic `request_action` tool can submit any allowed profile and wait for an operator when needed.
 
 A group's `direct_tools` names Actions an external Connection also gets as MCP tools of their own
 ([implementation](../mcp_edge/internal/mcpserver/direct.go)), named `<group>__<action>` with the Action's
@@ -454,7 +449,7 @@ incompatible schemas remain terminal. New requests to known unavailable groups r
 
 ### Authoring RPC-backed Actions
 
-A `grpc` group publishes a service's annotated gRPC methods. Set `action_group` on the service and
+A `grpc` group publishes a service's annotated gRPC methods. Set
 [`action`](../proto/action.proto) on each published unary method, with an effect and an agent-facing
 description. [`serviceexec`](internal/serviceexec/binding.go) derives the input schema from the request
 message and its protovalidate rules, using the endpoint's reflected descriptor. Use `agent_field_description` for guidance the type and rules
@@ -468,8 +463,9 @@ allows the group's `caller_profile_id` and `service_profile_id`: the service mus
 authorities, and refuses what neither grants. A receiver's `service_delegation` covers its Action
 methods without listing them ([`ServiceDelegationFromConfig`](../identity/auth/service.go)), so a new Action
 needs no delegation setting. The group takes no per-Action settings. The service
-needs no `action_group`, but the App's renderers find a service's Actions by that key
-([`rpc.ts`](../frontend/actions/rpc.ts)), so a group under another key shows recorded JSON. A
+needs no `action_group` to publish Actions. Discovery exposes the full RPC method, and requests retain
+the method recorded at admission. The App uses it to find the same presentation across mounts;
+`action_group` supplies a renderer registry key and a fallback for older receipts. A
 `history_wait` group names its History endpoint the same way.
 
 ### Authoring built-in inputs
@@ -616,7 +612,7 @@ Operator/BFF calls use `OperatorActionService`, gated by the configured OIDC ver
 The service image runs Goose migrations before opening listeners or starting workers. Its
 `--migrate-only` mode uses the same code path for fixture checks. Each deployed environment gives
 the service its own `actions` database and login role on the namespace's shared
-CNPG cluster `postgres` (`cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml`),
+CNPG cluster `postgres` (`cluster/cdk8s/agentplane/`),
 separate from the integration app's database. Schema versions, adoption and rollback:
 [SPEC.md § Durable storage](SPEC.md#durable-storage).
 

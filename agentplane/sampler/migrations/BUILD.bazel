@@ -3,7 +3,10 @@ load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
-    srcs = ["migrations.go"],
+    srcs = [
+        "conversation_state.go",
+        "migrations.go",
+    ],
     embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
@@ -13,17 +16,26 @@ go_library(
     deps = [
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
+        "//agentplane/sampler/internal/conversationstate",
         "@com_github_pressly_goose_v3//:goose",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
 go_test(
     name = "migrations_test",
     size = "medium",
-    srcs = ["baseline_integration_test.go"],
+    srcs = [
+        "baseline_integration_test.go",
+        "conversation_state_test.go",
+    ],
     embed = [":migrations"],
     tags = ["requires_docker"],
-    deps = ["//agentplane/testing/postgres"],
+    deps = [
+        "//agentplane/sampler/internal/conversationstate",
+        "//agentplane/testing/postgres",
+        "@org_golang_google_protobuf//proto",
+    ],
 )
 
 sqlc_migrations(

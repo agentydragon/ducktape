@@ -54,6 +54,28 @@ async def _admit_during_tool(
     return turn
 
 
+async def _until_claude_queued(session: SessionFollow, *texts: str) -> None:
+    """Read until Claude reports queuing the input sent with each of `texts`.
+
+    A tool result carries only the inputs Claude has queued when the tool finishes. Admission is not enough:
+    the Runtime writes the input to Claude after admitting it."""
+    sent: dict[str, str] = {}
+    queued: set[str] = set()
+
+    def note(entry: event_log_pb2.EventEntry) -> bool:
+        if events.kind(entry) == "native":
+            frame = json.loads(entry.event.native.line)
+            if entry.event.native.direction == event_pb2.DIRECTION_TO_HARNESS and frame["type"] == "user":
+                if (text := frame["message"]["content"]) in texts:
+                    sent[text] = frame["uuid"]
+            elif frame["type"] == "command_lifecycle" and frame["state"] == "queued":
+                queued.add(frame["command_uuid"])
+        return sent.keys() == set(texts) and set(sent.values()) <= queued
+
+    if not any(note(entry) for entry in session.seen):
+        await session.until(note)
+
+
 async def test_one_turn_streams_reasoning_and_text(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
@@ -292,7 +314,9 @@ async def test_claude_inputs_during_a_tool_are_confirmed_from_the_started_cohort
     """Claude folds active-turn inputs into its tool-result continuation, without a user echo."""
     session = await driver.attach("claude-tool-input-1", spec=spec)
     turn = await _admit_during_tool(driver, session, model, workspace)
-    await session.submit_input("input-3", "Reply ONLY THIRD_INPUT_OBSERVED after your current work.")
+    third = "Reply ONLY THIRD_INPUT_OBSERVED after your current work."
+    await session.submit_input("input-3", third)
+    await _until_claude_queued(session, NOTICE, third)
     (workspace / "release").touch()
 
     request = await model.request()
@@ -308,9 +332,7 @@ async def test_claude_inputs_during_a_tool_are_confirmed_from_the_started_cohort
         ["input-1"],
         ["input-2", "input-3"],
     ]
-    assert confirmations[-1].event.harness_user_message_confirmed.text == (
-        f"{NOTICE}\nReply ONLY THIRD_INPUT_OBSERVED after your current work."
-    )
+    assert confirmations[-1].event.harness_user_message_confirmed.text == f"{NOTICE}\n{third}"
     assert confirmations[-1].event.harness_user_message_confirmed.turn_id == turn
     assert len(confirmations[-1].event.source_sequences) == 3  # tool result, then Claude's two lifecycle starts.
 

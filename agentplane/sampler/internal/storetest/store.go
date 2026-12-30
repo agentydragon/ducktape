@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -114,6 +115,38 @@ func ExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID str
 		intents = append(intents, intent)
 		return nil
 	}, "SELECT request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='executor'", conversationID)
+	return intents
+}
+
+// ToolIntent is a stored tool intent. Result is nil while the intent is unresolved.
+type ToolIntent struct {
+	ID      string
+	Request *intentrecord.ToolRequest
+	Result  *intentrecord.ToolResult
+}
+
+// ToolIntents returns a conversation's tool intents, in no particular order.
+func ToolIntents(t *testing.T, store *sessionstore.Store, conversationID string) []ToolIntent {
+	t.Helper()
+	var intents []ToolIntent
+	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
+		var requestWire, resultWire []byte
+		intent := ToolIntent{Request: &intentrecord.ToolRequest{}}
+		if err := rows.Scan(&intent.ID, &requestWire, &resultWire); err != nil {
+			return err
+		}
+		if err := proto.Unmarshal(requestWire, intent.Request); err != nil {
+			return err
+		}
+		if resultWire != nil {
+			intent.Result = &intentrecord.ToolResult{}
+			if err := proto.Unmarshal(resultWire, intent.Result); err != nil {
+				return err
+			}
+		}
+		intents = append(intents, intent)
+		return nil
+	}, "SELECT id::text, request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='tool'", conversationID)
 	return intents
 }
 

@@ -5,7 +5,7 @@ import pytest_bazel
 
 from cluster.rendered.assemble import tree_files, write_tar
 from cluster.rendered.conftest import SourceRepository
-from cluster.rendered.publish import commit_tar, differing_roots
+from cluster.rendered.publish import changed_committed_files, commit_tar
 from testing.git_repo import git
 
 _GENERATED = "cluster/generated/fake-app/fake-app.k8s.yaml"
@@ -65,14 +65,12 @@ def test_render_of_up_to_date_commit_matches_committed_trees(
         pins=None,
     )
 
-    # Equal trees include the script's executable bit, which the tar does not carry.
-    assert differing_roots(source_repository.path, source=source, rendered=rendered) == []
+    # Unchanged includes the script's executable bit, which the tar does not carry.
+    assert changed_committed_files(source_repository.path, source=source, rendered=rendered) == []
     assert git(source_repository.path, "ls-tree", rendered, _SCRIPT).split()[0] == "100755"
 
 
-def test_stale_committed_manifest_is_reported_under_its_root(
-    source_repository: SourceRepository, tmp_path: Path
-) -> None:
+def test_stale_committed_manifest_is_reported(source_repository: SourceRepository, tmp_path: Path) -> None:
     source = source_repository.commit({_HAND_WRITTEN: "hand-written\n", _GENERATED: "stale generated\n"})
 
     rendered = commit_tar(
@@ -85,7 +83,7 @@ def test_stale_committed_manifest_is_reported_under_its_root(
         pins=None,
     )
 
-    assert differing_roots(source_repository.path, source=source, rendered=rendered) == ["cluster/generated"]
+    assert changed_committed_files(source_repository.path, source=source, rendered=rendered) == [_GENERATED]
 
 
 def test_tar_depends_only_on_names_and_contents(tmp_path: Path) -> None:

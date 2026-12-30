@@ -42,7 +42,10 @@ typed_eslint_test(
         ":typed_lint_program_data",
         "//util/frontend:typed_lint_program_data",
     ],
-    source_data = ["//util/frontend:typed_lint_srcs"],
+    source_data = [
+        "//dashboard/frontend:testing/event_source.ts",
+        "//util/frontend:typed_lint_srcs",
+    ],
     tsconfig = "tsconfig.json",
 )
 
@@ -282,6 +285,7 @@ spend_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-dom",
         "//:node_modules/vitest",
+        "//dashboard/frontend:event_source_test_utils",
         "//dashboard/frontend:event_stream",
         "//util/frontend:deferred_test_utils",
     ],

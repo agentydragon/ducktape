@@ -9,7 +9,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/environmentcontext"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -41,17 +41,18 @@ type Conversation struct {
 	// ExecutorShell is the shell name the bound exec-server last reported.
 	ExecutorShell *string
 	// EnvironmentContext is the last model-visible environment context.
-	EnvironmentContext  *environmentcontext.Context
+	EnvironmentContext  *conversationstate.EnvironmentContext
 	boundary            transcriptBoundary
 	currentAdoptionID   string
 	transcriptContextID string
 	activeContextID     string
-	transcriptControl   json.RawMessage
-	activeControl       json.RawMessage
-	storedContexts      map[protocol.Context]contextCheckpoint
-	executionSnapshots  map[protocol.Context]*modelExecutionSnapshot
-	pendingToolCalls    []protocol.ToolInvocation
-	pendingToolOutputs  []toolOutputLink
+	// transcriptControl is set once read; activeControl is nil when there is no active context.
+	transcriptControl  *conversationstate.ContextControl
+	activeControl      *conversationstate.ContextControl
+	storedContexts     map[protocol.Context]contextCheckpoint
+	executionSnapshots map[protocol.Context]*conversationstate.ExecutionSnapshot
+	pendingToolCalls   []protocol.ToolInvocation
+	pendingToolOutputs []toolOutputLink
 }
 
 // TurnComplete preserves the last real turn's state across a replacement.
@@ -295,8 +296,7 @@ type Session struct {
 	BlockedReason     *string
 }
 
-// IntentPayload is the stored input of a pending intent. Nested effects (RecordNested) keep
-// opaque protocol payloads and are not described by it.
+// IntentPayload is the stored input of a pending intent. Nested effects store their own request protos.
 type IntentPayload struct {
 	Kind PendingIntentKind `json:"kind"`
 	// Call is set for cell intents.

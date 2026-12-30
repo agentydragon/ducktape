@@ -21,7 +21,6 @@ import (
 
 // requestRow is a request with the position in history its first non-pending Event gave it.
 type requestRow struct {
-	RPCMethod string
 	ActionRequest
 	HistoryAt *time.Time
 }
@@ -126,8 +125,9 @@ func decodeAttribution(actorProto []byte, sessionID, connectionID, connectionGra
 }
 
 func decodeRequest(row sqlcdb.ActionRequest) (requestRow, error) {
-	r := requestRow{RPCMethod: row.RpcMethod, ActionRequest: ActionRequest{
-		ID: row.ID, IdempotencyKey: row.IdempotencyKey, Action: ActionIdentity{Group: row.ActionGroup, Name: row.ActionName},
+	r := requestRow{ActionRequest: ActionRequest{
+		RPCMethod: row.RpcMethod,
+		ID:        row.ID, IdempotencyKey: row.IdempotencyKey, Action: ActionIdentity{Group: row.ActionGroup, Name: row.ActionName},
 		Title: row.Title, Description: row.Description, Arguments: row.Arguments, Version: row.Version,
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 		PresentationContract: row.PresentationContract, PresentationBindingID: row.PresentationBindingID,

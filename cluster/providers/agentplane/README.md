@@ -85,9 +85,11 @@ names for creation and discovery and sends the observed record UID for mutations
 
 Each entry in `spec.forProvider.grants` selects a single permission. When adding a new
 variant, deploy the provider and service readers first. Before merging the generated
-writer change, run this from the writer checkout against the target cluster:
+writer change, run this from the writer checkout against the target cluster. The manifest
+is generator output and is not committed, so the first command writes it; Git ignores it.
 
 ```bash
+bb run //cluster/cdk8s:generate_manifests
 kubectl get crd policysets.agentplane.m.allegedly.works -o json |
   bash cluster/providers/agentplane/check-policysets.sh cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml
 ```

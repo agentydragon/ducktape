@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -22,18 +21,20 @@ func parseWith(document string, profiles map[string]*actionconfig.ExecutionProfi
 	if err != nil {
 		return nil, err
 	}
-	return New(settings.GetActionGroups(), settings.GetExecutionProfiles(), testPatternBudget)
+	return New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 }
 
 func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	c, err := parse(`{
-		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"actions": {"test-action": {"description": "the offered Action"}}},
+		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}},
 		"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"available": false, "actions": {"test-action": {"description": "d"}}}
+			"available": false}
 	}`)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, group := range c.Groups() {
+		group.Actions["test-action"] = ActionDefinition{Description: "the offered Action"}
 	}
 	group, action, err := c.Resolve(t.Context(), "test-group", "test-action")
 	if err != nil || group.Title != "t" || action.Description != "the offered Action" {
@@ -83,12 +84,10 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 		"OtherAction": {RPCMethod: "/agentplane.sessions.Dispatcher/OtherAction"},
 	}
 	group := &Group{
-		ActionProfileOverrides: map[string][]string{"ReadMailbox": {"caller"}},
-		HiddenActions:          map[string]struct{}{"OtherAction": {}},
-		DirectTools:            map[string]*string{"ReadMailbox": nil},
-		DirectToolProfilePins:  map[string]*string{"ReadMailbox": nil},
+		CallerProfileID: "caller",
+		HiddenActions:   map[string]struct{}{"OtherAction": {}},
 	}
-	offered, err := ApplyActionProfileOverrides(group, actions)
+	offered, err := ApplyGroupProfiles(group, actions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,16 +95,18 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 		t.Fatalf("discovery contains aliases as duplicate Actions: %v", offered)
 	}
 	read, exists := offered["ReadMailbox"]
-	if !exists || read.CanonicalName != "ReadMailbox" || !slices.Equal(read.AllowedProfiles, []string{"caller"}) {
+	if !exists || !slices.Equal(read.AllowedProfiles, []string{"caller"}) {
 		t.Fatalf("canonical definition = %+v", read)
 	}
 	if _, hidden := group.HiddenActions["OtherAction"]; !hidden || len(group.HiddenActions) != 1 {
 		t.Fatalf("hidden action changed: %v", group.HiddenActions)
 	}
+	group.Actions = offered
+	group.ResolveDirectTools()
 	if profile := group.DirectTools["ReadMailbox"]; profile == nil || *profile != "caller" || len(group.DirectTools) != 1 {
 		t.Fatalf("direct tool profile = %v", group.DirectTools)
 	}
-	if _, _, ok := FindAction(offered, "read_mailbox"); ok {
+	if _, ok := offered["read_mailbox"]; ok {
 		t.Fatal("legacy alias resolved as a current Action")
 	}
 
@@ -113,52 +114,9 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 		t.Fatalf("legacy alias remained submittable: %v", err)
 	}
 
-	legacyProfile := &Group{ActionProfileOverrides: map[string][]string{"read_mailbox": {"caller"}}}
-	if _, err := ApplyActionProfileOverrides(legacyProfile, actions); err == nil {
-		t.Fatal("accepted a profile override under a legacy alias")
-	}
 	legacyDirect := &Group{DirectTools: map[string]*string{"read_mailbox": nil}}
-	if _, err := ApplyActionProfileOverrides(legacyDirect, actions); err == nil {
+	if _, err := ApplyGroupProfiles(legacyDirect, actions); err == nil {
 		t.Fatal("accepted a direct tool under a legacy alias")
-	}
-}
-
-func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
-	profiles := map[string]*actionconfig.ExecutionProfile{
-		"user":     {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
-		"operator": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
-	}
-	for _, tc := range []struct {
-		allowed, pin string
-		want         *string
-	}{
-		{allowed: "[user]", want: new("user")},
-		{allowed: "[user, operator]"},
-		{allowed: "[user, operator]", pin: "user", want: new("user")},
-		{allowed: "[operator]", pin: "user"},
-	} {
-		pin := ""
-		if tc.pin != "" {
-			pin = ", direct_tool_profile_id: " + tc.pin
-		}
-		c, err := parseWith(fmt.Sprintf(`
-sessions:
-  title: Sessions
-  description: Control a Session
-  executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
-  actions: {change_model: {allowed_profiles: %s%s}}
-  direct_tools: [change_model]
-`, tc.allowed, pin), profiles)
-		if (err == nil) != (tc.want != nil) {
-			t.Errorf("direct tool with profiles %s pinned to %q: err = %v", tc.allowed, tc.pin, err)
-			continue
-		}
-		if err != nil {
-			continue
-		}
-		if group, _ := c.Group("sessions"); *group.DirectTools["change_model"] != *tc.want {
-			t.Errorf("direct tool with profiles %s pinned to %q uses %q", tc.allowed, tc.pin, *group.DirectTools["change_model"])
-		}
 	}
 }
 
@@ -184,7 +142,7 @@ grpc_endpoints:
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := New(settings.GetActionGroups(), settings.GetExecutionProfiles(), testPatternBudget)
+	c, err := New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +165,7 @@ grpc_endpoints:
 
 func TestExecutorKindValidation(t *testing.T) {
 	group := func(key, executor string) string {
-		return `{"` + key + `": {"title": "t", "description": "d", "executor": ` + executor + `, "actions": {"a": {"description": "an action"}}}}`
+		return `{"` + key + `": {"title": "t", "description": "d", "executor": ` + executor + `}}`
 	}
 	for _, tc := range []struct{ key, executor, rule string }{
 		{"sessions", `{"description": "e"}`, "required"},
@@ -242,11 +200,11 @@ func TestRefusalsDoNotEchoValues(t *testing.T) {
 }
 
 func TestAnUpdateReplacesTheGroupAndWakesTheReadersWaitingForIt(t *testing.T) {
-	c, err := parse(`{"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-		"actions": {"test-action": {"description": "d"}}}}`)
+	c, err := parse(`{"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.Update("test-group", func(g *Group) { g.Actions["test-action"] = ActionDefinition{Description: "d"} })
 	changed := c.Changed()
 	held, _, err := c.Resolve(t.Context(), "test-group", "test-action")
 	if err != nil {

@@ -11,7 +11,6 @@ import {
 } from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { DispatchDetails, SessionRecord, SessionSetup } from "../session_widgets";
-import type { ActionPresentation } from "../presentation";
 import {
   getDispatchRead,
   getMailboxMessageRead,
@@ -97,8 +96,9 @@ function SubscriptionLine({ subscription }: { subscription: MailboxSubscription 
 
 const methods = SessionDispatcherService.method;
 
-export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] =
-  rpcPresentationGroup(SessionDispatcherService, [
+export const sessionsPresentationGroup: ReturnType<typeof rpcPresentationGroup> = rpcPresentationGroup(
+  SessionDispatcherService,
+  [
     rpcCall(methods.createSession, {
       label: "Create Session",
       args: ({ args }) => {
@@ -288,4 +288,5 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
       ),
       result: ({ result }) => <DispatchResult dispatch={result.dispatch} />,
     }),
-  ]);
+  ]
+);

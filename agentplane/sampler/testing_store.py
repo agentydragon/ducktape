@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from agentplane.proto import event_log_pb2
 from agentplane.sampler.api import sampler_pb2
 from agentplane.sampler.internal.executorintent import executor_intent_pb2
+from agentplane.sampler.internal.intentrecord import intent_record_pb2
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,13 @@ class ExecutorIntentSnapshot:
     id: str
     request: executor_intent_pb2.Request
     result: executor_intent_pb2.Result | None
+
+
+@dataclass(frozen=True)
+class ToolIntentSnapshot:
+    id: str
+    request: intent_record_pb2.ToolRequest
+    result: intent_record_pb2.ToolResult | None
 
 
 @dataclass(frozen=True)
@@ -373,7 +381,8 @@ class Store:
             return set(kinds)
 
     async def intents(self) -> list[IntentSnapshot]:
-        """Intents with a JSON or provider-recipe request; executor intents are in `executor_intents`."""
+        """Intents with a JSON or provider-recipe request; executor and tool intents are in `executor_intents` and
+        `tool_intents`."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
@@ -420,7 +429,7 @@ class Store:
                 await connection.execute(
                     text(
                         "SELECT id::text, request_proto, result_proto FROM sampler_intent "
-                        "WHERE request_proto IS NOT NULL ORDER BY id"
+                        "WHERE effect_kind='executor' ORDER BY id"
                     )
                 )
             ).all()
@@ -429,6 +438,25 @@ class Store:
                 id=row.id,
                 request=executor_intent_pb2.Request.FromString(row.request_proto),
                 result=None if row.result_proto is None else executor_intent_pb2.Result.FromString(row.result_proto),
+            )
+            for row in rows
+        ]
+
+    async def tool_intents(self) -> list[ToolIntentSnapshot]:
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT id::text, request_proto, result_proto FROM sampler_intent "
+                        "WHERE effect_kind='tool' ORDER BY id"
+                    )
+                )
+            ).all()
+        return [
+            ToolIntentSnapshot(
+                id=row.id,
+                request=intent_record_pb2.ToolRequest.FromString(row.request_proto),
+                result=None if row.result_proto is None else intent_record_pb2.ToolResult.FromString(row.result_proto),
             )
             for row in rows
         ]

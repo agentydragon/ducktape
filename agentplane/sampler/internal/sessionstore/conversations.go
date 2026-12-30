@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"google.golang.org/protobuf/proto"
 )
 
 func (s *Store) Read(ctx context.Context, owner Owner) (*Conversation, error) {
@@ -99,7 +101,7 @@ func pendingIntentValues(pending *PendingIntent) (*string, *string) {
 func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	// A pre-upgrade compacted conversation has no boundary. Establish one
 	// on its first settled write, using the history we already had to read.
-	bootstrap := conversation.boundary.Head == "" && len(conversation.activeControl) != 0 && conversation.ActiveContext != nil
+	bootstrap := conversation.boundary.Head == "" && conversation.activeControl != nil && conversation.ActiveContext != nil
 	if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
 		return err
 	}
@@ -115,26 +117,38 @@ func persistConversationWithContextRefs(ctx context.Context, tx *sql.Tx, convers
 	if err := persistPendingToolRecords(ctx, tx, conversation); err != nil {
 		return err
 	}
-	var activeControl []byte
-	if len(conversation.activeControl) != 0 {
-		activeControl = []byte(conversation.activeControl)
-	}
 	pendingID, pendingKind := pendingIntentValues(conversation.Pending)
 	var contextTokens sql.NullInt32
 	if conversation.ContextTokens != nil {
 		contextTokens = sql.NullInt32{Int32: int32(*conversation.ContextTokens), Valid: true}
 	}
-	environment, err := marshal(conversation.EnvironmentContext)
+	transcriptControl, err := marshalPresent(conversation.transcriptControl)
+	if err != nil {
+		return err
+	}
+	activeControl, err := marshalPresent(conversation.activeControl)
+	if err != nil {
+		return err
+	}
+	environment, err := marshalPresent(conversation.EnvironmentContext)
 	if err != nil {
 		return err
 	}
 	return sqlcdb.New(tx).UpdateConversation(ctx, sqlcdb.UpdateConversationParams{
 		PendingIntentID: pendingID, PendingIntentKind: pendingKind, Stopped: conversation.Stopped,
 		ExecutorSession: nullString(conversation.ExecutorSession), TranscriptContextID: optionalID(conversation.transcriptContextID),
-		ActiveContextID: optionalID(conversation.activeContextID), TranscriptControl: []byte(conversation.transcriptControl),
-		ActiveControl: activeControl, ContextTokens: contextTokens, ExecutorShell: nullString(conversation.ExecutorShell),
-		EnvironmentContext: optionalJSON(environment), ConversationID: conversation.ID,
+		ActiveContextID: optionalID(conversation.activeContextID), TranscriptControlProto: transcriptControl,
+		ActiveControlProto: activeControl, ContextTokens: contextTokens, ExecutorShell: nullString(conversation.ExecutorShell),
+		EnvironmentContextProto: environment, ConversationID: conversation.ID,
 	})
+}
+
+// marshalPresent stores a nil message as SQL NULL and any other message, even an empty one, as bytes.
+func marshalPresent(message proto.Message) ([]byte, error) {
+	if !message.ProtoReflect().IsValid() {
+		return nil, nil
+	}
+	return proto.MarshalOptions{}.MarshalAppend([]byte{}, message)
 }
 
 func (s *Store) checkpointConversationContexts(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
@@ -143,31 +157,17 @@ func (s *Store) checkpointConversationContexts(ctx context.Context, tx *sql.Tx, 
 	if err != nil {
 		return err
 	}
-	transcriptControl, err := conversation.checkpointControl(conversation.Transcript, transcriptID)
-	if err != nil {
-		return err
-	}
-	var activeControl []byte
+	transcriptControl := conversation.checkpointControl(conversation.Transcript, transcriptID)
+	var activeControl *conversationstate.ContextControl
 	var activeID string
 	if conversation.ActiveContext != nil {
 		activeID, err = conversation.storeContext(store, conversation.ActiveContext)
 		if err != nil {
 			return err
 		}
-		activeControl, err = conversation.checkpointControl(conversation.ActiveContext, activeID)
-		if err != nil {
-			return err
-		}
+		activeControl = conversation.checkpointControl(conversation.ActiveContext, activeID)
 	}
 	conversation.transcriptContextID, conversation.transcriptControl = transcriptID, transcriptControl
 	conversation.activeContextID, conversation.activeControl = activeID, activeControl
 	return nil
-}
-
-// optionalJSON stores an absent value as SQL NULL.
-func optionalJSON(value string) []byte {
-	if value == "" || value == "null" {
-		return nil
-	}
-	return []byte(value)
 }

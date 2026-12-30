@@ -5,14 +5,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"google.golang.org/protobuf/proto"
 )
 
 type contextCheckpoint struct {
@@ -23,17 +26,36 @@ type contextCheckpoint struct {
 // A boundary is committed with the replacement and its answered call index.
 // The original chain remains intact for explicit historical inspection.
 type transcriptBoundary struct {
-	Head         string   `json:"head"`
-	Count        int      `json:"count"`
-	TurnComplete bool     `json:"turn_complete,omitempty"`
-	LateCalls    []string `json:"late_calls,omitempty"`
+	Head         string
+	Count        int
+	TurnComplete bool
+	LateCalls    []string
 }
 
-type nativeControl struct {
-	Boundary          *transcriptBoundary     `json:"boundary,omitempty"`
+func (b transcriptBoundary) proto() *conversationstate.TranscriptBoundary {
+	return &conversationstate.TranscriptBoundary{
+		Head: b.Head, Count: int64(b.Count), TurnComplete: b.TurnComplete, LateCalls: slices.Clone(b.LateCalls),
+	}
+}
+
+func boundaryFrom(b *conversationstate.TranscriptBoundary) transcriptBoundary {
+	return transcriptBoundary{
+		Head: b.GetHead(), Count: int(b.GetCount()), TurnComplete: b.GetTurnComplete(), LateCalls: slices.Clone(b.GetLateCalls()),
+	}
+}
+
+// providerSourceControl is a ContextControl as ProviderRequest.SourceControl pins it, in the provider request's JSON.
+type providerSourceControl struct {
 	PendingEffort     *string                 `json:"pending_effort,omitempty"`
 	ExecutionSnapshot *modelExecutionSnapshot `json:"execution_snapshot,omitempty"`
-	SettledHead       string                  `json:"settled_head,omitempty"`
+}
+
+func sourceControlPin(control *conversationstate.ContextControl) (json.RawMessage, error) {
+	pin := providerSourceControl{PendingEffort: control.PendingEffort}
+	if snapshot := control.GetExecutionSnapshot(); snapshot != nil {
+		pin.ExecutionSnapshot = modelSnapshot(snapshot)
+	}
+	return json.Marshal(pin)
 }
 
 const contextRecordKind content.ContentKind = "sampler_context_record"
@@ -101,31 +123,33 @@ func (conversation *Conversation) storeContext(store *contentdb.Store, native pr
 	return head, nil
 }
 
-func (conversation *Conversation) contextControl(native protocol.Context) (json.RawMessage, error) {
-	return json.Marshal(conversation.nativeControl(native))
+// contextControl is the model-visible control state of native: no boundary and no settled-head proof.
+func (conversation *Conversation) contextControl(native protocol.Context) *conversationstate.ContextControl {
+	control := &conversationstate.ContextControl{ExecutionSnapshot: conversation.executionSnapshots[native]}
+	if c, ok := native.(*anthropic.Context); ok {
+		control.PendingEffort = cloneString(c.PendingEffort)
+	}
+	return control
 }
 
-func (conversation *Conversation) checkpointControl(native protocol.Context, head string) (json.RawMessage, error) {
-	control := conversation.nativeControl(native)
+func (conversation *Conversation) checkpointControl(native protocol.Context, head string) *conversationstate.ContextControl {
+	control := conversation.contextControl(native)
 	if native == conversation.Transcript && conversation.boundary.Head != "" {
-		control.Boundary = &conversation.boundary
+		control.Boundary = conversation.boundary.proto()
 	}
 	// Scope this proof to the immutable head that was inspected. Frozen provider
 	// requests omit the proof, which is only needed by recovery writers.
 	if calls, err := native.PendingCalls(); head != "" && err == nil && len(calls) == 0 {
 		control.SettledHead = head
 	}
-	return json.Marshal(control)
+	return control
 }
 
-func (conversation *Conversation) nativeControl(native protocol.Context) nativeControl {
-	control := nativeControl{
-		ExecutionSnapshot: conversation.executionSnapshots[native],
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
 	}
-	if c, ok := native.(*anthropic.Context); ok {
-		control.PendingEffort = c.PendingEffort
-	}
-	return control
+	return new(*value)
 }
 
 // ReadTranscript restores the complete original records at a previously read
@@ -153,18 +177,12 @@ func (s *Store) ReadTranscript(ctx context.Context, snapshot *Conversation) (pro
 	return native, nil
 }
 
-func (conversation *Conversation) loadNativeContext(ctx context.Context, tx *sql.Tx, store *contentdb.Store, id string, control json.RawMessage, tail bool) (protocol.Context, error) {
+func (conversation *Conversation) loadNativeContext(ctx context.Context, tx *sql.Tx, store *contentdb.Store, id string, control *conversationstate.ContextControl, tail bool) (protocol.Context, error) {
 	defer store.MeasureReads()()
-	var state nativeControl
-	if len(control) > 0 {
-		if err := json.Unmarshal(control, &state); err != nil {
-			return nil, err
-		}
-	}
 	var boundary transcriptBoundary
-	if tail && state.Boundary != nil {
-		boundary = *state.Boundary
-		if boundary.Head == "" || boundary.Count <= 0 || len(conversation.activeControl) == 0 {
+	if tail && control.GetBoundary() != nil {
+		boundary = boundaryFrom(control.GetBoundary())
+		if boundary.Head == "" || boundary.Count <= 0 || conversation.activeControl == nil {
 			return nil, fmt.Errorf("invalid transcript boundary: %w", protocol.ErrInvalid)
 		}
 		conversation.boundary = boundary
@@ -233,21 +251,20 @@ func (conversation *Conversation) loadNativeContext(ctx context.Context, tx *sql
 		return nil, err
 	}
 	if c, ok := native.(*anthropic.Context); ok {
-		c.PendingEffort = state.PendingEffort
+		c.PendingEffort = cloneString(control.PendingEffort)
 	}
-	conversation.executionSnapshots[native] = state.ExecutionSnapshot
+	conversation.executionSnapshots[native] = control.GetExecutionSnapshot()
 	conversation.storedContexts[native] = contextCheckpoint{Head: id, Count: native.RecordCount()}
 	return native, nil
 }
 
-func settledContextHead(head string, control json.RawMessage) bool {
-	var state nativeControl
-	return head != "" && json.Unmarshal(control, &state) == nil && state.SettledHead == head
+func settledContextHead(head string, control *conversationstate.ContextControl) bool {
+	return head != "" && control.GetSettledHead() == head
 }
 
 func (conversation *Conversation) recoveryContextsSettled() bool {
 	return settledContextHead(conversation.transcriptContextID, conversation.transcriptControl) &&
-		((conversation.activeContextID == "" && len(conversation.activeControl) == 0) ||
+		((conversation.activeContextID == "" && conversation.activeControl == nil) ||
 			settledContextHead(conversation.activeContextID, conversation.activeControl))
 }
 
@@ -273,7 +290,7 @@ func (conversation *Conversation) appendSettledRecoveryNotice(store *contentdb.S
 		}
 		ids = append(ids, id)
 	}
-	appendNotice := func(head string, control json.RawMessage) (string, json.RawMessage, error) {
+	appendNotice := func(head string, control *conversationstate.ContextControl) (string, *conversationstate.ContextControl, error) {
 		if head == "" {
 			return head, control, nil
 		}
@@ -285,17 +302,12 @@ func (conversation *Conversation) appendSettledRecoveryNotice(store *contentdb.S
 		if err != nil {
 			return "", nil, err
 		}
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(control, &fields); err != nil {
-			return "", nil, err
+		nextControl := &conversationstate.ContextControl{}
+		if control != nil {
+			proto.Merge(nextControl, control)
 		}
-		settledHead, err := json.Marshal(next)
-		if err != nil {
-			return "", nil, err
-		}
-		fields["settled_head"] = settledHead
-		nextControl, err := json.Marshal(fields)
-		return next, nextControl, err
+		nextControl.SettledHead = next
+		return next, nextControl, nil
 	}
 	transcript, transcriptControl, err := appendNotice(conversation.transcriptContextID, conversation.transcriptControl)
 	if err != nil {
@@ -397,17 +409,13 @@ func (conversation *Conversation) sealTranscript(ctx context.Context, tx *sql.Tx
 	if err := archiveCalls(ctx, tx, conversation.ID, conversation.Transcript); err != nil {
 		return err
 	}
-	control := conversation.nativeControl(conversation.Transcript)
+	control := conversation.contextControl(conversation.Transcript)
 	control.SettledHead = conversation.transcriptContextID
-	control.Boundary = &transcriptBoundary{
+	control.Boundary = &conversationstate.TranscriptBoundary{
 		Head:         conversation.transcriptContextID,
-		Count:        conversation.boundary.Count + conversation.Transcript.RecordCount(),
+		Count:        int64(conversation.boundary.Count + conversation.Transcript.RecordCount()),
 		TurnComplete: conversation.TurnComplete(),
 	}
-	wire, err := json.Marshal(control)
-	if err != nil {
-		return err
-	}
-	conversation.transcriptControl = wire
+	conversation.transcriptControl = control
 	return nil
 }

@@ -310,27 +310,9 @@ func (s *Policy) identityEligibility(ctx context.Context, view *environmentapi.E
 	if !live {
 		return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_EXECUTION_ACCOUNT_CHANGED), nil
 	}
-	if s.environmentRules == nil || s.policyReady == nil {
-		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
-	}
-	if err := s.policyReady(); err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "environment policy is unavailable", err)
-	}
-	policyCaller := reader.Identity{UID: caller.GetUid()}
-	environment := access.Environment{Name: view.Name, UID: view.UID}
-	if view.Spec.Identity != nil {
-		environment.Identity = &reader.Identity{UID: view.Spec.Identity.UID}
-	}
-	grant := access.Evaluate(s.environmentRules, policyCaller, resourcepb.EnvironmentAccess_OPERATION_RESUME, environment)
-	granted := grant != access.Denied
-	if grant == access.GrantedViaBoundIdentity {
-		bound, found, err := s.environments.ExecutionIdentity(ctx, &environmentreader.Identity{
-			Namespace: view.Namespace, Name: view.Name, Uid: string(view.UID),
-		})
-		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "target Identity state is unavailable", err)
-		}
-		granted = found && bound != nil && view.Spec.Identity.Matches(bound.GetUid())
+	granted, err := s.identityHolds(ctx, view, caller, resourcepb.EnvironmentAccess_OPERATION_RESUME)
+	if err != nil {
+		return nil, err
 	}
 	if view.StopRequested() {
 		if !granted {
@@ -342,6 +324,66 @@ func (s *Policy) identityEligibility(ctx context.Context, view *environmentapi.E
 		return allowed(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT), nil
 	}
 	return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_CALLER_NOT_EXECUTION_ACCOUNT), nil
+}
+
+// identityHolds reports whether the caller's grants give operation on the Environment as it is now. A grant through
+// the Environment's bound Identity holds only while that binding is live.
+func (s *Policy) identityHolds(
+	ctx context.Context, view *environmentapi.Environment, caller *identitypb.Identity, operation resourcepb.EnvironmentAccess_Operation,
+) (bool, error) {
+	if s.environmentRules == nil || s.policyReady == nil {
+		return false, status.Error(codes.Unavailable, "environment policy is unavailable")
+	}
+	if err := s.policyReady(); err != nil {
+		return false, rpcerror.Fail(ctx, codes.Unavailable, "environment policy is unavailable", err)
+	}
+	environment := access.Environment{Name: view.Name, UID: view.UID}
+	if view.Spec.Identity != nil {
+		environment.Identity = &reader.Identity{UID: view.Spec.Identity.UID}
+	}
+	grant := access.Evaluate(s.environmentRules, reader.Identity{UID: caller.GetUid()}, operation, environment)
+	if grant != access.GrantedViaBoundIdentity {
+		return grant == access.Granted, nil
+	}
+	bound, found, err := s.environments.ExecutionIdentity(ctx, &environmentreader.Identity{
+		Namespace: view.Namespace, Name: view.Name, Uid: string(view.UID),
+	})
+	if err != nil {
+		return false, rpcerror.Fail(ctx, codes.Unavailable, "target Identity state is unavailable", err)
+	}
+	return found && bound != nil && view.Spec.Identity.Matches(bound.GetUid()), nil
+}
+
+// CheckGrant requires the caller's current Identity to hold operation on the target. A caller that cannot read the
+// target finds it missing.
+func (s *Policy) CheckGrant(
+	ctx context.Context, target *Target, caller *identitypb.Identity, operation resourcepb.EnvironmentAccess_Operation,
+) error {
+	if !validIdentity(caller) {
+		return status.Error(codes.Unauthenticated, errInvalidCaller.Error())
+	}
+	view, err := s.ReadTarget(ctx, target)
+	if err != nil {
+		return err
+	}
+	live, err := s.callerIdentityCurrent(ctx, caller)
+	if err != nil {
+		return rpcerror.Fail(ctx, codes.Unavailable, "caller Identity state is unavailable", err)
+	}
+	if live {
+		granted, err := s.identityHolds(ctx, view, caller, operation)
+		if err != nil || granted {
+			return err
+		}
+	}
+	readable, err := s.identityCanReadTarget(ctx, target, caller)
+	if err != nil {
+		return err
+	}
+	if !readable {
+		return status.Error(codes.NotFound, "Environment target not found")
+	}
+	return status.Errorf(codes.PermissionDenied, "this call requires an Environment grant of %v", operation)
 }
 
 func (s *Policy) explicitOperator(ctx context.Context, caller WakeCaller) bool {

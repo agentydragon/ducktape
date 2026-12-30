@@ -430,7 +430,14 @@ def chart(app: App) -> Chart:
             name=agent_access_profiles.BUILDBUDDY_POOL.name, namespace=agent_access_profiles.BUILDBUDDY_POOL.namespace
         ),
         rules=[
-            RolePolicyRule(resources=[named_resource("pool.kubevirt.io", "virtualmachinepools", NAME)], verbs=["get"])
+            RolePolicyRule(resources=[named_resource("pool.kubevirt.io", "virtualmachinepools", NAME)], verbs=["get"]),
+            # Migrations have generated names. RBAC cannot filter by spec.vmiName.
+            RolePolicyRule(
+                resources=[custom_resource("kubevirt.io", "virtualmachineinstancemigrations")],
+                verbs=["get", "list", "watch"],
+            ),
+            # The scaler uses a Prometheus query. Keep credentials out of inline trigger metadata.
+            RolePolicyRule(resources=[named_resource("keda.sh", "scaledobjects", NAME)], verbs=["get"]),
         ],
     )
     agent_access_profiles.bind_static_role(

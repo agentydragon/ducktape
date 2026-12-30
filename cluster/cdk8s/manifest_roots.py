@@ -1,8 +1,7 @@
 """The repo-relative trees local Flux Kustomization directories live in.
 
-A directory every file of which the cluster generator writes lives under `GENERATED_ROOT`;
-`//cluster/cdk8s:test_generate_manifests` holds that tree closed (a file there the generator
-does not write fails it). A directory holding any hand-written file (a SOPS secret, an
+A directory every file of which the cluster generator writes lives under `GENERATED_ROOT`,
+which is not committed (cluster/rendered/README.md). A directory holding any hand-written file (a SOPS secret, an
 `image-pins` component, a hand-written `kustomization.yaml`) lives under
 `HAND_WRITTEN_ROOT`, generated files beside the hand-written ones. A Kustomization's
 directory is never split across the two; one whose only hand-written file would be its

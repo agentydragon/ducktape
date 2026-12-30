@@ -337,9 +337,9 @@ cluster readers.
 
 Inspect a binding's `metadata.namespace`, `subjects` and `roleRef`, then read the referenced
 Role or ClusterRole for the permitted verbs and resources. Common static readers are rendered
-under [agents/namespace-rbac](../generated/agents/namespace-rbac/), one directory per namespace.
-Service-specific bindings can share a manifest with the workload. From the repository root,
-`rg -l '^kind: (Cluster)?RoleBinding$' cluster/{generated,k8s}` finds manifest files containing
+under [agents/namespace-rbac](https://github.com/agentydragon/ducktape/blob/rendered/cluster/generated/agents/namespace-rbac), one directory per namespace.
+Service-specific bindings can share a manifest with the workload. After `bb run //cluster/cdk8s:generate_manifests`, from the repository root,
+`rg -l --no-ignore '^kind: (Cluster)?RoleBinding$' cluster/{generated,k8s}` finds manifest files containing
 bindings, including multi-document chart output. For managed accounts, follow the
 [account's roles](../cdk8s/agent_access_profiles.py) and its active PolicyBindings.
 

@@ -36,11 +36,18 @@ export function supportsSessionReadProfile(profile: ActionProfile): boolean {
   );
 }
 
-export type PresentedAction = ActionIdentity & { presentationContract?: string };
+export type PresentedAction = ActionIdentity & { presentationContract?: string; rpcMethod?: string };
 
 export function actionIdentity(request: ActionRequest): PresentedAction {
   if (request.action === undefined) throw new Error("The Action Service omitted ActionRequest.action.");
-  return { ...request.action, presentationContract: request.presentationContract };
+  return { ...request.action, presentationContract: request.presentationContract, rpcMethod: request.rpcMethod };
+}
+
+/** The registry uses a service path and method name for RPCs. Old receipts only carry the group. */
+export function presentationGroup(action: PresentedAction): string | undefined {
+  if (!action.rpcMethod) return action.group;
+  const [, service, method] = /^\/([^/]+)\/([^/]+)$/.exec(action.rpcMethod) ?? [];
+  return service && method === action.name ? `/${service}` : undefined;
 }
 
 /** The contract: prefix contains a colon, which an ActionGroup key cannot contain. */
@@ -49,7 +56,10 @@ export function actionPresentation<T>(
   action: PresentedAction
 ): T | undefined {
   const contract = action.presentationContract;
-  if (!contract) return registry.get(action.group)?.get(action.name);
+  if (!contract) {
+    const group = presentationGroup(action);
+    return group === undefined ? undefined : registry.get(group)?.get(action.name);
+  }
   const match = /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/.exec(contract);
   const [, family, operation] = match ?? [];
   if (!family || !operation) return undefined;

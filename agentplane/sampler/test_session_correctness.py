@@ -1,7 +1,6 @@
 """Failure and interrupt settlement preserve safe subsequent turns."""
 
 import asyncio
-import base64
 import json
 import os
 import re
@@ -28,6 +27,7 @@ from agentplane.proto import event_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
 from agentplane.sampler.internal.executorintent import executor_intent_pb2
+from agentplane.sampler.internal.intentrecord import intent_record_pb2
 from agentplane.sampler.testing import (
     Endpoint,
     create_request,
@@ -55,14 +55,17 @@ async def assert_intents_settled(store: Store, session_id: str) -> None:
         with attempt:
             pending = [(i.id, i.request.get("kind")) for i in await store.intents() if i.result is None]
             pending_executor = [i.id for i in await store.executor_intents() if i.result is None]
+            pending_tool = [i.id for i in await store.tool_intents() if i.result is None]
             assert not pending
             assert not pending_executor
+            assert not pending_tool
     assert not (await store.get_session(session_id)).blocked
 
 
 async def assert_all_intents_settled(store: Store) -> None:
     assert all(intent.result is not None for intent in await store.intents())
     assert all(intent.result is not None for intent in await store.executor_intents())
+    assert all(intent.result is not None for intent in await store.tool_intents())
 
 
 def wait_for_host_pid(directory: Path) -> int:
@@ -479,20 +482,20 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
             session = await store.get_session(request.session_id)
             assert not session.blocked
 
-            tool_intents = [
-                intent
-                for intent in await store.intents()
-                if intent.result is not None and intent.result.get("buffered")
+            failed_reads = [
+                intent.result.execution_failure
+                for intent in await store.tool_intents()
+                if intent.result is not None and intent.result.execution_failure.HasField("buffered")
             ]
-            assert len(tool_intents) == 1
-            result = tool_intents[0].result
-            assert result is not None
-            assert base64.b64decode(result["buffered"]["retained"]) == observed_output.encode()
-            assert result["remote_outcome"] == "OUTCOME_UNKNOWN"
-            assert result["automatic_replay"] is False
-            assert int(result["after_seq"]) > 0
-            assert failure["after_seq"] == result["after_seq"]
-            assert failure["intent_id"] == result["intent_id"]
+            assert len(failed_reads) == 1
+            result = failed_reads[0]
+            assert result.buffered.retained == observed_output.encode()
+            assert result.remote_outcome == executor_intent_pb2.OUTCOME_UNKNOWN
+            assert result.HasField("automatic_replay")
+            assert not result.automatic_replay
+            assert result.after_seq > 0
+            assert int(failure["after_seq"]) == result.after_seq
+            assert failure["intent_id"] == result.intent_id
             events = await recorded_events(stub, request.session_id)
             boundaries = [
                 event.boundary_record
@@ -501,7 +504,10 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
                 and event.boundary_record.boundary == "tool"
                 and event.boundary_record.direction == "result"
             ]
-            assert any(json.loads(boundary.payload).get("buffered") == result["buffered"] for boundary in boundaries)
+            assert any(
+                intent_record_pb2.ToolResult.FromString(boundary.payload).execution_failure.buffered == result.buffered
+                for boundary in boundaries
+            )
 
     assert proxy.dropped_count == 2
     assert (tmp_path / "fault-marker").read_text() == "x"
@@ -662,6 +668,7 @@ async def test_host_loss_settles_and_resets_javascript_session(
         ]
         assert {intent.request.get("kind") for intent in abandoned} == {"cell"}
         assert all(intent.result is not None and intent.result.get("automatic_replay") is False for intent in abandoned)
+        assert not [i for i in await store.tool_intents() if i.result is not None and i.result.HasField("abandoned")]
 
         # Operator recovery stays authenticated and has nothing left to recover.
         recovery = sampler_admin_pb2.RecoverSessionRequest(

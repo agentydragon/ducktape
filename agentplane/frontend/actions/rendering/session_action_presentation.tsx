@@ -3,7 +3,7 @@ import { Text } from "@mantine/core";
 import type { ReactNode } from "react";
 
 import { supportsSessionReadProfile } from "../presentation";
-import { actionGroup, type MethodInput, type MethodOutput, type NativeRead, type UnaryMethod } from "../rpc";
+import { rpcEntries, type MethodInput, type MethodOutput, type NativeRead, type UnaryMethod } from "../rpc";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { type ArgumentsPreview, defineMessagePreview, type PreviewProps } from "./entry";
 import { defineMessageResultPreview, type ResultPreview, type ResultPreviewProps } from "./result_entry";
@@ -79,18 +79,18 @@ export function rpcCall<M extends UnaryMethod>(method: M, view: RpcView<M>): Rpc
   };
 }
 
-/** One service's Action presentations, keyed by the group and name the Action Service admits each RPC under. `other`
+/** One service's Action presentations, keyed by registry group and method name. `other`
  * holds the group's Actions that are not reflected RPCs. */
 export function rpcPresentationGroup(
   service: DescService,
   entries: readonly RpcPresentation[],
   other: readonly (readonly [string, ActionPresentation])[] = []
-): readonly [string, ReadonlyMap<string, ActionPresentation>] {
+): [string, ReadonlyMap<string, ActionPresentation>][] {
   const renderers = new Map(other);
   for (const { method, presentation } of entries) {
     if (method.parent !== service)
       throw new Error(`${method.parent.typeName}.${method.name} is not on ${service.typeName}.`);
     renderers.set(method.name, presentation);
   }
-  return [actionGroup(service), renderers];
+  return rpcEntries(service, renderers);
 }

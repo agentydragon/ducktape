@@ -17,17 +17,17 @@ function environment(name: string, uid = `00000000-0000-4000-8000-${name.padStar
   return value;
 }
 
-function sessionItem(id: string, environmentName: string, uid: string, archived = false) {
+function sessionItem(id: string, uid: string, archived = false) {
   return sessionListFixture({
     metadata: { sessionId: id, archived },
-    summary: { environment: { name: environmentName, uid } },
+    summary: { environment: { uid } },
   });
 }
 
 it("groups Sessions by exact Environment identity, newest Session first fixing each group's order", () => {
-  const newest = sessionItem("t-newest", "sb-b", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
-  const middle = sessionItem("t-middle", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
-  const oldest = sessionItem("t-oldest", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
+  const newest = sessionItem("t-newest", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
+  const middle = sessionItem("t-middle", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
+  const oldest = sessionItem("t-oldest", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
   const suspended = environment("sb-b");
   suspended.observedState!.operatingMode = OperatingMode.SUSPENDED;
   suspended.observedState!.phase = EnvironmentPhase.SUSPENDED;
@@ -41,8 +41,8 @@ it("groups Sessions by exact Environment identity, newest Session first fixing e
 });
 
 it("hides archived Sessions without hiding their existing Environment", () => {
-  const archived = sessionItem("t-1", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`, true);
-  const kept = sessionItem("t-2", "sb-b", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
+  const archived = sessionItem("t-1", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`, true);
+  const kept = sessionItem("t-2", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
   const environments = { "sb-a": environment("sb-a"), "sb-b": environment("sb-b") };
 
   const hidden = groupSessions([archived, kept], environments, false, null);
@@ -55,9 +55,9 @@ it("hides archived Sessions without hiding their existing Environment", () => {
 
 it("keeps the open Session in its group even when it is archived and archived Sessions are hidden", () => {
   const uid = `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`;
-  const open = sessionItem("t-1", "sb-a", uid, true);
-  const other = sessionItem("t-2", "sb-a", uid, true);
-  const kept = sessionItem("t-3", "sb-a", uid);
+  const open = sessionItem("t-1", uid, true);
+  const other = sessionItem("t-2", uid, true);
+  const kept = sessionItem("t-3", uid);
 
   const groups = groupSessions([open, other, kept], { "sb-a": environment("sb-a") }, false, "t-1");
 
@@ -65,16 +65,16 @@ it("keeps the open Session in its group even when it is archived and archived Se
 });
 
 it.each([
-  ["a recreated Environment with the same name", "old-environment-uid"],
-  ["a live Environment when the history has no UID", ""],
-])("does not attach retained history to %s", (_case, uid) => {
-  const retained = sessionItem("retained", "sb-a", uid);
+  ["a recreated Environment with the same name, under the old UID", "01d0e0f0-0000-4000-8000-000000000001", "01d0e0f0"],
+  ["a live Environment when the Session has no Environment UID", "", ""],
+])("does not attach a Session to %s", (_case, uid, label) => {
+  const retained = sessionItem("retained", uid);
   const currentEnvironment = environment("sb-a");
 
   const groups = groupSessions([retained], { "sb-a": currentEnvironment }, false, null);
 
   expect(groups.map((group) => [group.environmentName, group.environment, group.sessionItems])).toEqual([
-    ["sb-a", null, [retained]],
+    [label, null, [retained]],
     ["sb-a", currentEnvironment, []],
   ]);
 });
@@ -83,7 +83,7 @@ it("groups historical Sessions by retained Environment facts without attaching t
   const uid = `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`;
   const retained = sessionListFixture({
     metadata: { sessionId: "historical" },
-    summary: { environment: { name: "sb-a", uid } },
+    summary: { environment: { uid } },
     historical: true,
     session: undefined,
   });

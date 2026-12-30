@@ -345,6 +345,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         )
         resumed = await follow_turn(stub, request.session_id, "anthropic-resume", timeout_s=FOLLOW_SECONDS)
         intents = await store.unblocked_intents(request.session_id)
+        tool_intents = await store.tool_intents()
 
     assert resumed.completed.status == event_pb2.TURN_STATUS_COMPLETED, resumed.completed.error
     assert any(fact_token in text for text in resumed.assistant_text), resumed.assistant_text
@@ -392,14 +393,10 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
             "compaction effort restoration must be emitted after the first new user message"
         )
 
-    resumed_calls = [
-        intent
-        for intent in intents
-        if intent.request.get("kind") == "tool"
-        and "exec_command" in json.dumps(intent.request.get("tool_name"))
-        and intent.result is not None
-    ]
-    assert any(token in json.dumps(intent.result) for intent in resumed_calls), "resumed tool result was not journaled"
+    resumed_calls = [intent for intent in tool_intents if intent.request.tool_name == "exec_command"]
+    assert any(intent.result is not None and token.encode() in intent.result.output for intent in resumed_calls), (
+        "resumed tool result was not journaled"
+    )
 
 
 @pytest.mark.live_openai_api(credential_env="ANTHROPIC_API_KEY")

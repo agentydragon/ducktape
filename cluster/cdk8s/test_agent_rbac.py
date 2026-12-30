@@ -17,6 +17,7 @@ from cluster.cdk8s import (
     buildbuddy_kvm_worker,
     cpap_sync,
     ducktape_flux,
+    kube_system,
 )
 from cluster.cdk8s.agent_rbac_test_support import BoundRole, Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import egress, mounted_settings, staging
@@ -63,6 +64,7 @@ def static_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, A
         cpap_sync.chart,
         haku_rbac.chart,
         ducktape_flux.chart,
+        kube_system.chart,
         plaid_db.chart,
         dashboard.chart,
         clickhouse_installation.agent_diagnostics_rbac_chart,
@@ -130,6 +132,14 @@ def test_public_coder_and_haku_configured_diagnostics_are_secret_free(static_res
         for group, resource in (
             ("kustomize.toolkit.fluxcd.io", "kustomizations"),
             ("redis.redis.opstreelabs.in", "redisreplications"),
+            ("acme.cert-manager.io", "orders"),
+            ("cilium.io", "ciliumnodes"),
+            ("migrations.kubevirt.io", "migrationpolicies"),
+            ("nfd.k8s-sigs.io", "nodefeatures"),
+            ("resource.k8s.io", "resourceslices"),
+            ("wgpolicyk8s.io", "policyreports"),
+            ("wgpolicyk8s.io", "clusterpolicyreports"),
+            ("snapshot.storage.k8s.io", "volumesnapshots"),
         )
         for verb in read
     }
@@ -196,14 +206,49 @@ def test_finance_spend_policy_role_is_named_get_only(rendering: Rendering) -> No
     assert rendering.rbac.bound({role}) == {Permission("plaid-mcp", "", "secrets", "get", "plaid-spend-policy")}
 
 
-def test_vm_diagnostics_only_read_named_objects(rendering: Rendering) -> None:
+def test_workload_diagnostics_limit_migration_reads_to_vm_namespaces(rendering: Rendering) -> None:
+    def migrations(namespace: str) -> set[Permission]:
+        return {
+            Permission(namespace, "kubevirt.io", "virtualmachineinstancemigrations", verb)
+            for verb in ("get", "list", "watch")
+        }
+
+    grants = rendering.launch("public-coder")
+    assert {g for g in grants if g.resource == "virtualmachineinstancemigrations"} == migrations(
+        "cpap-sync"
+    ) | migrations("buildbuddy-executor")
+    denied = migrations(_NAMESPACE) | {
+        Permission(_NAMESPACE, "cilium.io", "ciliumendpoints", "list"),
+        Permission(_NAMESPACE, "acme.cert-manager.io", "challenges", "get"),
+    }
+    assert uncovered(denied, grants) == denied
     assert rendering.rbac.rules("Role", "cpap-gateway-reader", "cpap-sync") == {
         Permission("cpap-sync", "kubevirt.io", resource, "get", "cpap-gateway")
         for resource in ("virtualmachines", "virtualmachineinstances")
-    }
+    } | migrations("cpap-sync")
     assert rendering.rbac.rules("Role", "buildbuddy-kvm-pool-reader", "buildbuddy-executor") == {
-        Permission("buildbuddy-executor", "pool.kubevirt.io", "virtualmachinepools", "get", "buildbuddy-kvm-worker")
+        Permission("buildbuddy-executor", "pool.kubevirt.io", "virtualmachinepools", "get", "buildbuddy-kvm-worker"),
+        Permission("buildbuddy-executor", "keda.sh", "scaledobjects", "get", "buildbuddy-kvm-worker"),
+    } | migrations("buildbuddy-executor")
+
+
+def test_diagnostics_only_read_named_config_and_individual_artifacts(rendering: Rendering) -> None:
+    assert rendering.rbac.rules("Role", "agent-network-config-reader", "kube-system") == {
+        Permission("kube-system", "", "configmaps", "get", name) for name in ("coredns", "cilium-config")
     }
+    grants = rendering.launch("public-coder")
+    assert Permission(None, "source.toolkit.fluxcd.io", "externalartifacts", "get") in grants
+    denied = {
+        Permission(namespace, group, resource, verb, "other" if verb == "get" else None)
+        for namespace, group, resource in (
+            ("kube-system", "", "configmaps"),
+            ("buildbuddy-executor", "keda.sh", "scaledobjects"),
+            ("ducktape-flux", "source.toolkit.fluxcd.io", "externalartifacts"),
+        )
+        for verb in ("get", "list", "watch")
+        if resource != "externalartifacts" or verb != "get"
+    }
+    assert uncovered(denied, grants) == denied
 
 
 def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namespace_readers: set[BoundRole]) -> None:
@@ -214,6 +259,7 @@ def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namesp
         BoundRole("ClusterRole", "cluster-diagnostics-reader", None),
         BoundRole("Role", "cpap-gateway-reader", "cpap-sync"),
         BoundRole("Role", "buildbuddy-kvm-pool-reader", "buildbuddy-executor"),
+        BoundRole("Role", "agent-network-config-reader", "kube-system"),
         BoundRole("Role", "agent-haku-console-metadata-reader", "haku-console"),
         BoundRole("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
         BoundRole("Role", "ducktape-flux-reader", "ducktape-flux"),

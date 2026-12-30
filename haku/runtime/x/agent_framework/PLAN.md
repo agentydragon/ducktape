@@ -12,7 +12,7 @@
 - Choose an identity for `pods/exec` in `haku-sandbox`. Compare the
   `haku-k8s` JWT via `kubeapi` with an in-cluster ServiceAccount.
   [`haku-sandbox-admin`](../../../../cluster/cdk8s/haku/rbac.py) allows
-  namespace-wide exec and Secret access. Check [bindings](../../../../cluster/generated/haku/rbac/rbac.k8s.yaml)
+  namespace-wide exec and Secret access. Check [bindings](https://github.com/agentydragon/ducktape/blob/rendered/cluster/generated/haku/rbac/rbac.k8s.yaml)
   and effective access for the selected principal. Targeting the local Pod
   in code alone cannot limit a broader grant.
 - Review GitLab access to `haku-state`. Separate private writes from

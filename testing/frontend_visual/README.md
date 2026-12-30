@@ -9,7 +9,9 @@ mounts components in `#app`, with the Playwright spec `<suite>.test.ts`. The fix
 API on `window`; the spec calls it with `page.evaluate`, then drives and captures the page through
 [`visual`](visual_page.ts). Give each component its own suite, so a change reruns only the suites
 that mount it. Set `page_url` for a page that needs a web origin.
-[`visual_suite`](ts_visual_test.bzl) takes a fixture that is plain JavaScript.
+A frontend with several suites binds its title prefix, test rule and tsconfig once with
+[`ts_visual_suite_for`](ts_visual_test.bzl). [`visual_suite`](ts_visual_test.bzl) takes a fixture that is
+plain or generated JavaScript.
 [Example suites](../../agentplane/frontend/AGENTS.md#adding-a-visual-test)
 
 ## Python tests

@@ -64,7 +64,7 @@ func TestIntegrationSummariesUseOnlyRecordedIDs(t *testing.T) {
 		}}},
 	}
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
+	s := serveWithPolicyOptions(t, submissionCatalog(t), namespace, namespace.watch(t), nil, previews)
 	gmail := s.submitPresentedAction(t, "mail-alias", "threads_modify_labels", `{"thread_ids":["thread-1","thread-1","../other","2","3","4","5","6","7","8","9"]}`, "gmail.threads_modify_labels", "test-mail")
 	tana := s.submitPresentedAction(t, "test-tana-alias", "move_node", `{"nodeId":"draft","targetNodeId":"target","sourceParentId":"source","referenceNodeId":"draft"}`, "tana.move_node", "test-tana")
 	gmailCall := &operator_action_servicepb.GetGmailThreadSummariesRequest{RequestId: gmail.ID.String()}
@@ -143,7 +143,7 @@ func TestGmailThreadSummariesForStoredReplyAndSearch(t *testing.T) {
 		}}},
 	}
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
+	s := serveWithPolicyOptions(t, submissionCatalog(t), namespace, namespace.watch(t), nil, previews)
 	lookup := func(request store.ActionRequest) {
 		t.Helper()
 		_, err := s.operators.GetGmailThreadSummaries(as(t, s.operatorToken), &operator_action_servicepb.GetGmailThreadSummariesRequest{RequestId: request.ID.String()})
@@ -194,7 +194,7 @@ func TestGoogleCalendarEventPreviewUsesOnlyPendingRecordedTargets(t *testing.T) 
 		},
 	}}}
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, previews)
+	s := serveWithPolicyOptions(t, submissionCatalog(t), namespace, namespace.watch(t), nil, previews)
 
 	receipt := s.submitPresentedAction(t, "test-calendar-alias", "delete_event", `{"calendar_id":"facilities@example.test","event_id":"occurrence-1","recurring_event_id":"other-series"}`, "google_calendar.delete_event", "test-calendar")
 	request := &operator_action_servicepb.GetGoogleCalendarEventPreviewRequest{RequestId: receipt.ID.String()}
@@ -294,7 +294,7 @@ func TestGmailResourceSummariesLookUpOnlyRecordedResources(t *testing.T) {
 	gmail := gmailResourceRecorder{labels: make(chan []string, 4), drafts: make(chan []string, 4)}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(
-		t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: map[string]GmailPreviewProvider{"test-mail": gmail}},
+		t, submissionCatalog(t), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: map[string]GmailPreviewProvider{"test-mail": gmail}},
 	)
 	lookup := func(receipt store.ActionRequest) *operator_action_servicepb.GetGmailResourceSummariesRequest {
 		t.Helper()
@@ -353,7 +353,7 @@ func TestGmailMailLabelsUseOnlyTheMatchingSuccessfulReceipt(t *testing.T) {
 	}}
 	namespace := newPolicyNamespace(t)
 	s := serveWithPolicyOptions(
-		t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: map[string]GmailPreviewProvider{"test-mail": gmail}},
+		t, submissionCatalog(t), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: map[string]GmailPreviewProvider{"test-mail": gmail}},
 	)
 	for _, tc := range []struct {
 		name, args, rawResult string
@@ -403,7 +403,7 @@ func (r githubLabelRecorder) GitHubPushFilesPreview(context.Context, string, str
 func TestGitHubLabelSummariesUseOnlyRecordedIssueLabels(t *testing.T) {
 	recorder := githubLabelRecorder{calls: make(chan []string, 1)}
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{GitHub: map[string]GitHubPreviewProvider{"test-github": recorder}})
+	s := serveWithPolicyOptions(t, submissionCatalog(t), namespace, namespace.watch(t), nil, IntegrationPreviews{GitHub: map[string]GitHubPreviewProvider{"test-github": recorder}})
 	receipt := s.submitPresentedAction(t, "test-github-alias", "issue_write", `{"method":"update","owner":"owner","repo":"repo","issue_number":42,"labels":["bug","needs review","bug","3","4","5","6","7","8","9"]}`, "github.issue_write", "test-github")
 	req := &operator_action_servicepb.GetGitHubLabelSummariesRequest{RequestId: receipt.ID.String()}
 	_, err := s.operators.GetGitHubLabelSummaries(as(t, callerCertificate), req)
@@ -448,7 +448,7 @@ func TestGitHubPushPreviewUsesOnlyPendingRecordedTargets(t *testing.T) {
 		}
 	})
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), nil, IntegrationPreviews{GitHub: map[string]GitHubPreviewProvider{"test-github": provider}})
+	s := serveWithPolicyOptions(t, submissionCatalog(t), namespace, namespace.watch(t), nil, IntegrationPreviews{GitHub: map[string]GitHubPreviewProvider{"test-github": provider}})
 	receipt := s.submitPresentedAction(t, "test-github-alias", "push_files", `{"owner":"owner","repo":"repo","branch":"work/docs","message":"update","files":[
 		{"path":"docs/guide.md","content":"after"},
 		{"path":"docs/duplicate.md","content":"a"},{"path":"docs/duplicate.md","content":"b"},
@@ -491,7 +491,6 @@ test-group:
     description: Work provider
     presentation_binding_id: work-mail
     presentation_contracts: {relabel: gmail.threads_modify_labels}
-  actions: {relabel: {description: Relabel threads}}
 test-github:
   title: Personal mailbox
   description: Personal mail
@@ -500,12 +499,10 @@ test-github:
     description: Personal provider
     presentation_binding_id: personal-mail
     presentation_contracts: {relabel: gmail.threads_modify_labels}
-  actions: {relabel: {description: Relabel threads}}
 test-offline:
   title: Other integration
   description: An unrelated tool with the same name
   executor: {executor_kind: EXECUTOR_KIND_MCP, description: Other provider}
-  actions: {relabel: {description: An unrelated operation}}
 `
 	providers := map[string]GmailPreviewProvider{}
 	for _, id := range []string{"work-mail", "personal-mail"} {
@@ -517,7 +514,11 @@ test-offline:
 		}}
 	}
 	namespace := newPolicyNamespace(t)
-	s := serveWithPolicyOptions(t, newCatalog(t, groups), namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: providers})
+	roster := newCatalog(t, groups)
+	for _, key := range []string{"test-group", "test-github", "test-offline"} {
+		offerTool(t, roster, key, "relabel", "Relabel threads", "{}")
+	}
+	s := serveWithPolicyOptions(t, roster, namespace, namespace.watch(t), nil, IntegrationPreviews{Gmail: providers})
 	for _, tc := range []struct{ group, binding string }{
 		{"test-group", "work-mail"}, {"test-github", "personal-mail"}, {"test-offline", ""},
 	} {

@@ -78,13 +78,13 @@ render only in pin values under that directory counts as a render for the guards
 **Gotcha:** every line that mentions the marker must be a pin line. Any other mention
 fails the render, pull request renders included.
 
-## Committed-manifests check
+## Committed files
 
-While manifests are still committed, `--verify-committed` compares each Flux source root of
-a render with the same root in its source commit. They must be identical trees. On `devel`
-a difference fails the job after publishing; on a pull request it is also reported in the
-comment. A difference means either stale committed manifests, which
-`//cluster/cdk8s:test_generate_manifests` reports too, or a defect in this pipeline.
+`--verify-committed` checks that every file committed under a Flux source root in the source
+commit is in the render with the same content. On `devel` a difference fails the job after
+publishing; on a pull request it is also reported in the comment. It catches a hand-written
+file that no `flux_source_files` target lists, which the render would silently drop from the
+deploy. Generated output is not committed; Git ignores what the generator writes.
 
 ## Lag
 
@@ -99,13 +99,9 @@ A commit that skips CI stays unrendered until the next push and counts toward th
 
 ## Not done yet
 
-- Drop `--verify-committed` when the committed manifests go. A check that the tree holds
-  every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.
 - No fork pull request has run the pipeline yet; the fork caller is unobserved.
 - The comment lists files. It does not group changes by Flux Kustomization or expand
   `HelmRelease` changes.
 - Every pull request pays for a BuildBuddy runner, including ones that cannot change the
   manifests.
-- `cluster/terraform/main/talos-ccm.tf` and the tests that read committed manifests still
-  need the generated files on `devel` (`cluster/cdk8s/TODO.md`).

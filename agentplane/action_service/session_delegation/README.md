@@ -77,7 +77,7 @@ Every listed Action supports both execution modes where the deployment offers th
 profile. Discover profile IDs and descriptions with `list_execution_profiles` and allowed IDs with
 `get_action`. In generic MCP `request_action`, supply `execution_profile_id` beside `action` and
 `arguments`. Auto-approval of a profiled Action requires a policy scoped to that exact profile ID.
-A deployment can pin a direct MCP tool to one allowed profile with `direct_tool_profile_id`.
+Direct MCP tools for these services use the group’s caller profile.
 
 `environments__ListEnvironments` returns the owning Discovery page. Continue by passing its `next_page_token` as
 `page_token` with the same authority. At cutover from the previous input schema, resubmit in-flight

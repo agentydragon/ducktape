@@ -1,4 +1,4 @@
-import type {} from "./operation_presentation_visual";
+import type {} from "./operation_presentation.fixture";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { visual, desktop } from "../../../../testing/frontend_visual/visual_page";

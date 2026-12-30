@@ -51,9 +51,11 @@ render verification remains outstanding.
 
 Run the packaged verifier from the repository root. Pass absolute paths: `bazel run`
 executes in the runfiles tree, and the verifier does not resolve paths against
-`BUILD_WORKING_DIRECTORY`.
+`BUILD_WORKING_DIRECTORY`. The Grafana manifest is generator output and is not committed, so
+generate it first; Git ignores the files the generator writes.
 
 ```bash
+bb run //cluster/cdk8s:generate_manifests
 bb run //grafana/skill:verify_dashboard -- \
   --dashboard "$PWD/bazel-bin/cluster/cdk8s/monitoring/dashboards/<dashboard>.json" \
   --grafana-dashboard-manifest "$PWD/cluster/generated/monitoring/grafana-instance/grafana-instance.k8s.yaml" \

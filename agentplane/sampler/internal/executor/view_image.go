@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/google/uuid"
 )
@@ -43,10 +44,10 @@ type ViewImageResult struct {
 	Detail   string `json:"detail"`
 }
 
-// Evidence journals a digest instead of the data URL, which the conversation retains if the
+// Evidence records a digest instead of the data URL, which the conversation retains if the
 // cell emits it.
-func (r *ViewImageResult) Evidence() map[string]any {
-	return map[string]any{"image_url": omittedDataURL(r.ImageURL), "detail": r.Detail}
+func (r *ViewImageResult) Evidence() *intentrecord.ViewedImage {
+	return &intentrecord.ViewedImage{ImageUrl: omittedDataURL(r.ImageURL), Detail: r.Detail}
 }
 
 func omittedDataURL(url string) string {

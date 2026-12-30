@@ -123,11 +123,9 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const environment = inventory.snapshot?.find(
     (candidate) => sessionItem !== null && Boolean(target) && candidate.uid === target
   );
-  // History can omit the name or still describe the previous placement after a handoff.
-  // A detached Session can retain a display name without a live target.
-  const recordedName =
-    !target || sessionItem?.summary.environmentUid === target ? sessionItem?.summary.environmentName : undefined;
-  const environmentLabel = environment?.name || recordedName || target || "Unavailable";
+  // History records only the Environment's UID, so a Session whose Environment is gone shows its short UID.
+  const recordedUid = target || sessionItem?.summary.environmentUid;
+  const environmentLabel = environment?.name || recordedUid?.slice(0, 8) || "Unavailable";
   const topbarStatus = sessionDisplayStatus(snapshotItem, sessionActivityFresh(sessionsLive));
   // A failed read of the Session; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);

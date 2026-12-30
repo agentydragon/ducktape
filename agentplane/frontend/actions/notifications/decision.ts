@@ -1,16 +1,22 @@
 import type { ActionRequest } from "../../../action_service/api/action_service_pb";
-import { actionArguments, actionIdentity, executionPrincipal, supportsSessionReadProfile } from "../presentation";
-import { environmentActionGroup, environmentReadDecision } from "./environments";
+import {
+  actionArguments,
+  actionIdentity,
+  executionPrincipal,
+  presentationGroup,
+  supportsSessionReadProfile,
+} from "../presentation";
+import { environmentEntries, environmentReadDecision } from "./environments";
 import { historyWaitActionGroup } from "../reads/history_wait";
-import { historyActionGroup, historyReadDecision } from "./history";
+import { historyEntries, historyReadDecision } from "./history";
 import { historyWaitReadDecision } from "./history_wait";
-import { sessionActionGroup, sessionReadDecision } from "./sessions";
+import { sessionEntries, sessionReadDecision } from "./sessions";
 import type { ActionReadDecision } from "./types";
 
 const readDecisions: ReadonlyMap<string, (name: string, input: unknown) => ActionReadDecision> = new Map([
-  [environmentActionGroup, environmentReadDecision],
-  [sessionActionGroup, sessionReadDecision],
-  [historyActionGroup, historyReadDecision],
+  ...environmentEntries(environmentReadDecision),
+  ...sessionEntries(sessionReadDecision),
+  ...historyEntries(historyReadDecision),
   [historyWaitActionGroup, historyWaitReadDecision],
 ]);
 
@@ -19,7 +25,9 @@ export function notificationDecision(request: ActionRequest): { body?: string } 
   const action = actionIdentity(request);
   if (action.presentationContract) return request.executionProfile ? undefined : {};
 
-  const readDecision = readDecisions.get(action.group)?.(action.name, actionArguments(request));
+  const group = presentationGroup(action);
+  if (group === undefined) return undefined;
+  const readDecision = readDecisions.get(group)?.(action.name, actionArguments(request));
   if (!readDecision || readDecision.kind === "not-read") return request.executionProfile ? undefined : {};
   if (readDecision.kind === "invalid" || !supportsSessionReadProfile(request.executionProfile)) return undefined;
 

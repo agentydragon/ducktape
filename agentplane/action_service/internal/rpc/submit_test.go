@@ -127,7 +127,7 @@ grpc_endpoints:
 	if err != nil {
 		t.Fatal(err)
 	}
-	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +135,7 @@ grpc_endpoints:
 	if err != nil {
 		t.Fatal(err)
 	}
+	post.RPCMethod = "/test.Service/post"
 	post.AllowedProfiles = []string{"caller", "service"}
 	configured.Update("sessions", func(group *catalog.Group) {
 		group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
@@ -159,6 +160,16 @@ grpc_endpoints:
 	request := envelope(t, "as-caller", "sessions", "post", map[string]any{})
 	request.ExecutionProfileId = new("caller")
 	request.DecidedOnly = true
+	request.DirectTool = &action_servicepb.DirectToolBinding{ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, RpcMethod: post.RPCMethod}
+	stale := proto.CloneOf(request)
+	stale.DirectTool.RpcMethod = "/retired.Service/post"
+	_, err = s.submitAs(t, callerCertificate, stale)
+	wantCode(t, "changed direct method", err, codes.InvalidArgument)
+	stale = proto.CloneOf(request)
+	stale.ExecutionProfileId = new("service")
+	_, err = s.submitAs(t, callerCertificate, stale)
+	wantCode(t, "changed direct profile", err, codes.InvalidArgument)
+	// The same key must still be available to the current binding.
 	got, err := s.submitAs(t, callerCertificate, request)
 	if err != nil {
 		t.Fatal(err)
@@ -181,9 +192,6 @@ sessions:
   title: Session controls
   description: Queued Session changes
   executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
-  actions:
-    change: {description: Choose an authority, allowed_profiles: [caller, service]}
-    single: {description: Use the configured authority, allowed_profiles: [caller]}
 `, map[string]*actionconfig.ExecutionProfile{
 		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use the submitting Identity.")},
 		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new(serviceDescription)},
@@ -191,10 +199,20 @@ sessions:
 	if err != nil {
 		t.Fatal(err)
 	}
-	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
+	offerTool(t, configured, "sessions", "change", "Choose an authority", "{}")
+	offerTool(t, configured, "sessions", "single", "Use the configured authority", "{}")
+	// Simulate an executor offering both a selectable and an implicit profile.
+	configured.Update("sessions", func(group *catalog.Group) {
+		for name, ids := range map[string][]string{"change": {"caller", "service"}, "single": {"caller"}} {
+			action := group.Actions[name]
+			action.AllowedProfiles = ids
+			group.Actions[name] = action
+		}
+	})
 	s := serveWith(t, configured)
 	callerRule := exactActions("sessions", "change", "single")
 	callerRule.GetAutoApprove().ExecutionProfileId = new("caller")
@@ -356,7 +374,7 @@ func TestADecidedOnlySubmissionNoPolicyDecidesIsRefusedAndStoresNothing(t *testi
 }
 
 func TestUnvalidatedToolStillEnforcesArgumentPolicy(t *testing.T) {
-	groups := newCatalog(t, submissionCatalog)
+	groups := submissionCatalog(t)
 	groups.Update("test-broken", func(group *catalog.Group) {
 		definition := group.Actions["test-action"]
 		definition.InputSchemaValidation = &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED, Reason: action_servicepb.InputSchemaValidationReason_INPUT_SCHEMA_VALIDATION_REASON_SCHEMA_COMPILE_FAILED}
@@ -554,8 +572,9 @@ func TestNativeActionServiceSubmits(t *testing.T) {
 
 // A schema evaluation timeout is a service failure, not a claim that the caller supplied invalid input.
 func TestSubmitReportsPatternEvaluationFailureAsUnavailable(t *testing.T) {
-	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object","properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}}}}}`
-	s := serveWith(t, newCatalog(t, definitions))
+	groups := newCatalog(t, `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"}}}`)
+	offerTool(t, groups, "test-group", "test-action", "d", `{"type":"object","properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}`)
+	s := serveWith(t, groups)
 	request := envelope(t, "test-pattern-timeout", "test-group", "test-action", map[string]any{"value": strings.Repeat("a", 96) + "!"})
 	_, err := s.submitAs(t, callerCertificate, request)
 	wantCode(t, "a schema evaluation timeout", err, codes.Unavailable)
@@ -566,8 +585,9 @@ func TestSubmitReportsPatternEvaluationFailureAsUnavailable(t *testing.T) {
 
 // A failed first policy must not fall through to an otherwise approving later rule.
 func TestPolicyEvaluationFailureStopsLaterAutoApproval(t *testing.T) {
-	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object"}}}}}`
-	s := serveWith(t, newCatalog(t, definitions))
+	groups := newCatalog(t, `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"}}}`)
+	offerTool(t, groups, "test-group", "test-action", "d", `{"type":"object"}`)
+	s := serveWith(t, groups)
 	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
 		Actions:   policyspec.Actions("test-group", "test-action"),
 		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}`)},

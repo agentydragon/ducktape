@@ -210,6 +210,27 @@ def _add_cluster_roles(chart: Chart) -> None:
         "volumes",
         "volumegroups",
     )
+    # CiliumEndpoint includes free-form status logs and controller failure messages.
+    cilium_resources = (
+        "ciliumnetworkpolicies",
+        "ciliumclusterwidenetworkpolicies",
+        "ciliumcidrgroups",
+        "ciliuml2announcementpolicies",
+        "ciliumloadbalancerippools",
+        "ciliumnodes",
+    )
+    gateway_resources = (
+        "gateways",
+        "httproutes",
+        "tlsroutes",
+        "grpcroutes",
+        "backendtlspolicies",
+        "gatewayclasses",
+        "listenersets",
+        "referencegrants",
+        "tcproutes",
+        "udproutes",
+    )
     admission_resources = (
         "mutatingwebhookconfigurations",
         "validatingwebhookconfigurations",
@@ -263,8 +284,8 @@ def _add_cluster_roles(chart: Chart) -> None:
     # - VirtualMachine, VirtualMachineInstance and VirtualMachinePool can include cloud-init
     #   user data. Only the named CPAP and BuildBuddy exceptions in agent_access_profiles
     #   have dedicated reader Roles. DataVolume accepts literal HTTP extraHeaders.
-    # - KEDA ScaledObject trigger metadata can contain connection strings. Barman ObjectStore
-    #   allows literal sidecar environment variables.
+    # - KEDA ScaledObject triggers can contain connection strings. Only the named BuildBuddy scaler
+    #   is reviewed. Barman ObjectStore allows literal sidecar environment variables.
     # - SecretStore and ClusterSecretStore allow literal webhook and Vault headers.
     #   ClusterExternalSecret can embed values in the target Secret template.
     # - VolSync ReplicationSource and ReplicationDestination expose mover logs in
@@ -278,6 +299,7 @@ def _add_cluster_roles(chart: Chart) -> None:
     diagnostics_read_grants: tuple[tuple[str, tuple[str, ...]], ...] = (
         # keep-sorted start
         ("", core_api_resources),
+        ("acme.cert-manager.io", ("orders",)),
         ("admissionregistration.k8s.io", admission_resources),
         ("agentplane.m.allegedly.works", agentplane_resources),
         ("apiextensions.crossplane.io", ("*",)),
@@ -286,17 +308,18 @@ def _add_cluster_roles(chart: Chart) -> None:
         ("apps", ("deployments", "replicasets", "statefulsets", "daemonsets")),
         ("attic.m.allegedly.works", ("providerconfigs",)),
         ("autoscaling", ("horizontalpodautoscalers",)),
-        ("autoscaling.k8s.io", ("verticalpodautoscalers",)),
+        ("autoscaling.k8s.io", ("verticalpodautoscalers", "verticalpodautoscalercheckpoints")),
         ("batch", ("jobs", "cronjobs")),
         ("buildbuddy.m.allegedly.works", ("providerconfigs",)),
         ("cert-manager.io", ("certificates", "certificaterequests", "issuers", "clusterissuers")),
-        ("cilium.io", ("ciliumnetworkpolicies", "ciliumclusterwidenetworkpolicies")),
+        ("cilium.io", cilium_resources),
         ("coordination.k8s.io", ("leases",)),
         ("discovery.k8s.io", ("endpointslices",)),
         ("dns.cav.enablers.ob", ("clusterzones", "clusterrrsets")),
         ("external-secrets.io", ("externalsecrets",)),
         ("externaldns.k8s.io", ("dnsendpoints",)),
-        ("gateway.networking.k8s.io", ("gateways", "httproutes", "tlsroutes", "grpcroutes")),
+        ("flowcontrol.apiserver.k8s.io", ("flowschemas", "prioritylevelconfigurations")),
+        ("gateway.networking.k8s.io", gateway_resources),
         ("grafana.integreatly.org", grafana_resources),
         ("helm.toolkit.fluxcd.io", ("helmreleases",)),
         ("image.toolkit.fluxcd.io", ("imagepolicies", "imagerepositories", "imageupdateautomations")),
@@ -305,15 +328,17 @@ def _add_cluster_roles(chart: Chart) -> None:
         # TODO: Consider restoring a narrowly scoped way for agents to request Flux
         # reconciliation, without granting arbitrary Kustomization patches.
         ("kustomize.toolkit.fluxcd.io", ("kustomizations",)),
-        ("kyverno.io", ("clusterpolicies", "policies", "policyreports", "clusterpolicyreports")),
+        ("kyverno.io", ("clusterpolicies", "policies")),
         ("litellm.crossplane.io", ("keys", "teams")),
         ("litellm.m.crossplane.io", ("*",)),
         ("metrics.k8s.io", ("pods", "nodes")),
+        ("migrations.kubevirt.io", ("migrationpolicies",)),
         # No nodes/proxy, even get-only: the kubelet authorizes a WebSocket /exec handshake as
         # `get` on nodes/proxy, so the grant is command execution in any pod on the node.
         # Kubelet stats and metrics are scraped by Prometheus.
         ("monitoring.coreos.com", monitoring_resources),
-        ("networking.k8s.io", ("ingresses", "ingressclasses", "networkpolicies")),
+        ("networking.k8s.io", ("ingresses", "ingressclasses", "networkpolicies", "ipaddresses", "servicecidrs")),
+        ("nfd.k8s-sigs.io", ("nodefeatures",)),
         ("node.k8s.io", ("runtimeclasses",)),
         ("notification.toolkit.fluxcd.io", ("receivers", "alerts", "providers")),
         ("opentofu.m.upbound.io", ("*",)),
@@ -325,12 +350,15 @@ def _add_cluster_roles(chart: Chart) -> None:
         ("postgresql.cnpg.io", ("clusters", "backups", "scheduledbackups", "databases")),
         ("protection.crossplane.io", ("*",)),
         ("redis.redis.opstreelabs.in", ("redisreplications",)),
+        ("resource.k8s.io", ("resourceslices",)),
         ("scheduling.k8s.io", ("priorityclasses",)),
         ("seaweed.seaweedfs.com", seaweed_resources),
+        ("snapshot.storage.k8s.io", ("volumesnapshots",)),
         ("source.extensions.fluxcd.io", ("artifactgenerators",)),
         ("source.toolkit.fluxcd.io", ("gitrepositories", "helmrepositories", "ocirepositories", "helmcharts")),
-        ("storage.k8s.io", ("storageclasses", "volumeattachments")),
+        ("storage.k8s.io", ("storageclasses", "volumeattachments", "csidrivers", "csinodes", "csistoragecapacities")),
         ("trust.cert-manager.io", ("bundles",)),
+        ("wgpolicyk8s.io", ("policyreports", "clusterpolicyreports")),
         (_RBAC_GROUP, ("roles", "rolebindings", "clusterroles", "clusterrolebindings")),
         # keep-sorted end
     )
@@ -340,6 +368,10 @@ def _add_cluster_roles(chart: Chart) -> None:
     diagnostics_rules: list[k8s.PolicyRule] = []
     for api_group, resources in diagnostics_read_grants:
         diagnostics_rules.append(_read(api_group, *resources))
+    # The source reference on a Kustomization supplies the artifact name.
+    diagnostics_rules.append(
+        k8s.PolicyRule(api_groups=["source.toolkit.fluxcd.io"], resources=["externalartifacts"], verbs=["get"])
+    )
     # SubjectAccessReview / LocalSubjectAccessReview answer "could <subject> do <action>?"
     # directly from the apiserver's authorizer -- the authoritative complement to reading the
     # Role/binding graph above (e.g. "why is this ServiceAccount's pods/exec denied?"). This

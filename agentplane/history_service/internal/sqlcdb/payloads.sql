@@ -9,5 +9,5 @@ INSERT INTO session_view_payload_manifest
 
 -- name: InsertChunk :exec
 INSERT INTO session_view_payload_chunk
-        (session_id, projection_epoch, owner_cursor, owner_id, field, generation, chunk_index, text)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(encoded)::json);
+        (session_id, projection_epoch, owner_cursor, owner_id, field, generation, chunk_index, text, content)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(encoded)::json, sqlc.arg(content));

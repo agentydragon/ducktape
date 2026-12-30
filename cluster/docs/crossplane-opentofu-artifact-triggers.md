@@ -15,13 +15,13 @@ native Crossplane LiteLLM resources, not OpenTofu Workspaces.
 
 ## Source-change path
 
-1. Edit a root's `.tf` files and regenerate the cdk8s manifests in the same change.
-2. Existing CI checks the committed manifests against synthesis; no new publisher,
-   pin-writing workflow, registry artifact, or bot commit is required.
-3. Merge to `devel`. The existing GitHub Receiver wakes Flux's GitRepository.
-4. The ArtifactGenerator updates the artifact containing that root's generated
+1. Edit a root's `.tf` files. The generator inlines them, so the pull request's rendered
+   diff shows the changed Workspace.
+2. Merge to `devel`. CI publishes the render to the `rendered` branch
+   (<../rendered/README.md>), and the existing GitHub Receiver wakes Flux's GitRepository.
+3. The ArtifactGenerator updates the artifact containing that root's generated
    Kubernetes manifests. Flux applies the changed Inline Workspace.
-5. Crossplane observes the Workspace spec change and runs OpenTofu reconciliation.
+4. Crossplane observes the Workspace spec change and runs OpenTofu reconciliation.
 
 An unrelated push leaves the generated Workspace source unchanged. Do not include
 repository commit SHAs or timestamps in its spec: those would cause unrelated edits

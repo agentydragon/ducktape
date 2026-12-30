@@ -62,6 +62,17 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	if err != nil {
 		return nil, err
 	}
+	if binding := request.GetDirectTool(); binding != nil {
+		profile, offered := group.DirectTools[input.Action.Name]
+		selected, selectErr := executionprofile.SelectID(definition.AllowedProfiles, profile)
+		kind, _ := executorView(group)
+		if !request.GetDecidedOnly() || !offered || selectErr != nil ||
+			kind != binding.GetExecutorKind() || definition.RPCMethod != binding.GetRpcMethod() ||
+			(selected == nil && !request.GetRequireUnprofiled()) ||
+			(selected != nil && request.GetExecutionProfileId() != *selected) {
+			return nil, invalidRequest("direct tool binding changed; refresh the tool list")
+		}
+	}
 	switch err := definition.CheckArguments(ctx, arguments); {
 	case err != nil && ctx.Err() != nil:
 		return nil, status.FromContextError(ctx.Err()).Err()

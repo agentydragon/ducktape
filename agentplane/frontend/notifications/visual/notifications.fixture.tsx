@@ -6,6 +6,7 @@ import { SessionDispatcherService } from "../../../controlplane/session_dispatch
 import { PushSettings } from "../../actions/push/settings";
 import { addPushBrowser, pushRoutes } from "../../actions/testing/push_routes";
 import { credentialRoutes } from "../../connections/testing/connection_fixtures";
+import { environmentByUid } from "../../environments/testing/environment_inventory";
 import { environmentScreens } from "../../environments/testing/environment_screens";
 import { launchRoutes } from "../../environments/testing/launch_routes";
 import { volumeRoutes } from "../../environments/testing/volume_routes";
@@ -30,11 +31,13 @@ function setSessionArchived(sessionId: string, archived: boolean): void {
 }
 
 function mountNotificationStatus(sessionId: string, deleted: boolean): void {
-  const environment = sessionById(sessionId)?.summary.environmentName;
-  if (environment === undefined) throw new Error(`Missing Environment for Thread ${sessionId}`);
+  const session = sessionById(sessionId);
+  if (session === undefined) throw new Error(`Missing Session fixture ${sessionId}`);
+  // As in the app: the live Environment's name, else its short UID.
+  const uid = session.summary.environmentUid;
   mount(
     <NotificationStatus
-      environment={environment}
+      environment={(uid && environmentByUid(uid)?.name) || uid?.slice(0, 8) || sessionId}
       sessionIds={[sessionId]}
       deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
       opened

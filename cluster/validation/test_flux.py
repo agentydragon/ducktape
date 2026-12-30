@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 import pytest
 import pytest_bazel
 import yaml
-from python.runfiles import Runfiles
 
 from cluster.validation.flux import FluxReconcileHistoryEntry, parse_flux_kustomizations
 
@@ -64,11 +63,10 @@ def _git_repository(path: Path, namespace: str, name: str) -> dict[str, Any]:
     ],
 )
 def test_artifact_copies_are_in_the_source_checkout(
-    runfiles: Runfiles, namespace: str, name: str, manifest: str
+    rendered_tree: Path, namespace: str, name: str, manifest: str
 ) -> None:
-    repo = runfiles.root() / "ducktape"
-    source = _git_repository(repo / manifest, namespace, name)
-    generators = repo / "cluster/generated/artifact-generators/artifact-generators.k8s.yaml"
+    source = _git_repository(rendered_tree / manifest, namespace, name)
+    generators = rendered_tree / "cluster/generated/artifact-generators/artifact-generators.k8s.yaml"
     [(generator, alias)] = [
         (doc["spec"], ref["alias"])
         for doc in yaml.safe_load_all(generators.read_text())
@@ -83,9 +81,9 @@ def test_artifact_copies_are_in_the_source_checkout(
             assert any(path.is_relative_to(root) for root in source["sparseCheckout"]), (name, artifact["name"], path)
 
 
-def test_bootstrap_source_fetches_anonymously(runfiles: Runfiles) -> None:
+def test_bootstrap_source_fetches_anonymously(rendered_tree: Path) -> None:
     """Terraform waits for this source before Flux can decrypt any Git credentials."""
-    source = _git_repository(runfiles.root() / "ducktape" / _BOOTSTRAP_SYNC, "flux-system", "flux-system")
+    source = _git_repository(rendered_tree / _BOOTSTRAP_SYNC, "flux-system", "flux-system")
     url = urlsplit(source["url"])
     assert url.scheme == "https"
     assert url.username is None

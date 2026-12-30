@@ -431,9 +431,10 @@ An operator can set, rename, or clear a Session name from the Session view. An u
 its ID as a placeholder; clearing the name restores that placeholder.
 
 The Session header and **More** menu show the Environment name from inventory for the Dispatcher's
-placement UID, including a central sampler's executor UID. Without that inventory row, use the
-History name only for the same UID, then fall back to the UID. A recorded name alone never
-selects a live Environment or supplies a link to a same-name replacement.
+placement UID, including a central sampler's executor UID. Without that inventory row they show the
+short UID. History records only the Environment UID, so the sidebar's Environment groups, Session
+search and the notification drawer also take Environment names from inventory. A Session never
+links to a same-name replacement of its Environment.
 
 ## Session command outcomes
 
@@ -519,7 +520,8 @@ The browser watches summaries in batches and opens a detail watch for the visibl
 
 The Environment status icon in the sidebar, Environment list, and Environment header has a fixed-width slot so warnings do not shift names.
 Its lower-right corner shows a red memory stick for low memory and a red disk for low space or inodes when the Environments service reports resource pressure.
-Notification counts are colored, outlined digits with no background.
+Corner badges use a page-colored outline that follows the shape of the icon, unread dot, or notification digits.
+Notification counts are colored digits with no background.
 Hover or open the icon for the lifecycle headline, a brief readiness explanation, and at most two active resource warnings (critical first). A ready Environment without warnings shows only workspace disk usage when available. Warning rows mark affected resources with red icons. Pin the preview to reveal the Open Status link for the full conditions, containers, and readings. Memory, disk space, and inodes all show the percentage used.
 The Environment list also spells out the warnings beside status. The Status tab shows
 per-container RAM and backing filesystem bytes and inodes with sample age. An absent or

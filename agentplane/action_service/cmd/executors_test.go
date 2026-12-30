@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
@@ -66,13 +67,14 @@ func (*unusedExecutor) Execute(context.Context, store.ExecutionRequest, *worker.
 
 func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) {
 	groups := newCatalog(t, `{
-		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"actions": {"test-action": {"description": "d"}}},
+		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}},
 		"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"available": false, "actions": {"test-action": {"description": "d"}}},
-		"test-unbound": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-			"actions": {"test-action": {"description": "d"}}}
+			"available": false},
+		"test-unbound": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}
 	}`)
+	for _, group := range groups.Groups() {
+		group.Actions["test-action"] = catalog.ActionDefinition{Description: "d"}
+	}
 	executor := &unusedExecutor{}
 	router := executors{catalog: groups, byGroup: map[string]worker.Executor{"test-group": executor, "test-offline": executor}}
 	for _, route := range []struct {
@@ -196,7 +198,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +206,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	group, _ := groups.Group("threads")
 	// No caller connection, so a caller-profile attempt stops before dialing.
 	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
-	cache := endpointGroup(cfg, "threads", group, group.Executor.(catalog.ServiceBinding), endpoint)
+	cache := reflectedSchemaCache(cfg, "threads", group, group.Executor.(catalog.ServiceBinding).Service, endpoint)
 	group.Discover = cache.discover
 	// Simulate fresh replies, including the files imported by the service.
 	files := new(descriptorpb.FileDescriptorSet)
@@ -220,7 +222,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 			add(file.Imports().Get(i).FileDescriptor)
 		}
 	}
-	desc := serviceexec.Local(&threadspb.ThreadService_ServiceDesc)
+	desc := serviceexectest.Local(&threadspb.ThreadService_ServiceDesc)
 	add(desc.ParentFile())
 	var offline bool
 	cache.fetch = func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
@@ -337,7 +339,7 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,8 +347,12 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	group, _ := groups.Group("history_wait")
 	// An unconnected endpoint: a hand-written group must never read reflection.
 	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
-	cache := endpointGroup(cfg, "history_wait", group, group.Executor.(catalog.ServiceBinding), endpoint)
-	group.Discover = cache.discover
+	if _, err := endpointGroup(cfg, "history_wait", group, group.Executor.(catalog.ServiceBinding), endpoint); err != nil {
+		t.Fatal(err)
+	}
+	if group.Discover != nil {
+		t.Fatal("history waits should be offered at startup")
+	}
 	current := group.Current(t.Context())
 	if !current.Available || len(current.Actions) != 1 {
 		t.Fatalf("history_wait offered %v, available=%v", slices.Collect(maps.Keys(current.Actions)), current.Available)
@@ -390,14 +396,16 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := config{settings: settings, actionGroups: groups}
 	endpoint := grpcEndpoint{connections: serviceexec.Connections{Delegated: conn, Service: conn}, timeout: 5 * time.Second}
 	for key, group := range groups.Groups() {
-		group.Discover = endpointGroup(cfg, key, group, group.Executor.(catalog.ServiceBinding), endpoint).discover
+		if _, err := endpointGroup(cfg, key, group, group.Executor.(catalog.ServiceBinding), endpoint); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for key, title := range map[string]string{"first": "First History", "second": "Second History"} {
 		group, summary, err := groups.Resolve(t.Context(), key, "GetSessionSummary")
@@ -422,7 +430,7 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 
 func TestSubscriptionRPCNamesAreCanonicalAndRejectLegacyNames(t *testing.T) {
 	executor := serviceexec.NewGroup(serviceexec.Connections{})
-	if err := executor.AddUnaryMethods(serviceexec.Local(&dispatcherpb.SessionDispatcherService_ServiceDesc), time.Second); err != nil {
+	if err := executor.AddUnaryMethods(serviceexectest.Local(&dispatcherpb.SessionDispatcherService_ServiceDesc), time.Second); err != nil {
 		t.Fatal(err)
 	}
 	actions := executor.Actions()
@@ -440,7 +448,7 @@ func TestSubscriptionRPCNamesAreCanonicalAndRejectLegacyNames(t *testing.T) {
 		if _, duplicate := actions[tc.legacy]; duplicate {
 			t.Errorf("%s appeared as a duplicate discovery Action", tc.legacy)
 		}
-		if _, _, found := catalog.FindAction(actions, tc.legacy); found {
+		if _, found := actions[tc.legacy]; found {
 			t.Errorf("legacy %s resolved as an Action", tc.legacy)
 		}
 	}
@@ -452,7 +460,7 @@ func TestSubscriptionRPCNamesAreCanonicalAndRejectLegacyNames(t *testing.T) {
 		if !offered || !strings.HasSuffix(definition.RPCMethod, "/"+tc.rpc) {
 			t.Errorf("%s = %+v, want canonical Action", tc.rpc, definition)
 		}
-		if _, _, found := catalog.FindAction(actions, tc.legacy); found {
+		if _, found := actions[tc.legacy]; found {
 			t.Errorf("legacy %s resolved as an Action", tc.legacy)
 		}
 	}

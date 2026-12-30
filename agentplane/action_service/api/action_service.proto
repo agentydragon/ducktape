@@ -211,6 +211,15 @@ message SubmitActionRequestRequest {
   // Reject a profiled Action, including a sole implicit profile. Lets a client pin an unprofiled
   // catalog selection across a configuration change. Mutually exclusive with execution_profile_id.
   bool require_unprofiled = 8;
+  // For direct tools, verify the registered binding on the same snapshot as admission.
+  // Requires decided_only and an explicit profile selection or require_unprofiled.
+  DirectToolBinding direct_tool = 9;
+}
+
+message DirectToolBinding {
+  ExecutorKind executor_kind = 1;
+  // Full method path, empty for non-RPC tools.
+  string rpc_method = 2;
 }
 
 message SubmitActionRequestResponse {
@@ -486,6 +495,8 @@ message ActionRequest {
   ExecutionProfile execution_profile = 20;
   // The reviewed presentation contract recorded at admission. Empty uses the generic presentation.
   string presentation_contract = 21;
+  // Full gRPC method recorded at admission. Empty for local Actions and older receipts.
+  string rpc_method = 22;
 }
 
 // The authenticated component that submitted a delegated Action request.
@@ -866,6 +877,8 @@ message Action {
   // Fixed execution profile of the direct MCP tool, when profiled. Generic requests retain their
   // ordinary selection semantics.
   optional string direct_tool_profile_id = 10;
+  // Full gRPC method ("/package.Service/Method") for a reflected Action, otherwise empty.
+  string rpc_method = 11;
 }
 
 enum ActionProfileMode {

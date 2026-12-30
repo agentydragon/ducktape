@@ -40,7 +40,7 @@ Causes seen so far:
 | ID or age text                      | Random UUID, live clock against fixed fixture times, or a count that depends on load order                             |
 | Dot, badge, spinner or dimmed icon  | Capture raced a debounce, a sync, a mark-as-read or a loading overlay, or a fixture's dropped stream briefly came back |
 | Underline or background             | Pointer left over a control, or a capture before a tap's hover style, which lands a moment later                       |
-| Tooltip missing                     | Capture taller than the viewport resized the page under the pointer. Grow the viewport before hovering                 |
+| Tooltip or hover style missing      | Capture taller than the viewport resized the page under the pointer. Grow the viewport before hovering                 |
 | Empty chart or panel                | Data arrived, but the plot draws in a later frame                                                                      |
 | Text one device pixel off           | Sticky layer rastered again after the repaint. Check whether the capture resized the viewport                          |
 | Different status text from a server | Two backend events race. Order them in the test                                                                        |

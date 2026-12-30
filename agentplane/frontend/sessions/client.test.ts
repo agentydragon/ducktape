@@ -69,7 +69,6 @@ it("keeps app metadata and History SessionSummary in their generated message sha
   });
   const summary = create(SessionSummarySchema, {
     sessionId: "session-id",
-    environmentName: "environment",
     environmentUid: "environment-uid",
     attached: {
       sessionId: "session-id",
@@ -93,7 +92,8 @@ it("keeps app metadata and History SessionSummary in their generated message sha
     null,
     [watchedSession()],
     new Map([["session-id", metadata]]),
-    new Map([["session-id", summary]])
+    new Map([["session-id", summary]]),
+    new Map()
   );
 
   expect(result.sessionItems).toEqual([
@@ -106,13 +106,20 @@ it("filters and counts archives from Dispatcher, not App metadata", () => {
   session.status = create(SessionStatusSchema, { archived: true });
   const metadata = create(SessionMetadataSchema, { sessionId: session.sessionId, createdAt: session.createdAt });
   const rows = new Map([[session.sessionId, metadata]]);
-  const hidden = selectSessionListPage(listing, null, [session], rows, new Map());
+  const hidden = selectSessionListPage(listing, null, [session], rows, new Map(), new Map());
   expect(hidden.sessionItems).toHaveLength(0);
   expect(hidden.archived_count).toBe(1);
-  const shown = selectSessionListPage({ ...listing, includeArchived: true }, null, [session], rows, new Map());
+  const shown = selectSessionListPage(
+    { ...listing, includeArchived: true },
+    null,
+    [session],
+    rows,
+    new Map(),
+    new Map()
+  );
   expect(shown.sessionItems[0]?.metadata.archived).toBe(true);
   session.status.archived = false;
-  const unarchived = selectSessionListPage(listing, null, [session], rows, new Map());
+  const unarchived = selectSessionListPage(listing, null, [session], rows, new Map(), new Map());
   expect(unarchived.sessionItems[0]?.metadata.archived).toBe(false);
   expect(unarchived.archived_count).toBe(0);
 });
@@ -124,7 +131,21 @@ it("filters Environment membership from Dispatcher Sessions", () => {
     null,
     sessions,
     new Map(),
+    new Map(),
     new Map()
+  );
+  expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual(["session-id"]);
+});
+
+it("matches search against the live name of a Session's Environment", () => {
+  const sessions = [watchedSession("session-id", "opaque-uid"), watchedSession("other-session-id", "other-uid")];
+  const result = selectSessionListPage(
+    { ...listing, search: "review" },
+    null,
+    sessions,
+    new Map(),
+    new Map(),
+    new Map([["opaque-uid", "test-review-box"]])
   );
   expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual(["session-id"]);
 });
@@ -164,7 +185,6 @@ it.each([
   const summary = create(SessionSummarySchema, {
     sessionId: "archived-session",
     feedStatus: FeedStatus.ENDED,
-    environmentName: "archived-environment",
     environmentUid: "archived-environment-uid",
     attached: {
       spec: { model: "archived-model" },
@@ -180,7 +200,8 @@ it.each([
     null,
     [watchedSession("archived-session", "archived-environment-uid")],
     new Map([["archived-session", metadata]]),
-    new Map([["archived-session", summary]])
+    new Map([["archived-session", summary]]),
+    new Map()
   );
   expect(result.sessionItems).toHaveLength(1);
   expect(result.sessionItems[0]?.summary.attached?.historicalHarness).toBe(historicalHarness);
@@ -198,6 +219,7 @@ it("lists a Dispatcher Session without History or App metadata and excludes Hist
     null,
     [session],
     new Map([["test-history-only", historyOnly]]),
+    new Map(),
     new Map()
   );
   expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual([session.sessionId]);
@@ -209,7 +231,7 @@ it("keeps historical catalog rows visible without App metadata or a History summ
   const id = "10000000-0000-4000-8000-000000000009";
   const record = create(HistoricalSessionSchema, { sessionId: id, archived: false });
 
-  const result = selectSessionListPage(listing, null, [], new Map(), new Map(), new Map([[id, record]]));
+  const result = selectSessionListPage(listing, null, [], new Map(), new Map(), new Map(), new Map([[id, record]]));
 
   expect(result.sessionItems).toHaveLength(1);
   expect(result.sessionItems[0]).toMatchObject({
@@ -241,7 +263,15 @@ it("includes historical archives in search, count and filtering while live Sessi
     [liveId, liveMetadata],
   ]);
 
-  const filtered = selectSessionListPage({ ...listing, search: "old" }, null, [live], rows, new Map(), historicalRows);
+  const filtered = selectSessionListPage(
+    { ...listing, search: "old" },
+    null,
+    [live],
+    rows,
+    new Map(),
+    new Map(),
+    historicalRows
+  );
   expect(filtered.sessionItems).toHaveLength(0);
   expect(filtered.archived_count).toBe(1);
   const shown = selectSessionListPage(
@@ -249,6 +279,7 @@ it("includes historical archives in search, count and filtering while live Sessi
     null,
     [live],
     rows,
+    new Map(),
     new Map(),
     historicalRows
   );
@@ -258,6 +289,7 @@ it("includes historical archives in search, count and filtering while live Sessi
     null,
     [live],
     rows,
+    new Map(),
     new Map(),
     historicalRows
   );

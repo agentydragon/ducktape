@@ -46,7 +46,7 @@ func (inventory) PutItem(_ context.Context, req *catalogpb.PutItemRequest) (*cat
 	if req.DisplayName == "reserved" {
 		return nil, status.Error(codes.PermissionDenied, "reserved name")
 	}
-	return &catalogpb.PutItemResponse{Item: &catalogpb.Item{DisplayName: req.DisplayName, Quantity: req.Quantity}}, nil
+	return &catalogpb.PutItemResponse{Item: &catalogpb.Item{DisplayName: req.DisplayName, Quantity: req.Quantity, SpareLabels: req.SpareLabels, Attributes: req.Attributes}}, nil
 }
 
 // Simulate rolling out PutItem on a running peer. Only reflection changes;
@@ -65,7 +65,7 @@ func (r *rollout) FindDescriptorByName(name protoreflect.FullName) (protoreflect
 }
 
 func TestReflectedActions(t *testing.T) {
-	linked := serviceexec.Local(&catalogpb.CatalogService_ServiceDesc)
+	linked := test.Local(&catalogpb.CatalogService_ServiceDesc)
 	file := protodesc.ToFileDescriptorProto(linked.ParentFile())
 	svc := file.Service[linked.Index()]
 	i := linked.Methods().ByName("PutItem").Index()
@@ -111,7 +111,7 @@ func TestReflectedActions(t *testing.T) {
 		if _, found := actions[legacy]; found {
 			t.Fatalf("legacy alias %q appeared in discovery", legacy)
 		}
-		if _, _, found := catalog.FindAction(actions, legacy); found {
+		if _, found := actions[legacy]; found {
 			t.Fatalf("legacy alias %q resolved to a reflected Action", legacy)
 		}
 	}
@@ -181,9 +181,28 @@ func TestReflectedActions(t *testing.T) {
 				t.Errorf("write schema accepted %v", args)
 			}
 		}
+		spare := func(labels map[string]any, attributes any) map[string]any {
+			args := withLabel(func(map[string]any) {})
+			args["spare_labels"] = labels
+			if attributes != nil {
+				args["attributes"] = attributes
+			}
+			return args
+		}
+		valid := withLabel(func(map[string]any) {})["label"]
+		for _, args := range []map[string]any{
+			spare(map[string]any{"a": map[string]any{"code": "AB1"}}, nil),
+			spare(map[string]any{"a": valid, "b": valid, "c": valid}, nil),
+			spare(map[string]any{"a": valid}, "green"),
+		} {
+			if err := save.Arguments.Validate(t.Context(), args); err == nil {
+				t.Errorf("map or Struct schema accepted %v", args)
+			}
+		}
 		for _, args := range []map[string]any{
 			withLabel(func(map[string]any) {}),
 			withLabel(func(l map[string]any) { delete(l, "bin"); l["aisle"] = "north" }),
+			spare(map[string]any{"a": valid, "b": valid}, map[string]any{"color": "green", "sizes": []any{1, "L"}}),
 		} {
 			if err := save.CheckArguments(t.Context(), args); err != nil {
 				t.Errorf("valid label %v: %v", args, err)
@@ -210,10 +229,15 @@ func TestReflectedActions(t *testing.T) {
 	}{
 		{"explicit zero in oneof", "ReadItem", map[string]any{"item_id": "0"}, `{"item":{"display_name":"pear","quantity":3}}`},
 		{"renamed write", "PutItem", map[string]any{"display_name": "plum", "quantity": 2}, `{"item":{"display_name":"plum","quantity":2}}`},
+		{
+			"map and Struct", "PutItem",
+			map[string]any{"display_name": "plum", "quantity": 2, "spare_labels": map[string]any{"a": map[string]any{"batch_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60", "code": "AB1", "shelf": "SHELF_TOP", "overflow_shelf": "SHELF_MIDDLE", "aisle": "north"}}, "attributes": map[string]any{"color": "green"}},
+			`{"item":{"display_name":"plum","quantity":2,"spare_labels":{"a":{"batch_uid":"0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60","code":"AB1","shelf":"SHELF_TOP","overflow_shelf":"SHELF_MIDDLE","aisle":"north"}},"attributes":{"color":"green"}}}`,
+		},
 		{"confirmed rejection", "PutItem", map[string]any{"display_name": "reserved", "quantity": 1}, `{"rpc_error":{"code":"PERMISSION_DENIED","message":"reserved name"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, definition, found := catalog.FindAction(actions, tc.action)
+			definition, found := actions[tc.action]
 			if !found {
 				t.Fatalf("Action %q was not offered", tc.action)
 			}
@@ -230,7 +254,7 @@ func TestReflectedActions(t *testing.T) {
 }
 
 func TestMissingActionDescription(t *testing.T) {
-	linked := serviceexec.Local(&catalogpb.CatalogService_ServiceDesc)
+	linked := test.Local(&catalogpb.CatalogService_ServiceDesc)
 	file := protodesc.ToFileDescriptorProto(linked.ParentFile())
 	method := file.Service[linked.Index()].Method[linked.Methods().ByName("ReadItem").Index()]
 	proto.SetExtension(method.Options, actionpb.E_Action, &actionpb.Action{Effect: actionpb.Action_EFFECT_READ})

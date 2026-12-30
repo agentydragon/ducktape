@@ -96,6 +96,7 @@ CLUSTER_READER = ClusterRole("cluster-diagnostics-reader")
 # affected binding before either template starts embedding credentials.
 CPAP_GATEWAY = NamespacedRole("cpap-sync", "cpap-gateway-reader")
 BUILDBUDDY_POOL = NamespacedRole("buildbuddy-executor", "buildbuddy-kvm-pool-reader")
+NETWORK_CONFIG = NamespacedRole("kube-system", "agent-network-config-reader")
 HAKU_SANDBOX = NamespacedRole("haku-sandbox", "haku-sandbox-admin")
 PLAID_DIAGNOSTICS = NamespacedRole(db.NAMESPACE, db.FINANCE_DIAGNOSTICS_READER)
 SPEND_POLICY = NamespacedRole(db.NAMESPACE, finance_config.FINANCE_CONFIG_READER)
@@ -108,7 +109,7 @@ FLUX_READER = NamespacedRole("ducktape-flux", "ducktape-flux-reader")
 POLICY_READER = NamespacedRole("agentplane-staging", "agentplane-policy-reader")
 
 SHARED_DIAGNOSTICS = (*_NAMESPACE_READERS, HAKU_CONSOLE_READER, CLICKHOUSE, FLUX_READER, POLICY_READER)
-_CLUSTER_DIAGNOSTICS: tuple[BoundRole, ...] = (CLUSTER_READER, CPAP_GATEWAY, BUILDBUDDY_POOL)
+_CLUSTER_DIAGNOSTICS: tuple[BoundRole, ...] = (CLUSTER_READER, CPAP_GATEWAY, BUILDBUDDY_POOL, NETWORK_CONFIG)
 _PUBLIC_ROLES: tuple[BoundRole, ...] = (*SHARED_DIAGNOSTICS, *PUBLIC_INVENTORY, *_CLUSTER_DIAGNOSTICS)
 _HAKU_ROLES: tuple[BoundRole, ...] = (*SHARED_DIAGNOSTICS, *_CLUSTER_DIAGNOSTICS, HAKU_SANDBOX, COINBASE, OVH_BILLING)
 ACCOUNT_ROLES: dict[str, tuple[BoundRole, ...]] = {

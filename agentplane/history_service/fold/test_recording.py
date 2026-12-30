@@ -125,7 +125,7 @@ async def test_raw_native_event_and_nul_tool_output_reach_the_persisted_session_
                 )
             )
         ).all()
-    assert [chunk.text for chunk in chunks] == [output]
+    assert [chunk.content.decode() for chunk in chunks] == [output]
 
 
 async def test_record_materializes_exact_payload_revisions(history: History) -> None:
@@ -178,7 +178,7 @@ async def test_record_materializes_exact_payload_revisions(history: History) -> 
         (2, 1, 1),
         (3, 1, 2),
     ]
-    assert [chunk.text for chunk in chunks] == ["hello world", "!"]
+    assert [chunk.content.decode() for chunk in chunks] == ["hello world", "!"]
     assert {(row.entity_cursor, row.observation_cursor) for row in evidence} == {(1, 1), (1, 2), (1, 3)}
     assert [(row.entity_cursor, row.observation_cursor, row.source_sequence) for row in native_links] == [(1, 1, 9007)]
 
@@ -248,7 +248,7 @@ async def test_a_completion_that_is_the_streamed_text_keeps_the_body_and_stores_
     tool = session_view_entity_from_record(items["tool"]).item.output_ref
     assert (answer.generation, answer.revision_cursor, answer.chunk_count) == (1, 4, 2)
     assert (tool.generation, tool.revision_cursor, tool.chunk_count) == (2, 5, 1)
-    assert [(chunk.owner_id, chunk.generation, chunk.text) for chunk in chunks] == [
+    assert [(chunk.owner_id, chunk.generation, chunk.content.decode()) for chunk in chunks] == [
         ("answer", 1, "hello"),
         ("answer", 1, " world"),
         ("tool", 2, "out"),

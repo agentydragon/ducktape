@@ -160,30 +160,39 @@ func TestANameNoGroupOffersAsADirectToolIsAnUnknownTool(t *testing.T) {
 	}
 }
 
-func TestDirectCallRejectsProfileChangeAfterRegistration(t *testing.T) {
+func TestDirectCallPinsRegistrationWithoutRefreshingUnrelatedPeers(t *testing.T) {
 	catalog := proto.CloneOf(directCatalog)
 	action := catalog.ActionGroups[0].Actions[0]
 	action.AllowedProfileIds = []string{"caller", "service"}
 	action.DirectToolProfileId = new("caller")
-	changed := proto.CloneOf(catalog)
-	changed.ActionGroups[0].Actions[0].DirectToolProfileId = new("service")
-
+	action.RpcMethod = "/test.Service/alpha"
+	catalog.ActionGroups[0].ExecutorKind = pb.ExecutorKind_EXECUTOR_KIND_GRPC
 	var reads atomic.Int32
-	core := &fakeCore{unary: func(_ context.Context, rpc string, _ proto.Message) (proto.Message, error) {
-		if rpc != "ListActionGroups" {
-			t.Errorf("unexpected RPC after profile change: %s", rpc)
+	var submitted atomic.Bool
+	core := &fakeCore{unary: func(_ context.Context, rpc string, message proto.Message) (proto.Message, error) {
+		switch rpc {
+		case "ListActionGroups":
+			if reads.Add(1) == 1 {
+				return catalog, nil
+			}
+			return nil, status.Error(codes.Unavailable, "unrelated peer offline")
+		case "SubmitActionRequest":
+			request := message.(*pb.SubmitActionRequestRequest)
+			binding := request.GetDirectTool()
+			if binding.GetExecutorKind() != pb.ExecutorKind_EXECUTOR_KIND_GRPC || binding.GetRpcMethod() != action.RpcMethod || request.GetExecutionProfileId() != "caller" {
+				t.Errorf("unexpected submission: %v", request)
+			}
+			submitted.Store(true)
+			return nil, status.Error(codes.InvalidArgument, "binding changed")
+		default:
 			return nil, status.Error(codes.Unimplemented, rpc)
 		}
-		if reads.Add(1) == 1 {
-			return catalog, nil
-		}
-		return changed, nil
 	}}
 	h := newHarness(t, core, Options{MaxWaitSeconds: 30})
 	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"test-mcp__alpha","arguments":{}}}`
 	response := post(t, h.url(), mcpHeaders("Bearer "+callerToken), call)
 	body, err := io.ReadAll(response.Body)
-	if err != nil || reads.Load() < 2 || !bytes.Contains(body, []byte("unknown tool")) {
+	if err != nil || reads.Load() != 1 || !submitted.Load() {
 		t.Fatalf("catalog reads %d, response %s, error %v", reads.Load(), body, err)
 	}
 }
@@ -409,9 +418,10 @@ func TestSessionToolSchemaPreservesCatalogAndRequiredNames(t *testing.T) {
 			t.Fatal(err)
 		}
 		original := proto.CloneOf(schema)
-		action := &pb.Action{Name: "CreateSession", InputSchema: schema}
-		got := toolInputSchema("sessions", action)
-		if !proto.Equal(schema, original) || !proto.Equal(toolInputSchema("other", action), original) {
+		action := &pb.Action{Group: "alias", Name: "CreateSession", InputSchema: schema, RpcMethod: "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSession"}
+		got := toolInputSchema(action)
+		action.Group, action.RpcMethod = "sessions", "/other.Service/CreateSession"
+		if !proto.Equal(schema, original) || !proto.Equal(toolInputSchema(action), original) {
 			t.Fatal("Session projection changed the catalog or an unrelated action")
 		}
 		if proto.Equal(got, original) != slices.Contains(required, any("name")) {

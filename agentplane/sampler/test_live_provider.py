@@ -9,7 +9,6 @@ case and must be a route whose provider keeps responses: an OpenAI API route, si
 refuse `store`.
 """
 
-import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,15 +124,14 @@ async def test_agent_runs_a_nested_command_and_continues(
             timeout_s=FOLLOW_SECONDS,
         )
         intents = await store.unblocked_intents(request.session_id)
+        tool_intents = await store.tool_intents()
 
     assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
     assert second.completed.status == event_pb2.TURN_STATUS_COMPLETED, second.completed.error
-    nested = [
-        intent
-        for intent in intents
-        if intent.request.get("kind") == "tool" and intent.request.get("tool_name", {}).get("name") == "exec_command"
+    nested = [intent for intent in tool_intents if intent.request.tool_name == "exec_command"]
+    assert any(intent.result is not None and token.encode() in intent.result.output for intent in nested), [
+        intent.request for intent in nested
     ]
-    assert any(token in json.dumps(intent.result) for intent in nested), [intent.request for intent in nested]
     # The model's own answers: the first reports the command output, the second recalls it from the
     # continued conversation (encrypted reasoning, `reasoning.context=all_turns`).
     assert any(token in text for text in first.assistant_text), first.assistant_text

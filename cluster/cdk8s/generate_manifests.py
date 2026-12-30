@@ -430,12 +430,7 @@ def generate_manifests(root: Path) -> None:
     flux.flux_kustomization(
         flux_chart,
         talos_cloud_controller_manager.NAME,
-        write_directory(
-            root,
-            talos_cloud_controller_manager_artifact,
-            talos_cloud_controller_manager.helmrepository_chart,
-            siblings=[talos_cloud_controller_manager.write_helmrelease(root)],
-        ),
+        write_directory(root, talos_cloud_controller_manager_artifact, talos_cloud_controller_manager.chart),
         interval="30m",
         target_namespace=talos_cloud_controller_manager.NAMESPACE,
     )

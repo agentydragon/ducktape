@@ -31,6 +31,7 @@ COMMENT_MARKER = "<!-- rendered-manifests -->"
 # GitHub rejects a comment over 65,536 characters; the summary and file table take the rest.
 _INLINE_DIFF_LIMIT = 30_000
 _FILE_ROW_LIMIT = 100
+_COMMITTED_DIFFERENCE_LIMIT = 20
 
 
 class HandEditedBranchError(Exception):
@@ -46,7 +47,7 @@ class DivergedSourceError(Exception):
 
 
 class CommittedManifestsDifferError(Exception):
-    """The render does not match the manifests committed in its source commit."""
+    """The render lacks or changes a file committed in its source commit."""
 
 
 @dataclass(frozen=True)
@@ -342,19 +343,13 @@ def changed_files(repo: Path, base: str, head: str) -> list[FileChange]:
     return changes
 
 
-def differing_roots(repo: Path, *, source: str, rendered: str) -> list[str]:
-    """Flux source roots whose rendered tree is not the tree committed in `source`."""
-
-    def tree(commit: str, root: str) -> str | None:
-        result = subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{commit}:{root}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return result.stdout.strip() or None
-
-    return [root for root in FLUX_SOURCE_ROOTS if tree(source, root) != tree(rendered, root)]
+def changed_committed_files(repo: Path, *, source: str, rendered: str) -> list[str]:
+    """Files committed under the Flux source roots in `source` that `rendered` lacks or holds
+    with other content. Files only the render holds are the generator's output and are fine."""
+    status = _git(
+        repo, "diff", "--name-status", "--no-renames", "--diff-filter=a", source, rendered, "--", *FLUX_SOURCE_ROOTS
+    )
+    return [line.partition("\t")[2] for line in status.splitlines()]
 
 
 def render_comment(
@@ -402,8 +397,14 @@ def render_comment(
         lines.append("This change does not alter the rendered manifests.")
     lines += ["", f"Rendered `{render.head_source[:12]}` against base `{render.base_source[:12]}`."]
     if committed_differences:
-        roots = ", ".join(f"`{root}`" for root in committed_differences)
-        lines.append(f"**The committed manifests differ from this render** under {roots}. Regenerate them.")
+        shown = ", ".join(f"`{path}`" for path in committed_differences[:_COMMITTED_DIFFERENCE_LIMIT])
+        more = len(committed_differences) - _COMMITTED_DIFFERENCE_LIMIT
+        lines.append(
+            f"**This render lacks or changes {len(committed_differences)} committed files**: {shown}"
+            + (f" and {more} more" if more > 0 else "")
+            + ". Regenerate a stale generated file; list a missing hand-written file in its package's "
+            "`flux_source_files`."
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -439,8 +440,8 @@ def _publish_branch_command(args: argparse.Namespace) -> None:
     if args.verify_committed:
         # The source commit's own pins, since the published commit may carry the branch's.
         unpinned = commit_tar(args.repo, tar_path=tar_path, source=args.source, parents=[], pins=None)
-        if roots := differing_roots(args.repo, source=args.source, rendered=unpinned):
-            raise CommittedManifestsDifferError(f"render of {args.source} differs under {roots=}")
+        if paths := changed_committed_files(args.repo, source=args.source, rendered=unpinned):
+            raise CommittedManifestsDifferError(f"render of {args.source} lacks or changes committed {paths=}")
 
 
 def _publish_pull_request_command(args: argparse.Namespace) -> None:
@@ -448,8 +449,8 @@ def _publish_pull_request_command(args: argparse.Namespace) -> None:
         args.repo, remote=args.remote, number=args.number, tar_dir=args.tar_dir, head_source=args.head_source
     )
     changes = changed_files(args.repo, render.base_commit, render.head_commit)
-    roots = (
-        differing_roots(args.repo, source=args.head_source, rendered=render.head_commit)
+    paths = (
+        changed_committed_files(args.repo, source=args.head_source, rendered=render.head_commit)
         if args.verify_committed
         else []
     )
@@ -463,14 +464,14 @@ def _publish_pull_request_command(args: argparse.Namespace) -> None:
                 render=render,
                 changes=changes,
                 diff=_git(args.repo, "diff", "--no-renames", render.base_commit, render.head_commit),
-                committed_differences=roots,
+                committed_differences=paths,
             ),
             # A pull request that never changed the manifests gets no comment.
-            create=bool(changes or roots),
+            create=bool(changes or paths),
         )
     print(f"Published {render.head_commit} over base {render.base_commit}; {len(changes)} files changed")
-    if roots:
-        raise CommittedManifestsDifferError(f"render of {args.head_source} differs under {roots=}")
+    if paths:
+        raise CommittedManifestsDifferError(f"render of {args.head_source} lacks or changes committed {paths=}")
 
 
 def main() -> None:
@@ -483,10 +484,10 @@ def main() -> None:
     )
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--tar-dir", type=Path, required=True, help="Directory of rendered-<sha>.tar files")
-    # CLEANUP(added 2026-12-30): remove --verify-committed and differing_roots once generated
-    #   manifests are no longer committed on devel; there is then nothing to compare against.
     parser.add_argument(
-        "--verify-committed", action="store_true", help="Fail when the render differs from the committed manifests"
+        "--verify-committed",
+        action="store_true",
+        help="Fail when the render lacks or changes a file committed under the Flux source roots",
     )
     commands = parser.add_subparsers(required=True)
 

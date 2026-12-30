@@ -20,6 +20,7 @@ go_library(
         "//agentplane/action_service/client/actionresult",
         "//agentplane/action_service/client/executionprofile",
         "//agentplane/canonicaluuid",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/guides",
         "//agentplane/proto:identity_go_proto",
         "@com_github_google_uuid//:uuid",

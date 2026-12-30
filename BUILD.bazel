@@ -160,13 +160,6 @@ filegroup(
     visibility = ["//cluster/validation:__pkg__"],
 )
 
-# The Flux validation fixture stages the archive's encrypted input from its declared source.
-filegroup(
-    name = "session_backup_sops_source",
-    srcs = ["secrets/shared/session-backup.yaml"],
-    visibility = ["//cluster/validation:__pkg__"],
-)
-
 # Encrypted Telegram API credentials, decrypted at runtime by //tgarchive:tg_backup_bin.
 filegroup(
     name = "telegram_api_sops_source",

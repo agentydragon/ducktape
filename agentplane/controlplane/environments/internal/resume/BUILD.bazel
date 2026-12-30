@@ -10,6 +10,7 @@ go_library(
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/lifecycle",
+        "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@org_golang_google_grpc//codes",

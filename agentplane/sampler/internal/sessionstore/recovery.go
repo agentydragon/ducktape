@@ -13,6 +13,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
@@ -393,12 +394,20 @@ const hostLossProviderFailureReason = "the sampler host running this provider at
 func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
 	intentID string, kind IntentKind, reconciliation *eventpb.Event, suppression ProviderRetrySuppression,
 ) error {
-	if kind == IntentExecutor {
-		abandoned := &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Abandoned{Abandoned: &executorintent.Abandoned{}}}
-		if err := settleExecutorIntent(ctx, tx, intentID, abandoned); err != nil {
+	var abandonedProto proto.Message
+	switch kind {
+	case IntentExecutor:
+		abandonedProto = &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Abandoned{Abandoned: &executorintent.Abandoned{}}}
+	case IntentTool:
+		abandonedProto = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Abandoned{Abandoned: &intentrecord.Abandoned{}}}
+	case IntentInterruptProcess:
+		abandonedProto = &intentrecord.ProcessInterruptResult{Outcome: &intentrecord.ProcessInterruptResult_Abandoned{Abandoned: &intentrecord.Abandoned{}}}
+	}
+	if abandonedProto != nil {
+		if err := settleProtoIntent(ctx, tx, intentID, kind, abandonedProto); err != nil {
 			return err
 		}
-		_, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)
+		_, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandonedProto)
 		return err
 	}
 	abandoned := map[string]any{"status": IntentResultAbandoned, "remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(), "automatic_replay": false}

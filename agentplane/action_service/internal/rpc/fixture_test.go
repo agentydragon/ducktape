@@ -106,7 +106,7 @@ const updatesConnection = "test-action-updates"
 
 func serve(t *testing.T) *served {
 	t.Helper()
-	return serveWith(t, newCatalog(t, submissionCatalog))
+	return serveWith(t, submissionCatalog(t))
 }
 
 // serveWith serves the API with a policy index and live Identity credentials of its own.
@@ -154,22 +154,25 @@ func (n policyNamespace) watch(t *testing.T) *informer.Index {
 
 // submissionCatalog are the ActionGroups submissions name. test-group's and test-github's Actions run and
 // test-offline's would, while no Executor runs test-unbound's; test-broken's input schema is no JSON Schema.
-const submissionCatalog = `{
-	"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}, "actions": {
-		"test-action": {"description": "d", "input_schema": {
-			"type": "object", "properties": {"target": {"type": "string", "maxLength": 20}}, "additionalProperties": false}},
-		"test-other-action": {"description": "d"}}},
-	"test-github": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}, "actions": {
-		"get_file_contents": {"description": "d", "input_schema": {
-			"type": "object", "properties": {"owner": {"type": "string"}, "repo": {"type": "string"}},
-			"required": ["owner", "repo"]}}}},
-	"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-		"available": false, "actions": {"test-action": {"description": "d"}}},
-	"test-unbound": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-		"actions": {"test-action": {"description": "d"}}},
-	"test-broken": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
-		"actions": {"test-action": {"description": "d", "input_schema": {"type": 5}}}}
-}`
+func submissionCatalog(t *testing.T) *catalog.Catalog {
+	t.Helper()
+	groups := newCatalog(t, `{
+	"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}},
+	"test-github": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}},
+	"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}, "available": false},
+	"test-unbound": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}},
+	"test-broken": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}
+}`)
+	offerTool(t, groups, "test-group", "test-action", "d", `{"type":"object","properties":{"target":{"type":"string","maxLength":20}},"additionalProperties":false}`)
+	offerTool(t, groups, "test-group", "test-other-action", "d", `{}`)
+	offerTool(t, groups, "test-github", "get_file_contents", "d", `{"type":"object","properties":{"owner":{"type":"string"},"repo":{"type":"string"}},"required":["owner","repo"]}`)
+	offerTool(t, groups, "test-offline", "test-action", "d", `{}`)
+	offerTool(t, groups, "test-unbound", "test-action", "d", `{}`)
+	groups.Update("test-broken", func(g *catalog.Group) {
+		g.Actions["test-action"] = catalog.ActionDefinition{Description: "d", InputSchema: []byte(`{"type":5}`)}
+	})
+	return groups
+}
 
 // routes runs every Action of the groups it names on executor, which succeeds, and no other.
 type routes struct {
@@ -239,7 +242,7 @@ func serveWithPolicy(
 func serveWithGateOptions(t *testing.T, configure func(*grpcgate.Options, policyNamespace)) *served {
 	t.Helper()
 	namespace := newPolicyNamespace(t)
-	return serveWithPolicyOptions(t, newCatalog(t, submissionCatalog), namespace, namespace.watch(t), configure, IntegrationPreviews{})
+	return serveWithPolicyOptions(t, submissionCatalog(t), namespace, namespace.watch(t), configure, IntegrationPreviews{})
 }
 
 func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace policyNamespace, index *informer.Index,
