@@ -55,6 +55,10 @@ migration provider used in production.
 For older installations, first apply the [previous migration chains](https://github.com/agentydragon/ducktape/tree/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane)
 through these versions. Check the service's writer cutovers before upgrading.
 
+A service squashed again since then needs its later chain next:
+
+- sampler: [85 through 88](https://github.com/agentydragon/ducktape/tree/d3e739bd1e/agentplane/sampler/migrations)
+
 | Service            | Bootstrap SQL                                                             | Goose history                             |
 | ------------------ | ------------------------------------------------------------------------- | ----------------------------------------- |
 | action_service     | [39](../../action_service/migrations/00039_baseline.sql)                  | `action_service_goose_version`            |
@@ -65,7 +69,7 @@ through these versions. Check the service's writer cutovers before upgrading.
 | history_service    | [53](../../history_service/migrations/00053_baseline.sql)                 | `history_service_goose_version`           |
 | mcp_edge           | [10](../../mcp_edge/migrations/00010_baseline.sql)                        | `mcp_edge_goose_version`                  |
 | policy_controller  | [47](../../policy/migrations/00047_baseline.sql)                          | `policy_controller_goose_version`         |
-| sampler            | [85](../../sampler/migrations/00085_baseline.sql)                         | `central_sampler_goose_version`           |
+| sampler            | [88](../../sampler/migrations/00088_baseline.sql)                         | `central_sampler_goose_version`           |
 | session_dispatcher | [77](../../controlplane/session_dispatcher/migrations/00077_baseline.sql) | `runner_gateway_dispatcher_goose_version` |
 | thread_service     | [3](../../thread_service/migrations/00003_baseline.sql)                   | `thread_service_goose_version`            |
 

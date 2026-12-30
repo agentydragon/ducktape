@@ -17,13 +17,6 @@ var Background = background.Set{Table: "central_sampler_background_migration"}
 var migrationFiles embed.FS
 
 var schema = migrate.Schema{
-	GoMigrations: []*goose.Migration{
-		// The executor UID passes rewrote Session configurations and their History pins.
-		goose.NewGoMigration(86, &goose.GoFunc{RunTx: Background.Retire(
-			[]string{"sampler_session", "sampler_journal_protection"},
-			"session_executor_uids", "session_executor_uids_historical",
-		)}, nil),
-	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }
 

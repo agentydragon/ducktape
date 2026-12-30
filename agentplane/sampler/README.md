@@ -74,8 +74,6 @@ it serves.
 Once serving, every replica runs the database's [background migrations](../postgres/background/README.md)
 (`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
 reports them and the Goose schema version to the App only.
-Goose 86 retires both executor UID passes. On a database with Sessions it requires both to have finished;
-see the [upgrade instructions](../postgres/background/README.md#squashes).
 
 See [effect recovery](docs/effect_json_rollout.md) for settlement nullness and retry suppression.
 

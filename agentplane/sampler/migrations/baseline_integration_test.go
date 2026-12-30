@@ -18,11 +18,11 @@ func TestBaselinePreservesDeployedHistory(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	postgres.Exec(t, db, `INSERT INTO central_sampler_goose_version(version_id,is_applied) SELECT generate_series(15,84),true`)
+	postgres.Exec(t, db, `INSERT INTO central_sampler_goose_version(version_id,is_applied) SELECT generate_series(15,87),true`)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id BETWEEN 15 AND 85 AND is_applied`) != 71 {
+	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id BETWEEN 15 AND 88 AND is_applied`) != 74 {
 		t.Fatal("changed deployed history")
 	}
 }
