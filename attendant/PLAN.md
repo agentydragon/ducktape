@@ -99,6 +99,7 @@ extensions simultaneously and checks each identity and authenticated read again.
 Finally it moves the original shared directory aside, restarts the service
 with four staged roots and checks all five reads and storage markers again.
 
+Check key forwarding and desktop handback in the deployed service.
 A shared display exposes all windows to the viewer, and restarting Chrome interrupts every profile.
 
 ### Starting with a disconnected extension
