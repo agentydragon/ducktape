@@ -1,5 +1,5 @@
 import { readDraftReceipts, submittedDrafts } from "./commands/draft_receipts";
-import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
+import { Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
@@ -31,7 +31,7 @@ import {
   suspensionReason,
 } from "../environments/environment_status";
 import { useSessionNotices } from "../notifications/session_notices";
-import { TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { appDocumentTitle, sessionDocumentTitle } from "../shell/tab_metadata";
@@ -43,7 +43,6 @@ import { OutstandingDispatchCommands, inlineDispatches } from "./commands/outcom
 import { useSessionDelivery } from "./commands/session_delivery";
 import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "../composer/composer";
 import { useComposerDrafts } from "../composer/drafts";
-import "./page.css";
 import "./conversation.css";
 
 /** The Environment inventory supplies command availability and wake policy independently of Session activity. */
@@ -244,22 +243,22 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   return (
     <ChronologicalDebugProvider key={sessionId} sessionId={sessionId}>
       <TopbarTitle>
-        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          {sessionItem && (
-            <SessionStatusIndicator
-              sessionId={sessionId}
-              kind={topbarStatus.kind}
-              label={topbarStatus.label}
-              stale={topbarStatus.stale}
-              closed={topbarStatus.closed}
-              status={notices.bySession.get(sessionItem.metadata.sessionId)}
-              live={notices.live.has(sessionItem.metadata.sessionId)}
-            />
-          )}
-          {attachment?.id && <BackToThread session={sessionId} id={attachment.id} />}
-          <Box className="agentplane-session-heading">
+        <PageTitleBar
+          status={
+            sessionItem && (
+              <SessionStatusIndicator
+                sessionId={sessionId}
+                kind={topbarStatus.kind}
+                label={topbarStatus.label}
+                stale={topbarStatus.stale}
+                closed={topbarStatus.closed}
+                status={notices.bySession.get(sessionItem.metadata.sessionId)}
+                live={notices.live.has(sessionItem.metadata.sessionId)}
+              />
+            )
+          }
+          name={
             <SessionTitle
-              className="agentplane-session-heading-name"
               sessionId={sessionId}
               sessionItem={sessionItem}
               onRenamed={(metadata) =>
@@ -270,15 +269,15 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 )
               }
             />
-            {sessionItem && (
-              <Text size="xs" c="dimmed" className="agentplane-session-heading-environment">
-                {sessionItem.historical
-                  ? "Historical transcript · read only"
-                  : `${environmentLabel} · ${harnessLabel(harness)}`}
-              </Text>
-            )}
-          </Box>
-        </Group>
+          }
+          details={
+            sessionItem &&
+            (sessionItem.historical
+              ? "Historical transcript · read only"
+              : `${environmentLabel} · ${harnessLabel(harness)}`)
+          }
+          related={attachment?.id && <BackToThread session={sessionId} id={attachment.id} />}
+        />
       </TopbarTitle>
       <CommandDeliveryHistory
         delivery={delivery}

@@ -8,6 +8,15 @@ import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_id
 vi.setConfig({ testTimeout: 90000 });
 const touch = { ...mobile, hasTouch: true };
 const mount = appMount((route) => window.authoredThreadsVisual.mountApp(route));
+visual("test_thread_title_bar_desktop_and_phone", "both", async (page, capture) => {
+  await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
+  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  const title = page.locator(".agentplane-page-title-bar");
+  await expect(title.getByRole("textbox", { name: "Thread name" })).toBeVisible();
+  await expect(title.getByRole("link", { name: "Inspect Session" })).toBeVisible();
+  await capture({ target: page.locator(".agentplane-topbar") });
+});
+
 // The Drafts button is marked until the typed text has synced.
 async function expectDraftSynced(page: Page) {
   await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();

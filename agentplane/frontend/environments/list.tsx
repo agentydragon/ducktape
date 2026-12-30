@@ -29,7 +29,6 @@ import {
   Table,
   Text,
   TextInput,
-  Title,
 } from "@mantine/core";
 import { IconDotsVertical, IconTrash } from "../ui/icons";
 import { useMutation } from "@tanstack/react-query";
@@ -45,7 +44,7 @@ import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
 import { RuntimeAssignments } from "./runtime_assignments";
 import { placeholderEnvironmentName, environmentNameError } from "./environment_name";
 import { podIp } from "./environment_status";
-import { TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
 import { useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
@@ -277,9 +276,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   return (
     <Stack>
       <TopbarTitle>
-        <Title order={1} size="h4">
-          Environments
-        </Title>
+        <PageTitleBar name="Environments" />
       </TopbarTitle>
       {confirmingDelete !== null && (
         <ConfirmDelete

@@ -7,6 +7,14 @@ vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.environments.mountRoute(route));
 
+visual("test_environment_title_bar_desktop_and_phone", "both", async (page, capture) => {
+  await mount(page, "/environments/ready-environment");
+  const title = page.locator(".agentplane-page-title-bar");
+  await expect(title.getByRole("button", { name: "Environments" })).toBeVisible();
+  await expect(title.getByText("ready-environment", { exact: true })).toBeVisible();
+  await capture({ target: page.locator(".agentplane-topbar") });
+});
+
 visual("test_environments_waiting", desktop, async (page, capture) => {
   await page.evaluate(() => window.environments.environmentFlags.set("inventoryWaiting"));
   await page.evaluate(() => window.environments.ageOutage(6000));

@@ -1,22 +1,20 @@
 /** The landing page: every Environment with its Sessions, the same listing the sidebar navigates, wide
  * enough to say each Session's harness, model and last activity. */
-import { Button, Title } from "@mantine/core";
+import { Button } from "@mantine/core";
 import { IconPlus } from "../ui/icons";
 import type { JSX } from "react";
 import { Link } from "react-router";
 
 import { SessionList } from "./session_list";
 import { useDetailedSessionListing } from "./live";
-import { TopbarActions, TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarActions, TopbarTitle } from "../shell/topbar";
 
 export function Home(): JSX.Element {
   useDetailedSessionListing();
   return (
     <section aria-label="Environments and sessions">
       <TopbarTitle>
-        <Title order={1} size="h4">
-          Sessions
-        </Title>
+        <PageTitleBar name="Sessions" />
       </TopbarTitle>
       <TopbarActions>
         <Button component={Link} to="/environments" size="xs" variant="light" leftSection={<IconPlus />}>
