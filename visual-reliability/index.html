@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "c15544898804f842f479dca7cf68533544513b0a54123dc888debe3a69dc24c0";
+        "4db8e3fe6900574e2879bd84db58b3e32b308d31e8f03f3468e389c0745321b8";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
