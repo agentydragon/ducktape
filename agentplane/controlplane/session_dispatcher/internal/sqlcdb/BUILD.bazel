@@ -5,6 +5,7 @@ filegroup(
     name = "schema",
     srcs = [
         "schema/environment_records.sql",
+        "schema/retired_columns.sql",
         "//agentplane/controlplane/session_dispatcher/migrations:sql",
     ],
 )
