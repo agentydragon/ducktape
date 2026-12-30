@@ -1,11 +1,10 @@
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_testonly = True)
 
 py_library(
     name = "sustainability",
     srcs = ["sustainability.py"],
-    visibility = ["//dashboard/frontend/spend:__pkg__"],
     deps = [
         "//finance/plaid/spend:account_history",
         "//finance/plaid/spend:portfolio_models",
@@ -17,7 +16,6 @@ py_library(
 py_library(
     name = "transactions",
     srcs = ["transactions.py"],
-    visibility = ["//dashboard/frontend/spend:__pkg__"],
     deps = [
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
@@ -49,7 +47,6 @@ py_library(
     srcs = ["spend_page.py"],
     visibility = ["//dashboard/frontend/spend:__pkg__"],
     deps = [
-        ":sustainability",
         ":transactions",
         "//dashboard/aiquota:models",
         "//dashboard/aiquota/render:view_model_lib",
@@ -59,7 +56,6 @@ py_library(
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:pace_history",
         "//finance/plaid/spend:pace_history_models",
-        "//finance/plaid/spend:sustainability",
         "//finance/plaid/spend/testing:dashboard",
         "//finance/plaid/spend/testing:ledger",
         "//testing:asgi",
@@ -71,4 +67,25 @@ py_library(
         "@pypi//pytest",
         "@rules_python//python/runfiles",
     ],
+)
+
+py_library(
+    name = "export_visual_data",
+    srcs = ["export_visual_data.py"],
+    deps = [
+        ":sustainability",
+        ":transactions",
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:reconciliation",
+        "//finance/plaid/spend:sustainability",
+    ],
+)
+
+# Run by the genrule in //dashboard/frontend/spend/visual.
+py_binary(
+    name = "export_visual_data_bin",
+    main_module = "dashboard.frontend.spend.testing.export_visual_data",
+    visibility = ["//dashboard/frontend/spend/visual:__pkg__"],
+    deps = [":export_visual_data"],
 )

@@ -129,6 +129,16 @@ it("pairs viewport and element screenshots with pre-capture diagnostics", async 
   }
 }, 30000);
 
+it("moves the whole clock when a fixture replaces Date.now", async () => {
+  await runVisualCase("clock", desktop, async (page) => {
+    const now = await page.evaluate(() => {
+      Date.now = () => Date.UTC(2026, 0, 2);
+      return new Date().toISOString();
+    });
+    expect(now).toBe("2026-01-02T00:00:00.000Z");
+  });
+}, 30000);
+
 it("mints the same UUIDs in every run, and new ones after a reload", async () => {
   const runs: string[][] = [];
   for (const run of ["first", "second"]) {
