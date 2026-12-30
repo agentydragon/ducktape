@@ -12,7 +12,6 @@ import httpx
 import pytest
 import pytest_bazel
 from google.protobuf.json_format import MessageToDict, ParseDict
-from kubernetes_asyncio import client as k8s_client
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -25,7 +24,10 @@ from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.app.testing.session_test_support import SessionHTTP
-from agentplane.controlplane.environments.api.environment_service_pb2 import SetEnvironmentIdentityRequest
+from agentplane.controlplane.environments.api.environment_service_pb2 import (
+    CreateEnvironmentResponse,
+    SetEnvironmentIdentityRequest,
+)
 from agentplane.controlplane.environments.testing.environmentcluster.environment_namespace import EnvironmentNamespace
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
@@ -37,7 +39,7 @@ from agentplane.egress.api import egress_admin_pb2, egress_admin_pb2_grpc
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
-from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
@@ -46,35 +48,20 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 @pytest.fixture
-async def seeded(namespace: EnvironmentNamespace, policy_controllers: PolicyControllers) -> None:
+async def shelved(namespace: EnvironmentNamespace, policy_controllers: PolicyControllers) -> CreateEnvironmentResponse:
+    """An Environment that has run and is now suspended."""
     policy = await policy_controllers.serving(namespace.name)
     # PolicyService registers an Environment's runner only for the Identity the Environment names.
-    runner = await policy.create_identity("test-live-runner-identity", "Test runner Identity")
-    shelved = await policy.create_identity("test-live-shelved-identity", "Test shelved Identity")
-    await namespace.site.run_pod(await namespace.site.create("runner-1", runner.identity.uid))
-    await namespace.core_v1.create_namespaced_service_account(
-        namespace.name, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name="runner-1"))
-    )
-    parked = await namespace.site.create("shelved", shelved.identity.uid)
-    await namespace.site.run_pod(parked)
-    await namespace.site.suspend(parked.uid)
-    async with policy.client(POLICY_MANAGER_URI) as manager:
-        await manager.create_policy_set(
-            "github", {"grants": [{"http": {"hosts": ["api.github.com"], "methods": ["GET"]}}]}
-        )
-        for name, subject in (("runner-1-picked", runner), ("elsewhere", shelved)):
-            await manager.create_policy_binding(
-                name,
-                {
-                    "subject": {"identity": {"name": subject.identity.name, "uid": subject.identity.uid}},
-                    "policySetRefs": [{"name": "github"}],
-                },
-            )
+    identity = await policy.create_identity("test-live-shelved-identity", "Test shelved Identity")
+    environment = await namespace.site.create("shelved", identity.identity.uid)
+    await namespace.site.run_pod(environment)
+    await namespace.site.suspend(environment.uid)
+    return environment
 
 
 @pytest.fixture
 def event_logs(history: History, namespace: EnvironmentNamespace) -> SessionHistory:
-    return SessionHistory(history, environment_namespaces={"runner-1": namespace.name, "shelved": namespace.name})
+    return SessionHistory(history, environment_namespaces={"shelved": namespace.name})
 
 
 @pytest.fixture
@@ -84,7 +71,7 @@ def egress_admin() -> FakeEgressAdmin:
 
 @pytest.fixture
 async def app_config(
-    namespace: EnvironmentNamespace, seeded: None, egress_admin: FakeEgressAdmin, tmp_path: Path
+    namespace: EnvironmentNamespace, egress_admin: FakeEgressAdmin, tmp_path: Path
 ) -> AsyncIterator[dict[str, object]]:
     server = grpc.aio.server()
     egress_admin_pb2_grpc.add_EgressAdminServiceServicer_to_server(egress_admin, server)
@@ -199,6 +186,7 @@ async def test_session_metadata_watch_follows_replica_commits(
     http: httpx.AsyncClient,
     namespace: EnvironmentNamespace,
     event_logs: SessionHistory,
+    shelved: CreateEnvironmentResponse,
     db_url: str,
     history_service: GoHistoryService,
     api_server: KubernetesApiServer,
@@ -224,12 +212,8 @@ async def test_session_metadata_watch_follows_replica_commits(
             session_id = await event_logs.seed("shelved", "test-global-session")
             controller = await policy_controllers.serving(namespace.name)
             identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
-            environment = await namespace.site.find("shelved")
-            assert environment is not None
             await namespace.site.service.SetEnvironmentIdentity(
-                SetEnvironmentIdentityRequest(
-                    environment_uid=environment.uid, acting_identity_uid=identity.identity.uid
-                ),
+                SetEnvironmentIdentityRequest(environment_uid=shelved.uid, acting_identity_uid=identity.identity.uid),
                 timeout=10,
             )
             await session_dispatcher.unary(
@@ -240,7 +224,7 @@ async def test_session_metadata_watch_follows_replica_commits(
                     spec=session_pb2.SessionSpec(
                         placement=session_pb2.SessionPlacement(
                             environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                                environment_uid=environment.uid, harness=session_pb2.HARNESS_CODEX
+                                environment_uid=shelved.uid, harness=session_pb2.HARNESS_CODEX
                             )
                         ),
                         cwd="/test-workspace",
