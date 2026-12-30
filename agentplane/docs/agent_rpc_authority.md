@@ -128,18 +128,27 @@ lookup for historical records without a method pin. Rendering never selects auth
 
 ## Rollout and checks
 
-1. Make Action Service the first consumer of the shared library. Check catalog and
-   invocation parity against a live reflection server, including an imported message
-   type, a changed descriptor and an unavailable peer.
-2. In parallel, grant Edge and Sampler access to [Threads reflection](../thread_service/cmd/main.go).
-   Separately enable delegated reads for `ReadThread` and `ListThreads`. Test the same
-   Identity through both hosts, including a foreign thread, revoked Connection,
+Cover all eligible caller-identity reads across configured gRPC services. A method
+must be exposed to agents, annotated as a unary read and enabled for the host's
+delegation at the receiver. Derive host exposure and receiver grants from the same
+deployment settings. Threads is a test case: `ReadThreadMessage` qualifies on the
+same terms as `ReadThread` and `ListThreads`.
+
+1. Extract reflection and dynamic invocation. Make Action Service the first consumer.
+   Check parity against a live reflection server, including an imported message type.
+2. Build the shared catalog and route selection. Test a changed descriptor, a
+   conflicting binding and an unavailable peer.
+3. In parallel, configure receiver grants and peer connections. Grant access to
+   reflection (for example, [Threads reflection](../thread_service/cmd/main.go))
+   separately from delegated reads. Test a foreign thread, revoked Connection,
    replaced Identity and swapped provenance.
-3. Integrate Sampler alongside its existing Action watches, then Edge. Move Edge's
-   synchronous `ListActionGroups` call out of [HTTP request setup](../mcp_edge/internal/mcpserver/server.go).
-   Cold-start both hosts with Action Service down. Verify they discover and invoke
-   the reads, then reconnect without duplicate tools. Compare latency and stored
-   payloads with the existing Action path.
+4. Integrate Sampler alongside its existing Action watches.
+5. Integrate Edge. Move the synchronous `ListActionGroups` call out of
+   [HTTP request setup](../mcp_edge/internal/mcpserver/server.go).
+6. Enable eligible reads across services. Cold-start both hosts with Action Service
+   down. Verify the same Identity can discover and invoke reads on Threads and a
+   second independent service, then reconnect without duplicate tools. Compare
+   latency and stored payloads with the existing Action path.
 
 - Keep explicit receipt requests, writes and other executors on their current paths.
   Before moving a write, require a target-level idempotency and reconciliation plan
