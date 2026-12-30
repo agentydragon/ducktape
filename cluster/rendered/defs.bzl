@@ -4,14 +4,16 @@ def flux_source_files(include = ["**"]):
     """Declare this package's hand-written files under the Flux source roots.
 
     Every package holding such files calls this once, and `//cluster/rendered:tree` lists the
-    result: a glob stops at package boundaries. The generator owns `*.k8s.yaml`.
+    result: a glob stops at package boundaries. The generator owns `*.k8s.yaml`. `BUILD.bazel`
+    files stay out: nothing Flux reads uses them (keep in step with `publish.py`'s
+    `changed_committed_files`).
 
     Args:
       include: glob patterns, for a package that also holds files outside the roots.
     """
     native.filegroup(
         name = "flux_source_files",
-        srcs = native.glob(include, exclude = ["**/*.k8s.yaml"]),
+        srcs = native.glob(include, exclude = ["**/*.k8s.yaml", "**/BUILD.bazel"]),
         visibility = ["//cluster/rendered:__pkg__"],
     )
 

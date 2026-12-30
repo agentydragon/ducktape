@@ -345,9 +345,19 @@ def changed_files(repo: Path, base: str, head: str) -> list[FileChange]:
 
 def changed_committed_files(repo: Path, *, source: str, rendered: str) -> list[str]:
     """Files committed under the Flux source roots in `source` that `rendered` lacks or holds
-    with other content. Files only the render holds are the generator's output and are fine."""
+    with other content. Files only the render holds are the generator's output and are fine.
+    `BUILD.bazel` files are left out of the render on purpose (`flux_source_files` in `defs.bzl`)."""
     status = _git(
-        repo, "diff", "--name-status", "--no-renames", "--diff-filter=a", source, rendered, "--", *FLUX_SOURCE_ROOTS
+        repo,
+        "diff",
+        "--name-status",
+        "--no-renames",
+        "--diff-filter=a",
+        source,
+        rendered,
+        "--",
+        *FLUX_SOURCE_ROOTS,
+        ":(exclude,glob)**/BUILD.bazel",
     )
     return [line.partition("\t")[2] for line in status.splitlines()]
 
