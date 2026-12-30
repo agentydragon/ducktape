@@ -7,11 +7,11 @@ export const getSessionSummaryRead: NativeRead<typeof HistoryService.method.getS
   ({ sessionId }) => `Summary of Session ${sessionId}`
 );
 
-// The read names which turns, items or commands it reads. The limit, cursor, kinds and view options only shape the
-// returned page, so it names none of them.
+// The read names the selected turns, items or commands. Entry and byte limits, cursor, kinds and view
+// only shape the returned page.
 export const readSessionEventsRead: NativeRead<typeof HistoryService.method.readSessionEvents> = nativeRead(
   HistoryService.method.readSessionEvents,
-  { sessionId: true, select: true, limit: true, view: true, kinds: true },
+  { sessionId: true, select: true, limit: true, maxBytes: true, view: true, kinds: true },
   ({ sessionId, select }) => `${selectedEvents(select)} of Session ${sessionId}`
 );
 
