@@ -26,8 +26,9 @@ Subscription S watches one PR, so the publisher can use `ci` as a stable
 key within S. The head SHA belongs in the snapshot so a push replaces the
 old head's checks.
 
-- `Replace(S, key, revision, snapshot)` publishes a complete current value.
-- `Withdraw(S, key, revision)` retires that value and cancels unsent wakes
+- `PublishStatus(S, key, revision, snapshot)` creates the item on the first
+  report. Each newer revision supplies the complete current value.
+- `WithdrawStatus(S, key, revision)` retires that value and cancels unsent wakes
   for it while keeping the rest of the watch active.
 
 [GitHub Observer](../../subscriptions/docs/api.md#github-webhook-ingestion-and-matching)
@@ -54,7 +55,8 @@ Replacements never edit an immutable mailbox entry or reuse an event cursor.
 ## Example: watching PR 42
 
 These are abbreviated [Dispatcher RPCs](../../controlplane/session_dispatcher/api/session_dispatcher.proto).
-The delivery modes, `Replace`, `Withdraw`, `ReadPending` and `Ack` are proposed.
+The delivery modes, `PublishStatus`, `WithdrawStatus`, `ReadPending` and `Ack`
+are proposed.
 Observer opens the stream and Dispatcher sends assignments back on it.
 Notices reach the agent as ordinary harness inputs. The example skips the
 initial subscription decision in the mailbox. Assume the agent has handled
@@ -71,15 +73,15 @@ sequenceDiagram
     D-->>O: Stream upsert S
     O->>D: DecideProviderSubscription(S, accepted=true)
 
-    O->>D: Replace(S, ci, 1, abc, 10 running)
-    O->>D: Replace(S, ci, 2, abc, 8 passed, 2 running)
-    O->>D: Replace(S, ci, 3, abc, 8 passed, lint failed, 1 running)
+    O->>D: PublishStatus(S, ci, 1, abc, 10 running)
+    O->>D: PublishStatus(S, ci, 2, abc, 8 passed, 2 running)
+    O->>D: PublishStatus(S, ci, 3, abc, 8 passed, lint failed, 1 running)
     D-->>A: Notice for X, lint failed on abc
     A->>D: ReadPending()
     D-->>A: X, revision 3, snapshot for abc
 
     Note over O,A: A push lands while the agent investigates
-    O->>D: Replace(S, ci, 4, def, checks unknown)
+    O->>D: PublishStatus(S, ci, 4, def, checks unknown)
     A->>D: Ack(X, 3)
     Note over D: X at revision 4 stays pending
     O->>D: DeliverProviderObservation(S, review comment)
@@ -93,7 +95,7 @@ sequenceDiagram
     A->>D: Ack(X, 4)
     A->>D: AcknowledgeMailbox(through_cursor=51)
 
-    O->>D: Replace(S, ci, 5, def, all passed)
+    O->>D: PublishStatus(S, ci, 5, def, all passed)
     D-->>A: Notice for X, all passed on def
     A->>D: ReadPending()
     D-->>A: X, revision 5, snapshot for def
