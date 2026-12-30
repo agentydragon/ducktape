@@ -1614,6 +1614,7 @@ flowchart LR
     ACTION_SURFACES_DESIGN -. where cards render .-> AGENT_PERMISSION_REQUESTS
     ENVIRONMENT_RBAC[Deferred: bounded deployed grant checks]
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
+    LLM_ROUTE_GRANT_REVIEW[Unscheduled: revisit the accounts' LLM route sets]
 ```
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
@@ -1621,6 +1622,14 @@ flowchart LR
 **Decision.** Review the claude.ai account's Connection and arbitrary-shell Environment privileges,
 Kubernetes scope and egress/Action grants. Record intended authority in generated configuration,
 not ad hoc grants. Test an allowed and denied operation; do not add privileges as part of this review.
+
+### `LLM_ROUTE_GRANT_REVIEW` — revisit the accounts' LLM route sets
+
+**Unscheduled; operator, 2026-12-30:** "Let's give them all routes with Todo to consider revisiting".
+The `claude-ai` and `haku-agent` bindings hold all four `llm-routes-*` sets
+([`llm_route_sets.py`](../../cluster/cdk8s/agentplane/llm_route_sets.py)). Consider narrowing them to
+the routes each actually calls. Route grants do not cover the central sampler's direct Anthropic API
+routes, which skip LLM ingress.
 
 ### `AGENT_PERMISSION_REQUESTS` — request and manage permissions on an Identity
 
