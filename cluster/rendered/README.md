@@ -5,7 +5,7 @@ beside its generator, and Flux reads `devel`. This pipeline renders the same tre
 so that agents can later stop regenerating and committing manifests. Flux still reads
 `devel`; nothing deploys from the branches below.
 
-`.github/workflows/rendered-manifests.yml` runs two steps.
+`.github/workflows/render-manifests.yml` runs two steps.
 
 1. **Render**, on a BuildBuddy runner (`render.py`). It builds
    `//cluster/cdk8s:synthesized_manifests` and writes one tar per commit: the hand-written
@@ -16,8 +16,8 @@ so that agents can later stop regenerating and committing manifests. Flux still 
 | Event        | Branch            | Content                                                             |
 | ------------ | ----------------- | ------------------------------------------------------------------- |
 | `devel` push | `rendered`        | One commit per rendered push, each on top of the previous render.   |
-| Same-repo PR | `rendered-pr/<n>` | The base render, then the render of the PR's merge commit above it. |
-| PR closed    | `rendered-pr/<n>` | Deleted.                                                            |
+| Pull request | `rendered-pr/<n>` | The base render, then the render of the PR's merge commit above it. |
+| PR closed    | `rendered-pr/<n>` | Deleted (`rendered-manifests-cleanup.yml`).                         |
 
 The rendered tree has the same paths as `devel`, so repointing a `GitRepository` changes
 its `ref.branch` and nothing else. Both branches have their own history, unrelated to
@@ -33,6 +33,22 @@ The publisher keeps one comment per pull request. It gives the count of changed 
 file table, the diff when it is short, and a link to GitHub's compare view of the two
 commits on `rendered-pr/<n>`. A pull request that never changes the rendered tree gets no
 comment.
+
+## The pull request check
+
+Every pull request reports `rendered-manifests / Result`. It fails unless the render and
+its publication both succeeded. It is not a required check yet.
+
+| Pull request from                       | Caller                   | Publisher code   |
+| --------------------------------------- | ------------------------ | ---------------- |
+| This repository                         | `rendered-manifests.yml` | The pull request |
+| A fork whose author runs without review | `trusted-fork-pr-ci.yml` | `devel`          |
+| Any other fork                          | `trusted-fork-pr-ci.yml` | None             |
+
+The publisher holds a write token, so for a fork it runs `devel`'s copy and treats the
+tars as data. A fork whose CI needs review gets no render: the check passes with a notice
+and the pull request has no diff. A fork pull request with a merge conflict has no merge
+commit, so it reports no check.
 
 ## Guards on `rendered`
 
@@ -56,9 +72,9 @@ comment. A difference means either stale committed manifests, which
 
 - Flux does not read `rendered`. Before it does, the branch needs a protection rule that
   admits only the publisher, and image automation must keep writing its pins to `devel`.
-- Fork pull requests, including the agent fork's, get no render. The publisher runs the
-  pull request's own copy of `publish.py`, which is acceptable only for same-repository
-  pull requests.
+- `rendered-manifests / Result` is not required. Require it in
+  `tf/gitops/github-branch-protection` once it has reported on same-repository and fork
+  pull requests, and drop `--verify-committed` when the committed manifests go.
 - The comment lists files. It does not group changes by Flux Kustomization or expand
   `HelmRelease` changes.
 - Every pull request pays for a BuildBuddy runner, including ones that cannot change the

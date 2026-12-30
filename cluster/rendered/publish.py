@@ -8,6 +8,8 @@ written straight into Git objects and never extracted to disk.
 
 import argparse
 import json
+import os
+import re
 import subprocess
 import tarfile
 from dataclasses import dataclass
@@ -49,7 +51,9 @@ class Skipped:
 
 @dataclass(frozen=True)
 class PullRequestRender:
+    base_source: str
     base_commit: str
+    head_source: str
     head_commit: str
 
 
@@ -167,16 +171,34 @@ def publish_branch(
     return Published(commit)
 
 
-def publish_pull_request(
-    repo: Path, *, remote: str, number: int, tar_dir: Path, base_source: str, head_source: str
-) -> PullRequestRender:
-    """Push the base render and, on top of it, the head render to the pull request's branch."""
+def _fetch_missing_commit(repo: Path, remote: str, commit: str) -> None:
+    """Fetch a commit the clone lacks: a fork's merge commit, when the clone is of the base branch."""
+    present = subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "-e", f"{commit}^{{commit}}"],
+        capture_output=True,
+        check=False,
+        # A partial clone would otherwise fetch the one object, without its parents.
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+    )
+    if present.returncode != 0:
+        _git(repo, "fetch", "--quiet", "--no-tags", remote, commit)
+
+
+def publish_pull_request(repo: Path, *, remote: str, number: int, tar_dir: Path, head_source: str) -> PullRequestRender:
+    """Push the base render and, on top of it, the head render to the pull request's branch.
+
+    `head_source` is the pull request's merge commit; its first parent is the base.
+    """
+    _fetch_missing_commit(repo, remote, head_source)
+    base_source = _git(repo, "rev-parse", "--verify", f"{head_source}^1").strip()
     base_commit = commit_tar(repo, tar_path=tar_dir / f"rendered-{base_source}.tar", source=base_source, parents=[])
     head_commit = commit_tar(
         repo, tar_path=tar_dir / f"rendered-{head_source}.tar", source=head_source, parents=[base_commit]
     )
     _git(repo, "push", "--quiet", "--force", remote, f"{head_commit}:refs/heads/{PULL_REQUEST_BRANCH_PREFIX}{number}")
-    return PullRequestRender(base_commit=base_commit, head_commit=head_commit)
+    return PullRequestRender(
+        base_source=base_source, base_commit=base_commit, head_source=head_source, head_commit=head_commit
+    )
 
 
 def changed_files(repo: Path, base: str, head: str) -> list[FileChange]:
@@ -210,8 +232,6 @@ def render_comment(
     *,
     repository: str,
     render: PullRequestRender,
-    base_source: str,
-    head_source: str,
     changes: list[FileChange],
     diff: str,
     committed_differences: list[str],
@@ -236,12 +256,22 @@ def render_comment(
             lines.append(f"| {len(changes) - _FILE_ROW_LIMIT} more files | | |")
         lines += ["", "</details>", ""]
         if len(diff) <= _INLINE_DIFF_LIMIT:
-            lines += ["<details><summary>Diff</summary>", "", "`````diff", diff.rstrip("\n"), "`````", "", "</details>"]
+            # Longer than any backtick run in the diff, so the diff cannot close the block.
+            fence = "`" * max(5, 1 + max(map(len, re.findall("`+", diff)), default=0))
+            lines += [
+                "<details><summary>Diff</summary>",
+                "",
+                f"{fence}diff",
+                diff.rstrip("\n"),
+                fence,
+                "",
+                "</details>",
+            ]
         else:
             lines.append(f"The diff is {len(diff):,} characters, too long to show here. Use the full diff link.")
     else:
         lines.append("This change does not alter the rendered manifests.")
-    lines += ["", f"Rendered `{head_source[:12]}` against base `{base_source[:12]}`."]
+    lines += ["", f"Rendered `{render.head_source[:12]}` against base `{render.base_source[:12]}`."]
     if committed_differences:
         roots = ", ".join(f"`{root}`" for root in committed_differences)
         lines.append(f"**The committed manifests differ from this render** under {roots}. Regenerate them.")
@@ -293,14 +323,8 @@ def _publish_branch_command(args: argparse.Namespace) -> None:
 
 
 def _publish_pull_request_command(args: argparse.Namespace) -> None:
-    base_source = _git(args.repo, "rev-parse", "--verify", f"{args.head_source}^1").strip()
     render = publish_pull_request(
-        args.repo,
-        remote=args.remote,
-        number=args.number,
-        tar_dir=args.tar_dir,
-        base_source=base_source,
-        head_source=args.head_source,
+        args.repo, remote=args.remote, number=args.number, tar_dir=args.tar_dir, head_source=args.head_source
     )
     changes = changed_files(args.repo, render.base_commit, render.head_commit)
     roots = (
@@ -314,8 +338,6 @@ def _publish_pull_request_command(args: argparse.Namespace) -> None:
         body=render_comment(
             repository=args.repository,
             render=render,
-            base_source=base_source,
-            head_source=args.head_source,
             changes=changes,
             diff=_git(args.repo, "diff", "--no-renames", render.base_commit, render.head_commit),
             committed_differences=roots,
