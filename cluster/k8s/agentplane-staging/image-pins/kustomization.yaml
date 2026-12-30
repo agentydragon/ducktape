@@ -2,11 +2,11 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway
-    newTag: devel-20261230141847-6279472 # {"$imagepolicy": "flux-system:agentplane-runtime-gateway:tag"}
+    newTag: devel-20261230151727-9dd58c6 # {"$imagepolicy": "flux-system:agentplane-runtime-gateway:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-frontend
     newTag: devel-20261230151514-9dd58c6 # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller
-    newTag: devel-20261230135909-82ae042 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
+    newTag: devel-20261230151728-9dd58c6 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress
     newTag: devel-20261230151650-9dd58c6 # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy
@@ -34,7 +34,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-thread-service
     newTag: devel-20261230151717-9dd58c6 # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
-    newTag: devel-20261230141651-6279472 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
+    newTag: devel-20261230151724-9dd58c6 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
     newTag: devel-20261230104605-3525bb9 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
