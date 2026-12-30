@@ -9,6 +9,7 @@ import (
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
+	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -151,22 +152,44 @@ func TestEntitiesAreNumberedDenselyAndOnlyOnce(t *testing.T) {
 	}
 }
 
-func TestACompletionThatRewritesTheStreamedTextStartsAGeneration(t *testing.T) {
-	db := testDB(t)
-	sessionID := uuid.New()
-	mustRecord(t, db, sessionID, pageOf(turnStarted(1), replyStarted(2), replyDelta(3, "abc")))
-	streaming := entities(t, db, sessionID)["item/test-reply"]
-	mustRecord(t, db, sessionID, pageOf(replyCompleted(4, "ABC")))
+// A completion alone in its batch, so compared with the stored chunks only, starts a generation only when it
+// rewrites the streamed text.
+func TestACompletionStartsAGenerationOnlyWhenItRewritesTheStreamedText(t *testing.T) {
+	for _, test := range []struct {
+		name, final string
+		rewrites    bool
+		// chunks is how many the completion's revision spans; stored is how many the body has in all.
+		chunks uint64
+		stored int
+	}{
+		{name: "as-streamed", final: "abc", chunks: 1, stored: 1},
+		{name: "rewritten", final: "ABC", rewrites: true, chunks: 1, stored: 2},
+		{name: "emptied", final: "", rewrites: true, chunks: 0, stored: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db := testDB(t)
+			sessionID := uuid.New()
+			mustRecord(t, db, sessionID, pageOf(turnStarted(1), replyStarted(2), replyDelta(3, "abc")))
+			streaming := entities(t, db, sessionID)["item/test-reply"]
+			mustRecord(t, db, sessionID, pageOf(replyCompleted(4, test.final)))
 
-	done := entities(t, db, sessionID)["item/test-reply"]
-	if done.textRef.Generation == streaming.textRef.Generation {
-		t.Fatalf("a rewritten body kept generation %d", done.textRef.Generation)
-	}
-	if body := bodyOf(t, db, sessionID, *done.textRef); body != "ABC" {
-		t.Fatalf("rewritten body = %q", body)
-	}
-	if body := bodyOf(t, db, sessionID, *streaming.textRef); body != "abc" {
-		t.Fatalf("streamed body = %q after it was rewritten; stored bodies never change", body)
+			done := entities(t, db, sessionID)["item/test-reply"]
+			if rewrote := done.textRef.Generation != streaming.textRef.Generation; rewrote != test.rewrites {
+				t.Fatalf("generation %d after %d, want a new one: %v", done.textRef.Generation, streaming.textRef.Generation, test.rewrites)
+			}
+			if done.textRef.RevisionCursor != 4 || done.textRef.ChunkCount != test.chunks {
+				t.Fatalf("completed reference = %+v, want revision 4 over %d chunks", done.textRef, test.chunks)
+			}
+			if body := bodyOf(t, db, sessionID, *done.textRef); body != test.final {
+				t.Fatalf("completed body = %q, want %q", body, test.final)
+			}
+			if body := bodyOf(t, db, sessionID, *streaming.textRef); body != "abc" {
+				t.Fatalf("streamed body = %q after the completion; stored bodies never change", body)
+			}
+			if stored := postgres.Count(t, db, "SELECT count(*) FROM session_view_payload_chunk WHERE session_id = $1 AND owner_id = 'test-reply'", sessionID); stored != test.stored {
+				t.Fatalf("%d chunks stored, want %d", stored, test.stored)
+			}
+		})
 	}
 }
 
@@ -184,6 +207,128 @@ func TestOneBatchStoresOnlyTheLastRevisionOfABody(t *testing.T) {
 	}
 	if chunks := postgres.Count(t, db, "SELECT count(*) FROM session_view_payload_chunk WHERE session_id = $1 AND owner_id = 'test-reply'", sessionID); chunks != 1 {
 		t.Fatalf("%d chunks for one batch's chain of writes, want 1", chunks)
+	}
+}
+
+func toolStarted(cursor uint64, itemID string) *eventlogpb.EventEntry {
+	return entry(cursor, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{
+		ItemStarted: &eventpb.ItemStarted{ItemId: itemID, Kind: eventpb.ItemKind_ITEM_KIND_TOOL_CALL, ToolName: "test-tool"},
+	}})
+}
+
+func toolArgumentsDelta(cursor uint64, itemID, partial string) *eventlogpb.EventEntry {
+	return entry(cursor, &eventpb.Event{Observation: &eventpb.Event_ToolArgumentsDelta{
+		ToolArgumentsDelta: &eventpb.ToolArgumentsDelta{ItemId: itemID, PartialJson: partial},
+	}})
+}
+
+func toolArguments(cursor uint64, itemID, arguments string) *eventlogpb.EventEntry {
+	return entry(cursor, &eventpb.Event{Observation: &eventpb.Event_ToolArguments{
+		ToolArguments: &eventpb.ToolArguments{ItemId: itemID, ArgumentsJson: arguments},
+	}})
+}
+
+func toolOutputDelta(cursor uint64, itemID, text string) *eventlogpb.EventEntry {
+	return entry(cursor, &eventpb.Event{Observation: &eventpb.Event_ToolOutputDelta{
+		ToolOutputDelta: &eventpb.ToolOutputDelta{ItemId: itemID, Text: text},
+	}})
+}
+
+func toolCompleted(cursor uint64, itemID, output string, succeeded bool) *eventlogpb.EventEntry {
+	return entry(cursor, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{
+		ItemCompleted: &eventpb.ItemCompleted{ItemId: itemID, Outcome: &eventpb.ItemCompleted_Tool{
+			Tool: &eventpb.ToolResult{Output: output, Succeeded: succeeded},
+		}},
+	}})
+}
+
+type storedManifest struct {
+	ownerID                    string
+	revisionCursor, chunkCount uint64
+}
+
+func manifestsOf(t *testing.T, db *sql.DB, sessionID uuid.UUID) []storedManifest {
+	t.Helper()
+	rows, err := db.Query(`SELECT owner_id, revision_cursor, chunk_count FROM session_view_payload_manifest
+		WHERE session_id = $1 ORDER BY owner_id, revision_cursor`, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var manifests []storedManifest
+	for rows.Next() {
+		var manifest storedManifest
+		if err := rows.Scan(&manifest.ownerID, &manifest.revisionCursor, &manifest.chunkCount); err != nil {
+			t.Fatal(err)
+		}
+		manifests = append(manifests, manifest)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return manifests
+}
+
+func TestBodiesOfAnInputAndParallelToolsAreStoredPerRevision(t *testing.T) {
+	db := testDB(t)
+	sessionID := uuid.New()
+	mustRecord(t, db, sessionID, pageOf(
+		entry(1, &eventpb.Event{Observation: &eventpb.Event_CommandAdmitted{CommandAdmitted: &eventpb.CommandAdmitted{
+			Command: &commandpb.Command{CommandId: "test-input", Operation: &commandpb.Command_SubmitInput{
+				SubmitInput: &commandpb.SubmitInput{Text: "question"},
+			}},
+		}}}),
+		entry(2, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
+			HarnessMessageId: "test-message", Text: "question", OriginCommandIds: []string{"test-input"}, TurnId: "test-turn",
+		}}}),
+		toolArgumentsDelta(3, "test-tool-a", "{"),
+	))
+	// tool-b starts and finishes while tool-a, from the earlier batch, gets its arguments and an empty output.
+	mustRecord(t, db, sessionID, pageOf(
+		toolStarted(4, "test-tool-b"),
+		toolCompleted(5, "test-tool-b", "B", true),
+		toolArguments(6, "test-tool-a", `{"path":"x"}`),
+		toolCompleted(7, "test-tool-a", "", false),
+	))
+
+	found := entities(t, db, sessionID)
+	first, second := found["item/test-tool-a"], found["item/test-tool-b"]
+	if got, want := []uint64{first.cursor, first.revision, second.cursor, second.revision}, []uint64{3, 7, 4, 5}; !slices.Equal(got, want) {
+		t.Fatalf("tool cursor/revision pairs = %v, want %v", got, want)
+	}
+	if command := found["command/test-input"]; command.pending {
+		t.Fatal("the confirmed input's command is still pending")
+	}
+	want := []storedManifest{
+		{"test-input", 1, 1},
+		{"test-message", 2, 1},
+		{"test-tool-a", 3, 1},
+		{"test-tool-a", 6, 1},
+		{"test-tool-a", 7, 0},
+		{"test-tool-b", 5, 1},
+	}
+	if got := manifestsOf(t, db, sessionID); !slices.Equal(got, want) {
+		t.Fatalf("manifests = %+v, want %+v", got, want)
+	}
+}
+
+func TestALaterBatchTouchingACompletedItemKeepsItsCompletion(t *testing.T) {
+	db := testDB(t)
+	sessionID := uuid.New()
+	mustRecord(t, db, sessionID, pageOf(replyCompleted(1, "done"), toolCompleted(2, "test-tool", "out", false)))
+	mustRecord(t, db, sessionID, pageOf(replyDelta(3, "late"), toolOutputDelta(4, "test-tool", "late")))
+
+	found := entities(t, db, sessionID)
+	reply, tool := found["item/test-reply"], found["item/test-tool"]
+	if completion := completionOf(t, reply); completion == nil || *completion != "text" || reply.revision != 3 {
+		t.Fatalf("reply completion %v at revision %d, want text at 3", completion, reply.revision)
+	}
+	state := &historypb.SessionViewItem{}
+	if err := proto.Unmarshal(tool.state, state); err != nil {
+		t.Fatal(err)
+	}
+	if state.GetTool() == nil || state.GetTool().GetSucceeded() || tool.revision != 4 {
+		t.Fatalf("tool %+v at revision %d, want its failed completion kept at 4", state, tool.revision)
 	}
 }
 
@@ -324,6 +469,14 @@ func TestSetOperationalRecordsAndClearsAFeedFailure(t *testing.T) {
 	}
 
 	mustRecord(t, db, sessionID, pageOf(harnessStarted(1), harnessStarted(2)))
+	_, recorded := viewStateOf(t, db, sessionID)
+	// The operational state is not a revision of the view: readers following revisions see no change.
+	unrevised := func() {
+		t.Helper()
+		if _, entity := viewStateOf(t, db, sessionID); entity.cursor != recorded.cursor || entity.revision != recorded.revision {
+			t.Fatalf("view state at %d/%d, want %d/%d", entity.cursor, entity.revision, recorded.cursor, recorded.revision)
+		}
+	}
 	if err := withTx(t, db, func(tx *sql.Tx) error {
 		_, err := SetOperational(context.Background(), tx, sessionID, historypb.SessionViewFeedStatus(99), nil, nil)
 		return err
@@ -340,6 +493,7 @@ func TestSetOperationalRecordsAndClearsAFeedFailure(t *testing.T) {
 		view.Operational.FeedError.Cursor == nil || *view.Operational.FeedError.Cursor != 2 {
 		t.Fatalf("operational = %+v %+v", view.Operational, view.Operational.FeedError)
 	}
+	unrevised()
 	if set(historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED, &message, &cursor) {
 		t.Fatal("the same failure changed the row again")
 	}
@@ -349,6 +503,7 @@ func TestSetOperationalRecordsAndClearsAFeedFailure(t *testing.T) {
 	if view, _ := viewStateOf(t, db, sessionID); view.Operational.FeedError != nil || view.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE {
 		t.Fatalf("operational after clearing = %+v", view.Operational)
 	}
+	unrevised()
 }
 
 func TestRecordingKeepsTheStoredOperationalState(t *testing.T) {

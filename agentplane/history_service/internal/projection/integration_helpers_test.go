@@ -66,13 +66,14 @@ type storedEntity struct {
 	kind, id         string
 	cursor, revision uint64
 	index            uint64
+	pending          bool
 	textRef          *historypb.SessionViewPayloadReference
 	state            []byte
 }
 
 func entities(t *testing.T, db *sql.DB, sessionID uuid.UUID) map[string]storedEntity {
 	t.Helper()
-	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, entity_index, state
+	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, entity_index, pending, state
 		FROM session_view_entity WHERE session_id = $1`, sessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +83,7 @@ func entities(t *testing.T, db *sql.DB, sessionID uuid.UUID) map[string]storedEn
 	for rows.Next() {
 		var entity storedEntity
 		var state []byte
-		if err := rows.Scan(&entity.kind, &entity.id, &entity.cursor, &entity.revision, &entity.index, &state); err != nil {
+		if err := rows.Scan(&entity.kind, &entity.id, &entity.cursor, &entity.revision, &entity.index, &entity.pending, &state); err != nil {
 			t.Fatal(err)
 		}
 		entity.state = state
