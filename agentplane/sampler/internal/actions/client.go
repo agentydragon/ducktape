@@ -199,7 +199,7 @@ func (s *Session) Recover(ctx context.Context, key string) (*action_servicepb.Ac
 	if err != nil {
 		return nil, err
 	}
-	response, err := s.client.service.ListActionRequests(callCtx, &action_servicepb.ListActionRequestsRequest{IdempotencyKey: proto.String(key)}, grpc.WaitForReady(true))
+	response, err := s.client.service.QueryActionRequests(callCtx, &action_servicepb.QueryActionRequestsRequest{IdempotencyKey: proto.String(key)}, grpc.WaitForReady(true))
 	if err != nil {
 		return nil, err
 	}

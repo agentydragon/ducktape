@@ -173,7 +173,7 @@ type actionFake struct {
 	listGroups    func(context.Context, *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error)
 	getAction     func(context.Context, *action_servicepb.GetActionRequest) (*action_servicepb.GetActionResponse, error)
 	submit        func(context.Context, *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error)
-	listRequests  func(context.Context, *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error)
+	queryRequests func(context.Context, *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error)
 	getRequest    func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error)
 	watchRequest  func(*action_servicepb.WatchActionRequestRequest, grpc.ServerStreamingServer[action_servicepb.WatchActionRequestResponse]) error
 	cancelRequest func(context.Context, *action_servicepb.CancelActionRequestRequest) (*action_servicepb.CancelActionRequestResponse, error)
@@ -247,12 +247,12 @@ func (s *actionFake) SubmitActionRequest(ctx context.Context, request *action_se
 	return &action_servicepb.SubmitActionRequestResponse{ActionRequest: testActionRequest("test-request-id", action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING)}, nil
 }
 
-func (s *actionFake) ListActionRequests(ctx context.Context, request *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error) {
-	s.record(ctx, "ListActionRequests")
-	if s.listRequests != nil {
-		return s.listRequests(ctx, request)
+func (s *actionFake) QueryActionRequests(ctx context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
+	s.record(ctx, "QueryActionRequests")
+	if s.queryRequests != nil {
+		return s.queryRequests(ctx, request)
 	}
-	return &action_servicepb.ListActionRequestsResponse{}, nil
+	return &action_servicepb.QueryActionRequestsResponse{}, nil
 }
 
 func (s *actionFake) GetActionRequest(ctx context.Context, request *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {

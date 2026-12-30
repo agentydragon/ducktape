@@ -312,7 +312,7 @@ func TestUsageErrorsExitBeforeAnyActionRPC(t *testing.T) {
 		code, stdout, stderr := invoke(actionsEnv(endpoint), args...)
 		if code != invocation.ExitUsage || stdout != "" || fake.count("ListActionGroups")+fake.count("GetAction") +
 			+fake.count("GetActionPolicy") + fake.count("SubmitActionRequest") + fake.count("GetActionRequest") +
-			+fake.count("WatchActionRequest") + fake.count("ListActionRequests") + fake.count("ListActionRequestEvents") != 0 {
+			+fake.count("WatchActionRequest") + fake.count("QueryActionRequests") + fake.count("ListActionRequestEvents") != 0 {
 			t.Errorf("%v: exit %d, stdout %q, calls %+v, stderr %q; want exit 2 before any action RPC", args, code, stdout, fake.callLog(), stderr)
 		}
 	}

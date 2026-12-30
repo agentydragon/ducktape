@@ -85,9 +85,9 @@ var rpcMessages = map[string]struct{ request, response func() proto.Message }{
 		func() proto.Message { return &pb.SubmitActionRequestRequest{} },
 		func() proto.Message { return &pb.SubmitActionRequestResponse{} },
 	},
-	"ListActionRequests": {
-		func() proto.Message { return &pb.ListActionRequestsRequest{} },
-		func() proto.Message { return &pb.ListActionRequestsResponse{} },
+	"QueryActionRequests": {
+		func() proto.Message { return &pb.QueryActionRequestsRequest{} },
+		func() proto.Message { return &pb.QueryActionRequestsResponse{} },
 	},
 	"GetActionRequest": {
 		func() proto.Message { return &pb.GetActionRequestRequest{} },

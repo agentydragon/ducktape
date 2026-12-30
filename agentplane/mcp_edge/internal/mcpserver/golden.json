@@ -3163,68 +3163,15 @@
    "direct_wait_seconds": 0,
    "core": [
     {
-     "rpc": "ListActionRequests",
+     "rpc": "QueryActionRequests",
      "request": {
-      "idempotencyKey": "test-key-4"
+      "idempotencyKey": "test-key-4",
+      "fieldMask": "id"
      },
      "response": {
       "actionRequests": [
        {
-        "id": "00000000-0000-0000-0000-000000000004",
-        "idempotencyKey": "test-key-4",
-        "action": {
-         "group": "test-sandbox",
-         "name": "exec"
-        },
-        "arguments": {},
-        "title": "test title 4",
-        "caller": {
-         "namespace": "test-namespace",
-         "name": "test-caller"
-        },
-        "state": "ACTION_STATE_RUNNING",
-        "version": "4",
-        "createdAt": "2026-01-02T03:04:05Z",
-        "updatedAt": "2026-01-02T03:04:06.120000Z",
-        "decision": {
-         "id": "00000000-0000-0000-0000-0000000000d2",
-         "verdict": "VERDICT_ALLOW",
-         "policy": {
-          "reasonCode": "REASON_CODE_AUTO_APPROVE",
-          "reasonDescription": "test allowed",
-          "evidence": {
-           "bindings": [
-            {
-             "namespace": "test-namespace",
-             "name": "test-binding",
-             "resourceVersion": "7"
-            }
-           ],
-           "policySets": [
-            {
-             "namespace": "test-namespace",
-             "name": "test-set",
-             "generation": "4"
-            }
-           ],
-           "matched": {
-            "namespace": "test-namespace",
-            "policySet": "test-set",
-            "source": "POLICY_SOURCE_RULES",
-            "index": 2,
-            "type": "POLICY_KIND_EXACT_ACTIONS"
-           }
-          }
-         },
-         "idempotencyKey": "test-policy-decision-key",
-         "decidedAt": "2026-01-02T03:04:06.120000Z"
-        },
-        "execution": {
-         "id": "00000000-0000-0000-0000-0000000000e1",
-         "state": "EXECUTION_STATE_RUNNING",
-         "createdAt": "2026-01-02T03:04:06.120000Z",
-         "startedAt": "2026-01-02T03:04:07.000005Z"
-        }
+        "id": "00000000-0000-0000-0000-000000000004"
        }
       ]
      }
@@ -3323,53 +3270,15 @@
    "direct_wait_seconds": 0,
    "core": [
     {
-     "rpc": "ListActionRequests",
+     "rpc": "QueryActionRequests",
      "request": {
-      "idempotencyKey": "test-key-7"
+      "idempotencyKey": "test-key-7",
+      "fieldMask": "id"
      },
      "response": {
       "actionRequests": [
        {
-        "id": "00000000-0000-0000-0000-000000000007",
-        "idempotencyKey": "test-key-7",
-        "action": {
-         "group": "test-sandbox",
-         "name": "exec"
-        },
-        "arguments": {},
-        "title": "test title 7",
-        "caller": {
-         "namespace": "test-namespace",
-         "name": "test-caller"
-        },
-        "state": "ACTION_STATE_FAILED",
-        "version": "7",
-        "createdAt": "2026-01-02T03:04:05Z",
-        "updatedAt": "2026-01-02T03:05:00.999999Z",
-        "decision": {
-         "id": "00000000-0000-0000-0000-0000000000d1",
-         "verdict": "VERDICT_ALLOW",
-         "operator": {
-          "operator": {
-           "issuer": "https://test-issuer.example",
-           "subject": "test-operator"
-          },
-          "decisionNote": "test note é"
-         },
-         "idempotencyKey": "test-decision-key",
-         "decidedAt": "2026-01-02T03:04:06.120000Z"
-        },
-        "execution": {
-         "id": "00000000-0000-0000-0000-0000000000e1",
-         "state": "EXECUTION_STATE_FAILED",
-         "error": {
-          "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
-          "message": "test box é 🚀 \"not\" ready\n"
-         },
-         "createdAt": "2026-01-02T03:04:06.120000Z",
-         "startedAt": "2026-01-02T03:04:07.000005Z",
-         "completedAt": "2026-01-02T03:05:00.999999Z"
-        }
+        "id": "00000000-0000-0000-0000-000000000007"
        }
       ]
      }
@@ -3480,9 +3389,10 @@
    "direct_wait_seconds": 0,
    "core": [
     {
-     "rpc": "ListActionRequests",
+     "rpc": "QueryActionRequests",
      "request": {
-      "idempotencyKey": "test-unknown-key"
+      "idempotencyKey": "test-unknown-key",
+      "fieldMask": "id"
      },
      "response": {
       "actionRequests": []

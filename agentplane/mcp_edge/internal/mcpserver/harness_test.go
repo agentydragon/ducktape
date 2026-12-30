@@ -57,8 +57,8 @@ func (c *fakeCore) SubmitActionRequest(ctx context.Context, request *pb.SubmitAc
 	return answer[*pb.SubmitActionRequestResponse](c, ctx, "SubmitActionRequest", request)
 }
 
-func (c *fakeCore) ListActionRequests(ctx context.Context, request *pb.ListActionRequestsRequest) (*pb.ListActionRequestsResponse, error) {
-	return answer[*pb.ListActionRequestsResponse](c, ctx, "ListActionRequests", request)
+func (c *fakeCore) QueryActionRequests(ctx context.Context, request *pb.QueryActionRequestsRequest) (*pb.QueryActionRequestsResponse, error) {
+	return answer[*pb.QueryActionRequestsResponse](c, ctx, "QueryActionRequests", request)
 }
 
 func (c *fakeCore) GetActionRequest(ctx context.Context, request *pb.GetActionRequestRequest) (*pb.GetActionRequestResponse, error) {

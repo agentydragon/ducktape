@@ -32,7 +32,7 @@ const sessions = SessionDispatcherService.method;
 const history = HistoryService.method;
 const ACTION_SERVICE = "/upstream/actions/agentplane.action_service.ActionService/";
 const OPERATOR_ACTION_SERVICE = "/upstream/actions/agentplane.action_service.OperatorActionService/";
-const LIST_ACTION_REQUESTS = `${ACTION_SERVICE}ListActionRequests`;
+const QUERY_ACTION_REQUESTS = `${ACTION_SERVICE}QueryActionRequests`;
 const GET_ACTION_REQUEST = `${ACTION_SERVICE}GetActionRequest`;
 const DECIDE_ACTION_REQUEST = `${OPERATOR_ACTION_SERVICE}DecideActionRequest`;
 const GET_GMAIL_THREAD_SUMMARIES = `${OPERATOR_ACTION_SERVICE}GetGmailThreadSummaries`;
@@ -140,8 +140,8 @@ function loadWorker(
         if (action === undefined) throw new ConnectError("Action request not found", Code.NotFound);
         return { actionRequest: action };
       }),
-      rpcRoute(ActionService.method.listActionRequests, (request) => {
-        requests.push({ url: LIST_ACTION_REQUESTS, request });
+      rpcRoute(ActionService.method.queryActionRequests, (request) => {
+        requests.push({ url: QUERY_ACTION_REQUESTS, request });
         if (pending === null) throw new ConnectError("Action request list unavailable", Code.PermissionDenied);
         return { actionRequests: pending };
       }),
