@@ -5,13 +5,15 @@ description: >
   compatibility code, old protocols and formats, retired columns, finished migrations (squashed
   into baselines), met CLEANUP tombstones, and docs about past states. Decides what is safe from
   each app's Compatibility section plus live cluster evidence, and opens PRs tagged #current-state.
+  Where no policy covers a promising removal, opens a proposal PR that states the unknowns.
   Use when asked to drop legacy, squash migrations, clean up after a rollout, or sweep an app.
 ---
 
 # Reduce the repo to its current state
 
 Delete whatever exists only for a past version. An app's `## Compatibility` section says when that is allowed;
-live evidence says whether it has happened. Open PRs without asking. Never merge them.
+live evidence says whether it has happened. Where no section covers a removal that looks worthwhile, open a
+[proposal](#proposals) rather than skipping it. Open PRs without asking. Never merge them.
 
 The section format and the `on rollout` and `fast` cuts are defined in the
 [root README](https://github.com/agentydragon/ducktape/blob/devel/README.md#compatibility).
@@ -19,8 +21,9 @@ For work that is only about size or duplication, use `trimcode` instead.
 
 ## 1. Scope and existing PRs
 
-Take the apps the user named, or list all sections with `rg '^## Compatibility' -g README.md`. An app without a
-section: ask the user where it runs, when its cut is and what must stay, and add the section in your PR.
+Take the apps the user named. For a full sweep, take every app, with or without a section
+(`rg '^## Compatibility' -g README.md` lists the sections). Cleanups in an app without one are
+[proposals](#proposals).
 
 Then look at what is already in flight, before searching for candidates:
 
@@ -38,6 +41,11 @@ GitHub search ignores `#`, so search PRs by label. Find merged work with `git lo
 - Shapes no word marks: readers that accept two forms, dual writes, optional fields always set, enum values nothing
   writes, unused proto fields, aliases and redirects, settings or flags with one value everywhere,
   compatibility views and triggers, upgrade tests for migrations that already ran.
+- Tests that something removed stays removed: a deleted route returns 404, an old field, setting or flag is absent or
+  rejected, an old name isn't in a schema, manifest or source file. These need no cut once the thing is gone. Keep
+  tests of a rule that holds today: access and approval boundaries, no leaked secrets, rejecting unknown input in
+  general. If one test does both, keep the current rule and drop the old name. Policy:
+  [Removed stays removed](https://github.com/agentydragon/ducktape/blob/devel/STYLE.md#testing).
 - Migrations after the baseline, and finished background migrations.
 - Docs, comments, plans and dashboards that describe any of the above.
 
@@ -78,13 +86,32 @@ no longer written can still hold data; say what is lost by dropping it.
 
 **Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`.
 
-If you can't get the evidence, the cut has not passed. Ask the user for it, or report the candidate as waiting.
-Never infer it from the merge date.
+Never infer that the cut passed from the merge date. If the evidence shows something still needs the old form, or the
+declared time isn't up, report the candidate as waiting. If you can't get the evidence, open a proposal.
+
+### Proposals
+
+A proposal is a removal that looks like a good idea but lacks a declared policy or a piece of evidence. Typical cases:
+the app has no section, its section doesn't cover this form or says to ask, or you can't see a place that might still
+use it.
+
+Open one when the old form has a real cost, everything you could check says it is unused, and a wrong guess is
+recoverable. Do all the checks above that you can; an unknown is something you tried to find out, not something you
+skipped. If a wrong guess would destroy user-authored or unrecoverable data, ask instead of opening a PR.
+
+- Prefix the title with `[Proposal]` and open it as a draft, in its own PR, so it doesn't hold up a removal the policy
+  already allows. Use one PR per open question.
+- Start the description with **Assumptions and unknowns**: what you assumed, what you couldn't check and why, what
+  breaks and for whom if you are wrong, and what the user could check or tell you to settle it.
+- Say why the removal is worth it.
+- Include the `## Compatibility` section or line that would allow it, so merging also records the policy. Write only
+  what this removal needs, and don't present your guesses as the owner's rules anywhere else.
+- If the user closes it, record the reason under **Keep** or **Outside** in the next PR for that app.
 
 ## 4. Remove
 
 Delete the whole path: reader, writer, field, setting, manifest, metric, test, fixture, tombstone and docs. Keep a
-test only if it still covers current behavior. Reserve retired proto numbers and names.
+test only if it still covers current behavior, and don't add one asserting that the removed thing is gone. Reserve retired proto numbers and names.
 
 **Order.** Old and new replicas overlap during a rollout, so a removal can itself need two releases. Stop using a
 column in one PR; drop it in a new migration once that PR is `on rollout`. The same goes for an RPC or setting:
@@ -141,6 +168,7 @@ The description states:
 - what went, and which cut applies;
 - the evidence, with the time you checked it: images, use, database version, row counts;
 - data lost, if any, and the last commit that could read the old form;
+- for a proposal, its assumptions and unknowns, first;
 - how to recover if it goes wrong, which may be a forward fix rather than a revert;
 - what you left out and why, including anything you could not check.
 
@@ -149,5 +177,5 @@ than a day or something is rolled back.
 
 ## 6. Report
 
-Per app, list the PRs opened or updated, candidates still waiting with the condition and earliest time each could
+Per app, list the PRs opened or updated, with each proposal's main unknown, candidates still waiting with the condition and earliest time each could
 pass, and questions for the user. Record answers about an app's cut in its `## Compatibility` section.

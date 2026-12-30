@@ -47,8 +47,8 @@ for older versions can go. The nearest section up the tree applies; `rg '^## Com
 
 After the cut, older images and backups are unsupported. To restore an old backup, first upgrade it with the last
 commit that could read it. Code installed from `nix/artifact-pins.json` follows
-[the machines' section](nix/README.md#compatibility). No section: ask the owner and record the answer, don't guess.
-The [`current_state` skill](devinfra/skills/current_state/SKILL.md) does the deleting.
+[the machines' section](nix/README.md#compatibility). The [`current_state` skill](devinfra/skills/current_state/SKILL.md) does the deleting. Where no section covers
+something, it opens a `[Proposal]` PR stating its assumptions; merging that approves the cut.
 
 ### `plans/`
 
