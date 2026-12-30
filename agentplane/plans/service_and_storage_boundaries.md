@@ -154,7 +154,7 @@ CloudNativePG cluster still lack a shared transaction.
   Find backend owners for any Thread titles, draft revisions,
   replay data, acknowledgements or presets needed without the app. Which browser state
   is disposable? Compare serving static files from the app with independent hosting.
-  Check direct CLI configuration and [Identity grants at launch](../frontend/SPEC.md#thread-creation).
+  Check direct CLI configuration and [Identity grants at launch](../frontend/SPEC.md#session-creation).
 - **Experimental and parked.** After the [Thread trial](thread_spike.md), decide if
   takeover requires its own service and store. Revisit the [Git index](../x/indexing/README.md)
   only on revival. What would justify coupling its clone, rebuildable index or worker to the control plane?
@@ -179,7 +179,7 @@ outage notice is required.
 
 Choose one rule per [kind of link](#four-kinds-of-link) across resources
 (operator, December 5). Test [candidate rules](#candidate-rules) against the
-[ownership mechanisms](#existing-ownership-mechanisms-to-review) and recovery cases.
+[ownership mechanisms](#existing-ownership-mechanism-to-review) and recovery cases.
 
 ### What should stop, and what should disappear?
 
@@ -225,7 +225,7 @@ Environment and an Identity.
    storage from [independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
 2. **Live use.** A workload, Session or Connection still needs its target.
    A [claim](#when-is-a-distributed-identity-claim-worth-keeping) can block deletion.
-3. **Configuration.** A template, policy or credential may be needed on the next
+3. **Configuration.** A policy or credential may be needed on the next
    use. Recreating the name cannot repair a [stale UID](#where-a-name-is-the-durable-reference).
 4. **Attribution.** History, receipts, decisions and mailbox entries must identify
    who acted, even after retirement. Preserve unknown provenance explicitly.
@@ -258,7 +258,7 @@ execution. Importing outside execution histories has no identified use case.
   dangling UID. PolicyService can check local references in one transaction.
   Refusal requires Crossplane retries when Git removes both ends. A cascade can
   conflict with a surviving declaration. Compare native RBAC, where a RoleBinding
-  can name a missing Role. Review templates under the same rule.
+  can name a missing Role.
 - **Preserve attribution.** Keep the UID and show deletion. Exclude attribution
   from both deletion blockers and cascades. Apply independent retention rules.
 - **Preview.** Extend `validate_only` to report blockers and affected records
@@ -307,8 +307,6 @@ Use these cases to test the rules.
 - [Environment teardown](../controlplane/environments/SPEC.md#deletion) requires suspension.
   Retain the Identity. Preserve open admission after host loss, test eligible native
   handoff and account for [waiting notices](task_dag.md#mailbox_notice_deleted_environment--resolve-notices-without-a-live-placement).
-- Delete a referenced template. The next start fails with `TemplateNotFound`
-  until explicitly repointed. Compare [policy records](#where-a-name-is-the-durable-reference).
 - [Unbind](../mcp_edge/api/connection_service.proto) a Connection.
   Retain accepted Actions for decision and dispatch.
 - [Close](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state)
@@ -337,12 +335,11 @@ Two Environments can share one Identity, and an Identity can act without either.
 an old sender UID from a current name or let a caller supply its own verified provenance.
 
 **Direct messages.** [Dispatcher admission](../controlplane/session_dispatcher/dispatcher/mailbox.go)
-rejects caller-supplied attribution from an Identity workload. It takes the sender Identity
-from authentication and requires the workload's Environment UID even when the recipient
-Session runs as that same Identity. The trusted service path supplies the sender Identity UID
-and an Environment name or UID. The [store](../controlplane/session_dispatcher/internal/store/mailbox.go)
-refuses a message without an Environment, and the
-[mailbox schema](../controlplane/session_dispatcher/migrations/00077_baseline.sql) requires its name.
+accepts messages only from Identity callers and rejects caller-supplied attribution. It takes
+the sender Identity from authentication. A direct caller must be an Environment workload, even
+when the recipient Session runs as that same Identity. A sender delegated through Actions
+carries no Environment. The [store](../controlplane/session_dispatcher/internal/store/mailbox.go)
+requires only the sender Identity UID and an idempotency key.
 
 - **Sender and receipts.** Within a Session mailbox, the sender Identity UID scopes
   the pending-message quota and idempotency key. An authorized retry from another Environment
@@ -351,12 +348,10 @@ refuses a message without an Environment, and the
   a receipt by message ID and sender Identity UID, independent of the sending Environment.
 - **Recipient.** The Session's execution Identity can send to itself without a grant.
   Other senders need a Session grant with `send_inbox_message` on the recipient's Identity.
-  Removing the sender owner check would expand admission even for self-mail. Decide who may
+  Removing the Environment check on direct callers would expand admission even for self-mail. Decide who may
   send to an unattached Session before changing these rules.
-- **Optional provenance rollout.** After the sender policy decision, relax the storage check
-  and both append paths together. Make the [CLI](../cli/internal/notifications/mailbox.go)
-  and [App](../frontend/notifications/notification_status.tsx) omit the Environment label
-  when absent. Keep caller-supplied attribution forbidden for Identity workloads.
+- **Optional provenance.** Make the [App](../frontend/notifications/notification_status.tsx)
+  omit the Environment label when absent.
 
 **History writers.** [Runtime ingress](../history_service/internal/ingress/ingress.go)
 takes the writer Identity from authentication and the execution Environment UID from the
@@ -422,7 +417,7 @@ Use the [component diagram](control_plane_components.md) to review proposed inte
   admission, wake policy and placement.
   Crossplane can submit declarations through the management API.
 - **Kubernetes backend inside the control plane.** Keep the reconciler as Go code with
-  direct Kubernetes clients. Management supplies pinned inputs from Environment records. It renders templates,
+  direct Kubernetes clients. Management supplies pinned inputs from Environment records. It renders their specs,
   manages Pods, VMs and claims, and interprets native watches. Preserve workload UIDs,
   attachments and resource readings for diagnosis. Expose guarantees to placement: a cold
   restart with retained disks cannot satisfy a requirement to preserve processes.
@@ -489,8 +484,6 @@ need that operation? Similarly, readiness can be learned from a reconnecting run
 attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
 The answers inform the API, table layout and owning service.
 
-Prefer **Environment** in the design and phase out “Environment” as terminology permits.
-
 **Decision, 2026-12-14.** Keep a named Environment that combines an acting Identity,
 compute configuration and references to [independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
 Releasing compute preserves the workspace and HarnessStore. See the
@@ -517,9 +510,9 @@ for a requested compute instance to start?
 
 **Proposal for replacing shared compute (2026-12-14).** Can [hosted Sessions](session_environment_model.md#session-relationships)
 resume on replacement compute using the Environment's Volume references and shared
-acting Identity? A provisioner could select a compatible template,
+acting Identity? A provisioner could select a compatible launch configuration,
 recheck the Identity UID and authorization, and issue a fresh workload credential for
-the replacement compute. Decide when a default template suffices and when the operator
+the replacement compute. Decide when a default configuration suffices and when the operator
 needs to pin one.
 
 Test this with two Sessions that share a harness store and wake simultaneously. Both
@@ -767,7 +760,7 @@ read the repository and send its finding back. A second worker shares the coordi
 but was given a different task. Which operations should succeed for each Identity, and who can
 explain a refusal? Repeat the walkthrough using an existing Session instead of a new Environment.
 
-- **Launch and assignment.** Who may spend the resources to start an Environment, choose its template
+- **Launch and assignment.** Who may spend the resources to start an Environment, choose its spec
   and select the worker's Identity and policy? Which permissions can a coordinator pass on, which
   require an operator, and can the worker delegate again? Distinguish what the worker may do from
   what the coordinator may do to that worker. Policy grants have an Identity as their subject;
@@ -874,10 +867,9 @@ Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
 [matching rules](../policy/SPEC.md#where-names-still-matter) to test these edges.
 
 - **Environment.** The [acting Identity](../controlplane/environments/internal/controller/identity.go)
-  needs both name and UID. [Template resolution](../controlplane/environments/internal/controller/controller.go)
-  uses UID. Keep display and watch routing separate from identity. A template UID
-  does not freeze content. Test a stopped Environment across template replacement and
-  [rename](https://github.com/agentydragon/ducktape/pull/20747).
+  is bound by UID alone, and the workload spec is stored on the Environment. Keep display
+  and watch routing separate from identity. Test a stopped Environment across the
+  [relay rename](https://github.com/agentydragon/ducktape/pull/20747).
 - **Policy catalog.** [Bindings](../policy/SPEC.md#reference-resolution) store UID-only
   subject and ordered PolicySet references. Egress rules look up credentials by
   name and check the UID. A credential's Secret may rotate under one name.
@@ -887,8 +879,6 @@ Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
   [EgressCredential deletion](../policy/internal/rpc/egress_credentials.go) also
   checks ownership and refuses managed credentials. Neither checks all referrers.
   Decide [refusal, cascade or dangling references](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does).
-  Preserve the documented `8eb639d` direct-reference rollback floor and check
-  later reader compatibility separately.
 - **Git declarations.** Choose per reference (operator, December 11). Default
   `IfNotPresent` pins once. Prefer `Always` where Git owns both ends and intends
   to follow replacement. A reconcile writing a new UID can reactivate access.
@@ -902,14 +892,13 @@ Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
   legacy unknowns visible in [cleanup previews](identity_ownership.md#three-delete-checks-that-disagree).
   [Mail](https://github.com/agentydragon/ducktape/pull/23558) pins sender Identity.
   See [current sender checks](#which-operations-assume-the-caller-runs-in-an-environment).
-  Decide whether trusted services must also supply the Environment UID. Never derive
-  historical UIDs from live names.
+  Never derive historical UIDs from live names.
 - **API and CLI.** Resolve names at the edges, display both and fence mutations
   by UID. Exercise [CLI creation](../cli/internal/session_dispatcher/session_dispatcher.go)
   with discovered and explicit `--environment-uid` and `--identity-uid` values.
-  Check `/sandboxes/:name` and `/identities/:name` across replacement.
-- **Kubernetes.** Remove namespace dependencies from `EnvironmentTarget`,
-  `DeleteIdentityRequest`, `PolicyResourceIdentity`, `WorkloadRegistrationOwner`
+  Check `/environments/:name` and `/identities/:name` across replacement.
+- **Kubernetes.** Remove namespace dependencies from `DeleteIdentityRequest`,
+  `PolicyResourceIdentity`, `WorkloadRegistrationOwner`
   and the [workload SVID](#where-does-workload-registration-end-and-provisioning-begin)
   for [cluster-free workflows](#what-agentplane-must-support). Backend resources
   may keep Kubernetes names. Test same-name ServiceAccount and Role reuse.
