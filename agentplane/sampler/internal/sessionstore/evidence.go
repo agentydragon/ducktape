@@ -11,6 +11,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -92,6 +93,8 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 	payloadMap, isMap := payload.(map[string]any)
 	if cellID, ok := payloadMap["cell_id"]; isMap && ok && cellID != nil && fmt.Sprint(cellID) != "" {
 		parent = fmt.Sprint(cellID)
+	} else if tool, ok := payload.(*intentrecord.ToolRequest); ok && tool.CellId != "" {
+		parent = tool.CellId
 	} else if conversation.Pending != nil && (kind == eventpb.ExecutionProgress_KIND_JAVASCRIPT || kind == eventpb.ExecutionProgress_KIND_EXECUTOR || kind == eventpb.ExecutionProgress_KIND_TOOL) {
 		parent = conversation.Pending.ID
 	} else if session.ActiveTurn != nil {

@@ -1660,6 +1660,11 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
         # Nested read evidence keeps digests, not the file's bytes.
         file_base64 = base64.b64encode(oversized.getvalue()).decode()
         assert not [intent for intent in await store.intents() if file_base64 in f"{intent.request}{intent.result}"]
+        assert not [
+            intent
+            for intent in await store.tool_intents()
+            if intent.result is not None and file_base64.encode() in intent.result.SerializeToString()
+        ]
         file_bytes = oversized.getvalue()
         assert not [
             intent

@@ -14,9 +14,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // CodeModeHost binds sampler ownership and tool execution to the shared host.
@@ -120,14 +122,10 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	}
 	cellID := session.CellHandle(invocation.CellID)
 	ctx = sessionstore.WithNestedCell(ctx, cellID)
-	requestJournal := map[string]any{
-		"cell_id":              cellID,
-		"runtime_tool_call_id": invocation.RuntimeToolCallID,
-		"tool_name":            invocation.ToolName,
-		"tool_kind":            invocation.ToolKind,
-		"input":                invocation.Input,
-	}
-	intent, err := r.store.RecordNested(ctx, r.owner, sessionstore.IntentTool, requestJournal)
+	intent, err := r.store.RecordToolIntent(ctx, r.owner, &intentrecord.ToolRequest{
+		CellId: string(cellID), RuntimeToolCallId: invocation.RuntimeToolCallID, ToolName: invocation.ToolName.Name,
+		ToolNamespace: invocation.ToolName.Namespace, ToolKind: invocation.ToolKind, Input: invocation.Input,
+	})
 	if err != nil {
 		return empty, empty, err
 	}
@@ -136,7 +134,7 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	}
 	if r.invokeTool == nil {
 		reply := codemode.DelegateResult{Status: "error", Message: "this tool requires an attached environment"}
-		if err := r.store.FinishNested(ctx, r.owner, intent, map[string]any{"error": reply.Message}); err != nil {
+		if err := r.store.FinishToolIntent(ctx, r.owner, intent, toolError(reply.Message)); err != nil {
 			return empty, empty, err
 		}
 		return reply, reply, nil
@@ -145,14 +143,12 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	var rejected *toolcontract.Rejection
 	if errors.As(err, &rejected) {
 		// A known rejection settles the nested intent before rejecting the host promise.
-		var evidence any = map[string]any{"error": rejected.Message}
+		evidence := toolError(rejected.Message)
 		var outcome *executor.ToolOutcomeError
 		if errors.As(err, &outcome) {
-			if evidence, err = outcome.Evidence(); err != nil {
-				return empty, empty, fmt.Errorf("encode executor failure evidence: %w", err)
-			}
+			evidence = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_ExecutionFailure{ExecutionFailure: outcome.Evidence()}}
 		}
-		if err := r.store.FinishNested(ctx, r.owner, intent, evidence); err != nil {
+		if err := r.store.FinishToolIntent(ctx, r.owner, intent, evidence); err != nil {
 			return empty, empty, err
 		}
 		reply := codemode.DelegateResult{Status: "error", Message: rejected.Message}
@@ -165,15 +161,21 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	if err != nil {
 		return empty, empty, err
 	}
-	evidence := encoded
+	evidence, stored := encoded, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: encoded}}
 	if viewed, ok := result.(*executor.ViewImageResult); ok {
-		evidence, err = json.Marshal(viewed.Evidence())
+		digest := viewed.Evidence()
+		evidence, err = protojson.MarshalOptions{UseProtoNames: true}.Marshal(digest)
 		if err != nil {
 			return empty, empty, err
 		}
+		stored = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_ViewedImage{ViewedImage: digest}}
 	}
-	if err := r.store.FinishNested(ctx, r.owner, intent, json.RawMessage(evidence)); err != nil {
+	if err := r.store.FinishToolIntent(ctx, r.owner, intent, stored); err != nil {
 		return empty, empty, err
 	}
 	return codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encoded}}, codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: evidence}}, nil
+}
+
+func toolError(message string) *intentrecord.ToolResult {
+	return &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Error{Error: message}}
 }

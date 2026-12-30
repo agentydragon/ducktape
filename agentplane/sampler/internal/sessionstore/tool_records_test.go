@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -75,14 +76,14 @@ func TestToolRecordsKeepAbsoluteOrdinalsAcrossRepeatedCompaction(t *testing.T) {
 			}
 			cellID := "fixture-live-cell"
 			// The delegate can run before the host acknowledges the start.
-			nested, err := store.RecordNested(WithNestedCell(ctx, cellID), owner, IntentTool, map[string]any{"tool_name": "fixture-tool"})
+			nested, err := store.RecordToolIntent(WithNestedCell(ctx, cellID), owner, &intentrecord.ToolRequest{ToolName: "fixture-tool"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := store.CellResult(WithCellCall(ctx, call.CallID, true), owner, cellID, executionstate.CellLive); err != nil {
 				t.Fatal(err)
 			}
-			if err := store.FinishNested(ctx, owner, nested, map[string]any{"result": "recorded"}); err != nil {
+			if err := store.FinishToolIntent(ctx, owner, nested, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: []byte(`"recorded"`)}}); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.FinishTool(ctx, owner, cellIntent, call, ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "yielded"}}}); err != nil {

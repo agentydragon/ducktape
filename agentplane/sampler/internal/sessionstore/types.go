@@ -295,8 +295,7 @@ type Session struct {
 	BlockedReason     *string
 }
 
-// IntentPayload is the stored input of a pending intent. Nested effects (RecordNested) keep
-// opaque protocol payloads and are not described by it.
+// IntentPayload is the stored input of a pending intent. Nested effects store their own request protos.
 type IntentPayload struct {
 	Kind PendingIntentKind `json:"kind"`
 	// Call is set for cell intents.

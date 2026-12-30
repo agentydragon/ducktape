@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
@@ -602,7 +603,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	cellID := "code-session:cell-1"
-	toolIntent, err := store.RecordNested(t.Context(), owner, IntentTool, map[string]any{"cell_id": cellID, "tool": "exec"})
+	toolIntent, err := store.RecordToolIntent(t.Context(), owner, &intentrecord.ToolRequest{CellId: cellID, ToolName: "exec"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -676,14 +677,15 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	}
 
 	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "remote effects may have occurred")
-	for _, intentID := range []string{cellIntent, toolIntent} {
-		result, err := intentResultForDB(t, store, intentID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result["status"] != "abandoned" || result["remote_outcome"] != "OUTCOME_UNKNOWN" || result["automatic_replay"] != false {
-			t.Fatalf("abandoned intent %s result=%v", intentID, result)
-		}
+	result, err := intentResultForDB(t, store, cellIntent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["status"] != "abandoned" || result["remote_outcome"] != "OUTCOME_UNKNOWN" || result["automatic_replay"] != false {
+		t.Fatalf("abandoned cell intent result=%v", result)
+	}
+	if toolResult := intentResultProtoForDB(t, store, toolIntent, &intentrecord.ToolResult{}); toolResult.GetAbandoned() == nil {
+		t.Fatalf("abandoned tool intent result=%v", toolResult)
 	}
 	assertAbandonedExecutorIntent(t, store, executorIntent)
 	var generation, epoch int
@@ -1353,7 +1355,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	if _, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell, Call: &toolCall}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	actionID, err := store.RecordNested(t.Context(), owner, IntentTool, map[string]any{"tool_name": map[string]string{"namespace": "fixture", "name": "send"}})
+	actionID, err := store.RecordToolIntent(t.Context(), owner, &intentrecord.ToolRequest{ToolName: "send", ToolNamespace: new("fixture")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1790,7 +1792,7 @@ func TestStoreBlockSettlesAtNextClaimOnlyWithoutOutsideEffects(t *testing.T) {
 			}
 		}},
 		{name: "unresolved tool intent", seed: func(t *testing.T, store *Store, _ *Session, owner Owner) {
-			if _, err := store.RecordNested(t.Context(), owner, IntentTool, map[string]any{"tool": "exec"}); err != nil {
+			if _, err := store.RecordToolIntent(t.Context(), owner, &intentrecord.ToolRequest{ToolName: "exec"}); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -2383,7 +2385,7 @@ func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 			}
 			switch uncertainty {
 			case "nested":
-				if _, err := store.RecordNested(t.Context(), owner, IntentTool, map[string]any{"name": "exec_command"}); err != nil {
+				if _, err := store.RecordToolIntent(t.Context(), owner, &intentrecord.ToolRequest{ToolName: "exec_command"}); err != nil {
 					t.Fatal(err)
 				}
 			case "cell":
@@ -2510,7 +2512,8 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	intentID, err := store.RecordNested(t.Context(), owner, IntentTool, map[string]any{"opaque_id": json.Number("9007199254740993"), "call": map[string]any{"call_id": "stored-call"}})
+	toolRequest := &intentrecord.ToolRequest{ToolName: "fixture-tool", Input: []byte(`{"opaque_id":9007199254740993}`)}
+	intentID, err := store.RecordToolIntent(t.Context(), owner, toolRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2560,13 +2563,13 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 			t.Fatalf("event %d changed during migration", i)
 		}
 	}
-	intent, err := intentRequestForDB(t, store, intentID)
-	if err != nil || intent["kind"] != "tool" {
-		t.Fatalf("intent lost: %v err=%v", intent, err)
+	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), intentID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	opaqueID, ok := intent["opaque_id"].(json.Number)
-	if !ok || opaqueID.String() != "9007199254740993" {
-		t.Fatalf("provider request number changed: %#v (%T)", intent["opaque_id"], intent["opaque_id"])
+	storedRequest := &intentrecord.ToolRequest{}
+	if err := proto.Unmarshal(intent.RequestProto, storedRequest); err != nil || !proto.Equal(storedRequest, toolRequest) {
+		t.Fatalf("tool intent request = %v, want %v; err=%v", storedRequest, toolRequest, err)
 	}
 	process, err := store.Process(t.Context(), owner, "stored-process")
 	if err != nil || !bytes.Equal(process.BufferedOutput, []byte("unread")) || process.AfterSequence == nil || *process.AfterSequence != 4 {
@@ -2592,28 +2595,25 @@ func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, e
 	return result, nil
 }
 
-func assertAbandonedExecutorIntent(t *testing.T, store *Store, id string) {
+// intentResultProtoForDB decodes intent id's binary result into result.
+func intentResultProtoForDB[M proto.Message](t *testing.T, store *Store, id string, result M) M {
 	t.Helper()
 	var wire []byte
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_intent WHERE id=$1`, id).Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
-	result := &executorintent.Result{}
 	if err := proto.Unmarshal(wire, result); err != nil {
 		t.Fatal(err)
 	}
+	return result
+}
+
+func assertAbandonedExecutorIntent(t *testing.T, store *Store, id string) {
+	t.Helper()
+	result := intentResultProtoForDB(t, store, id, &executorintent.Result{})
 	if result.GetOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN || result.GetAbandoned() == nil {
 		t.Fatalf("abandoned executor intent %s result=%v", id, result)
 	}
-}
-
-func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
-	t.Helper()
-	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), id)
-	if err != nil {
-		return nil, err
-	}
-	return decodeMap(intent.Request)
 }
 
 func TestDescribeRejectsMissingStoredSpec(t *testing.T) {

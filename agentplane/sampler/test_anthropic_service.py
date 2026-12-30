@@ -346,7 +346,7 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
             sampling_intents = await store.assert_abandoned_attempts(TURN_ID, "sampling", intents, count=3)
             for intent in sampling_intents:
                 assert_reconstructed_request(intent, body)
-            assert not any(intent.request.get("kind") == "tool" for intent in intents), (
+            assert not await store.tool_intents(), (
                 "partial tool arguments crossed the terminal provider-message boundary"
             )
             assert not any(item.get("role") == "assistant" for item in await store.transcript_items(SESSION_ID)), (

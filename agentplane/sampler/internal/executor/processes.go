@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
@@ -501,7 +502,7 @@ func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map
 		if process.Status == executionstate.ProcessExitedUnread || process.Status == executionstate.ProcessExited {
 			continue
 		}
-		intent, err := e.store.RecordNested(ctx, e.owner, sessionstore.IntentInterruptProcess, map[string]any{"session_id": process.ID})
+		intent, err := e.store.RecordProcessInterruptIntent(ctx, e.owner, &intentrecord.ProcessInterruptRequest{ProcessId: process.ID})
 		if err != nil {
 			return outcomes, err
 		}
@@ -514,10 +515,15 @@ func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map
 			result, readErr := e.readProcess(ctx, process.ID, 3000)
 			lock.Unlock()
 			if readErr == nil && result.exited {
-				outcomes[process.ID] = map[string]any{"exit_observed": true, "result": map[string]any{
-					"output": tooloutput.LossyUTF8(result.output.WithOmissionMarker()), "exit_code": result.exitCode,
-				}}
-				if err := e.store.FinishNested(ctx, e.owner, intent, outcomes[process.ID].(map[string]any)); err != nil {
+				output := tooloutput.LossyUTF8(result.output.WithOmissionMarker())
+				outcomes[process.ID] = map[string]any{"exit_observed": true, "result": map[string]any{"output": output, "exit_code": result.exitCode}}
+				exited := &intentrecord.ExitedProcess{Output: output}
+				if result.exitCode != nil {
+					exited.ExitCode = new(int32(*result.exitCode))
+				}
+				if err := e.store.FinishProcessInterruptIntent(ctx, e.owner, intent, &intentrecord.ProcessInterruptResult{
+					Outcome: &intentrecord.ProcessInterruptResult_Exited{Exited: exited},
+				}); err != nil {
 					return outcomes, err
 				}
 				continue

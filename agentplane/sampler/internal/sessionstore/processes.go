@@ -10,10 +10,12 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func (s *Store) RegisterProcess(ctx context.Context, owner Owner, processID string, tty bool) error {
@@ -521,9 +523,17 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 					return fmt.Errorf("intent %s has no effect kind", intent.ID)
 				}
 				kind := IntentKind(*intent.EffectKind)
-				if kind == IntentExecutor {
-					interrupted := &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Interrupted{Interrupted: &executorintent.Interrupted{}}}
-					if err := settleExecutorIntent(ctx, tx, intent.ID, interrupted); err != nil {
+				var interrupted proto.Message
+				switch kind {
+				case IntentExecutor:
+					interrupted = &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Interrupted{Interrupted: &executorintent.Interrupted{}}}
+				case IntentTool:
+					interrupted = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Interrupted{Interrupted: &intentrecord.Interrupted{}}}
+				case IntentInterruptProcess:
+					interrupted = &intentrecord.ProcessInterruptResult{Outcome: &intentrecord.ProcessInterruptResult_Interrupted{Interrupted: &intentrecord.Interrupted{}}}
+				}
+				if interrupted != nil {
+					if err := settleProtoIntent(ctx, tx, intent.ID, kind, interrupted); err != nil {
 						return err
 					}
 				} else if err := settleEffectResult(ctx, tx, intent.ID, kind, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
