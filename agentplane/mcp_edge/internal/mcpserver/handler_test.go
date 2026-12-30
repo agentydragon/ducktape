@@ -487,19 +487,19 @@ func answeredRequest(t *testing.T) *pb.ActionRequest {
 func TestHistoricalResultsWithoutCatalog(t *testing.T) {
 	server := &tools{} // No live catalog or Core connection.
 	request := answeredRequest(t)
-	request.Execution.McpResult = proto.Bool(true)
+	request.Execution.ResultFormat = pb.ResultFormat_RESULT_FORMAT_MCP_CALL_TOOL_RESULT
 	result, err := server.renderResult(t.Context(), request)
 	if err != nil || text(t, result) != "test answer" {
 		t.Fatalf("stored MCP result: %v, %v", result, err)
 	}
-	request.Execution.McpResult = proto.Bool(false)
+	request.Execution.ResultFormat = pb.ResultFormat_RESULT_FORMAT_STRUCTURED_OBJECT
 	for _, method := range []string{"", "/retired.Service/Read"} {
 		request.RpcMethod = method
 		result, err = server.renderResult(t.Context(), request)
 		if err != nil || result.StructuredContent == nil || text(t, result) == "test answer" {
 			t.Fatalf("structured result: %v, %v", result, err)
 		}
-		request.Execution.McpResult = nil
+		request.Execution.ResultFormat = pb.ResultFormat_RESULT_FORMAT_UNSPECIFIED
 	}
 	result, err = server.renderResult(t.Context(), testRequest(pb.ActionState_ACTION_STATE_CANCELLED))
 	if err != nil || !result.IsError {

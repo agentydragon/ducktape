@@ -169,10 +169,6 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 		return err
 	}
 	document := jsonParam(jsonValue(outcome.Result))
-	var mcpResult *bool
-	if outcome.State == ExecutionSucceeded {
-		mcpResult = &outcome.MCPResult
-	}
 	failure, err := encodeExecutionError(outcome.Error)
 	if err != nil {
 		return err
@@ -206,7 +202,7 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 			RequestID:    id,
 			State:        string(outcome.State),
 			ResultJson:   document,
-			McpResult:    mcpResult,
+			ResultFormat: int32(outcome.ResultFormat),
 			Failure:      failure,
 			CompletedAt:  completedAt,
 			ReconciledAt: reconciledAt,

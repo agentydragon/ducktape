@@ -99,6 +99,16 @@ func TestFailedResultRetainsExecutionErrorProtoJSON(t *testing.T) {
 	}
 }
 
+func TestUnknownFormatDoesNotFallBackToMethodOrCatalog(t *testing.T) {
+	request := &pb.ActionRequest{
+		Id: testRequestID, State: pb.ActionState_ACTION_STATE_SUCCEEDED, RpcMethod: "/test.Service/Read",
+		Execution: &pb.Execution{ResultFormat: 999, Result: structpb.NewStructValue(&structpb.Struct{})},
+	}
+	if _, err := Result(request, pb.ExecutorKind_EXECUTOR_KIND_GRPC, 0); err == nil {
+		t.Fatal("unknown result format accepted")
+	}
+}
+
 func TestServiceExecutorsReturnStructuredResults(t *testing.T) {
 	stored, err := structpb.NewValue(map[string]any{"answer": 42})
 	if err != nil {
@@ -108,7 +118,8 @@ func TestServiceExecutorsReturnStructuredResults(t *testing.T) {
 		pb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT,
 		pb.ExecutorKind_EXECUTOR_KIND_GRPC,
 	} {
-		result, err := succeededResult(stored, kind)
+		request := &pb.ActionRequest{Id: testRequestID, State: pb.ActionState_ACTION_STATE_SUCCEEDED, Execution: &pb.Execution{Result: stored}}
+		result, err := Result(request, kind, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

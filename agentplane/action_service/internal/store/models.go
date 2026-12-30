@@ -335,7 +335,7 @@ type Execution struct {
 	ID    uuid.UUID
 	State ExecutionState
 
-	MCPResult *bool
+	ResultFormat action_servicepb.ResultFormat
 	// Result is any JSON value; nil when there is none.
 	Result json.RawMessage
 	// Error is nil when there is none.
@@ -399,8 +399,8 @@ type ExecutionRequest struct {
 // ExecutionOutcome is the terminal outcome an executor delivers.
 type ExecutionOutcome struct {
 	// State is succeeded, failed, cancelled or execution_unknown.
-	State     ExecutionState
-	MCPResult bool
+	State        ExecutionState
+	ResultFormat action_servicepb.ResultFormat
 	// Result is any JSON value; nil or JSON null for none.
 	Result json.RawMessage
 	// Error is nil for none.

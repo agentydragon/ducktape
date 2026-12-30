@@ -649,6 +649,13 @@ enum PolicyKind {
   POLICY_KIND_CALLER_IDENTITY = 6;
 }
 
+enum ResultFormat {
+  // Legacy result or no successful result.
+  RESULT_FORMAT_UNSPECIFIED = 0;
+  RESULT_FORMAT_STRUCTURED_OBJECT = 1;
+  RESULT_FORMAT_MCP_CALL_TOOL_RESULT = 2;
+}
+
 // One attempt to run an allowed request. There is at most one: it is never replayed.
 message Execution {
   // UUID.
@@ -665,9 +672,7 @@ message Execution {
   google.protobuf.Timestamp completed_at = 7;
   // When a late authenticated completion settled an execution first reported unknown.
   google.protobuf.Timestamp reconciled_at = 8;
-  // True for an MCP CallToolResult envelope, false for structured content.
-  // Absent on legacy results and executions without a successful result.
-  optional bool mcp_result = 9;
+  ResultFormat result_format = 9;
 }
 
 // Why an Execution failed or has an unknown outcome.

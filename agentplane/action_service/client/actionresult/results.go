@@ -23,7 +23,7 @@ type requestState struct {
 func NeedsLegacyExecutor(request *pb.ActionRequest) bool {
 	execution := request.GetExecution()
 	return request.GetState() == pb.ActionState_ACTION_STATE_SUCCEEDED && execution.GetResult() != nil &&
-		execution.McpResult == nil && request.GetRpcMethod() == ""
+		execution.GetResultFormat() == pb.ResultFormat_RESULT_FORMAT_UNSPECIFIED && request.GetRpcMethod() == ""
 }
 
 // Result returns a request's outcome as the tool it ran would have answered: an MCP group's stored
@@ -44,17 +44,20 @@ func Result(request *pb.ActionRequest, executor pb.ExecutorKind, maxWaitSeconds 
 		if execution.GetResult() == nil {
 			return nil, fmt.Errorf("core answered succeeded request %s without a result", id)
 		}
-		isMCP := execution.GetMcpResult()
-		if NeedsLegacyExecutor(request) {
-			switch executor {
-			case pb.ExecutorKind_EXECUTOR_KIND_MCP:
-				isMCP = true
-			case pb.ExecutorKind_EXECUTOR_KIND_POD, pb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, pb.ExecutorKind_EXECUTOR_KIND_GRPC:
+		format := execution.GetResultFormat()
+		if format == pb.ResultFormat_RESULT_FORMAT_UNSPECIFIED {
+			switch {
+			case request.GetRpcMethod() != "":
+				format = pb.ResultFormat_RESULT_FORMAT_STRUCTURED_OBJECT
+			case executor == pb.ExecutorKind_EXECUTOR_KIND_MCP:
+				format = pb.ResultFormat_RESULT_FORMAT_MCP_CALL_TOOL_RESULT
+			case executor == pb.ExecutorKind_EXECUTOR_KIND_POD, executor == pb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, executor == pb.ExecutorKind_EXECUTOR_KIND_GRPC:
+				format = pb.ResultFormat_RESULT_FORMAT_STRUCTURED_OBJECT
 			default:
 				return nil, fmt.Errorf("core answered executor kind %v, outside the contract", executor)
 			}
 		}
-		return succeededResult(execution.GetResult(), isMCP)
+		return succeededResult(execution.GetResult(), format)
 	case pb.ActionState_ACTION_STATE_DECISION_PENDING:
 		return textResult(prefix+"is waiting for the operator's decision; nothing has run yet."+keepWaiting(id, maxWaitSeconds), stateView, false)
 	case pb.ActionState_ACTION_STATE_ALLOWED, pb.ActionState_ACTION_STATE_DISPATCHING, pb.ActionState_ACTION_STATE_RUNNING:
@@ -128,8 +131,9 @@ func keepWaiting(id uuid.UUID, maxWaitSeconds float64) string {
 		"waiting.", id, maxWaitSeconds)
 }
 
-func succeededResult(stored *structpb.Value, isMCP bool) (*mcp.CallToolResult, error) {
-	if isMCP {
+func succeededResult(stored *structpb.Value, format pb.ResultFormat) (*mcp.CallToolResult, error) {
+	switch format {
+	case pb.ResultFormat_RESULT_FORMAT_MCP_CALL_TOOL_RESULT:
 		document, err := protojson.Marshal(stored)
 		if err != nil {
 			return nil, fmt.Errorf("stored MCP result: %w", err)
@@ -139,10 +143,13 @@ func succeededResult(stored *structpb.Value, isMCP bool) (*mcp.CallToolResult, e
 			return nil, fmt.Errorf("stored MCP result: %w", err)
 		}
 		return &result, nil
+	case pb.ResultFormat_RESULT_FORMAT_STRUCTURED_OBJECT:
+		fields := stored.GetStructValue()
+		if fields == nil {
+			return nil, fmt.Errorf("stored structured result is not an object: %v", stored)
+		}
+		return StructuredResult(fields)
+	default:
+		return nil, fmt.Errorf("unknown stored result format %v", format)
 	}
-	fields := stored.GetStructValue()
-	if fields == nil {
-		return nil, fmt.Errorf("stored structured result is not an object: %v", stored)
-	}
-	return StructuredResult(fields)
 }

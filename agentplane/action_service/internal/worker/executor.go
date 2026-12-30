@@ -76,5 +76,5 @@ func Succeeded[T any](result T, err error) (store.ExecutionOutcome, error) {
 	if err != nil {
 		return store.ExecutionOutcome{}, err
 	}
-	return store.ExecutionOutcome{State: store.ExecutionSucceeded, Result: document}, nil
+	return store.ExecutionOutcome{State: store.ExecutionSucceeded, Result: document, ResultFormat: action_servicepb.ResultFormat_RESULT_FORMAT_STRUCTURED_OBJECT}, nil
 }
