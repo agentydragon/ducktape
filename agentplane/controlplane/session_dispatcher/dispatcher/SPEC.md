@@ -20,9 +20,8 @@ The database URL comes from the explicit runtime Secret input
   own SVID. Live credential and Identity UID resolution accepts standing credentials with no
   Environment or Pod, so no Environment attachment is required.
 - Request fields never assert caller identity. A service principal carries no fabricated account
-  UID or Pod, and certificate-plus-bearer authentication is refused. Historical Session and Dispatch
-  records attributed only to a ServiceAccount or a delegated Identity stay readable as unattributed
-  and cannot wake.
+  UID or Pod, and certificate-plus-bearer authentication is refused. Every Session and Dispatch record
+  names its creator or actor; a read refuses a row that names neither.
 - Creator/broker identity is retained for provenance, not Session ownership. The exact Identity
   creator may recover only its matching `CreateSession` receipt; that narrow retry authority does not
   grant `GetSession`, command, cancellation or watch access to the resulting Session.
@@ -309,7 +308,7 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   quiescence and Runtime's admission barrier remain separate.
 - Automatic wake is attempted only when the live Environment has `spec.wakeOnSend: true`. The shared lifecycle service
   rechecks the target UID and retained caller: for an Identity caller, that the Environment acts as that live
-  Identity incarnation under its current `resumePolicy`; an unattributed row is never authorized.
+  Identity incarnation under its current `resumePolicy`.
   `wake_service_callers` is an automatic-only broker grant. An Action-attributed row is assessed
   as its verified service actor through the Dispatcher's exact service broker grant; its effective Identity
   remains in the row attribution for Session authority. These grants do not authorize explicit resume or
