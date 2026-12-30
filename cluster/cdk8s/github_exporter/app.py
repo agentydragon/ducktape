@@ -222,9 +222,7 @@ def _kube_service(chart: Chart, service: ServiceRef) -> None:
     )
 
 
-def _service_monitor(
-    chart: Chart, app: str, labels: dict[str, str], endpoint: ServiceMonitorSpecEndpoints
-) -> None:
+def _service_monitor(chart: Chart, app: str, labels: dict[str, str], endpoint: ServiceMonitorSpecEndpoints) -> None:
     ServiceMonitor(
         chart,
         f"{app}-monitor",

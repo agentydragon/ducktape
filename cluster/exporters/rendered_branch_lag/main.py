@@ -94,9 +94,7 @@ async def _get(client: httpx.AsyncClient, settings: Settings, path: str, **param
 
 
 async def query_lag(client: httpx.AsyncClient, settings: Settings) -> Lag:
-    rendered = await _get(
-        client, settings, "commits", sha=settings.rendered_branch, per_page=_RENDERED_COMMITS_PAGE
-    )
+    rendered = await _get(client, settings, "commits", sha=settings.rendered_branch, per_page=_RENDERED_COMMITS_PAGE)
     sources = (_TRAILER_RE.search(commit["commit"]["message"]) for commit in rendered.json())
     source = next((match.group(1) for match in sources if match is not None), None)
     if source is None:
@@ -111,9 +109,7 @@ async def query_lag(client: httpx.AsyncClient, settings: Settings) -> Lag:
     commits = comparison["commits"]
     return Lag(
         unrendered_commits=comparison["ahead_by"],
-        oldest_unrendered_at=(
-            datetime.fromisoformat(commits[0]["commit"]["committer"]["date"]) if commits else None
-        ),
+        oldest_unrendered_at=(datetime.fromisoformat(commits[0]["commit"]["committer"]["date"]) if commits else None),
     )
 
 

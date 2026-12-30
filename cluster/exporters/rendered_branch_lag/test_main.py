@@ -35,6 +35,7 @@ def _github_time(timestamp: int) -> str:
 def _scrape(rendered: list[dict[str, object]], *, unrendered_ages: list[int]) -> httpx.Response:
     """Scrape with `rendered` as the rendered branch's newest commits and one unrendered source
     commit per age in seconds, oldest first."""
+
     def github(request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == f"Bearer {_SETTINGS.token}"
         if request.url.path == "/repos/fake-owner/fake-repo/commits":
@@ -46,7 +47,9 @@ def _scrape(rendered: list[dict[str, object]], *, unrendered_ages: list[int]) ->
             200,
             json={
                 "ahead_by": len(unrendered_ages),
-                "commits": [{"commit": {"committer": {"date": _github_time(_NOW - age)}}} for age in unrendered_ages[:1]],
+                "commits": [
+                    {"commit": {"committer": {"date": _github_time(_NOW - age)}}} for age in unrendered_ages[:1]
+                ],
             },
         )
 
