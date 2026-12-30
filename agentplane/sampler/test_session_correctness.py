@@ -507,8 +507,8 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
     assert (tmp_path / "fault-marker").read_text() == "x"
     assert (tmp_path / "continued-marker").read_text() == "y"
     await assert_process_abandoned(store, find_started_process_id(proxy, lost_output))
-    intents = await store.intents()
-    assert any(intent.id == failure["intent_id"] and intent.result is not None for intent in intents)
+    executor_intents = await store.executor_intents()
+    assert any(intent.id == failure["intent_id"] and intent.result is not None for intent in executor_intents)
     await assert_all_intents_settled(store)
 
 
