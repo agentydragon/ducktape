@@ -33,6 +33,10 @@ _ENVIRONMENT_PACKAGES = {
     "node": [],
 }
 
+# A test's time limit in ms. Vitest's 5 s default is wall-clock, so it also fails a DOM test that is still
+# working on a busy executor. The Bazel test timeout bounds the whole file.
+_TEST_TIMEOUT_MS = 30000
+
 def vitest_config(name, environment, setup_files = [], data = []):
     """The vitest config shared by a package's specs, generated, and what running them needs.
 
@@ -49,7 +53,7 @@ def vitest_config(name, environment, setup_files = [], data = []):
     if environment not in _ENVIRONMENT_PACKAGES:
         fail("%s: environment must be one of %s, got %r" % (name, sorted(_ENVIRONMENT_PACKAGES), environment))
 
-    test = {"environment": environment, "include": ["**/*.test.js"]}
+    test = {"environment": environment, "include": ["**/*.test.js"], "testTimeout": _TEST_TIMEOUT_MS}
     if setup_files:
         setup_paths = []
         package = native.package_name()
