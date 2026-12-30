@@ -874,6 +874,7 @@ flowchart LR
     SERVICE_CALLER_METHOD_MAP -. related service grants for both authorities .-> ACTION_GRPC_BRIDGE_THIN
     AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
     OWN_IDENTITY_DIRECT_RPC_DESIGN[Decision, unscheduled: own-Identity RPCs without the Action Service]
+    AGENT_THREAD_LIFECYCLE[Unscheduled: agents create, close and leave Threads]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -1097,6 +1098,22 @@ Service-authority Actions and outside integrations stay on the Action Service.
 
 **Question for review:** which own-Identity calls, if any, should skip the Action Service.
 **Recommendation:** none yet; first list what agents and the App lose without the ActionRequest.
+
+#### `AGENT_THREAD_LIFECYCLE` — agents create, close and leave Threads
+
+**Unscheduled; operator, 2026-12-30.** `CreateThread`, `SetThreadClosed` and `RevokeParticipant`
+stay operator-only for now. The operator wants to "consider experimenting with giving those
+permissions to agents at some point later". Agents already post in Threads they belong to.
+
+- **Own Threads:** create a Thread naming the caller as its agent, close or reopen Threads it
+  belongs to, revoke only its own membership.
+- **Create only:** closing, reopening and revoking stay operator-only.
+- **Own plus Session create grant:** also create Threads for, and revoke, an Identity the caller
+  holds `session_access.create` on.
+
+Revocation can't be undone, so every option limits it to the caller's own membership. Each method
+needs its `action` annotation and a membership check in its handler; the Thread Service's
+`caller()` already tells the operator from an Identity.
 
 ### `ENVIRONMENT_BULK_DELETE` — delete selected Environments
 
