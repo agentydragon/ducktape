@@ -105,16 +105,25 @@ func TestReflectedActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refresh := func() *rpctool.Read {
+	refresh := func() *rpctool.Tool {
 		t.Helper()
 		if err := reads.Refresh(t.Context(), "inventory"); err != nil {
 			t.Fatal(err)
 		}
-		got := reads.Reads()
-		if len(got) != 1 || got[0].Name != "ReadItem" {
-			t.Fatalf("unexpected read catalog: %v", got)
+		got := reads.Tools()
+		var read, write *rpctool.Tool
+		for _, tool := range got {
+			switch tool.Name {
+			case "ReadItem":
+				read = tool
+			case "PutItem":
+				write = tool
+			}
 		}
-		return got[0]
+		if read == nil || !read.Read || (!peer.upgraded.Load() && len(got) != 1) || (peer.upgraded.Load() && (len(got) != 2 || write == nil || write.Read)) {
+			t.Fatalf("unexpected tool catalog: %v", got)
+		}
+		return read
 	}
 	original := refresh()
 	peer.upgraded.Store(true)
