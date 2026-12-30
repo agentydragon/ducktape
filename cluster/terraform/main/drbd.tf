@@ -30,11 +30,6 @@ locals {
   }
 }
 
-moved {
-  from = talos_image_factory_schematic.drbd_canary
-  to   = talos_image_factory_schematic.drbd
-}
-
 resource "talos_image_factory_schematic" "drbd" {
   schematic = yamlencode(merge(local.drbd_base_schematic, {
     customization = merge(local.drbd_base_schematic.customization, {

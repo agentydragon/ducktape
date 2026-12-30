@@ -101,9 +101,8 @@ offline `atlas`).
 If `atlas`/Proxmox is offline during a control-plane migration, use targeted
 plans for OVH only and leave Proxmox-managed resources in state. Once
 Proxmox is reachable again, run a reviewed full plan from `cluster/terraform/main`
-to converge the now-empty `local.proxmox_nodes` map, destroy
-`proxmox_virtual_environment_vm.talos["pve_cp0"]`, and prune the retired local
-Nebula identity files once no surviving node configuration refers to them.
+to converge the Proxmox-managed resources, and prune the retired local Nebula
+identity files once no surviving node configuration refers to them.
 
 ## 4. Verify
 
