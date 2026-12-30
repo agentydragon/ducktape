@@ -1,0 +1,297 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    description: SSH MCP backend; private keys stay in this namespace.
+  labels:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    name: ssh-mcp
+  name: ssh-mcp
+spec: {}
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: ssh-mcp-bearer
+  namespace: ssh-mcp
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ssh-mcp-bearer
+  namespace: ssh-mcp
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: ssh-mcp-bearer
+  refreshPolicy: CreatedOnce
+  target:
+    creationPolicy: Owner
+    name: ssh-mcp-bearer
+    template:
+      data:
+        bearer-token: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config
+  namespace: ssh-mcp
+data:
+  known_hosts: |
+    wyrm2.nebula.allegedly.works ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAwoT0hzkNNzOUjFqb1g7jKQ3phR5XmPU5R52hfFCJZ
+    rugged.nebula.allegedly.works ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA5khWiTDnTSkz83F+0JwYIOOT+QpV0/u3cc02L5LLFm
+    atlas.nebula.allegedly.works ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINI/boyFdYuUJYBF4mnkK4O8/YcSfhZUSaUx1Mhdis+G
+    192.168.1.100 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDJKANlp+W5MVndg58Qaf78yjTCJydv9S+D2Xx2p3wbX+143lJ7plTW87NTj87gQ6NV/ZaEAE6eHL2HH53m+yG8bc7DSwfrD12OJU5M6y8b+KZY/6johBx7geWp7BL1VsigZV2hncHCrcIP+I85wFw1Z3kFj2VZvoCOAnEaVrJ6PbS/AKJ2yKhdaS74E4R+ke0rD6wdfRikCwOnB/XSpY82OZKm/N0io0/dDSE8A96pcDPjh/AuIQOu8j+XDiziLmVX/crJiZSPagN3ei7F6Zxs9pau3BukreByEoy83iDFtDP7uxPs704PDUKcbmvq8/CzcYg4Q5TOgXquCAYcWgsN
+  settings.yaml: |
+    known_hosts_file: /etc/ssh-mcp/known_hosts
+    targets:
+      - host: wyrm2.nebula.allegedly.works
+        user: agentydragon
+        identity_file: /etc/ssh-mcp/keys/wyrm2-agentydragon
+        port: 22
+      - host: wyrm2.nebula.allegedly.works
+        user: root
+        identity_file: /etc/ssh-mcp/keys/wyrm2-root
+        port: 22
+      - host: rugged.nebula.allegedly.works
+        user: agentydragon
+        identity_file: /etc/ssh-mcp/keys/rugged-agentydragon
+        port: 22
+      - host: rugged.nebula.allegedly.works
+        user: root
+        identity_file: /etc/ssh-mcp/keys/rugged-root
+        port: 22
+      - host: atlas.nebula.allegedly.works
+        user: root
+        identity_file: /etc/ssh-mcp/keys-atlas/atlas-root
+        port: 22
+      - host: atlas.nebula.allegedly.works
+        user: agentydragon
+        identity_file: /etc/ssh-mcp/keys-atlas/atlas-agentydragon
+        port: 22
+      - host: 192.168.1.100
+        user: agentplane
+        identity_file: /etc/ssh-mcp/keys-agentplane/home-switch-agentplane
+        port: 22
+    command_timeout_seconds: 300
+    connect_timeout_seconds: 10
+    output_limit_bytes: 65536
+    max_concurrent_executions: 4
+immutable: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "server", "controlledValues": "RequestsOnly", "minAllowed": {"memory": "144Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
+    goldilocks.fairwinds.com/vpa-update-mode: initial
+  labels:
+    app.kubernetes.io/name: ssh-mcp
+  name: ssh-mcp
+  namespace: ssh-mcp
+spec:
+  minReadySeconds: 0
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ssh-mcp
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ssh-mcp
+        cdk8s.io/metadata.addr: ssh-mcp-deployment-c8374da3
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: SSH_MCP_CONFIG_FILE
+              value: /etc/ssh-mcp/settings.yaml
+            - name: SSH_MCP_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: bearer-token
+                  name: ssh-mcp-bearer
+            - name: SSH_MCP_HOST
+              value: 0.0.0.0
+            - name: SSH_MCP_PORT
+              value: "8080"
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/ssh-mcp:unset
+          imagePullPolicy: Always
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /healthz
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          name: server
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /healthz
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+          volumeMounts:
+            - mountPath: /etc/ssh-mcp
+              name: configmap-config
+              readOnly: true
+            - mountPath: /etc/ssh-mcp/keys
+              name: keys
+              readOnly: true
+            - mountPath: /etc/ssh-mcp/keys-atlas
+              name: keys-atlas
+              readOnly: true
+            - mountPath: /etc/ssh-mcp/keys-agentplane
+              name: keys-agentplane
+              readOnly: true
+      dnsPolicy: ClusterFirst
+      enableServiceLinks: false
+      hostAliases:
+        - hostnames:
+            - wyrm2.nebula.allegedly.works
+          ip: 10.42.0.20
+        - hostnames:
+            - rugged.nebula.allegedly.works
+          ip: 10.42.0.30
+        - hostnames:
+            - atlas.nebula.allegedly.works
+          ip: 10.42.0.5
+      hostNetwork: false
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      nodeSelector:
+        topology.kubernetes.io/zone: home-lan
+      restartPolicy: Always
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      setHostnameAsFQDN: false
+      shareProcessNamespace: false
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - configMap:
+            name: config
+          name: configmap-config
+        - name: keys
+          secret:
+            optional: true
+            secretName: ssh-mcp-keys
+        - name: keys-atlas
+          secret:
+            optional: true
+            secretName: ssh-mcp-keys-atlas
+        - name: keys-agentplane
+          secret:
+            optional: true
+            secretName: ssh-mcp-keys-agentplane
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ssh-mcp
+  namespace: ssh-mcp
+spec:
+  externalIPs: []
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    cdk8s.io/metadata.addr: ssh-mcp-deployment-c8374da3
+  type: ClusterIP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ssh-mcp
+  namespace: ssh-mcp
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
+    - toCIDR:
+        - 10.42.0.5/32
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
+    - toCIDR:
+        - 192.168.1.100/32
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: ssh-mcp
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: actions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

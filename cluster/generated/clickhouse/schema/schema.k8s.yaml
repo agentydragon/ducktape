@@ -1,0 +1,90 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: Bootstraps the langfuse and aiquota databases with ClickHouse distributed DDL. Table/view schema inside each database is owned by its app.
+  labels:
+    app.kubernetes.io/component: schema
+    app.kubernetes.io/instance: clickhouse
+    app.kubernetes.io/name: clickhouse-schema
+  name: clickhouse-aiquota-schema-v13
+  namespace: clickhouse
+spec:
+  activeDeadlineSeconds: 1200
+  backoffLimit: 60
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: schema
+        app.kubernetes.io/instance: clickhouse
+        app.kubernetes.io/name: clickhouse-schema
+        cdk8s.io/metadata.addr: clickhouse-schema-job-c89d9b03
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - --host=clickhouse.clickhouse.svc
+            - --port=9000
+            - --connect_timeout=10
+            - --receive_timeout=60
+            - --multiquery
+            - --queries-file=/schema/schema.sql
+          command:
+            - clickhouse-client
+          env:
+            - name: CLICKHOUSE_USER
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: clickhouse-admin-credentials
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: clickhouse-admin-credentials
+            - name: HOME
+              value: /tmp
+          image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
+          imagePullPolicy: IfNotPresent
+          name: schema
+          resources:
+            limits:
+              cpu: 250m
+              memory: 1024Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - mountPath: /schema
+              name: schema
+              readOnly: true
+            - mountPath: /tmp
+              name: tmp
+      dnsPolicy: ClusterFirst
+      enableServiceLinks: false
+      hostNetwork: false
+      restartPolicy: OnFailure
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsGroup: 101
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile:
+          type: RuntimeDefault
+      setHostnameAsFQDN: false
+      shareProcessNamespace: false
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - configMap:
+            name: clickhouse-aiquota-schema
+          name: schema
+        - emptyDir: {}
+          name: tmp

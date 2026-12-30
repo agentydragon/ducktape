@@ -1,0 +1,129 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    description: Read-only queue observation from BuildBuddy's SearchInvocation, GetExecution, and SearchExecution RPCs. Uses the existing executor API key and has no Kubernetes API access.
+  labels:
+    app.kubernetes.io/name: buildbuddy-queue-observer
+  name: buildbuddy-queue-observer
+  namespace: buildbuddy-executor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: buildbuddy-queue-observer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: buildbuddy-queue-observer
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: BUILDBUDDY_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-key
+                  name: buildbuddy-api-key
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/buildbuddy-queue-observer:unset
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 20
+          name: observer
+          ports:
+            - containerPort: 8080
+              name: metrics
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      securityContext:
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: buildbuddy-queue-observer
+  name: buildbuddy-queue-observer
+  namespace: buildbuddy-executor
+spec:
+  ports:
+    - name: metrics
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: buildbuddy-queue-observer
+  type: ClusterIP
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: buildbuddy-queue-observer
+  namespace: buildbuddy-executor
+spec:
+  endpoints:
+    - interval: 15s
+      port: metrics
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: buildbuddy-queue-observer
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  annotations:
+    description: Allows DNS lookup of app.buildbuddy.io and HTTPS only to app.buildbuddy.io:443. Ingress is denied except node-local health checks and metrics scraping.
+  name: buildbuddy-queue-observer
+  namespace: buildbuddy-executor
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchName: app.buildbuddy.io
+    - toFQDNs:
+        - matchName: app.buildbuddy.io
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+          serverNames:
+            - app.buildbuddy.io
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: buildbuddy-queue-observer
+  ingress:
+    - {}

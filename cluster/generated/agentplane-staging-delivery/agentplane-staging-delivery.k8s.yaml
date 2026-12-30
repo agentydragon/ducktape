@@ -1,0 +1,984 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: controlplane
+  namespace: agentplane-staging
+automountServiceAccountToken: false
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: controlplane-workload
+  namespace: agentplane-staging
+spec:
+  duration: 24h
+  issuerRef:
+    kind: ClusterIssuer
+    name: agentplane-workload
+  privateKey:
+    algorithm: ECDSA
+    rotationPolicy: Always
+    size: 256
+  renewBefore: 8h
+  secretName: controlplane-workload-tls
+  uris:
+    - spiffe://agentplane/session-dispatcher
+  usages:
+    - digital signature
+    - client auth
+    - server auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: controlplane-client-workload
+  namespace: agentplane-staging
+spec:
+  duration: 24h
+  issuerRef:
+    kind: ClusterIssuer
+    name: agentplane-workload
+  privateKey:
+    algorithm: ECDSA
+    rotationPolicy: Always
+    size: 256
+  renewBefore: 8h
+  secretName: controlplane-client-workload-tls
+  uris:
+    - spiffe://agentplane/sessions
+  usages:
+    - digital signature
+    - client auth
+    - server auth
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: controlplane
+  name: controlplane
+  namespace: agentplane-staging
+spec:
+  minReadySeconds: 5
+  progressDeadlineSeconds: 600
+  replicas: 2
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      cdk8s.io/metadata.addr: agentplane-runner-gateway-controlplane-deployment-c87ad4b7
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        agentplane.io/otel-class: service
+        agentplane.io/otel-emitter: "true"
+        app.kubernetes.io/name: controlplane
+        cdk8s.io/metadata.addr: agentplane-runner-gateway-controlplane-deployment-c87ad4b7
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - env:
+            - name: AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: postgres-session-dispatcher
+            - name: OTEL_SERVICE_NAME
+              value: runner-gateway
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://alloy.monitoring.svc.cluster.local:4317
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_always_on
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: cumulative
+            - name: GOMEMLIMIT
+              value: 819MiB
+            - name: AGENTPLANE_ENVIRONMENTS_CONFIG_FILE
+              value: /etc/agentplane-environments/config.yaml
+            - name: AGENTPLANE_SESSIONS_CONFIG_FILE
+              value: /etc/agentplane-sessions/settings/settings.yaml
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            exec:
+              command:
+                - /healthprobe
+                - --target
+                - 127.0.0.1:8080
+                - --ca-file
+                - /run/agentplane/workload-trust/ca-certificates.crt
+                - --server-uri
+                - spiffe://agentplane/session-dispatcher
+            failureThreshold: 3
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+          name: controlplane
+          ports:
+            - containerPort: 8080
+              name: grpc
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+                - /healthprobe
+                - --target
+                - 127.0.0.1:8080
+                - --ca-file
+                - /run/agentplane/workload-trust/ca-certificates.crt
+                - --server-uri
+                - spiffe://agentplane/session-dispatcher
+            failureThreshold: 3
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            limits:
+              memory: 1024Mi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: true
+          startupProbe:
+            exec:
+              command:
+                - /healthprobe
+                - --target
+                - 127.0.0.1:8080
+                - --ca-file
+                - /run/agentplane/workload-trust/ca-certificates.crt
+                - --server-uri
+                - spiffe://agentplane/session-dispatcher
+            failureThreshold: 60
+            initialDelaySeconds: 0
+            periodSeconds: 5
+            timeoutSeconds: 5
+          volumeMounts:
+            - mountPath: /run/agentplane/environments-client-tls
+              name: environments-client-workload-tls
+              readOnly: true
+            - mountPath: /run/agentplane/environments-runtime-proxy-client-tls
+              name: environments-runtime-proxy-client-workload-tls
+              readOnly: true
+            - mountPath: /etc/agentplane-environments
+              name: configmap-controlplane-environments-settings
+              readOnly: true
+            - mountPath: /run/agentplane/workload-tls
+              name: workload-tls
+              readOnly: true
+            - mountPath: /run/agentplane/workload-trust
+              name: workload-trust
+              readOnly: true
+            - mountPath: /run/agentplane/controlplane-client-tls
+              name: controlplane-client-workload-tls
+              readOnly: true
+            - mountPath: /etc/agentplane-sessions/settings
+              name: configmap-controlplane-settings
+              readOnly: true
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Always
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: Always
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: controlplane
+      setHostnameAsFQDN: false
+      shareProcessNamespace: false
+      terminationGracePeriodSeconds: 60
+      topologySpreadConstraints:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: controlplane
+          matchLabelKeys:
+            - pod-template-hash
+          maxSkew: 1
+          minDomains: 2
+          nodeTaintsPolicy: Honor
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+      volumes:
+        - name: environments-client-workload-tls
+          secret:
+            secretName: environments-client-workload-tls
+        - name: environments-runtime-proxy-client-workload-tls
+          secret:
+            secretName: environments-runtime-proxy-client-workload-tls
+        - configMap:
+            name: controlplane-environments-settings
+          name: configmap-controlplane-environments-settings
+        - name: workload-tls
+          secret:
+            secretName: controlplane-workload-tls
+        - configMap:
+            name: agentplane-workload-ca-bundle
+          name: workload-trust
+        - name: controlplane-client-workload-tls
+          secret:
+            secretName: controlplane-client-workload-tls
+        - configMap:
+            name: controlplane-settings
+          name: configmap-controlplane-settings
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: controlplane
+  namespace: agentplane-staging
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: controlplane
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: controlplane-controller
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - pods/proxy
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - persistentvolumeclaims
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachines
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachineinstances
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: controlplane-controller
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: controlplane-controller
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: controlplane
+    namespace: agentplane-staging
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: controlplane-environments-settings
+  namespace: agentplane-staging
+data:
+  config.yaml: |
+    runner_gateway_tls:
+      ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+      server_uri: spiffe://agentplane/session-dispatcher
+      cert_file: /run/agentplane/environments-client-tls/tls.crt
+      key_file: /run/agentplane/environments-client-tls/tls.key
+      client_uri: spiffe://agentplane/sandbox-controller
+    runner_security:
+      mtls:
+        cert_file: /run/agentplane/environments-client-tls/tls.crt
+        key_file: /run/agentplane/environments-client-tls/tls.key
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    environment_service:
+      policy_namespace: agentplane-staging
+      service_readers:
+        - spiffe://agentplane/actions
+        - spiffe://agentplane/app
+        - spiffe://agentplane/policy-controller
+        - spiffe://agentplane/sessions
+      service_managers:
+        - spiffe://agentplane/app
+      service_operators:
+        - spiffe://agentplane/actions
+        - spiffe://agentplane/app
+      wake_service_callers:
+        - spiffe://agentplane/actions
+        - spiffe://agentplane/app
+        - spiffe://agentplane/sessions
+      wake_executors:
+        - spiffe://agentplane/sessions
+      service_delegation:
+        actors:
+          - spiffe_id: spiffe://agentplane/actions
+        methods:
+          - /agentplane.environments.v1.EnvironmentService/WatchEnvironment
+      runtime_proxy:
+        runner_security:
+          mtls:
+            cert_file: /run/agentplane/environments-runtime-proxy-client-tls/tls.crt
+            key_file: /run/agentplane/environments-runtime-proxy-client-tls/tls.key
+            ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        controller_callers:
+          - spiffe://agentplane/sandbox-controller
+      resource_metrics:
+        url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
+        request_timeout: 3s
+        max_sample_age: 150s
+      runtime_catalog:
+        models:
+          models:
+            - model: antigravity/ant-messages/claude-opus-4-6-thinking
+              display_name: Claude Opus 4.6 (Thinking)
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+            - model: antigravity/ant-messages/claude-sonnet-4-6
+              display_name: Claude Sonnet 4.6 (Thinking)
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+            - model: antigravity/ant-messages/gemini-3-flash
+              display_name: Gemini 3 Flash
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+            - model: antigravity/ant-messages/gemini-3.5-flash-lite
+              display_name: Gemini 3.5 Flash-Lite
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+            - model: antigravity/ant-messages/gemini-3.8-flash-high
+              display_name: Gemini 3.8 Flash (High)
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+            - model: chatgpt-sub/oai-responses/gpt-6-luna
+              display_name: GPT-6 Luna
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: chatgpt-sub/oai-responses/gpt-6.2-sol
+              display_name: GPT-6.2 Sol
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: chatgpt-sub/oai-responses/gpt-6.1-terra
+              display_name: GPT-6.1 Terra
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: chatgpt-sub/oai-responses/gpt-6.3-astra
+              display_name: GPT-6.3 Astra
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: openai/oai-responses/gpt-6.2-astra
+              display_name: GPT-6.2 Astra
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: openai/oai-responses/gpt-6.2-sol
+              display_name: GPT-6.2 Sol
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: openai/oai-responses/gpt-6.1-terra
+              display_name: GPT-6.1 Terra
+              reasoning_efforts:
+                - none
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: openai/oai-responses/gpt-6-luna
+              display_name: GPT-6 Luna
+              reasoning_efforts:
+                - none
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: anthropic-api/ant-messages/claude-opus-5-5
+              display_name: Opus 5.5
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: anthropic-api/ant-messages/claude-sonnet-5-5
+              display_name: Sonnet 5.5
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: anthropic-api/ant-messages/claude-haiku-5-5
+              display_name: Haiku 5.5
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: anthropic-api/ant-messages/claude-fable-5-2
+              display_name: Fable 5.2
+              reasoning_efforts:
+                - low
+                - medium
+                - high
+                - xhigh
+                - max
+            - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+              display_name: Muse Glimmer 1.5 30B NVFP4 (1M) Chat Completions
+              reasoning_efforts:
+                - high
+                - low
+              default_reasoning_effort: high
+            - model: basalt/oai-chat/mistral-5-nano-mxfp4-1m
+              display_name: Mistral 5 Nano Preview MXFP4 (1M) Chat Completions
+              reasoning_efforts:
+                - high
+              default_reasoning_effort: high
+            - model: basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+              display_name: Qwen4 35B-A3B Abliterated NVFP4 (1M) Chat Completions
+              reasoning_efforts:
+                - high
+              default_reasoning_effort: high
+          harnesses:
+            HARNESS_CENTRAL_SAMPLER:
+              - chatgpt-sub/oai-responses/gpt-6-luna
+              - chatgpt-sub/oai-responses/gpt-6.2-sol
+              - chatgpt-sub/oai-responses/gpt-6.1-terra
+              - chatgpt-sub/oai-responses/gpt-6.3-astra
+              - openai/oai-responses/gpt-6.2-astra
+              - openai/oai-responses/gpt-6.2-sol
+              - openai/oai-responses/gpt-6.1-terra
+              - openai/oai-responses/gpt-6-luna
+              - antigravity/ant-messages/claude-opus-4-6-thinking
+              - antigravity/ant-messages/claude-sonnet-4-6
+              - antigravity/ant-messages/gemini-3-flash
+              - antigravity/ant-messages/gemini-3.5-flash-lite
+              - antigravity/ant-messages/gemini-3.8-flash-high
+              - anthropic-api/ant-messages/claude-opus-5-5
+              - anthropic-api/ant-messages/claude-sonnet-5-5
+              - anthropic-api/ant-messages/claude-haiku-5-5
+              - anthropic-api/ant-messages/claude-fable-5-2
+              - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+              - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+              - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+            HARNESS_CLAUDE:
+              - antigravity/ant-messages/claude-opus-4-6-thinking
+              - antigravity/ant-messages/claude-sonnet-4-6
+              - antigravity/ant-messages/gemini-3-flash
+              - antigravity/ant-messages/gemini-3.5-flash-lite
+              - antigravity/ant-messages/gemini-3.8-flash-high
+            HARNESS_CODEX:
+              - chatgpt-sub/oai-responses/gpt-6-luna
+              - chatgpt-sub/oai-responses/gpt-6.2-sol
+              - chatgpt-sub/oai-responses/gpt-6.1-terra
+              - chatgpt-sub/oai-responses/gpt-6.3-astra
+              - openai/oai-responses/gpt-6.2-astra
+              - openai/oai-responses/gpt-6.2-sol
+              - openai/oai-responses/gpt-6.1-terra
+              - openai/oai-responses/gpt-6-luna
+              - antigravity/ant-messages/claude-opus-4-6-thinking
+              - antigravity/ant-messages/claude-sonnet-4-6
+              - antigravity/ant-messages/gemini-3-flash
+              - antigravity/ant-messages/gemini-3.5-flash-lite
+              - antigravity/ant-messages/gemini-3.8-flash-high
+          route_groups:
+            - id: antigravity
+              display_name: Google Antigravity
+              models:
+                - antigravity/ant-messages/claude-opus-4-6-thinking
+                - antigravity/ant-messages/claude-sonnet-4-6
+                - antigravity/ant-messages/gemini-3-flash
+                - antigravity/ant-messages/gemini-3.5-flash-lite
+                - antigravity/ant-messages/gemini-3.8-flash-high
+            - id: chatgpt-sub
+              display_name: ChatGPT
+              models:
+                - chatgpt-sub/oai-responses/gpt-6-luna
+                - chatgpt-sub/oai-responses/gpt-6.2-sol
+                - chatgpt-sub/oai-responses/gpt-6.1-terra
+                - chatgpt-sub/oai-responses/gpt-6.3-astra
+            - id: openai
+              display_name: OpenAI API
+              models:
+                - openai/oai-responses/gpt-6.2-astra
+                - openai/oai-responses/gpt-6.2-sol
+                - openai/oai-responses/gpt-6.1-terra
+                - openai/oai-responses/gpt-6-luna
+            - id: anthropic-api
+              display_name: Anthropic API
+              models:
+                - anthropic-api/ant-messages/claude-opus-5-5
+                - anthropic-api/ant-messages/claude-sonnet-5-5
+                - anthropic-api/ant-messages/claude-haiku-5-5
+                - anthropic-api/ant-messages/claude-fable-5-2
+            - id: basalt
+              display_name: Basalt
+              models:
+                - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+                - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+                - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+        typed_specs:
+          workspace_root: /state/workspaces
+          workspace_provenance: DEPLOYMENT_CONFIG
+          workspace_root_enforced: true
+          creates_missing_cwd: true
+      environment_ownership_duration: 120s
+      environment_writer_timeout: 45s
+      minimum_idle_suspend_after: 60s
+      storage_pool_writers:
+        - spiffe://agentplane/actions
+        - spiffe://agentplane/crossplane-provider-agentplane
+      volume_managers:
+        - spiffe://agentplane/actions
+      watch_write_timeout: 5s
+      direct_creators:
+        - spiffe://agentplane/actions
+      service_deleters:
+        - spiffe://agentplane/actions
+      identity_binders:
+        - spiffe://agentplane/actions
+    policy_service:
+      target: policy-controller.agentplane-staging.svc.cluster.local:8083
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/policy-controller
+        cert_file: /run/agentplane/environments-client-tls/tls.crt
+        key_file: /run/agentplane/environments-client-tls/tls.key
+        client_uri: spiffe://agentplane/sandbox-controller
+    identity_claims:
+      enabled:
+        request_timeout: 5s
+        sync_interval: 60s
+    namespace: agentplane-staging
+    metrics_bind_address: :8084
+    health_probe_bind_address: :8081
+    record_store:
+      database_max_connections: 4
+    lifecycle_gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
+    runtime_watch_heartbeat_timeout: 30s
+    quiesce_timeout: 30s
+    pod_setup_config_map: environment-pod-setup
+    vm_setup_config_map: environment-vm-setup
+immutable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: controlplane-settings
+  namespace: agentplane-staging
+data:
+  settings.yaml: |
+    policy_namespace: agentplane-staging
+    identity_claims: enabled
+    policy_service:
+      target: policy-controller.agentplane-staging.svc.cluster.local:8083
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/policy-controller
+        cert_file: /run/agentplane/controlplane-client-tls/tls.crt
+        key_file: /run/agentplane/controlplane-client-tls/tls.key
+        client_uri: spiffe://agentplane/sessions
+    rpc:
+      listen_address: 0.0.0.0:8080
+      tls:
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+      spiffe:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    gateway_tls:
+      ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+      server_uri: spiffe://agentplane/runtime-proxy
+      cert_file: /run/agentplane/controlplane-client-tls/tls.crt
+      key_file: /run/agentplane/controlplane-client-tls/tls.key
+      client_uri: spiffe://agentplane/sessions
+    gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
+    dispatcher_service_delegation:
+      actors:
+        - spiffe_id: spiffe://agentplane/actions
+      methods:
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches
+    dispatcher_service_callers:
+      - spiffe://agentplane/actions
+      - spiffe://agentplane/app
+      - spiffe://agentplane/github-observer
+    max_queued_per_session: 1000
+    mailbox_message_body_limit_bytes: 32768
+    unacknowledged_mailbox_messages_per_sender: 128
+    subscription_limits:
+      active_per_session: 64
+      sessions_per_identity: 64
+    central_sampler:
+      target: central-sampler.agentplane-staging.svc.cluster.local:8083
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/central-sampler
+        cert_file: /run/agentplane/controlplane-client-tls/tls.crt
+        key_file: /run/agentplane/controlplane-client-tls/tls.key
+        client_uri: spiffe://agentplane/sessions
+    identity_claim_sync_interval: 60s
+    identity_claim_timeout: 5s
+    watch_lease: 300s
+    mailbox_notice_quiet: 2s
+    mailbox_notice_max_wait: 10s
+    harness_host_request_timeout: 10s
+    background_migrations:
+      lease: 60s
+      lock_timeout: 1s
+      batch_delay: 0.500s
+      pass_delay: 60s
+      poll: 30s
+      max_retained_wal_bytes: "1073741824"
+      status_interval: 5s
+    database_pool:
+      max_open: 8
+      max_idle: 4
+    wake_budget:
+      attempts_per_caller: 10
+      window: 60s
+      deadline: 600s
+    watch_write_timeout: 5s
+    dispatch_limits:
+      active: 1024
+      recent_per_category: 20
+      filter_commands: 1000
+    mailbox_notice_batchable_quiet: 15s
+    mailbox_notice_batchable_max_wait: 30s
+immutable: false
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: controlplane
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:cnpg.io/cluster: postgres
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: policy-controller
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8083"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: central-sampler
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8083"
+              protocol: TCP
+    - toEntities:
+        - kube-apiserver
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/component: gateway
+            app.kubernetes.io/instance: mimir
+            app.kubernetes.io/name: mimir
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: controlplane
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: history-service
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: app
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: github-observer
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: threads
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: actions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: controlplane-client-egress
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: controlplane
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: egress
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: controlplane-client-app
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: controlplane
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: app
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: controlplane-client-github-observer
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: controlplane
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: github-observer
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: controlplane-client-threads
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: controlplane
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: threads
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: controlplane-client-actions
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: controlplane
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: actions
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: controlplane-sampler
+  namespace: agentplane-staging
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: central-sampler
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: controlplane
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8083"
+              protocol: TCP

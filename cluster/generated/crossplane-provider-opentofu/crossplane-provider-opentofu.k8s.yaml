@@ -1,0 +1,212 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opentofu-kubernetes-clients
+  namespace: crossplane-system
+data:
+  opentofu-agent-machine-access: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-agent-machine-access
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-agent-machine-access
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-agent-machine-access
+    current-context: root
+  opentofu-alloy-otlp-bearer-token: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-alloy-otlp-bearer-token
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-alloy-otlp-bearer-token
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-alloy-otlp-bearer-token
+    current-context: root
+  opentofu-cdviz-github-webhook: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-cdviz-github-webhook
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-cdviz-github-webhook
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-cdviz-github-webhook
+    current-context: root
+  opentofu-flux-webhook-token: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-flux-webhook-token
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-flux-webhook-token
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-flux-webhook-token
+    current-context: root
+  opentofu-gatus-sso: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-gatus-sso
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-gatus-sso
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-gatus-sso
+    current-context: root
+  opentofu-github-branch-protection: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-github-branch-protection
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-github-branch-protection
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-github-branch-protection
+    current-context: root
+  opentofu-github-secrets-sync: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-github-secrets-sync
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-github-secrets-sync
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-github-secrets-sync
+    current-context: root
+  opentofu-gitlab: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-gitlab
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-gitlab
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-gitlab
+    current-context: root
+  opentofu-sso-providers: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: opentofu-sso-providers
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          as: system:serviceaccount:crossplane-system:opentofu-sso-providers
+    contexts:
+      - name: root
+        context:
+          cluster: cluster
+          user: opentofu-sso-providers
+    current-context: root
+immutable: false
+---
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: opentofu
+spec:
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              volumeMounts:
+                - mountPath: /etc/opentofu/kubernetes
+                  name: kubernetes-clients
+                  readOnly: true
+          volumes:
+            - configMap:
+                name: opentofu-kubernetes-clients
+              name: kubernetes-clients
+  serviceAccountTemplate:
+    metadata:
+      name: crossplane-opentofu
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-opentofu
+spec:
+  package: xpkg.upbound.io/upbound/provider-opentofu:v1.2.0
+  revisionActivationPolicy: Automatic
+  runtimeConfigRef:
+    name: opentofu

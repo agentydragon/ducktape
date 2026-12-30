@@ -1,0 +1,453 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - ovh-path-probes.k8s.yaml
+configMapGenerator:
+  - name: ovh-path-probes-config
+    namespace: monitoring
+    literals:
+      - |
+        ovh-ns103656.yaml=host: 10.42.0.13
+        port: 9313
+        probe:
+        - name: receive_public
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.39.162
+          targets:
+            host_names: ovh-ns1001419,ovh-ns102453,ovh-ns103711,ovh-ns104952,ovh-ns104963
+          additional_label:
+          - key: path
+            value: public
+          udp_listener_probe:
+            port: 4250
+            type: DISCARD
+        - name: send_public
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.39.162
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 51.81.245.180
+            - name: ovh-ns102453
+              ip: 147.135.37.175
+            - name: ovh-ns103711
+              ip: 147.135.39.176
+            - name: ovh-ns104952
+              ip: 147.135.104.5
+            - name: ovh-ns104963
+              ip: 147.135.104.16
+          udp_probe:
+            port: 4250
+            num_tx_ports: 4
+        - name: receive_nebula
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.13
+          targets:
+            host_names: ovh-ns1001419,ovh-ns102453,ovh-ns103711,ovh-ns104952,ovh-ns104963
+          additional_label:
+          - key: path
+            value: nebula
+          udp_listener_probe:
+            port: 4251
+            type: DISCARD
+        - name: send_nebula
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.13
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 10.42.0.19
+            - name: ovh-ns102453
+              ip: 10.42.0.15
+            - name: ovh-ns103711
+              ip: 10.42.0.14
+            - name: ovh-ns104952
+              ip: 10.42.0.16
+            - name: ovh-ns104963
+              ip: 10.42.0.17
+          udp_probe:
+            port: 4251
+            num_tx_ports: 4
+        surfacer:
+        - type: PROMETHEUS
+          prometheus_surfacer:
+            metrics_prefix: ovh_path_probe_
+      - |
+        ovh-ns103711.yaml=host: 10.42.0.14
+        port: 9313
+        probe:
+        - name: receive_public
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.39.176
+          targets:
+            host_names: ovh-ns1001419,ovh-ns102453,ovh-ns103656,ovh-ns104952,ovh-ns104963
+          additional_label:
+          - key: path
+            value: public
+          udp_listener_probe:
+            port: 4250
+            type: DISCARD
+        - name: send_public
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.39.176
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 51.81.245.180
+            - name: ovh-ns102453
+              ip: 147.135.37.175
+            - name: ovh-ns103656
+              ip: 147.135.39.162
+            - name: ovh-ns104952
+              ip: 147.135.104.5
+            - name: ovh-ns104963
+              ip: 147.135.104.16
+          udp_probe:
+            port: 4250
+            num_tx_ports: 4
+        - name: receive_nebula
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.14
+          targets:
+            host_names: ovh-ns1001419,ovh-ns102453,ovh-ns103656,ovh-ns104952,ovh-ns104963
+          additional_label:
+          - key: path
+            value: nebula
+          udp_listener_probe:
+            port: 4251
+            type: DISCARD
+        - name: send_nebula
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.14
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 10.42.0.19
+            - name: ovh-ns102453
+              ip: 10.42.0.15
+            - name: ovh-ns103656
+              ip: 10.42.0.13
+            - name: ovh-ns104952
+              ip: 10.42.0.16
+            - name: ovh-ns104963
+              ip: 10.42.0.17
+          udp_probe:
+            port: 4251
+            num_tx_ports: 4
+        surfacer:
+        - type: PROMETHEUS
+          prometheus_surfacer:
+            metrics_prefix: ovh_path_probe_
+      - |
+        ovh-ns104952.yaml=host: 10.42.0.16
+        port: 9313
+        probe:
+        - name: receive_public
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.104.5
+          targets:
+            host_names: ovh-ns1001419,ovh-ns102453,ovh-ns103656,ovh-ns103711,ovh-ns104963
+          additional_label:
+          - key: path
+            value: public
+          udp_listener_probe:
+            port: 4250
+            type: DISCARD
+        - name: send_public
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.104.5
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 51.81.245.180
+            - name: ovh-ns102453
+              ip: 147.135.37.175
+            - name: ovh-ns103656
+              ip: 147.135.39.162
+            - name: ovh-ns103711
+              ip: 147.135.39.176
+            - name: ovh-ns104963
+              ip: 147.135.104.16
+          udp_probe:
+            port: 4250
+            num_tx_ports: 4
+        - name: receive_nebula
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.16
+          targets:
+            host_names: ovh-ns1001419,ovh-ns102453,ovh-ns103656,ovh-ns103711,ovh-ns104963
+          additional_label:
+          - key: path
+            value: nebula
+          udp_listener_probe:
+            port: 4251
+            type: DISCARD
+        - name: send_nebula
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.16
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 10.42.0.19
+            - name: ovh-ns102453
+              ip: 10.42.0.15
+            - name: ovh-ns103656
+              ip: 10.42.0.13
+            - name: ovh-ns103711
+              ip: 10.42.0.14
+            - name: ovh-ns104963
+              ip: 10.42.0.17
+          udp_probe:
+            port: 4251
+            num_tx_ports: 4
+        surfacer:
+        - type: PROMETHEUS
+          prometheus_surfacer:
+            metrics_prefix: ovh_path_probe_
+      - |
+        ovh-ns104963.yaml=host: 10.42.0.17
+        port: 9313
+        probe:
+        - name: receive_public
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.104.16
+          targets:
+            host_names: ovh-ns1001419,ovh-ns102453,ovh-ns103656,ovh-ns103711,ovh-ns104952
+          additional_label:
+          - key: path
+            value: public
+          udp_listener_probe:
+            port: 4250
+            type: DISCARD
+        - name: send_public
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.104.16
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 51.81.245.180
+            - name: ovh-ns102453
+              ip: 147.135.37.175
+            - name: ovh-ns103656
+              ip: 147.135.39.162
+            - name: ovh-ns103711
+              ip: 147.135.39.176
+            - name: ovh-ns104952
+              ip: 147.135.104.5
+          udp_probe:
+            port: 4250
+            num_tx_ports: 4
+        - name: receive_nebula
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.17
+          targets:
+            host_names: ovh-ns1001419,ovh-ns102453,ovh-ns103656,ovh-ns103711,ovh-ns104952
+          additional_label:
+          - key: path
+            value: nebula
+          udp_listener_probe:
+            port: 4251
+            type: DISCARD
+        - name: send_nebula
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.17
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 10.42.0.19
+            - name: ovh-ns102453
+              ip: 10.42.0.15
+            - name: ovh-ns103656
+              ip: 10.42.0.13
+            - name: ovh-ns103711
+              ip: 10.42.0.14
+            - name: ovh-ns104952
+              ip: 10.42.0.16
+          udp_probe:
+            port: 4251
+            num_tx_ports: 4
+        surfacer:
+        - type: PROMETHEUS
+          prometheus_surfacer:
+            metrics_prefix: ovh_path_probe_
+      - |
+        ovh-ns1001419.yaml=host: 10.42.0.19
+        port: 9313
+        probe:
+        - name: receive_public
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 51.81.245.180
+          targets:
+            host_names: ovh-ns102453,ovh-ns103656,ovh-ns103711,ovh-ns104952,ovh-ns104963
+          additional_label:
+          - key: path
+            value: public
+          udp_listener_probe:
+            port: 4250
+            type: DISCARD
+        - name: send_public
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 51.81.245.180
+          targets:
+            endpoint:
+            - name: ovh-ns102453
+              ip: 147.135.37.175
+            - name: ovh-ns103656
+              ip: 147.135.39.162
+            - name: ovh-ns103711
+              ip: 147.135.39.176
+            - name: ovh-ns104952
+              ip: 147.135.104.5
+            - name: ovh-ns104963
+              ip: 147.135.104.16
+          udp_probe:
+            port: 4250
+            num_tx_ports: 4
+        - name: receive_nebula
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.19
+          targets:
+            host_names: ovh-ns102453,ovh-ns103656,ovh-ns103711,ovh-ns104952,ovh-ns104963
+          additional_label:
+          - key: path
+            value: nebula
+          udp_listener_probe:
+            port: 4251
+            type: DISCARD
+        - name: send_nebula
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.19
+          targets:
+            endpoint:
+            - name: ovh-ns102453
+              ip: 10.42.0.15
+            - name: ovh-ns103656
+              ip: 10.42.0.13
+            - name: ovh-ns103711
+              ip: 10.42.0.14
+            - name: ovh-ns104952
+              ip: 10.42.0.16
+            - name: ovh-ns104963
+              ip: 10.42.0.17
+          udp_probe:
+            port: 4251
+            num_tx_ports: 4
+        surfacer:
+        - type: PROMETHEUS
+          prometheus_surfacer:
+            metrics_prefix: ovh_path_probe_
+      - |
+        ovh-ns102453.yaml=host: 10.42.0.15
+        port: 9313
+        probe:
+        - name: receive_public
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.37.175
+          targets:
+            host_names: ovh-ns1001419,ovh-ns103656,ovh-ns103711,ovh-ns104952,ovh-ns104963
+          additional_label:
+          - key: path
+            value: public
+          udp_listener_probe:
+            port: 4250
+            type: DISCARD
+        - name: send_public
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 147.135.37.175
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 51.81.245.180
+            - name: ovh-ns103656
+              ip: 147.135.39.162
+            - name: ovh-ns103711
+              ip: 147.135.39.176
+            - name: ovh-ns104952
+              ip: 147.135.104.5
+            - name: ovh-ns104963
+              ip: 147.135.104.16
+          udp_probe:
+            port: 4250
+            num_tx_ports: 4
+        - name: receive_nebula
+          type: UDP_LISTENER
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.15
+          targets:
+            host_names: ovh-ns1001419,ovh-ns103656,ovh-ns103711,ovh-ns104952,ovh-ns104963
+          additional_label:
+          - key: path
+            value: nebula
+          udp_listener_probe:
+            port: 4251
+            type: DISCARD
+        - name: send_nebula
+          type: UDP
+          interval: 100ms
+          timeout: 50ms
+          source_ip: 10.42.0.15
+          targets:
+            endpoint:
+            - name: ovh-ns1001419
+              ip: 10.42.0.19
+            - name: ovh-ns103656
+              ip: 10.42.0.13
+            - name: ovh-ns103711
+              ip: 10.42.0.14
+            - name: ovh-ns104952
+              ip: 10.42.0.16
+            - name: ovh-ns104963
+              ip: 10.42.0.17
+          udp_probe:
+            port: 4251
+            num_tx_ports: 4
+        surfacer:
+        - type: PROMETHEUS
+          prometheus_surfacer:
+            metrics_prefix: ovh_path_probe_
