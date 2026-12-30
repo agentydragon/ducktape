@@ -123,6 +123,19 @@
   display: contents;
 }
 
+.agentplane-page-title-options {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.agentplane-page-title-options > span {
+  grid-area: 1 / 1;
+  width: max-content;
+}
+
 .agentplane-page-title-details:empty,
 .agentplane-page-title-related:empty {
   display: none;
@@ -213,9 +226,5 @@
 
   .agentplane-page-title-parent {
     font-size: var(--mantine-font-size-xs);
-  }
-
-  .agentplane-page-title-details[data-in-menu] {
-    display: none;
   }
 }

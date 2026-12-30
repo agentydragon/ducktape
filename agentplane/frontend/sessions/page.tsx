@@ -31,6 +31,7 @@ import {
   suspensionReason,
 } from "../environments/environment_status";
 import { useSessionNotices } from "../notifications/session_notices";
+import { EnvironmentLink } from "../references/links";
 import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { useFrontendConfig } from "../app_config/frontend_config";
@@ -144,6 +145,15 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     materialization === SessionStatus_Materialization.FAILED ||
     materialization === SessionStatus_Materialization.UNKNOWN;
   const showConversation = !materializationUnconfirmed || Boolean(sessionItem?.summary.projectionEpoch);
+  const harnessName = harnessLabel(harness);
+  const environmentRef = target ? <EnvironmentLink uid={target} recordedName={environmentLabel} /> : environmentLabel;
+  const details = sessionItem?.historical ? (
+    "Historical transcript · read only"
+  ) : (
+    <>
+      {environmentRef} · {harnessName}
+    </>
+  );
   const detached =
     sessionItem?.metadata.sessionId === sessionId &&
     !sessionItem.historical &&
@@ -270,12 +280,13 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
               }
             />
           }
-          detailsInMenu={showConversation}
-          details={
-            sessionItem &&
-            (sessionItem.historical
-              ? "Historical transcript · read only"
-              : `${environmentLabel} · ${harnessLabel(harness)}`)
+          details={sessionItem && !showConversation && details}
+          detailChoices={
+            sessionItem && showConversation
+              ? sessionItem.historical
+                ? [details]
+                : [details, environmentRef, harnessName]
+              : undefined
           }
           related={attachment?.id && <BackToThread session={sessionId} id={attachment.id} />}
         />

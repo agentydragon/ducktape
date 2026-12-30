@@ -491,6 +491,7 @@ ts_library(
         "//agentplane/frontend/environments:live",
         "//agentplane/frontend/notifications:session_notices",
         "//agentplane/frontend/observability:tracing",
+        "//agentplane/frontend/references:links",
         "//agentplane/frontend/shell:tab_metadata",
         "//agentplane/frontend/shell:topbar",
         "//agentplane/frontend/thread_sessions:links",

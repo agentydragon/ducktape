@@ -3,12 +3,54 @@
  * portals its own title and trailing actions into, so each route's title and controls render in
  * the same row as the toggle without app.tsx needing to know about individual pages.
  */
-import { createContext, type Context, type JSX, type ReactNode, useContext } from "react";
+import {
+  createContext,
+  type Context,
+  type JSX,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 
 export interface TopbarSlots {
   title: HTMLElement | null;
   actions: HTMLElement | null;
+}
+
+/** All variants occupy the same grid cell. Measuring a hidden variant doesn't change
+ * the space left by the name, links or actions, so switching labels can't cause a resize loop. */
+function FittingDetails({ choices }: { choices: readonly ReactNode[] }): JSX.Element {
+  const slot = useRef<HTMLSpanElement>(null);
+  const [selected, setSelected] = useState(-1);
+  useLayoutEffect(() => {
+    const container = slot.current!;
+    const labels = Array.from(container.children);
+    const measure = () => {
+      const width = container.getBoundingClientRect().width;
+      setSelected(labels.findIndex((label) => label.getBoundingClientRect().width <= width));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    for (const label of labels) observer.observe(label);
+    return () => observer.disconnect();
+  }, [choices.length]);
+  return (
+    <span ref={slot} className="agentplane-page-title-options">
+      {choices.map((label, index) => (
+        <span
+          key={index}
+          className="agentplane-page-title-details"
+          style={{ visibility: index === selected ? "visible" : "hidden" }}
+        >
+          {label}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /** The shared page-title layout. Keep related resources in the same trailing position on every
@@ -18,15 +60,15 @@ export function PageTitleBar({
   parent,
   name,
   details,
-  detailsInMenu = false,
+  detailChoices,
   related,
 }: {
   status?: ReactNode;
   parent?: ReactNode;
   name: ReactNode;
   details?: ReactNode;
-  /** The mobile More menu already includes these details. */
-  detailsInMenu?: boolean;
+  /** When More contains the full details, show the first label that fits beside the name. */
+  detailChoices?: readonly ReactNode[];
   related?: ReactNode;
 }): JSX.Element {
   return (
@@ -37,12 +79,9 @@ export function PageTitleBar({
         <span className="agentplane-page-title-name" role="heading" aria-level={1}>
           {name}
         </span>
-        {details && (
-          <span className="agentplane-page-title-details" data-in-menu={detailsInMenu || undefined}>
-            {details}
-          </span>
-        )}
+        {details && <span className="agentplane-page-title-details">{details}</span>}
       </span>
+      {detailChoices && <FittingDetails choices={detailChoices} />}
       {related && <span className="agentplane-page-title-related">{related}</span>}
     </div>
   );

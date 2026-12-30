@@ -71,8 +71,8 @@ The app's topbar uses one page-title layout for Thread, Session, Environment and
 status, parent route, title, details and a related-resource link have consistent positions and text
 styles. Session and Thread links share the related-resource position. On phones, parent links remain
 available and secondary details may wrap directly beneath the title; names and related links truncate to fit.
-When the Session's More menu is available on phones, it contains the Environment and harness in place
-of a second header line.
+Sessions with a More menu show the Environment and harness beside the name when both fit. Otherwise
+they show the Environment if it fits, then the harness if only that fits. Both remain in More.
 
 The messenger watches delivery subscriptions and applies message edits and revocation at
 Thread checkpoints. Reconnecting resumes after the last complete checkpoint. The messenger saves the
