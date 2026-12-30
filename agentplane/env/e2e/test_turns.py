@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 import pytest_bazel
@@ -16,7 +18,40 @@ from agentplane.testing.scripted_model import Reasoning, ScriptedModel, ShellCal
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
 
-WAIT_COMMAND = 'sh -c \'printf "wait_started\\n"; sleep 3; printf "wait_finished\\n"\''
+NOTICE = (
+    'Agentplane inbox notice: {"inbox_id":"11111111-1111-4111-8111-111111111111",'
+    '"acknowledged_at_preparation":6,"through_at_preparation":9}'
+)
+WAIT_COMMAND = "touch waiting; while [ ! -f release ]; do sleep 0.05; done; echo wait_finished"
+
+
+async def _admit_during_tool(
+    driver: RunnerDriver, session: SessionFollow, model: ScriptedModel, workspace: Path
+) -> str:
+    # The attach snapshot stays idle even as the live host reports an active turn.
+    assert not session.attached.active_turn_id
+    await session.submit_input("input-1", "Wait with the shell, then reply.")
+    request = await model.request()
+    assert all(NOTICE not in text for text in request.user_texts)
+    await model.reply(request, ShellCall("call_test_1", WAIT_COMMAND))
+    await session.until(events.is_kind("tool_arguments"))
+    async with asyncio.timeout(15):
+        while True:
+            if (workspace / "waiting").exists():
+                break
+            await asyncio.sleep(0.05)
+    turn = events.of_kind(session.seen, "turn_started")[-1].event.turn_started.turn_id
+    assert turn
+    await session.submit_input("input-2", NOTICE)
+    admitted = await session.until(
+        lambda entry: (
+            events.kind(entry) == "command_admitted" and entry.event.command_admitted.command.command_id == "input-2"
+        )
+    )
+    assert admitted.event.command_admitted.command.submit_input.text == NOTICE
+    (host,) = [row for row in await driver.list_sessions() if row.session_id == session.attached.session_id]
+    assert host.active_turn_id == turn
+    return turn
 
 
 async def test_one_turn_streams_reasoning_and_text(
@@ -221,33 +256,25 @@ async def test_failed_tool_is_reported_as_failed(
 
 @pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX])
 async def test_codex_input_during_a_turn_joins_it(
-    driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
+    driver: RunnerDriver, model: ScriptedModel, workspace: Path, spec: session_pb2.SessionSpec
 ) -> None:
     session = await driver.attach("join-1", spec=spec)
-    await session.submit_input("input-1", "Wait with the shell, then reply.")
-
-    request = await model.request()
-    await model.reply(request, ShellCall("call_test_1", WAIT_COMMAND))
-    await session.until(events.is_kind("tool_arguments"))
-    await session.submit_input("input-2", "Reply ONLY SECOND_INPUT_OBSERVED after your current work.")
+    turn = await _admit_during_tool(driver, session, model, workspace)
+    (workspace / "release").touch()
     confirmed = await session.until(
         lambda entry: (
             events.kind(entry) == "harness_user_message_confirmed"
             and entry.event.harness_user_message_confirmed.origin_command_ids == ["input-2"]
         )
     )
-    assert (
-        confirmed.event.harness_user_message_confirmed.turn_id == session.attached.active_turn_id
-        or confirmed.event.harness_user_message_confirmed.turn_id
-        == events.of_kind(session.seen, "turn_started")[-1].event.turn_started.turn_id
-    )
+    assert confirmed.event.harness_user_message_confirmed.turn_id == turn
 
     request = await model.request()
     assert request.tool_outputs[0].contains("wait_finished")
-    assert any("SECOND_INPUT_OBSERVED" in text for text in request.user_texts) or any(
-        output.contains("SECOND_INPUT_OBSERVED") for output in request.tool_outputs
+    assert any(NOTICE in text for text in request.user_texts) or any(
+        output.contains(NOTICE) for output in request.tool_outputs
     )
-    await model.reply(request, Text("SECOND_INPUT_OBSERVED"))
+    await model.reply(request, Text("done"))
 
     done = await session.until(events.turn_completed)
     assert done.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
@@ -260,23 +287,19 @@ async def test_codex_input_during_a_turn_joins_it(
 
 @pytest.mark.parametrize("harness", [session_pb2.HARNESS_CLAUDE])
 async def test_claude_inputs_during_a_tool_are_confirmed_from_the_started_cohort(
-    driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
+    driver: RunnerDriver, model: ScriptedModel, workspace: Path, spec: session_pb2.SessionSpec
 ) -> None:
     """Claude folds active-turn inputs into its tool-result continuation, without a user echo."""
     session = await driver.attach("claude-tool-input-1", spec=spec)
-    await session.submit_input("input-1", "Wait with the shell, then reply.")
-
-    request = await model.request()
-    await model.reply(request, ShellCall("call_test_1", WAIT_COMMAND))
-    await session.until(events.is_kind("tool_arguments"))
-    await session.submit_input("input-2", "Reply ONLY SECOND_INPUT_OBSERVED after your current work.")
+    turn = await _admit_during_tool(driver, session, model, workspace)
     await session.submit_input("input-3", "Reply ONLY THIRD_INPUT_OBSERVED after your current work.")
+    (workspace / "release").touch()
 
     request = await model.request()
     assert request.tool_outputs[0].contains("wait_finished")
-    assert request.tool_outputs[0].contains("SECOND_INPUT_OBSERVED")
+    assert request.tool_outputs[0].contains(NOTICE)
     assert request.tool_outputs[0].contains("THIRD_INPUT_OBSERVED")
-    await model.reply(request, Text("SECOND_INPUT_OBSERVED"))
+    await model.reply(request, Text("done"))
 
     done = await session.until(events.turn_completed)
     assert done.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
@@ -286,9 +309,9 @@ async def test_claude_inputs_during_a_tool_are_confirmed_from_the_started_cohort
         ["input-2", "input-3"],
     ]
     assert confirmations[-1].event.harness_user_message_confirmed.text == (
-        "Reply ONLY SECOND_INPUT_OBSERVED after your current work.\n"
-        "Reply ONLY THIRD_INPUT_OBSERVED after your current work."
+        f"{NOTICE}\nReply ONLY THIRD_INPUT_OBSERVED after your current work."
     )
+    assert confirmations[-1].event.harness_user_message_confirmed.turn_id == turn
     assert len(confirmations[-1].event.source_sequences) == 3  # tool result, then Claude's two lifecycle starts.
 
 
