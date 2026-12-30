@@ -10,16 +10,13 @@ import (
 	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -282,36 +279,13 @@ func (s *Service) Methods() (auth.Methods, error) {
 	methods[policypb.PolicyService_WatchEgressCredentials_FullMethodName] = credentialReader
 	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = manager
 	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
-	actions := []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}
-	for _, method := range actionMethods() {
-		if methods[method], err = methods[method].AllowServiceDelegationFrom(actions, s); err != nil {
-			return nil, err
-		}
-	}
-	if methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI}); err != nil {
-		return nil, err
-	}
 	return methods, nil
-}
-
-// actionMethods are the methods the proto offers as Actions. The Action Service may call each as the caller
-// Identity of an Action request, and the handler authorizes that Identity: it may read every policy record, which
-// holds no secret values, and no grant lets it write one.
-func actionMethods() []string {
-	service := policypb.File_agentplane_policy_api_policy_service_proto.Services().ByName("PolicyService")
-	var names []string
-	for i := range service.Methods().Len() {
-		method := service.Methods().Get(i)
-		if proto.HasExtension(method.Options(), actionpb.E_Action) {
-			names = append(names, fmt.Sprintf("/%s/%s", service.FullName(), method.Name()))
-		}
-	}
-	return names
 }
 
 var errEnvironmentEvidenceUnavailable = status.Error(codes.Unavailable, "live Environment evidence is unavailable")
 
-// requireRecordReader admits a reader service or a delegated Identity.
+// requireRecordReader admits a reader service or a delegated Identity, which may read every policy record: they hold
+// no secret values.
 func (s *Service) requireRecordReader(ctx context.Context) error {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {

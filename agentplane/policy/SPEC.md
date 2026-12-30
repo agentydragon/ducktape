@@ -231,9 +231,9 @@ and deletion require the exact record UID.
 
 ## Actions
 
-Methods with an `action` annotation form the `policy` Action group. On them PolicyService admits the
-Action Service's SVID with an Action [delegation envelope](../docs/delegated_authorization.md) for a
-live Identity. Such a caller runs every read without a reader role, since policy records hold no secret
+Methods with an `action` annotation form the `policy` Action group. On them, the actors that
+`service_delegation` names may send a [delegation envelope](../docs/delegated_authorization.md) for a
+live Identity; staging names the Action Service. Such a caller runs every read without a reader role, since policy records hold no secret
 values (operator, 2026-12-30). Every write it attempts is `PERMISSION_DENIED`: records change only
 under the Action Service's own profile, as a listed writer or policy manager. Keyed reads
 (`create_idempotency_key`) stay with the service that created the record.

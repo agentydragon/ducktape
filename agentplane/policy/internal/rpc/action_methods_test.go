@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -18,11 +18,19 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// The Action Service runs a read Action as the calling Identity, which needs no reader role. A write Action as an
-// Identity is refused, as is any method that is not an Action. Actions is neither reader nor writer here.
+// With delegation granted on its Action methods, the Action Service runs a read Action as the calling Identity, which
+// needs no reader role. A write Action as an Identity is refused, as is any method that is not an Action. Actions is
+// neither reader nor writer here.
 func TestActionDelegatedIdentityReadsRecordsAndWritesNone(t *testing.T) {
 	agent := testIdentity("delegated-agent")
 	service, methods, _ := newTestService(t, []string{peertls.AppURI}, []string{peertls.AppURI}, agent, policySet("base"))
+	delegation := auth.ServiceDelegationFromConfig(&delegationconfig.ServiceDelegation{
+		Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+	}, &policypb.PolicyService_ServiceDesc)
+	methods, err := methods.WithServiceDelegation(delegation.Methods, delegation.Actors, service)
+	if err != nil {
+		t.Fatal(err)
+	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
 	}, peertls.ActionsURI)
@@ -49,14 +57,6 @@ func TestActionDelegatedIdentityReadsRecordsAndWritesNone(t *testing.T) {
 			}
 		} else if code != codes.PermissionDenied {
 			t.Errorf("delegated %s: %v, want PermissionDenied", method.Name, err)
-		}
-	}
-
-	ca := transporttesting.NewCA(t)
-	for caller, admitted := range map[string]bool{peertls.ActionsURI: true, peertls.AppURI: false} {
-		ctx := transporttesting.PeerContext(t, t.Context(), ca.Issue(t, caller))
-		if _, err := methods.AdmitContext(ctx, discovery.Method, time.Second); (err == nil) != admitted {
-			t.Errorf("reflection admission of %s: %v", caller, err)
 		}
 	}
 }

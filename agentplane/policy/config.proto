@@ -4,6 +4,7 @@ edition = "2023";
 
 package agentplane.policy_controller;
 
+import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
@@ -112,6 +113,8 @@ message Settings {
 
   // Bounds each watch response write to a slow reader. Defaults to 5s.
   google.protobuf.Duration watch_write_timeout = 24 [(buf.validate.field).duration.gt = {}];
+  // Service actors allowed to call these PolicyService methods as a live Identity. Absent admits no delegation.
+  agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 25;
 }
 
 message Namespaces {

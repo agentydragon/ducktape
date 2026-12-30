@@ -32,6 +32,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	// Aliased: agentplane/net/listener is also `listener`.
 	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -136,6 +137,15 @@ func run(c config) error {
 	}
 	methods, err := api.Methods()
 	if err != nil {
+		return err
+	}
+	if d := s.GetServiceDelegation(); d != nil {
+		delegation := auth.ServiceDelegationFromConfig(d, &policypb.PolicyService_ServiceDesc)
+		if methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, api); err != nil {
+			return fmt.Errorf("configure PolicyService delegation: %w", err)
+		}
+	}
+	if methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI}); err != nil {
 		return err
 	}
 	serverOptions := methods.ServerOptions(0)
