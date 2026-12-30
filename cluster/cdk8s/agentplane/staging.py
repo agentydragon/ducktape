@@ -154,7 +154,7 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
-from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
+from cluster.cdk8s.providers.agentplane.policy_set import Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
@@ -983,9 +983,6 @@ def environment() -> Environment:
             ),
         ),
         egress=EgressProps(
-            # `basic` holds what every agent may do, so the UI lists one set rather than one per grant. Every agent may
-            # start Sessions as itself without approval (operator, 2026-12-29).
-            basic_grants=(Rule.create_sessions_as_self(), Rule.bind_sessions_in_own_environments()),
             feature_gates=FeatureGates(git_smart_http=True),
             github_api=GitHubAPI(author_timeout=duration_pb2.Duration(seconds=5), stack_pr_lookup_parallelism=4),
             ca_secret_name=egress.STAGING_CA_BUNDLE_NAME,
@@ -1163,24 +1160,20 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
             spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.llm_routes(names=routes)])),
         )
-    for name, grants in (
-        ("storage-pool-read", [Rule.storage_pool_read()]),
-        ("auto-approve-caller-identity", [AutoApproveIf.caller_identity()]),
-    ):
-        policy_set = PolicySet(
-            chart,
-            f"policy-set-{name}",
-            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=grants)),
-        )
-        PolicyBinding(
-            chart,
-            f"policy-binding-{name}",
-            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-            spec=git_owned_policy_binding_spec(
-                subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[policy_set.name]
-            ),
-        )
+    storage_pool_read = PolicySet(
+        chart,
+        "policy-set-storage-pool-read",
+        metadata=ApiObjectMetadata(name="storage-pool-read", namespace=env.namespace),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.storage_pool_read()])),
+    )
+    PolicyBinding(
+        chart,
+        "policy-binding-storage-pool-read",
+        metadata=ApiObjectMetadata(name="storage-pool-read", namespace=env.namespace),
+        spec=git_owned_policy_binding_spec(
+            subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[storage_pool_read.name]
+        ),
+    )
     for name, storage_class in ((_HDD_POOL, piraeus_storage.HDD_LOCAL), (_SSD_POOL, piraeus_storage.SSD_LOCAL)):
         StoragePool(
             chart,
