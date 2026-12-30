@@ -136,6 +136,9 @@ rule: the Action Service allows it at admission, and the called Agentplane servi
 Identity may do. This is the lasting rule for Agentplane's own RPCs: any agent may call any of them as
 itself without approval. The Decision has reason `OWN_IDENTITY` and no policy evidence.
 
+The [agent RPC authority proposal](../docs/agent_rpc_authority.md) describes how selected reads
+could skip the durable workflow and how an operator could approve a specific disclosure.
+
 Rules listing Actions match the resolved profile ID, Action and arguments. For these rules a null
 or omitted `policy.executionProfileId` matches only unprofiled requests.
 A request without a matching rule waits for the operator, or is refused when submitted as
