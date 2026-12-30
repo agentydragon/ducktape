@@ -1,15 +1,11 @@
 package serviceexec
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
 type Refusal struct {
@@ -21,13 +17,6 @@ func (r *Refusal) Error() string { return r.Message }
 
 func Refuse(kind action_servicepb.ExecutionErrorKind, format string, args ...any) error {
 	return &Refusal{Kind: kind, Message: fmt.Sprintf(format, args...)}
-}
-
-func ProtoResult(message proto.Message) (json.RawMessage, error) {
-	if message == nil || !message.ProtoReflect().IsValid() {
-		return nil, errors.New("backend returned no result message")
-	}
-	return protojson.MarshalOptions{UseProtoNames: true}.Marshal(message)
 }
 
 // ReadFailure is safe to return as a failed Action because reads do not mutate backend state.

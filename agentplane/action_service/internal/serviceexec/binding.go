@@ -4,97 +4,50 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
-	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
-	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
-	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpctool"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/dynamicpb"
 )
 
 // AddUnaryMethods registers just the annotated unary RPCs of a reflected service.
 func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, budget time.Duration) error {
-	// Keep the validator's descriptor cache scoped to this service snapshot.
-	validator, err := protovalidate.New()
+	methods, err := rpctool.Methods(svc)
 	if err != nil {
 		return err
 	}
-	for i := 0; i < svc.Methods().Len(); i++ {
-		m := svc.Methods().Get(i)
-		a := proto.GetExtension(m.Options(), actionpb.E_Action).(*actionpb.Action)
-		if a == nil {
-			continue
-		}
-		if m.IsStreamingClient() || m.IsStreamingServer() || (a.GetEffect() != actionpb.Action_EFFECT_READ && a.GetEffect() != actionpb.Action_EFFECT_WRITE) {
-			return fmt.Errorf("%s: expected unary READ or WRITE", string(m.Name()))
-		}
-		name := string(m.Name())
-		description := a.GetDescription()
-		if description == "" {
-			return fmt.Errorf("%s: missing action.description", m.FullName())
-		}
-		schema, err := inputSchema(m.Input(), 0)
+	for _, m := range methods {
+		def, err := catalog.GeneratedInput(m.Description, m.Name, m.Read, m.Schema, budget)
 		if err != nil {
 			return err
 		}
-		document, err := json.Marshal(schema)
-		if err != nil {
+		def.RPCMethod = m.Path
+		def.ValidateRPC = func(raw json.RawMessage) error {
+			err := m.Validate(raw)
+			if errors.Is(err, rpctool.ErrInvalidArguments) {
+				return catalog.ErrInvalidArguments
+			}
 			return err
 		}
-		if err := g.bind(name, m, a, document, validator, budget); err != nil {
+		run := func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
+			result, err := m.Invoke(ctx, c, raw)
+			switch {
+			case err == nil:
+				return result, nil
+			case errors.Is(err, rpctool.ErrInvalidArguments):
+				return nil, catalog.ErrInvalidArguments
+			case m.Read:
+				return nil, rpcReadFailure(m.Name, err)
+			default:
+				return nil, worker.ErrOutcomeUnknown
+			}
+		}
+		if err := g.Register(m.Name, def, run); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (g *Group) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
-	title := string(m.Name())
-	read := a.GetEffect() == actionpb.Action_EFFECT_READ
-	method := "/" + string(m.Parent().FullName()) + "/" + title
-	def, err := catalog.GeneratedInput(a.GetDescription(), title, read, schema, budget)
-	if err != nil {
-		return err
-	}
-	def.ValidateRPC = func(raw json.RawMessage) error {
-		req := dynamicpb.NewMessage(m.Input())
-		if err := protojson.Unmarshal(raw, req); err != nil {
-			return catalog.ErrInvalidArguments
-		}
-		err := validator.Validate(req)
-		var invalid *protovalidate.ValidationError
-		if errors.As(err, &invalid) {
-			return catalog.ErrInvalidArguments
-		}
-		return err
-	}
-	def.RPCMethod = method
-	run := func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
-		req := dynamicpb.NewMessage(m.Input())
-		if protojson.Unmarshal(raw, req) != nil {
-			return nil, catalog.ErrInvalidArguments
-		}
-		var trailers metadata.MD
-		out := dynamicpb.NewMessage(m.Output())
-		err := c.Invoke(ctx, method, req, out, grpc.Trailer(&trailers))
-		if err == nil {
-			return ProtoResult(out)
-		}
-		if result, ok := actionstatus.Reply(trailers, err); ok {
-			return result, nil
-		}
-		if read {
-			return nil, rpcReadFailure(title, err)
-		}
-		return nil, worker.ErrOutcomeUnknown
-	}
-	return g.Register(name, def, run)
 }

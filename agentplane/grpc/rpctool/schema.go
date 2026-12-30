@@ -1,4 +1,4 @@
-package serviceexec
+package rpctool
 
 import (
 	"bytes"
