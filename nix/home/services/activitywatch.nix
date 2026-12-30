@@ -95,7 +95,7 @@ in
 
         tokenSopsFile = lib.mkOption {
           type = lib.types.path;
-          default = ../../../cluster/k8s/activitywatch/activitywatch-write-token.sops.yaml;
+          default = ../../../cluster/cdk8s/activitywatch/activitywatch-write-token.sops.yaml;
           description = ''
             SOPS file holding the central write token under `stringData/token`.
             Decrypted to AW_DEST_TOKEN for the importer. The default is the shared

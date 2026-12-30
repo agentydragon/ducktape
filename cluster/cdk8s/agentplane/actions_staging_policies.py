@@ -25,7 +25,7 @@ from external_secrets_crds.io.external_secrets import (
 
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.subjects import ServiceAccountRef
-from cluster.cdk8s import agent_access_profiles as access, external_creds
+from cluster.cdk8s import agent_access_profiles as access
 from cluster.cdk8s.agentplane import kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions import SANDBOX_GROUP
 from cluster.cdk8s.agentplane.egress import (
@@ -53,6 +53,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
 )
 from cluster.cdk8s.agentplane.standing_caller import StandingCaller
 from cluster.cdk8s.api_resource import custom_resource
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
@@ -71,7 +72,7 @@ TANA_READS_SET = "tana-reads"
 GROCY_SF_READS_SET = "grocy-sf-reads"
 KUBERNETES_INSPECTION_READS_SET = "kubernetes-inspection-reads"
 # The `cluster-sops-read` Coinbase CDP key, which can only view (no trade, no transfer): the one
-# Haku's Environment reads too. cluster/cdk8s/external_creds.py approves this namespace's copy.
+# Haku's Environment reads too. cluster/cdk8s/external_creds/app.py approves this namespace's copy.
 _COINBASE_SECRET = "coinbase-api-credentials"
 _OVH_BILLING_SECRET = "ovh-billing-credentials"
 _GITHUB_DOWNLOADS_POLICY = "github-downloads"

@@ -1,0 +1,15 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+py_library(
+    name = "app",
+    srcs = ["app.py"],
+    data = glob(["*.sops.yaml"]) + ["postscanmail-namespace.yaml"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:secret_ref",
+        "//cluster/cdk8s/providers/external_secrets:external_secret",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+    ],
+)

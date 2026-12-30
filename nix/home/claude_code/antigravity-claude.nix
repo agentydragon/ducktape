@@ -1,7 +1,7 @@
 # `antigravity-claude`: Claude Code on Google's Antigravity OAuth session (a personal
 # "Google AI Plus" subscription, distinct from the AI-Studio GEMINI_API_KEY that
 # gemini-claude uses) via the cluster LiteLLM proxy, reading the litellm_antigravity_key
-# sops secret — an antigravity-scoped virtual key (SSOT in cluster/k8s/litellm/crossplane-keys).
+# sops secret — an antigravity-scoped virtual key (SSOT in cluster/cdk8s/litellm).
 # LiteLLM reaches CLIProxyAPI's antigravity/ant-messages/* route with Claude Code's native
 # Anthropic /v1/messages wire; CLIProxyAPI holds the OAuth session against Google's
 # internal Cloud Code API (cloudcode-pa.googleapis.com), so this key never carries it.

@@ -28,7 +28,7 @@ deployed capture stack.
 
 ## Design
 
-One pod (`cluster/k8s/activitywatch/`, namespace `activitywatch`, `Recreate`), pinned
+One pod (`cluster/cdk8s/activitywatch/`, namespace `activitywatch`, `Recreate`), pinned
 to the Proxmox region next to its PVC: `aw-server` (`registry-gitlab.allegedly.works/agentydragon/ducktape/aw-server`,
 Bazel-built `@ducktape_activitywatch//:image`) with device id `activitywatch-cluster` and
 SQLite at `/data/db.sqlite3` on `data` (`piraeus-hdd-local` on wyrm2, 10Gi), plus
@@ -97,7 +97,7 @@ Gotchas (bite every consumer):
 The agent can't do an OAuth exchange, so the read route is gated on a static bearer of its
 own and allows read methods only — GET plus POST to `/api/0/query/` — so even a leaked read
 token can't write. The token is minted and SOPS-encrypted at
-`cluster/k8s/activitywatch/activitywatch-read-token.sops.yaml`. It is ESO-mirrored into
+`cluster/cdk8s/activitywatch/activitywatch-read-token.sops.yaml`. It is ESO-mirrored into
 `haku-sandbox` as `activitywatch-read-token` (`cluster/cdk8s/haku/workspaces.py`, store
 `kubernetes-activitywatch-secret-store`), and Haku reads it and calls the read route
 directly:

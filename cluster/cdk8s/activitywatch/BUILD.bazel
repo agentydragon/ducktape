@@ -3,6 +3,12 @@ load("//devinfra/python:defs.bzl", "py_library")
 py_library(
     name = "app",
     srcs = ["app.py"],
+    data = [
+        "activitywatch-read-token.sops.yaml",
+        "activitywatch-write-token.sops.yaml",
+        "bearer-proxy.conf.template",
+        "readonly-proxy.conf",
+    ],
     visibility = [
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
@@ -12,6 +18,7 @@ py_library(
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:gateway",
+        "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:piraeus_storage",

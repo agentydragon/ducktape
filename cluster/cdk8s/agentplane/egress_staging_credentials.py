@@ -42,7 +42,7 @@ from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
 from constructs import Construct
 
-from cluster.cdk8s import cilium, external_creds
+from cluster.cdk8s import cilium
 from cluster.cdk8s.activitywatch import app as activitywatch
 from cluster.cdk8s.agentplane import gaffer_archive
 from cluster.cdk8s.agentplane.egress import HOME_ASSISTANT_HOST
@@ -56,6 +56,7 @@ from cluster.cdk8s.aiquota import AGENTPLANE_STAGING_BEARER
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.clickhouse import client as clickhouse
 from cluster.cdk8s.dashboard.endpoint import HOST as DASHBOARD_HOST, SERVICE as DASHBOARD, SPEND_READ_BEARER
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.haku import mailbox, mailbox_endpoint
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
@@ -687,7 +688,7 @@ def _activitywatch_read(
             # The API half of what the read route admits; its web UI stays unreachable.
             _rule(credential, host, method="GET", paths=["/api/0/**"]),
             # Both spellings of the query endpoint, as the route answers both (its anchored block in
-            # cluster/k8s/activitywatch/bearer-proxy.conf.template): a spelling this fence refuses
+            # cluster/cdk8s/activitywatch/bearer-proxy.conf.template): a spelling this fence refuses
             # dies with `403 denied; reason=no-rule` before the route could redirect it. Two paths
             # rather than one glob: `*` does not cross a `/` and `/api/0/query/**` does not match the
             # bare `/api/0/query`, so no single pattern covers both without also admitting

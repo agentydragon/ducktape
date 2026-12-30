@@ -3,11 +3,13 @@ write/read proxy, with its storage, Services, routes and network policy.
 
 The aw-server image tag is the placeholder "unset"; the hand-written
 cluster/k8s/activitywatch/image-pins/kustomization.yaml overrides it at `kustomize build` time
-via Flux's image-automation marker. Also hand-written: the nginx configs the directory's
-`configMapGenerator` renders and the two SOPS token Secrets.
+via Flux's image-automation marker. Hand-written beside this module: the nginx configs
+the directory's `configMapGenerator` renders and the two SOPS token Secrets.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import k8s
@@ -18,6 +20,7 @@ from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
@@ -33,13 +36,12 @@ _IMAGE = f"{image_automation.GITLAB_REGISTRY}/aw-server:unset"
 _DATA_CLAIM = "data"
 _SERVER_PORT = 5600
 READ_HOSTNAME = "activitywatch-read.allegedly.works"
-_READONLY_CONFIG = ConfigMapArgs(
-    name="activitywatch-readonly-proxy", namespace=_NAMESPACE, files=["default.conf=readonly-proxy.conf"]
+_READONLY_CONFIG = "activitywatch-readonly-proxy"
+_BEARER_CONFIG = "activitywatch-bearer-proxy"
+SOPS_FILES = (
+    "cluster/cdk8s/activitywatch/activitywatch-write-token.sops.yaml",
+    "cluster/cdk8s/activitywatch/activitywatch-read-token.sops.yaml",
 )
-_BEARER_CONFIG = ConfigMapArgs(
-    name="activitywatch-bearer-proxy", namespace=_NAMESPACE, files=["default.conf.template=bearer-proxy.conf.template"]
-)
-CONFIG_MAPS = (_READONLY_CONFIG, _BEARER_CONFIG)
 _PODS = Pods.for_app(namespace=_NAMESPACE, name=_NAME)
 # The three Services share one Service port, each in front of a different sidecar port.
 _HTTP = Port(name="http", number=5600)
@@ -155,11 +157,10 @@ def _deployment(scope: Construct) -> None:
                             persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=_DATA_CLAIM),
                         ),
                         k8s.Volume(
-                            name="readonly-proxy-config",
-                            config_map=k8s.ConfigMapVolumeSource(name=_READONLY_CONFIG.name),
+                            name="readonly-proxy-config", config_map=k8s.ConfigMapVolumeSource(name=_READONLY_CONFIG)
                         ),
                         k8s.Volume(
-                            name="bearer-proxy-config", config_map=k8s.ConfigMapVolumeSource(name=_BEARER_CONFIG.name)
+                            name="bearer-proxy-config", config_map=k8s.ConfigMapVolumeSource(name=_BEARER_CONFIG)
                         ),
                     ],
                 ),
@@ -262,3 +263,13 @@ def chart(app: App) -> Chart:
     _route(chart, "read-route", backend=READ, hostname=READ_HOSTNAME)
     _network_policy(chart)
     return chart
+
+
+def config_maps(root: Path) -> list[ConfigMapArgs]:
+    """Copy the nginx configs into `OUTPUT_DIR`; return their `configMapGenerator` entries."""
+    readonly = copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/activitywatch/readonly-proxy.conf")
+    bearer = copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/activitywatch/bearer-proxy.conf.template")
+    return [
+        ConfigMapArgs(name=_READONLY_CONFIG, namespace=_NAMESPACE, files=[f"default.conf={readonly}"]),
+        ConfigMapArgs(name=_BEARER_CONFIG, namespace=_NAMESPACE, files=[f"default.conf.template={bearer}"]),
+    ]

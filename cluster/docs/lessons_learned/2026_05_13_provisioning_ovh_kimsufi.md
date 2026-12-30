@@ -82,7 +82,7 @@ done
 Files we found admin-only despite broader `.sops.yaml` rules:
 
 - `secrets/nebula/ca.sops.key` (re-keyed 2026-05-13)
-- `k8s/tofu-state/db/credentials.sops.yaml`
+- `cdk8s/tofu-state-db-credentials.sops.yaml`
 
 To re-key without the admin private key, **the data is often recoverable from elsewhere**:
 

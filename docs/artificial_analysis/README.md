@@ -67,7 +67,7 @@ JSON strings. Avoid `unicode_escape`. Use a CSV parser for names with commas.
 2. Sort by slug and retain public-page precision. For October 14 use the
    corresponding CSV slug set and keep estimates.
 3. [API](https://artificialanalysis.ai/data-api/docs) cross-check on September 24
-   with the [Free key](../../cluster/k8s/external-creds/analysis-ai.sops.yaml)
+   with the [Free key](../../cluster/cdk8s/external_creds/analysis-ai.sops.yaml)
    (`stringData.api-key`, keep out of argv and logs) returned 403 for
    `/api/v2/language/models`, 673 rows in four pages from `/free`.
    API costs and scores were rounded and version `4.3` omitted the patch.

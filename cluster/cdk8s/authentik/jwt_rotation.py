@@ -22,9 +22,10 @@ from external_secrets_crds.io.external_secrets import (
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 
-from cluster.cdk8s import external_creds, namespaces
+from cluster.cdk8s import namespaces
 from cluster.cdk8s.authentik import jwt_roster
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.flux import (
     ConfigMapArgs,
     Kustomization,

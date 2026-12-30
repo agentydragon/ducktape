@@ -6,7 +6,7 @@
   # .sops.yaml grants the workstation and agent keys so it can be read here directly.
   # Declaring it through sopsEnv also gives the template below its placeholder.
   ducktape.sopsEnv.BUILDBUDDY_API_KEY = {
-    sopsFile = ../../../cluster/k8s/external-creds/buildbuddy-api-key.sops.yaml;
+    sopsFile = ../../../cluster/cdk8s/external_creds/buildbuddy-api-key.sops.yaml;
     key = "stringData/api-key";
     name = "buildbuddy_api_key";
   };

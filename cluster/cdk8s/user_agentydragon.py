@@ -1,4 +1,4 @@
-"""The agentydragon user Namespace and the SOPS-encrypted Atuin password beside it.
+"""The agentydragon user Namespace and the SOPS-encrypted Atuin password.
 
 The Secret stays hand-written: `nix/home/modules/atuin.nix` decrypts the same file.
 """
@@ -14,6 +14,7 @@ from cluster.cdk8s.namespaces import Vpa
 NAME = "user-agentydragon"
 NAMESPACE = "agentydragon"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/user-agentydragon"
+ATUIN_PASSWORD_FILE = "cluster/cdk8s/atuin-user-password.sops.yaml"
 
 
 def chart(app: App) -> Chart:

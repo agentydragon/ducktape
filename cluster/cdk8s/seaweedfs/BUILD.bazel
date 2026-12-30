@@ -141,6 +141,10 @@ py_library(
 py_library(
     name = "external_credentials",
     srcs = ["external_credentials.py"],
+    data = [
+        "claude-reader-credentials.sops.yaml",
+        "drivefs-artifacts-credentials.sops.yaml",
+    ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":s3",

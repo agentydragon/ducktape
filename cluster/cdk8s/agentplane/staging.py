@@ -70,7 +70,6 @@ from cluster.cdk8s import (
     agent_access_profiles,
     cilium,
     crossplane_provider_agentplane,
-    external_creds,
     google_mcp,
     ha_mcp,
     kubectl_passthrough_mcp,
@@ -136,6 +135,7 @@ from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.workload_pod import PULL_SECRETS as WORKLOAD_PULL_SECRETS
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import Kustomization, flux_kustomization, flux_kustomization_depends_on_many

@@ -3,9 +3,10 @@
 Crossplane's OpenTofu provider manages the migrated roots. The remaining tofu-controller
 runners use the same database. Each root keeps its state in its own PostgreSQL schema.
 
-CNPG reconciles the tfstate role password from db/credentials.sops.yaml. Reflector copies
-the Secret into flux-system for the providers' PGPASSWORD references. cluster/.envrc
-reads the encrypted source directly.
+CNPG reconciles the tfstate role password from tofu-state-db-credentials.sops.yaml, and
+keeps using the database and owner names in `spec.bootstrap.initdb` after bootstrap.
+Reflector copies the Secret into flux-system for the providers' PGPASSWORD references.
+cluster/.envrc reads the encrypted source directly.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from cluster.cdk8s.secret_ref import SecretRef
 
 _NAMESPACE = "tofu-state"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{_NAMESPACE}"
-CREDENTIALS_FILE = "db/credentials.sops.yaml"
+CREDENTIALS_FILE = "cluster/cdk8s/tofu-state-db-credentials.sops.yaml"
 DATABASE = cluster.PostgresRef(
     name="tofu-state-db-ovh",
     namespace=_NAMESPACE,

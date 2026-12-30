@@ -1,5 +1,5 @@
 """The `seaweedfs-credentials` namespace holding the canonical, externally managed SeaweedFS
-S3 credential Secrets (hand-written `*.sops.yaml` beside the output), and the grants that
+S3 credential Secrets (hand-written `*.sops.yaml` beside this module), and the grants that
 let only `S3Credentials` in the operator's namespace read each one.
 
 The Secrets live outside the operator's namespace so the operator consumes them read-only;
@@ -17,6 +17,10 @@ from cluster.cdk8s.seaweedfs import s3
 
 NAMESPACE = "seaweedfs-credentials"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/seaweedfs/external-credentials"
+SOPS_FILES = (
+    "cluster/cdk8s/seaweedfs/claude-reader-credentials.sops.yaml",
+    "cluster/cdk8s/seaweedfs/drivefs-artifacts-credentials.sops.yaml",
+)
 CLAUDE_READER_SECRET = "claude-reader-s3-credentials"
 DRIVEFS_ARTIFACTS_SECRET = "drivefs-artifacts-s3-credentials"
 _CHART = "external-credentials"

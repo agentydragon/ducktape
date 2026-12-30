@@ -8,7 +8,7 @@ of that PAT with the owner. If still valid, rotate and revoke it. Close
 only on confirmation. Never print the value or a prefix.
 
 [#5294](https://github.com/agentydragon/ducktape/pull/5294) centralized
-the [encrypted source](../../cluster/cdk8s/external_creds.py)
+the [encrypted source](../../cluster/cdk8s/external_creds/app.py)
 `github-agentydragon-agent`. Moving it gives no evidence of rotation.
 Check consumers including [staging egress](../../cluster/cdk8s/agentplane/egress_staging_credentials.py)
 and [GitHub exporter](../../cluster/cdk8s/github_exporter/app.py).
