@@ -8,6 +8,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 )
 
@@ -19,12 +20,12 @@ type storeBindings struct {
 	workspacePrepared *atomic.Bool
 }
 
-func (b *storeBindings) BeginExecutorIntent(ctx context.Context, request map[string]any) (string, error) {
-	return b.store.RecordNested(ctx, b.owner, sessionstore.IntentExecutor, request)
+func (b *storeBindings) BeginExecutorIntent(ctx context.Context, request *executorintent.Request) (string, error) {
+	return b.store.RecordExecutorIntent(ctx, b.owner, request)
 }
 
-func (b *storeBindings) FinishExecutorIntent(ctx context.Context, intentID string, evidence any) error {
-	return b.store.FinishNested(ctx, b.owner, intentID, evidence)
+func (b *storeBindings) FinishExecutorIntent(ctx context.Context, intentID string, result *executorintent.Result) error {
+	return b.store.FinishExecutorIntent(ctx, b.owner, intentID, result)
 }
 
 func (b *storeBindings) RecordExecutorNativeFrame(ctx context.Context, frame transport.NativeFrame) error {

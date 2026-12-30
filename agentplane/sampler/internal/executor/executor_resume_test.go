@@ -15,6 +15,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -136,7 +137,7 @@ func TestExecutorContinuesAfterSameEnvironmentResumes(t *testing.T) {
 				if err := executor.close(); err != nil {
 					t.Fatal(err)
 				}
-				assertNoUnresolvedNestedIntents(t, store, owner)
+				storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 			})
 		}
 	}
@@ -179,7 +180,7 @@ func TestExecutorDoesNotRebindWithoutMatchingEnvironmentEvidence(t *testing.T) {
 			if strings.Contains(string(wire), "changed incarnation") {
 				t.Fatal("invalid evidence emitted a change notice")
 			}
-			assertNoUnresolvedNestedIntents(t, store, owner)
+			storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 		})
 	}
 }
@@ -208,7 +209,7 @@ func TestExecCommandExpectedIncarnationRejectsBeforeWorkspaceSetup(t *testing.T)
 	if err := json.Unmarshal([]byte(outcome.Error()), &message); err != nil {
 		t.Fatalf("decode model-facing execution fence facts: %v; message=%q", err, outcome.Error())
 	}
-	if message["current_incarnation_uid"] != "current-incarnation" || message["remote_outcome"] != "not_dispatched" || message["request_outcome"] != "not_dispatched" || message["method"] != "initialize" {
+	if message["current_incarnation_uid"] != "current-incarnation" || message["remote_outcome"] != "OUTCOME_NOT_DISPATCHED" || message["request_outcome"] != "OUTCOME_NOT_DISPATCHED" || message["method"] != "initialize" {
 		t.Fatalf("unexpected stale fence message facts: %+v", message)
 	}
 	if opened == nil || opened.Scope.GetExpectedIncarnationUid() != "stale-incarnation" || opened.ResumeSessionId != nil {
@@ -231,7 +232,7 @@ func TestExecCommandExpectedIncarnationRejectsBeforeWorkspaceSetup(t *testing.T)
 	if conversation.ExecutorSession == nil || *conversation.ExecutorSession != "retained-executor" {
 		t.Fatalf("stale fence replaced retained native session: %+v", conversation.ExecutorSession)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestExecCommandExpectedIncarnationFencesWorkspaceStartAtDispatch(t *testing.T) {
@@ -255,7 +256,7 @@ func TestExecCommandExpectedIncarnationFencesWorkspaceStartAtDispatch(t *testing
 	if !errors.As(err, &fence) || fence.Kind != transport.FailureIncarnationFence || !fence.Recorded {
 		t.Fatalf("exec error=%v, want recorded stale process/start rejection", err)
 	}
-	if fence.CurrentIncarnationUID != "current-incarnation" || fence.RemoteOutcome != transport.NotDispatched || fence.Method != transport.MethodProcessStart {
+	if fence.CurrentIncarnationUID != "current-incarnation" || fence.RemoteOutcome != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || fence.Method != transport.MethodProcessStart {
 		t.Fatalf("unexpected stale fence facts: %+v", fence)
 	}
 	if starts != 1 || reads != 0 || executor.workspacePrepared.Load() {
@@ -268,7 +269,7 @@ func TestExecCommandExpectedIncarnationFencesWorkspaceStartAtDispatch(t *testing
 	if process.Status != executionstate.ProcessExited {
 		t.Fatalf("unstarted workspace process was not settled locally: %+v", process)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestExecCommandExpectedIncarnationKeepsMatchingRetainedSession(t *testing.T) {
@@ -315,7 +316,7 @@ func TestExecCommandExpectedIncarnationKeepsMatchingRetainedSession(t *testing.T
 	if conversation.ExecutorSession == nil || *conversation.ExecutorSession != "retained-executor" {
 		t.Fatalf("matching fence changed the retained binding: %+v", conversation.ExecutorSession)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing.T) {
@@ -344,35 +345,27 @@ func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing
 	if !errors.As(err, &outcome) {
 		t.Fatalf("exec error=%v, want structured process/read fence", err)
 	}
-	toolEvidence, ok := outcome.Evidence().(executionFailureEvidence)
-	if !ok {
-		t.Fatalf("process/read fence evidence has type %T, want executionFailureEvidence", outcome.Evidence())
+	toolEvidence := outcome.evidence
+	if toolEvidence.GetCurrentIncarnationUid() != "current-incarnation" || toolEvidence.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN ||
+		toolEvidence.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED ||
+		toolEvidence.GetProcessId() == "" || toolEvidence.GetExecutionSessionId() != "retained-executor" ||
+		toolEvidence.AfterSeq == nil || *toolEvidence.AfterSeq != 1 ||
+		!bytes.Equal(toolEvidence.GetBuffered().GetRetained(), []byte("partial output")) {
+		t.Fatalf("process/read fence tool evidence lost typed facts: %v", toolEvidence)
 	}
-	if toolEvidence.CurrentIncarnationUID != "current-incarnation" || toolEvidence.RemoteOutcome != sessionstore.NestedUnknown ||
-		toolEvidence.RequestOutcome == nil || *toolEvidence.RequestOutcome != sessionstore.NestedNotDispatched ||
-		toolEvidence.ProcessID == "" || toolEvidence.ExecutionSessionID != "retained-executor" ||
-		toolEvidence.AfterSeq == nil || *toolEvidence.AfterSeq != 1 || toolEvidence.BufferedOutput == nil ||
-		*toolEvidence.BufferedOutput != "partial output" || toolEvidence.BufferedOutputBase64 == nil ||
-		!bytes.Equal(*toolEvidence.BufferedOutputBase64, []byte("partial output")) {
-		t.Fatalf("process/read fence tool evidence lost typed facts: %+v", toolEvidence)
-	}
-	var message map[string]any
-	if err := json.Unmarshal([]byte(outcome.Error()), &message); err != nil {
-		t.Fatalf("decode model-facing process/read facts: %v; message=%q", err, outcome.Error())
-	}
+	message := modelFailure(t, outcome.Error())
 	if starts != 1 || reads != 2 {
 		t.Fatalf("fenced call started %d processes and made %d reads, want one start and two reads with no replay", starts, reads)
 	}
-	if message["method"] != "process/read" || message["remote_outcome"] != "unknown" || message["request_outcome"] != "not_dispatched" || message["automatic_replay"] != false || message["current_incarnation_uid"] != "current-incarnation" || message["execution_session_id"] != "retained-executor" || message["after_seq"] != float64(1) {
-		t.Fatalf("unexpected process/read fence facts: %+v", message)
+	if message.GetMethod() != "process/read" || message.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN ||
+		message.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || message.AutomaticReplay == nil || message.GetAutomaticReplay() ||
+		message.GetCurrentIncarnationUid() != "current-incarnation" || message.GetExecutionSessionId() != "retained-executor" ||
+		message.AfterSeq == nil || *message.AfterSeq != 1 || message.GetObservedOutput().GetText() != "partial output" {
+		t.Fatalf("unexpected process/read fence facts: %v", message)
 	}
-	observedOutput, ok := message["observed_output"].(map[string]any)
-	if !ok || observedOutput["text"] != "partial output" {
-		t.Fatalf("fenced read did not retain observed process output: %+v", message["observed_output"])
-	}
-	processID, ok := message["process_id"].(string)
-	if !ok || processID == "" {
-		t.Fatalf("process/read fence omitted process ID: %+v", message)
+	processID := message.GetProcessId()
+	if processID == "" {
+		t.Fatalf("process/read fence omitted process ID: %v", message)
 	}
 	process, err := store.Process(t.Context(), owner, processID)
 	if err != nil {
@@ -384,18 +377,15 @@ func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing
 	if string(process.BufferedOutput) != "partial output" || process.AfterSequence == nil || *process.AfterSequence != 1 {
 		t.Fatalf("fenced read lost durable output evidence: %+v", process)
 	}
-	var intentResultWire []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND result_json->>'current_incarnation_uid'='current-incarnation'`, owner.ConversationID).Scan(&intentResultWire); err != nil {
-		t.Fatal(err)
+	// The fenced read is the one after the read that observed the partial output.
+	fenced := storetest.OneExecutorIntent(t, store, owner.ConversationID, func(r *executorintent.Request) bool { return r.GetReadProcess().GetAfterSeq() == 1 })
+	failure := fenced.Result.GetFailure()
+	if failure.GetCurrentIncarnationUid() != "current-incarnation" || failure.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED ||
+		fenced.Result.GetOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN ||
+		string(failure.GetOutput().GetRetained()) != "partial output" {
+		t.Fatalf("nested process/read intent lost outcome or output facts: %v", fenced)
 	}
-	var intentResult map[string]any
-	if err := json.Unmarshal(intentResultWire, &intentResult); err != nil {
-		t.Fatal(err)
-	}
-	if intentResult["request_outcome"] != "not_dispatched" || intentResult["remote_outcome"] != "unknown" || intentResult["after_seq"] != float64(1) || intentResult["buffered_output"] != "partial output" {
-		t.Fatalf("nested process/read evidence lost outcome or output facts: %+v", intentResult)
-	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestExecCommandExpectedIncarnationRebindsOnlyAfterAuthenticatedOpen(t *testing.T) {
@@ -476,7 +466,7 @@ func TestExecCommandExpectedIncarnationRebindsOnlyAfterAuthenticatedOpen(t *test
 	if err := executor.close(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testing.T) {
@@ -561,26 +551,11 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	if conversation.ExecutorSession == nil || *conversation.ExecutorSession != "retained-executor" {
 		t.Fatalf("failed rebind changed the durable executor session: %+v", conversation.ExecutorSession)
 	}
-	var requestWire, resultWire []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json,result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'incarnation_rebind_from'='original' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&requestWire, &resultWire); err != nil {
-		t.Fatal(err)
-	}
-	var initRequest struct {
-		Scope struct {
-			EnvironmentUID         string `json:"environment_uid"`
-			ExpectedIncarnationUID string `json:"expected_incarnation_uid"`
-		} `json:"execution_scope"`
-		RebindFrom string `json:"incarnation_rebind_from"`
-	}
-	if err := json.Unmarshal(requestWire, &initRequest); err != nil {
-		t.Fatal(err)
-	}
-	var initResult map[string]any
-	if err := json.Unmarshal(resultWire, &initResult); err != nil {
-		t.Fatal(err)
-	}
-	if initRequest.Scope.EnvironmentUID != "environment-uid" || initRequest.Scope.ExpectedIncarnationUID != "candidate" || initRequest.RebindFrom != "original" || initResult["execution_session_id"] != "candidate-session" {
-		t.Fatalf("completed empty OpenSession intent lacks candidate identity/outcome: request=%+v result=%+v", initRequest, initResult)
+	rebind := storetest.OneExecutorIntent(t, store, owner.ConversationID, func(r *executorintent.Request) bool { return r.GetRebindFromIncarnationUid() == "original" })
+	scope := rebind.Request.GetOpenSession().GetScope()
+	if scope.GetDestination().GetTarget().GetUid() != "environment-uid" || scope.GetExpectedIncarnationUid() != "candidate" ||
+		rebind.Result.GetOutcome() != executorintent.Outcome_OUTCOME_COMPLETED || rebind.Result.GetExecutionSessionId() != "candidate-session" {
+		t.Fatalf("completed empty OpenSession intent lacks candidate identity/outcome: %v", rebind)
 	}
 
 	// Reconstruct only durable state, as a sampler restart would. The completed empty session
@@ -633,7 +608,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	if err := secondExecutor.close(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t *testing.T) {
@@ -647,23 +622,8 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 	if !errors.As(err, &outcome) || strings.Contains(outcome.Error(), "current_incarnation_uid") || strings.Contains(outcome.Error(), "candidate") {
 		t.Fatalf("authorization failure leaked or accepted incarnation UID: %v", err)
 	}
-	evidence, ok := outcome.Evidence().(executionFailureEvidence)
-	if !ok {
-		t.Fatalf("authorization failure evidence has type %T, want executionFailureEvidence", outcome.Evidence())
-	}
-	if evidence.CurrentIncarnationUID != "" {
-		t.Fatalf("authorization failure evidence leaked current UID: %+v", evidence)
-	}
-	wire, err := json.Marshal(evidence)
-	if err != nil {
-		t.Fatalf("marshal authorization failure evidence: %v", err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(wire, &fields); err != nil {
-		t.Fatalf("decode authorization failure evidence: %v", err)
-	}
-	if _, ok := fields["current_incarnation_uid"]; ok {
-		t.Fatalf("authorization failure projection leaked current UID field: %s", wire)
+	if evidence := outcome.evidence; evidence.GetCurrentIncarnationUid() != "" {
+		t.Fatalf("authorization failure evidence leaked current UID: %v", evidence)
 	}
 	stored, err := store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {
@@ -672,7 +632,7 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 	if !proto.Equal(request, decodeResumeRequest(t, stored.Configuration)) {
 		t.Fatal("authorization failure changed the durable scope")
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func resumedExecutorStore(t *testing.T, api protocol.APIStyle) (*sessionstore.Store, sessionstore.Owner, *sessionconfig.Configuration) {

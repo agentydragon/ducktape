@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/google/uuid"
@@ -71,7 +72,7 @@ func (e *Executor) viewImage(ctx context.Context, arguments json.RawMessage) (*V
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(e.cwd, path)
 	}
-	metadata, err := operationValue(e.transport.GetMetadata(ctx, transport.GetMetadataRequest{Path: fileURI(path)}))
+	metadata, err := operationValue(e.transport.GetMetadata(ctx, &executorpb.GetFileMetadataRequest{Path: fileURI(path)}))
 	if rejected := transport.FindFailure(err, transport.FailureRejected); rejected != nil {
 		return nil, &toolcontract.Rejection{Message: fmt.Sprintf("unable to locate image at `%s`: %s", path, rejected.RejectionMessage)}
 	} else if err != nil {
@@ -104,11 +105,11 @@ func (e *Executor) readFile(ctx context.Context, path string) ([]byte, error) {
 	// Codex rust-v0.162.1 exec-server/src/remote_file_stream.rs open: a simple UUID fits the
 	// server's 32-byte handle limit.
 	handle := strings.ReplaceAll(uuid.NewString(), "-", "")
-	if _, err := operationValue(e.transport.OpenFile(ctx, transport.OpenFileRequest{HandleID: handle, Path: fileURI(path), Mode: "read"})); err != nil {
+	if _, err := operationValue(e.transport.OpenFile(ctx, &executorpb.OpenFileRequest{HandleId: handle, Path: fileURI(path)})); err != nil {
 		return nil, err
 	}
 	data, err := e.readBlocks(ctx, handle)
-	_, closeErr := operationValue(e.transport.CloseFile(ctx, transport.CloseFileRequest{HandleID: handle}))
+	_, closeErr := operationValue(e.transport.CloseFile(ctx, &executorpb.CloseFileRequest{HandleId: handle}))
 	if rejected := transport.FindFailure(closeErr, transport.FailureRejected); rejected != nil {
 		// Upstream also ignores close failures; the rejection is journaled.
 		slog.Warn("exec-server rejected fs/close", "handle", handle, "error", closeErr)
@@ -124,21 +125,21 @@ func (e *Executor) readBlocks(ctx context.Context, handle string) ([]byte, error
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		block, err := operationValue(e.transport.ReadBlock(ctx, transport.ReadBlockRequest{HandleID: handle, Offset: uint64(len(data)), Len: viewImageBlockBytes}))
+		block, err := operationValue(e.transport.ReadBlock(ctx, &executorpb.ReadFileRequest{HandleId: handle, Offset: uint64(len(data)), Length: viewImageBlockBytes}))
 		if err != nil {
 			return nil, err
 		}
-		if len(block.Chunk) > viewImageBlockBytes {
-			return nil, fmt.Errorf("fs/readBlock returned %d bytes; requested at most %d", len(block.Chunk), viewImageBlockBytes)
+		if len(block.Data) > viewImageBlockBytes {
+			return nil, fmt.Errorf("fs/readBlock returned %d bytes; requested at most %d", len(block.Data), viewImageBlockBytes)
 		}
-		if len(block.Chunk) > e.budgets.ViewImageBytes-len(data) {
+		if len(block.Data) > e.budgets.ViewImageBytes-len(data) {
 			return nil, &toolcontract.Rejection{Message: fmt.Sprintf("image grew past %d bytes while being read", e.budgets.ViewImageBytes)}
 		}
-		data = append(data, block.Chunk...)
-		if block.EOF {
+		data = append(data, block.Data...)
+		if block.Eof {
 			return data, nil
 		}
-		if len(block.Chunk) == 0 {
+		if len(block.Data) == 0 {
 			return nil, errors.New("fs/readBlock returned an empty non-terminal block")
 		}
 	}

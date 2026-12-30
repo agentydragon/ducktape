@@ -2,6 +2,10 @@
 INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_json)
 VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), sqlc.arg(kind)::text, sqlc.arg(request)::text::json);
 
+-- name: InsertExecutorIntent :exec
+INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_proto)
+VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), 'executor', sqlc.arg(request)::bytea);
+
 -- name: InsertToolDispatch :exec
 INSERT INTO sampler_tool_dispatch (conversation_id, call_id, intent_id, generation)
 VALUES (sqlc.arg(conversation_id), sqlc.arg(call_id), sqlc.arg(intent_id), sqlc.arg(generation));
@@ -24,11 +28,16 @@ UPDATE sampler_conversation c SET current_adoption_id = a.intent_id FROM adopted
 
 -- A raw SQL NULL is the only unresolved state; a JSON null settles the effect.
 -- name: SettleOpaqueIntent :execrows
-UPDATE sampler_intent SET result_json = sqlc.arg(wire)::text::json WHERE id = sqlc.arg(intent_id) AND result_json IS NULL;
+UPDATE sampler_intent SET result_json = sqlc.arg(wire)::text::json WHERE id = sqlc.arg(intent_id) AND result_json IS NULL AND result_proto IS NULL;
+
+-- name: SettleExecutorIntent :execrows
+UPDATE sampler_intent SET result_proto = sqlc.arg(wire)::bytea
+WHERE id = sqlc.arg(intent_id) AND effect_kind = 'executor' AND result_json IS NULL AND result_proto IS NULL;
 
 -- Keep any retained input from an older attempt that differs from its recipe.
 -- name: GetIntent :one
-SELECT i.id, i.conversation_id, i.generation, COALESCE(i.request_json, r.request_json) AS request, i.result_json
+SELECT i.id, i.conversation_id, i.generation, i.effect_kind, COALESCE(i.request_json, r.request_json) AS request, i.request_proto,
+    i.result_json
 FROM sampler_intent i
 LEFT JOIN sampler_provider_attempt a ON a.intent_id = i.id
 LEFT JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)
@@ -37,7 +46,7 @@ WHERE i.id = sqlc.arg(intent_id);
 -- name: HasUnresolvedIntent :one
 SELECT EXISTS (
     SELECT 1 FROM sampler_intent
-    WHERE conversation_id = sqlc.arg(conversation_id) AND result_json IS NULL
+    WHERE conversation_id = sqlc.arg(conversation_id) AND result_json IS NULL AND result_proto IS NULL
         AND (sqlc.arg(except_id)::text = '' OR id <> NULLIF(sqlc.arg(except_id)::text, '')::uuid)
 );
 
@@ -46,7 +55,7 @@ SELECT EXISTS (
 -- name: HasCompactionBlockingWork :one
 SELECT (EXISTS (SELECT 1 FROM sampler_cell c
         WHERE c.conversation_id = sqlc.arg(conversation_id) AND c.generation <> sqlc.arg(generation) AND c.status = 'live')
-    OR EXISTS (SELECT 1 FROM sampler_intent i WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.result_json IS NULL
+    OR EXISTS (SELECT 1 FROM sampler_intent i WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.result_json IS NULL AND i.result_proto IS NULL
         AND (i.generation <> sqlc.arg(generation) OR i.effect_kind NOT IN ('tool', 'executor')
             OR NOT EXISTS (SELECT 1 FROM sampler_cell c
                 WHERE c.conversation_id = sqlc.arg(conversation_id) AND c.generation = sqlc.arg(generation) AND c.status = 'live'))))::bool;

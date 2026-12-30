@@ -32,6 +32,7 @@ from agentplane.sampler.gateway_stack import (
     cell_blocks,
     send_cell,
 )
+from agentplane.sampler.internal.executorintent import executor_intent_pb2
 from agentplane.sampler.testing import Request, create_request, turn_completed, wait_for_command
 from agentplane.sampler.testing_store import Store
 
@@ -62,12 +63,30 @@ class LiveRead:
     release: Path
 
 
-def _executor_record(entry: event_log_pb2.EventEntry) -> tuple[str, str, dict[str, object]] | None:
-    """The direction, correlation ID and payload of a whole executor boundary record."""
+def _executor_request(entry: event_log_pb2.EventEntry) -> tuple[str, executor_intent_pb2.Request] | None:
+    """The correlation ID and request of a whole executor intent dispatch record."""
     boundary = entry.event.boundary_record
-    if not entry.event.HasField("boundary_record") or boundary.boundary != "executor" or boundary.fragment_count != 1:
+    if not _whole_executor_record(entry, "dispatch"):
         return None
-    return boundary.direction, boundary.correlation_id, json.loads(boundary.payload)
+    return boundary.correlation_id, executor_intent_pb2.Request.FromString(boundary.payload)
+
+
+def _executor_result(entry: event_log_pb2.EventEntry) -> tuple[str, executor_intent_pb2.Result] | None:
+    """The correlation ID and result of a whole executor intent result record."""
+    boundary = entry.event.boundary_record
+    if not _whole_executor_record(entry, "result"):
+        return None
+    return boundary.correlation_id, executor_intent_pb2.Result.FromString(boundary.payload)
+
+
+def _whole_executor_record(entry: event_log_pb2.EventEntry, direction: str) -> bool:
+    boundary = entry.event.boundary_record
+    return (
+        entry.event.HasField("boundary_record")
+        and boundary.boundary == "executor"
+        and boundary.direction == direction
+        and boundary.fragment_count == 1
+    )
 
 
 async def _journal(store: Store, session_id: str, *, after: int) -> AsyncIterator[event_log_pb2.EventEntry]:
@@ -90,17 +109,17 @@ async def _native_session(
     resumes: set[str] = set()
     async with asyncio.timeout(30):
         async for entry in _journal(store, session_id, after=after):
-            if (record := _executor_record(entry)) is None:
-                continue
-            direction, correlation, payload = record
-            if direction == "dispatch" and payload.get("method") == "initialize":
-                resumes.add(correlation)
-            elif direction == "result" and correlation in resumes and payload.get("outcome") == "completed":
-                opened = payload["execution_session_id"]
-                assert isinstance(opened, str), payload
-                assert opened, payload
-                if (opened == original) == (expect == "resume"):
-                    return opened
+            if (dispatched := _executor_request(entry)) is not None:
+                correlation, request = dispatched
+                if request.WhichOneof("operation") == "open_session":
+                    resumes.add(correlation)
+            elif (settled := _executor_result(entry)) is not None:
+                correlation, result = settled
+                if correlation in resumes and result.outcome == executor_intent_pb2.OUTCOME_COMPLETED:
+                    opened = result.open_session.execution_session_id
+                    assert opened, result
+                    if (opened == original) == (expect == "resume"):
+                        return opened
     raise AssertionError("journal ended")
 
 
@@ -114,13 +133,16 @@ async def _failed_resume(store: Store, session_id: str, *, after: int, read_call
                 assert json.loads(boundary.payload).get("call_id") != read_call_id, (
                     "the model-facing read returned before a resume through the Runtime proxy failed"
                 )
-            if (record := _executor_record(entry)) is None:
-                continue
-            direction, correlation, payload = record
-            if direction == "dispatch" and payload.get("method") == "initialize" and payload.get("resume_session_id"):
-                resumes.add(correlation)
-            elif direction == "result" and correlation in resumes and payload.get("transport_error"):
-                return entry.cursor
+            if (dispatched := _executor_request(entry)) is not None:
+                correlation, request = dispatched
+                if request.WhichOneof("operation") == "open_session" and request.open_session.HasField(
+                    "resume_session_id"
+                ):
+                    resumes.add(correlation)
+            elif (settled := _executor_result(entry)) is not None:
+                correlation, result = settled
+                if correlation in resumes and result.failure.transport_error:
+                    return entry.cursor
     raise AssertionError("journal ended")
 
 
@@ -192,23 +214,18 @@ async def _start_live_read(
     native_session_id = None
     initializes: set[str] = set()
     for entry in await stack.store.events(session_id, 0, limit=10_000):
-        if (record := _executor_record(entry)) is None:
-            continue
-        direction, correlation, payload = record
-        params = payload.get("params")
-        if direction == "dispatch" and payload.get("method") == "initialize":
-            initializes.add(correlation)
-        elif direction == "result" and correlation in initializes and payload.get("outcome") == "completed":
-            native_session_id = payload["execution_session_id"]
-        elif (
-            direction == "dispatch"
-            and payload.get("method") == "process/start"
-            and isinstance(params, dict)
-            and MARKER in json.dumps(params)
-        ):
-            process_ids.append(params["processId"])
+        if (dispatched := _executor_request(entry)) is not None:
+            correlation, request = dispatched
+            operation = request.WhichOneof("operation")
+            if operation == "open_session":
+                initializes.add(correlation)
+            elif operation == "start_process" and any(MARKER in arg for arg in request.start_process.argv):
+                process_ids.append(request.start_process.process_id)
+        elif (settled := _executor_result(entry)) is not None:
+            correlation, result = settled
+            if correlation in initializes and result.outcome == executor_intent_pb2.OUTCOME_COMPLETED:
+                native_session_id = result.open_session.execution_session_id
     (process_id,) = process_ids
-    assert isinstance(native_session_id, str)
     assert native_session_id
 
     await send_cell(
@@ -224,12 +241,10 @@ async def _start_live_read(
     )
     async with asyncio.timeout(30):
         async for entry in _journal(stack.store, session_id, after=cursor):
-            record = _executor_record(entry)
-            if record is None or record[0] != "dispatch" or record[2].get("method") != "process/read":
+            if (dispatched := _executor_request(entry)) is None:
                 continue
-            params = record[2]["params"]
-            assert isinstance(params, dict)
-            if params.get("processId") == process_id and params.get("waitMs", 0) > 0:
+            _, request = dispatched
+            if request.read_process.process_id == process_id and request.read_process.wait_ms > 0:
                 break
     return LiveRead(
         session_id=session_id,

@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -158,22 +159,22 @@ func (e *Executor) outcomeToolError(ctx context.Context, err error) error {
 		// ensureSessionLocked rejected this operation before recording or sending its
 		// request. Without an associated process there is no prior process effect to
 		// reconcile; an existing process keeps its prior unknown/running status.
-		outcome := sessionstore.NestedNotDispatched
+		outcome := executorintent.Outcome_OUTCOME_NOT_DISPATCHED
 		var afterSequence *uint64
 		if notDispatched.ProcessID != "" {
 			process, processErr := e.store.Process(ctx, e.owner, notDispatched.ProcessID)
 			if processErr != nil {
 				return fmt.Errorf("inspect process %s after failed executor reconnect: %w", notDispatched.ProcessID, processErr)
 			}
-			outcome = sessionstore.NestedUnknown
+			outcome = executorintent.Outcome_OUTCOME_UNKNOWN
 			if process.Status == executionstate.ProcessStarting {
-				outcome = sessionstore.NestedNotDispatched
+				outcome = executorintent.Outcome_OUTCOME_NOT_DISPATCHED
 			}
 			afterSequence = notDispatched.AfterSequence
 			if afterSequence == nil {
 				afterSequence = process.AfterSequence
 			}
-			if outcome == sessionstore.NestedNotDispatched {
+			if outcome == executorintent.Outcome_OUTCOME_NOT_DISPATCHED {
 				if settleErr := e.store.ProcessResult(ctx, e.owner, notDispatched.ProcessID, afterSequence, executionstate.ProcessExited, nil, true); settleErr != nil {
 					return fmt.Errorf("settle not-dispatched process %s after failed executor reconnect: %w", notDispatched.ProcessID, settleErr)
 				}
@@ -208,7 +209,7 @@ func (e *Executor) outcomeToolError(ctx context.Context, err error) error {
 	}
 	if transportFailure := transport.FindFailure(err, transport.FailureTransport); transportFailure != nil {
 		if transportFailure.ProcessID != "" {
-			if abandonErr := e.store.AbandonProcess(ctx, e.owner, transportFailure.ProcessID, transportFailure.AfterSequence, transportFailure.Output, sessionstore.NestedUnknown, transportFailure.ExecutionSessionID); abandonErr != nil {
+			if abandonErr := e.store.AbandonProcess(ctx, e.owner, transportFailure.ProcessID, transportFailure.AfterSequence, transportFailure.Output, executorintent.Outcome_OUTCOME_UNKNOWN, transportFailure.ExecutionSessionID); abandonErr != nil {
 				return fmt.Errorf("record unknown process %s outcome after %s transport failure: %w", transportFailure.ProcessID, transportFailure.Method, abandonErr)
 			}
 		}
@@ -236,17 +237,17 @@ func (e *Executor) outcomeToolError(ctx context.Context, err error) error {
 				if afterSequence == nil {
 					afterSequence = process.AfterSequence
 				}
-				if abandonErr := e.store.AbandonProcess(ctx, e.owner, rejected.ProcessID, afterSequence, rejected.Output, sessionstore.NestedUnknown, rejected.ExecutionSessionID); abandonErr != nil {
+				if abandonErr := e.store.AbandonProcess(ctx, e.owner, rejected.ProcessID, afterSequence, rejected.Output, executorintent.Outcome_OUTCOME_UNKNOWN, rejected.ExecutionSessionID); abandonErr != nil {
 					return fmt.Errorf("record unknown process %s outcome after rejected process/read: %w", rejected.ProcessID, abandonErr)
 				}
 			}
 			message := rejected.Error() + "; the process handle was abandoned with unknown outcome and was not replayed"
 			return &ToolOutcomeError{
 				rejection: &toolcontract.Rejection{Message: message},
-				evidence: rejectedProcessReadEvidence{
-					Error: message, ExecutorIntentID: rejected.IntentID,
-					ProcessID: rejected.ProcessID, ExecutionSessionID: rejected.ExecutionSessionID,
-					RemoteOutcome: sessionstore.NestedUnknown, AutomaticReplay: false,
+				evidence: &executorintent.ExecutionFailure{
+					Message: message, Method: string(transport.MethodProcessRead), IntentId: rejected.IntentID,
+					ProcessId: rejected.ProcessID, ExecutionSessionId: rejected.ExecutionSessionID,
+					RemoteOutcome: executorintent.Outcome_OUTCOME_UNKNOWN, AutomaticReplay: new(false),
 				},
 			}
 		}
@@ -266,26 +267,26 @@ func (e *Executor) settleExecutionFailure(ctx context.Context, failure execution
 	if err != nil {
 		return fmt.Errorf("inspect process %s after structured execution failure: %w", failure.processID, err)
 	}
-	if failure.method == transport.MethodProcessStart && failure.remoteOutcome == sessionstore.NestedNotDispatched && process.Status == executionstate.ProcessStarting {
+	if failure.method == transport.MethodProcessStart && failure.remoteOutcome == executorintent.Outcome_OUTCOME_NOT_DISPATCHED && process.Status == executionstate.ProcessStarting {
 		if err := e.store.ProcessResult(ctx, e.owner, failure.processID, failure.afterSequence, executionstate.ProcessExited, nil, true); err != nil {
 			return fmt.Errorf("settle process %s after known not-dispatched start: %w", failure.processID, err)
 		}
 		return nil
 	}
-	if failure.remoteOutcome != sessionstore.NestedUnknown || process.Status == executionstate.ProcessAbandoned || process.Status == executionstate.ProcessExited || process.Status == executionstate.ProcessExitedUnread {
+	if failure.remoteOutcome != executorintent.Outcome_OUTCOME_UNKNOWN || process.Status == executionstate.ProcessAbandoned || process.Status == executionstate.ProcessExited || process.Status == executionstate.ProcessExitedUnread {
 		return nil
 	}
-	if err := e.store.AbandonProcess(ctx, e.owner, failure.processID, failure.afterSequence, failure.output, sessionstore.NestedUnknown, failure.executionSessionID); err != nil {
+	if err := e.store.AbandonProcess(ctx, e.owner, failure.processID, failure.afterSequence, failure.output, executorintent.Outcome_OUTCOME_UNKNOWN, failure.executionSessionID); err != nil {
 		return fmt.Errorf("record unknown process %s outcome after structured execution failure: %w", failure.processID, err)
 	}
 	return nil
 }
 
-func executionEnvironmentStateFromError(err error) string {
+func executionEnvironmentStateFromError(err error) executorpb.ExecutionEnvironmentFailure_State {
 	if environment := transport.FindFailure(err, transport.FailureEnvironment); environment != nil {
 		return environment.EnvironmentState
 	}
-	return ""
+	return executorpb.ExecutionEnvironmentFailure_STATE_UNSPECIFIED
 }
 
 // Codex rust-v0.162.1 core/src/tools/handlers/unified_exec/exec_command.rs handle_call and

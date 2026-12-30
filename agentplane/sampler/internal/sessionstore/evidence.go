@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 const BoundaryBytes = 1 << 20
@@ -71,8 +72,12 @@ func (s *Store) recordEvidence(ctx context.Context, tx *sql.Tx, conversation *Co
 	return err
 }
 
-// boundaryPayload stores structured provider evidence as opaque JSON bytes.
+// boundaryPayload encodes structured evidence as JSON and a stored message as binary protobuf.
 func boundaryPayload(payload any) ([]byte, string, error) {
+	if message, ok := payload.(proto.Message); ok {
+		encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(message)
+		return encoded, "application/x-protobuf; messageType=" + string(message.ProtoReflect().Descriptor().FullName()), err
+	}
 	encoded, err := marshal(payload)
 	return []byte(encoded), "application/json", err
 }

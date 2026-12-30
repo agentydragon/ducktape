@@ -182,13 +182,14 @@ and the model is notified before later operations can use the fresh session.
 
 An authenticated Gateway may report `ExecutionEnvironmentFailure` after it verifies the exact
 Environment UID and refuses a request before forwarding it. Scoped Runtime may report a local
-readiness refusal before native dispatch. The catchable error exposes `environment_state` as the
-proto enum name (for example, `"STATE_SUSPENDED"`) and
-`request_outcome: "not_dispatched"`; it never wakes, resumes, provisions or retries the operation.
-The outer `remote_outcome` is `not_dispatched` for a refused process start. If a refused
-`process/read` was observing a process started earlier, that process outcome is `unknown`: the
+readiness refusal before native dispatch. The catchable error is an `ExecutionFailure`
+([`executor_intent.proto`](internal/executorintent/executor_intent.proto)) in protojson with proto
+field names: for example `"environment_state": "STATE_SUSPENDED"` and
+`"request_outcome": "OUTCOME_NOT_DISPATCHED"`. It never wakes, resumes, provisions or retries the operation.
+The outer `remote_outcome` is `OUTCOME_NOT_DISPATCHED` for a refused process start. If a refused
+`process/read` was observing a process started earlier, that process outcome is `OUTCOME_UNKNOWN`: the
 handle is abandoned with its last sequence cursor and buffered output, while the nested read intent
-records `request_outcome: "not_dispatched"`. A later model-requested operation may try again after
+records `request_outcome: OUTCOME_NOT_DISPATCHED`. A later model-requested operation may try again after
 the environment is available; no current request is replayed and the JavaScript host remains
 attached.
 
@@ -324,11 +325,11 @@ There is no separate inventory at startup, yield or settlement. See the recorded
 [codex-yield-wait]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/tests/suite/code_mode.rs#L4812-L4964
 
 If `process/read` loses its transport after observing output, its nested tool promise rejects with a
-JSON rejection string containing the original failure, `remote_outcome: unknown`,
-`automatic_replay: false`, the last observed `after_seq` cursor, process and executor intent IDs,
+JSON `ExecutionFailure` rejection string containing the original failure, `remote_outcome: OUTCOME_UNKNOWN`,
+`automatic_replay: false`, the last observed `after_seq` cursor (a protojson string), process and executor intent IDs,
 where available, and a text view of at most 8 KiB of retained bytes plus an omission marker. Byte counts distinguish
 bytes omitted by the retained head/tail buffer from bytes hidden only in the error view. The complete
-retained bytes are base64 in the `tool` result `BoundaryRecord` in History after export.
+retained bytes are base64 in `buffered.retained` of the `tool` result `BoundaryRecord` in History after export.
 Correlate by process ID and the executor intent ID when available. The process remains abandoned and no exit is inferred. Other nested failures
 retain their ordinary string messages unless Gateway or scoped Runtime supplies a typed,
 pre-dispatch environment failure. That structured error includes `environment_state` and
@@ -813,7 +814,7 @@ scoped to the requested nested tool. An initial connection or reconnect failure 
 promise and records the initialization intent separately; it does not stop the JavaScript cell or
 block the Session by itself. When a typed executor operation has an unknown outcome, its nested tool
 promise is also rejected with the method, intent ID, and process ID where available. Its result
-records `remote_outcome: unknown` and `automatic_replay: false`; an affected process is marked
+records `remote_outcome: OUTCOME_UNKNOWN` and `automatic_replay: false`; an affected process is marked
 `abandoned`, retaining its last read cursor and observed output without claiming it exited.
 Abandoned handles are excluded from scheduling and global blocking but remain inspectable;
 `write_stdin` rejects them before sending input. JavaScript may catch the rejection and continue, or

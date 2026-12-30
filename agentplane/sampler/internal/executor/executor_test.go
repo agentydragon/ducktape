@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -29,6 +30,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -41,7 +43,7 @@ func TestExecutorRejectsMalformedInputBeforeDispatch(t *testing.T) {
 		}}, nil
 	}}
 	executor := newFakeExecutor(t, store, owner, client)
-	if operation, err := executor.transport.EnsureSession(t.Context()); err != nil || operation.Outcome != transport.Completed {
+	if operation, err := executor.transport.EnsureSession(t.Context()); err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("initialize fake shell=%+v error=%v", operation, err)
 	}
 	starts := 0
@@ -100,8 +102,8 @@ func TestOpenSessionEnvironmentFailureIsCatchableAndNotDispatched(t *testing.T) 
 	if err := json.Unmarshal([]byte(outcome.Error()), &message); err != nil {
 		t.Fatalf("environment failure is not structured JSON: %v: %s", err, outcome.Error())
 	}
-	if message["environment_state"] != "STATE_SUSPENDED" || message["remote_outcome"] != "not_dispatched" ||
-		message["request_outcome"] != "not_dispatched" || message["automatic_replay"] != false ||
+	if message["environment_state"] != "STATE_SUSPENDED" || message["remote_outcome"] != "OUTCOME_NOT_DISPATCHED" ||
+		message["request_outcome"] != "OUTCOME_NOT_DISPATCHED" || message["automatic_replay"] != false ||
 		message["method"] != "process/start" {
 		t.Fatalf("environment failure facts=%+v", message)
 	}
@@ -118,7 +120,7 @@ func TestOpenSessionEnvironmentFailureIsCatchableAndNotDispatched(t *testing.T) 
 	if opens != 2 || starts != 1 {
 		t.Fatalf("later operation after known refusal opens=%d starts=%d, want a fresh open and one start", opens, starts)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestTypedStartEnvironmentFailureIsNotReplayed(t *testing.T) {
@@ -141,8 +143,8 @@ func TestTypedStartEnvironmentFailureIsNotReplayed(t *testing.T) {
 	if err := json.Unmarshal([]byte(outcome.Error()), &message); err != nil {
 		t.Fatalf("environment failure is not structured JSON: %v: %s", err, outcome.Error())
 	}
-	if message["environment_state"] != "STATE_NOT_READY" || message["remote_outcome"] != "not_dispatched" ||
-		message["request_outcome"] != "not_dispatched" || message["automatic_replay"] != false || message["intent_id"] == "" {
+	if message["environment_state"] != "STATE_NOT_READY" || message["remote_outcome"] != "OUTCOME_NOT_DISPATCHED" ||
+		message["request_outcome"] != "OUTCOME_NOT_DISPATCHED" || message["automatic_replay"] != false || message["intent_id"] == "" {
 		t.Fatalf("environment failure facts=%+v", message)
 	}
 	if starts != 1 {
@@ -155,7 +157,7 @@ func TestTypedStartEnvironmentFailureIsNotReplayed(t *testing.T) {
 	if processStatus != string(executionstate.ProcessExited) {
 		t.Fatalf("known not-dispatched process status=%q, want exited", processStatus)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T) {
@@ -174,31 +176,19 @@ func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T
 	if !errors.As(err, &outcome) {
 		t.Fatalf("write_stdin error=%v, want catchable environment refusal", err)
 	}
-	outerEvidence, ok := outcome.Evidence().(executionFailureEvidence)
-	if !ok || outerEvidence.RemoteOutcome != sessionstore.NestedUnknown || outerEvidence.RequestOutcome == nil || *outerEvidence.RequestOutcome != sessionstore.NestedNotDispatched ||
-		outerEvidence.AfterSeq == nil || *outerEvidence.AfterSeq != 8 || outerEvidence.BufferedOutputBase64 == nil ||
-		!bytes.Equal(*outerEvidence.BufferedOutputBase64, []byte("output before suspension\n")) {
-		t.Fatalf("outer tool failure lost typed unknown-process evidence: %+v", outcome.Evidence())
+	outerEvidence := outcome.evidence
+	if outerEvidence.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN || outerEvidence.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED ||
+		outerEvidence.AfterSeq == nil || *outerEvidence.AfterSeq != 8 || outerEvidence.GetBuffered() == nil ||
+		!bytes.Equal(outerEvidence.GetBuffered().GetRetained(), []byte("output before suspension\n")) {
+		t.Fatalf("outer tool failure lost typed unknown-process evidence: %v", outerEvidence)
 	}
-	var message struct {
-		EnvironmentState   string                `json:"environment_state"`
-		RemoteOutcome      string                `json:"remote_outcome"`
-		RequestOutcome     string                `json:"request_outcome"`
-		AutomaticReplay    bool                  `json:"automatic_replay"`
-		Method             string                `json:"method"`
-		ProcessID          string                `json:"process_id"`
-		ExecutionSessionID string                `json:"execution_session_id"`
-		AfterSeq           *uint64               `json:"after_seq"`
-		ObservedOutput     observedProcessOutput `json:"observed_output"`
-	}
-	if err := json.Unmarshal([]byte(outcome.Error()), &message); err != nil {
-		t.Fatalf("environment failure is not structured JSON: %v: %s", err, outcome.Error())
-	}
-	if message.EnvironmentState != "STATE_SUSPENDED" || message.RemoteOutcome != "unknown" || message.RequestOutcome != "not_dispatched" ||
-		message.AutomaticReplay || message.Method != "process/read" || message.ProcessID != "suspended-process" ||
-		message.ExecutionSessionID != "retained-executor" || message.AfterSeq == nil || *message.AfterSeq != 8 ||
-		message.ObservedOutput.Text != "output before suspension\n" {
-		t.Fatalf("process read environment failure facts=%+v", message)
+	message := modelFailure(t, outcome.Error())
+	if message.GetEnvironmentState() != executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED || message.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN ||
+		message.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || message.AutomaticReplay == nil || message.GetAutomaticReplay() ||
+		message.GetMethod() != "process/read" || message.GetProcessId() != "suspended-process" ||
+		message.GetExecutionSessionId() != "retained-executor" || message.AfterSeq == nil || message.GetAfterSeq() != 8 ||
+		message.GetObservedOutput().GetText() != "output before suspension\n" {
+		t.Fatalf("process read environment failure facts=%v", message)
 	}
 	if reads != 1 {
 		t.Fatalf("ReadProcess calls=%d, want no automatic retry", reads)
@@ -211,20 +201,14 @@ func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T
 		string(process.BufferedOutput) != "output before suspension\n" {
 		t.Fatalf("uncertain process state or output was lost: %+v", process)
 	}
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
-		t.Fatal(err)
+	read := storetest.OneExecutorIntent(t, store, owner.ConversationID, func(r *executorintent.Request) bool { return r.GetReadProcess() != nil })
+	failure := read.Result.GetFailure()
+	if read.Result.GetOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || failure.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED ||
+		failure.GetEnvironmentState() != executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED || read.Request.GetReadProcess().GetAfterSeq() != 8 ||
+		string(failure.GetOutput().GetRetained()) != "output before suspension\n" {
+		t.Fatalf("nested read intent did not retain pre-dispatch evidence: %v", read)
 	}
-	var evidence map[string]any
-	if err := json.Unmarshal(raw, &evidence); err != nil {
-		t.Fatal(err)
-	}
-	if evidence["remote_outcome"] != "not_dispatched" || evidence["request_outcome"] != "not_dispatched" ||
-		evidence["environment_state"] != "STATE_SUSPENDED" || evidence["after_seq"] != float64(8) ||
-		evidence["buffered_output_base64"] != base64.StdEncoding.EncodeToString([]byte("output before suspension\n")) {
-		t.Fatalf("nested read intent did not retain pre-dispatch evidence: %+v", evidence)
-	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestTypedNotDispatchedStartSettlesWithZeroCursor(t *testing.T) {
@@ -244,12 +228,11 @@ func TestTypedNotDispatchedStartSettlesWithZeroCursor(t *testing.T) {
 	if !errors.As(err, &outcome) {
 		t.Fatalf("not-dispatched start error=%v, want a catchable tool outcome", err)
 	}
-	evidence, ok := outcome.Evidence().(executionFailureEvidence)
-	if !ok || evidence.RemoteOutcome != sessionstore.NestedNotDispatched || evidence.RequestOutcome == nil || *evidence.RequestOutcome != sessionstore.NestedNotDispatched ||
-		evidence.AfterSeq == nil || *evidence.AfterSeq != 0 || evidence.BufferedOutput == nil || *evidence.BufferedOutput != "" ||
-		evidence.BufferedOutputBase64 == nil || *evidence.BufferedOutputBase64 == nil || len(*evidence.BufferedOutputBase64) != 0 ||
-		evidence.TransportError != "executor session unavailable" {
-		t.Fatalf("not-dispatched start lost typed zero/empty evidence: %+v", outcome.Evidence())
+	evidence := outcome.evidence
+	if evidence.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || evidence.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED ||
+		evidence.AfterSeq == nil || *evidence.AfterSeq != 0 || evidence.GetBuffered() == nil || len(evidence.GetBuffered().GetRetained()) != 0 ||
+		evidence.GetTransportError() != "executor session unavailable" {
+		t.Fatalf("not-dispatched start lost typed zero/empty evidence: %v", evidence)
 	}
 	process, err := store.Process(t.Context(), owner, "not-dispatched-start")
 	if err != nil {
@@ -258,7 +241,17 @@ func TestTypedNotDispatchedStartSettlesWithZeroCursor(t *testing.T) {
 	if process.Status != executionstate.ProcessExited || process.AfterSequence == nil || *process.AfterSequence != 0 {
 		t.Fatalf("known not-dispatched start was not settled with its zero cursor: %+v", process)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
+}
+
+// modelFailure decodes a structured rejection as the model receives it.
+func modelFailure(t *testing.T, text string) *executorintent.ExecutionFailure {
+	t.Helper()
+	failure := &executorintent.ExecutionFailure{}
+	if err := protojson.Unmarshal([]byte(text), failure); err != nil {
+		t.Fatalf("rejection is not a structured failure: %v: %s", err, text)
+	}
+	return failure
 }
 
 func TestExecutionFailureEvidencePreservesCursorAndOutputPresence(t *testing.T) {
@@ -267,54 +260,22 @@ func TestExecutionFailureEvidencePreservesCursorAndOutputPresence(t *testing.T) 
 	output := outputbuffer.New(16)
 	output.Append(outputBytes)
 	evidence := executionFailureRecord{
-		method: transport.MethodProcessRead, remoteOutcome: sessionstore.NestedUnknown,
+		method: transport.MethodProcessRead, remoteOutcome: executorintent.Outcome_OUTCOME_UNKNOWN,
 		afterSequence: &largeCursor, output: output,
 	}.toolEvidence()
-	encoded, err := json.Marshal(evidence)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(encoded, []byte(`"after_seq":9007199254741009`)) {
-		t.Fatalf("large cursor was narrowed in JSON projection: %s", encoded)
-	}
-	var decoded executionFailureEvidence
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if decoded.AfterSeq == nil || *decoded.AfterSeq != largeCursor || decoded.BufferedOutputBase64 == nil ||
-		!bytes.Equal(*decoded.BufferedOutputBase64, outputBytes) {
-		t.Fatalf("typed projection changed cursor or full output: %+v", decoded)
+	if evidence.AfterSeq == nil || *evidence.AfterSeq != largeCursor || !bytes.Equal(evidence.GetBuffered().GetRetained(), outputBytes) {
+		t.Fatalf("evidence changed cursor or full output: %v", evidence)
 	}
 
 	zero := uint64(0)
 	empty := outputbuffer.New(16)
 	empty.Append([]byte{})
 	emptyEvidence := executionFailureRecord{method: transport.MethodProcessRead, afterSequence: &zero, output: empty}.toolEvidence()
-	emptyJSON, err := json.Marshal(emptyEvidence)
-	if err != nil {
-		t.Fatal(err)
+	if emptyEvidence.AfterSeq == nil || *emptyEvidence.AfterSeq != 0 || emptyEvidence.Buffered == nil {
+		t.Fatalf("evidence lost a zero cursor or an observed empty output: %v", emptyEvidence)
 	}
-	var emptyFields map[string]json.RawMessage
-	if err := json.Unmarshal(emptyJSON, &emptyFields); err != nil {
-		t.Fatal(err)
-	}
-	if string(emptyFields["after_seq"]) != "0" || string(emptyFields["buffered_output"]) != `""` ||
-		string(emptyFields["buffered_output_base64"]) != `""` || string(emptyFields["buffered_bytes"]) != "0" {
-		t.Fatalf("present empty output or zero cursor changed in JSON projection: %s", emptyJSON)
-	}
-
-	absentJSON, err := json.Marshal(executionFailureRecord{method: transport.MethodProcessRead, afterSequence: &zero}.toolEvidence())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var absentFields map[string]json.RawMessage
-	if err := json.Unmarshal(absentJSON, &absentFields); err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{"buffered_output", "buffered_output_base64", "buffered_bytes", "omitted_bytes"} {
-		if _, present := absentFields[field]; present {
-			t.Fatalf("absent output unexpectedly projected %q: %s", field, absentJSON)
-		}
+	if absent := (executionFailureRecord{method: transport.MethodProcessRead, afterSequence: &zero}.toolEvidence()); absent.Buffered != nil {
+		t.Fatalf("evidence fabricated output it never observed: %v", absent)
 	}
 }
 
@@ -343,8 +304,8 @@ func TestTypedWriteEnvironmentFailureDoesNotReplayInput(t *testing.T) {
 	if err := json.Unmarshal([]byte(outcome.Error()), &message); err != nil {
 		t.Fatalf("environment failure is not structured JSON: %v: %s", err, outcome.Error())
 	}
-	if message["environment_state"] != "STATE_CONTROL_ROUTE_UNAVAILABLE" || message["remote_outcome"] != "not_dispatched" ||
-		message["request_outcome"] != "not_dispatched" || message["automatic_replay"] != false || message["method"] != "process/write" {
+	if message["environment_state"] != "STATE_CONTROL_ROUTE_UNAVAILABLE" || message["remote_outcome"] != "OUTCOME_NOT_DISPATCHED" ||
+		message["request_outcome"] != "OUTCOME_NOT_DISPATCHED" || message["automatic_replay"] != false || message["method"] != "process/write" {
 		t.Fatalf("write refusal facts=%+v", message)
 	}
 	if writes != 1 {
@@ -354,7 +315,7 @@ func TestTypedWriteEnvironmentFailureDoesNotReplayInput(t *testing.T) {
 	if err != nil || process.Status != executionstate.ProcessRunning {
 		t.Fatalf("not-dispatched write changed process state: process=%+v err=%v", process, err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestApplyPatchStartRejectionIsReturnedAsNestedToolFailure(t *testing.T) {
@@ -386,7 +347,7 @@ func TestApplyPatchStartRejectionIsReturnedAsNestedToolFailure(t *testing.T) {
 	if processStatus != "exited" {
 		t.Fatalf("rejected start process status=%q, want exited after durable settlement", processStatus)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestRejectedProcessReadDuringToolAbandonsOnlyThatHandle(t *testing.T) {
@@ -419,9 +380,8 @@ func TestRejectedProcessReadDuringToolAbandonsOnlyThatHandle(t *testing.T) {
 	if !errors.As(err, &outcome) {
 		t.Fatalf("missing process rejection evidence: %v", err)
 	}
-	evidence, ok := outcome.Evidence().(rejectedProcessReadEvidence)
-	if !ok || evidence.RemoteOutcome != sessionstore.NestedUnknown || evidence.AutomaticReplay {
-		t.Fatalf("missing process rejection evidence=%+v", outcome)
+	if evidence := outcome.evidence; evidence.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN || evidence.AutomaticReplay == nil || evidence.GetAutomaticReplay() {
+		t.Fatalf("missing process rejection evidence=%v", evidence)
 	}
 	stale, err := store.Process(t.Context(), owner, "expired-native-process")
 	if err != nil {
@@ -440,7 +400,7 @@ func TestRejectedProcessReadDuringToolAbandonsOnlyThatHandle(t *testing.T) {
 	if live.Status != "running" || live.AfterSequence == nil || *live.AfterSequence != 3 || string(live.BufferedOutput) != "other output" {
 		t.Fatalf("unrelated process changed after rejection: %+v", live)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestReconcileRejectedProcessReadContinuesPastUnrelatedLiveProcess(t *testing.T) {
@@ -479,14 +439,15 @@ func TestReconcileRejectedProcessReadContinuesPastUnrelatedLiveProcess(t *testin
 	if live.Status != "running" || live.AfterSequence == nil || *live.AfterSequence != 4 || string(live.BufferedOutput) != "other output" {
 		t.Fatalf("unrelated process changed during reconciliation: %+v", live)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.T) {
 	t.Run("intent result", func(t *testing.T) {
 		store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
+		// A Result encodes its outcome first: field 1, OUTCOME_REJECTED (2), is bytes 08 02.
 		_, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT test_rejected_executor_intent CHECK (
-			result_json IS NULL OR request_json->>'method' <> 'process/start' OR result_json->>'outcome' <> 'rejected')`)
+			result_proto IS NULL OR substring(result_proto FROM 1 FOR 2) <> '\x0802'::bytea)`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -528,7 +489,7 @@ func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.
 		if len(state.Processes) != 1 || state.Processes[0].Status != "starting" {
 			t.Fatalf("failed process settlement was converted into a settled tool rejection: %+v", state.Processes)
 		}
-		assertNoUnresolvedNestedIntents(t, store, owner)
+		storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 	})
 }
 
@@ -626,30 +587,11 @@ func TestNotDispatchedJournalEvidenceKeepsLegacyProjection(t *testing.T) {
 	if !errors.As(handled, &outcome) {
 		t.Fatalf("not-dispatched error=%v, want structured tool error", handled)
 	}
-	evidence, ok := outcome.Evidence().(executionFailureEvidence)
-	if !ok {
-		t.Fatalf("not-dispatched evidence has type %T, want executionFailureEvidence", outcome.Evidence())
-	}
-	if evidence.Method != transport.MethodInitialize || evidence.RemoteOutcome != sessionstore.NestedNotDispatched ||
-		evidence.RequestOutcome == nil || *evidence.RequestOutcome != sessionstore.NestedNotDispatched ||
-		evidence.AutomaticReplay || evidence.TransportError != "connection refused" {
-		t.Fatalf("not-dispatched evidence lost legacy fields: %+v", evidence)
-	}
-	wire, err := json.Marshal(evidence)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(wire, &fields); err != nil {
-		t.Fatal(err)
-	}
-	for _, omitted := range []string{"message", "phase", "observed_output"} {
-		if _, ok := fields[omitted]; ok {
-			t.Errorf("legacy not-dispatched journal projection unexpectedly contains %q: %s", omitted, wire)
-		}
-	}
-	if got := string(fields["transport_error"]); got != `"connection refused"` {
-		t.Errorf("legacy transport_error=%s, want %q (wire %s)", got, "connection refused", wire)
+	evidence := outcome.evidence
+	if evidence.GetMethod() != string(transport.MethodInitialize) || evidence.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED ||
+		evidence.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || evidence.AutomaticReplay == nil || evidence.GetAutomaticReplay() ||
+		evidence.GetTransportError() != "connection refused" || evidence.GetMessage() != "" || evidence.GetPhase() != "" || evidence.GetObservedOutput() != nil {
+		t.Fatalf("not-dispatched evidence=%v", evidence)
 	}
 }
 
@@ -675,15 +617,12 @@ func TestTransportFailureExposesObservedProcessOutputAndCursor(t *testing.T) {
 	if !errors.As(err, &rejected) {
 		t.Fatalf("observed read failure=%v, want nested promise rejection", err)
 	}
-	var message observedProcessFailure
-	if err := json.Unmarshal([]byte(rejected.Error()), &message); err != nil {
-		t.Fatalf("rejected promise is not parseable JSON: %v: %s", err, rejected.Error())
-	}
-	if message.RemoteOutcome != sessionstore.NestedUnknown || message.AutomaticReplay || message.Method != transport.MethodProcessRead ||
-		message.IntentID != "read-intent" || message.ProcessID != "observed-process" || message.AfterSeq == nil || *message.AfterSeq != cursor ||
-		message.ObservedOutput == nil || message.ObservedOutput.Text != "stdout before failure\n" || message.ObservedOutput.Truncated ||
-		!strings.Contains(message.Message, "read reply lost") || !strings.Contains(message.Message, "command may still be running") {
-		t.Fatalf("observed read rejection=%+v", message)
+	message := modelFailure(t, rejected.Error())
+	if message.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN || message.GetAutomaticReplay() || message.GetMethod() != string(transport.MethodProcessRead) ||
+		message.GetIntentId() != "read-intent" || message.GetProcessId() != "observed-process" || message.AfterSeq == nil || *message.AfterSeq != cursor ||
+		message.GetObservedOutput().GetText() != "stdout before failure\n" || message.GetObservedOutput().GetTruncated() ||
+		!strings.Contains(message.GetMessage(), "read reply lost") || !strings.Contains(message.GetMessage(), "command may still be running") {
+		t.Fatalf("observed read rejection=%v", message)
 	}
 	process, err := store.Process(t.Context(), owner, "observed-process")
 	if err != nil {
@@ -693,66 +632,37 @@ func TestTransportFailureExposesObservedProcessOutputAndCursor(t *testing.T) {
 		string(process.BufferedOutput) != "stdout before failure\n" {
 		t.Fatalf("observed output/cursor were not retained: %+v", process)
 	}
-	evidence, ok := rejected.Evidence().(executionFailureEvidence)
-	if !ok || evidence.BufferedOutputBase64 == nil || *evidence.BufferedOutputBase64 == nil ||
-		!bytes.Equal(*evidence.BufferedOutputBase64, output.RetainedBytes()) || evidence.OmittedBytes == nil || *evidence.OmittedBytes != 0 {
-		t.Fatalf("full output is missing from tool result evidence: %+v", rejected.Evidence())
+	if buffered := rejected.evidence.GetBuffered(); !bytes.Equal(buffered.GetRetained(), output.RetainedBytes()) || buffered.GetOmittedBytes() != 0 {
+		t.Fatalf("full output is missing from tool result evidence: %v", rejected.evidence)
 	}
 }
 
 func TestExecutionFailureEvidencePreservesZeroCursorAndPresentEmptyOutput(t *testing.T) {
 	cursor := uint64(0)
-	requestOutcome := sessionstore.NestedNotDispatched
+	requestOutcome := executorintent.Outcome_OUTCOME_NOT_DISPATCHED
 	record := executionFailureRecord{
 		message: "stale read", method: transport.MethodProcessRead, intentID: "read-intent",
 		processID: "process-1", executionSessionID: "session-1", afterSequence: &cursor,
-		remoteOutcome: sessionstore.NestedUnknown, requestOutcome: &requestOutcome, automaticReplay: false,
+		remoteOutcome: executorintent.Outcome_OUTCOME_UNKNOWN, requestOutcome: &requestOutcome, automaticReplay: false,
 		currentIncarnationUID: "current-incarnation", output: outputbuffer.New(64),
 	}
 	evidence := record.toolEvidence()
-	if evidence.AfterSeq == nil || *evidence.AfterSeq != 0 || evidence.BufferedOutput == nil || *evidence.BufferedOutput != "" ||
-		evidence.BufferedOutputBase64 == nil || *evidence.BufferedOutputBase64 == nil || len(*evidence.BufferedOutputBase64) != 0 ||
-		evidence.BufferedBytes == nil || *evidence.BufferedBytes != 0 || evidence.OmittedBytes == nil || *evidence.OmittedBytes != 0 {
-		t.Fatalf("typed evidence lost zero cursor or present empty buffer: %+v", evidence)
+	if evidence.AfterSeq == nil || *evidence.AfterSeq != 0 || evidence.Buffered == nil || len(evidence.GetBuffered().GetRetained()) != 0 ||
+		evidence.GetObservedOutput() != nil {
+		t.Fatalf("typed evidence lost zero cursor or present empty buffer, or fabricated observed output: %v", evidence)
 	}
-	journalEvidence := record.intentEvidence()
-	if journalEvidence.Message != "" {
-		t.Fatalf("journal evidence should not repeat the model error text: %+v", journalEvidence)
-	}
-	wire, err := json.Marshal(journalEvidence)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(wire, &fields); err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range map[string]string{
-		"after_seq": "0", "buffered_output": `""`, "buffered_output_base64": `""`,
-		"buffered_bytes": "0", "omitted_bytes": "0",
-	} {
-		if got := string(fields[name]); got != want {
-			t.Errorf("typed evidence %s=%s, want %s (full evidence %s)", name, got, want, wire)
-		}
-	}
-	if _, ok := fields["observed_output"]; ok {
-		t.Fatalf("empty output should not fabricate observed output: %s", wire)
-	}
-	if _, ok := fields["message"]; ok {
-		t.Fatalf("intent evidence should not add a message field: %s", wire)
+	if journalEvidence := record.intentEvidence(); journalEvidence.GetMessage() != "" {
+		t.Fatalf("journal evidence should not repeat the model error text: %v", journalEvidence)
 	}
 
 	message, err := executionFailureMessage(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var modelFailure observedProcessFailure
-	if err := json.Unmarshal([]byte(message), &modelFailure); err != nil {
-		t.Fatalf("decode JS-facing failure record %q: %v", message, err)
-	}
-	if modelFailure.AfterSeq == nil || *modelFailure.AfterSeq != 0 || modelFailure.CurrentIncarnationUID != "current-incarnation" ||
-		modelFailure.RequestOutcome == nil || *modelFailure.RequestOutcome != sessionstore.NestedNotDispatched || modelFailure.ObservedOutput != nil {
-		t.Fatalf("JS-facing typed failure lost cursor/outcome or fabricated output: %+v", modelFailure)
+	failure := modelFailure(t, message)
+	if failure.AfterSeq == nil || *failure.AfterSeq != 0 || failure.GetCurrentIncarnationUid() != "current-incarnation" ||
+		failure.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || failure.GetObservedOutput() != nil {
+		t.Fatalf("JS-facing typed failure lost cursor/outcome or fabricated output: %v", failure)
 	}
 }
 
@@ -811,26 +721,21 @@ func TestObservedProcessFailureMarksBothOutputTruncationLayers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var parsed observedProcessFailure
-	if err := json.Unmarshal([]byte(message), &parsed); err != nil {
-		t.Fatal(err)
-	}
-	if parsed.ObservedOutput == nil {
+	view := modelFailure(t, message).GetObservedOutput()
+	if view == nil {
 		t.Fatal("failure omitted observed process output")
 	}
-	view := *parsed.ObservedOutput
 	if !view.Truncated || view.RetainedBytes != 16*1024 || view.OmittedBytes != 16*1024 ||
 		view.DisplayOmittedBytes != 8*1024 || view.ShownHeadBytes != 4*1024 || view.ShownTailBytes != 4*1024 ||
 		!strings.Contains(view.Text, "8192 retained bytes not shown; 16384 earlier bytes omitted") {
-		t.Fatalf("truncation metadata=%+v", view)
+		t.Fatalf("truncation metadata=%v", view)
 	}
 	evidence := executionFailureRecord{
 		method: transport.MethodProcessRead, phase: "grpc", intentID: "read-intent", processID: "observed-process",
 		afterSequence: &cursor, output: output,
 	}.intentEvidence()
-	if evidence.BufferedOutputBase64 == nil || *evidence.BufferedOutputBase64 == nil ||
-		!bytes.Equal(*evidence.BufferedOutputBase64, output.RetainedBytes()) || evidence.OmittedBytes == nil || *evidence.OmittedBytes != 16*1024 {
-		t.Fatalf("truncated output cannot be retrieved exactly from evidence: %+v", evidence)
+	if buffered := evidence.GetBuffered(); !bytes.Equal(buffered.GetRetained(), output.RetainedBytes()) || buffered.GetOmittedBytes() != 16*1024 {
+		t.Fatalf("truncated output cannot be retrieved exactly from evidence: %v", evidence)
 	}
 }
 
@@ -984,7 +889,7 @@ func TestExitedOpenProcessYieldsAndRetainsLateOutput(t *testing.T) {
 	if err != nil || retained.Output != "late output" || retained.ExitCode == nil || *retained.ExitCode != 0 || retained.SessionID != nil {
 		t.Fatalf("retained late output=%+v err=%v", retained, err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestCompletedReadIsJournaledAfterCallerCancellation(t *testing.T) {
@@ -999,14 +904,13 @@ func TestCompletedReadIsJournaledAfterCallerCancellation(t *testing.T) {
 		}, nil
 	}
 	e := newFakeExecutor(t, store, owner, client)
-	operation, err := e.transport.Read(ctx, transport.ReadRequest{ProcessID: "known-result", MaxBytes: 65536})
-	if err != nil || operation.Outcome != transport.Completed {
+	operation, err := e.transport.Read(ctx, &executorpb.ReadProcessRequest{ProcessId: "known-result", MaxBytes: 65536}, transport.ReadOptions{})
+	if err != nil || operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("completed read lost to caller cancellation: %v", err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
-	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' AND result_json->>'outcome'='completed'`, owner.ConversationID)
-	if completed != 1 {
-		t.Fatalf("completed read intents=%d, want one", completed)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
+	if read := storetest.OneExecutorIntent(t, store, owner.ConversationID, func(r *executorintent.Request) bool { return r.GetReadProcess() != nil }); read.Result.GetOutcome() != executorintent.Outcome_OUTCOME_COMPLETED {
+		t.Fatalf("read intent=%v, want completed", read)
 	}
 	session, err := store.GetSessionForConversation(t.Context(), owner)
 	if err != nil {
@@ -1133,7 +1037,7 @@ func TestExecutorReplacesDefinitivelyLostSessionWithoutReplayingCurrentOperation
 	if err := e.close(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
@@ -1231,7 +1135,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	if err := e.close(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestProcessReadsKeepShortPerAttemptDeadlines(t *testing.T) {
@@ -1273,7 +1177,7 @@ func TestProcessReadsKeepShortPerAttemptDeadlines(t *testing.T) {
 			if reads != 1 {
 				t.Fatalf("unexpected read count: %d", reads)
 			}
-			assertNoUnresolvedNestedIntents(t, store, owner)
+			storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 		})
 	}
 }
@@ -1352,7 +1256,7 @@ func TestReadReportsDefinitiveSessionLossAfterGatewayReturns(t *testing.T) {
 	if err := e.close(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 func TestReconcileRetainsFinalOutputWhenStreamClosesWithoutExit(t *testing.T) {
@@ -1429,16 +1333,18 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 	if len(state.Processes) != 0 {
 		t.Fatalf("abandoned process remains scheduled: %+v", state.Processes)
 	}
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' ORDER BY id LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
-		t.Fatal(err)
+	reads := 0
+	for _, intent := range storetest.ExecutorIntents(t, store, owner.ConversationID) {
+		if intent.Request.GetReadProcess() == nil {
+			continue
+		}
+		reads++
+		if intent.Result.GetOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN {
+			t.Fatalf("transport-lost read intent=%v, want unknown outcome", intent)
+		}
 	}
-	var evidence map[string]any
-	if err := json.Unmarshal(raw, &evidence); err != nil {
-		t.Fatal(err)
-	}
-	if evidence["remote_outcome"] != "unknown" || evidence["automatic_replay"] != false {
-		t.Fatalf("transport result evidence=%+v", evidence)
+	if reads == 0 {
+		t.Fatal("transport-lost reads left no intent")
 	}
 }
 
@@ -1462,12 +1368,12 @@ func TestEffectJournalWaitsForConversationLock(t *testing.T) {
 		return &executorpb.ReadProcessResponse{Status: execfake.CompletedStatus()}, nil
 	}
 	type read struct {
-		operation transport.Operation[transport.ReadResult]
+		operation transport.Operation[*executorpb.ReadProcessResponse]
 		err       error
 	}
 	done := make(chan read, 1)
 	go func() {
-		operation, err := e.transport.Read(t.Context(), transport.ReadRequest{ProcessID: "test-process", MaxBytes: 1024})
+		operation, err := e.transport.Read(t.Context(), &executorpb.ReadProcessRequest{ProcessId: "test-process", MaxBytes: 1024}, transport.ReadOptions{})
 		done <- read{operation, err}
 	}()
 	// Release the lock only once the outcome's journal write waits on it.
@@ -1482,10 +1388,10 @@ func TestEffectJournalWaitsForConversationLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := <-done
-	if result.err != nil || result.operation.Outcome != transport.Completed {
+	if result.err != nil || result.operation.Outcome != executorintent.Outcome_OUTCOME_COMPLETED {
 		t.Fatalf("read after lock release = %+v, %v; want completed", result.operation, result.err)
 	}
-	assertNoUnresolvedNestedIntents(t, store, owner)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
 
 type fakeExecutorConfig struct {
@@ -1574,14 +1480,6 @@ func establishFakeExecutorSession(t *testing.T, e *Executor, client *execfake.Cl
 	client.OnOpenSession = recoverSession
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func assertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) {
-	t.Helper()
-	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL", owner.ConversationID)
-	if count != 0 {
-		t.Fatalf("unresolved nested intents=%d", count)
 	}
 }
 

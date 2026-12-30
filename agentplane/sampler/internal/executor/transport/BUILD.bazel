@@ -14,9 +14,8 @@ go_library(
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
         "//agentplane/env/api:executor_go_proto",
-        "//agentplane/sampler/internal/jsonwire",
+        "//agentplane/sampler/internal/executorintent",
         "//agentplane/sampler/internal/outputbuffer",
-        "//agentplane/sampler/internal/tooloutput",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
@@ -32,6 +31,7 @@ go_test(
     deps = [
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/proto:identity_go_proto",
+        "//agentplane/sampler/internal/executorintent",
         "//agentplane/testing/executor",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

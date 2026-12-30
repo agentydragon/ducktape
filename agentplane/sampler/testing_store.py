@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.proto import event_log_pb2
 from agentplane.sampler.api import sampler_pb2
+from agentplane.sampler.internal.executorintent import executor_intent_pb2
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,13 @@ class IntentSnapshot:
     request: dict[str, Any]
     result: dict[str, Any] | None
     body: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class ExecutorIntentSnapshot:
+    id: str
+    request: executor_intent_pb2.Request
+    result: executor_intent_pb2.Result | None
 
 
 @dataclass(frozen=True)
@@ -360,6 +368,7 @@ class Store:
             return set(kinds)
 
     async def intents(self) -> list[IntentSnapshot]:
+        """Intents with a JSON or provider-recipe request; executor intents are in `executor_intents`."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
@@ -367,7 +376,8 @@ class Store:
                         "SELECT i.id::text, COALESCE(i.request_json,r.request_json)::text AS request, "
                         "i.result_json::text AS result FROM sampler_intent i "
                         "LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id "
-                        "LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id) ORDER BY i.id"
+                        "LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id) "
+                        "WHERE i.request_proto IS NULL ORDER BY i.id"
                     )
                 )
             ).all()
@@ -398,6 +408,25 @@ class Store:
             body = self._restore_request(request, record_ids)
             intents.append(IntentSnapshot(id=intent_id, request=request, result=result, body=body))
         return intents
+
+    async def executor_intents(self) -> list[ExecutorIntentSnapshot]:
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT id::text, request_proto, result_proto FROM sampler_intent "
+                        "WHERE request_proto IS NOT NULL ORDER BY id"
+                    )
+                )
+            ).all()
+        return [
+            ExecutorIntentSnapshot(
+                id=row.id,
+                request=executor_intent_pb2.Request.FromString(row.request_proto),
+                result=None if row.result_proto is None else executor_intent_pb2.Result.FromString(row.result_proto),
+            )
+            for row in rows
+        ]
 
     async def process(self, session_id: int) -> ProcessSnapshot | None:
         """The process the model knows by unified exec `session_id` (unique in this fixture)."""

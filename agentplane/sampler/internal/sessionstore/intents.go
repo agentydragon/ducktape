@@ -11,6 +11,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -531,10 +532,9 @@ func (s *Store) completeCompactionCommand(ctx context.Context, tx *sql.Tx, sessi
 	return persistSession(ctx, tx, session)
 }
 
-// RecordNested records a nested effect's opaque protocol request under its kind.
+// RecordNested records a tool or process-interrupt request as opaque JSON.
 func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, request map[string]any) (string, error) {
-	id := uuid.NewString()
-	if kind != IntentTool && kind != IntentExecutor && kind != IntentInterruptProcess {
+	if kind != IntentTool && kind != IntentInterruptProcess {
 		return "", protocol.ErrInvalid
 	}
 	request["kind"] = kind
@@ -542,7 +542,29 @@ func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, 
 	if err != nil {
 		return "", err
 	}
-	err = s.transaction(ctx, "sampler.record_nested", func(ctx context.Context, tx *sql.Tx) error {
+	return s.recordNested(ctx, owner, kind, request, func(q *sqlcdb.Queries, id string) error {
+		return q.InsertIntent(ctx, sqlcdb.InsertIntentParams{
+			IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Kind: string(kind), Request: requestWire,
+		})
+	})
+}
+
+// RecordExecutorIntent records an executor request before dispatch and returns the intent ID, which is its request ID.
+func (s *Store) RecordExecutorIntent(ctx context.Context, owner Owner, request *executorintent.Request) (string, error) {
+	requestWire, err := proto.Marshal(request)
+	if err != nil {
+		return "", err
+	}
+	return s.recordNested(ctx, owner, IntentExecutor, request, func(q *sqlcdb.Queries, id string) error {
+		return q.InsertExecutorIntent(ctx, sqlcdb.InsertExecutorIntentParams{
+			IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Request: requestWire,
+		})
+	})
+}
+
+func (s *Store) recordNested(ctx context.Context, owner Owner, kind IntentKind, evidence any, insert func(*sqlcdb.Queries, string) error) (string, error) {
+	id := uuid.NewString()
+	err := s.transaction(ctx, "sampler.record_nested", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -562,9 +584,7 @@ func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, 
 			}
 		}
 		q := sqlcdb.New(tx)
-		if err := q.InsertIntent(ctx, sqlcdb.InsertIntentParams{
-			IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Kind: string(kind), Request: requestWire,
-		}); err != nil {
+		if err := insert(q, id); err != nil {
 			return err
 		}
 		if cellID, ok := ctx.Value(nestedCellKey{}).(string); ok {
@@ -578,16 +598,36 @@ func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, 
 		if err != nil {
 			return err
 		}
-		return s.recordEvidence(ctx, tx, conversation, session, id, kind.progressKind(), eventpb.ExecutionProgress_PHASE_DISPATCH, request)
+		return s.recordEvidence(ctx, tx, conversation, session, id, kind.progressKind(), eventpb.ExecutionProgress_PHASE_DISPATCH, evidence)
 	})
 	return id, err
 }
 
+// FinishNested settles a tool or process-interrupt intent with an opaque JSON result.
 func (s *Store) FinishNested(ctx context.Context, owner Owner, intentID string, result any) error {
 	wire, err := marshal(result)
 	if err != nil {
 		return err
 	}
+	return s.finishNested(ctx, owner, intentID, result, func(tx *sql.Tx, kind IntentKind) error {
+		if kind != IntentTool && kind != IntentInterruptProcess {
+			return protocol.ErrInvalid
+		}
+		return settleOpaqueIntentResult(ctx, tx, intentID, wire)
+	})
+}
+
+// FinishExecutorIntent settles an executor intent.
+func (s *Store) FinishExecutorIntent(ctx context.Context, owner Owner, intentID string, result *executorintent.Result) error {
+	return s.finishNested(ctx, owner, intentID, result, func(tx *sql.Tx, kind IntentKind) error {
+		if kind != IntentExecutor {
+			return protocol.ErrInvalid
+		}
+		return settleExecutorIntent(ctx, tx, intentID, result)
+	})
+}
+
+func (s *Store) finishNested(ctx context.Context, owner Owner, intentID string, evidence any, settle func(*sql.Tx, IntentKind) error) error {
 	return s.transaction(ctx, "sampler.finish_nested", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
@@ -600,19 +640,14 @@ func (s *Store) FinishNested(ctx context.Context, owner Owner, intentID string, 
 		if intent.Generation != owner.Generation || intent.ConversationID != owner.ConversationID {
 			return &LostOwnershipError{Reason: "nested intent belongs to another owner generation"}
 		}
-		switch intent.Kind {
-		case IntentTool, IntentExecutor, IntentInterruptProcess:
-		default:
-			return protocol.ErrInvalid
-		}
-		if err := settleOpaqueIntentResult(ctx, tx, intentID, wire); err != nil {
+		if err := settle(tx, intent.Kind); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
 		if err != nil {
 			return err
 		}
-		return s.recordEvidence(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_RESULT, result)
+		return s.recordEvidence(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_RESULT, evidence)
 	})
 }
 
@@ -626,6 +661,21 @@ func settleEffectResult(ctx context.Context, tx *sql.Tx, id string, kind IntentK
 // A raw SQL NULL is the only unresolved state; a JSON null settles the effect.
 func settleOpaqueIntentResult(ctx context.Context, tx *sql.Tx, intentID, wire string) error {
 	count, err := sqlcdb.New(tx).SettleOpaqueIntent(ctx, wire, intentID)
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return protocol.ErrPrecondition
+	}
+	return nil
+}
+
+func settleExecutorIntent(ctx context.Context, tx *sql.Tx, intentID string, result *executorintent.Result) error {
+	wire, err := proto.Marshal(result)
+	if err != nil {
+		return err
+	}
+	count, err := sqlcdb.New(tx).SettleExecutorIntent(ctx, wire, intentID)
 	if err != nil {
 		return err
 	}
@@ -680,55 +730,95 @@ func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 	if err != nil {
 		return nil, err
 	}
-	decoded, err := decodeIntentPayload(row.Request)
+	decoded, err := decodeIntentPayload(row.EffectKind, row.Request, row.RequestProto)
 	if err != nil {
 		return nil, err
 	}
 	return &Intent{
-		ID: row.ID, ConversationID: row.ConversationID, Generation: int(row.Generation), Kind: decoded.Kind, CallID: decoded.callID(),
+		ID: row.ID, ConversationID: row.ConversationID, Generation: int(row.Generation), Kind: decoded.Kind, CallID: decoded.CallID,
 		ResultWire: row.ResultJson,
 	}, nil
 }
 
-// storedIntentPayload is the subset of an intent's stored input the store reads, whatever its kind.
+// storedIntentPayload is what the store reads from an intent's stored input, whatever its kind.
 type storedIntentPayload struct {
-	Kind     IntentKind      `json:"kind"`
-	Method   json.RawMessage `json:"method"`
-	ToolName json.RawMessage `json:"tool_name"`
-	Call     *struct {
-		CallID string `json:"call_id"`
-	} `json:"call"`
+	Kind IntentKind
+	// Operation is descriptive only: what the intent dispatched.
+	Operation string
+	// CallID is the model call a cell intent serves; empty for other intents.
+	CallID string
 }
 
-// operation is descriptive only. Unrecognized diagnostic fields in an opaque
-// request cannot prevent abandoning a lost effect.
-func (request storedIntentPayload) operation() string {
+// decodeIntentPayload reads an intent's JSON or, for an executor intent, binary request. Unrecognized diagnostic
+// fields in an opaque request cannot prevent abandoning a lost effect.
+func decodeIntentPayload(effectKind *string, requestJSON, requestProto []byte) (storedIntentPayload, error) {
+	if effectKind == nil || !IntentKind(*effectKind).valid() {
+		return storedIntentPayload{}, fmt.Errorf("stored intent has unknown kind %v", effectKind)
+	}
+	decoded := storedIntentPayload{Kind: IntentKind(*effectKind)}
+	if requestProto != nil {
+		request := &executorintent.Request{}
+		if err := proto.Unmarshal(requestProto, request); err != nil {
+			return decoded, fmt.Errorf("decode stored executor request: %w", err)
+		}
+		decoded.Operation = executorMethod(request)
+		return decoded, nil
+	}
+	var request struct {
+		Method   json.RawMessage `json:"method"`
+		ToolName json.RawMessage `json:"tool_name"`
+		Call     *struct {
+			CallID string `json:"call_id"`
+		} `json:"call"`
+	}
+	if err := json.Unmarshal(requestJSON, &request); err != nil {
+		return decoded, fmt.Errorf("decode stored intent payload: %w", err)
+	}
+	if request.Call != nil {
+		decoded.CallID = request.Call.CallID
+	}
 	var tool struct {
 		Name *string `json:"name"`
 	}
-	if json.Unmarshal(request.ToolName, &tool) == nil && tool.Name != nil {
-		return *tool.Name
-	}
 	var method *string
-	if json.Unmarshal(request.Method, &method) == nil && method != nil {
-		return *method
+	switch {
+	case json.Unmarshal(request.ToolName, &tool) == nil && tool.Name != nil:
+		decoded.Operation = *tool.Name
+	case json.Unmarshal(request.Method, &method) == nil && method != nil:
+		decoded.Operation = *method
+	default:
+		decoded.Operation = decoded.CallID
 	}
-	return request.callID()
+	return decoded, nil
 }
 
-func (request storedIntentPayload) callID() string {
-	if request.Call == nil {
+// executorMethod is the executor wire method of request's operation, as transport.Method names it; empty for an
+// operation this release does not know.
+func executorMethod(request *executorintent.Request) string {
+	switch request.Operation.(type) {
+	case *executorintent.Request_OpenSession:
+		return "initialize"
+	case *executorintent.Request_StartProcess:
+		return "process/start"
+	case *executorintent.Request_ReadProcess:
+		return "process/read"
+	case *executorintent.Request_WriteProcess:
+		return "process/write"
+	case *executorintent.Request_SignalProcess:
+		return "process/signal"
+	case *executorintent.Request_TerminateProcess:
+		return "process/terminate"
+	case *executorintent.Request_GetFileMetadata:
+		return "fs/getMetadata"
+	case *executorintent.Request_OpenFile:
+		return "fs/open"
+	case *executorintent.Request_ReadFile:
+		return "fs/readBlock"
+	case *executorintent.Request_CloseFile:
+		return "fs/close"
+	default:
 		return ""
 	}
-	return request.Call.CallID
-}
-
-func decodeIntentPayload(raw []byte) (storedIntentPayload, error) {
-	var request storedIntentPayload
-	if err := json.Unmarshal(raw, &request); err != nil {
-		return request, fmt.Errorf("decode stored intent payload: %w", err)
-	}
-	return request, nil
 }
 
 func hasUnresolvedIntent(ctx context.Context, tx *sql.Tx, conversationID, exceptID string) (bool, error) {

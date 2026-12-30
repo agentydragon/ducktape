@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -62,26 +63,23 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 	scope := executionScopeFromContext(ctx, e.ScopeSnapshot())
 	handshakeCtx, cancelHandshake := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancelHandshake()
-	intentRequest := map[string]any{"method": MethodInitialize, "resume_session_id": resume}
-	if scope.GetDestination().GetTarget().GetUid() != "" {
-		intentRequest["execution_scope"] = map[string]any{
-			"environment_uid": scope.GetDestination().GetTarget().GetUid(), "expected_incarnation_uid": scope.GetExpectedIncarnationUid(),
-		}
-	}
+	open := &executorpb.OpenSessionRequest{Scope: scope, ResumeSessionId: resume}
+	journaled := &executorintent.Request{Operation: &executorintent.Request_OpenSession{OpenSession: open}}
 	if rebind, ok := incarnationRebindFromContext(ctx); ok {
-		intentRequest["incarnation_rebind_from"] = rebind.previousUID
+		journaled.RebindFromIncarnationUid = rebind.previousUID
 	}
-	intent, err := e.journal.BeginExecutorIntent(ctx, intentRequest)
+	intent, err := e.journal.BeginExecutorIntent(ctx, journaled)
 	if err != nil {
 		return err
 	}
+	open.RequestId = intent
 	streamCtx, cancel := context.WithCancel(e.lifetime)
 	// The live stream outlives the handshake, but its creation must still obey
 	// the caller's deadline. Detach the cancellation only after a valid first
 	// response has been durably bound below.
 	stopHandshakeCancel := context.AfterFunc(handshakeCtx, cancel)
 	defer stopHandshakeCancel()
-	stream, err := e.client.OpenSession(streamCtx, &executorpb.OpenSessionRequest{Scope: scope, RequestId: intent, ResumeSessionId: resume})
+	stream, err := e.client.OpenSession(streamCtx, open)
 	if err != nil {
 		cancel()
 		return e.finishOpenSessionFailure(ctx, handshakeCtx, intent, scope, "open", err)
@@ -120,11 +118,10 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 	if opened == nil {
 		cancel()
 		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: errors.New("executor OpenSession returned an empty response")}
-		evidence, err := e.finishOperation(ctx, intent, transport.IntentEvidence())
-		if err != nil {
+		if err := e.finishNested(ctx, intent, transport.result()); err != nil {
 			return fmt.Errorf("record empty OpenSession response: %w", err)
 		}
-		transport.Recorded, transport.Evidence = true, evidence
+		transport.Recorded = true
 		return transport
 	}
 	stoppedHandshakeCancel := stopHandshakeCancel()
@@ -138,11 +135,11 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 			cause = errors.New("executor OpenSession handshake cancellation raced its first response")
 		}
 		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "receive", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: cause}
-		evidence, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
+		finishErr := e.finishNested(ctx, intent, transport.result())
 		if finishErr != nil {
 			return fmt.Errorf("record OpenSession canceled first response after %v: %w", transport, finishErr)
 		}
-		transport.Recorded, transport.Evidence = true, evidence
+		transport.Recorded = true
 		return transport
 	}
 	frameErr := e.recordNativeFrames(ctx, intent, opened.ExecutionSessionId, MethodInitialize, opened.NativeFrames)
@@ -156,11 +153,11 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 		!initialBinding && opened.GetIncarnationUid() != scope.GetExpectedIncarnationUid() {
 		cancel()
 		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: errors.New("executor returned a missing or mismatched execution session or incarnation")}
-		evidence, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
+		finishErr := e.finishNested(ctx, intent, transport.result())
 		if frameErr != nil || finishErr != nil {
 			return fmt.Errorf("record mismatched OpenSession response: %w", errors.Join(frameErr, finishErr))
 		}
-		transport.Recorded, transport.Evidence = true, evidence
+		transport.Recorded = true
 		return transport
 	}
 	var shellName *string
@@ -169,14 +166,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 		shell = &Shell{Name: opened.Shell.Name, Path: opened.Shell.Path}
 		shellName = &opened.Shell.Name
 	}
-	var environmentInfo any
-	if opened.Shell != nil {
-		environmentInfo = map[string]any{"shell": map[string]any{"name": opened.Shell.Name, "path": opened.Shell.Path}}
-	}
-	if err := e.finishNested(ctx, intent, map[string]any{
-		"outcome": Completed, "request_id": intent, "execution_session_id": opened.ExecutionSessionId,
-		"sessionId": opened.ExecutionSessionId, "environmentInfo": environmentInfo,
-	}); err != nil {
+	if err := e.finishNested(ctx, intent, completedResult(opened.ExecutionSessionId, opened)); err != nil {
 		cancel()
 		return errors.Join(frameErr, err)
 	}
@@ -236,24 +226,22 @@ func (e *Transport) finishOpenSessionFailure(ctx, handshakeCtx context.Context, 
 		err = handshakeCtx.Err()
 	}
 	if environmentFailure := e.newEnvironmentFailure(MethodInitialize, intent, "", "", nil, nil, err); environmentFailure != nil {
-		evidence, finishErr := e.finishOperation(ctx, intent, environmentFailure.IntentEvidence())
+		finishErr := e.finishNested(ctx, intent, environmentFailure.result())
 		if finishErr != nil {
 			return fmt.Errorf("record known OpenSession refusal after %v: %w", environmentFailure, finishErr)
 		}
-		environmentFailure.Evidence = evidence
 		return environmentFailure
 	}
-	if fence := e.incarnationFenceError(err, scope, MethodInitialize, intent, "", "", nil, nil, NotDispatched); fence != nil {
-		evidence, finishErr := e.finishOperation(ctx, intent, fence.IntentEvidence())
+	if fence := e.incarnationFenceError(err, scope, MethodInitialize, intent, "", "", nil, nil, executorintent.Outcome_OUTCOME_NOT_DISPATCHED); fence != nil {
+		finishErr := e.finishNested(ctx, intent, fence.result())
 		if finishErr != nil {
 			return errors.Join(fence, fmt.Errorf("record stale OpenSession fence: %w", finishErr))
 		}
 		fence.Recorded = true
-		fence.Evidence = evidence
 		return fence
 	}
 	transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: phase, IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: err}
-	evidence, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
+	finishErr := e.finishNested(ctx, intent, transport.result())
 	if finishErr != nil {
 		outcome := "transport"
 		if phase == "receive" {
@@ -261,7 +249,6 @@ func (e *Transport) finishOpenSessionFailure(ctx, handshakeCtx context.Context, 
 		}
 		return fmt.Errorf("record OpenSession %s outcome after %v: %w", outcome, transport, finishErr)
 	}
-	transport.Evidence = evidence
 	return transport
 }
 
@@ -272,9 +259,9 @@ func (e *Transport) finishOpenFailure(ctx context.Context, intent string, respon
 			message = "session open rejected"
 		}
 		rejectedError := &Failure{Kind: FailureRejected, Method: MethodInitialize, RejectionCode: int(response.Status.GetUpstreamCode()), RejectionMessage: message, IntentID: intent}
-		rejected := map[string]any{"code": response.Status.UpstreamCode, "message": message}
-		evidence, err := e.finishOperation(ctx, intent, map[string]any{"outcome": Rejected, "request_id": intent, "rejected": rejected})
-		if err != nil {
+		if err := e.finishNested(ctx, intent, &executorintent.Result{
+			Outcome: executorintent.Outcome_OUTCOME_REJECTED, Detail: &executorintent.Result_Rejected{Rejected: response.Status},
+		}); err != nil {
 			return fmt.Errorf("record rejected OpenSession result: %w", errors.Join(nativeEvidenceErr, err))
 		}
 		// A typed rejection alone is insufficient if accompanying native frames failed to
@@ -283,21 +270,20 @@ func (e *Transport) finishOpenFailure(ctx context.Context, intent string, respon
 			return fmt.Errorf("record rejected OpenSession native evidence: %w", nativeEvidenceErr)
 		}
 		rejectedError.Recorded = true
-		rejectedError.Evidence = evidence
 		return rejectedError
 	}
 	message := "execution session open outcome is unknown"
 	if response.Status != nil && response.Status.Message != "" {
 		message = response.Status.Message
 	}
-	evidence, err := e.finishOperation(ctx, intent, map[string]any{"outcome": Unknown, "request_id": intent, "message": message})
-	if err != nil {
+	transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: errors.New(message)}
+	if err := e.finishNested(ctx, intent, transport.result()); err != nil {
 		return errors.Join(nativeEvidenceErr, errors.New(message), fmt.Errorf("record unknown OpenSession outcome: %w", err))
 	}
 	if nativeEvidenceErr != nil {
 		return fmt.Errorf("record unknown OpenSession native evidence: %w", nativeEvidenceErr)
 	}
-	return &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: errors.New(message), Evidence: evidence}
+	return transport
 }
 
 func (e *Transport) watchSession(streamCtx context.Context, stream grpc.ServerStreamingClient[executorpb.OpenSessionResponse], operationID, sessionID string, generation uint64, cancel context.CancelFunc, done chan struct{}) {
@@ -422,7 +408,7 @@ func (e *Transport) ensureSessionLocked(ctx context.Context, method Method, proc
 	return &Failure{
 		Kind: FailureNotDispatched, Method: method, ProcessID: processID,
 		ExecutionSessionID: e.retainedSessionID(ctx), Cause: err,
-		RemoteOutcome: NotDispatched, RequestOutcome: new(NotDispatched),
+		RemoteOutcome: executorintent.Outcome_OUTCOME_NOT_DISPATCHED, RequestOutcome: new(executorintent.Outcome_OUTCOME_NOT_DISPATCHED),
 	}
 }
 
@@ -547,8 +533,8 @@ func retryableExecutorResumeFailure(err error) bool {
 		// structured refusal proves OpenSession was not dispatched, so retry only the
 		// side-effect-free retained-session resume; other environment states stay terminal.
 		return failure.Method == MethodInitialize &&
-			failure.EnvironmentState == executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE.String() &&
-			failure.RemoteOutcome == NotDispatched
+			failure.EnvironmentState == executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE &&
+			failure.RemoteOutcome == executorintent.Outcome_OUTCOME_NOT_DISPATCHED
 	}
 	failure := FindFailure(err, FailureTransport)
 	if failure == nil || failure.Phase != "open" && failure.Phase != "receive" {

@@ -93,6 +93,20 @@ async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterato
                 (directory / "sampler-intents.json").write_text(
                     json.dumps([asdict(intent) for intent in await store.intents()])
                 )
+                (directory / "sampler-executor-intents.json").write_text(
+                    json.dumps(
+                        [
+                            {
+                                "id": intent.id,
+                                "request": MessageToDict(intent.request, preserving_proto_field_name=True),
+                                "result": None
+                                if intent.result is None
+                                else MessageToDict(intent.result, preserving_proto_field_name=True),
+                            }
+                            for intent in await store.executor_intents()
+                        ]
+                    )
+                )
                 (directory / "sampler-state.json").write_text(json.dumps(asdict(await store.get_session(session_id))))
         except Exception:
             logger.exception("Could not collect sampler failure diagnostics")

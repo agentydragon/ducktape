@@ -11,8 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
@@ -21,34 +23,30 @@ import (
 	"github.com/google/uuid"
 )
 
-// rejectedProcessReadEvidence preserves the existing projection for a known exec-server
-// read rejection while keeping the values typed until JSON serialization.
-type rejectedProcessReadEvidence struct {
-	Error              string                     `json:"error"`
-	ExecutorIntentID   string                     `json:"executor_intent_id"`
-	ProcessID          string                     `json:"process_id"`
-	ExecutionSessionID string                     `json:"execution_session_id"`
-	RemoteOutcome      sessionstore.NestedOutcome `json:"remote_outcome"`
-	AutomaticReplay    bool                       `json:"automatic_replay"`
-}
-
-func processReadOutput(result *transport.ReadResult) []byte {
+func processReadOutput(result *executorpb.ReadProcessResponse) []byte {
 	var output []byte
 	for _, chunk := range result.Chunks {
-		output = append(output, chunk.Chunk...)
+		output = append(output, chunk.Data...)
 	}
 	return output
 }
 
-func processReadUncertain(result *transport.ReadResult) bool {
+func processExitCode(result *executorpb.ReadProcessResponse) *int {
+	if result.ExitCode == nil {
+		return nil
+	}
+	return new(int(*result.ExitCode))
+}
+
+func processReadUncertain(result *executorpb.ReadProcessResponse) bool {
 	return result.Failure != nil || result.Closed && !result.Exited
 }
 
-func processReadDrained(result *transport.ReadResult) bool {
+func processReadDrained(result *executorpb.ReadProcessResponse) bool {
 	return result.Exited && result.Closed && len(result.Chunks) == 0
 }
 
-func observedSequence(result *transport.ReadResult, previous *uint64) *uint64 {
+func observedSequence(result *executorpb.ReadProcessResponse, previous *uint64) *uint64 {
 	if result.NextSeq == 0 {
 		return previous
 	}
@@ -56,7 +54,7 @@ func observedSequence(result *transport.ReadResult, previous *uint64) *uint64 {
 	return &sequence
 }
 
-func (e *Executor) uncertainProcessRead(ctx context.Context, processID string, result *transport.ReadResult, after *uint64, output *outputbuffer.Buffer) *transport.Failure {
+func (e *Executor) uncertainProcessRead(ctx context.Context, processID string, result *executorpb.ReadProcessResponse, after *uint64, output *outputbuffer.Buffer) *transport.Failure {
 	reason := "output stream closed before an exit was observed"
 	if result.Failure != nil {
 		reason = *result.Failure
@@ -64,7 +62,7 @@ func (e *Executor) uncertainProcessRead(ctx context.Context, processID string, r
 	return &transport.Failure{
 		Kind: transport.FailureTransport, Method: transport.MethodProcessRead, Phase: "observation", ProcessID: processID,
 		ExecutionSessionID: e.retainedExecutorSession(ctx), AfterSequence: after, Output: output,
-		RemoteOutcome: transport.Unknown,
+		RemoteOutcome: executorintent.Outcome_OUTCOME_UNKNOWN,
 		Cause:         errors.New("process observation ended without a confirmed outcome: " + reason),
 	}
 }
@@ -96,11 +94,13 @@ func (e *Executor) startProcess(ctx context.Context, argv []string, cwd string, 
 			return "", 0, nil, err
 		}
 	}
-	_, err := operationValue(e.transport.Start(ctx, transport.StartRequest{ProcessID: processID, Argv: argv, Cwd: fileURI(cwd), EnvPolicy: e.envPolicy(), Env: environment, TTY: tty}))
+	_, err := operationValue(e.transport.Start(ctx, &executorpb.StartProcessRequest{
+		ProcessId: processID, Argv: argv, Cwd: fileURI(cwd), EnvironmentPolicy: e.envPolicy(), Environment: environment, Tty: tty,
+	}))
 	if err != nil {
 		failure := transport.FindFailure(err, transport.FailureRejected, transport.FailureIncarnationFence)
 		if failure != nil && failure.Method == transport.MethodProcessStart &&
-			(failure.Kind == transport.FailureRejected || failure.RemoteOutcome == transport.NotDispatched) {
+			(failure.Kind == transport.FailureRejected || failure.RemoteOutcome == executorintent.Outcome_OUTCOME_NOT_DISPATCHED) {
 			// No process exists; release its session number.
 			if settleErr := e.store.ProcessResult(ctx, e.owner, processID, nil, executionstate.ProcessExited, nil, true); settleErr != nil {
 				lock.Unlock()
@@ -126,8 +126,8 @@ func (e *Executor) startProcess(ctx context.Context, argv []string, cwd string, 
 // default shell environment policy (inherit all, default excludes ignored) with the Session's
 // variables set. Without a policy the exec-server passes only `env`, so PATH and HOME are missing.
 // Codex rust-v0.162.1 config/src/shell_environment_policy.rs From<ShellEnvironmentPolicyToml>.
-func (e *Executor) envPolicy() *transport.EnvironmentPolicy {
-	return &transport.EnvironmentPolicy{Inherit: "all", IgnoreDefaultExcludes: true, Exclude: []string{}, Set: e.environment, IncludeOnly: []string{}}
+func (e *Executor) envPolicy() *executorpb.ExecutionEnvironmentPolicy {
+	return &executorpb.ExecutionEnvironmentPolicy{Inherit: "all", IgnoreDefaultExcludes: true, Exclude: []string{}, Set: e.environment, IncludeOnly: []string{}}
 }
 
 // newChunkID is six random hex digits.
@@ -144,7 +144,9 @@ func (e *Executor) Setup(ctx context.Context, script string, output func(string,
 	if err := e.store.RegisterProcess(ctx, e.owner, processID, false); err != nil {
 		return 0, err
 	}
-	if _, err := operationValue(e.transport.Start(ctx, transport.StartRequest{ProcessID: processID, Argv: []string{"/bin/sh", "-eu", "-c", script}, Cwd: fileURI(e.cwd), EnvPolicy: e.envPolicy(), Env: e.environment})); err != nil {
+	if _, err := operationValue(e.transport.Start(ctx, &executorpb.StartProcessRequest{
+		ProcessId: processID, Argv: []string{"/bin/sh", "-eu", "-c", script}, Cwd: fileURI(e.cwd), EnvironmentPolicy: e.envPolicy(), Environment: e.environment,
+	})); err != nil {
 		return 0, e.outcomeToolError(ctx, err)
 	}
 	if err := e.store.ProcessResult(ctx, e.owner, processID, nil, executionstate.ProcessRunning, nil, false); err != nil {
@@ -155,15 +157,16 @@ func (e *Executor) Setup(ctx context.Context, script string, output func(string,
 	for {
 		changed := e.ProcessChanges()
 		pageCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		result, err := operationValue(e.transport.Read(pageCtx, transport.ReadRequest{ProcessID: processID, AfterSeq: after, MaxBytes: 65536, WaitMS: 1000, ObservedOutput: observed}))
+		result, err := operationValue(e.transport.Read(pageCtx, &executorpb.ReadProcessRequest{ProcessId: processID, AfterSeq: after, MaxBytes: 65536, WaitMs: 1000},
+			transport.ReadOptions{ObservedOutput: observed}))
 		cancel()
 		if err != nil {
 			return 0, e.outcomeToolError(ctx, err)
 		}
 		chunks := result.Chunks
 		for _, chunk := range chunks {
-			observed.Append(chunk.Chunk)
-			if err := output(chunk.Stream, chunk.Chunk); err != nil {
+			observed.Append(chunk.Data)
+			if err := output(chunk.Stream, chunk.Data); err != nil {
 				return 0, err
 			}
 		}
@@ -173,7 +176,7 @@ func (e *Executor) Setup(ctx context.Context, script string, output func(string,
 			return 0, fmt.Errorf("setup process outcome unknown: %v", result.Failure)
 		}
 		if processReadDrained(result) {
-			exitCode := result.ExitCode
+			exitCode := processExitCode(result)
 			if exitCode == nil {
 				return 0, errors.New("setup process exited without an exit code")
 			}
@@ -233,7 +236,7 @@ func (e *Executor) writeStdin(ctx context.Context, arguments json.RawMessage) (*
 			}
 			if process.Status == executionstate.ProcessRunning && process.ExitCode == nil {
 				if err := e.dispatchInput(func() error {
-					_, err := operationValue(e.transport.Signal(ctx, transport.SignalRequest{ProcessID: process.ID, Signal: "interrupt"}))
+					_, err := operationValue(e.transport.Signal(ctx, &executorpb.SignalProcessRequest{ProcessId: process.ID, Signal: "interrupt"}))
 					return err
 				}); err != nil {
 					return nil, err
@@ -242,11 +245,11 @@ func (e *Executor) writeStdin(ctx context.Context, arguments json.RawMessage) (*
 		} else if process.Status == executionstate.ProcessRunning && process.ExitCode == nil {
 			// A write to an exited terminal is moot; the poll below reports the exit.
 			if err := e.dispatchInput(func() error {
-				result, err := operationValue(e.transport.Write(ctx, transport.WriteRequest{ProcessID: process.ID, Chunk: []byte(plan.chars), WriteID: uuid.NewString()}))
+				result, err := operationValue(e.transport.Write(ctx, &executorpb.WriteProcessRequest{ProcessId: process.ID, Data: []byte(plan.chars), WriteId: uuid.NewString()}))
 				if err != nil {
 					return err
 				}
-				if result.Status != "accepted" {
+				if result.WriteStatus != "accepted" {
 					return &toolcontract.Rejection{Message: "write_stdin failed: " + writeToStdinFailedMessage}
 				}
 				return nil
@@ -309,10 +312,9 @@ func (e *Executor) readProcess(ctx context.Context, processID string, yieldMS in
 		waitMS := min(max(int(time.Until(deadline)/time.Millisecond), 0), 1000)
 		attemptTimeout := time.Duration(waitMS+eRPCSlackMS) * time.Millisecond
 		pageCtx, cancel := context.WithTimeout(ctx, e.transport.ReadBudget(attemptTimeout))
-		result, rpcErr := operationValue(e.transport.Read(pageCtx, transport.ReadRequest{
-			ProcessID: processID, AfterSeq: after, MaxBytes: 65536, WaitMS: waitMS,
-			AttemptTimeout: attemptTimeout, ObservedOutput: output,
-		}))
+		result, rpcErr := operationValue(e.transport.Read(pageCtx,
+			&executorpb.ReadProcessRequest{ProcessId: processID, AfterSeq: after, MaxBytes: 65536, WaitMs: uint32(waitMS)},
+			transport.ReadOptions{AttemptTimeout: attemptTimeout, ObservedOutput: output}))
 		cancel()
 		if rpcErr != nil {
 			if failure := transport.FindFailure(rpcErr, transport.FailureNotDispatched); failure != nil {
@@ -333,20 +335,20 @@ func (e *Executor) readProcess(ctx context.Context, processID string, yieldMS in
 			return nil, rpcErr
 		}
 		for _, chunk := range result.Chunks {
-			output.Append(chunk.Chunk)
+			output.Append(chunk.Data)
 		}
 		after = observedSequence(result, after)
 		if result.Exited && result.ExitCode != nil {
-			exitCode = result.ExitCode
+			exitCode = processExitCode(result)
 		}
 		if processReadUncertain(result) {
 			return nil, e.uncertainProcessRead(ctx, processID, result, after, output)
 		}
 		if processReadDrained(result) {
-			if err := e.store.ProcessResult(ctx, e.owner, processID, after, executionstate.ProcessExited, result.ExitCode, true); err != nil {
+			if err := e.store.ProcessResult(ctx, e.owner, processID, after, executionstate.ProcessExited, exitCode, true); err != nil {
 				return nil, err
 			}
-			return &processObservation{output: output, exitCode: result.ExitCode, exited: true, wallTime: time.Since(start).Seconds()}, nil
+			return &processObservation{output: output, exitCode: exitCode, exited: true, wallTime: time.Since(start).Seconds()}, nil
 		}
 		if !time.Now().Before(deadline) {
 			return yield()
@@ -421,10 +423,9 @@ func (e *Executor) reconcileProcess(ctx context.Context, processID string, timeo
 		return processUnchanged, err
 	}
 	pageCtx, cancel := context.WithTimeout(ctx, e.transport.ReadBudget(timeout))
-	result, rpcErr := operationValue(e.transport.Read(pageCtx, transport.ReadRequest{
-		ProcessID: row.ID, AfterSeq: row.AfterSequence, MaxBytes: 65536,
-		AttemptTimeout: timeout, ObservedOutput: readOutput,
-	}))
+	result, rpcErr := operationValue(e.transport.Read(pageCtx,
+		&executorpb.ReadProcessRequest{ProcessId: row.ID, AfterSeq: row.AfterSequence, MaxBytes: 65536},
+		transport.ReadOptions{AttemptTimeout: timeout, ObservedOutput: readOutput}))
 	cancel()
 	if rpcErr != nil {
 		fence := transport.FindFailure(rpcErr, transport.FailureIncarnationFence)
@@ -454,7 +455,7 @@ func (e *Executor) reconcileProcess(ctx context.Context, processID string, timeo
 	}
 	if processReadUncertain(result) {
 		for _, chunk := range result.Chunks {
-			readOutput.Append(chunk.Chunk)
+			readOutput.Append(chunk.Data)
 		}
 		after := observedSequence(result, row.AfterSequence)
 		failure := e.uncertainProcessRead(ctx, row.ID, result, after, readOutput)
@@ -465,13 +466,14 @@ func (e *Executor) reconcileProcess(ctx context.Context, processID string, timeo
 		return processScanStopped, nil
 	}
 	drained := processReadDrained(result)
-	newExit := result.Exited && result.ExitCode != nil && (row.ExitCode == nil || *row.ExitCode != *result.ExitCode)
+	exitCode := processExitCode(result)
+	newExit := result.Exited && exitCode != nil && (row.ExitCode == nil || *row.ExitCode != *exitCode)
 	if len(result.Chunks) > 0 || drained || newExit {
 		var seq uint64
 		if after := observedSequence(result, nil); after != nil {
 			seq = *after
 		}
-		if err := e.store.RetainProcessOutput(ctx, e.owner, row.ID, seq, processReadOutput(result), drained, result.ExitCode); err != nil {
+		if err := e.store.RetainProcessOutput(ctx, e.owner, row.ID, seq, processReadOutput(result), drained, exitCode); err != nil {
 			return processUnchanged, err
 		}
 		return processUpdated, nil
@@ -504,7 +506,7 @@ func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map
 			return outcomes, err
 		}
 		requestCtx, cancel := context.WithTimeout(ctx, timeout)
-		_, terminateErr := operationValue(e.transport.Terminate(requestCtx, transport.TerminateRequest{ProcessID: process.ID}))
+		_, terminateErr := operationValue(e.transport.Terminate(requestCtx, &executorpb.TerminateProcessRequest{ProcessId: process.ID}))
 		cancel()
 		if terminateErr == nil {
 			lock := e.processLock(process.ID)

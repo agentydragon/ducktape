@@ -10,6 +10,7 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
@@ -38,15 +39,17 @@ var unifiedExecEnvironment = map[string]string{
 // happened, retaining explicit unknown-outcome evidence.
 type ToolOutcomeError struct {
 	rejection *toolcontract.Rejection
-	evidence  any
+	evidence  *executorintent.ExecutionFailure
 }
 
 func (e *ToolOutcomeError) Error() string { return e.rejection.Error() }
 
 func (e *ToolOutcomeError) Unwrap() error { return e.rejection }
 
-// Evidence returns the durable executor evidence associated with the rejection.
-func (e *ToolOutcomeError) Evidence() any { return e.evidence }
+// Evidence returns the rejection's executor evidence as the tool intent's JSON result.
+func (e *ToolOutcomeError) Evidence() (json.RawMessage, error) {
+	return failureJSON.Marshal(e.evidence)
+}
 
 // Codex rust-v0.162.1 core/src/tools/handlers/unified_exec.rs ExecCommandArgs and
 // ExecCommandEnvironmentArgs. Unknown fields are ignored and null means omitted, as with serde.

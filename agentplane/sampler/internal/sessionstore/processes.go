@@ -9,6 +9,7 @@ import (
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -173,8 +174,8 @@ func (s *Store) ProcessResult(ctx context.Context, owner Owner, processID string
 
 // AbandonProcess stops scheduling a remote handle whose remote outcome is unknown while
 // retaining every observed byte and exit code for inspection. It never records a remote exit.
-func (s *Store) AbandonProcess(ctx context.Context, owner Owner, processID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome NestedOutcome, executorSessionID string) error {
-	if remoteOutcome != NestedUnknown && remoteOutcome != NestedNotDispatched {
+func (s *Store) AbandonProcess(ctx context.Context, owner Owner, processID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome executorintent.Outcome, executorSessionID string) error {
+	if remoteOutcome != executorintent.Outcome_OUTCOME_UNKNOWN && remoteOutcome != executorintent.Outcome_OUTCOME_NOT_DISPATCHED {
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.abandon_process", func(ctx context.Context, tx *sql.Tx) error {
@@ -214,7 +215,7 @@ func (s *Store) AbandonProcess(ctx context.Context, owner Owner, processID strin
 			return err
 		}
 		return s.recordEvidence(ctx, tx, conversation, session, processID, eventpb.ExecutionProgress_KIND_PROCESS, eventpb.ExecutionProgress_PHASE_ABANDONED, map[string]any{
-			"after_seq": afterSequence, "exit_code": process.ExitCode, "remote_outcome": remoteOutcome,
+			"after_seq": afterSequence, "exit_code": process.ExitCode, "remote_outcome": remoteOutcome.String(),
 			"automatic_replay": false, "buffered_bytes": len(buffered), "omitted_bytes": omitted,
 			"executor_session_id": executorSessionID,
 		})
@@ -520,7 +521,12 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 					return fmt.Errorf("intent %s has no effect kind", intent.ID)
 				}
 				kind := IntentKind(*intent.EffectKind)
-				if err := settleEffectResult(ctx, tx, intent.ID, kind, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
+				if kind == IntentExecutor {
+					interrupted := &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_UNKNOWN, Detail: &executorintent.Result_Interrupted{Interrupted: &executorintent.Interrupted{}}}
+					if err := settleExecutorIntent(ctx, tx, intent.ID, interrupted); err != nil {
+						return err
+					}
+				} else if err := settleEffectResult(ctx, tx, intent.ID, kind, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
 					return err
 				}
 				if kind == IntentSampling {
