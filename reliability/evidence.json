@@ -2054,14 +2054,14 @@
   },
   "cause_notes": {
     "Browser 5 s wait": {
-      "why": "Playwright's expect gives up after 5 s. Of the 19 App cases, 10 were the first wait after a page load. The browser timelines I read showed the page still loading and sending requests.",
-      "state": "PR open",
-      "prs": [29277]
+      "why": "The expected text had not appeared after 5 s. I read the Playwright traces of six App failures. In two, the text appeared soon after. In four it had not appeared when the recording ended, so they are not shown to be slow rather than broken.",
+      "state": "Open",
+      "prs": []
     },
     "Vitest 5 s limit": {
-      "why": "Vitest stops a test after 5 s of wall-clock time. Large page tests were still working on a busy executor.",
-      "state": "PR open",
-      "prs": [29275]
+      "why": "Vitest stops a test after 5 s of wall-clock time. These tests record nothing about what they were doing at that moment, so the cause is not known.",
+      "state": "Open",
+      "prs": []
     },
     "Postgres helper image pull": {
       "why": "Go tests pulled a helper image from a registry that timed out.",
