@@ -2055,12 +2055,12 @@
   "cause_notes": {
     "Browser 5 s wait": {
       "why": "The expected text had not appeared after 5 s. I read the Playwright traces of six App failures. In two, the text appeared soon after. In four it had not appeared when the recording ended, so they are not shown to be slow rather than broken.",
-      "state": "Investigating",
+      "state": "Open",
       "prs": []
     },
     "Vitest 5 s limit": {
       "why": "Vitest stops a test after 5 s of wall-clock time. These tests record nothing about what they were doing at that moment, so the cause is not known.",
-      "state": "Investigating",
+      "state": "Open",
       "prs": []
     },
     "Postgres helper image pull": {
