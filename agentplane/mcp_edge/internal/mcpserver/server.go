@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
+
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -35,6 +37,8 @@ type toolDefinition struct {
 
 // Options configures the /mcp handler.
 type Options struct {
+	Reflected   *directtools.Hosts
+	ToolContext func(context.Context) (context.Context, error)
 	DocsURL     string
 	DocsTimeout time.Duration
 	// MaxWaitSeconds bounds wait.wait_seconds.
@@ -64,10 +68,14 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Stateless HTTP creates a fresh SDK server for each request. Snapshot the catalog with this authenticated
 		// request's context; the SDK's name-based cursor can continue on a later request without a server-side session.
-		catalog, err := core.ListActionGroups(r.Context(), &pb.ListActionGroupsRequest{})
-		if err != nil {
-			options.Logger.WarnContext(r.Context(), "listing direct MCP tools failed; serving generic tools only", "error", err)
-			catalog = nil
+		var catalog *pb.ListActionGroupsResponse
+		if options.Reflected == nil {
+			var err error
+			catalog, err = core.ListActionGroups(r.Context(), &pb.ListActionGroupsRequest{})
+			if err != nil {
+				options.Logger.WarnContext(r.Context(), "listing direct MCP tools failed; serving generic tools only", "error", err)
+				catalog = nil
+			}
 		}
 		server, err := newServer(t, options, schemaCache, catalog)
 		if err != nil {
@@ -133,7 +141,10 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 	addTool(server, known["get_action_result"], logger, t.getActionResult)
 	addTool(server, known["cancel_action_request"], logger, t.cancelActionRequest)
 	addTool(server, known["list_action_request_events"], logger, t.listActionRequestEvents)
-	direct, err := t.registerDirectTools(server, catalog, logger)
+	if options.Reflected != nil {
+		return server, t.registerReflected(server, options)
+	}
+	direct, err := t.registerDirectTools(server, catalog, logger, nil)
 	if err != nil {
 		return nil, err
 	}
