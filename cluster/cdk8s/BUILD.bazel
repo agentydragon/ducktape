@@ -1745,6 +1745,8 @@ py_library(
 py_test(
     name = "test_talos_cloud_controller_manager",
     srcs = ["test_talos_cloud_controller_manager.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":node_scheduling",
         ":talos_cloud_controller_manager",
