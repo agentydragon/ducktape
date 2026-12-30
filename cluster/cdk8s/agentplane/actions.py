@@ -35,6 +35,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    EGRESS_PROXY_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
@@ -78,6 +79,8 @@ HISTORY_WAIT_GROUP = "history_wait"
 THREADS_GROUP = "threads"
 ACTIONS_GROUP = "actions"
 POLICY_GROUP = "policy"
+EGRESS_RULES_GROUP = "egress_rules"
+EGRESS_ADMIN_GROUP = "egress_admin"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 # grpc_endpoints keys: the Deployments that serve the service groups.
@@ -85,6 +88,7 @@ _SESSIONS_ENDPOINT = "sessions"
 _HISTORY_ENDPOINT = "history"
 _THREADS_ENDPOINT = "threads"
 _POLICY_ENDPOINT = "policy"
+_EGRESS_ENDPOINT = "egress"
 # The Action Service itself.
 _ACTIONS_ENDPOINT = "actions"
 # Bounds each call as the caller or as the Action Service, including a 30-second History wait.
@@ -127,6 +131,8 @@ def configured_service_action_groups(env: Environment) -> dict[str, ServiceActio
             (THREADS_GROUP, env.actions.threads),
             (ACTIONS_GROUP, env.actions.actions),
             (POLICY_GROUP, env.actions.policy),
+            (EGRESS_RULES_GROUP, env.actions.egress_rules),
+            (EGRESS_ADMIN_GROUP, env.actions.egress_admin),
         )
         if group_props is not None
     }
@@ -145,6 +151,11 @@ def history_service_delegation_enabled(env: Environment) -> bool:
 def environment_service_delegation_enabled(env: Environment) -> bool:
     """Whether the Environment Service accepts forwarded caller Identity from the Action Service."""
     return env.actions.environments is not None or env.actions.sessions is not None
+
+
+def egress_service_delegation_enabled(env: Environment) -> bool:
+    """Whether the egress proxy's admin API accepts forwarded caller Identity from the Action Service."""
+    return env.actions.egress_rules is not None or env.actions.egress_admin is not None
 
 
 def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
@@ -187,6 +198,18 @@ _SERVICE_GROUPS = {
         "Read Identities and policy records as the caller Identity. "
         "Writes, grants included, run only under the Action Service profile.",
         _POLICY_ENDPOINT,
+    ),
+    EGRESS_RULES_GROUP: (
+        "Egress rules",
+        "Read the hosts, methods and paths the caller Identity's egress policies let it reach, "
+        "and its credential placeholders.",
+        _EGRESS_ENDPOINT,
+    ),
+    EGRESS_ADMIN_GROUP: (
+        "Egress decisions and health",
+        "Read the egress proxy's health and the requests it allowed or refused: the caller Identity's own, "
+        "or under the Action Service profile any caller's.",
+        _EGRESS_ENDPOINT,
     ),
 }
 
@@ -242,6 +265,7 @@ class Actions(Construct):
         database_url: EnvValue,
         history: ServiceRef,
         dispatcher: ServiceRef,
+        egress: ServiceRef,
         connect_github_observer: bool = True,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
@@ -250,12 +274,14 @@ class Actions(Construct):
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
         """`dispatcher` receives subscribed Action events. `history` and `dispatcher` also serve the configured
-        service groups; `dispatcher` serves the Environment Service too."""
+        service groups; `dispatcher` serves the Environment Service too. `egress` is the egress proxy's admin API,
+        which serves the egress groups."""
         super().__init__(scope, id)
         self.env = env
         self.database_url = database_url
         self.history = history
         self.dispatcher = dispatcher
+        self.egress = egress
         self.placement = placement
         self.registry_secret_name = registry_secret_name
         self.image_pull_policy = image_pull_policy
@@ -273,6 +299,7 @@ class Actions(Construct):
             _THREADS_ENDPOINT: (threads.service(env.namespace), THREADS_URI),
             _ACTIONS_ENDPOINT: (self.service, ACTIONS_URI),
             _POLICY_ENDPOINT: (policy_controller.tls_service(env.namespace), POLICY_CONTROLLER_URI),
+            _EGRESS_ENDPOINT: (egress, EGRESS_PROXY_URI),
         }
         web_push = (
             config_pb2.WebPush(
@@ -562,6 +589,7 @@ class Actions(Construct):
                 self.dispatcher.egress(),
                 *([self.history.egress()] if history_service_delegation_enabled(self.env) else []),
                 *([self.service.egress()] if calls_itself else []),
+                *([self.egress.egress()] if egress_service_delegation_enabled(self.env) else []),
                 *self.env.actions.extra_egress,
             ],
         )

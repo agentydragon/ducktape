@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import shlex
-from typing import Any
 from uuid import UUID, uuid4
 
 from google.protobuf import json_format
@@ -18,11 +17,10 @@ from more_itertools import one
 
 from agentplane.action_service.api import action_service_pb2
 from agentplane.app.testing.client import Client
-from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
-from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, CLI, json_command, submission
+from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, CLI, json_command, submission, submit_from_shell
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, Environments
@@ -88,13 +86,13 @@ async def an_identity_drives_a_session_it_was_granted(
     execution = {"uid": descriptor["identity_uid"]}
     assert execution == {"uid": worker.uid}
 
-    listed = await _submit_from_shell(
+    listed = await submit_from_shell(
         cluster, delegator_view, "policy", "ListPolicySetNames", {}, title="List PolicySets"
     )
     assert listed.state == action_service_pb2.ACTION_STATE_SUCCEEDED, listed
     assert grant in json_format.MessageToDict(listed.execution.result)["names"]
     delegator_identity = await environment_identity(cluster, delegator_view)
-    widened = await _submit_from_shell(
+    widened = await submit_from_shell(
         cluster,
         delegator_view,
         "policy",
@@ -202,28 +200,6 @@ async def an_identity_drives_a_session_it_was_granted(
 
 # `session_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.
 # gazelle:include_dep @pypi//protobuf
-
-
-async def _submit_from_shell(
-    cluster: Cluster,
-    view: environment_service_pb2.EnvironmentDescriptor,
-    group: str,
-    action: str,
-    arguments: dict[str, Any],
-    *,
-    title: str,
-) -> action_service_pb2.ActionRequest:
-    """Submit one caller-profile Action from `view`'s Environment shell, with no model turn, and wait for its result."""
-    output = await cluster.exec(
-        view.kubernetes_diagnostics.pod.name,
-        CLI,
-        "--json",
-        *submission(group, action, arguments, profile=CALLER_PROFILE, title=title, wait=True),
-        container=ENVIRONMENT_RUNTIME_CONTAINER,
-    )
-    return json_format.Parse(
-        one(line for line in output.splitlines() if line.startswith("{")), action_service_pb2.ActionRequest()
-    )
 
 
 async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:

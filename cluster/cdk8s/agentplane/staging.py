@@ -1050,6 +1050,8 @@ def environment() -> Environment:
             history_wait=_SERVICE_GROUP,
             actions=_SERVICE_GROUP,
             policy=_SERVICE_GROUP,
+            egress_rules=_SERVICE_GROUP,
+            egress_admin=_SERVICE_GROUP,
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,

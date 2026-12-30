@@ -243,6 +243,8 @@ class ActionsProps:
     threads: ServiceActionGroupProps | None = None
     actions: ServiceActionGroupProps | None = None
     policy: ServiceActionGroupProps | None = None
+    egress_rules: ServiceActionGroupProps | None = None
+    egress_admin: ServiceActionGroupProps | None = None
 
 
 @dataclass(frozen=True)

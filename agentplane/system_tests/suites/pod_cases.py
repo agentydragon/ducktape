@@ -43,6 +43,9 @@ async def the_model_call_goes_through_the_proxy_and_a_live_policy_grant_takes_ef
                 worker.cluster, case.client, worker.dispatcher, case.environment, harness, model, worker.scripted
             ),
         )
+        await egress.its_identity_reads_its_own_egress_rules_and_decisions_through_actions(
+            worker.cluster, case.environment
+        )
         # Last on this Environment: the grant changes what it may reach until the binding is deleted.
         harness = session_pb2.HARNESS_CLAUDE
         models = await models_offered_for(case.client, [harness])
