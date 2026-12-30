@@ -7,7 +7,7 @@ import { listAgents, fetchDeploymentInfo, updateAgentAccessProfile } from "./cli
 import { createConsoleQueryClient } from "./query";
 import { SettingsPanel } from "./settings_panel";
 import type { AgentListResponse } from "./schema";
-import { DESKTOP_AGENT as agent, SAMPLE_CATALOG } from "./harness/sample_data";
+import { DESKTOP_AGENT as agent, SAMPLE_CATALOG } from "./visual/sample_data";
 import { deferred } from "../../../util/frontend/testing/deferred";
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
 

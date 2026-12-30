@@ -4,7 +4,7 @@ import type { UpdateAgentAccessProfileRequest } from "../schema";
 import { SAMPLE_CATALOG, SAMPLE_DEPLOYMENT } from "./sample_data";
 
 // One catalog per scene so a refresh sees edits made through the same client.
-export function createHarnessApi(): Middleware {
+export function createMockApi(): Middleware {
   const catalog = structuredClone(SAMPLE_CATALOG);
   return {
     async onRequest({ request, schemaPath, params }) {
