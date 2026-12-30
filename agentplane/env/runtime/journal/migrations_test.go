@@ -51,7 +51,7 @@ func TestJournalBaselineRefusesPredecessor(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := openJournalFile(t, path)
-	if _, err := db.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id=9; UPDATE "+journalMigrationTableName+" SET version_id=7 WHERE version_id=8"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "UPDATE "+journalMigrationTableName+" SET version_id=8 WHERE version_id=9"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -64,11 +64,37 @@ func TestJournalBaselineRefusesPredecessor(t *testing.T) {
 	}
 	db = openJournalFile(t, path)
 	var version, count int
-	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil || version != 7 {
+	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil || version != 8 {
 		t.Fatalf("version after rejection = %d, %v", version, err)
 	}
 	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM command WHERE command_id='retained-command'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("retained command: %d, %v", count, err)
+	}
+}
+
+// Journals written before the squash carry an applied version 8 beside version 9.
+func TestJournalBaselineKeepsMigratedJournal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "journal.sqlite")
+	journal, err := Open(t.Context(), path, "test-source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db := openJournalFile(t, path)
+	if _, err := db.ExecContext(t.Context(), "INSERT INTO "+journalMigrationTableName+" (version_id, is_applied) VALUES (8, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	journal, err = Open(t.Context(), path, "test-source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
