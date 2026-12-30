@@ -332,6 +332,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         ("litellm.crossplane.io", ("keys", "teams")),
         ("litellm.m.crossplane.io", ("*",)),
         ("metrics.k8s.io", ("pods", "nodes")),
+        ("migrations.kubevirt.io", ("migrationpolicies",)),
         # No nodes/proxy, even get-only: the kubelet authorizes a WebSocket /exec handshake as
         # `get` on nodes/proxy, so the grant is command execution in any pod on the node.
         # Kubelet stats and metrics are scraped by Prometheus.

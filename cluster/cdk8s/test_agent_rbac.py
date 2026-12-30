@@ -134,6 +134,7 @@ def test_public_coder_and_haku_configured_diagnostics_are_secret_free(static_res
             ("redis.redis.opstreelabs.in", "redisreplications"),
             ("acme.cert-manager.io", "orders"),
             ("cilium.io", "ciliumnodes"),
+            ("migrations.kubevirt.io", "migrationpolicies"),
             ("nfd.k8s-sigs.io", "nodefeatures"),
             ("resource.k8s.io", "resourceslices"),
             ("wgpolicyk8s.io", "policyreports"),
