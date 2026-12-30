@@ -1,6 +1,6 @@
 # Agent RPCs under caller and operator authority
 
-**Proposal.** Let MCP Edge and Central Sampler call explicitly enabled Agentplane reads
+**Proposal.** Let MCP Edge and Central Sampler call annotated unary Agentplane RPCs
 directly as the agent. Keep Action Service in the path when an agent asks to borrow
 authority or explicitly requests a durable receipt.
 
@@ -21,7 +21,7 @@ even for a read that the caller could simply repeat.
 
 | Agent asks for                  | Route                                      | Who decides                                                          |
 | ------------------------------- | ------------------------------------------ | -------------------------------------------------------------------- |
-| An enabled read as itself       | Edge or Sampler → target                   | Target authorizes the Identity                                       |
+| An annotated RPC as itself      | Edge or Sampler → target                   | Target authorizes the Identity                                       |
 | A durable caller-profile Action | Action Service → target                    | Same Identity check, with a receipt                                  |
 | Action Service's own authority  | Existing `action_service` profile          | Action policy or operator, then target checks service credentials    |
 | One use of operator access      | Proposed operator-approved Action → target | Explicit operator decision, then target verifies that specific grant |
@@ -29,7 +29,7 @@ even for a read that the caller could simply repeat.
 A permission error ends the call. Neither client escalates, changes credentials or
 submits an Action automatically. An agent can make a separate, visible request.
 
-## Reading as the agent
+## Calling services as the agent
 
 Both hosts use the [delegated authorization contract](delegated_authorization.md).
 The mTLS certificate identifies the actor. The delegation names the effective Identity
@@ -55,7 +55,16 @@ This grants each host real trust to assert Identities on those methods. Configur
 actor, method and provenance combinations at the receiver. A general service allowlist
 is insufficient. An alternative synchronous proxy in Action Service would centralize
 routing but still need a way to represent these calls without inventing Action IDs,
-and its outage would still block reads.
+and its outage would still block direct calls.
+
+A lost write reply has the same ambiguity on both paths: the target may have
+committed before the host or Action worker lost contact. An Action receipt
+proves submission, but only the target can reconcile that mutation. For example,
+[Threads](../thread_service/internal/store/store.go) checks its mutation receipt
+before checking for stale edits. Repeat the same request with its original key to
+recover the revision. Without such a contract, report an unknown outcome and
+avoid automatic retries. Dispatcher records the host and effective Identity for
+direct calls, leaving the Action IDs empty.
 
 Return the result through the normal tool adapter. A repeated read can see newer data.
 Code Mode can retain its tool intent and output for the conversation; neither path needs
@@ -128,11 +137,10 @@ lookup for historical records without a method pin. Rendering never selects auth
 
 ## Rollout and checks
 
-Cover all eligible caller-identity reads across configured gRPC services. A method
-must be exposed to agents, annotated as a unary read and enabled for the host's
-delegation at the receiver. Derive host exposure and receiver grants from the same
-deployment settings. Threads is a test case: `ReadThreadMessage` qualifies on the
-same terms as `ReadThread` and `ListThreads`.
+Use the existing `action_group` and `action` annotations as the tool catalog for
+configured services. Both hosts expose annotated unary methods. Effect controls the
+read-only hint. The receiver checks the effective Identity on each request. Threads
+therefore exposes post and edit alongside its reads, but not thread creation.
 
 1. Extract reflection and dynamic invocation. Make Action Service the first consumer.
    Check parity against a live reflection server, including an imported message type.
@@ -140,19 +148,19 @@ same terms as `ReadThread` and `ListThreads`.
    conflicting binding and an unavailable peer.
 3. In parallel, configure receiver grants and peer connections. Grant access to
    reflection (for example, [Threads reflection](../thread_service/cmd/main.go))
-   separately from delegated reads. Test a foreign thread, revoked Connection,
+   separately from delegated calls. Test a foreign thread, revoked Connection,
    replaced Identity and swapped provenance.
 4. Integrate Sampler alongside its existing Action watches.
 5. Integrate Edge. Move the synchronous `ListActionGroups` call out of
    [HTTP request setup](../mcp_edge/internal/mcpserver/server.go).
-6. Enable eligible reads across services. Cold-start both hosts with Action Service
-   down. Verify the same Identity can discover and invoke reads on Threads and a
+6. Enable annotated tools across services. Cold-start both hosts with Action Service
+   down. Verify the same Identity can discover and invoke tools on Threads and a
    second independent service, then reconnect without duplicate tools. Compare
    latency and stored payloads with the existing Action path.
 
-- Keep explicit receipt requests, writes and other executors on their current paths.
-  Before moving a write, require a target-level idempotency and reconciliation plan
-  for both hosts. A submission key cannot resolve a lost downstream reply on its own.
+- Test a refused write with Action Service unavailable. Verify the host makes one
+  target call and never submits an Action. Replay a successful Threads mutation with
+  the same key and verify it returns the stored revision.
 - Roll out operator access separately. Test policy bypass attempts, argument changes,
   concurrent redemption, a lost reply and retrieval from a different Session of the
   same Identity. Decide the grant verification protocol and result retention window
