@@ -28,15 +28,6 @@ filegroup(
     visibility = ["//cluster/cdk8s:__pkg__"],
 )
 
-filegroup(
-    name = "haku_openclaw_spike_backup_sources",
-    srcs = [
-        "parked/haku-openclaw-spike/backup/README.md",
-        "parked/haku-openclaw-spike/backup/repository.sops.yaml",
-    ],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-)
-
 py_library(
     name = "network_readiness",
     srcs = ["network_readiness.py"],
