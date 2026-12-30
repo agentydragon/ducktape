@@ -125,6 +125,7 @@ func TestReflectedActions(t *testing.T) {
 			Properties map[string]struct {
 				Description      string
 				Minimum, Maximum int
+				Properties       map[string]struct{ Description string }
 			}
 		}](t, save.InputSchema)
 		label := schema.Properties["display_name"].Description
@@ -133,6 +134,12 @@ func TestReflectedActions(t *testing.T) {
 		}
 		if q := schema.Properties["quantity"]; q.Minimum != 1 || q.Maximum != 10 || q.Description != "" {
 			t.Errorf("quantity bounds: %+v", q)
+		}
+		// Each Label rule became a schema keyword, so no description repeats it.
+		for field, prop := range schema.Properties["label"].Properties {
+			if prop.Description != "" {
+				t.Errorf("label.%s description: %s", field, prop.Description)
+			}
 		}
 		for _, args := range []map[string]any{
 			{"item_id": 0},
@@ -145,14 +152,27 @@ func TestReflectedActions(t *testing.T) {
 				t.Errorf("read schema accepted %v", args)
 			}
 		}
+		withLabel := func(edit func(map[string]any)) map[string]any {
+			l := map[string]any{"batch_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60", "code": "AB1", "shelf": "SHELF_BOTTOM", "overflow_shelf": "SHELF_MIDDLE"}
+			edit(l)
+			return map[string]any{"display_name": "pear", "quantity": 3, "label": l}
+		}
 		for _, args := range []map[string]any{
 			{"display_name": "pear"},
 			{"quantity": 3},
 			{"display_name": "pear", "quantity": 11},
+			withLabel(func(l map[string]any) { l["batch_uid"] = "batch-7" }),
+			withLabel(func(l map[string]any) { l["code"] = "ab1" }),
+			withLabel(func(l map[string]any) { delete(l, "code") }),
+			withLabel(func(l map[string]any) { l["shelf"] = "SHELF_MIDDLE" }),
+			withLabel(func(l map[string]any) { l["overflow_shelf"] = "SHELF_BOTTOM" }),
 		} {
 			if err := save.Arguments.Validate(t.Context(), args); err == nil {
 				t.Errorf("write schema accepted %v", args)
 			}
+		}
+		if err := save.CheckArguments(t.Context(), withLabel(func(map[string]any) {})); err != nil {
+			t.Errorf("valid label: %v", err)
 		}
 		overflow := map[string]any{"item_id": "18446744073709551616"}
 		if err := read.CheckArguments(t.Context(), overflow); !errors.Is(err, catalog.ErrInvalidArguments) {
