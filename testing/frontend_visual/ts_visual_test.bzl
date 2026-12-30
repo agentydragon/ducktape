@@ -9,11 +9,9 @@ def ts_visual_test(name, test_rule, srcs, harness, title, assets = [], deps = []
         data = [harness] + assets + [
             "//testing/frontend_visual:browser_assets",
             "@chrome_headless_shell//:executable",
-            "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
         ],
         env = {
             "CHROME": "$(rlocationpath @chrome_headless_shell//:executable)",
-            "DEJAVU": "$(rlocationpath @visual_fallback_fonts//:ttf/DejaVuSans.ttf)",
             "HARNESS_PATH": "$(rlocationpath %s)" % harness,
             "VISUAL_TITLE": title,
         },

@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import * as fs from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Locator, type Page } from "playwright";
 import { publishFile } from "../../devinfra/testing/output_writer";
@@ -133,20 +133,17 @@ async function launch(scale: number) {
   const profile = fs.mkdtempSync(join(env("TEST_TMPDIR"), "profile-"));
   fs.mkdirSync(join(profile, "Default"));
   fs.copyFileSync(join(assets, "chromium_font_preferences.json"), join(profile, "Default/Preferences"));
-  const fonts = join(profile, "fonts.conf");
-  fs.writeFileSync(
-    fonts,
-    `<fontconfig><include>/etc/fonts/fonts.conf</include>
-    <dir>${dirname(join(root, env("DEJAVU")))}</dir><dir>${join(workspace, "testing/frontend_visual/fonts")}</dir>
-    <cachedir>${profile}/font-cache</cachedir></fontconfig>`
-  );
   const flags = JSON.parse(fs.readFileSync(join(workspace, "testing/browser/chromium-flags.json"), "utf8")) as {
     containerBase: string[];
     deterministicExtra: string[];
   };
   const context = await chromium.launchPersistentContext(profile, {
     executablePath: join(root, env("CHROME")),
-    env: { ...process.env, FONTCONFIG_FILE: fonts },
+    env: {
+      ...process.env,
+      FONTCONFIG_FILE: join(workspace, "testing/frontend_visual/fonts/fonts.conf"),
+      XDG_CACHE_HOME: profile,
+    },
     args: [
       ...flags.containerBase,
       ...flags.deterministicExtra,

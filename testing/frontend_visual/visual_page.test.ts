@@ -39,6 +39,31 @@ for (const phase of ["without a capture", "after the last capture"]) {
   );
 }
 
+it("renders generic families, symbols and emoji in the pinned fonts", async () => {
+  const samples = [
+    ["serif", "a", "Liberation Serif"],
+    ["sans-serif", "a", "Liberation Sans"],
+    ["monospace", "a", "Liberation Mono"],
+    ["system-ui", "a", "Liberation Sans"],
+    ["monospace", "↻", "DejaVu Sans"],
+    ["monospace", "🔥", "Noto Color Emoji"],
+  ];
+  await runVisualCase("fonts", desktop, async (page) => {
+    await page.setContent(samples.map(([family, text]) => `<p style="font-family: ${family}">${text}</p>`).join(""));
+    const session = await page.context().newCDPSession(page);
+    await session.send("DOM.enable");
+    await session.send("CSS.enable");
+    const { root } = await session.send("DOM.getDocument");
+    const { nodeIds } = await session.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: "p" });
+    const used = [];
+    for (const nodeId of nodeIds) {
+      const { fonts } = await session.send("CSS.getPlatformFontsForNode", { nodeId });
+      used.push(fonts.map((font) => font.familyName));
+    }
+    expect(used).toEqual(samples.map(([, , font]) => [font]));
+  });
+});
+
 it("pairs viewport and element screenshots with pre-capture diagnostics", async () => {
   await runVisualCase("pair", desktop, async (page, capture) => {
     await capture();

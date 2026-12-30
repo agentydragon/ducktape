@@ -49,19 +49,33 @@ filegroup(
     srcs = [
         "assets/chromium_font_preferences.json",
         ":capture_diagnostics_js",
+        ":fonts",
         ":frozen_clock_js",
-        ":noto_color_emoji",
         "//testing/browser:chromium-flags.json",
     ],
     visibility = ["//visibility:public"],
 )
 
-# Reuse the GNOME test image's snapshot-pinned package without depending on its desktop layer.
+# fonts.conf finds the fonts beside it, so both harnesses only need its path.
+# Noto comes from the GNOME test image's snapshot-pinned package, without its desktop layer.
 genrule(
-    name = "noto_color_emoji",
-    srcs = ["@gnome_shell_test//fonts-noto-color-emoji:data"],
-    outs = ["fonts/NotoColorEmoji.ttf"],
-    cmd = "tar -xOf $< --wildcards '*/NotoColorEmoji.ttf' > $@ && test -s $@",
+    name = "fonts",
+    srcs = [
+        "assets/fonts.conf",
+        "@gnome_shell_test//fonts-noto-color-emoji:data",
+        "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
+    ],
+    outs = [
+        "fonts/DejaVuSans.ttf",
+        "fonts/NotoColorEmoji.ttf",
+        "fonts/fonts.conf",
+    ],
+    cmd = """
+cp $(execpath assets/fonts.conf) $(execpath fonts/fonts.conf)
+cp $(execpath @visual_fallback_fonts//:ttf/DejaVuSans.ttf) $(execpath fonts/DejaVuSans.ttf)
+tar -xOf $(execpath @gnome_shell_test//fonts-noto-color-emoji:data) --wildcards '*/NotoColorEmoji.ttf' > $(execpath fonts/NotoColorEmoji.ttf)
+test -s $(execpath fonts/NotoColorEmoji.ttf)
+""",
 )
 
 py_library(
@@ -70,9 +84,8 @@ py_library(
     data = [
         "assets/chromium_font_preferences.json",
         "assets/disable_animations.css",
+        ":fonts",
         ":frozen_clock_js",
-        ":noto_color_emoji",
-        "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
     ],
     visibility = ["//visibility:public"],
     deps = [
