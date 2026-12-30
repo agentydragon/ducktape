@@ -410,7 +410,7 @@ flowchart TD
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: can agents read named launch configurations?]
     ENVIRONMENT_MANAGEMENT[Deferred: environment catalogue and creation]
     THREAD_CREATE_AUTHORIZATION[Operator follow-up: usable caller-privilege delegation]
-    PUBLIC_CODER_WORKER_CREATE[Complete self-service worker creation in public-coder]
+    PUBLIC_CODER_WORKER_CREATE[Check self-service worker creation in public-coder]
     PUBLIC_CODER_WORKER_CREATE -->|public-coder case only| THREAD_CREATE_AUTHORIZATION
     AGENT_LAUNCH_POLICY_DESIGN[Decision: constrained Environment launch and delegation]
     AGENT_ENVIRONMENT_LAUNCH[Blocked: enforce agent Environment-launch policy]
@@ -530,14 +530,12 @@ within a service. One exposure declaration could describe an RPC-backed Action a
 receiver grant; composite workflows would declare their backend calls. This is optional hardening
 for direct service calls. Caller Identity delegation and profile-aware Action approval are separate.
 
-### `PUBLIC_CODER_WORKER_CREATE` — complete self-service worker creation
+### `PUBLIC_CODER_WORKER_CREATE` — check self-service worker creation
 
-**Open; no prerequisites.** Staging auto-approves every `caller_identity` Action, including
-`sessions/create`, but the [Dispatcher denied placement](https://github.com/agentydragon/ducktape/pull/27567)
-even in the caller's own Environment. Complete the existing delegation path so an agent can
-start a worker as itself in its current Environment. Cover both `session_access.create`
-on the execution Identity and `bind_session` on that Environment. Keep the grants scoped
-to that pairing and its lifetime.
+**Open; no prerequisites.** Staging now lets every Identity
+[start Sessions as itself](../../cluster/cdk8s/agentplane/staging.py) in Environments bound to it
+([#29015](https://github.com/agentydragon/ducktape/pull/29015)), and auto-approves
+`caller_identity` Actions. The launch check below still has to run.
 
 **Exit:** Exercise the normal preset with a fresh Identity and Environment. Create a worker,
 retry the same request and submit its first task. Verify exactly one worker runs the task
@@ -600,7 +598,7 @@ Review the operator's October 2026 questions.
 
 - Should requested messaging become the default? Compare an explicit `send_inbox_message` grant on the
   new worker's Identity with no default. Preserve the current opt-in until review.
-- Which templates, PolicySets and tags may a launcher assign, to how many workers?
+- Which launch configurations, PolicySets and tags may a launcher assign, to how many workers?
   Compare per-launch approval with explicit `bind`-like rights. Could an orchestrator without
   GitHub access assign `common-github-read`? Keep [spend limits](session_delegation_workflows.md#budget-and-broader-policy-boundaries)
   separate.
@@ -740,7 +738,7 @@ Control design: [ADR](../controlplane/docs/adr_environment_session_control.md).
 
 ### `LOCAL_BAZEL` — bounded local client in a VM
 
-**Unscheduled.** The deployed template already provides 8 GiB, one vCPU and explicit byte
+**Unscheduled.** The staging VM preset already provides 8 GiB, one vCPU and explicit byte
 budgets. Wire Bazelisk, storage and authenticated RBE/cache/BES; bound the client's CPU/memory/disk
 usage and cleanup. Inspect actual launcher requests/limits, namespace usage and eligible-node
 capacity, including KubeVirt overhead. Run a representative build/test with the client inside the
@@ -1572,8 +1570,8 @@ egress proxy as a header substitution, as the staging `claude-ai` Environments' 
 
 ### `BUILDBUDDY_KEY_FROM_SECRET` — give agents the BuildBuddy key through Kubernetes
 
-**To do (operator, 2026-12-28).** Environment templates stop mounting the key, so `bbr` can't
-authenticate in Environments started after that. Likely route: agents read it from a Kubernetes Secret
+**To do (operator, 2026-12-28).** Environments no longer mount the key, so `bbr` can't
+authenticate in them. Likely route: agents read it from a Kubernetes Secret
 with a placeholder token that the egress proxy swaps for a
 [Kubernetes account](../../cluster/cdk8s/agentplane/kubernetes_accounts.py).
 
@@ -1722,7 +1720,7 @@ flowchart TD
     NODE_LOCAL_BLOCK_STORAGE[Unscheduled: node-local block volumes on every node]
     VOLUME_LAYOUT_CONVERSION[Unscheduled: explicit offline volume conversion, much later]
     ENVIRONMENT_SPEC_OVERRIDES[Low priority: edit per-Environment Pod settings in the app]
-    ENVIRONMENT_SPEC_EDIT[Unscheduled: edit a suspended Environment's template or kind]
+    ENVIRONMENT_SPEC_EDIT[Unscheduled: edit a suspended Environment's spec or kind]
     WORKSPACE_NODE_PORTABILITY[Unscheduled: move a workspace between nodes]
     ENVIRONMENT_AUTODISKFUL[Decision, unscheduled: auto-diskful storage for Environments]
     ENVIRONMENT_ARCHIVE[Unscheduled: a suspended Environment archived to object storage]
@@ -1767,7 +1765,7 @@ This gates neither Environment ownership nor the workspace layout contract. Movi
 ### `STATE_VOLUME_VIRTIOFS_RETIRE` — delete the superseded state attachment
 
 **Deferred until `STATE_VOLUME_BLOCK` is active and old workloads are gone.** Verify Pod and VM
-persistence first. Remove only obsolete state mounts, UID workarounds, template paths, tests and
+persistence first. Remove only obsolete state mounts, UID workarounds, configuration paths, tests and
 docs. Preserve other virtiofs users, including the credential mounts. Any data drops need a separate cutoff PR.
 
 ### `VOLUME_LAYOUT_CONVERSION` — explicit offline volume conversion
@@ -1783,11 +1781,11 @@ Neither compatible edits nor fresh VM trials need it.
 **Low priority, operator 2026-12-11.** Choose editable Pod fields and when suspension or
 replacement is required. Start with setting and clearing node placement for one Environment.
 Show when it takes effect, requested and actual nodes and scheduling conflicts including volume
-affinity. Keep other users of the template unchanged. [Moving data](#workspace_node_portability--move-a-workspace-between-nodes) is separate.
+affinity. [Moving data](#workspace_node_portability--move-a-workspace-between-nodes) is separate.
 
-### `ENVIRONMENT_SPEC_EDIT` — edit a suspended Environment's template or kind
+### `ENVIRONMENT_SPEC_EDIT` — edit a suspended Environment's spec or kind
 
-**Unscheduled, operator 2026-10-13 PDT.** Allow an explicit template or Pod/VM kind change in
+**Unscheduled, operator 2026-10-13 PDT.** Allow an explicit spec or Pod/VM kind change in
 the app only while suspended. Before replacing the workload, reject incompatible retained
 [state and workspace layouts](../controlplane/environments/docs/environment_storage.md). Preserve compatible volumes and
 keep the preset label accurate. No dependency on `VOLUME_LAYOUT_CONVERSION`.
@@ -1814,7 +1812,7 @@ start and preserve layout and retained identity. Share copy work with `WORKSPACE
 ```mermaid
 flowchart TD
     ENVIRONMENT_GENERIC_SPLIT[Unscheduled: split the generic Environment from the runner's sealing]
-    RUNNER_IMAGE_LAYERING_DESIGN[Decision: what carries the runner, harnesses and per-template tools]
+    RUNNER_IMAGE_LAYERING_DESIGN[Decision: what carries the runner, harnesses and per-Environment tools]
     ENVIRONMENT_GENERIC_SPLIT -. related .-> RUNNER_IMAGE_LAYERING_DESIGN
     RUNNER_IMAGE_LAYERING_DESIGN --> RUNNER_LAYERING_VM[Paused: a guest takes runner and tools from separate images]
 ```
@@ -2708,7 +2706,7 @@ unresolved creation without duplicating conversations.
 
 ### `RUNNER_IDENTITY_LEGACY_CLEANUP` — retire only obsolete identity assumptions
 
-**Blocked on `RUNNER_STORE_SESSION_IDENTITY` rollout.** Audit running/saved templates, pinned runner
+**Blocked on `RUNNER_STORE_SESSION_IDENTITY` rollout.** Audit running Environments, saved presets, pinned runner
 wheels and every caller before removing old per-Session-process assumptions and stale docs/protos.
 Do not delete retained runner stores, native conversations or History. Confirm exact UID/Session
 routing to the private store, suspended-queue retry and restart on the deployed images before retiring
@@ -2799,7 +2797,7 @@ display and Git. Choose pinning or following replacement per declaration.
   narrow pending the privilege decision. Resolve names at API and CLI edges, display UIDs
   and remove namespace dependencies from service targets.
 - Remove the name fields still carried beside UIDs: `IdentityRef`, `EnvironmentTarget`,
-  `BoundIdentitySelector` and `SetReference` in the
+  `BoundIdentitySelector`, `SessionIdentity` and `SetReference` in the
   [policy records](../../cluster/providers/agentplane/apis/v1alpha1/policy_rule_types.go) and their protos.
   `CredentialRef` still [looks up by name](../policy/SPEC.md#where-names-still-matter).
 - Decide what replaces History's [name-only Session search](../history_service/api/history_service.proto)
@@ -2842,7 +2840,7 @@ work and withdrawing access from erasing data.
   (operator, December 13). Choose Session removal or a stub. Coordinate mailbox retention
   with `SESSION_AND_INBOX_LIFETIME`.
 
-**Exit.** Record the rules and [ownership migration](service_and_storage_boundaries.md#existing-ownership-mechanisms-to-review)
+**Exit.** Record the rules and [ownership migration](service_and_storage_boundaries.md#existing-ownership-mechanism-to-review)
 in one ADR for `ENVIRONMENT_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and
 `RECORD_COLOCATION_DESIGN`. Identify divergent paths to retire.
 
@@ -2930,7 +2928,7 @@ before moving records. Choose service and process boundaries independently.
   to decide what must commit on [Session close](#session_close_subscriptions--cancel-subscriptions-on-close)
   and which [provider work](../github_observer/README.md) can follow by durable handoff.
   Preserve new subscriptions on quick reopen. Keep purge scope with `SESSION_AND_INBOX_LIFETIME`.
-- Trace deletion through Environment launcher grants and Session mail, History and receipts.
+- Trace deletion through Session mail, History and receipts.
 
 **Exit.** Map each record to its owner and store. For every edge specify a transaction,
 fenced cascade, tombstone or outbox and the cleanup owner. Start with the [reference inventory](identity_ownership.md#follow-ups).
@@ -2939,7 +2937,7 @@ Feed `KUBERNETES_DECOUPLING_DESIGN`.
 ### `APP_IDENTITIES_UI` — identities in the app
 
 **Paused.** Shipped slices are in the app's
-[Thread creation](../frontend/SPEC.md#thread-creation) and
+[Session creation](../frontend/SPEC.md#session-creation) and
 [Environment deletion and cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
 contracts. Remaining slices, each independent:
 
