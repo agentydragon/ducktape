@@ -41,7 +41,6 @@ def upgrade() -> None:
     # `LANGUAGE sql` bodies are checked against their tables at creation, and several functions precede theirs.
     check_bodies = conn.scalar(sa.text("SHOW check_function_bodies"))
     op.execute("SET LOCAL check_function_bodies = false")
-    op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public")
     _create_types()
     _create_agent_runs()
     _create_llm_requests()
@@ -265,14 +264,6 @@ CREATE FUNCTION all_valid_digests(arr jsonb) RETURNS boolean LANGUAGE sql IMMUTA
         deferrable=True,
         initially="DEFERRED",
     )
-    op.create_table(
-        "agent_role_salt",
-        sa.Column("id", sa.Integer, primary_key=True, autoincrement=False, server_default=sa.text("1")),
-        sa.Column("salt", sa.LargeBinary, nullable=False, server_default=sa.text("gen_random_bytes(32)")),
-        sa.CheckConstraint("id = 1", name="agent_role_salt_id_check"),
-        comment="Singleton containing salt for deterministic agent password derivation",
-    )
-    op.execute("INSERT INTO agent_role_salt (id) VALUES (1)")
     # Who the session is.
     op.execute(r"""
 CREATE FUNCTION current_agent_run_id() RETURNS uuid LANGUAGE sql STABLE AS $$
@@ -343,29 +334,6 @@ CREATE FUNCTION is_agent_ancestor(ancestor_id uuid, descendant_id uuid) RETURNS 
         SELECT EXISTS (
             SELECT 1 FROM ancestors WHERE agent_run_id = ancestor_id
         );
-        $$
-    """)
-
-    op.execute(r"""
-CREATE FUNCTION derive_agent_password(run_id uuid) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS $$
-            SELECT encode(
-                sha256((SELECT salt FROM agent_role_salt) || run_id::text::bytea),
-                'hex'
-            )
-        $$
-    """)
-
-    op.execute(r"""
-CREATE FUNCTION create_agent_role(run_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
-        DECLARE
-            username TEXT := 'agent_' || run_id::text;
-            password TEXT := derive_agent_password(run_id);
-        BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = username) THEN
-                EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', username, password);
-                EXECUTE format('GRANT agent_base TO %I', username);
-            END IF;
-        END
         $$
     """)
 
@@ -526,15 +494,6 @@ CREATE FUNCTION is_train_snapshot(slug text) RETURNS boolean LANGUAGE sql STABLE
     """)
 
     op.execute(r"""
-CREATE FUNCTION is_valid_snapshot(slug text) RETURNS boolean LANGUAGE sql STABLE AS $$
-            SELECT EXISTS (
-                SELECT 1 FROM snapshots
-                WHERE snapshots.slug = is_valid_snapshot.slug AND split = 'valid'
-            )
-        $$
-    """)
-
-    op.execute(r"""
 CREATE FUNCTION is_train_or_valid_snapshot(slug text) RETURNS boolean LANGUAGE sql STABLE AS $$
             SELECT EXISTS (
                 SELECT 1 FROM snapshots
@@ -554,15 +513,6 @@ CREATE FUNCTION is_train_agent_run(run_id uuid) RETURNS boolean LANGUAGE sql STA
                 END,
                 FALSE
             )
-        $$
-    """)
-
-    op.execute(r"""
-CREATE FUNCTION get_agent_run_ids_for_train_snapshots() RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER AS $$
-            SELECT agent_run_id
-            FROM agent_runs
-            WHERE type_config->>'agent_type' IN ('critic', 'grader')
-              AND type_config->'example'->>'snapshot_slug' IN (SELECT slug FROM snapshots WHERE split = 'train')
         $$
     """)
 
@@ -1056,68 +1006,9 @@ CREATE FUNCTION validate_reported_issue_occ_basic_line_numbers() RETURNS trigger
     """)
 
     op.execute(r"""
-COMMENT ON FUNCTION validate_reported_issue_occ_basic_line_numbers() IS 'Basic checks (>= 1, end >= start). Cross-file validation in validate_reported_issue_line_numbers().'
+COMMENT ON FUNCTION validate_reported_issue_occ_basic_line_numbers() IS 'Basic checks (>= 1, end >= start).'
     """)
 
-    op.execute(r"""
-CREATE FUNCTION validate_reported_issue_line_numbers() RETURNS trigger LANGUAGE plpgsql AS $$
-        DECLARE
-          loc jsonb;
-          file_path text;
-          start_ln int;
-          end_ln int;
-          max_lines int;
-          example_snapshot text;
-        BEGIN
-          -- Get snapshot slug from agent run
-          SELECT ar.type_config -> 'example' ->> 'snapshot_slug'
-          INTO example_snapshot
-          FROM agent_runs ar
-          JOIN reported_issues ri ON ri.agent_run_id = ar.agent_run_id
-          WHERE ar.agent_run_id = NEW.agent_run_id;
-
-          -- Iterate through locations array
-          FOR loc IN SELECT * FROM jsonb_array_elements(NEW.locations)
-          LOOP
-            file_path := loc->>'file';
-            start_ln := (loc->>'start_line')::int;
-            end_ln := (loc->>'end_line')::int;
-
-            -- Skip if no line numbers specified
-            CONTINUE WHEN start_ln IS NULL AND end_ln IS NULL;
-
-            -- Get file's line count from snapshot_files
-            SELECT line_count INTO max_lines
-            FROM snapshot_files sf
-            WHERE sf.snapshot_slug = example_snapshot
-              AND sf.file_path = file_path;
-
-            IF NOT FOUND THEN
-              RAISE EXCEPTION 'File % not found in snapshot_files for snapshot %',
-                file_path, example_snapshot;
-            END IF;
-
-            -- Validate line numbers against file bounds
-            -- Use <= because line N exists in an N-line file (1-based indexing, inclusive range)
-            IF start_ln IS NOT NULL AND start_ln > max_lines THEN
-              RAISE EXCEPTION 'start_line % exceeds file line_count % for % (valid range: 1..%)',
-                start_ln, max_lines, file_path, max_lines;
-            END IF;
-
-            IF end_ln IS NOT NULL AND end_ln > max_lines THEN
-              RAISE EXCEPTION 'end_line % exceeds file line_count % for % (valid range: 1..%)',
-                end_ln, max_lines, file_path, max_lines;
-            END IF;
-          END LOOP;
-
-          RETURN NEW;
-        END;
-        $$
-    """)
-
-    op.execute(r"""
-COMMENT ON FUNCTION validate_reported_issue_line_numbers() IS 'Line numbers are 1-based inclusive: for line_count=N, valid range is 1..N.'
-    """)
     op.create_table(
         "reported_issues",
         _uuid(
@@ -1336,12 +1227,6 @@ CREATE FUNCTION check_positive_edge_not_clustered() RETURNS trigger LANGUAGE plp
         "INSERT OR UPDATE",
         "check_positive_edge_not_clustered",
     )
-    op.execute("""
-        CREATE VIEW grading_edge_credit_sums AS
-        SELECT critique_run_id, tp_id, tp_occurrence_id, fp_id, fp_occurrence_id, sum(credit) AS total_credit
-        FROM grading_edges
-        GROUP BY critique_run_id, tp_id, tp_occurrence_id, fp_id, fp_occurrence_id
-    """)
     # One row per (critique issue, matchable occurrence) that no grader has judged yet.
     op.execute("""
         CREATE VIEW grading_pending AS
@@ -1932,7 +1817,6 @@ def _grant() -> None:
         "examples",
         "grading_pending",
         "clustering_pending",
-        "grading_edge_credit_sums",
         "tp_occurrence_credits",
         "occurrence_statistics",
         "recall_by_run",
@@ -1954,7 +1838,7 @@ def _grant() -> None:
     ):
         op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {_AGENT}")
         op.execute(f"GRANT SELECT ON {table} TO {_EVALUATOR}")
-    op.execute(f"GRANT SELECT ON agent_definitions, agent_role_salt TO {_EVALUATOR}")
+    op.execute(f"GRANT SELECT ON agent_definitions TO {_EVALUATOR}")
     # One statement per grantee: PostgreSQL records them in this order.
     op.execute(f"GRANT SELECT ON model_metadata TO {_EVALUATOR}")
     op.execute(f"GRANT SELECT ON model_metadata TO {_AGENT}")
