@@ -41,7 +41,8 @@ def visual_groups():
             content = [
                 'import { installActionVisuals } from "./visual_harness";',
                 'import { %s } from "../rendering/%s";' % (binding, module),
-                "installActionVisuals(new Map([%s]));" % binding,
+                "const group = %s;" % binding,
+                "installActionVisuals(new Map(Array.isArray(group[0]) ? group : [group]));",
             ],
         )
         visual_suite(
