@@ -34,6 +34,8 @@ SOPS_FILES = (
     "cluster/cdk8s/haku/haku-console-github-mcp-client-credentials.sops.yaml",
     "cluster/cdk8s/haku/routine-launch-token.sops.yaml",
 )
+# Hand-written in `PATH`, because Flux image automation rewrites their tags.
+IMAGE_METADATA_FILES = ("static-metadata.yaml", "image-metadata.yaml")
 
 
 def console_chart(app: App) -> Chart:
