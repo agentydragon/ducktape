@@ -375,7 +375,9 @@ async def test_session_kind_filters(visual: VisualHarness, viewport: Viewport) -
         await expect(sidebar.get_by_role("link", name="Compare two captured versions")).to_be_visible()
         await expect(sidebar.get_by_role("link", name="Guardian automation fixture")).to_have_count(0)
         await expect(sidebar.get_by_role("link", name="Inspect a local transcript")).to_have_count(0)
+        # The button is enabled again before its loading overlay leaves.
         await expect(sidebar.get_by_role("button", name="Refresh session list")).to_be_enabled()
+        await expect(sidebar.locator(".mantine-Button-loader")).to_have_count(0)
         await view.check(context="default kinds keep the session list focused on main and unclassified sessions")
         await view.capture(target=page.locator("#root"))
         await sidebar.get_by_role("checkbox", name="Guardian", exact=True).click()
@@ -385,6 +387,7 @@ async def test_session_kind_filters(visual: VisualHarness, viewport: Viewport) -
         await expect(sidebar.get_by_role("link", name="Guardian automation fixture")).to_be_visible()
         await expect(sidebar.get_by_role("link", name="Inspect a local transcript")).to_be_visible()
         await expect(sidebar.get_by_role("button", name="Refresh session list")).to_be_enabled()
+        await expect(sidebar.locator(".mantine-Button-loader")).to_have_count(0)
         await view.capture(name="all_kinds", target=page.locator("#root"))
 
 
