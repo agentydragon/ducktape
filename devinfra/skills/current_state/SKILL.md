@@ -28,7 +28,7 @@ Take the apps the user named. For a full sweep, take every app, with or without 
 Then look at what is already in flight, before searching for candidates:
 
 - **Our open PRs** (`is:pr is:open label:current-state`). Finish these first: rebase, fix CI, refresh evidence, and read
-  the results of any [Action requests](#query-a-database) they were waiting for.
+  the results of any [Action requests](#ask-through-agentplane) they were waiting for.
 - **Our PRs closed without merging.** Read why. Don't propose the same thing again unless the reason is gone.
 - **Any other open PR** touching the same files or migration directory, whoever wrote it. Don't duplicate its
   removals. If it adds a migration or still needs the old form, wait for it and say so.
@@ -78,8 +78,10 @@ outlive a deployment, vendored `third_party/` code (our own patches there are fa
 For each candidate, name the commit after which nothing needs the old form. That is usually the one that moved the
 last reader or writer, not the one that added the new form. Then check every place under **Runs** and **Outside**.
 
-For anything in the cluster, query what runs instead of asking the user or listing it as an unknown. That includes
-where an app without a section runs. Only a failed or forbidden query makes it an unknown.
+Look things up instead of asking the user or listing them as unknowns, including where an app without a section runs.
+The cluster, its databases, Pod logs and files, and the user's machines can all be queried. If your own `kubectl` or
+network can't reach something, [send an Action request](#ask-through-agentplane). It is an unknown only once every
+route has failed or been denied.
 
 **Images.** Ducktape tags end in the commit they were built from. Drop the `select` to see third-party versions:
 
@@ -104,7 +106,8 @@ git merge-base --is-ancestor <commit> <image-commit>   # run `git fetch --unshal
 - `startedAt` is when this container started. A restart makes the rollout look newer than it is, never older.
 
 **Use.** For `fast`, find real requests or job runs on the new version over about two hours, in logs, metrics or
-stored rows. Uptime and `/healthz` are not use.
+stored rows. Uptime and `/healthz` are not use. Logs also show whether an old route, flag or client is still used, but
+only since they begin: note the oldest line, and that a restart loses earlier ones.
 
 **Database version.** If the service migrates at startup, or refuses to start on the wrong schema, a Ready Pod proves
 its image's migrations ran. Otherwise read the ledger or the migration Job's result. Background migrations also need
@@ -119,37 +122,67 @@ writes it. A column that is no longer written can still hold data; say what is l
 workaround serves runs it. Then remove the workaround and run the original reproduction or a test that hits it. If you
 can't reproduce the bug's conditions, open a proposal. A cluster workaround also needs the fixed version `on rollout`.
 
-**Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`.
+**Installed tools.** Date the pin from `git log -G'<name>' -- nix/artifact-pins.json`. The pin says what should be
+installed; [ask the machine](#ask-a-machine) what is, whether it has been used, and whether old files or state remain.
 
 Never infer that the cut passed from the merge date. If the evidence shows something still needs the old form, or the
 declared time isn't up, report the candidate as waiting. If you can't get the evidence, open a proposal. An unanswered
 Action request is not an unknown yet; it is waiting.
 
-### Query a database
+### Ask through Agentplane
 
-Use the Agentplane Action `kubernetes_admin/pods_exec` to run `psql` in the database Pod. It works from any session with
-the Agentplane MCP tools or CLI. The operator approves each request, so first use anything that needs no approval,
-including evidence that already exists:
+Agentplane Actions reach what your session can't, from any session with its MCP tools or CLI:
 
-- `#current-state` PRs record request IDs and results.
-- Sessions with the same Agentplane Identity can read each other's requests. `agentplane actions requests` lists them;
-  the MCP tools have no list, only `get_action_result` by ID or key.
-- Other Identities' requests are in the `actions` database of the `postgres` cluster in `agentplane-staging`, tables
-  `action_request` and `action_execution`. Reading it is itself a `pods_exec` request. List titles first, then ask
-  for only the `arguments` and `result` you need:
+| Question                                              | Action                                                                                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Rows left in an old form, schema version              | `kubernetes_admin/pods_exec` with `psql`                                                                                                   |
+| Applied Terraform state, such as `moved` or `removed` | the same, on `tofu-state-db-ovh`: database `tfstate`, table `main.states`; select only resource types and names, since state holds secrets |
+| Shape of a mounted config or Secret                   | `kubernetes_admin/pods_exec`                                                                                                               |
+| Pod logs, including the `previous` container          | `kubernetes_admin/pods_log`                                                                                                                |
+| Installed versions, run logs, leftover files          | `ssh/exec` on Wyrm2, Rugged, Atlas or the home switch                                                                                      |
 
-  ```sql
-  SELECT r.id, e.completed_at, r.state, r.arguments->>'namespace' AS namespace, r.title
-  FROM action_request r LEFT JOIN action_execution e ON e.request_id = r.id
-  WHERE r.action_group = 'kubernetes_admin' AND r.action_name = 'pods_exec'
-    AND r.arguments->>'command' LIKE '%psql%'
-  ORDER BY r.created_at DESC LIMIT 50
-  ```
+Use `list_actions` for others. The operator approves most requests, so first use what needs no approval:
+
+- Your own `kubectl`. `kubectl auth can-i get pods --subresource=log -n <namespace>` tells you whether it can read logs.
+- Evidence that already exists:
+
+  - `#current-state` PRs record request IDs and results.
+  - Sessions with the same Agentplane Identity can read each other's requests. `agentplane actions requests` lists
+    them; the MCP tools have no list, only `get_action_result` by ID or key.
+  - Other Identities' requests are in the `actions` database of the `postgres` cluster in `agentplane-staging`, tables
+    `action_request` and `action_execution`. Reading it is itself a `pods_exec` request. List titles first, then ask
+    for only the `arguments` and `result` you need:
+
+    ```sql
+    SELECT r.id, e.completed_at, r.state, r.action_group, r.action_name,
+      coalesce(r.arguments->>'namespace', r.arguments->>'host') AS target, r.title
+    FROM action_request r LEFT JOIN action_execution e ON e.request_id = r.id
+    WHERE (r.action_group, r.action_name) IN
+      (('kubernetes_admin', 'pods_exec'), ('kubernetes_admin', 'pods_log'), ('ssh', 'exec'))
+    ORDER BY r.created_at DESC LIMIT 50
+    ```
 
 Past results are dated by `completed_at`. A series shows a trend. A count of zero stays valid only if nothing could write
 the old form after it; "rows exist" or a failed count from before the cut proves nothing now.
 
-To ask something new, find a replica with `kubectl get pods -n <namespace> -L cnpg.io/cluster,cnpg.io/instanceRole` and the
+For every request:
+
+- Only read. Return counts, dates, names, versions and schema facts, never secrets or personal data. For a config or
+  Secret, print only the key names you need. Don't list processes with their arguments or environment: they hold
+  credentials. `pods_log` can't filter, so keep `tail` small and don't copy log lines into PRs.
+- Say in the description what comes back and which removal it decides.
+- Put every question about one database or machine into one request, and send all requests at the start of a sweep.
+- **Approval can take hours.** Don't wait or resend; carry on with other work. The command runs when approved, so print
+  the time with the answer. A Pod may be gone by then, or no longer be a replica.
+- Write the request ID and key into the PR, or into your report if there is no PR yet. The PR stays a draft that says
+  what it is waiting for.
+- **Check open requests every time you wake up**, whatever woke you: a merge, CI, a comment or a timer. Use
+  `get_action_result`, then update the PR. A denied request means no; don't ask again in another form. If the Pod was
+  gone, send a new request. Cancel requests you no longer need with `cancel_action_request`.
+
+#### Query a database
+
+Find a replica with `kubectl get pods -n <namespace> -L cnpg.io/cluster,cnpg.io/instanceRole` and the
 database name in the app's manifests. Then call `request_action`:
 
 ```json
@@ -178,15 +211,30 @@ database name in the app's manifests. Then call `request_action`:
 }
 ```
 
-- Select counts, dates and schema facts, never contents, secrets or personal data. Never write.
-- Put every question about one database into one request, and send all requests at the start of a sweep.
-- **Approval can take hours.** Don't wait or resend; carry on with other work. The query runs when approved, so it must
-  still make sense then: include `now()`, and don't rely on the Pod still being a replica.
-- Write the request ID and key into the PR, or into your report if there is no PR yet. The PR stays a draft that says
-  what it is waiting for.
-- **Check open requests every time you wake up**, whatever woke you: a merge, CI, a comment or a timer. Use
-  `get_action_result`, then update the PR. A denied request means no; don't ask again in another form. If the Pod was
-  gone, send a new request. Cancel requests you no longer need with `cancel_action_request`.
+#### Ask a machine
+
+`ssh/list_targets` needs no approval and gives the exact `host` and `user` pairs. Use `agentydragon`; use `root` only for
+what that user can't read. For example, to learn whether a tool replaced on Wyrm2 has been used and left anything behind:
+
+```json
+{
+  "idempotency_key": "current-state-wyrm2-<question>-<date>",
+  "action": { "group": "ssh", "name": "exec" },
+  "title": "Read-only: has <tool> run on wyrm2?",
+  "description": "Lists run-log dates and names of leftover <old> folders. Decides whether <removal> is safe.",
+  "arguments": {
+    "host": "wyrm2.nebula.allegedly.works",
+    "user": "agentydragon",
+    "timeout_seconds": 60,
+    "command": "date -u +%FT%TZ; readlink -f \"$(command -v <tool>)\"; ls -lt ~/.local/state/<tool> | head -5; timeout 25 find ~/.cache/<dir> -maxdepth 4 -name '<old>*' -prune; echo \"find exit $?\""
+  }
+}
+```
+
+- SSH gives a non-login shell, so `PATH` may lack the tool. Not found there doesn't prove it isn't installed.
+- Bound every `find`, and print its exit code: an empty list from a search that timed out proves nothing.
+- Rugged is a laptop and may be offline. That is waiting, not an answer.
+- GPD has no SSH target. Check each machine under **Runs**; one machine doesn't speak for the others.
 
 ### Proposals
 
@@ -298,6 +346,10 @@ Put `[Data drop]` or `[Ordered rollout]` in the title when it applies. Refresh t
 than a day or something is rolled back.
 
 ## 6. Report
+
+Ask the user only for decisions, and for facts no query can reach, such as what is registered in a third party's
+console. Before listing a question, name the query that would answer it; if there is one, send it and report the item as
+waiting. Give each remaining question your recommendation.
 
 Per app, list the PRs opened or updated, with each proposal's main unknown, candidates still waiting with the condition and earliest time each could
 pass, and questions for the user. Record answers about an app's cut in its `## Compatibility` section.
