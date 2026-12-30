@@ -17,7 +17,7 @@ import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive } from "../sessions/live";
 import { sessionDisplayStatus, sessionActivityFresh } from "../sessions/session_status";
 import { AuthoredDraftBadge, SessionStatusIndicator } from "../sessions/session_status_indicator";
-import { attachedID, deliveryStopped } from "../thread_sessions/attachments";
+import { attachedID, deliveryStopped, threadPath } from "../thread_sessions/attachments";
 import { IndexDetails } from "./index_provider";
 import { ReadProgress, ReadFailure } from "./read_state";
 import { ThreadActions, LifecycleFailure } from "./lifecycle";
@@ -127,7 +127,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   const rows = (
     <>
       {items.map(({ thread, preview }) => {
-        const path = "/threads/" + encodeURIComponent(thread.threadId);
+        const path = threadPath(thread.threadId);
         const [leading, ...more] = indicators(thread);
         const at = thread.lastActivityAt ?? thread.createdAt;
         const activity = at && (
