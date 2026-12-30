@@ -1,10 +1,10 @@
 # History Service
 
 Serves retained Session history: the raw runner Event log and its observation metadata, keyed by
-public Session ID. An Identity reads Sessions retained under that exact Identity name and UID,
+public Session ID. An Identity reads Sessions retained under that exact Identity UID,
 independently of the original Environment remaining. Exact service SVID readers have an explicit
-service-wide read path. A workload SVID without an Identity has no read scope, even when a retained
-writer-account tuple matches its ServiceAccount. A Session UUID by itself grants nothing.
+service-wide read path. A workload SVID without an Identity has no read scope. A Session UUID by
+itself grants nothing.
 Consumers use `client.py`; `testing/go_service.py` runs the built Go service over a test database.
 Tests can inspect the fold's storage through `fold/models.py` and use the generated Session view entity
 messages for semantic reads.
@@ -22,7 +22,7 @@ admission when the client reconnects.
 Managed Pod and VM CLI environments set `AGENTPLANE_HISTORY_URL` to the shared local
 platform gRPC listener, `http://<local gateway>:3130`. The listener routes History RPCs through an
 mTLS CONNECT to the History Service; the sidecar presents the Environment workload SVID, and this
-service scopes the read to the Identity name and UID in that credential. No projected History token
+service scopes the read to the Identity UID in that credential. No projected History token
 or `reader_service_callers` grant is needed for this path.
 
 The service binary embeds Goose migrations and applies them during normal startup before serving
@@ -124,8 +124,7 @@ incarnation UID, receives the existing seal. Runtime-generated seals carry the i
 
 [SamplerJournalRetentionService](api/session_ingress.proto) admits only the configured
 Sampler service SVID directly. History matches the existing Session, writer, source ID,
-execution Identity name and UID, and the recorded executor binding, including legacy fields when present. A retired Identity
-still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
+execution Identity UID and executor Environment UID. A retired Identity still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
 
 1. `GetProtection` returns this History database's UUID, the binding, committed data and
    announcement cursors, seal status and durable `protected_through` cursor. A new database
@@ -303,11 +302,11 @@ strict settings model refuses the key. Errors carry a gRPC status and fixed deta
 ## Session writer and execution Environment
 
 The first accepted push binds the Session to its writer and records the execution Environment in
-`session_history`. For Runtime the writer is its authenticated Identity incarnation (name and UID),
+`session_history`. For Runtime the writer is its authenticated Identity incarnation, matched by UID,
 and the Environment is the exact Environment proven by its workload registration. For a central Session the writer
 is the authorized sampler's service SVID, and the Environment comes from the sampler announcement.
 Another writer or an unauthorized Environment UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
-keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
+keeps Identity and service writer bindings mutually exclusive.
 
 When a Runtime announcement supplies a hosted placement, its UID must match the
 authenticated Environment before History binds the writer. A retained binary placement
@@ -328,14 +327,12 @@ identifies the Environment. New central Sessions may have no name. Where both si
 must match. Use `FindSessions` by UID for these Sessions. Name searches cover only recorded names,
 including those of deleted environments. Set `limit` to 1–200 (required)
 and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.
-Pages use UUID order and current visibility, not a snapshot. Older ServiceAccount
-writers derived the UID from the account's Environment controller ownerReference. A matching writer
-may fill a missing UID on a legacy record.
+Pages use UUID order and current visibility, not a snapshot. A matching writer may fill a missing
+UID on a legacy record.
 
 The retained execution Identity (`Attached.execution_identity`) is the exact incarnation recorded
 by Dispatcher. A Runtime announcement that supplies it must match the authenticated Identity. A
 sampler announcement that supplies it must carry delegated authority for that Identity and Session.
-Writer and creator ServiceAccounts remain historical provenance.
 
 The first trusted execution Identity is immutable and scopes Identity reads. Conflicting owners
 fail. Omitting the Identity cannot erase a pinned owner, and a later announcement cannot assign
@@ -546,7 +543,7 @@ delegating actor. A direct service push can announce a central Session without a
 To push a Session with an Identity, the actor must include typed Session provenance; History checks
 that the envelope names the canonical announcement UUID and that its live effective Identity matches
 the announcement. `session_history` retains the service SPIFFE ID as writer provenance and the
-effective Identity separately. It does not create or rewrite legacy ServiceAccount writer rows.
+effective Identity separately.
 Central outboxes retain evidence in sampler PostgreSQL while History is unavailable. Raw boundary
 and execution-progress observations remain retained evidence; source-linked normalized Events drive
 the ordinary Session view fold. History does not own the provider continuation. See the

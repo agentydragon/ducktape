@@ -44,8 +44,9 @@ func newFixture(t *testing.T) fixture {
 func (f fixture) session(t *testing.T, history *storage.Store, environment string, entries ...*eventlogpb.EventEntry) uuid.UUID {
 	t.Helper()
 	sessionID := uuid.New()
-	writer := storage.ServiceAccountWriter{Namespace: "test-environment-namespace", Name: environment, UID: "test-runner-account-uid"}
-	if _, err := history.BindWriter(t.Context(), sessionID, writer, ""); err != nil {
+	writer := storage.ServiceWriter{SPIFFEID: "spiffe://agentplane/test-history-writer"}
+	if _, err := history.BindServiceWriter(t.Context(), sessionID, writer,
+		storage.Environment{Name: environment, UID: "test-uid-of-" + environment}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.db.Exec("INSERT INTO session_history_summary (session_id) VALUES ($1)", sessionID); err != nil {

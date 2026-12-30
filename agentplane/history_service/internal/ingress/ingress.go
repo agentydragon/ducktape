@@ -32,7 +32,7 @@ import (
 )
 
 // Service is the SessionJournalIngress server. Each call uses the subject admitted by the RPC method, and the
-// Session it announces is bound to the ServiceAccount or Identity that first pushed it.
+// Session it announces is bound to the Identity or service that first pushed it.
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
 	History          *storage.Store

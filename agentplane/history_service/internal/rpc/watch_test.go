@@ -147,7 +147,7 @@ func TestSelectedSummariesOpenWithUpsertsThenFollowChanges(t *testing.T) {
 	if opening := watch.opening(); len(opening) != 1 || opening[0].GetSessionId() != sessionID.String() {
 		t.Fatalf("opening: %v", opening)
 	}
-	if _, err := server.history.BindWriter(t.Context(), missing, testWriter, ""); err != nil {
+	if _, err := server.history.BindServiceWriter(t.Context(), missing, testWriter, testEnvironment, nil); err != nil {
 		t.Fatal(err)
 	}
 	if next := watch.receive(); next.GetUpsert().GetSessionId() != missing.String() {
@@ -224,7 +224,7 @@ func TestSelectedSummariesWithAFieldSetSendNothingForChangesOutsideIt(t *testing
 		t.Fatalf("the unreduced watch must see the append: %v", got)
 	}
 	// The next frame the reduced watch sends is for a Session that appears, not for the append before it.
-	if _, err := server.history.BindWriter(t.Context(), later, testWriter, ""); err != nil {
+	if _, err := server.history.BindServiceWriter(t.Context(), later, testWriter, testEnvironment, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := foldOnly.receive().GetUpsert(); got.GetSessionId() != later.String() {

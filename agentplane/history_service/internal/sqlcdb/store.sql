@@ -1,6 +1,6 @@
 -- name: LockHistory :one
-SELECT exporter_generation, source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_name, environment_uid,
-        writer_identity_name, writer_identity_uid, execution_identity_name, execution_identity_uid
+SELECT exporter_generation, source_id, last_cursor, protected_through, feed_state, writer_service_uri, environment_name, environment_uid,
+        writer_identity_uid, execution_identity_uid
         FROM session_history WHERE id = $1 FOR UPDATE;
 
 -- name: HistoryExists :one
@@ -11,14 +11,13 @@ SELECT pg_advisory_xact_lock($1);
 
 -- name: InsertHistory :execrows
 INSERT INTO session_history
-                (id, writer_namespace, writer_name, writer_uid, environment_name, environment_uid,
-                writer_identity_name, writer_identity_uid, writer_service_uri, execution_identity_name, execution_identity_uid, source_id, last_cursor)
-                VALUES ($1, $2, $3, $4, $6, $5, $7, $8, $9, $10, $11, NULL, 0) ON CONFLICT DO NOTHING;
+                (id, environment_name, environment_uid, writer_identity_name, writer_identity_uid, writer_service_uri,
+                execution_identity_name, execution_identity_uid, source_id, last_cursor)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, 0) ON CONFLICT DO NOTHING;
 
 -- name: BindWriter :exec
-UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4,
-                environment_name = COALESCE(environment_name, $6), environment_uid = $5,
-                writer_identity_name = $7, writer_identity_uid = $8, writer_service_uri = $9
+UPDATE session_history SET environment_name = COALESCE(environment_name, $3), environment_uid = $2,
+                writer_identity_name = $4, writer_identity_uid = $5, writer_service_uri = $6
                 WHERE id = $1;
 
 -- name: AdvanceExporter :exec

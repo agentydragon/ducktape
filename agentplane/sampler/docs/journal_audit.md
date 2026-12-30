@@ -30,7 +30,7 @@ bb run //agentplane/sampler/cmd:main_bin -- audit-journal \
 
 For one Session replace `--all` with `--session SESSION_ID`. Record inspection bounds, `session_list_truncated` and `inspection_truncated`. Raise limits deliberately for a longer prefix.
 
-Up to the earlier of the completed-export checkpoint and tail boundary, the [audit](../internal/sessionstore/journal_audit.go) checks the source, Sampler writer SPIFFE ID, execution Identity name and UID, executor UID and any name supplied by both sides, seal, cursors and every protobuf field including opaque payload and unknown fields. Gaps, unsupported rows, inline diagnostics and missing, settled, removed, corrupt or mismatched History entries stop the prefix. A live owner, setup, active turn or command, recovery block, queued command, unresolved intent, live cell or process, or pending interrupt prevents quiescence.
+Up to the earlier of the completed-export checkpoint and tail boundary, the [audit](../internal/sessionstore/journal_audit.go) checks the source, Sampler writer SPIFFE ID, execution Identity UID, executor UID, seal, cursors and every protobuf field including opaque payload and unknown fields. Gaps, unsupported rows, inline diagnostics and missing, settled, removed, corrupt or mismatched History entries stop the prefix. A live owner, setup, active turn or command, recovery block, queued command, unresolved intent, live cell or process, or pending interrupt prevents quiescence.
 
 `exact_matched_encoded_bytes` counts local payload in matching complete records. `reclaimable_*` stays zero because this comparison does not verify durable protection. Measure heap, TOAST, indexes, WAL and physical space separately.
 

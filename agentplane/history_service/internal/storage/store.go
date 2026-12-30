@@ -52,12 +52,8 @@ var (
 	ErrInvalidArgument = errors.New("invalid session history request")
 )
 
-// Writer is who a Session's ingress pushes come from: a ServiceAccountWriter or an IdentityWriter.
-// Each UID tells apart a subject recreated under the same name.
+// Writer is who a Session's ingress pushes come from: an IdentityWriter or a ServiceWriter.
 type Writer interface{ isWriter() }
-
-// ServiceAccountWriter is an Environment Runtime or central sampler authenticated as a ServiceAccount.
-type ServiceAccountWriter struct{ Namespace, Name, UID string }
 
 // ServiceWriter is a first-party component authenticated by its exact service SPIFFE ID.
 // It deliberately does not manufacture a Kubernetes account identity.
@@ -66,12 +62,10 @@ type ServiceWriter struct{ SPIFFEID string }
 // IdentityWriter is an Environment Runtime whose workload credential names an Identity incarnation.
 type IdentityWriter struct{ Identity }
 
-func (ServiceAccountWriter) isWriter() {}
-func (ServiceWriter) isWriter()        {}
-func (IdentityWriter) isWriter()       {}
+func (ServiceWriter) isWriter()  {}
+func (IdentityWriter) isWriter() {}
 
-// Identity writers are pinned by UID. Account and service writers retain
-// their original authentication contracts.
+// Identity writers are pinned by UID, service writers by their exact SPIFFE ID.
 func sameWriter(a, b Writer) bool {
 	if x, ok := a.(IdentityWriter); ok {
 		y, ok := b.(IdentityWriter)
@@ -267,15 +261,13 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	}
 	// history_writer_one_kind keeps at most one writer kind per row.
 	switch {
-	case lockHistoryRow.WriterUID != nil:
-		row.writer = ServiceAccountWriter{Namespace: *lockHistoryRow.WriterNamespace, Name: *lockHistoryRow.WriterName, UID: *lockHistoryRow.WriterUID}
 	case lockHistoryRow.WriterIdentityUID != nil:
-		row.writer = IdentityWriter{Identity{Name: *lockHistoryRow.WriterIdentityName, UID: *lockHistoryRow.WriterIdentityUID}}
+		row.writer = IdentityWriter{Identity{UID: *lockHistoryRow.WriterIdentityUID}}
 	case lockHistoryRow.WriterServiceURI != nil:
 		row.writer = ServiceWriter{SPIFFEID: *lockHistoryRow.WriterServiceURI}
 	}
 	if lockHistoryRow.ExecutionIdentityUID != nil {
-		row.executionIdentity = &Identity{Name: *lockHistoryRow.ExecutionIdentityName, UID: *lockHistoryRow.ExecutionIdentityUID}
+		row.executionIdentity = &Identity{UID: *lockHistoryRow.ExecutionIdentityUID}
 	}
 	return &row, nil
 }
@@ -294,26 +286,13 @@ func (row *historyRow) checkpoint() (Checkpoint, error) {
 	return checkpoint, nil
 }
 
-// BindWriter binds the Session to a ServiceAccount writer if it has no writer yet, creating its row;
-// any other writer is refused. Of two concurrent first writers, the row lock lets one bind and
-// refuses the other. The account is writer provenance and establishes no execution owner.
-func (s *Store) BindWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, environmentUID string) (Checkpoint, error) {
-	return s.bindWriter(ctx, sessionID, writer, Environment{Name: writer.Name, UID: environmentUID}, nil)
-}
-
-// BindIdentityWriter is BindWriter for an Environment Runtime authenticated as an Identity, pinned to the
-// environment that owns its workload credential. identity, the Identity the Dispatcher recorded the Session as
-// executing as, is retained independently of writer provenance.
+// BindIdentityWriter binds the Session to an Environment Runtime authenticated as an Identity if it has no
+// writer yet, creating its row; any other writer is refused. Of two concurrent first writers, the row lock
+// lets one bind and refuses the other. The writer is pinned to the environment that owns its workload
+// credential. identity, the Identity the Dispatcher recorded the Session as executing as, is retained
+// independently of writer provenance.
 func (s *Store) BindIdentityWriter(ctx context.Context, sessionID uuid.UUID, writer IdentityWriter, environment Environment, identity *Identity) (Checkpoint, error) {
 	if !writer.valid() || environment.UID == "" {
-		return Checkpoint{}, ErrInvalidArgument
-	}
-	return s.bindWriter(ctx, sessionID, writer, environment, identity)
-}
-
-// BindSamplerWriter retains the producer identity independently of its fixed execution target.
-func (s *Store) BindSamplerWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, environment Environment, identity *Identity) (Checkpoint, error) {
-	if environment.Name == "" || environment.UID == "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
 	return s.bindWriter(ctx, sessionID, writer, environment, identity)
@@ -328,15 +307,13 @@ func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writ
 	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
-// writerColumns are writer_{namespace,name,uid}, writer_identity_{name,uid}, and writer_service_uri.
+// writerColumns are writer_identity_{name,uid} and writer_service_uri.
 func writerColumns(writer Writer) []*string {
 	switch writer := writer.(type) {
-	case ServiceAccountWriter:
-		return []*string{&writer.Namespace, &writer.Name, &writer.UID, nil, nil, nil}
 	case IdentityWriter:
-		return []*string{nil, nil, nil, &writer.Name, &writer.UID, nil}
+		return []*string{&writer.Name, &writer.UID, nil}
 	case ServiceWriter:
-		return []*string{nil, nil, nil, nil, nil, &writer.SPIFFEID}
+		return []*string{nil, nil, &writer.SPIFFEID}
 	default:
 		panic(fmt.Sprintf("unknown writer %T", writer))
 	}
@@ -376,14 +353,11 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			}
 			result, err := q.InsertHistory(ctx, sqlcdb.InsertHistoryParams{
 				ID:                    sessionID,
-				WriterNamespace:       written[0],
-				WriterName:            written[1],
-				WriterUID:             written[2],
 				EnvironmentUID:        environmentUIDValue,
 				EnvironmentName:       environmentNameValue,
-				WriterIdentityName:    written[3],
-				WriterIdentityUID:     written[4],
-				WriterServiceURI:      written[5],
+				WriterIdentityName:    written[0],
+				WriterIdentityUID:     written[1],
+				WriterServiceURI:      written[2],
 				ExecutionIdentityName: executionIdentityName,
 				ExecutionIdentityUID:  executionIdentityUID,
 			})
@@ -405,14 +379,11 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		case row.writer == nil:
 			if err := q.BindWriter(ctx, sqlcdb.BindWriterParams{
 				ID:                 sessionID,
-				WriterNamespace:    written[0],
-				WriterName:         written[1],
-				WriterUID:          written[2],
 				EnvironmentUID:     environmentUIDValue,
 				EnvironmentName:    environmentNameValue,
-				WriterIdentityName: written[3],
-				WriterIdentityUID:  written[4],
-				WriterServiceURI:   written[5],
+				WriterIdentityName: written[0],
+				WriterIdentityUID:  written[1],
+				WriterServiceURI:   written[2],
 			}); err != nil {
 				return err
 			}
@@ -456,7 +427,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 				changed = true
 			case row.environmentUID != nil && *row.environmentUID != environmentUID:
 				// A service writer may reconnect without optional environment attribution.
-				// Existing account and Identity writers retain their exact environment fence.
+				// Identity writers retain their exact environment fence.
 				if _, serviceWriter := writer.(ServiceWriter); !serviceWriter || environmentUID != "" {
 					return fmt.Errorf("%w: %s", ErrEnvironmentMismatch, sessionID)
 				}
@@ -768,7 +739,7 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 		case row.executionIdentity == nil && executionIdentity != nil:
 			return fmt.Errorf("%w: %s", ErrExecutionIdentityMismatch, sessionID)
 		case row.executionIdentity != nil && executionIdentity == nil:
-			next.GetAttached().ExecutionIdentity = &identitypb.Identity{Name: row.executionIdentity.Name, Uid: row.executionIdentity.UID}
+			next.GetAttached().ExecutionIdentity = &identitypb.Identity{Uid: row.executionIdentity.UID}
 		case row.executionIdentity != nil && executionIdentity != nil &&
 			executionIdentity.GetUid() != row.executionIdentity.UID:
 			return fmt.Errorf("%w: %s", ErrExecutionIdentityMismatch, sessionID)

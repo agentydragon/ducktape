@@ -1,6 +1,5 @@
 -- name: SessionBinding :one
-SELECT source_id, last_cursor, feed_state, writer_service_uri, execution_identity_name, execution_identity_uid,
-    environment_name, environment_uid
+SELECT source_id, last_cursor, feed_state, writer_service_uri, execution_identity_uid, environment_uid
 FROM session_history WHERE id = sqlc.arg(session_id)::text::uuid;
 
 -- name: EventRowSizes :many
