@@ -73,6 +73,18 @@ absent hints, including from old hosts, as unknown for notice scheduling. Invali
 hints on [lease loss or host change](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation).
 An active turn alone cannot tell us whether the model has seen a particular notice.
 
+**Open question: are Claude turn boundaries correct?** The Claude Code
+[frames we consume](../env/runtime/internal/harnesses/claude/protocol.go) identify messages
+and commands by UUID. We have no native turn ID like Codex's. Our
+[adapter](../env/runtime/internal/harnesses/claude/adapter.go) assigns an ID, reuses it
+while active and ends the turn on a `result` frame. A confirmed message identifies the
+input; its turn ID reflects our interpretation of the frames.
+
+Check Monitor and similar watches or triggers that produce work without a new user message.
+Trace a trigger during a tool wait, after `result` and while a later prompt is active. Do we
+group unrelated work under one ID, split a continuation or report idle while work continues?
+Until verified, don't use these inferred boundaries alone to delay notices or claim progress.
+
 **Central sampler only.** To suppress a second notice, Dispatcher needs evidence about the
 previous command. Prototype this lookup against the sampler's own queue and request lifecycle:
 
