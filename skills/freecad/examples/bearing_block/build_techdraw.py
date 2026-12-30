@@ -20,7 +20,15 @@ from pathlib import Path
 import FreeCAD
 import Part
 
-from skills.freecad.examples.freecad_helpers import init_gui, landscape_page, log, pump, run_gui_script
+from skills.freecad.examples.freecad_helpers import (
+    edge_dx,
+    edge_dy,
+    init_gui,
+    landscape_page,
+    log,
+    pump,
+    run_gui_script,
+)
 
 input_path = os.environ.get("INPUT", "bearing_block.FCStd")
 outdir = os.environ.get("OUTDIR", ".")
@@ -126,7 +134,7 @@ def _main() -> None:
         assert len(matches) == 1, (
             f"Expected 1 edge matching: {desc} (view {view.Name}), got {len(matches)}: "
             + ", ".join(
-                f"Edge{i} ({type(e.Curve).__name__} dx={_edge_dx(e):.1f} dy={_edge_dy(e):.1f})" for i, e in matches
+                f"Edge{i} ({type(e.Curve).__name__} dx={edge_dx(e):.1f} dy={edge_dy(e):.1f})" for i, e in matches
             )
         )
         return matches[0][0]
@@ -140,12 +148,6 @@ def _main() -> None:
 
     def _edge_is_line(e):
         return isinstance(e.Curve, Part.Line)
-
-    def _edge_dx(e):
-        return abs(e.Vertexes[1].Point.x - e.Vertexes[0].Point.x)
-
-    def _edge_dy(e):
-        return abs(e.Vertexes[1].Point.y - e.Vertexes[0].Point.y)
 
     def add_dim(name, dim_type, refs2d, x, y, *, format_spec=None):
         d = doc.addObject("TechDraw::DrawViewDimension", name)
@@ -176,14 +178,14 @@ def _main() -> None:
         if len(e.Vertexes) >= 2:
             log(
                 f"  FrontEdge{i}: {type(e.Curve).__name__} "
-                f"dx={_edge_dx(e):.1f} dy={_edge_dy(e):.1f} "
+                f"dx={edge_dx(e):.1f} dy={edge_dy(e):.1f} "
                 f"y0={e.Vertexes[0].Point.y:.1f} y1={e.Vertexes[1].Point.y:.1f}"
             )
 
     # Base bottom: full-width horizontal at highest Y (TechDraw Y inverted)
     bottom_idx = find_ranked_edge(
         front,
-        lambda e: _edge_is_line(e) and _edge_dy(e) < 0.5 and _edge_dx(e) > base_l * 0.9,
+        lambda e: _edge_is_line(e) and edge_dy(e) < 0.5 and edge_dx(e) > base_l * 0.9,
         lambda e: max(e.Vertexes[0].Point.y, e.Vertexes[1].Point.y),
         "front: base bottom (highest Y, wide horizontal)",
     )
@@ -197,14 +199,14 @@ def _main() -> None:
     # Boss chamfer: diagonal line with dx≈dy≈BossChamfer (2mm)
     boss_chamfer_idx = find_ranked_edge(
         front,
-        lambda e: _edge_is_line(e) and abs(_edge_dx(e) - boss_chamfer) < 0.5 and abs(_edge_dy(e) - boss_chamfer) < 0.5,
+        lambda e: _edge_is_line(e) and abs(edge_dx(e) - boss_chamfer) < 0.5 and abs(edge_dy(e) - boss_chamfer) < 0.5,
         lambda e: e.Vertexes[0].Point.x,  # rightmost chamfer line
         "front: boss chamfer line",
     )
     # Base chamfer: diagonal line with dx≈dy≈BaseChamfer (1mm)
     base_chamfer_idx = find_ranked_edge(
         front,
-        lambda e: _edge_is_line(e) and abs(_edge_dx(e) - base_chamfer) < 0.5 and abs(_edge_dy(e) - base_chamfer) < 0.5,
+        lambda e: _edge_is_line(e) and abs(edge_dx(e) - base_chamfer) < 0.5 and abs(edge_dy(e) - base_chamfer) < 0.5,
         lambda e: e.Vertexes[0].Point.x,  # rightmost chamfer line
         "front: base chamfer line",
     )
@@ -219,7 +221,7 @@ def _main() -> None:
     boss_top_expected = boss_d - 2 * boss_chamfer
     boss_top_idx = find_unique_edge(
         front,
-        lambda e: _edge_dy(e) < 0.5 and abs(_edge_dx(e) - boss_top_expected) < 1,
+        lambda e: edge_dy(e) < 0.5 and abs(edge_dx(e) - boss_top_expected) < 1,
         f"front: boss top edge (dx≈{boss_top_expected})",
     )
     add_dim(
@@ -238,7 +240,7 @@ def _main() -> None:
     # Use DistanceX on this edge (measures projected X span = 40mm) with a ⌀ format.
     boss_outline_idx = find_ranked_edge(
         front,
-        lambda e: not _edge_is_line(e) and _edge_dy(e) < 0.5 and abs(_edge_dx(e) - boss_d) < 2,
+        lambda e: not _edge_is_line(e) and edge_dy(e) < 0.5 and abs(edge_dx(e) - boss_d) < 2,
         lambda e: -e.Vertexes[0].Point.y,  # pick the one closest to boss top (most negative y)
         "front: boss outline BSpline dx≈40",
     )
@@ -272,24 +274,24 @@ def _main() -> None:
     right_vis = right_v.getVisibleEdges()
     for i, e in enumerate(right_vis):
         if len(e.Vertexes) >= 2:
-            log(f"  RightEdge{i}: {type(e.Curve).__name__} dx={_edge_dx(e):.1f} dy={_edge_dy(e):.1f}")
+            log(f"  RightEdge{i}: {type(e.Curve).__name__} dx={edge_dx(e):.1f} dy={edge_dy(e):.1f}")
 
     # BaseWidth — longest horizontal edge in right view (base spans BaseWidth=60)
     right_width_idx = find_ranked_edge(
-        right_v, lambda e: _edge_is_line(e) and _edge_dy(e) < 0.5, _edge_dx, "right: longest horizontal (BaseWidth)"
+        right_v, lambda e: _edge_is_line(e) and edge_dy(e) < 0.5, edge_dx, "right: longest horizontal (BaseWidth)"
     )
     add_dim("BaseWidthRight", "DistanceX", [(right_v, f"Edge{right_width_idx}")], x=0, y=18)
 
     # BaseHeight — two-edge DistanceY on right view (bottom and top-of-base horizontals)
     right_bottom_idx = find_ranked_edge(
         right_v,
-        lambda e: _edge_is_line(e) and _edge_dy(e) < 0.5 and _edge_dx(e) > base_w * 0.8,
+        lambda e: _edge_is_line(e) and edge_dy(e) < 0.5 and edge_dx(e) > base_w * 0.8,
         lambda e: max(e.Vertexes[0].Point.y, e.Vertexes[1].Point.y),
         "right: base bottom (highest Y, wide horizontal)",
     )
     right_top_idx = find_ranked_edge(
         right_v,
-        lambda e: _edge_is_line(e) and _edge_dy(e) < 0.5 and _edge_dx(e) > base_w * 0.8,
+        lambda e: _edge_is_line(e) and edge_dy(e) < 0.5 and edge_dx(e) > base_w * 0.8,
         lambda e: -max(e.Vertexes[0].Point.y, e.Vertexes[1].Point.y),
         "right: base top (min Y, wide horizontal)",
     )
@@ -309,7 +311,7 @@ def _main() -> None:
             extra = ""
             if isinstance(e.Curve, Part.Circle):
                 extra = f" R={e.Curve.Radius:.1f}"
-            log(f"  TopEdge{i}: {type(e.Curve).__name__} dx={_edge_dx(e):.1f} dy={_edge_dy(e):.1f}{extra}")
+            log(f"  TopEdge{i}: {type(e.Curve).__name__} dx={edge_dx(e):.1f} dy={edge_dy(e):.1f}{extra}")
 
     # Bore diameter — circle edge
     bore_r = bore_d / 2
@@ -372,7 +374,7 @@ def _main() -> None:
     # Left plate edge (vertical, most negative x)
     top_left_edge_idx = find_ranked_edge(
         top_v,
-        lambda e: _edge_is_line(e) and _edge_dx(e) < 1 and _edge_dy(e) > base_w * 0.8,
+        lambda e: _edge_is_line(e) and edge_dx(e) < 1 and edge_dy(e) > base_w * 0.8,
         lambda e: -max(e.Vertexes[0].Point.x, e.Vertexes[1].Point.x),
         "top: left plate edge",
     )

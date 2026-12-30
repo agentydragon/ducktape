@@ -20,7 +20,16 @@ import FreeCAD
 import Part
 import Sketcher
 
-from skills.freecad.examples.freecad_helpers import init_gui, landscape_page, log, pump, run_gui_script, top_view
+from skills.freecad.examples.freecad_helpers import (
+    edge_dx,
+    edge_dy,
+    init_gui,
+    landscape_page,
+    log,
+    pump,
+    run_gui_script,
+    top_view,
+)
 
 outdir = os.environ.get("OUTDIR", ".")
 
@@ -192,12 +201,6 @@ def _main() -> None:
             raise AssertionError(f"Multiple edges matching: {desc} (got {[i for i, _ in matches]})")
         return matches[0][0]
 
-    def _edge_dx(e):
-        return abs(e.Vertexes[1].Point.x - e.Vertexes[0].Point.x)
-
-    def _edge_dy(e):
-        return abs(e.Vertexes[1].Point.y - e.Vertexes[0].Point.y)
-
     # Circular edges
     hole_edge_idx = find_edge(
         lambda e: isinstance(e.Curve, Part.Circle) and abs(e.Curve.Radius - solved_hole_r) < 0.1,
@@ -214,25 +217,21 @@ def _main() -> None:
 
     # Straight edges
     bot_left_edge_idx = find_edge(
-        lambda e: isinstance(e.Curve, Part.Line) and _edge_dy(e) < 1 and e.Vertexes[0].Point.x < -cx + 1,
+        lambda e: isinstance(e.Curve, Part.Line) and edge_dy(e) < 1 and e.Vertexes[0].Point.x < -cx + 1,
         "leftmost horizontal line",
     )
     tab_down_edge_idx = find_edge(
-        lambda e: isinstance(e.Curve, Part.Line) and _edge_dx(e) > 1 and _edge_dy(e) > 1, "diagonal line (tab)"
+        lambda e: isinstance(e.Curve, Part.Line) and edge_dx(e) > 1 and edge_dy(e) > 1, "diagonal line (tab)"
     )
     # Vertical edges: left, right, tab_up — pick outermost pair for width measurement
     vert_line_edges = [
-        (i, e)
-        for i, e in enumerate(vis_edges)
-        if isinstance(e.Curve, Part.Line) and _edge_dx(e) < 1 and _edge_dy(e) > 1
+        (i, e) for i, e in enumerate(vis_edges) if isinstance(e.Curve, Part.Line) and edge_dx(e) < 1 and edge_dy(e) > 1
     ]
     left_edge_idx = min(vert_line_edges, key=lambda ie: ie[1].Vertexes[0].Point.x)[0]
     right_edge_idx = max(vert_line_edges, key=lambda ie: ie[1].Vertexes[0].Point.x)[0]
     # Horizontal edges — pick topmost for height measurement
     horiz_line_edges = [
-        (i, e)
-        for i, e in enumerate(vis_edges)
-        if isinstance(e.Curve, Part.Line) and _edge_dy(e) < 1 and _edge_dx(e) > 1
+        (i, e) for i, e in enumerate(vis_edges) if isinstance(e.Curve, Part.Line) and edge_dy(e) < 1 and edge_dx(e) > 1
     ]
     top_edge_idx = min(horiz_line_edges, key=lambda ie: ie[1].Vertexes[0].Point.y)[0]
 

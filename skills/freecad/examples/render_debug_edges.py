@@ -21,7 +21,7 @@ import FreeCAD
 # (Qt ships inside the FreeCAD container; not a repo dependency)
 from PySide6 import QtCore, QtGui
 
-from skills.freecad.examples.freecad_helpers import init_gui, log, pump, run_gui_script
+from skills.freecad.examples.freecad_helpers import edge_dx, edge_dy, init_gui, log, pump, run_gui_script
 
 input_path = os.environ.get("INPUT", "bearing_block.FCStd")
 outdir = os.environ.get("OUTDIR", ".")
@@ -35,16 +35,6 @@ def _main() -> None:
     # osifont ships with every FreeCAD (TechDraw's default dimension font), so debug renders look identical
     # across machines and Docker workers.
     font_family = "osifont"
-
-    def _edge_dx(e):
-        if len(e.Vertexes) >= 2:
-            return abs(e.Vertexes[1].Point.x - e.Vertexes[0].Point.x)
-        return 0
-
-    def _edge_dy(e):
-        if len(e.Vertexes) >= 2:
-            return abs(e.Vertexes[1].Point.y - e.Vertexes[0].Point.y)
-        return 0
 
     def _make_transform(edges, width, height, margin):
         """Build a model→pixel coordinate transform from the edge bounding box."""
@@ -141,7 +131,7 @@ def _main() -> None:
                 continue
 
             curve_type = type(e.Curve).__name__
-            dx, dy = _edge_dx(e), _edge_dy(e)
+            dx, dy = edge_dx(e), edge_dy(e)
             label = f"E{i}"
             detail = f"{curve_type} dx={dx:.0f} dy={dy:.0f}"
             if hasattr(e.Curve, "Radius"):

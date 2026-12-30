@@ -23,7 +23,16 @@ import FreeCAD
 import Part
 import Sketcher
 
-from skills.freecad.examples.freecad_helpers import init_gui, landscape_page, log, pump, run_gui_script, top_view
+from skills.freecad.examples.freecad_helpers import (
+    edge_dx,
+    edge_dy,
+    init_gui,
+    landscape_page,
+    log,
+    pump,
+    run_gui_script,
+    top_view,
+)
 
 outdir = os.environ.get("OUTDIR", ".")
 qapp = init_gui()
@@ -203,12 +212,6 @@ def _main() -> None:
     # Identify TechDraw edges by geometric properties.
     vis_edges = view.getVisibleEdges()
 
-    def _edge_dx(e):
-        return abs(e.Vertexes[1].Point.x - e.Vertexes[0].Point.x)
-
-    def _edge_dy(e):
-        return abs(e.Vertexes[1].Point.y - e.Vertexes[0].Point.y)
-
     def _edge_midx(e):
         return (e.Vertexes[0].Point.x + e.Vertexes[1].Point.x) / 2
 
@@ -226,7 +229,7 @@ def _main() -> None:
     horiz_edges = [
         (i, e)
         for i, e in enumerate(vis_edges)
-        if isinstance(e.Curve, Part.Line) and _edge_dy(e) < 0.1 and _edge_dx(e) > 1
+        if isinstance(e.Curve, Part.Line) and edge_dy(e) < 0.1 and edge_dx(e) > 1
     ]
     bottom_outer_idx = min(horiz_edges, key=lambda ie: _edge_midy(ie[1]))[0]
 
@@ -234,7 +237,7 @@ def _main() -> None:
     vert_edges = [
         (i, e)
         for i, e in enumerate(vis_edges)
-        if isinstance(e.Curve, Part.Line) and _edge_dx(e) < 0.1 and _edge_dy(e) > 1
+        if isinstance(e.Curve, Part.Line) and edge_dx(e) < 0.1 and edge_dy(e) > 1
     ]
     right_outer_idx = max(vert_edges, key=lambda ie: _edge_midx(ie[1]))[0]
 
@@ -242,7 +245,7 @@ def _main() -> None:
     table_horiz = [
         (i, e)
         for i, e in enumerate(vis_edges)
-        if isinstance(e.Curve, Part.Line) and _edge_dy(e) < 0.1 and abs(_edge_dx(e) - table_bot_len) < 1
+        if isinstance(e.Curve, Part.Line) and edge_dy(e) < 0.1 and abs(edge_dx(e) - table_bot_len) < 1
     ]
     table_bot_idx = min(table_horiz, key=lambda ie: _edge_midy(ie[1]))[0]
 
@@ -250,7 +253,7 @@ def _main() -> None:
     table_vert = [
         (i, e)
         for i, e in enumerate(vis_edges)
-        if isinstance(e.Curve, Part.Line) and _edge_dx(e) < 0.1 and abs(_edge_dy(e) - table_right_len) < 1
+        if isinstance(e.Curve, Part.Line) and edge_dx(e) < 0.1 and abs(edge_dy(e) - table_right_len) < 1
     ]
     table_right_idx = min(table_vert, key=lambda ie: _edge_minx(ie[1]))[0]
 
@@ -259,7 +262,7 @@ def _main() -> None:
     wall_inner_horiz = [
         (i, e)
         for i, e in enumerate(vis_edges)
-        if isinstance(e.Curve, Part.Line) and _edge_dy(e) < 0.1 and abs(_edge_dx(e) - inner_horiz_len) < 1
+        if isinstance(e.Curve, Part.Line) and edge_dy(e) < 0.1 and abs(edge_dx(e) - inner_horiz_len) < 1
     ]
     inner_horiz_idx = wall_inner_horiz[0][0] if wall_inner_horiz else None
 

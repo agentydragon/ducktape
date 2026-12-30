@@ -148,3 +148,17 @@ def run_gui_script(qapp, fn):
                 qapp.quit()
 
     QTimer.singleShot(0, _wrapper)
+
+
+def edge_dx(e):
+    """Absolute x extent of an edge, 0 when it has fewer than two vertices."""
+    if len(e.Vertexes) >= 2:
+        return abs(e.Vertexes[1].Point.x - e.Vertexes[0].Point.x)
+    return 0
+
+
+def edge_dy(e):
+    """Absolute y extent of an edge, 0 when it has fewer than two vertices."""
+    if len(e.Vertexes) >= 2:
+        return abs(e.Vertexes[1].Point.y - e.Vertexes[0].Point.y)
+    return 0
