@@ -6,6 +6,7 @@ from typing import Annotated
 
 from pydantic import StringConstraints
 
+from agentplane.action_service.api import action_service_pb2
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.history_service.api import history_service_pb2
@@ -18,6 +19,7 @@ SERVICE_BY_GROUP = {
     "sessions": session_dispatcher_pb2.DESCRIPTOR.services_by_name["SessionDispatcherService"].full_name,
     "threads": threads_pb2.DESCRIPTOR.services_by_name["ThreadService"].full_name,
     "history": history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"].full_name,
+    "actions": action_service_pb2.DESCRIPTOR.services_by_name["ActionService"].full_name,
 }
 
 Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]*$", min_length=1, max_length=200)]

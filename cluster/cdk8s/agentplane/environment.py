@@ -245,6 +245,7 @@ class ActionsProps:
     history: ServiceActionGroupProps | None = None
     history_wait: ServiceActionGroupProps | None = None
     threads: ServiceActionGroupProps | None = None
+    actions: ServiceActionGroupProps | None = None
 
 
 @dataclass(frozen=True)

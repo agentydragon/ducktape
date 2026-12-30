@@ -137,6 +137,7 @@ flowchart LR
     actions -->|controlplane:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
     actions -->|controlplane:8080; EnvironmentService: Actions SVID mTLS for service-profile Actions; typed delegation for list/get/resume| environmentService
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
+    actions -->|Actions SVID mTLS: QueryActionRequests as itself or with Action provenance| actions
     app -->|service SVID mTLS: admin reads| egress
     app --> k8s
     sdk_services -->|OTLP/gRPC| alloy
