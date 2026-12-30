@@ -14,90 +14,94 @@ END
 $baseline$;
 -- +goose StatementEnd
 
-SET LOCAL check_function_bodies = off;
+-- Identities. Deleted ones stay, so a name can be reused but a UID never is.
+
+CREATE TABLE identity (
+    uid uuid PRIMARY KEY,
+    name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 253),
+    description text NOT NULL,
+    idempotency_key text UNIQUE CHECK (char_length(idempotency_key) BETWEEN 1 AND 200),
+    request_digest text,
+    revision bigint NOT NULL CHECK (revision >= 1),
+    created_at timestamptz NOT NULL,
+    deleted_at timestamptz,
+    CHECK ((idempotency_key IS NULL) = (request_digest IS NULL))
+);
+
+CREATE UNIQUE INDEX identity_live_name ON identity (name) WHERE deleted_at IS NULL;
+CREATE INDEX identity_revision_order ON identity (revision);
+
+CREATE TABLE identity_revision (
+    singleton boolean DEFAULT true PRIMARY KEY CHECK (singleton),
+    revision bigint NOT NULL CHECK (revision >= 0)
+);
+
+INSERT INTO identity_revision (revision) VALUES (0);
+
+CREATE TABLE identity_claim (
+    identity_uid uuid REFERENCES identity,
+    owner_kind text CHECK (owner_kind IN ('environment', 'session', 'connection')),
+    claim_key text CHECK (claim_key <> ''),
+    registered_at timestamptz NOT NULL,
+    PRIMARY KEY (identity_uid, owner_kind, claim_key)
+);
 
 -- +goose StatementBegin
-CREATE FUNCTION public.stored_claim_kind(kind text) RETURNS text
+CREATE FUNCTION stored_claim_kind(kind text) RETURNS text
     LANGUAGE sql STABLE STRICT
-    RETURN CASE WHEN (kind = 'sandbox'::text) THEN 'environment'::text ELSE kind END;
+    RETURN CASE WHEN kind = 'sandbox' THEN 'environment' ELSE kind END;
 -- +goose StatementEnd
 
-CREATE TABLE public.identity (
-    uid uuid NOT NULL,
-    name text NOT NULL,
-    description text NOT NULL,
-    idempotency_key text,
-    request_digest text,
+-- Policy records
+
+CREATE TABLE policy_object (
+    kind text CHECK (kind IN (
+        'PolicyBinding', 'PolicySet', 'ManagedServiceAccount', 'ServiceAccountGrant', 'KubernetesRoleSet',
+        'EgressCredential'
+    )),
+    name text,
+    uid uuid NOT NULL UNIQUE,
     revision bigint NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    deleted_at timestamp with time zone,
-    CONSTRAINT identity_check CHECK (((idempotency_key IS NULL) = (request_digest IS NULL))),
-    CONSTRAINT identity_idempotency_key_check CHECK (((char_length(idempotency_key) >= 1) AND (char_length(idempotency_key) <= 200))),
-    CONSTRAINT identity_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 253))),
-    CONSTRAINT identity_revision_check CHECK ((revision >= 1))
+    identity_uid uuid REFERENCES identity,
+    identity_owned boolean DEFAULT false NOT NULL,
+    binding_expires_at timestamptz,
+    record bytea NOT NULL,
+    PRIMARY KEY (kind, name),
+    CHECK (identity_uid IS NULL OR kind = 'PolicyBinding'),
+    CHECK (NOT identity_owned OR identity_uid IS NOT NULL),
+    CONSTRAINT policy_object_no_managed_accounts CHECK (kind <> 'ManagedServiceAccount')
 );
 
-CREATE TABLE public.identity_claim (
-    identity_uid uuid NOT NULL,
-    owner_kind text NOT NULL,
-    claim_key text NOT NULL,
-    registered_at timestamp with time zone NOT NULL,
-    CONSTRAINT identity_claim_claim_key_check CHECK ((claim_key <> ''::text)),
-    CONSTRAINT identity_claim_owner_kind_check CHECK ((owner_kind = ANY (ARRAY['environment'::text, 'session'::text, 'connection'::text])))
+CREATE INDEX policy_object_identity ON policy_object (identity_uid) WHERE identity_uid IS NOT NULL;
+
+CREATE TABLE policy_revision (
+    singleton boolean DEFAULT true PRIMARY KEY CHECK (singleton),
+    revision bigint NOT NULL CHECK (revision >= 0)
 );
 
-CREATE TABLE public.identity_revision (
-    singleton boolean DEFAULT true NOT NULL,
-    revision bigint NOT NULL,
-    CONSTRAINT identity_revision_revision_check CHECK ((revision >= 0)),
-    CONSTRAINT identity_revision_singleton_check CHECK (singleton)
-);
+INSERT INTO policy_revision (revision) VALUES (0);
 
-CREATE TABLE public.policy_create_key (
-    kind text NOT NULL,
-    name text NOT NULL,
-    caller text NOT NULL,
-    key text NOT NULL,
+-- Idempotency keys of policy record creations.
+CREATE TABLE policy_create_key (
+    kind text CHECK (kind IN (
+        'PolicyBinding', 'PolicySet', 'ManagedServiceAccount', 'ServiceAccountGrant', 'KubernetesRoleSet',
+        'EgressCredential'
+    )),
+    name text,
+    caller text,
+    key text CHECK (char_length(key) BETWEEN 1 AND 200),
     digest text NOT NULL,
     record_uid uuid NOT NULL,
-    CONSTRAINT policy_create_key_key_check CHECK (((char_length(key) >= 1) AND (char_length(key) <= 200))),
-    CONSTRAINT policy_create_key_kind_check CHECK ((kind = ANY (ARRAY['PolicyBinding'::text, 'PolicySet'::text, 'ManagedServiceAccount'::text, 'ServiceAccountGrant'::text, 'KubernetesRoleSet'::text, 'EgressCredential'::text])))
+    PRIMARY KEY (kind, name, caller, key)
 );
 
-CREATE TABLE public.policy_object (
-    kind text NOT NULL,
-    name text NOT NULL,
-    uid uuid NOT NULL,
-    revision bigint NOT NULL,
-    identity_uid uuid,
-    identity_owned boolean DEFAULT false NOT NULL,
-    binding_expires_at timestamp with time zone,
-    record bytea NOT NULL,
-    CONSTRAINT policy_object_check CHECK (((identity_uid IS NULL) OR (kind = 'PolicyBinding'::text))),
-    CONSTRAINT policy_object_check1 CHECK (((NOT identity_owned) OR (identity_uid IS NOT NULL))),
-    CONSTRAINT policy_object_kind_check CHECK ((kind = ANY (ARRAY['PolicyBinding'::text, 'PolicySet'::text, 'ManagedServiceAccount'::text, 'ServiceAccountGrant'::text, 'KubernetesRoleSet'::text, 'EgressCredential'::text]))),
-    CONSTRAINT policy_object_no_managed_accounts CHECK ((kind <> 'ManagedServiceAccount'::text))
-);
+-- Workload registrations
 
-CREATE TABLE public.policy_revision (
-    singleton boolean DEFAULT true NOT NULL,
-    revision bigint NOT NULL,
-    CONSTRAINT policy_revision_revision_check CHECK ((revision >= 0)),
-    CONSTRAINT policy_revision_singleton_check CHECK (singleton)
-);
-
-CREATE TABLE public.singleton_lease (
-    name text NOT NULL,
-    holder uuid NOT NULL,
-    expires_at timestamp with time zone NOT NULL,
-    CONSTRAINT singleton_lease_name_check CHECK ((name <> ''::text))
-);
-
-CREATE TABLE public.workload_registration (
-    namespace text NOT NULL,
-    name text NOT NULL,
-    uid uuid NOT NULL,
-    revision bigint DEFAULT 1 NOT NULL,
+CREATE TABLE workload_registration (
+    namespace text NOT NULL CHECK (namespace <> ''),
+    name text NOT NULL CHECK (name <> ''),
+    uid uuid PRIMARY KEY,
+    revision bigint DEFAULT 1 NOT NULL CHECK (revision > 0),
     revoked boolean DEFAULT false NOT NULL,
     subject_identity_name text NOT NULL,
     subject_identity_uid uuid,
@@ -118,77 +122,45 @@ CREATE TABLE public.workload_registration (
     ready boolean,
     ready_reason text,
     ready_message text,
-    CONSTRAINT workload_registration_action_box CHECK ((((action_box_identity_name IS NULL) = (action_box_identity_uid IS NULL)) AND (action_box_identity_name <> ''::text) AND (action_box_identity_uid <> ''::text))),
-    CONSTRAINT workload_registration_environment CHECK ((((environment_name IS NULL) = (environment_uid IS NULL)) AND (environment_name <> ''::text) AND (environment_uid <> ''::text))),
-    CONSTRAINT workload_registration_generation CHECK ((revoked OR (generation > 0))),
-    CONSTRAINT workload_registration_live_subject_uid_required CHECK ((revoked OR (subject_identity_uid IS NOT NULL))),
-    CONSTRAINT workload_registration_name_check CHECK ((name <> ''::text)),
-    CONSTRAINT workload_registration_namespace_check CHECK ((namespace <> ''::text)),
-    CONSTRAINT workload_registration_one_holder CHECK ((revoked OR (num_nonnulls(environment_uid, action_box_identity_uid, standing_declaration_uid) = 1))),
-    CONSTRAINT workload_registration_pod CHECK ((((pod_name IS NULL) = (pod_uid IS NULL)) AND (pod_name <> ''::text) AND (pod_uid <> ''::text) AND (vmi_uid <> ''::text))),
-    CONSTRAINT workload_registration_report CHECK (((observed_generation > 0) AND (credential_id <> ''::text) AND (secret_name <> ''::text) AND (accepted_pod_uid <> ''::text) AND (accepted_vmi_uid <> ''::text) AND (num_nonnulls(accepted_pod_uid, accepted_vmi_uid) <= 1) AND ((ready IS NULL) = (ready_reason IS NULL)) AND ((ready IS NULL) = (ready_message IS NULL)) AND (ready_reason <> ''::text))),
-    CONSTRAINT workload_registration_revision_check CHECK ((revision > 0)),
-    CONSTRAINT workload_registration_standing CHECK ((standing_declaration_uid <> ''::text)),
-    CONSTRAINT workload_registration_subject_name_required CHECK ((subject_identity_name <> ''::text))
+    CONSTRAINT workload_registration_subject_name_required CHECK (subject_identity_name <> ''),
+    CONSTRAINT workload_registration_live_subject_uid_required CHECK (revoked OR subject_identity_uid IS NOT NULL),
+    CONSTRAINT workload_registration_generation CHECK (revoked OR generation > 0),
+    CONSTRAINT workload_registration_one_holder CHECK (
+        revoked OR num_nonnulls(environment_uid, action_box_identity_uid, standing_declaration_uid) = 1
+    ),
+    CONSTRAINT workload_registration_environment CHECK (
+        (environment_name IS NULL) = (environment_uid IS NULL)
+        AND environment_name <> '' AND environment_uid <> ''
+    ),
+    CONSTRAINT workload_registration_action_box CHECK (
+        (action_box_identity_name IS NULL) = (action_box_identity_uid IS NULL)
+        AND action_box_identity_name <> '' AND action_box_identity_uid <> ''
+    ),
+    CONSTRAINT workload_registration_standing CHECK (standing_declaration_uid <> ''),
+    CONSTRAINT workload_registration_pod CHECK (
+        (pod_name IS NULL) = (pod_uid IS NULL) AND pod_name <> '' AND pod_uid <> '' AND vmi_uid <> ''
+    ),
+    CONSTRAINT workload_registration_report CHECK (
+        observed_generation > 0 AND credential_id <> '' AND secret_name <> ''
+        AND accepted_pod_uid <> '' AND accepted_vmi_uid <> ''
+        AND num_nonnulls(accepted_pod_uid, accepted_vmi_uid) <= 1
+        AND (ready IS NULL) = (ready_reason IS NULL) AND (ready IS NULL) = (ready_message IS NULL)
+        AND ready_reason <> ''
+    )
 );
 
-CREATE TABLE public.workload_registration_issued_uri (
-    uri text NOT NULL,
-    registration_uid uuid NOT NULL
+CREATE UNIQUE INDEX workload_registration_live_name ON workload_registration (namespace, name) WHERE NOT revoked;
+CREATE INDEX workload_registration_live_typed_subject
+    ON workload_registration (subject_identity_name, subject_identity_uid) WHERE NOT revoked;
+
+CREATE TABLE workload_registration_issued_uri (
+    uri text PRIMARY KEY,
+    registration_uid uuid NOT NULL REFERENCES workload_registration
 );
 
-INSERT INTO public.identity_revision (singleton, revision) VALUES (true, 0);
-
-INSERT INTO public.policy_revision (singleton, revision) VALUES (true, 0);
-
-ALTER TABLE ONLY public.identity_claim
-    ADD CONSTRAINT identity_claim_pkey PRIMARY KEY (identity_uid, owner_kind, claim_key);
-
-ALTER TABLE ONLY public.identity
-    ADD CONSTRAINT identity_idempotency_key_key UNIQUE (idempotency_key);
-
-ALTER TABLE ONLY public.identity
-    ADD CONSTRAINT identity_pkey PRIMARY KEY (uid);
-
-ALTER TABLE ONLY public.identity_revision
-    ADD CONSTRAINT identity_revision_pkey PRIMARY KEY (singleton);
-
-ALTER TABLE ONLY public.policy_create_key
-    ADD CONSTRAINT policy_create_key_pkey PRIMARY KEY (kind, name, caller, key);
-
-ALTER TABLE ONLY public.policy_object
-    ADD CONSTRAINT policy_object_pkey PRIMARY KEY (kind, name);
-
-ALTER TABLE ONLY public.policy_object
-    ADD CONSTRAINT policy_object_uid_key UNIQUE (uid);
-
-ALTER TABLE ONLY public.policy_revision
-    ADD CONSTRAINT policy_revision_pkey PRIMARY KEY (singleton);
-
-ALTER TABLE ONLY public.singleton_lease
-    ADD CONSTRAINT singleton_lease_pkey PRIMARY KEY (name);
-
-ALTER TABLE ONLY public.workload_registration_issued_uri
-    ADD CONSTRAINT workload_registration_issued_uri_pkey PRIMARY KEY (uri);
-
-ALTER TABLE ONLY public.workload_registration
-    ADD CONSTRAINT workload_registration_pkey PRIMARY KEY (uid);
-
-CREATE UNIQUE INDEX identity_live_name ON public.identity USING btree (name) WHERE (deleted_at IS NULL);
-
-CREATE INDEX identity_revision_order ON public.identity USING btree (revision);
-
-CREATE INDEX policy_object_identity ON public.policy_object USING btree (identity_uid) WHERE (identity_uid IS NOT NULL);
-
-CREATE UNIQUE INDEX workload_registration_live_name ON public.workload_registration USING btree (namespace, name) WHERE (NOT revoked);
-
-CREATE INDEX workload_registration_live_typed_subject ON public.workload_registration USING btree (subject_identity_name, subject_identity_uid) WHERE (NOT revoked);
-
-ALTER TABLE ONLY public.identity_claim
-    ADD CONSTRAINT identity_claim_identity_uid_fkey FOREIGN KEY (identity_uid) REFERENCES public.identity(uid);
-
-ALTER TABLE ONLY public.policy_object
-    ADD CONSTRAINT policy_object_identity_uid_fkey FOREIGN KEY (identity_uid) REFERENCES public.identity(uid);
-
-ALTER TABLE ONLY public.workload_registration_issued_uri
-    ADD CONSTRAINT workload_registration_issued_uri_registration_uid_fkey FOREIGN KEY (registration_uid) REFERENCES public.workload_registration(uid);
+-- Leases that let one replica at a time run a job.
+CREATE TABLE singleton_lease (
+    name text PRIMARY KEY CHECK (name <> ''),
+    holder uuid NOT NULL,
+    expires_at timestamptz NOT NULL
+);
