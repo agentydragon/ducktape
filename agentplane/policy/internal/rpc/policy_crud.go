@@ -621,7 +621,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 			}
 			valid = true
 		case *resourcepb.Grant_Environment:
-			// CLEANUP(added 2026-12-30): Accept suspend once the staging images include the commit adding
+			// CLEANUP(added 2026-12-30): Accept suspend once the staging images include #29333, which adds
 			//   OPERATION_SUSPEND. An older policy reader refuses every grant of a PolicySet holding it.
 			if slices.Contains(p.Environment.GetOperations(), resourcepb.EnvironmentAccess_OPERATION_SUSPEND) {
 				return status.Errorf(codes.InvalidArgument, "grants[%d].environment: suspend is not accepted yet", i)
