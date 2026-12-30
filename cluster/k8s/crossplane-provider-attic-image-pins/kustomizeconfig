@@ -1,5 +1,5 @@
 images:
-  - group: pkg.crossplane.io
-    version: v1
+  - path: spec/package
     kind: Provider
-    path: spec/package
+    group: pkg.crossplane.io
+    version: v1

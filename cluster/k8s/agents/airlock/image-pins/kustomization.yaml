@@ -3,7 +3,6 @@ kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/airlock
     newTag: devel-20261230223215-1c6b566 # {"$imagepolicy": "flux-system:airlock:tag"}
-# `images:` runs before `replacements` within a Component, so AIRLOCK_IMAGE_TAG gets the pinned tag.
 replacements:
   - source:
       kind: Deployment
