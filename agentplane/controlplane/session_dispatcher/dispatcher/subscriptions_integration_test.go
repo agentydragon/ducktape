@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -172,6 +173,35 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	if err != nil || !active.GetAccepted() || active.GetDecisionCursor() != 1 || active.Version <= sub.Version {
 		t.Fatalf("decision: %v %v", frame, err)
 	}
+	checkReport := func(want *notificationspb.Subscription) {
+		t.Helper()
+		got, err := client.GetSubscription(ctx, get)
+		if err != nil || !proto.Equal(got.GetSubscription(), active) || !proto.Equal(got.GetProviderStatus(), want) {
+			t.Fatalf("active watch with report %v: %v %v", want, got, err)
+		}
+	}
+	checkReport(nil)
+	report := func(view *notificationspb.Subscription) {
+		t.Helper()
+		data, err := proto.Marshal(view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.ReportProviderStatus(ctx, id, store.ServiceCaller{SPIFFEID: peertls.ActionsURI}, data); err != nil {
+			t.Fatal(err)
+		}
+		checkReport(view)
+	}
+	now := timestamppb.Now()
+	report(&notificationspb.Subscription{
+		Id: sub.SubscriptionId, LastSuccessAt: timestamppb.New(now.AsTime().Add(-time.Minute)),
+		ErrorKind: notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_UNAVAILABLE.Enum(),
+		Error:     proto.String("unavailable"), ErrorSince: now, ErrorObservedAt: now,
+	})
+	if _, err := peers.otherIdentity.GetSubscription(ctx, get); status.Code(err) != codes.NotFound {
+		t.Fatalf("stranger reading diagnostics: %v", err)
+	}
+	report(&notificationspb.Subscription{Id: sub.SubscriptionId, LastSuccessAt: timestamppb.Now()})
 	renewal := &dispatcherpb.RenewSubscriptionRequest{Subscription: ref, Version: sub.Version, LifetimeDays: new(int32(14))}
 	if _, err := client.RenewSubscription(ctx, renewal); status.Code(err) != codes.Aborted {
 		t.Fatalf("stale renewal: %v", err)
@@ -187,6 +217,9 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	}
 	cancelledResponse, err := client.CancelSubscription(ctx, cancel)
 	cancelled := cancelledResponse.GetSubscription()
+	if got, err := client.GetSubscription(ctx, get); err != nil || !proto.Equal(got.GetSubscription(), cancelled) || got.GetProviderStatus() != nil {
+		t.Fatalf("cancelled watch: %v %v", got, err)
+	}
 	if err != nil || !cancelled.Cancelled {
 		t.Fatalf("cancel: %v %v", cancelled, err)
 	}

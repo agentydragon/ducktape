@@ -18,7 +18,9 @@ VALUES (sqlc.arg(session_id), sqlc.arg(provider), sqlc.arg(provider_spiffe_id), 
 RETURNING *;
 
 -- name: GetSubscriptionForCaller :one
-SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session_record s ON s.session_id = w.session_id
+SELECT sqlc.embed(w), p.diagnostics FROM mailbox_subscription w JOIN session_record s ON s.session_id = w.session_id
+LEFT JOIN subscription_provider_status p ON p.subscription_id = w.subscription_id AND p.provider_spiffe_id = w.provider_spiffe_id
+    AND w.accepted AND w.cancelled_at IS NULL AND w.expires_at > statement_timestamp()
 WHERE w.session_id = sqlc.arg(session_id) AND w.subscription_id = sqlc.arg(subscription_id)::uuid
     AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 

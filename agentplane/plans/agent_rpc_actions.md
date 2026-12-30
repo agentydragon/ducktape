@@ -3,14 +3,6 @@
 [Task DAG: Agent-facing RPCs](task_dag.md#agent-facing-rpcs) owns scheduling and dependencies.
 Remove candidates here as they land.
 
-## P0: distinguish a quiet watch from a broken one
-
-A watch can be accepted and later stop delivering. Add an optional provider status snapshot
-to [`GetSubscription`](../controlplane/session_dispatcher/api/session_dispatcher.proto) for the
-inbox owner. Report the last successful check and current error independently of the renewal
-version. Reuse the diagnostics from `WatchSubscriptions` so agents can check one watch without
-opening a stream.
-
 ## P1: keep work moving between Sessions
 
 Reuse the `grpc` [Action groups](../action_service/README.md#direct-tools) for Dispatcher, History

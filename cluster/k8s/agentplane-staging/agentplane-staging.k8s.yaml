@@ -8299,9 +8299,14 @@ data:
     `source`, `expires_at` and `cancelled`. An absent `accepted` means the decision is pending;
     when present, `decision_cursor` points to the provider's explanation in the inbox.
 
+    For an active watch, check the sibling `provider_status` for `last_success_at` and a current
+    `error`. A successful check clears the error. Missing status means there is no report;
+    neither a quiet inbox nor a previous success proves delivery. Reports do not change the
+    subscription's renewal version.
+
     To find a watch, call `sessions__ListSubscriptions` with the receiving `session_id`.
     Pass the last `version` as a decimal string in `after_version` until the page is empty.
-    Versions are separate from inbox cursors. Neither read returns live provider diagnostics.
+    Versions are separate from inbox cursors. The list omits provider diagnostics.
 
     To renew, call `sessions__RenewSubscription` with the two IDs nested under `subscription`
     and the current `version` as a top-level decimal string. Creation and renewal accept
