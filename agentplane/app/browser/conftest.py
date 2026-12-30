@@ -24,7 +24,6 @@ from agentplane.app.testing.integration_fixtures import (
     gateway_access,
     gateway_service,
     history,
-    kubernetes_auth,
     namespace,
     operator_auth,
     refused_address,

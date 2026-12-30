@@ -443,6 +443,9 @@ func TestObservationPagesSeekTheRetainedPrefix(t *testing.T) {
 	}
 	_, err := store.ReadObservations(t.Context(), sessionID, nil, nil, 201)
 	assertError(t, err, ErrInvalidArgument)
+	// Cursors are bigint in PostgreSQL.
+	_, err = store.ReadObservations(t.Context(), sessionID, pointer(math.MaxInt64+1), nil, 30)
+	assertError(t, err, ErrInvalidArgument)
 	_, err = store.ReadObservations(t.Context(), uuid.New(), nil, nil, 30)
 	assertError(t, err, ErrNotFound)
 }

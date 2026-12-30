@@ -41,19 +41,7 @@ py_library(
         "//agentplane/app/api:app_service_pb2",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/history_service/api:history_service_pb2",
-        "//agentplane/testing:retry",
         "@pypi//httpx",
-        "@pypi//protobuf",
-    ],
-)
-
-py_library(
-    name = "egress_proxy",
-    srcs = ["egress_proxy.py"],
-    deps = [
-        "//agentplane/egress/api:egress_admin_pb2",
-        "//agentplane/egress/api:egress_admin_pb2_grpc",
-        "@pypi//grpcio",
         "@pypi//protobuf",
     ],
 )
@@ -433,7 +421,6 @@ py_library(
         ":history",
         ":replication_process",
         ":session_test_support",
-        "//agentplane:subjects",
         "//agentplane/app/testing:app_fixtures",
         "//agentplane/controlplane/environments/testing:controller_site",
         "//agentplane/controlplane/environments/testing/environmentcluster:environment_namespace",

@@ -193,7 +193,16 @@ func TestSessionMetadataConnect(t *testing.T) {
 			if got, want := batch(false), []string{created.ID.String() + " test-created", renamed.String() + " test-renamed"}; !slices.Equal(got, want) {
 				t.Fatalf("changes: got %v, want %v", got, want)
 			}
+			// The listener's return wakes a reread that makes up the notification lost in the gap.
+			gap, err := store.Rename(t.Context(), uuid.New(), proto.String("test-gap"))
+			if err != nil {
+				t.Fatal(err)
+			}
 			changes.connected.Store(true)
+			changes.updates <- struct{}{}
+			if got, want := batch(true), []string{gap.ID.String() + " test-gap"}; !slices.Equal(got, want) {
+				t.Fatalf("reconnect: got %v, want %v", got, want)
+			}
 			changes.updates <- struct{}{}
 			if got := batch(true); len(got) != 0 {
 				t.Fatalf("a wake without changes sent %v", got)
@@ -219,6 +228,10 @@ func TestSessionRenameWithoutHistorySession(t *testing.T) {
 	id := uuid.New()
 	store := &metadataStoreFake{}
 	handler := metadatahttp.NewHandler(metadatahttp.Dependencies{Store: store})
+	// App metadata exists once the operator renames a Session, whatever History holds for it.
+	if _, err := handler.GetSessionMetadata(t.Context(), &apppb.GetSessionMetadataRequest{SessionId: id.String()}); status.Code(err) != codes.NotFound {
+		t.Fatalf("metadata before rename: %v, want NotFound", err)
+	}
 	if _, err := handler.RenameSession(t.Context(), &apppb.RenameSessionRequest{SessionId: id.String(), Name: proto.String("test-renamed")}); err != nil {
 		t.Fatal(err)
 	}
