@@ -90,6 +90,33 @@ order. Add another entry just after the worker reads. Verify a later notice reac
 without a turn callback, including after Dispatcher restart. Measure delivery and handling
 from outside the harness; mark unobservable model steps unknown.
 
+## API boundaries to review
+
+Trace one notice by command ID across these interfaces. Start with the smallest change that
+lets a serial harness pass the replay above. Compare these options before changing the wire API:
+
+- **Dispatcher → host.** [Notice preparation](../controlplane/session_dispatcher/internal/store/mailbox_notice.go)
+  records the covered cursor and queues ordinary text together. Keep that transaction and
+  [`HarnessHost.SubmitInput`](../harness_host/harness_host.proto)'s durable admission receipt.
+  Compare keeping notice correlation in Dispatcher with passing trusted metadata to the sampler.
+  Don't recognize a notice by matching user text. Only the agent's explicit
+  [`AcknowledgeMailbox`](../controlplane/session_dispatcher/api/session_dispatcher.proto)
+  advances the handled cursor.
+- **Host → native adapter.** [`Adapter`](../env/runtime/harness/adapter.go) combines `Submit`
+  and `BlocksCommandDispatch` with interrupts, model controls and frame handling. Try a smaller
+  input interface behind the host. Specify when it can take another message separately from
+  what it knows about the last send. A serial call returning can release the next input even
+  if model progress remains unknown. Keep ordering, placement checks and recovery at the host.
+- **Host → Dispatcher.** A healthy `WatchSessions` stream can describe a host whose harness
+  never reports turns. An empty `active_turn_id` and zero `pending_commands` cannot distinguish
+  that case from observed idle. Compare an explicit activity capability with optional activity
+  observations. Check old hosts and readers during rollout: missing evidence must leave ordinary
+  notice delivery working without claiming idleness.
+- **Sampler → notice scheduler.** Compare a local check at request construction with an optional
+  progress report keyed by command and attempt. Show how the scheduler rechecks later entries
+  when the attempt fails, ownership changes or the report never arrives. Preserve the existing
+  maximum wait for unannounced entries and the in-flight command guard.
+
 ## Coalesce before tuning timers
 
 1. While we know the model has had no chance to process the previous notice, keep collecting

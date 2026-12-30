@@ -1964,8 +1964,10 @@ Schedule implementation only after review.
 
 **Design first.** Find the [minimum input API](notice_delivery.md#what-a-new-harness-needs)
 for an unmodified harness. Try ordinary messages alone, including a serial caller. Check a
-third harness beyond Codex and Claude before requiring turn visibility. Demonstrate delivery
-with no activity feed and after losing an optional feed.
+third harness beyond Codex and Claude before requiring turn visibility. Review the
+[API boundaries](notice_delivery.md#api-boundaries-to-review) and identify which host, adapter
+and Dispatcher interfaces need to change. Demonstrate delivery with no activity feed and
+after losing an optional feed.
 Compare [current inbox timing](../controlplane/session_dispatcher/dispatcher/README.md#contract)
 with one minute of Session idleness capped at ten minutes from the first pending entry.
 Decide whether Dispatcher can use [host observations](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
