@@ -680,7 +680,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     # StandingWorkloadRegistrations; EnvironmentTemplates stay out). These name credentials
     # but carry no secret values. The managed accounts get this Role through bind_accounts;
     # the static Haku identities get it here so they keep parity with the managed Haku launch
-    # (test_agent_rbac.py).
+    # (test_agent_rbac.py), and the static claude-ai ServiceAccount too.
     policy_reader = Role(
         scope,
         "role-agentplane-policy-reader",

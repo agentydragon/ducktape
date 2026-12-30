@@ -245,6 +245,7 @@ def test_legacy_agentplane_accounts_are_not_haku_profile_aliases(
             ("Role", "claude-ai-sandbox-reader", _NAMESPACE),
             ("Role", "agent-haku-console-metadata-reader", "haku-console"),
             ("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
+            ("Role", "agentplane-policy-reader", _NAMESPACE),
         ):
             expected.update(agent_rbac.rules(kind, name, namespace))
         expected.update(agent_rbac.bound(namespace_readers))
