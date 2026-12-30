@@ -116,6 +116,9 @@ async def start_runtime(
                         raise AssertionError(
                             f"Gateway is not yet serving Runtime incarnation {incarnation_uid}: {error}"
                         ) from error
+                    except TimeoutError as error:
+                        # One call's 2 s deadline, not this wait's; see `wait_for_runner`.
+                        raise AssertionError(f"GetStatus for incarnation {incarnation_uid} timed out") from error
                     assert status.environment_runtime_boot_id
                     boot_id = status.environment_runtime_boot_id
             assert boot_id is not None
