@@ -370,8 +370,8 @@ when each first left it. Pages of `limit` continue by `cursor` or `after_id`. It
 key, submitting Identity, group, Action name (with group), a creation window that includes `created_since` and
 excludes `created_before`, and whether a policy allowed the request without an operator. A `field_mask` of `ActionRequest` paths keeps only those fields of
 each request, and always `id`; a path `ActionRequest` lacks fails `INVALID_ARGUMENT`. A caller confined to its own requests that names another Identity fails `PERMISSION_DENIED`. It is the
-Action Service's only Action. Mounted as a `grpc` group, it reads under the caller profile what that caller
-reads, and under the service profile every request, so the service profile's Action policy decides who may.
+Action Service's only Action. Callers read their own requests directly. The service profile
+can read every request, subject to the service profile's Action policy.
 
 ## MCP edge request path
 
@@ -462,7 +462,7 @@ so the earlier box's SVID never resolves against it.
 
 ## Session delegation Actions
 
-Unprofiled Actions and `caller_identity` profiles forward the recorded caller's exact Identity
+Previously admitted caller requests and caller-profile history waits forward the recorded Identity
 incarnation. The Action Service authenticates as the delegating actor and includes the effective
 Identity, Action request UUID and Execution UUID in the shared delegation envelope. The receivers
 check the live Identity and apply its resource permissions. A missing Identity UID or retained
@@ -476,14 +476,12 @@ as a precondition. Execution uses the same authority throughout. A refusal never
 another principal. Ambiguous mutation replies end as `execution_unknown` without replay.
 
 Reflection compiles annotated unary methods into bindings shared by discovery and dispatch.
-A group's `caller_profile_id` pins direct tools to caller authority. Its optional `service_profile_id`
-adds a choice for explicit requests. Per-Action profile allowlists replace these defaults. Policy
-discovery expands the caller-mode grant from the observed bindings, excluding hidden Actions.
-Discovery lists the
-allowed IDs. Submission rejects an explicit profile on an unprofiled Action, selects a sole allowed
-profile implicitly, and requires an explicit choice among multiple profiles. The request pins its
-profile at admission. Auto-approval matches the resolved mode for `caller_identity`, or the profile ID,
-Action and arguments together for listed Actions. A request with no matching rule waits for an operator
+Sampler and MCP Edge call those methods directly as the agent. Only an explicit
+`service_profile_id` selection can submit a new reflected Action. The worker retains
+`caller_profile_id` to execute outstanding requests against the original method and
+authority. Hand-written history waits still support both profiles. A service request
+must match the policy's profile ID, Action and arguments for automatic approval.
+A request with no matching rule waits for an operator
 unless the caller required a policy decision. The decision covers that request's Action, arguments
 and profile. Each receiver still enforces its grants at execution.
 
