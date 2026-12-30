@@ -7,8 +7,6 @@ import pytest
 
 from testing.git_repo import git, init_git_repo, ref_oid
 
-FAKE_COMMITTER = "Fake Publisher <publisher@example.invalid>"
-
 
 @dataclass(frozen=True)
 class SourceRepository:

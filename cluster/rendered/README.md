@@ -10,7 +10,8 @@ so that agents can later stop regenerating and committing manifests. Flux still 
 1. **Render**, on a BuildBuddy runner (`render.py`). It builds `//cluster/rendered:tree`
    for each commit: one tar of the hand-written files under `FLUX_SOURCE_ROOTS`
    (`cluster/cdk8s/manifest_roots.py`) with the synthesized files laid over them.
-2. **Publish**, on the GitHub runner (`publish.py`). It turns each tar into a commit.
+2. **Publish**, on the GitHub runner (`bb run //cluster/rendered:publish_bin`). It turns each
+   tar into a commit, authored by the `user.name` and `user.email` of the clone it is given.
 
 A Bazel glob stops at a package boundary, so every package with files under the roots
 calls `flux_source_files()` (`defs.bzl`) and the target lists each one.
