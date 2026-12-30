@@ -122,10 +122,19 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (SetEnvironmentIdentityResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Bind a stopped Environment to an existing acting Identity, or omit acting_identity_uid to unbind it. Its Volumes carry over, so the new Identity reads what the old one left. Sessions keep the Identity they were created with and their next command fails; create new Sessions as the new Identity. FAILED_PRECONDITION until the Environment is stopped. Repeating the current binding succeeds."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Only pool inventory is also available to operators through the browser.
-  rpc CreateStoragePool(CreateStoragePoolRequest) returns (CreateStoragePoolResponse);
+  rpc CreateStoragePool(CreateStoragePoolRequest) returns (CreateStoragePoolResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Create a storage pool that Volumes allocate from. After an uncertain result, retry with the same idempotency_key and identical arguments. ALREADY_EXISTS means the name or key belongs to a different pool."
+    };
+  }
   // Requires storage_pool read.
   rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse) {
     option (agentplane.proto.action) = {
@@ -141,8 +150,18 @@ service EnvironmentService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc UpdateStoragePool(UpdateStoragePoolRequest) returns (UpdateStoragePoolResponse);
-  rpc DeleteStoragePool(DeleteStoragePoolRequest) returns (DeleteStoragePoolResponse);
+  rpc UpdateStoragePool(UpdateStoragePoolRequest) returns (UpdateStoragePoolResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Change a storage pool's ceiling by UID. RESOURCE_EXHAUSTED when the ceiling is below what its Volumes already request. FAILED_PRECONDITION when the storage class differs from the pool's."
+    };
+  }
+  rpc DeleteStoragePool(DeleteStoragePoolRequest) returns (DeleteStoragePoolResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Retire an empty storage pool by UID. FAILED_PRECONDITION while any Volume still requests capacity from it. An absent pool counts as deleted."
+    };
+  }
   // Direct Environment or Volume managers only. Watch remains Environment manager only.
   rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse) {
     option (agentplane.proto.action) = {
@@ -265,9 +284,11 @@ message SetEnvironmentIdleSuspendRequest {
 message SetEnvironmentIdleSuspendResponse {}
 
 message SetEnvironmentIdentityRequest {
-  // Omit to clear the binding.
-  optional string acting_identity_uid = 6;
-  string environment_uid = 7;
+  optional string acting_identity_uid = 6 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "Omit to unbind."
+  ];
+  string environment_uid = 7 [(buf.validate.field).string.min_len = 1];
 }
 message SetEnvironmentIdentityResponse {}
 
@@ -738,14 +759,22 @@ enum EnvironmentPhase {
 }
 
 message KubernetesStoragePool {
-  string storage_class = 1;
+  string storage_class = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+  }];
 }
 
 message StoragePoolSpec {
   oneof backend {
+    option (buf.validate.oneof).required = true;
     KubernetesStoragePool kubernetes = 1;
   }
-  optional int64 ceiling_bytes = 2; // Absent means unlimited. Zero blocks allocations.
+  optional int64 ceiling_bytes = 2 [
+    (buf.validate.field).int64.gte = 0,
+    (agentplane.proto.agent_field_description) = "Total bytes the pool's Volumes may request, e.g. 1099511627776 for 1 TiB. Omit for no limit; 0 blocks new Volumes."
+  ];
 }
 
 message StoragePool {
@@ -756,9 +785,16 @@ message StoragePool {
 }
 
 message CreateStoragePoolRequest {
-  string name = 1;
-  StoragePoolSpec spec = 2;
-  string idempotency_key = 3;
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+  }];
+  StoragePoolSpec spec = 2 [(buf.validate.field).required = true];
+  string idempotency_key = 3 [
+    (buf.validate.field).string = {min_len: 1 max_bytes: 800},
+    (agentplane.proto.agent_field_description) = "A fresh UUID."
+  ];
 }
 message CreateStoragePoolResponse { StoragePool pool = 1; }
 message GetStoragePoolRequest {
@@ -775,11 +811,14 @@ message ListStoragePoolsResponse {
   string next_after_uid = 2;
 }
 message UpdateStoragePoolRequest {
-  string uid = 1;
-  StoragePoolSpec spec = 2; // Only the ceiling can change.
+  string uid = 1 [(buf.validate.field).string.uuid = true];
+  StoragePoolSpec spec = 2 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "The pool's current storage class with the new ceiling. Only the ceiling can change."
+  ];
 }
 message UpdateStoragePoolResponse { StoragePool pool = 1; }
-message DeleteStoragePoolRequest { string uid = 1; }
+message DeleteStoragePoolRequest { string uid = 1 [(buf.validate.field).string.uuid = true]; }
 message DeleteStoragePoolResponse {}
 
 // The claim name is derived from the UUID.

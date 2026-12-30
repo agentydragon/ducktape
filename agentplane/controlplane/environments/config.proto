@@ -208,6 +208,15 @@ message EnvironmentService {
     }
   }];
 
+  // Exact service SPIFFE IDs allowed to call SetEnvironmentIdentity on any Environment. This role
+  // grants no other management. Managers already have this permission.
+  repeated string identity_binders = 27 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
   // How long an Environment claim lasts. A pass renews it when it starts, so it must outlast that pass and the next renewal.
   google.protobuf.Duration environment_ownership_duration = 17 [
     (buf.validate.field).required = true,

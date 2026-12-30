@@ -98,6 +98,7 @@ go_test(
         "//agentplane/controlplane/environments/runtimeconfig",
         "//agentplane/controlplane/environments/testing/testscheme",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/auth/testing",
         "//agentplane/identity/credentials/registration",
         "//agentplane/identity/credentials/requester",
