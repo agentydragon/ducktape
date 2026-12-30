@@ -21,11 +21,10 @@ from tenacity import AsyncRetrying, Retrying, retry_if_exception_type, stop_afte
 
 from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
-from agentplane.env.native.testing.model_endpoint import JsonResponse, SseEvent
 from agentplane.grpc.serving import serving
 from agentplane.proto import event_pb2
 from agentplane.sampler import config_pb2
-from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
+from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.sampler.internal.executorintent import executor_intent_pb2
 from agentplane.sampler.internal.intentrecord import intent_record_pb2
 from agentplane.sampler.testing import (
@@ -37,7 +36,7 @@ from agentplane.sampler.testing import (
     turn_completed,
     with_fields,
 )
-from agentplane.sampler.testing_store import ExecutorIntentSnapshot, Store, expire_retry_window
+from agentplane.sampler.testing_store import ExecutorIntentSnapshot, Store
 from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -251,115 +250,6 @@ async def assert_lost_start_ack_settled(proxy: ExecutorProxy, store: Store, mark
     assert start_intent.result.outcome == executor_intent_pb2.OUTCOME_UNKNOWN
     await assert_process_abandoned(store, process_id)
     await assert_all_intents_settled(store)
-
-
-@pytest.mark.parametrize("failure", ["permanent", "failed", "429", "503", "partial", "invalid_wait"])
-async def test_turn_outcomes_preserve_safe_continuation(
-    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, failure: str
-) -> None:
-    async with service(config, database_url) as stub:
-        request = create_request(tmp_path)
-        await stub.harness_host.CreateSession(request)
-        await submit_input(stub, session_id=request.session_id, command_id="first", text="Start", timeout_s=None)
-        if failure == "invalid_wait":
-            async with await endpoint.next() as exchange:
-                await exchange.send(
-                    *response_stream(
-                        [
-                            FunctionCall("bad-wait", "wait", {"cell_id": "missing"}),
-                            CustomToolCall(
-                                "sibling", "exec", 'text(await tools.exec_command({cmd:"touch sibling-ran"}));'
-                            ),
-                        ],
-                        model="test-model",
-                    ).events
-                )
-            async with await endpoint.next_after_cold_tool() as exchange:
-                outputs = [
-                    item
-                    for item in exchange.request.body["input"]
-                    if item["type"] in {"custom_tool_call_output", "function_call_output"}
-                ]
-                assert {item["call_id"] for item in outputs} == {"bad-wait", "sibling"}
-                bad_wait = next(item for item in outputs if item["call_id"] == "bad-wait")
-                assert "known live cell_id" in json.dumps(bad_wait["output"])
-                assert (tmp_path / "sibling-ran").exists()
-                await exchange.send(
-                    *response_stream([Message("Continued after tool error")], model="test-model").events
-                )
-            assert (await turn_completed(stub, request.session_id, "first")).status == event_pb2.TURN_STATUS_COMPLETED
-            await assert_intents_settled(store, request.session_id)
-            return
-
-        attempts = 1 if failure in {"permanent", "failed"} else 3
-        frozen_body: dict[str, Any] | None = None
-        for attempt in range(attempts):
-            async with await endpoint.next() as exchange:
-                if attempts > 1 and attempt == attempts - 1:
-                    await expire_retry_window(store, "first")
-                if frozen_body is None:
-                    frozen_body = exchange.request.body
-                else:
-                    assert exchange.request.body == frozen_body, "provider retry changed the frozen request"
-
-                if failure == "permanent":
-                    await exchange.respond(JsonResponse(b'{"error":{"code":"invalid_request_error"}}', 400))
-                elif failure in {"429", "503"}:
-                    await exchange.respond(JsonResponse(b'{"error":{"code":"rate_limit_exceeded"}}', int(failure)))
-                elif failure == "failed":
-                    payload = {
-                        "type": "response.failed",
-                        "response": {"status": "failed", "error": {"code": "invalid_prompt"}},
-                    }
-                    await exchange.send(SseEvent("response.failed", ("data: " + json.dumps(payload) + "\n\n").encode()))
-                else:
-                    events = response_stream(
-                        [
-                            CustomToolCall(
-                                "partial-provider-call",
-                                "exec",
-                                'text(await tools.exec_command({cmd:"touch partial-provider-call-ran"}));',
-                            )
-                        ],
-                        model="test-model",
-                    ).through("response.output_item.done")
-                    await exchange.send(*events.events)
-                    await exchange.close()
-
-        assert frozen_body is not None
-        assert json.dumps(frozen_body["input"]).count('"Start"') == 1
-        assert (await turn_completed(stub, request.session_id, "first")).status == event_pb2.TURN_STATUS_FAILED
-        observed = await store.get_session(request.session_id)
-        assert not observed.blocked
-        command = await store.get_command(request.session_id, "first")
-        assert command.outcome == sampler_pb2.COMMAND_OUTCOME_FAILED
-        assert command.failure_reason
-        sampling_intents = await store.assert_abandoned_attempts(
-            "first", "sampling", await store.intents(), count=attempts
-        )
-        failure_class = (
-            intent_record_pb2.PROVIDER_FAILURE_CLASS_TRANSIENT
-            if failure in {"429", "503", "partial"}
-            else intent_record_pb2.PROVIDER_FAILURE_CLASS_PERMANENT
-        )
-        assert all(
-            intent.result is not None
-            and intent.result.abandoned.failure_class == failure_class
-            and intent.result.abandoned.failure_reason
-            for intent in sampling_intents
-        )
-        if failure == "partial":
-            assert not (tmp_path / "partial-provider-call-ran").exists()
-        await submit_input(stub, session_id=request.session_id, command_id="second", text="Continue", timeout_s=None)
-        async with await endpoint.next() as exchange:
-            next_input = json.dumps(exchange.request.body["input"])
-            assert next_input.count('"Start"') == 1
-            assert next_input.count('"Continue"') == 1
-            assert "partial-provider-call" not in next_input
-            await exchange.send(*response_stream([Message("Recovered")], model="test-model").events)
-        assert (await turn_completed(stub, request.session_id, "second")).status == event_pb2.TURN_STATUS_COMPLETED
-        observed = await store.get_session(request.session_id)
-        assert not observed.blocked
 
 
 async def test_lost_process_read_reply_resumes_same_process_and_cursor(

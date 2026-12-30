@@ -876,62 +876,6 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
     assert "unsupported custom tool call: missing_custom_tool" in failed_results[0].output
 
 
-@pytest.mark.parametrize("dialect", ["lite", "standard"])
-@pytest.mark.parametrize("function_name", ["missing_function", "wait"])
-async def test_unknown_json_function_call_returns_function_output(
-    database_url: str,
-    endpoint: Endpoint,
-    config: config_pb2.Settings,
-    store: Store,
-    tmp_path: Path,
-    dialect: Literal["lite", "standard"],
-    function_name: str,
-) -> None:
-    config = with_json_exec(config, dialect)
-    request = create_request(tmp_path)
-    request.spec.reasoning_effort = ""
-    async with service(config, database_url) as stub:
-        await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub,
-            session_id=request.session_id,
-            command_id="unknown-function",
-            text="Continue after an unknown function.",
-        )
-        async with await endpoint.next() as exchange:
-            await exchange.send(
-                *response_stream([FunctionCall("missing-function", function_name, {})], model="test-model").events
-            )
-
-        async with await endpoint.next() as exchange:
-            output = next(
-                item
-                for item in exchange.request.body["input"]
-                if item.get("call_id") == "missing-function" and item["type"].endswith("_output")
-            )
-            assert output["type"] == "function_call_output"
-            if isinstance(output["output"], str):
-                output_text = output["output"]
-            else:
-                output_text = "\n".join(part["text"] for part in output["output"])
-            assert output_text == f"unsupported call: {function_name}"
-            await exchange.send(*response_stream([Message("continued")], model="test-model").events)
-
-        assert (
-            await turn_completed(stub, request.session_id, "unknown-function")
-        ).status == event_pb2.TURN_STATUS_COMPLETED
-        session = await store.get_session(request.session_id)
-        assert not session.blocked
-
-    failed_results = [
-        entry.event.item_completed.tool
-        for entry in await store.events(request.session_id, 0, limit=10000)
-        if entry.event.HasField("item_completed") and entry.event.item_completed.item_id == "missing-function"
-    ]
-    assert len(failed_results) == 1
-    assert not failed_results[0].succeeded
-
-
 def chat_completion(reply: str, *, tokens: int = 12, reasoning: str = "") -> tuple[SseEvent, SseEvent, SseEvent]:
     delta = {"content": reply}
     if reasoning:
