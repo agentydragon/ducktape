@@ -62,31 +62,6 @@ py_test(
 )
 
 py_library(
-    name = "spend_page",
-    srcs = ["spend_page.py"],
-    visibility = ["//dashboard/frontend/spend:__pkg__"],
-    deps = [
-        ":spending",
-        ":transactions",
-        "//dashboard/aiquota:models",
-        "//dashboard/aiquota/render:view_model_lib",
-        "//devinfra/testing:output_writer",
-        "//finance/plaid/spend:allowance",
-        "//finance/plaid/spend:models",
-        "//finance/plaid/spend:pace_history_models",
-        "//finance/plaid/spend/testing:dashboard",
-        "//testing:asgi",
-        "//testing/frontend_visual:capture",
-        "//testing/frontend_visual:context",
-        "//util:playwright",
-        "@pypi//fastapi",
-        "@pypi//playwright",
-        "@pypi//pytest",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_library(
     name = "export_visual_data",
     srcs = ["export_visual_data.py"],
     deps = [
@@ -94,6 +69,8 @@ py_library(
         ":spending",
         ":sustainability",
         ":transactions",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:view_model_lib",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:pace_history_models",

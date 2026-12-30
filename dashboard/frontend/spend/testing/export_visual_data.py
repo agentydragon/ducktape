@@ -2,8 +2,11 @@
 
 import argparse
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
+from dashboard.aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
+from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.frontend.spend.testing import net_worth, spending, sustainability, transactions
 from finance.plaid.spend.allowance import PeriodId, TransactionPeriodId
 from finance.plaid.spend.models import SpendTransactionsView, SpendView
@@ -94,6 +97,14 @@ def spending_scenarios() -> dict[str, dict[str, object]]:
     }
 
 
+def quota_view() -> AllQuotasView:
+    """The AI quotas beside the Spend view on the overview, fetched when the suites' clock stands."""
+    now = datetime(2026, 10, 15, tzinfo=UTC)
+    window = QuotaWindow(used_percent=30, reset_seconds=9000, window_seconds=18000)
+    codex = ProviderFetch(fetched_at=now, result=FetchSuccess(windows=[window]))
+    return to_view(AllQuotas(fetched_at=now, providers=[ProviderQuota(provider="codex", last_output=codex)]), now)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -101,6 +112,7 @@ def main() -> None:
     for name, data in {
         "configuration": dashboard.configuration().model_dump(mode="json"),
         "net_worth": net_worth.history().model_dump(mode="json"),
+        "quota": quota_view().model_dump(mode="json"),
         "spending": spending_scenarios(),
         "sustainability": sustainability_scenarios(),
         "transactions": transaction_scenarios(),

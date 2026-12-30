@@ -20,6 +20,7 @@ typed_lint_sources(
 DATA = [
     "configuration",
     "net_worth",
+    "quota",
     "spending",
     "sustainability",
     "transactions",
@@ -37,6 +38,10 @@ genrule(
         name = name + "_json",
         srcs = [name + ".json"],
         tags = ["no-lint"],
+        visibility = [
+            ":__pkg__",
+            "//dashboard/frontend/visual:__pkg__",
+        ],
     )
     for name in DATA
 ]
@@ -59,6 +64,7 @@ ts_library(
     name = "page_checks",
     srcs = ["page_checks.ts"],
     tsconfig = TSCONFIG,
+    visibility = ["//dashboard/frontend/visual:__pkg__"],
     deps = [
         "//:node_modules/playwright",
         "//testing/frontend_visual:visual_page",
@@ -111,6 +117,7 @@ ts_library(
     name = "transactions_data",
     srcs = ["transactions_data.ts"],
     tsconfig = TSCONFIG,
+    visibility = ["//dashboard/frontend/visual:__pkg__"],
     deps = [
         ":transactions_json",
         "//dashboard/frontend/spend:schema",
@@ -139,6 +146,7 @@ ts_library(
     name = "spending_data",
     srcs = ["spending_data.ts"],
     tsconfig = TSCONFIG,
+    visibility = ["//dashboard/frontend/visual:__pkg__"],
     deps = [
         ":spending_json",
         "//dashboard/frontend/spend:schema",
