@@ -563,6 +563,7 @@ py_test(
         "//finance:calendar_months",
         "//finance/augur:conftest",
         "//finance/augur/model:historical_windows",
+        "//finance/augur/testing:source_bytes",
         "//finance/evidence:loading",
         "//finance/evidence:sources",
         "@pypi//numpy",

@@ -19,3 +19,12 @@ py_library(
     name = "property_lifecycle",
     srcs = ["property_lifecycle.py"],
 )
+
+py_library(
+    name = "source_bytes",
+    srcs = ["source_bytes.py"],
+    deps = [
+        "//finance/evidence:loading",
+        "//finance/evidence:sources",
+    ],
+)

@@ -9,6 +9,7 @@ import pytest
 import pytest_bazel
 
 from finance.augur.study.sbbi.long_term_corporate import reproduce
+from finance.augur.testing.source_bytes import counting_source_bytes
 from finance.calendar_months import month_starts
 from finance.evidence import loading, sources
 
@@ -20,14 +21,8 @@ def test_reproduction_reads_only_aaa_and_keeps_the_original_study_span(
     rows = "\n".join(f"{observed.isoformat()},6.0" for observed in months)
     (tmp_path / sources.FRED_AAA.output_filename).write_text(f"observation_date,AAA\n{rows}\n")
 
-    real_source_bytes = loading.source_bytes
     reads: list[sources.EvidenceSource] = []
-
-    def count_source_bytes(evidence_dir: Path, source: sources.EvidenceSource) -> bytes:
-        reads.append(source)
-        return real_source_bytes(evidence_dir, source)
-
-    monkeypatch.setattr(loading, "source_bytes", count_source_bytes)
+    monkeypatch.setattr(loading, "source_bytes", counting_source_bytes(reads))
     annual_returns = reproduce(tmp_path)
 
     assert reads == [sources.FRED_AAA]

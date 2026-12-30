@@ -139,6 +139,7 @@ py_test(
         "//finance:calendar_months",
         "//finance/augur:conftest",
         "//finance/augur:synthetic_months",
+        "//finance/augur/testing:source_bytes",
         "//finance/evidence:loading",
         "//finance/evidence:sources",
         "@pypi//numpy",

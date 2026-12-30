@@ -16,6 +16,7 @@ import pytest
 import pytest_bazel
 
 from finance.augur.model.historical_windows import MacroHistory, load_macro_history
+from finance.augur.testing.source_bytes import counting_source_bytes
 from finance.augur.x.models.macro_var import fit_macro_var, macro_state_path
 from finance.augur.x.models.structural_macro_fit import (
     LONG_RECORD_MACRO_SOURCES,
@@ -120,13 +121,7 @@ def test_long_var_uses_its_three_inputs_when_a_corporate_series_ends_early(
     previous_replay = load_macro_history(tmp_path)
     assert previous_replay.months[-1] == corporate_end
     reads: list[sources.EvidenceSource] = []
-    real_source_bytes = loading.source_bytes
-
-    def count_source_bytes(evidence_dir: Path, source: sources.EvidenceSource) -> bytes:
-        reads.append(source)
-        return real_source_bytes(evidence_dir, source)
-
-    monkeypatch.setattr(loading, "source_bytes", count_source_bytes)
+    monkeypatch.setattr(loading, "source_bytes", counting_source_bytes(reads))
     levels = load_long_record_macro_var_levels(tmp_path)
 
     assert set(reads) == set(LONG_RECORD_MACRO_SOURCES)
@@ -205,13 +200,7 @@ def test_fitted_artifact_contains_parameters_and_fit_reads_its_input_sources(
         monkeypatch.setattr(f"finance.augur.x.models.structural_macro_fit.{name}", lambda *_args, **_kwargs: fitted)
 
     reads: list[sources.EvidenceSource] = []
-    real_source_bytes = loading.source_bytes
-
-    def count_source_bytes(evidence_dir: Path, source: sources.EvidenceSource) -> bytes:
-        reads.append(source)
-        return real_source_bytes(evidence_dir, source)
-
-    monkeypatch.setattr(loading, "source_bytes", count_source_bytes)
+    monkeypatch.setattr(loading, "source_bytes", counting_source_bytes(reads))
     result = fit_structural_macro_defaults(tmp_path, macro_window=MacroFitWindow.LONG_RECORD_1926)
     expected_sources = (*LONG_RECORD_MACRO_SOURCES, sources.FRED_FEDFUNDS, sources.YAHOO_VFINX)
     assert set(reads) == set(expected_sources)

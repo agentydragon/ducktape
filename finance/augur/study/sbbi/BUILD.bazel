@@ -52,6 +52,7 @@ py_test(
         "//:conftest",
         "//finance:calendar_months",
         "//finance/augur:conftest",
+        "//finance/augur/testing:source_bytes",
         "//finance/evidence:loading",
         "//finance/evidence:sources",
         "@pypi//pytest",
