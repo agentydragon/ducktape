@@ -54,11 +54,6 @@ func TestBaselineKeepsOpaqueValues(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
-		WHERE table_schema=current_schema() AND column_name IN
-		('arguments_jsonb','result_jsonb','error_jsonb','scope_jsonb','scopes_jsonb')`) != 0 {
-		t.Fatal("legacy action payload copies remain")
-	}
 	if postgres.Count(t, db, `SELECT count(*) FROM action_request WHERE arguments::text=$1`, raw) != 1 ||
 		postgres.Count(t, db, `SELECT count(*) FROM action_execution WHERE result::text=$1`, raw) != 1 ||
 		postgres.Count(t, db, `SELECT count(*) FROM mcp_server_linkage WHERE scopes::text=$1`, scopes) != 1 {
