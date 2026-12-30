@@ -3,10 +3,12 @@
 Python cdk8s (`cluster/cdk8s/`) generates resources under two roots
 (`cluster/cdk8s/manifest_roots.py`), mirroring one sub-path layout. A Flux Kustomization
 directory every file of which is generated lives under `cluster/generated`. A directory
-holding any hand-written file lives under `cluster/k8s`, its generated files beside the
-hand-written ones; the exception is an `image-pins` Component, which may be a
-`cluster/k8s` directory of its own that a generated directory includes across the roots
-([the mixed-directory rule](cdk8s_remainder.md#mixed-directory-layout)). A directory is
+holding a hand-written file under `cluster/k8s` gets its generated files beside it there. A
+directory whose hand-written inputs have moved beside their generator keeps its
+`cluster/k8s` output path, so Flux's `spec.path` does not change; Git ignores the whole
+directory ([SOPS secrets](#sops-secrets-in-a-converted-directory)). The exception
+is an `image-pins` Component, which may be a `cluster/k8s` directory of its own
+that a generated directory includes across the roots ([the mixed-directory rule](cdk8s_remainder.md#mixed-directory-layout)). A directory is
 never split across the roots, and never nested inside another Kustomization's path or
 artifact copy in the other root. The Flux Kustomization graph is one generated chart at
 `cluster/k8s/flux/kustomizations.k8s.yaml`;
@@ -106,9 +108,12 @@ read arbitrary files from the repository. Inline values retain their types in tf
 
 ### SOPS secrets in a converted directory
 
-A `.sops.yaml` Secret stays hand-written (cdk8s has no key material) in the same
-directory: the generated `kustomization.yaml` lists it as a sibling resource
-(`write_directory(..., siblings=[...])`, agentplane's `Environment.extra_resources`), and
+A `.sops.yaml` Secret stays hand-written (cdk8s has no key material) beside its generator,
+as a `data` file of the generator's Bazel target. `generation.copy_source_file` copies the
+ciphertext into the output directory, and the generated `kustomization.yaml` lists it as a
+sibling resource (`write_directory(..., siblings=[copy_source_file(...)])`;
+`cluster/cdk8s/session_backup` is the instance). Older ones still sit in the output
+directory under `cluster/k8s`; move them when touching the component. Either way,
 that directory's object in the central Flux chart carries the `decryption:` block when any
 such file is listed; `flux_kustomization` derives it from the `RenderedDirectory`.
 `ExternalSecret` objects are generated outright; they carry only a pointer at a store key.

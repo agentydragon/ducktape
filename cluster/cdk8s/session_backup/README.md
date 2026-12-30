@@ -117,7 +117,7 @@ and historical snapshots if a desired database is absent from the selected manif
 The client Restic encryption passphrase is `restic_password`. Keep it separate from
 `restic_rest_password_<host>`, which authenticates to this server. The latter values
 are unique per host and match the bcrypt entries in
-`cluster/k8s/session-backup/rest-server-auth.sops.yaml`.
+`cluster/cdk8s/session_backup/rest-server-auth.sops.yaml`.
 
 ## Storage and recovery boundary
 
@@ -140,7 +140,7 @@ TODO: Consider a separate recovery copy of the Restic repository if needed.
 
 [Owner browser](https://ai-session-archive.allegedly.works) ·
 [Importer, retry and rebuild](../../../ai_session_archive/README.md) ·
-[Deployment](../../cdk8s/session_archive.py)
+[Deployment](../session_archive.py)
 
 - `ai-session-archive` depends on the backup server, CNPG, External Secrets,
   SSO providers and image automation. Backup can continue during an archive
@@ -149,7 +149,7 @@ TODO: Consider a separate recovery copy of the Restic repository if needed.
   Import `/.claude` and `/.codex`. Incomplete snapshots or failed files fail
   the Job for retry next cycle. Both importer and web pods run the importer
   image with `--migrate-database` under an advisory lock before startup.
-- [ArtifactGenerator](../../cdk8s/generate_manifests.py) copies encrypted
+- [ArtifactGenerator](../generate_manifests.py) copies encrypted
   `secrets/shared/session-backup.yaml`. Kustomize packages it under
   `session-backup.yaml` in `session-backup-importer-credentials`. Flux
   decrypts after the build. Each importer mounts the shared file, selects

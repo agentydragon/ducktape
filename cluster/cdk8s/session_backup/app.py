@@ -35,6 +35,7 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 NAME = NAMESPACE = "session-backup"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
+REST_SERVER_AUTH_FILE = "cluster/cdk8s/session_backup/rest-server-auth.sops.yaml"
 HOSTNAME = "ai-session-backups.allegedly.works"
 _HDD_CLAIM = "session-backup-data-hdd"
 REST_SERVER_AUTH_SECRET = "session-backup-rest-server-auth"

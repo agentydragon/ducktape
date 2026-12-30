@@ -143,7 +143,7 @@ def write_directory(
     `secret_generator` and `configurations` are `write_kustomization`'s.
 
     For a directory whose `kustomization.yaml` the generator owns: under `GENERATED_ROOT`, or
-    under `HAND_WRITTEN_ROOT` beside the hand-written files it names (a `.sops.yaml` sibling,
+    under `HAND_WRITTEN_ROOT` beside the hand-written files committed there (a `.sops.yaml` sibling,
     an `image-pins` Component, a generated ConfigMap's source file).
     Pass an already-built `app` when the Flux graph derives readiness from its charts;
     `chart_builders`, if any, add further charts to that same app before writing.
