@@ -16,13 +16,11 @@ spec:
     /cluster/*
     !/cluster/terraform
     # Every file()-family call in the root, wherever it sits: -target does not
-    # prune configuration evaluation. flux-system for
-    # null_resource.flux_bootstrap's triggers; the rest of cluster/k8s reads nothing.
-    !/cluster/k8s
-    /cluster/k8s/*
-    !/cluster/k8s/flux
-    /cluster/k8s/flux/*
-    !/cluster/k8s/flux/flux-system
+    # prune configuration evaluation. flux_bootstrap for
+    # null_resource.flux_bootstrap's triggers; the rest of cluster/cdk8s reads nothing.
+    !/cluster/cdk8s
+    /cluster/cdk8s/*
+    !/cluster/cdk8s/flux_bootstrap
     # module "wyrm2_image": `tofu init` installs every module block in the
     # config, whether or not -target keeps it in the plan graph.
     !/tf
