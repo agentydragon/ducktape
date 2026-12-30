@@ -91,7 +91,7 @@ This environment's Git-managed Action policy sets and standing `PolicyBinding`s 
 module (regenerate with `bb run //cluster/cdk8s:generate_manifests`). Each set is
 rendered as a `PolicySet` whose rules the egress proxy and the Action Service each read by
 type (`egress`, `action_auto_approve`), bound by `PolicyBinding`s. The generator parses every set with the Action Service's own models, so a
-spec the service would refuse fails generation and `//cluster/cdk8s:test_generate_manifests`.
+spec the service would refuse fails generation, and with it the render.
 
 ### Managed policy records
 

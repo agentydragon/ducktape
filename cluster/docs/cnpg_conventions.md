@@ -176,7 +176,8 @@ No roster here — it drifts. The SSOT is the `Cluster` manifests themselves;
 sweep them with:
 
 ```bash
-rg -l '^kind: Cluster$' cluster/k8s cluster/generated -g '*.yaml'
+bb run //cluster/cdk8s:generate_manifests
+rg -l --no-ignore '^kind: Cluster$' cluster/k8s cluster/generated -g '*.yaml'
 ```
 
 Live instance counts and bound PVCs can differ from the declared configuration

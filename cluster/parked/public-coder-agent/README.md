@@ -56,7 +56,7 @@ for this namespace. The old workflow calls the removed `nix-image.yml`.
 
 The [roster runner](../../../devinfra/ci/nix_images.py) runs `smoke` on the
 host with the built archive at `result`. Port the workflow's Docker wrapper
-so it extracts `openclaw.json5` from the [rendered config](app/app.k8s.yaml)
+so it extracts `openclaw.json5` from the [rendered config](https://github.com/agentydragon/ducktape/blob/rendered/cluster/parked/public-coder-agent/app/app.k8s.yaml)
 and mounts it alongside the [in-container script](ci/smoke-openclaw-image.sh).
 Publish and pin the fresh image. Ensure it contains the gRPC-capable
 `agentplane` CLI and verify `agentplane egress rules` through the sidecar.

@@ -11,7 +11,7 @@ packages the disk for the CPAP gateway, Agentplane and the BuildBuddy KVM worker
 - Publishing workflow: <../../.github/workflows/nix-images.yml>, from the roster in
   <../../devinfra/ci/nix_images.json>.
 - The [CPAP VM](../cdk8s/cpap_sync.py), [Agentplane VM template](../cdk8s/agentplane/environment_vm.py)
-  and [BuildBuddy worker pool](../k8s/buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml) select the images.
+  and [BuildBuddy worker pool](https://github.com/agentydragon/ducktape/blob/rendered/cluster/k8s/buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml) select the images.
   The [worker pool](../k8s/buildbuddy-kvm-worker/README.md) pins a qualified digest manually.
 
 The Agentplane VM attaches two: the guest root and a small read-only erofs disk with the

@@ -34,7 +34,7 @@ On adoption, `Synced=True` can precede `Ready` and checksum by one drift poll
    removing it. Recursive discovery can expose nested Workspaces to pruning.
    Check unchanged UIDs afterward.
 4. Retire tofu-controller, runner, RBAC and sources only after the last live
-   consumer leaves. Check [Flux references](../k8s/flux/kustomizations.k8s.yaml)
+   consumer leaves. Check [Flux references](https://github.com/agentydragon/ducktape/blob/rendered/cluster/k8s/flux/kustomizations.k8s.yaml)
    for shared Workspace artifacts (`authentik-tf`, `github-tf`) and the
    `litellm-keys-tf` credential before cleanup.
 

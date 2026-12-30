@@ -116,9 +116,6 @@ A changed payload string or ConfigMap hash is an expected resource diff to revie
 Ownership moves require the live protection/adoption
 procedure in AGENTS.md, including storage identities and traffic checks.
 
-Keep generated output committed while it gives reviewers useful diffs. An OCI delivery
-pipeline is a separate proposal requiring a concrete benefit.
-
 Delete each backlog item when its acceptance condition lands; retain necessary
 constraints beside the owning code/design. Completion means each remaining hand-written
 surface has an intentional owner and treatment, shared facts have one source, and

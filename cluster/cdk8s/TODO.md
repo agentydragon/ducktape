@@ -5,14 +5,6 @@ overlays and application payloads: [remainder backlog](../docs/cdk8s_remainder.m
 Remove entries when their acceptance conditions land; this is not a history of the
 conversion.
 
-## Rendered-branch dry run
-
-[The rendered-manifests pipeline](../rendered/README.md) renders `devel` and pull requests
-to branches Flux does not read yet. Its README lists what is left before Flux can read
-`rendered` and generated manifests can leave `devel`. The pull request diff compares
-rendered files; state what it cannot establish about substitutions, secrets, external
-sources and live readiness before relying on it in place of the committed diff.
-
 ## ESO store/consumer agreement
 
 The [rendered-tree check](../docs/cdk8s.md#sops-secrets-in-a-converted-directory) includes

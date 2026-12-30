@@ -6,13 +6,11 @@ identified as an existing boundary; they do not authorize a runtime ownership ch
 
 The conversion of ordinary active resources under `cluster/k8s` does not cover every
 deployment package, Kustomize overlay, embedded config string or application language.
-Inventory by writer and consumer, not extension. To refresh the hand-written candidates
+Inventory by writer and consumer, not extension. Generator output is not committed, so the tracked files are the hand-written candidates
 (including generated-by-other-tools files):
 
 ```bash
-git ls-files 'cluster/k8s/**' |
-  git check-attr --stdin linguist-generated |
-  awk -F ': ' '$3 != "true" {print $1}'
+git ls-files 'cluster/k8s/**'
 ```
 
 Exclude parked packages only when prioritizing active work, not when describing total

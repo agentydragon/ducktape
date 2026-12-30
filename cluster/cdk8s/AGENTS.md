@@ -1,7 +1,7 @@
 # cdk8s generators
 
 Design and conversion mechanics: <../docs/cdk8s.md>. Which directories are generated and
-how to regenerate: `cluster/AGENTS.md` § Generated manifests.
+how they reach the cluster: `cluster/AGENTS.md` § Generated manifests.
 
 ## Boundaries
 
@@ -93,7 +93,7 @@ how to regenerate: `cluster/AGENTS.md` § Generated manifests.
   ConfigMap values. Keep syntax required by the consumer, such as parser directives.
 - **What the generator knows, it renders** as a Python constant. Flux `postBuild`
   substitution is only for values only the cluster has: it costs a Kustomization plus a
-  `dependsOn` edge per consumer, and the committed manifests see only
+  `dependsOn` edge per consumer, and the rendered manifests see only
   `${VAR}`.
 - **Cluster-wide behavior is configured once where it runs; objects carry only
   exceptions.** Reloader runs [`autoReloadAll`](reloader.py). When a container reads a
@@ -186,7 +186,7 @@ node or pass its timing fields and predecessors.
 - **A directory's root is written once**: its module's `OUTPUT_DIR` (or e.g. `BASE_DIR`)
   is `f"{GENERATED_ROOT}/..."`, `f"{HAND_WRITTEN_ROOT}/..."` or `f"{PARKED_ROOT}/..."`
   (`manifest_roots.py`), and `generate_manifests.py` passes that constant. Moving roots is
-  that edit plus the committed files; `GENERATED_ROOT` iff the generator writes every
+  that edit plus any hand-written files; `GENERATED_ROOT` iff the generator writes every
   file in the directory.
 
 Worked edge, `monitoring-crds -> cpap-sync`:
