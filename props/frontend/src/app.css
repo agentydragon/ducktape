@@ -1,6 +1,7 @@
 @import "@mantine/core/styles.css";
 @import "@mantine/notifications/styles.css";
-@import "tailwindcss";
+/* Scan the whole frontend for class names, whichever package bundles this file. */
+@import "tailwindcss" source("..");
 @import "highlight.js/styles/github.css";
 
 :root {

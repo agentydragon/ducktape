@@ -1,13 +1,16 @@
 /**
  * Fixtures for the snapshot-detail scene: one snapshot's ground truth and its file tree.
  */
-export const snapshotDetail = {
+import type { ClustersListResponse, FileTreeResponse, SnapshotDetailResponse } from "../../src/lib/schema";
+
+export const snapshotDetail: SnapshotDetailResponse = {
   slug: "vuln-app-v1",
-  split: "valid" as const,
+  split: "valid",
   created_at: "2025-01-15T10:30:00Z",
   true_positives: [
     {
       tp_id: "weak-hash-algorithm",
+      created_at: "2025-01-15T10:30:00Z",
       rationale: "MD5 is cryptographically broken and should not be used for password hashing.",
       occurrences: [
         {
@@ -15,11 +18,13 @@ export const snapshotDetail = {
           note: "Direct MD5 usage for password hashing",
           locations: [{ file: "src/auth/login.py", start_line: 5, end_line: 7 }],
           critic_scopes_expected_to_recall: [["security", "cryptography"]],
+          match_file_restriction: null,
         },
       ],
     },
     {
       tp_id: "sql-injection",
+      created_at: "2025-01-15T10:30:00Z",
       rationale: "User input directly interpolated into SQL query without parameterization.",
       occurrences: [
         {
@@ -27,6 +32,7 @@ export const snapshotDetail = {
           note: "String formatting in SQL query",
           locations: [{ file: "src/db/queries.py", start_line: 12, end_line: 15 }],
           critic_scopes_expected_to_recall: [["security", "injection"]],
+          match_file_restriction: null,
         },
       ],
     },
@@ -34,6 +40,7 @@ export const snapshotDetail = {
   false_positives: [
     {
       fp_id: "hardcoded-expiry",
+      created_at: "2025-01-15T10:30:00Z",
       rationale: "Session expiry of 86400 seconds is a reasonable default.",
       occurrences: [
         {
@@ -41,13 +48,14 @@ export const snapshotDetail = {
           note: "Reasonable default, not a magic number",
           locations: [{ file: "src/auth/login.py", start_line: 19, end_line: 20 }],
           relevant_files: ["src/config/settings.py"],
+          match_file_restriction: null,
         },
       ],
     },
   ],
 };
 
-export const snapshotClusters = {
+export const snapshotClusters: ClustersListResponse = {
   clusters: [
     {
       cluster_id: "hashing-issues",
@@ -64,7 +72,7 @@ export const snapshotClusters = {
   ],
 };
 
-export const fileTree = {
+export const fileTree: FileTreeResponse = {
   tree: [
     {
       path: "src",
