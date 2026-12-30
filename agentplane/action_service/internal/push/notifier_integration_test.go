@@ -149,8 +149,14 @@ func TestEachPassPushesTheNewestChangeOnceRatherThanOnePushPerRequest(t *testing
 		d.deny(t, request)
 	}
 	reconcile(t, notifier)
-	if got, want := d.one(t, b), (message{Kind: "retract", ActionID: newest.ID.String()}); got != want {
-		t.Errorf("push %+v, want %+v", got, want)
+	d.none(t, b)
+	conn, err := d.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if shown, err := notifier.shown(t.Context(), conn, b.endpoint); err != nil || len(shown) != 0 {
+		t.Fatalf("shown after the last decision: %v, %v", shown, err)
 	}
 	reconcile(t, notifier)
 	d.none(t, b)

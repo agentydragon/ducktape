@@ -52,6 +52,23 @@ async function fetchPending(): Promise<ActionRequest[] | null> {
   return null;
 }
 
+async function closePending(revision: number): Promise<void> {
+  const notices = await self.registration.getNotifications({ tag: PENDING_TAG });
+  if (revision !== pendingRevision) return;
+  for (const notification of notices) notification.close();
+}
+
+async function dismissFromWatch(): Promise<void> {
+  // A slow tab may report an older snapshot. Recheck before invalidating an in-flight preview.
+  const revision = pendingRevision;
+  const pending = await fetchPending();
+  if (revision === pendingRevision && pending?.length === 0) await closePending(++pendingRevision);
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data === "agentplane-actions-empty") event.waitUntil(dismissFromWatch());
+});
+
 async function showPending(message: PushMessage): Promise<void> {
   // Push services can deliver pushes late, out of order, or collapsed, so the message only says
   // that something changed. Current authority decides what is shown; an expired session gets a
@@ -74,12 +91,8 @@ async function showPending(message: PushMessage): Promise<void> {
     return;
   }
   if (pending.length === 0) {
-    // Every push must show something, or Chrome shows its own "updated in the background" notice.
-    // A desktop banner may appear before close() takes effect.
-    await self.registration.showNotification("No Actions waiting", { tag: PENDING_TAG, silent: true });
-    const notices = await self.registration.getNotifications({ tag: PENDING_TAG });
-    if (revision !== pendingRevision) return;
-    for (const notification of notices) notification.close();
+    // An already queued push can arrive after the last decision.
+    await closePending(revision);
     return;
   }
 

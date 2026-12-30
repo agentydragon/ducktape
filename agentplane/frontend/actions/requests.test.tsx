@@ -270,6 +270,31 @@ describe("ActionRequests", () => {
     expect(card(first).querySelector('[role="alert"]')?.textContent).toContain("test decision refused");
   });
 
+  it("signals the worker only after the pending watch confirms the last decision", async () => {
+    const postMessage = vi.fn();
+    const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { controller: { postMessage } } });
+    try {
+      await mount(<ActionRequests />);
+      expect(postMessage).not.toHaveBeenCalled();
+      await sendActionRequests([request(ActionState.DECISION_PENDING, 1), request(ActionState.DECISION_PENDING, 2)]);
+      for (const id of [1, 2]) {
+        expect(postMessage).not.toHaveBeenCalled();
+        await act(async () =>
+          requestWatch.current!.send(
+            create(WatchActionRequestsResponseSchema, {
+              frame: { case: "upsert", value: request(ActionState.DENIED, id) },
+            })
+          )
+        );
+      }
+      expect(postMessage).toHaveBeenCalledWith("agentplane-actions-empty");
+    } finally {
+      if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+      else Reflect.deleteProperty(navigator, "serviceWorker");
+    }
+  });
+
   it("renders server-pushed pending state without requests of its own and closes the stream", async () => {
     const container = await mount(<ActionRequests />);
     expect(container.querySelector('[aria-label="Waiting for Actions"]')).not.toBeNull();
