@@ -831,7 +831,7 @@ flowchart LR
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     SERVICE_CALLER_METHOD_MAP -. related service grants for both authorities .-> ACTION_GRPC_BRIDGE_THIN
-    AGENT_RPC_WATCH_HEALTH[Candidate: inspect provider health for one watch]
+    AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -1038,9 +1038,9 @@ database and the role is dropped.
 Start with the [prioritized RPC inventory](agent_rpc_actions.md). Existing delegated groups can
 proceed independently of the bridge refactor.
 
-- **`AGENT_RPC_WATCH_HEALTH` · P0 candidate.** Let the inbox owner request provider diagnostics
-  for one watch via `GetSubscription`. Distinguish missing status, a current error and recovery
-  without changing the renewal version. Verify isolation between Identities.
+- **`AGENT_RPC_WATCH_HEALTH` · staging check.** As an inbox owner, use the
+  [single-watch Action](../subscriptions/docs/agents/subscriptions.md) to read an active watch's
+  `provider_status` after the provider reports. Verify that a different Identity cannot read it.
 
 ### `PAGE_TITLE_BAR` — one title bar layout across pages
 
