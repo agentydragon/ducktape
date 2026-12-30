@@ -8,11 +8,11 @@ of model context, History and Session lifetimes. [Staging workload and database]
 `AGENTPLANE_THREAD_SERVICE_DATABASE_URL`. Startup and `--migrate-only` use the same embedded
 Goose migrations. The serving SVID is `spiffe://agentplane/threads`. The app SVID represents
 the operator and alone can create Threads and revoke membership. Workload SVIDs resolve through
-PolicyService. Actions can delegate an exact live Identity for the four participation methods.
+PolicyService. Actions can delegate an exact live Identity for the five participation methods.
 A Thread has at most one agent Identity. All its Sessions share authorship and edit rights.
 The [staging Action group](../../cluster/cdk8s/agentplane/staging.py) uses `caller_identity`.
-[Actions](../action_service/threads/executor.go) expose `read_thread`, `read_message`,
-`post_message` and `edit_message`. The Action request ID gives writes a retry key.
+[Actions](api/threads.proto) expose `ListThreads`, `ReadThread`, `ReadThreadMessage`,
+`PostThreadMessage` and `EditThreadMessage`. Writes take an `idempotency_key` from the caller.
 [Action provenance](../proto/delegation.proto) identifies the request and execution, without proving
 which Session authored the message.
 

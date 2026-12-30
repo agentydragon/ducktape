@@ -36,16 +36,17 @@ change height. See the [scrolling review scenes](../AGENTS.md#scrolling-review-s
 
 ## Existing coverage
 
-These Playwright targets exercise the production frontend. Replication and live updates use the
-real backend. Finished command layout uses deterministic fixtures.
+These Playwright targets exercise the production frontend. The `app/browser` targets use the real
+backend. The `visual` targets use deterministic fixtures.
 
-- [`//agentplane/app/browser:test_session_browser`](../../app/browser/test_session_browser.py) checks
-  switching to the tail, disengaging and resuming follow (desktop and phone, normal and raw),
+- [`//agentplane/frontend/sessions/visual:visual_live_history_test`](visual/live_history.test.ts) checks
+  following the tail until the reader scrolls up (desktop and phone),
   and jumping back to a live tail after scrolling up or opening a row. It covers a streaming message
   taller than the viewport on both devices, expanding streaming output, resize above an upward
-  gesture, a small upward scroll during streaming, and text still loading. The tall unsent-message
-  case scrolls beyond the last visible row while a message arrives above the reader. Also check
-  lazy chronological debug pagination.
+  gesture and a small upward scroll during streaming. The tall unsent-message
+  case scrolls beyond the last visible row while a message arrives above the reader.
+- [`//agentplane/app/browser:test_session_observation_browser`](../../app/browser/test_session_observation_browser.py)
+  checks lazy chronological debug pagination.
 - [`//agentplane/app/browser:test_session_window_browser`](../../app/browser/test_session_window_browser.py)
   checks eager loading, short sessions without extra requests or scrollbars, and a growing tail while
   reading earlier pages. Exercise older pages arriving mid-gesture, continuous scrolling across a
