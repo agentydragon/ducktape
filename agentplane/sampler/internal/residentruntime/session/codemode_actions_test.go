@@ -390,8 +390,8 @@ func TestDirectToolBeforeActionWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := def.InputSchema.Properties["execution_profile_id"]; ok {
-		t.Fatal("offered a profile before the Actions watch")
+	if !strings.Contains(def.Description, "arguments") || strings.Contains(def.Description, "execution_profile_id") {
+		t.Fatalf("unexpected direct tool schema before the Actions watch: %s", def.Description)
 	}
 	args, profile, err := actionSubmission(action, json.RawMessage(`{"arguments":{"key":"one"}}`))
 	if err != nil || profile != nil || args.GetFields()["key"].GetStringValue() != "one" {
