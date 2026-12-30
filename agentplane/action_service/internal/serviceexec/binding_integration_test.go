@@ -65,7 +65,7 @@ func (r *rollout) FindDescriptorByName(name protoreflect.FullName) (protoreflect
 }
 
 func TestReflectedActions(t *testing.T) {
-	linked := serviceexec.Local(&catalogpb.CatalogService_ServiceDesc)
+	linked := test.Local(&catalogpb.CatalogService_ServiceDesc)
 	file := protodesc.ToFileDescriptorProto(linked.ParentFile())
 	svc := file.Service[linked.Index()]
 	i := linked.Methods().ByName("PutItem").Index()
@@ -230,7 +230,7 @@ func TestReflectedActions(t *testing.T) {
 }
 
 func TestMissingActionDescription(t *testing.T) {
-	linked := serviceexec.Local(&catalogpb.CatalogService_ServiceDesc)
+	linked := test.Local(&catalogpb.CatalogService_ServiceDesc)
 	file := protodesc.ToFileDescriptorProto(linked.ParentFile())
 	method := file.Service[linked.Index()].Method[linked.Methods().ByName("ReadItem").Index()]
 	proto.SetExtension(method.Options, actionpb.E_Action, &actionpb.Action{Effect: actionpb.Action_EFFECT_READ})

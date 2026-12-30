@@ -17,18 +17,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
-
-// Local resolves a linked descriptor for offline validation and bootstrap.
-func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
-	d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(api.ServiceName))
-	if err != nil {
-		panic(err)
-	}
-	return d.(protoreflect.ServiceDescriptor)
-}
 
 // AddUnaryMethods registers just the annotated unary RPCs of a reflected service.
 func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, budget time.Duration) error {
