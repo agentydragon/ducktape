@@ -6,57 +6,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { deferred } from "../../../util/frontend/testing/deferred";
 import type { SpendTransactionsView, SpendView } from "./schema";
 import { streamObservedAt, useEventStream } from "../event_stream";
+import { fakeEventSource, type FakeEventSource } from "../testing/event_source";
 import { useSpendData } from "./use_spend_data";
 import type { SpendTab, TransactionPeriodId } from "./types";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-class TestEventSource {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSED = 2;
-
-  static instances: TestEventSource[] = [];
-
-  readyState = TestEventSource.CONNECTING;
-  onopen: ((event: Event) => void) | null = null;
-  onerror: ((event: Event) => void) | null = null;
-  closed = false;
-  private listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
-
-  constructor(readonly url: string) {
-    TestEventSource.instances.push(this);
-  }
-
-  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
-    const listeners = this.listeners.get(type) ?? new Set<EventListenerOrEventListenerObject>();
-    listeners.add(listener);
-    this.listeners.set(type, listeners);
-  }
-
-  close(): void {
-    this.closed = true;
-    this.readyState = TestEventSource.CLOSED;
-  }
-
-  open(): void {
-    this.readyState = TestEventSource.OPEN;
-    this.onopen?.(new Event("open"));
-  }
-
-  failWhileConnecting(): void {
-    this.readyState = TestEventSource.CONNECTING;
-    this.onerror?.(new Event("error"));
-  }
-
-  send(type: "view" | "health", value: unknown): void {
-    const event = new MessageEvent(type, { data: typeof value === "string" ? value : JSON.stringify(value) });
-    for (const listener of this.listeners.get(type) ?? []) {
-      if (typeof listener === "function") listener(event);
-      else listener.handleEvent(event);
-    }
-  }
-}
+let streams: FakeEventSource[] = [];
 
 interface ProbeProps {
   activeTab: SpendTab;
@@ -129,8 +85,11 @@ function outputText(): string {
 }
 
 beforeEach(() => {
-  TestEventSource.instances = [];
-  vi.stubGlobal("EventSource", TestEventSource);
+  streams = [];
+  vi.stubGlobal(
+    "EventSource",
+    fakeEventSource((source) => streams.push(source))
+  );
 });
 
 afterEach(async () => {
@@ -141,14 +100,14 @@ afterEach(async () => {
 
 it("returns to live state when the EventSource reconnects and delivers a view", async () => {
   await mount("sustainability", "rolling_30d");
-  const stream = TestEventSource.instances[0];
+  const stream = streams[0];
   if (!stream) throw new Error("EventSource was not created");
 
   stream.open();
-  await act(async () => stream.send("view", "{"));
+  await act(async () => stream.dispatchEvent(new MessageEvent("view", { data: "{" })));
   expect(outputText()).not.toContain("|no-error|");
 
-  await act(async () => stream.failWhileConnecting());
+  await act(async () => stream.interrupt());
   expect(outputText()).toMatch(/^Reconnecting to spend updates\|/);
 
   await act(async () => {
@@ -160,7 +119,7 @@ it("returns to live state when the EventSource reconnects and delivers a view", 
 
 it("keeps the retained reading through reconnect until another view replaces it", async () => {
   await mount("spending", "rolling_30d");
-  const stream = TestEventSource.instances[0]!;
+  const stream = streams[0]!;
   const observed = () => container.querySelector("output")?.dataset.observed;
   const earlier = "2025-12-31T23:00:00Z";
   const health = { status: "healthy", freshness: "current", detail: "", observed_at: earlier };
@@ -170,7 +129,7 @@ it("keeps the retained reading through reconnect until another view replaces it"
     stream.send("health", health);
   });
   expect(observed()).toBe(earlier);
-  act(() => stream.failWhileConnecting());
+  act(() => stream.interrupt());
   expect(outputText()).toContain("Reconnecting");
   expect(observed()).toBe(earlier);
   act(() => stream.open());

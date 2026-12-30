@@ -22,6 +22,7 @@ ts_visual_suite(
         "//:node_modules/react-dom",
         "//:node_modules/react-router",
         "//dashboard/frontend:dashboard",
+        "//dashboard/frontend:event_source_test_utils",
         "//dashboard/frontend:event_stream",
         "//dashboard/frontend/spend/visual:page_checks",
         "//dashboard/frontend/spend/visual:quota_json",

@@ -314,23 +314,26 @@ def checkout(runfiles: Runfiles) -> Path:
     return Path(str(runfiles.root() / "ducktape/MODULE.bazel")).parent
 
 
-def test_generated_tree_matches_committed_snapshot(generated: Path, checkout: Path) -> None:
+def test_committed_generated_files_match_the_generator(generated: Path, checkout: Path) -> None:
+    """Generated output need not be committed: Flux deploys CI's render (cluster/rendered/README.md).
+    A file that is committed all the same has a reader in the checkout, so it must not go stale."""
     generated_files = _files(generated)
-    missing: list[str] = []
     stale: list[str] = []
     patch: list[str] = []
     for relative in sorted(generated_files):
         committed_path = checkout / relative
-        before = committed_path.read_text(newline="") if committed_path.is_file() else None
+        if not committed_path.is_file():
+            continue
+        before = committed_path.read_text(newline="")
         after = (generated / relative).read_text(newline="")
         if before == after:
             continue
-        (missing if before is None else stale).append(relative)
+        stale.append(relative)
         patch.extend(
             unified_diff(
-                (before or "").splitlines(keepends=True),
+                before.splitlines(keepends=True),
                 after.splitlines(keepends=True),
-                fromfile="/dev/null" if before is None else f"a/{relative}",
+                fromfile=f"a/{relative}",
                 tofile=f"b/{relative}",
             )
         )
@@ -342,8 +345,6 @@ def test_generated_tree_matches_committed_snapshot(generated: Path, checkout: Pa
     extra = sorted(committed - generated_files)
 
     failures = []
-    if missing:
-        failures.append(f"Generated but not committed ({_REGENERATE}):\n" + "\n".join(missing))
     if stale:
         failures.append(f"Stale ({_REGENERATE}):\n" + "\n".join(stale))
     if extra:

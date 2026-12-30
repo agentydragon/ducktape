@@ -126,7 +126,8 @@ class EnvironmentServiceProcess:
     ) -> None:
         """Wait until `client` reaches the Environment Runtime through both proxies: HarnessHost through the Runtime
         Gateway and EnvironmentRuntime through this peer. Each opens its own Runtime watch, so one answering does
-        not mean the other can."""
+        not mean the other can. An attempt that outlives `client`'s per-call deadline is retried like UNAVAILABLE:
+        `timeout_s` bounds the wait, and a stalled CI executor can hold a fresh connection past the per-call one."""
         destination = environment.destination
         runner = client.runner(destination)
         deadline = asyncio.get_running_loop().time() + timeout_s
@@ -140,9 +141,14 @@ class EnvironmentServiceProcess:
             except ServiceError as error:
                 if error.code not in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.ABORTED):
                     raise
+                last_error: Exception = error
+            except TimeoutError as error:
+                last_error = error
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
-                raise TimeoutError(f"Runtime proxy did not connect to Environment {destination.target.name}")
+                raise TimeoutError(
+                    f"Runtime proxy did not connect to Environment {destination.target.uid}"
+                ) from last_error
             await asyncio.sleep(min(0.05, remaining))
 
 
