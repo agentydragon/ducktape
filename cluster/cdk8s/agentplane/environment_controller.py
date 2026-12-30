@@ -310,6 +310,7 @@ def mount_settings(
             else None
         ),
         storage_pool_writers=sorted(env.storage_pool_writers),
+        identity_binders=sorted(env.identity_binders),
     )
     environments_settings = config_pb2.Settings(
         environment_service=serving,

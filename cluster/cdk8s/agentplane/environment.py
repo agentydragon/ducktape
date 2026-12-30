@@ -312,6 +312,7 @@ class Environment:
     # The shortest idle suspend duration EnvironmentService accepts.
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     storage_pool_writers: frozenset[str] = frozenset()
+    identity_binders: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()
     # Services trusted to authorize any supplied Volumes before creation.
