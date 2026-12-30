@@ -135,8 +135,16 @@ including evidence that already exists:
 - Sessions with the same Agentplane Identity can read each other's requests. `agentplane actions requests` lists them;
   the MCP tools have no list, only `get_action_result` by ID or key.
 - Other Identities' requests are in the `actions` database of the `postgres` cluster in `agentplane-staging`, tables
-  `action_request` and `action_execution`. Reading it is itself a `pods_exec` request. Select only IDs, times, titles
-  and namespaces first, then the results you need.
+  `action_request` and `action_execution`. Reading it is itself a `pods_exec` request. List titles first, then ask
+  for only the `arguments` and `result` you need:
+
+  ```sql
+  SELECT r.id, e.completed_at, r.state, r.arguments->>'namespace' AS namespace, r.title
+  FROM action_request r LEFT JOIN action_execution e ON e.request_id = r.id
+  WHERE r.action_group = 'kubernetes_admin' AND r.action_name = 'pods_exec'
+    AND r.arguments->>'command' LIKE '%psql%'
+  ORDER BY r.created_at DESC LIMIT 50
+  ```
 
 Past results are dated by `completed_at`. A series shows a trend. A count of zero stays valid only if nothing could write
 the old form after it; "rows exist" or a failed count from before the cut proves nothing now.
