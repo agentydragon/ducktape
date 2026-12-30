@@ -86,8 +86,7 @@ against older filename-based bundle and pointer namespaces.
 
 Any Bazel flag change gives the candidate a new configuration ID. The review still
 compares its screenshots, and warns when a changed target's baseline used another
-configuration, because the settings themselves may have changed the image. It doesn't
-warn when CI repeated some tests, because `--runs_per_test` alone changes the ID. The opaque
+configuration, because the settings themselves may have changed the image. The opaque
 ID is execution provenance, not part of a screenshot's identity. A candidate whose
 configuration is missing or ambiguous is not compared.
 
