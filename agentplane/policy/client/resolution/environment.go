@@ -10,12 +10,13 @@ import (
 
 // CheckEnvironment accepts names for bound identities only before the writer pins them.
 func CheckEnvironment(rule *resourcepb.EnvironmentAccess, allowNames bool) error {
-	if len(rule.GetOperations()) == 0 || len(rule.GetOperations()) > 3 {
-		return errors.New("operations must contain read, resume, or bind_session")
+	if len(rule.GetOperations()) == 0 || len(rule.GetOperations()) > 4 {
+		return errors.New("operations must contain read, resume, bind_session or suspend")
 	}
 	for i, op := range rule.Operations {
 		switch op {
-		case resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION:
+		case resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION,
+			resourcepb.EnvironmentAccess_OPERATION_SUSPEND:
 		default:
 			return fmt.Errorf("unsupported operation %v", op)
 		}

@@ -103,6 +103,10 @@ service EnvironmentService {
   // budget and reserves that generation's attempt before calling. Explicit resume is ResumeEnvironment.
   rpc WakeEnvironment(WakeEnvironmentRequest) returns (WakeEnvironmentResponse);
   rpc SuspendEnvironment(SuspendEnvironmentRequest) returns (SuspendEnvironmentResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Request that an Environment stop. Its Runtime closes admission and seals its Sessions' journals before it stops. Acceptance does not mean it has stopped: read its operating mode with environments__GetEnvironment. Resume it with environments__ResumeEnvironment."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {
@@ -113,9 +117,17 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (SetEnvironmentWakeOnSendResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Choose whether an incoming message may resume this Environment after it is suspended."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentIdleSuspend(SetEnvironmentIdleSuspendRequest) returns (SetEnvironmentIdleSuspendResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Set how long this Environment may sit idle before it is suspended automatically, or turn automatic suspension off."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (SetEnvironmentIdentityResponse) {
@@ -259,7 +271,7 @@ message CreateEnvironmentResponse {
 }
 
 message SuspendEnvironmentRequest {
-  string environment_uid = 3;
+  string environment_uid = 3 [(buf.validate.field).string.uuid = true];
 }
 message SuspendEnvironmentResponse {}
 message DeleteEnvironmentRequest {
@@ -269,14 +281,14 @@ message DeleteEnvironmentRequest {
 message DeleteEnvironmentResponse {}
 
 message SetEnvironmentWakeOnSendRequest {
-  bool wake_on_send = 2;
-  string environment_uid = 4;
+  bool wake_on_send = 2 [(agentplane.proto.agent_field_description) = "Whether an incoming message may resume this Environment after suspension."];
+  string environment_uid = 4 [(buf.validate.field).string.uuid = true];
 }
 message SetEnvironmentWakeOnSendResponse {}
 
 message SetEnvironmentIdleSuspendRequest {
-  google.protobuf.Duration idle_suspend_after = 2;
-  string environment_uid = 4;
+  google.protobuf.Duration idle_suspend_after = 2 [(agentplane.proto.agent_field_description) = "Idle time before suspension, in seconds such as 1800s. Omit to turn automatic suspension off."];
+  string environment_uid = 4 [(buf.validate.field).string.uuid = true];
 }
 message SetEnvironmentIdleSuspendResponse {}
 

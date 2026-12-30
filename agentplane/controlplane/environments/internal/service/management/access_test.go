@@ -123,13 +123,16 @@ func (r faultyRecords) WriteSpec(ctx context.Context, environment *environmentap
 func newAccess(t *testing.T, environments ...*environmentapi.Environment) (*Access, environmentRows) {
 	t.Helper()
 	rows := newEnvironmentRows(t, environments...)
-	return accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}), rows
+	return accessOver(t, rows, rows.records()), rows
 }
 
 // accessOver is Access through records, as actor, with the Identity "agent" live.
-func accessOver(t *testing.T, rows environmentRows, records Records, actor Actor) *Access {
+// appCreator records the creation receipts of these tests.
+var appCreator = Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}
+
+func accessOver(t *testing.T, rows environmentRows, records Records) *Access {
 	t.Helper()
-	access, err := New(namespace, records, agentView(t), environmentclaims.Disabled(), actor, time.Minute)
+	access, err := New(namespace, records, agentView(t), environmentclaims.Disabled(), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +157,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 		IdleSuspendAfter: durationpb.New(time.Minute),
 	}
 	setCreateIdentityUID(t, access, request)
-	created, err := access.Create(context.Background(), request)
+	created, err := access.Create(context.Background(), appCreator, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,12 +173,11 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if stored.Preset == nil || *stored.Preset != preset || len(stored.Labels) != 0 || stored.Annotations[environmentapi.CreateIntentAnnotation] != "" {
 		t.Fatalf("stored metadata = %#v", stored)
 	}
-	retry, err := access.Create(context.Background(), request)
+	retry, err := access.Create(context.Background(), appCreator, request)
 	if err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("same Create retry = %#v, %v", retry, err)
 	}
-	otherCaller := accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/github-observer"})
-	if _, err := otherCaller.Create(context.Background(), request); !isConflict(err) {
+	if _, err := access.Create(context.Background(), Actor{ServiceSPIFFEID: "spiffe://agentplane/github-observer"}, request); !isConflict(err) {
 		t.Fatalf("different caller adopted name: %v", err)
 	}
 }
@@ -184,26 +186,26 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	rows := newEnvironmentRows(t)
 	policy := policyservicetesting.New(t, namespace, peertls.EnvironmentControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
-	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
+	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), ActingIdentityUid: identity.UID,
 	}
-	created, err := access.Create(t.Context(), request)
+	created, err := access.Create(t.Context(), appCreator, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy.DeleteIdentityAndWait(t, identity)
-	if retry, err := access.Create(t.Context(), request); err != nil || retry.GetUid() != created.GetUid() {
+	if retry, err := access.Create(t.Context(), appCreator, request); err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("retry with the original immutable receipt = %#v, %v; want UID %s", retry, err, created.GetUid())
 	}
 
 	successor := policy.CreateIdentityAndWait(t, identity.Name)
 	rebound := proto.CloneOf(request)
 	rebound.ActingIdentityUid = successor.UID
-	if _, err := access.Create(t.Context(), rebound); !isConflict(err) {
+	if _, err := access.Create(t.Context(), appCreator, rebound); !isConflict(err) {
 		t.Fatalf("same-name successor adopted the original create receipt: %v", err)
 	}
 }
@@ -212,12 +214,12 @@ func TestCreateRejectsAMissingIdentityAndInvalidRequests(t *testing.T) {
 	access, _ := newAccess(t)
 	spec := recordstoretesting.PodSpec(uuid.NewString(), uuid.NewString())
 	for _, tc := range []struct{ identity, uid string }{{"", ""}, {"missing-agent", "missing-uid"}} {
-		_, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "no-identity", Spec: spec, ActingIdentityUid: tc.uid})
+		_, err := access.Create(context.Background(), appCreator, &environmentpb.CreateEnvironmentRequest{Name: "no-identity", Spec: spec, ActingIdentityUid: tc.uid})
 		if !isInvalid(err) {
 			t.Fatalf("Create naming Identity %q = %v, want InvalidEnvironmentError", tc.identity, err)
 		}
 	}
-	if _, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "missing-uid", Spec: spec}); !isInvalid(err) {
+	if _, err := access.Create(context.Background(), appCreator, &environmentpb.CreateEnvironmentRequest{Name: "missing-uid", Spec: spec}); !isInvalid(err) {
 		t.Fatalf("Create without the selected Identity UID = %v, want InvalidEnvironmentError", err)
 	}
 	emptyPreset := ""
@@ -230,7 +232,7 @@ func TestCreateRejectsAMissingIdentityAndInvalidRequests(t *testing.T) {
 		{Name: "unicode-preset", Spec: spec, Preset: &nonASCIIPreset},
 	} {
 		setCreateIdentityUID(t, access, request)
-		if _, err := access.Create(context.Background(), request); !isInvalid(err) {
+		if _, err := access.Create(context.Background(), appCreator, request); !isInvalid(err) {
 			t.Errorf("Create(%q) = %v, want InvalidEnvironmentError", request.GetName(), err)
 		}
 	}
@@ -346,7 +348,7 @@ func TestSpecWriteConflictRetriesAndRechecksUID(t *testing.T) {
 			return rows.store.WriteSpec(ctx, current)
 		}
 		return nil
-	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	}})
 	if err := access.SetWakeOnSend(context.Background(), "replaceable", environmentUID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +364,7 @@ func TestSpecWriteConflictRetriesAndRechecksUID(t *testing.T) {
 			rows.replace(t, "replaceable")
 		}
 		return nil
-	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	}})
 	if err := access.SetWakeOnSend(context.Background(), "replaceable", environmentUID, true); !isNotFound(err) {
 		t.Fatalf("mutation crossed a same-name UID replacement: %v", err)
 	}
@@ -387,7 +389,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 		}
 		return nil
 	}}
-	access, err := New(namespace, records, policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, time.Minute)
+	access, err := New(namespace, records, policy.View(), environmentclaims.Disabled(), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,20 +425,20 @@ func TestRetiredLaunchFieldOnlyRecoversAnExactReceipt(t *testing.T) {
 	// Old CreateEnvironmentRequest field 7, a length-delimited script.
 	script := []byte{0x3a, 0x01, ':'}
 	legacy.ProtoReflect().SetUnknown(script)
-	if _, err := access.Create(t.Context(), legacy); !isInvalid(err) {
+	if _, err := access.Create(t.Context(), appCreator, legacy); !isInvalid(err) {
 		t.Fatalf("new launch with retired field: %v", err)
 	}
-	created, err := access.Create(t.Context(), request)
+	created, err := access.Create(t.Context(), appCreator, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rows.db.ExecContext(t.Context(), "UPDATE environment_create_receipt SET request_proto=request_proto || $1::bytea WHERE environment_uid=$2", script, created.GetUid()); err != nil {
 		t.Fatal(err)
 	}
-	if retry, err := access.Create(t.Context(), legacy); err != nil || retry.GetUid() != created.GetUid() {
+	if retry, err := access.Create(t.Context(), appCreator, legacy); err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("legacy retry = %v, %v", retry, err)
 	}
-	if _, err := access.Create(t.Context(), request); !isConflict(err) {
+	if _, err := access.Create(t.Context(), appCreator, request); !isConflict(err) {
 		t.Fatalf("adopted a different launch: %v", err)
 	}
 }
@@ -447,7 +449,7 @@ func TestCreateFromAPodSpec(t *testing.T) {
 	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{Name: "typed", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
 	setCreateIdentityUID(t, access, request)
-	created, err := access.Create(t.Context(), request)
+	created, err := access.Create(t.Context(), appCreator, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,12 +461,12 @@ func TestCreateFromAPodSpec(t *testing.T) {
 		stored.Spec.HarnessStoreUID != request.GetSpec().GetHarnessStoreUid() || stored.Status.Volumes == nil {
 		t.Fatalf("stored Volumes = %+v, %+v", stored.Spec, stored.Status.Volumes)
 	}
-	if retry, err := access.Create(t.Context(), proto.CloneOf(request)); err != nil || !proto.Equal(retry, created) {
+	if retry, err := access.Create(t.Context(), appCreator, proto.CloneOf(request)); err != nil || !proto.Equal(retry, created) {
 		t.Fatalf("exact retry = %v, %v", retry, err)
 	}
 	changed := proto.CloneOf(request)
 	changed.GetSpec().GetKubernetesPod().Resources.Limits.Memory = "16Gi"
-	if _, err := access.Create(t.Context(), changed); !isConflict(err) {
+	if _, err := access.Create(t.Context(), appCreator, changed); !isConflict(err) {
 		t.Fatalf("changed resources: got %v, want conflict", err)
 	}
 	stored.Spec.Backend.KubernetesPod.Resources.Limits = nil
@@ -480,11 +482,11 @@ func TestCreateFromAVMSpec(t *testing.T) {
 	request := &environmentpb.CreateEnvironmentRequest{Name: "typed-vm", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
 	request.Spec.Backend = &environmentpb.EnvironmentSpec_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}}
 	setCreateIdentityUID(t, access, request)
-	if _, err := access.Create(t.Context(), request); !errors.Is(err, recordstore.ErrVolumeConflict) {
+	if _, err := access.Create(t.Context(), appCreator, request); !errors.Is(err, recordstore.ErrVolumeConflict) {
 		t.Fatalf("a directory tree as a VM workspace: got %v, want conflict", err)
 	}
 	request.Spec.Workspace.Source = &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: disk}
-	if _, err := access.Create(t.Context(), request); err != nil {
+	if _, err := access.Create(t.Context(), appCreator, request); err != nil {
 		t.Fatal(err)
 	}
 	if backend := rows.read(t, request.Name).Spec.Backend; backend == nil || backend.KubernetesVM == nil || backend.KubernetesPod != nil {
@@ -512,7 +514,7 @@ func TestCreateRejectsInvalidPodSpecs(t *testing.T) {
 		request := &environmentpb.CreateEnvironmentRequest{Name: "typed", Spec: recordstoretesting.PodSpec(uuid.NewString(), uuid.NewString())}
 		setCreateIdentityUID(t, access, request)
 		change(request)
-		if _, err := access.Create(t.Context(), request); !isInvalid(err) {
+		if _, err := access.Create(t.Context(), appCreator, request); !isInvalid(err) {
 			t.Errorf("%s: got %v, want InvalidEnvironmentError", name, err)
 		}
 	}
@@ -527,21 +529,21 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 	}
 	req := &environmentpb.CreateEnvironmentRequest{Name: "reserved", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
 	setCreateIdentityUID(t, access, req)
-	created, err := access.Create(ctx, proto.CloneOf(req))
+	created, err := access.Create(ctx, appCreator, proto.CloneOf(req))
 	if err != nil {
 		t.Fatal(err)
 	}
 	changed := proto.CloneOf(req)
 	changed.Spec.Workspace.Source = &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)}
-	if _, err := access.Create(ctx, changed); !isConflict(err) {
+	if _, err := access.Create(ctx, appCreator, changed); !isConflict(err) {
 		t.Fatalf("changed workspace: got %v, want conflict", err)
 	}
 	changed = proto.CloneOf(req)
 	changed.Spec.HarnessStoreUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
-	if _, err := access.Create(ctx, changed); !isConflict(err) {
+	if _, err := access.Create(ctx, appCreator, changed); !isConflict(err) {
 		t.Fatalf("changed HarnessStore: got %v, want conflict", err)
 	}
-	if retry, err := access.Create(ctx, req); err != nil || !proto.Equal(retry, created) {
+	if retry, err := access.Create(ctx, appCreator, req); err != nil || !proto.Equal(retry, created) {
 		t.Fatalf("exact retry = %v, %v; want %v", retry, err, created)
 	}
 	for _, uid := range []string{req.GetSpec().GetWorkspace().GetVolumeUid(), req.GetSpec().GetHarnessStoreUid()} {
@@ -557,22 +559,22 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		Name: "retried-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
 	}
 	setCreateIdentityUID(t, access, request)
-	created, err := access.Create(context.Background(), request)
+	created, err := access.Create(context.Background(), appCreator, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retry, err := access.Create(context.Background(), proto.CloneOf(request)); err != nil || retry.GetUid() != created.GetUid() {
+	if retry, err := access.Create(context.Background(), appCreator, proto.CloneOf(request)); err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("identical retry = %#v, %v", retry, err)
 	}
 	successor := proto.CloneOf(request)
 	successor.ActingIdentityUid = "same-name-successor-uid"
-	if _, err := access.Create(context.Background(), successor); !isConflict(err) {
+	if _, err := access.Create(context.Background(), appCreator, successor); !isConflict(err) {
 		t.Fatalf("retry for a same-name successor Identity = %v, want conflict", err)
 	}
 
 	changed := proto.CloneOf(request)
 	changed.WakeOnSend = true
-	if _, err := access.Create(context.Background(), changed); !isConflict(err) {
+	if _, err := access.Create(context.Background(), appCreator, changed); !isConflict(err) {
 		t.Fatalf("different request adopted name: %v", err)
 	}
 
@@ -583,7 +585,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		if _, err := rows.db.ExecContext(t.Context(), query, created.GetUid()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := access.Create(t.Context(), request); !isConflict(err) {
+		if _, err := access.Create(t.Context(), appCreator, request); !isConflict(err) {
 			t.Fatalf("authorized retry after %s: %v", query, err)
 		}
 	}
@@ -595,12 +597,12 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	// The create lands but reports a name conflict, as a retried request whose first attempt succeeded does.
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, environment *environmentapi.Environment) error {
 		return recordstore.ErrNameTaken
-	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	}})
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "uncertain", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
 	}
 	setCreateIdentityUID(t, access, request)
-	created, err := access.Create(t.Context(), request)
+	created, err := access.Create(t.Context(), appCreator, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,10 +635,10 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 					return context.DeadlineExceeded
 				}
 				return nil
-			}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+			}})
 			request := &environmentpb.CreateEnvironmentRequest{Name: "created", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
 			setCreateIdentityUID(t, access, request)
-			target, err := access.Create(t.Context(), request)
+			target, err := access.Create(t.Context(), appCreator, request)
 			if test.uncertain && test.replace {
 				if target != nil || !isConflict(err) {
 					t.Fatalf("uncertain write with foreign replacement = %v, %v", target, err)
@@ -658,10 +660,10 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, environment *environmentapi.Environment) error {
 		recordstoretesting.Forget(t, rows.db, environment.Key())
 		return context.DeadlineExceeded
-	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
+	}})
 	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
 	setCreateIdentityUID(t, access, request)
-	target, err := access.Create(t.Context(), request)
+	target, err := access.Create(t.Context(), appCreator, request)
 	if target != nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unreconciled uncertain write = %v, %v", target, err)
 	}

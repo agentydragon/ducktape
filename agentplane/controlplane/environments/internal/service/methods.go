@@ -23,7 +23,7 @@ type Callers struct {
 	IdentityBinders    []string
 }
 
-// Methods admits workload Identities only for inventory, runtime diagnostics and resume.
+// Methods admits workload Identities only for inventory, runtime diagnostics, resume, and suspend with its settings.
 // Reading the Identity registration behind an Environment requires a service certificate.
 func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	readers, err := auth.Services(c.Readers)
@@ -51,6 +51,10 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	resume, err := allowWorkload(c.Operators)
 	if err != nil {
 		return nil, fmt.Errorf("environment operators: %w", err)
+	}
+	suspend, err := allowWorkload(c.Managers)
+	if err != nil {
+		return nil, fmt.Errorf("environment managers: %w", err)
 	}
 	creators := slices.Concat(c.Managers, c.DirectCreators)
 	slices.Sort(creators)
@@ -112,10 +116,10 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_WatchEnvironmentIdentityRecord_FullMethodName:    readers,
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                 resume,
 		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                   wake,
-		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                managers,
+		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                suspend,
 		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                 deleters,
-		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:          managers,
-		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:         managers,
+		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:          suspend,
+		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:         suspend,
 		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            binders,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 create,
 		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName:                 poolManagers,

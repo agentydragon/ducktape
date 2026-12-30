@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -17,6 +18,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
@@ -152,4 +154,68 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	check(true)
 	rules.DeleteBinding("test-binding")
 	check(false)
+}
+
+func TestDelegatedSuspensionFollowsSuspendGrant(t *testing.T) {
+	environment := environmentObject(environmentUID)
+	objects := readerWithEnvironments(t, environment)
+	policy := newPolicy(t)
+	worker := policy.CreateIdentityAndWait(t, "test-worker")
+	identity := policy.CreateIdentityAndWait(t, "test-parent")
+	environment.Spec.Identity = &environmentapi.IdentityRef{UID: worker.UID}
+	objects.record(t, environment)
+	rules := access.NewIndex()
+	rules.PutIdentity(identity.UID)
+	var policyError error
+	manager, err := resume.NewManager(lifecycle.Options{
+		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: policy.View(),
+		EnvironmentRules: rules, PolicyReady: func() error { return policyError },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
+	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
+	suspend := &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: environmentUID}
+	wake := &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}
+	idle := &environmentpb.SetEnvironmentIdleSuspendRequest{EnvironmentUid: environmentUID, IdleSuspendAfter: durationpb.New(2 * time.Minute)}
+	refused := func(want codes.Code) {
+		t.Helper()
+		_, suspendErr := rpc.SuspendEnvironment(ctx, suspend)
+		_, wakeErr := rpc.SetEnvironmentWakeOnSend(ctx, wake)
+		_, idleErr := rpc.SetEnvironmentIdleSuspend(ctx, idle)
+		for _, err := range []error{suspendErr, wakeErr, idleErr} {
+			if status.Code(err) != want {
+				t.Fatalf("suspend, wake-on-send and idle suspend = %v, %v, %v; want %v", suspendErr, wakeErr, idleErr, want)
+			}
+		}
+	}
+	refused(codes.NotFound)
+	const setUID = "00000000-0000-4000-8000-00000000000d"
+	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}}}})
+	grant := func(op resourcepb.EnvironmentAccess_Operation) {
+		selector := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Name: environment.Name, Uid: environmentUID}}
+		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-suspend", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{op}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}}}})
+	}
+	grant(resourcepb.EnvironmentAccess_OPERATION_RESUME)
+	refused(codes.NotFound)
+	grant(resourcepb.EnvironmentAccess_OPERATION_READ)
+	refused(codes.PermissionDenied)
+	grant(resourcepb.EnvironmentAccess_OPERATION_SUSPEND)
+	policyError = errors.New("test policy watch unavailable")
+	refused(codes.Unavailable)
+	policyError = nil
+	if _, err := rpc.SuspendEnvironment(ctx, suspend); err != nil {
+		t.Fatalf("granted suspend = %v", err)
+	}
+	if _, err := rpc.SetEnvironmentWakeOnSend(ctx, wake); err != nil {
+		t.Fatalf("granted wake-on-send = %v", err)
+	}
+	if _, err := rpc.SetEnvironmentIdleSuspend(ctx, idle); err != nil {
+		t.Fatalf("granted idle suspend = %v", err)
+	}
+	stored := objects.environment(t, environment.Name)
+	if stored.Spec.Running || !stored.Spec.WakeOnSend || stored.Spec.IdleSuspendAfter == nil || stored.Spec.IdleSuspendAfter.Duration != 2*time.Minute {
+		t.Fatalf("granted settings stored as %+v", stored.Spec)
+	}
 }

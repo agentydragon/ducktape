@@ -40,6 +40,11 @@ func (s *Manager) CanRead(ctx context.Context, target *lifecycle.Target, caller,
 	return s.policy.IdentityCanReadTarget(ctx, target, caller, bound)
 }
 
+// CheckSuspend requires the caller to hold the suspend operation on the target.
+func (s *Manager) CheckSuspend(ctx context.Context, target *lifecycle.Target, caller *identitypb.Identity) error {
+	return s.policy.CheckSuspend(ctx, target, caller)
+}
+
 func (s *Manager) Eligibility(ctx context.Context, target *lifecycle.Target) (*environmentlifecyclepb.ResumeEligibility, int64, error) {
 	return s.policy.Eligibility(ctx, target)
 }
