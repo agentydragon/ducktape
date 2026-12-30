@@ -305,13 +305,12 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	t.Cleanup(func() { _ = delegatedConnection.Close() })
 	delegatedRequest := resumeRequest(target, initialGeneration+1)
 	eventuallyResumeOutcome(t, delegatedClient, delegatedRequest, environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING)
-	// The settings list only ResumeEnvironment; the service's other Action methods are delegated too. A read serves the
-	// Identity, and creating still requires a direct service caller.
+	// An annotation does not extend the explicit ResumeEnvironment grant.
 	callCtx, cancel = callContext(t)
-	got, err := delegatedClient.GetEnvironment(callCtx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+	_, err = delegatedClient.GetEnvironment(callCtx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
 	cancel()
-	if err != nil || got.GetEnvironment().GetUid() != target.GetUid() {
-		t.Fatalf("delegated GetEnvironment = %v, %v; want the Identity's Environment", got, err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unlisted delegated GetEnvironment: %v, want PermissionDenied", err)
 	}
 	callCtx, cancel = callContext(t)
 	_, err = delegatedClient.CreateEnvironment(callCtx, &environmentpb.CreateEnvironmentRequest{Name: "test-delegated-create", ActingIdentityUid: policyIdentity.UID})
