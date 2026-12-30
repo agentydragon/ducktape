@@ -110,38 +110,26 @@ let
         websockets = pyprev.websockets.overridePythonAttrs { doCheck = false; };
         # Test collection opens an AF_INET6 socket, failing without IPv6.
         uvloop = pyprev.uvloop.overridePythonAttrs { doCheck = false; };
-        # nixpkgs unstable has the newer aiofile release required by
-        # py-key-value-aio 0.5.0; build both upstream recipes against our stable
-        # interpreter so FastMCP's runtime closure remains consistent.
-        caio = callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/caio") { };
-        aiofile = callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/aiofile") { };
-        # Reuse nixpkgs' recipe with the 0.5.0 source. Stable uv-build is 0.10.0 while
-        # the package metadata requires >=0.11.4; the recipe's own postPatch already
-        # drops that bound, and this build and its checks pass with 0.10.0.
-        py-key-value-aio =
-          (callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/py-key-value-aio") {
-            inherit (pyfinal) uv-build;
-          }).overridePythonAttrs
-            {
-              version = "0.5.0";
-              src = pkgs.fetchFromGitHub {
-                owner = "strawgate";
-                repo = "py-key-value";
-                tag = "0.5.0";
-                hash = "sha256-wZFmT0juml528hS9gPNAQ6AWkEGKo6zACSsgZzz2Zmc=";
-              };
-              dependencies = with pyfinal; [
-                beartype
-                typing-extensions
-                aiofile
-                anyio
-                keyring
-                cachetools
-                pathvalidate
-              ];
-            };
+        # FastMCP requires the 0.5.0 stores; nixpkgs has an older release.
+        py-key-value-aio = pyprev.py-key-value-aio.overridePythonAttrs {
+          version = "0.5.0";
+          src = pkgs.fetchFromGitHub {
+            owner = "strawgate";
+            repo = "py-key-value";
+            tag = "0.5.0";
+            hash = "sha256-wZFmT0juml528hS9gPNAQ6AWkEGKo6zACSsgZzz2Zmc=";
+          };
+          dependencies = with pyfinal; [
+            beartype
+            typing-extensions
+            aiofile
+            anyio
+            keyring
+            cachetools
+            pathvalidate
+          ];
+        };
         uncalled-for = callPackage ./uncalled-for.nix { };
-        idna = callPackage ./idna.nix { };
         inherit (callPackage ./httpx2.nix { }) httpx2 httpcore2;
         openapi-pydantic = callPackage ./openapi-pydantic.nix { };
         inherit (callPackage ./mcp.nix { }) mcp mcp-types;
@@ -411,14 +399,10 @@ rec {
     description = "Python Claude Code statusline";
     importsCheck = [ "devinfra.claude.statusline.statusline" ];
     # SYNC: The source wheel deps are in //devinfra/claude/statusline:claude_statusline_wheel.
-    # Keep platformdirs for the older wheel until the new source wheel is pinned.
     propagatedBuildInputs = [
       ducktape-claude-api
       python314Packages.rich
-    ]
-    ++ lib.optional (lib.hasInfix "sha256-81db0f0c7ebe/" (
-      artifacts.claude-statusline.url or ""
-    )) python314Packages.platformdirs;
+    ];
   };
 
   # Rust claude-hook binary — static, no runtime deps.
