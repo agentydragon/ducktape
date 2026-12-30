@@ -51,8 +51,9 @@ func (t *tools) registerDirectTools(server *mcp.Server, catalog *pb.ListActionGr
 				continue
 			}
 			tool := t.directTool(group, action)
+			binding := &pb.DirectToolBinding{ExecutorKind: group.GetExecutorKind(), RpcMethod: action.GetRpcMethod()}
 			if err := addDirectTool(server, tool, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				return t.handleDirectTool(ctx, logger, selector, request)
+				return t.handleDirectTool(ctx, logger, selector, binding, request)
 			}); err != nil {
 				return nil, fmt.Errorf("register direct tool %q: %w", tool.Name, err)
 			}
@@ -117,27 +118,18 @@ func filterDirectTools(tools []*mcp.Tool, direct map[string]policyActionIdentity
 	})
 }
 
-func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, selector policyActionIdentity, request *mcp.CallToolRequest,
+func (t *tools) handleDirectTool(ctx context.Context, logger *slog.Logger, selector policyActionIdentity, binding *pb.DirectToolBinding, request *mcp.CallToolRequest,
 ) (*mcp.CallToolResult, error) {
 	// A submission finishes after its caller leaves; the wait still observes the transport context.
 	ctx = context.WithoutCancel(ctx)
-	identity := selector.actionIdentity
 	name := request.Params.Name
-	group, err := t.lookupGroup(ctx, identity.Group)
-	if err != nil {
-		return failedResult(ctx, logger, name, err), nil
-	}
-	action, current := offered(group, identity.Name)
-	if action == nil || current != selector {
-		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
-	}
 	var arguments map[string]any
 	if len(request.Params.Arguments) > 0 {
 		if err := json.Unmarshal(request.Params.Arguments, &arguments); err != nil {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "arguments must be an object"}
 		}
 	}
-	result, err := t.callDirect(ctx, group, selector, arguments)
+	result, err := t.callDirect(ctx, binding, selector, arguments)
 	if err != nil {
 		return failedResult(ctx, logger, name, err), nil
 	}
@@ -208,7 +200,7 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 
 // callDirect runs action as a request a policy decides at admission, and answers as its tool did once it finishes,
 // or with the request to wait on once the direct wait passes.
-func (t *tools) callDirect(ctx context.Context, group *pb.ActionGroup, action policyActionIdentity, arguments map[string]any) (*mcp.CallToolResult, error) {
+func (t *tools) callDirect(ctx context.Context, binding *pb.DirectToolBinding, action policyActionIdentity, arguments map[string]any) (*mcp.CallToolResult, error) {
 	fields, err := structpb.NewStruct(arguments)
 	if err != nil {
 		return nil, fmt.Errorf("arguments: %w", err)
@@ -219,6 +211,7 @@ func (t *tools) callDirect(ctx context.Context, group *pb.ActionGroup, action po
 		Arguments:         fields,
 		Title:             directCallTitle,
 		DecidedOnly:       true,
+		DirectTool:        binding,
 		RequireUnprofiled: action.executionProfileID == "",
 	}
 	if !submission.RequireUnprofiled {
@@ -245,7 +238,7 @@ func (t *tools) callDirect(ctx context.Context, group *pb.ActionGroup, action po
 	if err != nil {
 		return nil, toolError(fmt.Sprintf("Action submitted but wait failed. Call get_action_result(request_id=%q) to recover. Do not repeat the direct call.", id))
 	}
-	return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
+	return actionresult.Result(request, binding.GetExecutorKind(), t.maxWaitSeconds)
 }
 
 // undecidedResult refuses a call no policy decides, with the core's reasons and how to ask the operator instead.
