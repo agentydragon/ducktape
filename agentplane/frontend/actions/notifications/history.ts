@@ -6,7 +6,7 @@ import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
 const methods = HistoryService.method;
 
-export const historyEntries = <T>(handlers: T) => rpcEntries(HistoryService, handlers);
+export const historyEntries = <T>(handlers: T): [string, T][] => rpcEntries(HistoryService, handlers);
 
 export const historyNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
   rpcNotification(

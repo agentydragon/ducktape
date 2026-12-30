@@ -85,7 +85,7 @@ export function rpcPresentationGroup(
   service: DescService,
   entries: readonly RpcPresentation[],
   other: readonly (readonly [string, ActionPresentation])[] = []
-) {
+): [string, ReadonlyMap<string, ActionPresentation>][] {
   const renderers = new Map(other);
   for (const { method, presentation } of entries) {
     if (method.parent !== service)

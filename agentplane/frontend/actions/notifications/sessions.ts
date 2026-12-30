@@ -15,7 +15,7 @@ import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
 const methods = SessionDispatcherService.method;
 
-export const sessionEntries = <T>(handlers: T) => rpcEntries(SessionDispatcherService, handlers);
+export const sessionEntries = <T>(handlers: T): [string, T][] => rpcEntries(SessionDispatcherService, handlers);
 
 const writesRequiringFullReview = new Set([methods.changeModel.name, methods.changeReasoningEffort.name]);
 

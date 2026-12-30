@@ -10,7 +10,7 @@ import {
   selectedEvents,
 } from "../../reads/history";
 
-export const historyPresentationGroup = rpcPresentationGroup(HistoryService, [
+export const historyPresentationGroup: ReturnType<typeof rpcPresentationGroup> = rpcPresentationGroup(HistoryService, [
   rpcRead(readSessionEventsRead, {
     label: "Read Session events",
     args: ({ args }) => (

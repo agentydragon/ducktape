@@ -8,7 +8,7 @@ import type { ActionNotificationFormatter, ActionReadDecision, RecordNames } fro
 
 const methods = EnvironmentService.method;
 
-export const environmentEntries = <T>(handlers: T) => rpcEntries(EnvironmentService, handlers);
+export const environmentEntries = <T>(handlers: T): [string, T][] => rpcEntries(EnvironmentService, handlers);
 
 export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
   rpcNotification(methods.listEnvironments, () => "List environments"),
