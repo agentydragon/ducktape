@@ -49,8 +49,8 @@ plaintext `api`, `ftp`, `telnet` and `www`. `monitoring` Secrets control API acc
 
 The passwordless `agentplane` user has broad SSH configuration rights, excluding
 user management and other logins. Tofu installs `ssh_keys/home-switch-agentplane.pub`.
-Only the [SSH MCP backend](../../../cluster/k8s/ssh-mcp/README.md) mounts the
-private key from `cluster/k8s/ssh-mcp/keys-agentplane.sops.yaml`. Staging
+Only the [SSH MCP backend](../../../cluster/cdk8s/ssh_mcp/README.md) mounts the
+private key from `cluster/cdk8s/ssh_mcp/keys-agentplane.sops.yaml`. Staging
 requires human approval per command.
 
 ## Bootstrap (new switch, or after a factory reset)

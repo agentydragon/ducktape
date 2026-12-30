@@ -6,6 +6,6 @@
       live smoke per active shape when changing routing.
 
 - [ ] **TODO(reliability): ClickHouse backup** — Langfuse uses the shared
-      replicated ClickHouse cluster (`cluster/k8s/clickhouse/cluster/README.md`).
+      replicated ClickHouse cluster (`cluster/cdk8s/clickhouse/README.md`).
       Add an explicit backup/export and restore path before treating Langfuse
       traces as durable history; replication alone does not provide a backup.

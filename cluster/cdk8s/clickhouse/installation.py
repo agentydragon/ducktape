@@ -2,8 +2,8 @@
 three-member Keeper quorum, the client Service, ingress NetworkPolicies, the PodMonitor, and
 the secret-free diagnostics grant for Haku and public-coder.
 
-Existing users' credentials are hand-written `*.sops.yaml` Secrets beside the generated
-output; the AIQuota history reader's password is minted in-cluster by ESO. Pod templates
+Existing users' credentials are hand-written `*.sops.yaml` Secrets beside this
+generator; the AIQuota history reader's password is minted in-cluster by ESO. Pod templates
 and volume claim templates are untyped in the operator's CRD schema, so they are plain dicts here.
 """
 
@@ -74,11 +74,11 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/clickhouse/cluster"
 SOPS_FILES = (
-    "admin-credentials.sops.yaml",
-    "aiquota-credentials.sops.yaml",
-    "langfuse-credentials.sops.yaml",
-    "grafana-credentials.sops.yaml",
-    "public-coder-credentials.sops.yaml",
+    "cluster/cdk8s/clickhouse/admin-credentials.sops.yaml",
+    "cluster/cdk8s/clickhouse/aiquota-credentials.sops.yaml",
+    "cluster/cdk8s/clickhouse/langfuse-credentials.sops.yaml",
+    "cluster/cdk8s/clickhouse/grafana-credentials.sops.yaml",
+    "cluster/cdk8s/clickhouse/public-coder-credentials.sops.yaml",
 )
 _KEEPER_NAME = "clickhouse-keeper"
 # The Keeper operator's client Service in front of the quorum.

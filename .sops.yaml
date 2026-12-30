@@ -71,7 +71,7 @@ creation_rules:
   # CLIProxyAPI client key: Flux applies and reflects it to codex-pod, while
   # workstation and agent-box Codex home-manager configs decrypt the same SSOT.
   # Must precede the generic cluster/k8s rule below.
-  - path_regex: cluster/k8s/cli-proxy-api/client-key\.sops\.yaml$
+  - path_regex: cluster/cdk8s/cli_proxy_api/client-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -279,7 +279,7 @@ creation_rules:
 
   # Private SSH keys the ssh-mcp backend uses to reach wyrm2/rugged as agentydragon/root.
   # Only the ssh-mcp Pod ever reads them; the public halves are committed under ssh_keys/.
-  - path_regex: cluster/k8s/ssh-mcp/keys\.sops\.yaml$
+  - path_regex: cluster/cdk8s/ssh_mcp/keys\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:

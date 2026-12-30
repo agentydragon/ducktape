@@ -3,6 +3,13 @@ load("//devinfra/python:defs.bzl", "py_library")
 py_library(
     name = "matrix",
     srcs = ["matrix.py"],
+    data = [
+        "synapse-admin-credentials.sops.yaml",
+        "synapse-macaroon-secret.sops.yaml",
+        "synapse-redis-password.sops.yaml",
+        "synapse-registration-secret.sops.yaml",
+        "synapse-signing-key.sops.yaml",
+    ],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         "//cluster/cdk8s:container_resources",

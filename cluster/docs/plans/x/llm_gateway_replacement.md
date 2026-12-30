@@ -58,14 +58,14 @@ covered only part of this contract.
   console exporter hazard, content duplication, [Responses root observations](https://github.com/agentydragon/ducktape/issues/5761)
   and the older z.ai Responses-to-chat gap. Test each bridge separately.
 - Langfuse is optional. If retained, check [v4 ingestion and recovery](../../lessons_learned/2026_10_22_langfuse_v4_migration.md#recovery-material),
-  [configured write mode](../../../cdk8s/langfuse.py) and [ClickHouse replica and Keeper placement](../../../k8s/clickhouse/cluster/README.md).
+  [configured write mode](../../../cdk8s/langfuse.py) and [ClickHouse replica and Keeper placement](../../../cdk8s/clickhouse/README.md).
   Distinguish continued service during an outage from rebuilding a permanently lost disk.
 
 ## Consumer inventory
 
 Start with the [proxy pin](../../../../tana/litellm_proxy/requirements.in),
 [deployment and probes](../../../cdk8s/litellm/proxy.py), [router](../../../cdk8s/litellm/config.py),
-[model and client policies](../../../../model_catalog/README.md) and [subscription bridge](../../../k8s/cli-proxy-api/README.md).
+[model and client policies](../../../../model_catalog/README.md) and [subscription bridge](../../../cdk8s/cli_proxy_api/README.md).
 Compare to the [historical caller list][callers] and check both repositories for new clients.
 
 - Check Agentplane ingress, restricted egress, staging and tests, Props backend and proxy,

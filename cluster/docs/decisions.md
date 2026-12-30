@@ -317,7 +317,7 @@ See the facade Deployment in `cluster/cdk8s/tana_mcp.py` for a working example
 - **LiteLLM ChatGPT sub-instance** (`litellm-chatgpt`, deleted 2026-08-06): a second
   LiteLLM Deployment holding its own ChatGPT/Codex OAuth session on a PVC, serving the
   `*-chatgpt` models over the Responses API; superseded by
-  [CLIProxyAPI](../k8s/cli-proxy-api/README.md). [#3198] had already isolated it so an
+  [CLIProxyAPI](../cdk8s/cli_proxy_api/README.md). [#3198] had already isolated it so an
   expired token could not crashloop the main proxy; what retired it was
   re-authentication: LiteLLM has no in-place login, so every new token meant an
   interactive `codex login`, reshaping into LiteLLM's flat `auth.json`, a SOPS commit,

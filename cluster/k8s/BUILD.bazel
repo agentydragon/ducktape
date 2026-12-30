@@ -5,9 +5,4 @@ exports_files(
     visibility = ["//cluster/cdk8s/haku:__pkg__"],
 )
 
-exports_files(
-    ["clickhouse/cluster/public-coder-credentials.sops.yaml"],
-    visibility = ["//cluster/cdk8s/clickhouse:__pkg__"],
-)
-
 flux_source_files()

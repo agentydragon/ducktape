@@ -5,7 +5,7 @@ Claude/Codex OAuth sessions used by the CLIProxyAPI integration.
 The image tag is the placeholder "unset"; the hand-written
 cluster/k8s/cli-proxy-api/image-pins/kustomization.yaml overrides it at `kustomize build` time via
 Flux's image-automation marker. The client and management key Secrets stay hand-written SOPS
-files beside the generated output.
+files beside this generator.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ _INIT_RESOURCES = container_resources(cpu="10m", memory="16Mi", memory_limit="64
 _ADMIN_OIDC = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-admin-oidc")
 # The SOPS-managed management key; aiquota reads it too.
 MANAGEMENT_PASSWORD = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-management").key("management-password")
-KEY_FILES = ("client-key.sops.yaml", "management-key.sops.yaml")
+KEY_FILES = ("cluster/cdk8s/cli_proxy_api/client-key.sops.yaml", "cluster/cdk8s/cli_proxy_api/management-key.sops.yaml")
 
 _FILES = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/cli_proxy_api"
 _CONFIG = (_FILES / "config.yaml").read_text()
