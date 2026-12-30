@@ -27,3 +27,9 @@
   border-radius: 50%;
   background: var(--mantine-primary-color-filled);
 }
+
+/* The mark shows nothing at first, and most requests end before it does. Take no flex gap until it shows. */
+.authored-read-progress:empty,
+.agentplane-page-title-details:has(> .authored-read-progress:empty) {
+  position: absolute;
+}
