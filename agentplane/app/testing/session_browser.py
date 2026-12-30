@@ -14,7 +14,7 @@ import httpx
 import pytest
 from playwright.async_api import Locator, Page, async_playwright
 
-from agentplane.app.testing import history_probe, session_view_marks
+from agentplane.app.testing import browser_timing, history_probe, session_view_marks
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.browser_diagnostics import before_deadline, record_diagnostic_error, startup_diagnostics
 from agentplane.app.testing.go_app import AppProcess
@@ -75,40 +75,45 @@ async def page(
 ) -> AsyncIterator[Page]:
     # Route.fetch runs in Playwright's Node driver, outside Chromium's SPKI trust setting.
     monkeypatch.setenv("NODE_EXTRA_CA_CERTS", str(certificate.directory / "certificate.pem"))
-    async with (
-        async_playwright() as playwright,
-        # Font-pinned profile and raster flags: the screenshots here are review assets, and unpinned
-        # hinting, LCD text and Skia opts render differently from one executor to the next.
-        deterministic_browser_context(
-            playwright,
-            viewport=viewport.size,
-            frozen_now_ms=None,
-            extra_args=[f"--ignore-certificate-errors-spki-list={certificate.spki}"],
-        ) as context,
-    ):
-        await context.add_init_script(disable_animations_script())
-        capture_geometry = history_probe.enabled()
-        await context.add_init_script(path=session_view_marks.script_path())
-        if capture_geometry:
-            await context.add_init_script(path=history_probe.script_path())
-        await context.add_init_script(path=session_page_script())
-        await context.tracing.start(screenshots=True, snapshots=True, sources=True)
-        opened = await context.new_page()
-        await history_probe.throttle_cpu(context, opened)
-        errors: list[str] = []
-        opened.on("pageerror", lambda error: errors.append(str(error)))
-        try:
-            yield opened
-            assert not errors, errors
-        finally:
+    with browser_timing.sample_machine(undeclared_outputs_dir() / f"{request.node.name}-machine-timing.jsonl"):
+        async with (
+            async_playwright() as playwright,
+            # Font-pinned profile and raster flags: the screenshots here are review assets, and unpinned
+            # hinting, LCD text and Skia opts render differently from one executor to the next.
+            deterministic_browser_context(
+                playwright,
+                viewport=viewport.size,
+                frozen_now_ms=None,
+                extra_args=[f"--ignore-certificate-errors-spki-list={certificate.spki}"],
+            ) as context,
+        ):
+            await context.add_init_script(disable_animations_script())
+            await context.add_init_script(path=browser_timing.script_path())
+            capture_geometry = history_probe.enabled()
+            await context.add_init_script(path=session_view_marks.script_path())
             if capture_geometry:
-                await history_probe.write_results(
-                    opened, undeclared_outputs_dir() / f"{request.node.name}-history-probe.json"
+                await context.add_init_script(path=history_probe.script_path())
+            await context.add_init_script(path=session_page_script())
+            await context.tracing.start(screenshots=True, snapshots=True, sources=True)
+            opened = await context.new_page()
+            await history_probe.throttle_cpu(context, opened)
+            errors: list[str] = []
+            opened.on("pageerror", lambda error: errors.append(str(error)))
+            try:
+                yield opened
+                assert not errors, errors
+            finally:
+                if capture_geometry:
+                    await history_probe.write_results(
+                        opened, undeclared_outputs_dir() / f"{request.node.name}-history-probe.json"
+                    )
+                await session_view_marks.write(
+                    opened, undeclared_outputs_dir() / f"{request.node.name}-session-view-marks.jsonl"
                 )
-            await session_view_marks.write(
-                opened, undeclared_outputs_dir() / f"{request.node.name}-session-view-marks.jsonl"
-            )
-            await context.tracing.stop(path=undeclared_outputs_dir() / f"{request.node.name}-trace.zip")
+                await browser_timing.write(
+                    opened, undeclared_outputs_dir() / f"{request.node.name}-browser-timing.jsonl"
+                )
+                await context.tracing.stop(path=undeclared_outputs_dir() / f"{request.node.name}-trace.zip")
 
 
 @dataclass
