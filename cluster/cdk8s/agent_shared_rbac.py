@@ -23,18 +23,17 @@ def chart(app: App) -> Chart:
         chart,
         "cluster-diagnostics-reader",
         metadata=k8s.ObjectMeta(name="agent-cluster-diagnostics-reader"),
-        role_ref=access.role_ref("cluster-diagnostics"),
+        role_ref=access.CLUSTER_READER.ref(),
         subjects=[subject.k8s() for subject in access.CLUSTER_DIAGNOSTIC_SUBJECTS],
     )
     # Redundant for Haku, which also holds cluster-diagnostics-reader; kept so the static
-    # identities cover the `public-inventory` PolicySet's grants.
-    for grant in access.PUBLIC_INVENTORY:
-        role_ref = access.role_ref(grant)
+    # identities cover the public inventory roles.
+    for role in access.PUBLIC_INVENTORY:
         k8s.KubeClusterRoleBinding(
             chart,
-            grant,
-            metadata=k8s.ObjectMeta(name=role_ref.name),
-            role_ref=role_ref,
-            subjects=[subject.k8s() for subject in access.profile_subjects(grant)],
+            role.name,
+            metadata=k8s.ObjectMeta(name=role.name),
+            role_ref=role.ref(),
+            subjects=[subject.k8s() for subject in access.profile_subjects(role)],
         )
     return chart

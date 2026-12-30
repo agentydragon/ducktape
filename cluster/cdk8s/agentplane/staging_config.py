@@ -15,10 +15,10 @@ from pydantic import AnyHttpUrl
 from agentplane.app import config_pb2, public_config_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.proto import session_pb2
-from cluster.cdk8s import agent_access_profiles, headlamp
+from cluster.cdk8s import headlamp
 from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions_staging_policies import (
-    ASSIGNABLE_EGRESS_RULES,
+    COINBASE_POLICY,
     COMMON_GITHUB_READ_SET,
     DUCKTAPE_PR_FAILED_JOBS_SET,
     GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
@@ -26,7 +26,9 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     HAKU_SHARED_ACTION_SETS,
     HAKU_SHARED_CORE_POLICIES,
     HAKU_SHARED_GITHUB_POLICIES,
+    OVH_BILLING_POLICY,
     SANDBOX_SELF_SET,
+    SEAWEEDFS_STATUS_POLICY,
     SSH_READS_SET,
 )
 from cluster.cdk8s.agentplane.app_settings import (
@@ -72,15 +74,6 @@ _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
     ]
 )
 _FINANCE_AGENT_SESSION_SETUP = Path(__file__).with_name("finance_agent_session_setup.sh").read_text(encoding="utf-8")
-
-
-def _launch_sets(preset: str, *, namespace: str) -> list[str]:
-    """Identity-supported egress sets for a preset, plus its own Kubernetes account use set."""
-    sets = agent_access_profiles.PRESET_ROLE_SETS[preset]
-    return [
-        *(name for name in sets if name in ASSIGNABLE_EGRESS_RULES),
-        kubernetes_account_ref.account(namespace, preset).credential_name,
-    ]
 
 
 @dataclass(frozen=True)
@@ -140,7 +133,8 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 SANDBOX_SELF_SET,
                 # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
                 *llm_route_sets.route_sets(),
-                *_launch_sets("public-coder", namespace=namespace),
+                SEAWEEDFS_STATUS_POLICY,
+                kubernetes_account_ref.account(namespace, "public-coder").credential_name,
                 DUCKTAPE_PR_FAILED_JOBS_SET,
             ],
         ),
@@ -160,7 +154,10 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 llm_route_sets.LOCAL,
                 llm_route_sets.ANTHROPIC,
                 DUCKTAPE_PR_FAILED_JOBS_SET,
-                *_launch_sets("haku", namespace=namespace),
+                SEAWEEDFS_STATUS_POLICY,
+                COINBASE_POLICY,
+                OVH_BILLING_POLICY,
+                kubernetes_account_ref.account(namespace, "haku").credential_name,
             ],
         ),
         identity(
@@ -186,7 +183,10 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
                 # Operator, 2026-12-30: "Finance agent should get all routes".
                 *llm_route_sets.route_sets(),
-                *_launch_sets("finance-agent", namespace=namespace),
+                SEAWEEDFS_STATUS_POLICY,
+                COINBASE_POLICY,
+                OVH_BILLING_POLICY,
+                kubernetes_account_ref.account(namespace, "finance-agent").credential_name,
                 DUCKTAPE_PR_FAILED_JOBS_SET,
             ],
         ),

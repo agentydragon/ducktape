@@ -1,4 +1,4 @@
-"""GitOps-owned diagnostics bindings from the same policy as managed grants.
+"""GitOps-owned diagnostics bindings for static subjects, matching the account roles.
 
 Labels alone grant no access.
 """
@@ -30,7 +30,7 @@ def chart(app: App, namespace: str) -> Chart:
             scope,
             level,
             metadata=k8s.ObjectMeta(name=f"agent-diagnostics-{level}", namespace=namespace),
-            role_ref=access.role_ref(f"{namespace}-{level}"),
+            role_ref=access.namespace_reader(namespace, level).ref(),
             subjects=[subject.k8s() for subject in access.NAMESPACE_READER_SUBJECTS],
         )
     return scope

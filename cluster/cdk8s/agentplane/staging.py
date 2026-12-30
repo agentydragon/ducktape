@@ -98,11 +98,10 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.actions_staging_policies import (
-    ASSIGNABLE_EGRESS_RULES,
     CLAUDE_AI,
+    EGRESS_POLICIES,
     HAKU_AGENT,
     add_staging_action_policies,
-    caller_role_sets,
 )
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
@@ -134,11 +133,7 @@ from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, Kube
 from cluster.cdk8s.agentplane.model_selections import CHATGPT_SUB_ROUTES, STAGING_APP_MODELS
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.service_database import Database
-from cluster.cdk8s.agentplane.workload_pod import (
-    PULL_SECRETS as WORKLOAD_PULL_SECRETS,
-    TOOL_CONFIG_GRANT,
-    tool_config_grant,
-)
+from cluster.cdk8s.agentplane.workload_pod import PULL_SECRETS as WORKLOAD_PULL_SECRETS
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -1079,12 +1074,6 @@ def environment() -> Environment:
 ENV = environment()
 
 
-_ASSIGNABLE_ROLE_SETS = {
-    **agent_access_profiles.policy_set_grants(),
-    TOOL_CONFIG_GRANT: (tool_config_grant(STAGING_NAMESPACE),),
-}
-
-
 def _allow_http_body_job_mimir_queries(chart: Chart, env: Environment) -> None:
     gateway = mimir.GATEWAY
     query = CiliumNetworkPolicySpecEgress(
@@ -1238,32 +1227,14 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         runner_zone=node_scheduling.HIL_OVH_ZONE,
         image_pull_secret_names=WORKLOAD_PULL_SECRETS,
     ).add_platform_resources()
-    # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
-    for name in sorted(_ASSIGNABLE_ROLE_SETS):
-        if name in ASSIGNABLE_EGRESS_RULES:
-            PolicySet(
-                chart,
-                f"policy-set-{name}",
-                metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=ASSIGNABLE_EGRESS_RULES[name])),
-            )
-    profiles = {
-        **_ASSIGNABLE_ROLE_SETS,
-        agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET: agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
-    }
-    account_sets = {
-        "shared-diagnostics": (agent_access_profiles.SHARED_DIAGNOSTICS_POLICY,),
-        **agent_access_profiles.PRESET_ROLE_SETS,
-        CLAUDE_AI.identity: (*caller_role_sets(), agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET),
-    }
-    agent_access_profiles.bind_accounts(
-        chart,
-        kubernetes_accounts_namespace(env.namespace),
-        {
-            account: [grant for profile in selected for grant in profiles[profile]]
-            for account, selected in account_sets.items()
-        },
-    )
+    for name, rules in sorted(EGRESS_POLICIES.items()):
+        PolicySet(
+            chart,
+            f"policy-set-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=rules)),
+        )
+    agent_access_profiles.bind_accounts(chart, kubernetes_accounts_namespace(env.namespace))
     _add_launch_accounts(chart, env)
     _add_preset_identities(chart, env)
     _add_standing_identity_access(chart, env)
@@ -1429,7 +1400,7 @@ def _add_launch_accounts(chart: Chart, env: Environment) -> None:
         policy_namespace=env.namespace,
         description="Read-only namespace diagnostics every agent may use.",
     )
-    for preset in agent_access_profiles.PRESET_ROLE_SETS:
+    for preset in agent_access_profiles.PRESET_ROLES:
         KubernetesAccount(
             chart,
             f"kubernetes-account-{preset}",

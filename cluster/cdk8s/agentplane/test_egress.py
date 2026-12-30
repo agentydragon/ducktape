@@ -20,7 +20,6 @@ from agentplane.net.peertls.config import (
     LLM_INGRESS_URI,
     SESSION_DISPATCHER_URI,
 )
-from cluster.cdk8s import agent_access_profiles
 from cluster.cdk8s.agentplane import (
     environment_service,
     github_observer,
@@ -398,7 +397,7 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
         assert ref.credential_name in launches[preset]
         find_resource(staging_manifests, "ServiceAccount", ref.name)
 
-    for name in (agent_access_profiles.COINBASE_POLICY, agent_access_profiles.OVH_BILLING_POLICY):
+    for name in ("coinbase", "ovh-billing"):
         assert policies[name]
         assert all("http" in rule for rule in policies[name])
         assert f"{name}-identity" not in policies

@@ -170,13 +170,9 @@ The retained ServiceAccount's direct Kubernetes access includes:
   (the view-only Coinbase CDP key).
   No general Secret enumeration or staging login access.
 
-The `coinbase` PolicySet combines GET egress to `api.coinbase.com` with the `get` grant on
-the named Coinbase Secret for ServiceAccount subjects. The standing Identity bindings select
-`coinbase` (pure GET egress PolicySet) and `k8s-account-claude-ai` or `k8s-account-haku` (haku-agent shares the Haku preset's account and also selects `cluster-diagnostics` and `ovh-billing`).
-Claude's account also carries `claude-ai-static`, the exact direct RoleBinding footprint listed
-above; its `coinbase` and `plaid-diagnostics` PolicySet grants remain separate. `haku-agent` acts
-as the Haku preset's account, so it holds that preset's role sets. Haku and finance-agent presets use their own account
-grants, while static Haku identities keep their explicit RoleBinding to the same named Secret.
+The standing Claude and Haku Identities select the `coinbase` PolicySet for GET egress to
+`api.coinbase.com`. Separate account-use policies let them act as the `claude-ai` and `haku`
+Kubernetes accounts. Native RoleBindings authorize those accounts to read the named Secret.
 These grants do not make
 `claude-ai` an alias for Haku: it has no Haku sandbox write authority or staging operator access,
 and `haku-agent` has no direct static Haku profile grants.
@@ -212,28 +208,19 @@ An agent reaches an account only through an `egress` rule naming the account's
 `kubernetesServiceAccount` `EgressCredential`. GitOps owns the account's roles.
 
 **The staging chart always renders shared, per-preset, and standing caller accounts.** The new
-Sandbox Identity launch config selects the shared diagnostics use set and the preset's own
-`k8s-account-<preset>` use set; that preset account's bindings hold the Kubernetes
-roles that launch grants used to carry directly. Its PolicySets include only Identity-supported
-rules. The `claude-ai` standing Identity and its `k8s-account-claude-ai` grant
-also use this model; `haku-agent` uses the `haku` preset's account. Their PolicyBindings use
-a pure-egress `coinbase` PolicySet plus the account use set; the exact
-role sets remain `coinbase` and `plaid-diagnostics`. The single baseline is `basic`; the older mixed
-policy and projected workload-token route are retired. The rendered contract does not by itself
-prove that the launch change has rolled out.
+Launches select the shared diagnostics account and the preset's own account through
+`k8s-account-<name>` PolicySets. The proxy presents the corresponding ServiceAccount to
+Kubernetes. Changing its native RBAC affects existing callers as soon as Flux applies it.
 
 Every Flux `PolicyBinding` names an `Identity`. The chart renders account permissions directly as native RBAC.
 
 The chart renders a ServiceAccount, static RBAC, credential and one-rule use set `k8s-account-<name>` for each:
 
-- `shared-diagnostics`, with the `shared-diagnostics` role set. Its use set joins each launch's
-  defaults; it gives every Sandbox Identity shared read-only Kubernetes access.
-- One per managed preset (`public-coder`, `finance-agent`, `haku`), holding the role sets that
-  preset's launch grants plus cluster diagnostics, so each agent has one `kubectl` identity
-  (operator, 2026-11-09). A launch binds the preset's use set and the egress halves of its sets.
-- One for `claude-ai`, always rendered. It holds its exact prior direct diagnostic footprint in
-  `claude-ai-static`, plus the `coinbase` and `plaid-diagnostics` role sets selected by its
-  binding. `haku-agent` has no account of its own; its binding names `k8s-account-haku`.
+- `shared-diagnostics` gives every Sandbox Identity shared read-only namespace diagnostics.
+- Each preset (`public-coder`, `finance-agent`, `haku`) has its own account with cluster diagnostics.
+- `claude-ai` keeps its legacy diagnostic scope and the Coinbase and Plaid readers.
+  It has the cluster reader without the additional named CPAP and BuildBuddy reads.
+  `haku-agent` shares the `haku` account.
 
 Sandbox Pods and Action command boxes project no Kubernetes-audience token: an agent reaches the
 API server only through the proxy as an account its use set names, and learns the
@@ -247,9 +234,15 @@ previous Kubernetes permissions.
 
 ### Shared deployment definitions and parity contract
 
-Each managed preset selects static access profiles in `PRESET_ROLE_SETS`. The same selection
-supplies its account's RBAC and determines which sets also grant egress to its Identity.
-Static identities select individual grants. Both use the [deployment grant definitions](../cdk8s/agent_access_profiles.py).
+[ACCOUNT_ROLES](../cdk8s/agent_access_profiles.py) maps each account to its Kubernetes roles.
+The renderer groups accounts by scope and role. A namespaced binding can use a Role or a
+ClusterRole; only a ClusterRoleBinding applies cluster-wide. Service charts own their
+Roles and bindings for static subjects.
+
+[Launch identities](../cdk8s/agentplane/staging_config.py) and
+[standing callers](../cdk8s/agentplane/actions_staging_policies.py) select egress independently.
+For example, the `cluster-diagnostics` PolicySet allows specific SeaweedFS HTTP reads.
+The Kubernetes `cluster-diagnostics-reader` ClusterRole has its own explicit bindings.
 
 | Access path                                    | Logical profile or contract                                                                           |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -263,14 +256,11 @@ Static identities select individual grants. Both use the [deployment grant defin
 | `agentplane-staging/claude-ai` ServiceAccount  | Retained account with independent RoleBindings. Standing Actions use the Identity.                    |
 | `agentplane-staging/haku-agent` ServiceAccount | Retained account. Standing Actions use the Identity.                                                  |
 
-The managed finance and Haku presets and the standing `claude-ai` and `haku-agent` Identity
-bindings give their named Kubernetes accounts the `plaid-diagnostics` role set. It has no egress
-rules. It grants a namespaced
+The `finance-agent`, `haku` and `claude-ai` accounts share a
 `plaid-mcp` RoleBinding for read-only control-plane metadata (Pods, Services,
 EndpointSlices, workloads, events, PVCs, and CNPG Cluster status). The Role excludes Secrets,
 ConfigMaps, Pod logs/exec and every mutation. This grant diagnoses sync and Postgres health without
-treating the sensitive `plaid-mcp` namespace as globally agent-readable. It is a new-sandbox preset
-grant for managed callers; a caller's KSA grant is independent of an already-running box's RBAC.
+treating the sensitive `plaid-mcp` namespace as globally agent-readable.
 
 **Intended relationship between the Haku and finance-agent presets.** Haku directs the finance
 agent, so finance is meant to have a weaker subset of Haku's privileges. Their GitLab identities
@@ -281,14 +271,13 @@ is tracked in [`haku/TODO.md`](../../haku/TODO.md); the current preset definitio
 [`agent_access_profiles.py`](../cdk8s/agent_access_profiles.py). `test_agent_rbac.py` checks the
 finance Secret grant but does not assert the finance-subset relationship.
 
-The `coinbase` role set grants **`get` on
-`agentplane-staging/coinbase-api-credentials`**. Managed Haku and finance-agent presets and the
-standing `claude-ai` and `haku-agent` Identity bindings use the pure-egress `coinbase`
-PolicySet with the `coinbase` role set on their named Kubernetes accounts; static Haku identities
+The Coinbase reader Role grants **`get` on
+`agentplane-staging/coinbase-api-credentials`**. The `haku`, `finance-agent` and `claude-ai`
+accounts have this Role; static Haku identities
 retain their direct RoleBinding. Public coder does not receive this access. Tests name the Secret
 scope, resource, verb, and object literally, not by a Role whose rules could grow.
 The `ovh-billing` PolicySet grants the finance-agent and Haku presets GET egress to
-OVH US invoice, service and signing-clock endpoints, and `get` on only
+OVH US invoice, service and signing-clock endpoints. A separate Role grants `get` on only
 `agentplane-staging/ovh-billing-credentials`. Static Haku identities have the same
 named Secret read to preserve the Haku permission parity. OVH request signatures
 are computed in memory; the provider credential itself permits billing/service
@@ -322,45 +311,22 @@ namespace-scoped diagnostics bundle in `cluster/cdk8s/agentplane/staging_config.
   RedisReplication, legacy Flux Terraform, and OpenTofu Workspace resources.
 - The existing Ducktape Flux, Haku Console metadata, and ClickHouse diagnostics Roles.
 
-Public coder and finance agent share diagnostics grants. Finance also
-selects the explicit Coinbase credential grant; public coder does not. Both
-also select the `public-inventory` PolicySet: the `public-coder-agent-node-reader` and
-`public-coder-agent-cluster-metadata-reader` ClusterRoles (named after the parked OpenClaw
-app), bound cluster-wide:
-node inventory, CRD schemas, and node metrics. Both now select Haku's same
-secret-free `cluster-diagnostics-reader`, but neither receives Haku's `haku-sandbox`
-writes.
-Action policies remain separate from these Kubernetes grants.
+Public coder and finance agent share the public inventory ClusterRoles for node inventory,
+CRD schemas and node metrics. Both have the cluster reader and named KubeVirt readers.
+Neither has Haku's sandbox writes.
 
-These bundles are plain deployment-side grant lists, not a new API. The broad
-cluster reader is an explicit `cluster-diagnostics` PolicySet selection. Metadata
-and log readers retain their separate namespaced RoleBindings; service-specific
-Roles retain their existing rules and ownership.
-Haku composes the shared reads with its existing additional authority below.
-
-Preset changes affect **new Sandboxes only**. After deployment, launch a new Sandbox
-(or explicitly migrate through the operator workflow), then check its effective
-access with `kubectl auth can-i` and exercise the intended reads. In particular,
+After deployment check effective access with `kubectl auth can-i`. In particular,
 verify Ducktape Flux access and approved logs. Verify
 that staging operator login and staging Sandbox lifecycle/exec remain denied; every profile
 must also remain denied node proxy access, and public coder and finance Secrets/exec outside
 their explicit permissions. Namespace diagnostic reads in staging are distinct from operator access. Do not treat
 a configured catalog or preset as proof that existing Sandboxes received bindings.
 
-The initial `environment-tool-config` catalog entry separately proves narrow ConfigMap
-read selection.
-
 ### Managed Haku additional authority
 
-The Haku preset currently selects `cluster-diagnostics-reader` cluster-wide,
-`haku-sandbox-admin` within `haku-sandbox`, the common metadata and pod-log readers
-within `agentplane-staging`, and the pure-egress `coinbase` PolicySet plus its own
-`coinbase` account grant, which supplies GET egress and `get` on exactly
-`agentplane-staging/coinbase-api-credentials` via the existing
-`claude-ai-coinbase-reader` Role. The latter Role's name predates managed grants; its rules are
-shared while its static RoleBinding (legacy `claude-ai` plus all three Haku identities) remains
-Flux-owned. The static `claude-ai` and `haku-agent` Identity bindings use the same pure-egress set
-and their own account grant.
+The Haku account has the cluster and named KubeVirt readers, `haku-sandbox-admin`
+within `haku-sandbox`, the common metadata and pod-log readers, and the credential
+and Plaid readers described above.
 The preset also selects the existing Haku Console metadata and ClickHouse
 diagnostics Roles in their respective namespaces. It also selects the bootstrap-owned
 `ducktape-flux` reader Role. Managed Haku's broader cluster reader already covers public coder's two narrow
@@ -374,7 +340,7 @@ under [agents/namespace-rbac](../generated/agents/namespace-rbac/), one director
 Service-specific bindings can share a manifest with the workload. From the repository root,
 `rg -l '^kind: (Cluster)?RoleBinding$' cluster/{generated,k8s}` finds manifest files containing
 bindings, including multi-document chart output. For managed accounts, follow the
-[preset's selected role sets](../cdk8s/agent_access_profiles.py) and its active PolicyBindings.
+[account's roles](../cdk8s/agent_access_profiles.py) and its active PolicyBindings.
 
 Augur is parked in `gaffer-private` and has no namespace in the cluster. Its agent RBAC
 is parked with it at `gaffer-private/k8s/parked/augur/agent-rbac/`, including an
