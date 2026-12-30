@@ -210,12 +210,14 @@ def _add_cluster_roles(chart: Chart) -> None:
         "volumes",
         "volumegroups",
     )
+    # CiliumEndpoint includes free-form status logs and controller failure messages.
     cilium_resources = (
         "ciliumnetworkpolicies",
         "ciliumclusterwidenetworkpolicies",
         "ciliumcidrgroups",
         "ciliuml2announcementpolicies",
         "ciliumloadbalancerippools",
+        "ciliumnodes",
     )
     gateway_resources = (
         "gateways",
@@ -297,6 +299,7 @@ def _add_cluster_roles(chart: Chart) -> None:
     diagnostics_read_grants: tuple[tuple[str, tuple[str, ...]], ...] = (
         # keep-sorted start
         ("", core_api_resources),
+        ("acme.cert-manager.io", ("orders",)),
         ("admissionregistration.k8s.io", admission_resources),
         ("agentplane.m.allegedly.works", agentplane_resources),
         ("apiextensions.crossplane.io", ("*",)),
@@ -334,6 +337,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         # Kubelet stats and metrics are scraped by Prometheus.
         ("monitoring.coreos.com", monitoring_resources),
         ("networking.k8s.io", ("ingresses", "ingressclasses", "networkpolicies", "ipaddresses", "servicecidrs")),
+        ("nfd.k8s-sigs.io", ("nodefeatures",)),
         ("node.k8s.io", ("runtimeclasses",)),
         ("notification.toolkit.fluxcd.io", ("receivers", "alerts", "providers")),
         ("opentofu.m.upbound.io", ("*",)),
@@ -345,6 +349,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         ("postgresql.cnpg.io", ("clusters", "backups", "scheduledbackups", "databases")),
         ("protection.crossplane.io", ("*",)),
         ("redis.redis.opstreelabs.in", ("redisreplications",)),
+        ("resource.k8s.io", ("resourceslices",)),
         ("scheduling.k8s.io", ("priorityclasses",)),
         ("seaweed.seaweedfs.com", seaweed_resources),
         ("snapshot.storage.k8s.io", ("volumesnapshots",)),
