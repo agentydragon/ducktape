@@ -22,7 +22,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox
     newTag: devel-20261230101650-d6f0b90 # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build
-    newTag: devel-20261230003304-a0e9627 # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
+    newTag: devel-20261230101712-d6f0b90 # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar
     newTag: devel-20261229235621-3b26a0d # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge
