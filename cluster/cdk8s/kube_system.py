@@ -5,7 +5,7 @@ from __future__ import annotations
 from cdk8s import App, Chart
 from cdk8s_plus_34 import k8s
 
-from cluster.cdk8s import namespaces
+from cluster.cdk8s import agent_access_profiles as access, namespaces
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -41,6 +41,20 @@ def chart(app: App) -> Chart:
                 min_available=k8s.IntOrString.from_number(1), selector=k8s.LabelSelector(match_labels=labels)
             ),
         )
+    # The Corefile and Cilium settings use paths and namespace references for TLS material.
+    # Revisit this grant before adding inline credentials to either ConfigMap.
+    reader = access.NETWORK_CONFIG
+    k8s.KubeRole(
+        chart,
+        "network-config-reader",
+        metadata=k8s.ObjectMeta(name=reader.name, namespace=reader.namespace),
+        rules=[
+            k8s.PolicyRule(
+                api_groups=[""], resources=["configmaps"], resource_names=["coredns", "cilium-config"], verbs=["get"]
+            )
+        ],
+    )
+    access.bind_static_role(chart, reader, access.HAKU_IDENTITIES)
     return chart
 
 

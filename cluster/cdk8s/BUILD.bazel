@@ -1419,6 +1419,7 @@ py_library(
     name = "kube_system",
     srcs = ["kube_system.py"],
     deps = [
+        ":agent_access_profiles",
         ":flux",
         ":manifest_roots",
         ":namespaces",
@@ -2523,6 +2524,7 @@ py_test(
         ":conftest",
         ":cpap_sync",
         ":ducktape_flux",
+        ":kube_system",
         ":namespace_access",
         "//cluster/cdk8s/agentplane:egress",
         "//cluster/cdk8s/agentplane:mounted_settings",
