@@ -16,6 +16,7 @@ from cluster.rendered.publish import (
     Published,
     PullRequestRender,
     Skipped,
+    changed_committed_files,
     changed_files,
     commit_tar,
     publish_branch,
@@ -302,6 +303,37 @@ def test_tar_path_outside_the_tree_is_rejected(source_repository: SourceReposito
             parents=[],
             pins=None,
         )
+
+
+def test_committed_files_must_reach_the_render_unchanged(source_repository: SourceRepository, tmp_path: Path) -> None:
+    root = publish.FLUX_SOURCE_ROOTS[0]
+    committed = {
+        f"{root}/fake-app/fake-kept.yaml": "kept\n",
+        f"{root}/fake-app/fake-stale.k8s.yaml": "stale\n",
+        f"{root}/fake-app/fake-unlisted.yaml": "unlisted\n",
+        "fake-outside-the-roots.yaml": "outside\n",
+    }
+    source = source_repository.commit(committed)
+    rendered = commit_tar(
+        source_repository.path,
+        tar_path=_write_tar(
+            tmp_path / "fake.tar",
+            {
+                f"{root}/fake-app/fake-kept.yaml": "kept\n",
+                f"{root}/fake-app/fake-stale.k8s.yaml": "fresh\n",
+                # Generated output that is not committed.
+                f"{root}/fake-app/fake-generated.k8s.yaml": "generated\n",
+            },
+        ),
+        source=source,
+        parents=[],
+        pins=None,
+    )
+
+    assert changed_committed_files(source_repository.path, source=source, rendered=rendered) == [
+        f"{root}/fake-app/fake-stale.k8s.yaml",
+        f"{root}/fake-app/fake-unlisted.yaml",
+    ]
 
 
 def test_comment_links_the_compare_view_of_the_two_renders() -> None:
