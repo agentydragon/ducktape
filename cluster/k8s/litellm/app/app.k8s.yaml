@@ -402,14 +402,6 @@ data:
           mode: embedding
           max_input_tokens: 8192
           max_tokens: 8192
-      - model_name: gemini-embedding-2
-        litellm_params:
-          model: gemini/gemini-embedding-2
-          api_key: os.environ/GEMINI_API_KEY
-        model_info:
-          mode: embedding
-          max_input_tokens: 8192
-          max_tokens: 8192
       - model_name: google/goog-embed/gemini-embedding-001
         litellm_params:
           model: gemini/gemini-embedding-001
