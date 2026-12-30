@@ -33,7 +33,7 @@ import { followMessages } from "./message_sync";
 import { IndexDetails, useThreadSessions } from "./index_provider";
 import { ReadProgress, ReadFailure, ThreadReadMarker } from "./read_state";
 import { ThreadActions, LifecycleFailure } from "./lifecycle";
-import { InspectLink, useDelivery } from "../thread_sessions/links";
+import { InspectLink, useThreadDelivery } from "../thread_sessions/links";
 import "./messenger.css";
 import "../sessions/session_title.css";
 
@@ -91,7 +91,13 @@ function Messenger({
   const sessions = useThreadSessions(id, thread?.agent?.uid);
   const session = sessions.length === 1 ? sessions[0].sessionId : "";
   useAttachedSession(session);
-  const { delivery, currentSession, observed, status: deliveryStatus, stale } = useDelivery(id, ready ? session : "");
+  const {
+    delivery,
+    currentSession,
+    observed,
+    status: deliveryStatus,
+    stale,
+  } = useThreadDelivery(id, ready ? session : "");
   const linked = delivery !== undefined;
   const details = useContext(IndexDetails);
   const liveThreads = useRequiredSessionsLive();
@@ -100,7 +106,7 @@ function Messenger({
     : undefined;
   const fresh = !stale && sessionActivityFresh(liveThreads);
   const status = sessionDisplayStatus(attached, fresh);
-  const activeTurn = observedSession(attached, fresh)?.activeTurnId || null;
+  const activeTurn = currentSession ? observedSession(attached, fresh)?.activeTurnId || null : null;
   const [retry, setRetry] = useState(0);
   const [setupError, setSetupError] = useState("");
   // When the reader began waiting for the Thread: its setup, then its first messages and subscription.

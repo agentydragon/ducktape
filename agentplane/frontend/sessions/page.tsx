@@ -7,6 +7,7 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
+import { LastSeen } from "../ui/last_seen";
 import { type SessionListItem, getSessionListItem } from "./inventory";
 import { attachSession } from "./dispatcher_client";
 import { sessionEnvironmentUid } from "./placement";
@@ -95,6 +96,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const attachment = useThreadAttachment(sessionId);
   const [direct, setDirect] = useState(false);
   const showInput = attachment?.guarded === false || direct;
+  const threadLink = attachment?.id && <BackToThread id={attachment.id} />;
   const openDeliveryHistory = () => setHistorySession(sessionId);
   const sessionsLive = useRequiredSessionsLive();
   const snapshotItem = sessionsLive.snapshot?.sessionItems.find(
@@ -297,7 +299,9 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 : [details, environmentRef, harnessName]
               : undefined
           }
-          related={attachment?.id && <BackToThread id={attachment.id} />}
+          related={
+            threadLink && attachment?.status ? <LastSeen status={attachment.status}>{threadLink}</LastSeen> : threadLink
+          }
         />
       </TopbarTitle>
       <CommandDeliveryHistory

@@ -498,6 +498,7 @@ ts_library(
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:query",
         "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:last_seen",
         "//agentplane/proto:session_pb",
     ],
 )
