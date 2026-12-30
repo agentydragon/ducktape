@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"google.golang.org/grpc/codes"
@@ -180,7 +181,7 @@ func actionSubmission(action *pb.Action, input json.RawMessage) (*structpb.Struc
 func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation codemode.ToolInvocation) (codemode.DelegateResult, codemode.DelegateResult, error) {
 	var empty codemode.DelegateResult
 	reject := func(message string) (codemode.DelegateResult, codemode.DelegateResult, error) {
-		if err := r.store.FinishNested(ctx, r.owner, intent, map[string]any{"error": message}); err != nil {
+		if err := r.store.FinishToolIntent(ctx, r.owner, intent, toolError(message)); err != nil {
 			return empty, empty, err
 		}
 		reply := codemode.DelegateResult{Status: "error", Message: message}
@@ -233,7 +234,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if err != nil {
 		return reject("Invalid Action input: " + err.Error())
 	}
-	// RecordNested committed this key before any submission. A lost response is recovered
+	// RecordToolIntent committed this key before any submission. A lost response is recovered
 	// by that exact key; neither approval waits nor transport failures submit another Action.
 	title := []rune("Run " + *invocation.ToolName.Namespace + "/" + invocation.ToolName.Name)
 	if len(title) > 60 {
@@ -284,7 +285,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 
 func (r *CodeMode) finishActionTool(ctx context.Context, intent string, encoded json.RawMessage) (codemode.DelegateResult, codemode.DelegateResult, error) {
 	var empty codemode.DelegateResult
-	if err := r.store.FinishNested(ctx, r.owner, intent, encoded); err != nil {
+	if err := r.store.FinishToolIntent(ctx, r.owner, intent, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: encoded}}); err != nil {
 		return empty, empty, err
 	}
 	reply := codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encoded}}

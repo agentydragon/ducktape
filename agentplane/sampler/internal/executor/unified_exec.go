@@ -46,9 +46,9 @@ func (e *ToolOutcomeError) Error() string { return e.rejection.Error() }
 
 func (e *ToolOutcomeError) Unwrap() error { return e.rejection }
 
-// Evidence returns the rejection's executor evidence as the tool intent's JSON result.
-func (e *ToolOutcomeError) Evidence() (json.RawMessage, error) {
-	return failureJSON.Marshal(e.evidence)
+// Evidence is the rejection's executor evidence, which the tool intent's result records.
+func (e *ToolOutcomeError) Evidence() *executorintent.ExecutionFailure {
+	return e.evidence
 }
 
 // Codex rust-v0.162.1 core/src/tools/handlers/unified_exec.rs ExecCommandArgs and

@@ -22,6 +22,7 @@ go_library(
         "//agentplane/sampler/internal/executionstate",
         "//agentplane/sampler/internal/executor/transport",
         "//agentplane/sampler/internal/executorintent",
+        "//agentplane/sampler/internal/intentrecord",
         "//agentplane/sampler/internal/outputbuffer",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/sessionstore",

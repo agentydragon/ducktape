@@ -2,9 +2,9 @@
 INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_json)
 VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), sqlc.arg(kind)::text, sqlc.arg(request)::text::json);
 
--- name: InsertExecutorIntent :exec
+-- name: InsertProtoIntent :exec
 INSERT INTO sampler_intent (id, conversation_id, generation, effect_kind, request_proto)
-VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), 'executor', sqlc.arg(request)::bytea);
+VALUES (sqlc.arg(intent_id), sqlc.arg(conversation_id), sqlc.arg(generation), sqlc.arg(kind)::text, sqlc.arg(request)::bytea);
 
 -- name: InsertToolDispatch :exec
 INSERT INTO sampler_tool_dispatch (conversation_id, call_id, intent_id, generation)
@@ -30,9 +30,9 @@ UPDATE sampler_conversation c SET current_adoption_id = a.intent_id FROM adopted
 -- name: SettleOpaqueIntent :execrows
 UPDATE sampler_intent SET result_json = sqlc.arg(wire)::text::json WHERE id = sqlc.arg(intent_id) AND result_json IS NULL AND result_proto IS NULL;
 
--- name: SettleExecutorIntent :execrows
+-- name: SettleProtoIntent :execrows
 UPDATE sampler_intent SET result_proto = sqlc.arg(wire)::bytea
-WHERE id = sqlc.arg(intent_id) AND effect_kind = 'executor' AND result_json IS NULL AND result_proto IS NULL;
+WHERE id = sqlc.arg(intent_id) AND effect_kind = sqlc.arg(kind)::text AND result_json IS NULL AND result_proto IS NULL;
 
 -- Keep any retained input from an older attempt that differs from its recipe.
 -- name: GetIntent :one

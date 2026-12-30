@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -749,7 +750,7 @@ func TestFailedCompactionPreservesInFlightCellEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nested, err := store.RecordNested(ctx, owner, IntentTool, map[string]any{"cell_id": "live-cell"})
+	nested, err := store.RecordToolIntent(ctx, owner, &intentrecord.ToolRequest{CellId: "live-cell"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -761,7 +762,7 @@ func TestFailedCompactionPreservesInFlightCellEffect(t *testing.T) {
 	if err := store.FailProviderCommand(ctx, owner, session.ID, commandID, compaction, "provider rejected compaction"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishNested(ctx, owner, nested, map[string]any{"complete": true}); err != nil {
+	if err := store.FinishToolIntent(ctx, owner, nested, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: []byte(`{"complete":true}`)}}); err != nil {
 		t.Fatal(err)
 	}
 	current, err := store.Read(ctx, owner)

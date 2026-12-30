@@ -11,6 +11,7 @@ go_library(
         "//agentplane/proto:command_go_proto",
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/executorintent",
+        "//agentplane/sampler/internal/intentrecord",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",

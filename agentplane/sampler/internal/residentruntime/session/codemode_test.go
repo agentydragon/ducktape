@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -169,14 +170,9 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 			}
 			assertToolResultSucceeded(t, store, owner, call.CallID, true)
 
-			var id, request, result string
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT id, request_json::text, result_json::text
-				FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='tool'`, owner.ConversationID).Scan(&id, &request, &result); err != nil {
-				t.Fatal(err)
-			}
-			var invocation codemode.ToolInvocation
-			if err := json.Unmarshal([]byte(request), &invocation); err != nil || string(invocation.Input) != payload || result != payload {
-				t.Fatalf("durable request = %s, result = %s, err = %v; want %s", request, result, err, payload)
+			intents := storetest.ToolIntents(t, store, owner.ConversationID)
+			if len(intents) != 1 || string(intents[0].Request.GetInput()) != payload || string(intents[0].Result.GetOutput()) != payload {
+				t.Fatalf("durable tool intents = %v, want input and output %s", intents, payload)
 			}
 			events, err := store.Events(t.Context(), session.ID, 0, 1024)
 			if err != nil {
@@ -185,10 +181,11 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 			matching := 0
 			for _, entry := range events {
 				record := entry.GetEvent().GetBoundaryRecord()
-				if record.GetCorrelationId() == id && record.GetDirection() == "result" {
+				if record.GetCorrelationId() == intents[0].ID && record.GetDirection() == "result" {
 					matching++
-					if string(record.GetPayload()) != payload {
-						t.Fatalf("boundary payload = %s, want %s", record.GetPayload(), payload)
+					recorded := &intentrecord.ToolResult{}
+					if err := proto.Unmarshal(record.GetPayload(), recorded); err != nil || string(recorded.GetOutput()) != payload {
+						t.Fatalf("boundary payload = %v, err = %v; want output %s", recorded, err, payload)
 					}
 				}
 			}

@@ -1,0 +1,66 @@
+syntax = "proto3";
+// Requests and results of Sampler intents, stored in sampler_intent.request_proto and result_proto by effect_kind
+// and recorded as binary payloads of the intent's History boundary records. Executor intents use executorintent.
+// Tool content stays the JSON its producer wrote.
+package agentplane.sampler.internal.intentrecord;
+
+import "agentplane/sampler/internal/executorintent/executor_intent.proto";
+
+// ToolRequest is a tool a cell invoked through the Code Mode host.
+message ToolRequest {
+  string cell_id = 1;
+  string runtime_tool_call_id = 2;
+  string tool_name = 3;
+  // The Action group of an Action tool.
+  optional string tool_namespace = 4;
+  string tool_kind = 5;
+  // The tool input as the cell passed it, as JSON.
+  bytes input = 6;
+}
+
+message ToolResult {
+  oneof outcome {
+    // The tool's result as the cell received it, as JSON.
+    bytes output = 1;
+    // A view_image result, which the cell received with the image's data URL.
+    ViewedImage viewed_image = 2;
+    // The refusal the cell received.
+    string error = 3;
+    // A failed executor operation, which the cell received as a refusal.
+    agentplane.sampler.internal.executorintent.ExecutionFailure execution_failure = 4;
+    Abandoned abandoned = 5;
+    Interrupted interrupted = 6;
+  }
+}
+
+message ViewedImage {
+  // A digest of the image's data URL; the Sampler keeps no image data.
+  string image_url = 1;
+  string detail = 2;
+}
+
+// ProcessInterruptRequest stops a running process for a turn interrupt.
+message ProcessInterruptRequest {
+  string process_id = 1;
+}
+
+message ProcessInterruptResult {
+  oneof outcome {
+    ExitedProcess exited = 1;
+    Abandoned abandoned = 2;
+    Interrupted interrupted = 3;
+  }
+}
+
+message ExitedProcess {
+  // The process's remaining output, lossily decoded as UTF-8.
+  string output = 1;
+  optional int32 exit_code = 2;
+}
+
+// Abandoned settles an intent after its host was lost; its remote effect is unknown and it is never replayed
+// automatically.
+message Abandoned {}
+
+// Interrupted settles an intent that a user interrupt ended; it may have had partial effects.
+message Interrupted {}
