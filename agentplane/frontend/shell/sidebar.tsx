@@ -26,6 +26,7 @@ import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../threads/index";
 import { SessionList } from "../sessions/session_list";
 import { sessionViewRecorder } from "../sessions/history/view_recorder";
+import { IconBadge, IconWithBadges } from "../ui/icon_with_badges";
 
 // Matches sidebar.css's own phone breakpoint.
 const PHONE_QUERY = "(max-width: 560px)";
@@ -170,10 +171,17 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
                   Threads
                 </span>
               </Tabs.Tab>
-              <Tabs.Tab value="sessions">
+              <Tabs.Tab
+                value="sessions"
+                aria-label={running === undefined ? undefined : `Sessions · ${running} running`}
+              >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <SessionIcon aria-hidden="true" />
-                  Sessions{running === undefined ? "" : " · " + running + " running"}
+                  <IconWithBadges
+                    lowerEnd={running !== undefined && <IconBadge title={`${running} running`}>{running}</IconBadge>}
+                  >
+                    <SessionIcon aria-hidden="true" />
+                  </IconWithBadges>
+                  Sessions
                 </span>
               </Tabs.Tab>
             </Tabs.List>
