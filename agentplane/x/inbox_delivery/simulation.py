@@ -26,11 +26,13 @@ class Config:
     ack_after: int = 0  # Relative to read.
     busy_until: int = 0  # Existing work before the first notice.
     snooze_until: int = 0
+    quiet: int = 2000
+    max_wait: int = 10000
 
     def __post_init__(self) -> None:
-        if min(self.gap, self.silence, self.early_budget, self.turn) <= 0:
+        if min(self.gap, self.silence, self.early_budget, self.turn, self.max_wait) <= 0:
             raise ValueError("Intervals must be positive")
-        if min(self.read_after, self.ack_after, self.busy_until, self.snooze_until) < 0:
+        if min(self.read_after, self.ack_after, self.busy_until, self.snooze_until, self.quiet) < 0:
             raise ValueError("Negative time")
         if self.read_after + self.ack_after > self.turn:
             raise ValueError("Read and acknowledgement must fit within a turn")
@@ -85,11 +87,12 @@ def replay(arrivals: list[int], config: Config) -> Run:
         oldest = arrivals[first]
         newest = arrivals[tail - 1]
         due = max(oldest, run.prompts[-1].sent + config.gap) if run.prompts else oldest
-        debounce = min(newest + 2000, oldest + 10000)
+        cap = oldest + config.max_wait
+        debounce = min(newest + config.quiet, cap)
         if config.policy in (Policy.DEBOUNCE, Policy.ACK):
             due = debounce
             if config.policy == Policy.ACK and run.acknowledged < covered:
-                due = oldest + 10000
+                due = cap
         elif config.policy == Policy.BURST:
             # Only the first entry after silence gets the immediate wake.
             after_silence = first == 0 or oldest - arrivals[first - 1] >= config.silence

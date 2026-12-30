@@ -30,6 +30,7 @@ delays across insertion points, not production percentiles.
 | Policy            | Storm prompts | Storm p95 read | Recorded prompts | Recorded p95 read |
 | ----------------- | ------------: | -------------: | ---------------: | ----------------: |
 | Current debounce  |            30 |         3.90 s |               15 |            3.60 s |
+| 5 s quiet window  |             6 |         9.70 s |               12 |            9.50 s |
 | Also wait for ack |            30 |         3.90 s |               15 |            3.60 s |
 | 5 s cooldown      |            13 |         4.70 s |               17 |            4.30 s |
 | Burst             |            11 |         5.80 s |               16 |            4.70 s |
@@ -38,8 +39,9 @@ delays across insertion points, not production percentiles.
 | Budgeted bypass   |            15 |         4.75 s |               17 |            3.60 s |
 | 10 s cooldown     |             7 |         9.50 s |               14 |            9.10 s |
 
-The first two policies take two seconds to send the first prompt in both base
-traces. The others send immediately. A fast worker can be idle between every pair
+Current debounce and ack take two seconds to send the first prompt in both
+base traces. With 5 s of quiet, both traces reach the 10 s cap before the
+first send. The others send immediately. A fast worker can be idle between every pair
 of updates. Even the 5 s cooldown produces **more** prompts on the recorded trace
 than debounce: sending the first update immediately can split a tight cluster.
 The 10 s rule saves one prompt there and costs 5.5 s at p95. Collect more traces
@@ -49,6 +51,30 @@ Worker speed matters. On the storm with an 8 s worker (read at 2 s, acknowledge
 3 s later), debounce queues 30 prompts, 22 of which find nothing left to read.
 Waiting for ack gives 8 prompts and no empty reads. Both get a 7.5 s p95.
 With an initial 30 s tool wait, every policy has a worst read delay of 30 s.
+
+## What changes prompt volume?
+
+Compacting an inbox page by key changes what the worker reads. With the
+same arrivals, scheduling and worker behavior, it saves **zero prompts**.
+For example, if CI updates arrive every 2.05 s, a 2 s quiet timer fires
+before each replacement. An inline summary also can't retract a prompt.
+
+Compare the `debounce` rows (`quiet_ms` since the newest arrival, bounded
+by `cap_ms` since the oldest pending entry) with `cooldown` (`gap_ms` since
+the last send). The longer quiet window trades prompt count for correction
+latency. The arrival-only export mixes all sources. It can't tell us what
+would happen if only CI had the longer window.
+
+For a follow-up, give each subscription a bounded quiet window and maximum
+wait. Let the agent request longer CI batching within those bounds. Schedule
+the earliest deadline, then combine pending updates into one prompt. If an
+authorized operator edit is due at 3 s and CI at 5 s, send at 3 s with the
+edit first and a compact CI snapshot. New CI arrivals must never postpone
+the edit. Compare that policy with an idle shortcut on the same inputs.
+
+Vary the [prompt contents](prior_art.md#experiment-vary-content-before-timing)
+independently. Measure prompts per burst and whether the worker changes
+course before acting. Showing only a CI summary can still hide a correction.
 
 ## Replay existing mailboxes
 

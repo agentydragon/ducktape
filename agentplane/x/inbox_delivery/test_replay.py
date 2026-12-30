@@ -16,6 +16,14 @@ def test_continuous_input_and_final_flush(policy: Policy) -> None:
     assert all(a.through < b.through for a, b in zip(run.prompts, run.prompts[1:], strict=False))
 
 
+def test_quiet_window_resets_but_oldest_deadline_holds() -> None:
+    arrivals = [0, 2050, 4100, 6150, 8200, 10250]
+    quiet = replay(arrivals, Config(Policy.DEBOUNCE, quiet=5000))
+    cooldown = replay(arrivals, Config(Policy.COOLDOWN, gap=5000))
+    assert [p.sent for p in quiet.prompts] == [10000, 15250]
+    assert [p.sent for p in cooldown.prompts] == [0, 5000, 10000, 15000]
+
+
 def test_bounded_snooze_keeps_entries() -> None:
     run = replay([0, 500, 9000, 9001], Config(Policy.IDLE, snooze_until=9000))
     assert run.reads == [9000, 9000, 9000, 9500]

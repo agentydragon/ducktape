@@ -5,7 +5,7 @@ import json
 import math
 import sys
 from bisect import bisect_right
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, replace
 from itertools import accumulate
 
@@ -43,7 +43,14 @@ CI = [
 STORM = [2050 * i for i in range(30)]
 FAST = Config(Policy.COOLDOWN)
 SLOW = replace(FAST, turn=8000, read_after=2000, ack_after=3000)
-VARIANTS = [*((p, 5000) for p in Policy), (Policy.COOLDOWN, 10000)]
+
+
+def variants(base: Config) -> Iterator[Config]:
+    for policy in Policy:
+        yield replace(base, policy=policy)
+        if policy == Policy.DEBOUNCE:
+            yield replace(base, policy=policy, quiet=5000)
+    yield replace(base, policy=Policy.COOLDOWN, gap=10000)
 
 
 def read_traces(lines: Iterable[str]) -> list[list[int]]:
@@ -71,18 +78,29 @@ def read_export(raw: str) -> list[list[int]]:
 
 
 def print_row(scenario: str, config: Config, prompts: int, empty: int, delays: list[int], *extra: int) -> None:
+    debounce = config.policy in (Policy.DEBOUNCE, Policy.ACK, Policy.BURST)
     gap = config.gap if config.policy not in (Policy.DEBOUNCE, Policy.ACK) else "-"
     delays.sort()
-    print(scenario, config.policy, gap, prompts, empty, *extra, delays[math.ceil(len(delays) * 0.95) - 1], delays[-1])
+    print(
+        scenario,
+        config.policy,
+        config.quiet if debounce else "-",
+        config.max_wait if debounce else "-",
+        gap,
+        prompts,
+        empty,
+        *extra,
+        delays[math.ceil(len(delays) * 0.95) - 1],
+        delays[-1],
+    )
 
 
 def report_traces(traces: list[list[int]]) -> None:
     print("mailboxes", len(traces), "entries", sum(map(len, traces)))
-    print("worker policy gap prompts empty fewer tied more entry_read_p95_ms worst_ms")
+    print("worker policy quiet_ms cap_ms gap_ms prompts empty fewer tied more entry_read_p95_ms worst_ms")
     for worker, base in [("fast", FAST), ("slow", SLOW)]:
         baseline = [len(replay(t, replace(base, policy=Policy.DEBOUNCE)).prompts) for t in traces]
-        for policy, gap in VARIANTS:
-            config = replace(base, policy=policy, gap=gap)
+        for config in variants(base):
             prompts = empty = 0
             delays: list[int] = []
             fewer = more = 0
@@ -107,15 +125,14 @@ def corrections(arrivals: list[int], config: Config) -> list[int]:
 
 
 def report() -> None:
-    print("scenario policy gap prompts empty first_send_ms correction_read_p95_ms worst_ms")
+    print("scenario policy quiet_ms cap_ms gap_ms prompts empty first_send_ms correction_read_p95_ms worst_ms")
     for scenario, arrivals, base in [
         ("fast", STORM, FAST),
         ("slow", STORM, SLOW),
         ("tool", STORM, replace(FAST, busy_until=30000)),
         ("ci", CI, FAST),
     ]:
-        for policy, gap in VARIANTS:
-            config = replace(base, policy=policy, gap=gap)
+        for config in variants(base):
             run = replay(arrivals, config)
             delays = corrections(arrivals, config)
             print_row(scenario, config, len(run.prompts), run.empty_reads, delays, run.prompts[0].sent)
