@@ -4165,10 +4165,7 @@ data:
         - spiffe_id: spiffe://agentplane/actions
       methods:
         - /agentplane.history_service.HistoryService/FollowSession
-        - /agentplane.history_service.HistoryService/ReadSessionObservations
         - /agentplane.history_service.HistoryService/ReadSessionViewEntities
-        - /agentplane.history_service.HistoryService/ReadEntityEvidence
-        - /agentplane.history_service.HistoryService/ReadNativeFrames
         - /agentplane.history_service.HistoryService/WatchSessionSummaries
     rpc:
       listen_address: 0.0.0.0:8080
