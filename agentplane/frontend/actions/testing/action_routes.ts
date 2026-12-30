@@ -5,7 +5,7 @@ import {
   ActionRequestSchema,
   ActionService,
   ActionState,
-  ListActionRequestHistoryResponseSchema,
+  QueryActionRequestsResponseSchema,
   Verdict,
   type ActionRequest,
 } from "../../../action_service/api/action_service_pb";
@@ -58,22 +58,22 @@ export const actionRoutes: Route[] = [
       signal
     );
   }),
-  rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
+  rpcRoute(ActionService.method.queryActionRequests, (input) => {
     const past = actionFlags.has("gmailDraftHistory")
       ? [GMAIL_DRAFT_ACTION]
       : ACTIONS.filter((request) => request.state !== ActionState.DECISION_PENDING);
-    const filtered = !input.includeAutoAllowed
+    const filtered = input.excludePolicyAllowed
       ? past.filter(
           (request) => !(request.decision?.verdict === Verdict.ALLOW && request.decision.decider.case === "policy")
         )
       : past;
     const page =
-      actionFlags.has("pagedActionHistory") && !input.cursor
-        ? create(ListActionRequestHistoryResponseSchema, {
+      actionFlags.has("pagedActionHistory") && input.page.case !== "cursor"
+        ? create(QueryActionRequestsResponseSchema, {
             actionRequests: filtered.slice(0, 2),
             nextCursor: "second-page",
           })
-        : create(ListActionRequestHistoryResponseSchema, {
+        : create(QueryActionRequestsResponseSchema, {
             actionRequests: actionFlags.has("pagedActionHistory") ? filtered.slice(2) : filtered,
           });
     return page;

@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useMatch, useSearchParams } from "react-router";
+import { useMatch } from "react-router";
 
 import { followHistoricalSessions, followSessions } from "../transport/session_dispatcher_client";
 import type { HistoricalSession, Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -519,14 +519,24 @@ export function useDetailedSessionListing(): void {
 /** `SessionsLiveProvider` for the Session a `/sessions/:sessionId` route has open. */
 export function RoutedSessionsLiveProvider({ children }: { children: ReactNode }): JSX.Element {
   const sessionRoute = useMatch("/sessions/:sessionId");
-  const authored = useMatch("/threads/:threadId");
-  const [params] = useSearchParams();
-  const attached = authored
-    ? (params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + authored.params.threadId))
-    : null;
+  const [attached, setAttached] = useState<string | null>(null);
   return (
-    <SessionsLiveProvider openSessionId={sessionRoute?.params.sessionId ?? attached}>{children}</SessionsLiveProvider>
+    <AttachedSessionContext.Provider value={setAttached}>
+      <SessionsLiveProvider openSessionId={sessionRoute?.params.sessionId ?? attached}>{children}</SessionsLiveProvider>
+    </AttachedSessionContext.Provider>
   );
+}
+
+const AttachedSessionContext = createContext<((id: string | null) => void) | null>(null);
+
+// Include the attached Session in the activity watch even when it falls outside the list window.
+export function useAttachedSession(id: string | undefined): void {
+  const setAttached = useContext(AttachedSessionContext);
+  useEffect(() => {
+    if (!id || !setAttached) return;
+    setAttached(id);
+    return () => setAttached(null);
+  }, [id, setAttached]);
 }
 
 export function useSessionListing(): SessionListingState {
