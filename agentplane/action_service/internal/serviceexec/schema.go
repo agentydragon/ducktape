@@ -235,32 +235,27 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 
 	}
 	var exclusions []object
-	exclusive := func(names []string, needed bool) {
-		if needed && len(names) == 1 {
-			required = append(required, names[0])
-		} else if needed {
-			var choices []object
-			for _, name := range names {
-				choices = append(choices, object{"required": []string{name}})
-			}
-			exclusions = append(exclusions, object{"anyOf": choices})
-		}
-		for i, name := range names {
-			for _, other := range names[:i] {
-				exclusions = append(exclusions, object{"not": object{"required": []string{name, other}}})
-			}
-		}
-	}
 	for j := 0; j < input.Oneofs().Len(); j++ {
 		oneof := input.Oneofs().Get(j)
-		var names []string
-		for i := 0; i < oneof.Fields().Len(); i++ {
-			names = append(names, string(oneof.Fields().Get(i).Name()))
+		fields := oneof.Fields()
+		if proto.GetExtension(oneof.Options(), validate.E_Oneof).(*validate.OneofRules).GetRequired() {
+			var choices []object
+			for i := 0; i < fields.Len(); i++ {
+				choices = append(choices, object{"required": []string{string(fields.Get(i).Name())}})
+			}
+			if len(choices) == 1 {
+				required = append(required, string(fields.Get(0).Name()))
+			} else {
+				exclusions = append(exclusions, object{"anyOf": choices})
+			}
 		}
-		exclusive(names, proto.GetExtension(oneof.Options(), validate.E_Oneof).(*validate.OneofRules).GetRequired())
-	}
-	for _, rule := range proto.GetExtension(input.Options(), validate.E_Message).(*validate.MessageRules).GetOneof() {
-		exclusive(rule.GetFields(), rule.GetRequired())
+		for i := 0; i < fields.Len(); i++ {
+			f := fields.Get(i)
+			for k := 0; k < i; k++ {
+				other := fields.Get(k)
+				exclusions = append(exclusions, object{"not": object{"required": []string{string(f.Name()), string(other.Name())}}})
+			}
+		}
 	}
 	if len(required) > 0 {
 		schema["required"] = required

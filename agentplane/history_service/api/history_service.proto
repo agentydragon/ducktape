@@ -450,10 +450,9 @@ message SessionFeedState {
 }
 
 message ReadSessionObservationsRequest {
-  option (buf.validate.message).oneof = {fields: ["before_cursor", "after_cursor"]};
   string session_id = 1 [(buf.validate.field).string.uuid = true];
-  optional uint64 before_cursor = 2 [(agentplane.proto.agent_field_description) = "Exclusive. Page the entries before this cursor. With neither cursor, read the tail."];
-  optional uint64 after_cursor = 3 [(agentplane.proto.agent_field_description) = "Exclusive. Page the entries after this cursor."];
+  optional uint64 before_cursor = 2 [(agentplane.proto.agent_field_description) = "Exclusive upper bound. Alone, page the newest entries below it. With neither cursor, read the tail."];
+  optional uint64 after_cursor = 3 [(agentplane.proto.agent_field_description) = "Exclusive lower bound. Page the oldest entries above it, below before_cursor when that is set too."];
   uint32 limit = 4 [(buf.validate.field).uint32 = {gte: 1 lte: 200}];
 }
 

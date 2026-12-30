@@ -426,15 +426,15 @@ func TestObservationPagesSeekTheRetainedPrefix(t *testing.T) {
 		{"after", nil, pointer(2), 2, []*historypb.SessionObservation{{Cursor: 3, Kind: native}, {Cursor: 4, Kind: started}}},
 		{"before the first cursor", pointer(0), nil, 30, nil},
 		{"after the last cursor", nil, pointer(9), 30, nil},
+		{"between", pointer(5), pointer(1), 2, []*historypb.SessionObservation{{Cursor: 2, Kind: started}, {Cursor: 3, Kind: native}}},
+		{"empty window", pointer(3), pointer(2), 30, nil},
 	} {
 		want := &historypb.ReadSessionObservationsResponse{LastCursor: 5, Observations: test.want}
 		if got := observationPage(t, store, sessionID, test.before, test.after, test.limit); !proto.Equal(got, want) {
 			t.Errorf("%s: got %v, want %v", test.name, got, want)
 		}
 	}
-	_, err := store.ReadObservations(t.Context(), sessionID, pointer(3), pointer(1), 30)
-	assertError(t, err, ErrInvalidArgument)
-	_, err = store.ReadObservations(t.Context(), sessionID, nil, nil, 201)
+	_, err := store.ReadObservations(t.Context(), sessionID, nil, nil, 201)
 	assertError(t, err, ErrInvalidArgument)
 	_, err = store.ReadObservations(t.Context(), uuid.New(), nil, nil, 30)
 	assertError(t, err, ErrNotFound)

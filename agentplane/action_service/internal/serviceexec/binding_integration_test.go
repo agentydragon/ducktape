@@ -151,13 +151,12 @@ func TestReflectedActions(t *testing.T) {
 			{"item_id": "1", "alias": "pear"},
 			{"include_private": true},
 			{"slot": 1, "after_uid": "batch-7"},
-			{"slot": 1, "after_version": "1", "before_version": "2"},
 		} {
 			if err := read.Arguments.Validate(t.Context(), args); err == nil {
 				t.Errorf("read schema accepted %v", args)
 			}
 		}
-		for _, args := range []map[string]any{{"slot": 1, "before_version": "2"}, {"alias": "pear", "after_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60"}} {
+		for _, args := range []map[string]any{{"slot": 1}, {"alias": "pear", "after_uid": "0b9f2d4e-6a1c-4e8b-9f3d-2c5a7e1b4d60"}} {
 			if err := read.CheckArguments(t.Context(), args); err != nil {
 				t.Errorf("read refused %v: %v", args, err)
 			}

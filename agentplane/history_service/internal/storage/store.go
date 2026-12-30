@@ -1282,9 +1282,10 @@ func readSettlements(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 }
 
 // ReadObservations seeks a bounded metadata window in the retained prefix, including deleted Environments.
-// Neither bound selects the tail; observations ascend by cursor.
+// Neither bound selects the tail. A page starts at after when it is set and otherwise ends at before;
+// observations ascend by cursor.
 func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, before, after *uint64, limit int) (*historypb.ReadSessionObservationsResponse, error) {
-	if limit < 1 || limit > 200 || (before != nil && after != nil) ||
+	if limit < 1 || limit > 200 ||
 		(before != nil && *before > math.MaxInt64) || (after != nil && *after > math.MaxInt64) {
 		return nil, invalid("observation page")
 	}
