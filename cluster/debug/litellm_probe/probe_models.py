@@ -19,6 +19,8 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import BaseModel, ConfigDict
 from python.runfiles import Runfiles
 
+from cluster.cdk8s.litellm.config import main_proxy_config
+
 DEFAULT_BASE_URL = "https://litellm.allegedly.works"
 REPORT_TEMPLATE_RUNFILE = "ducktape/cluster/debug/litellm_probe/report.html.j2"
 RESULTS_JSONL = "results.jsonl"
@@ -274,7 +276,7 @@ def _parse_args() -> argparse.Namespace:
         "--config",
         type=Path,
         default=None,
-        help="LiteLLM proxy config YAML. Defaults to the committed proxy ConfigMap.",
+        help="LiteLLM proxy config YAML. Defaults to the main proxy config this checkout generates.",
     )
     parser.add_argument(
         "--backend",
@@ -342,18 +344,7 @@ def _parse_args() -> argparse.Namespace:
 
 
 def _load_model_probes(config_path: Path | None) -> list[ModelProbe]:
-    if config_path is None:
-        manifest = Runfiles.CreateOrRaise().root() / "ducktape/cluster/k8s/litellm/app/app.k8s.yaml"
-        [config_map] = [
-            resource
-            for resource in yaml.safe_load_all(manifest.read_text())
-            if resource["kind"] == "ConfigMap"
-            and resource["metadata"]["namespace"] == "litellm"
-            and resource["metadata"]["name"] == "config"
-        ]
-        config = yaml.safe_load(config_map["data"]["config.yaml"])
-    else:
-        config = yaml.safe_load(config_path.read_text())
+    config = main_proxy_config() if config_path is None else yaml.safe_load(config_path.read_text())
     probes: list[ModelProbe] = []
     for entry in config["model_list"]:
         model_info = entry.get("model_info") or {}
