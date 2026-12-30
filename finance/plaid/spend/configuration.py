@@ -46,20 +46,6 @@ class SpendConfiguration(BaseModel):
     account_history: dict[str, AccountHistory] = Field(default_factory=dict)
     account_mappings: dict[AccountId, AccountMapping] = Field(default_factory=dict)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _lift_legacy_account_history(cls, value: object) -> object:
-        if not isinstance(value, dict):
-            return value
-        sustainability = value.get("sustainability")
-        if not isinstance(sustainability, dict) or "account_history" not in sustainability:
-            return value
-        if "account_history" in value:
-            raise ValueError("specify account_history once at the root of the Spend configuration")
-        updated_sustainability = dict(sustainability)
-        history = updated_sustainability.pop("account_history")
-        return {**value, "sustainability": updated_sustainability, "account_history": history}
-
     @model_validator(mode="after")
     def _sustainability_uses_shared_classification(self) -> SpendConfiguration:
         if self.sustainability is not None:

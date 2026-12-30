@@ -450,22 +450,6 @@ def test_shared_account_history_can_describe_an_account_outside_spending() -> No
     assert config.account_history == {"investment": evidence}
 
 
-def test_legacy_account_history_loads_into_shared_metadata() -> None:
-    evidence = AccountHistory(coverage=complete_from(date(2026, 1, 1), source="Synthetic complete history."))
-    history = {"card": evidence}
-    sustain = policy().model_dump()
-    document = {"time_zone": "UTC", "cards": [], "allowance": allowance(), "sustainability": sustain}
-    canonical = SpendConfiguration.model_validate({**document, "account_history": history})
-    legacy = {**document, "sustainability": {**sustain, "account_history": history}}
-    normalized = SpendConfiguration.model_validate(legacy)
-
-    assert normalized == canonical
-    assert normalized.account_history == history
-    assert "account_history" not in normalized.model_dump()["sustainability"]
-    with pytest.raises(ValidationError, match="specify account_history once"):
-        SpendConfiguration.model_validate({**legacy, "account_history": history})
-
-
 def test_account_history_evidence_requires_ordered_bounds_and_provenance() -> None:
     with pytest.raises(ValidationError, match="opening bounds must be ordered"):
         AccountOpening(
