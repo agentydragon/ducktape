@@ -20,7 +20,7 @@ const SESSION: SessionListItem = sessionListFixture({
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
     name: "Test stored name",
   },
-  summary: { environment: { name: "title-test" } },
+  summary: { environment: {} },
 });
 const renameRequests: MessageShape<typeof RenameSessionRequestSchema>[] = [];
 let refusal: ConnectError | null = null;

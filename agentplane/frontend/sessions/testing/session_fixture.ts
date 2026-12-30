@@ -31,7 +31,8 @@ type SessionFixture = {
   firstEventAgo?: number;
   lastEventAgo?: number;
   feedStatus?: FeedStatus;
-  environment: { name: string; harness?: Harness; historicalHarness?: Harness };
+  /** `uid` places the Session on an Environment the inventory no longer has. */
+  environment: { name: string; uid?: string; harness?: Harness; historicalHarness?: Harness };
   harnessState: HarnessState;
   activeTurnId?: string;
   setupState?: SetupState;
@@ -55,8 +56,7 @@ export function sessionFixture(fixture: SessionFixture): SessionListItem {
       ...(firstEventAgo === undefined ? {} : { firstEventAt: timestampAgo(firstEventAgo) }),
       ...(lastEventAgo === undefined ? {} : { lastEventAt: timestampAgo(lastEventAgo) }),
       feedStatus: fixture.feedStatus ?? FeedStatus.ACTIVE,
-      environmentName: environment.name,
-      environmentUid: environmentNamed(environment.name)?.uid,
+      environmentUid: environment.uid ?? environmentNamed(environment.name)?.uid,
       attached: {
         sessionId: id,
         ...(environment.harness ? { spec: visualNativeSpec(environment.harness, environment.name) } : {}),

@@ -36,13 +36,13 @@ const SESSIONS = [
   sessionListFixture({
     metadata: { sessionId: "t-1", name: "Alpha Session" },
     summary: {
-      environment: { name: ENVIRONMENT.name, uid: ENVIRONMENT.uid },
+      environment: { uid: ENVIRONMENT.uid },
       lastEventAt: timestampFromDate(new Date("2026-01-01T11:58:00Z")),
     },
   }),
   sessionListFixture({
     metadata: { sessionId: "t-2", name: "Beta Session" },
-    summary: { environment: { name: ENVIRONMENT.name, uid: ENVIRONMENT.uid } },
+    summary: { environment: { uid: ENVIRONMENT.uid } },
   }),
 ];
 

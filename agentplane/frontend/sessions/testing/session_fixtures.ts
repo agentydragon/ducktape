@@ -114,7 +114,11 @@ export const SESSIONS_WITH_ENVIRONMENTS: SessionListItem[] = [
     foldedThrough: 18n,
     firstEventAgo: 72 * HOUR,
     lastEventAgo: 70 * HOUR,
-    environment: { name: "deleted-environment", historicalHarness: Harness.CLAUDE },
+    environment: {
+      name: "deleted-environment",
+      uid: "de1e7ed0-0000-4000-8000-000000000001",
+      historicalHarness: Harness.CLAUDE,
+    },
     harnessState: HarnessState.STOPPED,
   }),
   sessionFixture({

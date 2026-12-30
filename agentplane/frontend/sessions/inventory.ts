@@ -38,7 +38,7 @@ export async function findSessionListItem(sessionId: string, signal?: AbortSigna
     readIfFound(() => getSessionMetadata(sessionId, signal)),
     readIfFound(() => getSessionSummary(sessionId, signal)),
   ]);
-  if (!metadata || !summary || (!summary.environmentUid && !summary.environmentName)) return null;
+  if (!metadata || !summary || !summary.environmentUid) return null;
   validateSessionListItem(metadata, summary);
   return { metadata: { ...metadata, archived: false }, summary };
 }
@@ -64,6 +64,8 @@ export function selectSessionListPage(
   sessions: readonly Session[],
   metadata: ReadonlyMap<string, SessionMetadata>,
   summaries: ReadonlyMap<string, SessionListSummary>,
+  /** Live Environment names by UID, which search matches. */
+  environmentNames: ReadonlyMap<string, string>,
   historical: ReadonlyMap<string, HistoricalSession> = new Map(),
   historicalOverrides: ReadonlyMap<string, boolean> = new Map()
 ): SessionListPage {
@@ -92,9 +94,7 @@ export function selectSessionListPage(
       search === null ||
       id.toLowerCase().startsWith(search) ||
       sessionItem.metadata.name?.toLowerCase().includes(search) ||
-      (environment &&
-        sessionItem.summary.environmentUid === environment &&
-        sessionItem.summary.environmentName?.toLowerCase().includes(search))
+      (environment !== undefined && environmentNames.get(environment)?.toLowerCase().includes(search))
     );
   });
   candidates.sort((left, right) => {
@@ -134,15 +134,6 @@ function validateSummary(summary: SessionListSummary): void {
     assertKnownEnum(attachment.historicalHarness, HarnessSchema, "historical Harness");
   }
   if (summary.lastTurnStatus !== undefined) assertKnownEnum(summary.lastTurnStatus, TurnStatusSchema, "TurnStatus");
-}
-
-/** The environment History recorded for a Session, absent until History records its name. */
-export function summaryEnvironment(
-  summary: Pick<SessionListSummary, "environmentName" | "environmentUid">
-): { name: string; uid?: string } | undefined {
-  return summary.environmentName === undefined
-    ? undefined
-    : { name: summary.environmentName, uid: summary.environmentUid };
 }
 
 export function sessionListItem(

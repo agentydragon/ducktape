@@ -1,5 +1,5 @@
 import { sessionEnvironmentUid } from "./placement";
-import { summaryEnvironment, type SessionListItem } from "./inventory";
+import { type SessionListItem } from "./inventory";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 
 /**
@@ -8,8 +8,9 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
  */
 
 export interface SessionGroup {
-  /** Name plus nonempty Environment UID, so recreated incarnations remain separate in the list. */
+  /** The Environment UID, so recreated incarnations remain separate in the list. */
   identity: string;
+  /** The live Environment's name, else its short UID. History records only the UID. */
   environmentName: string;
   /** The Environment's live view, or null once it no longer exists. */
   environment: EnvironmentDescriptor | null;
@@ -31,42 +32,27 @@ export function groupSessions(
   openSessionId: string | null
 ): SessionGroup[] {
   const groups = new Map<string, SessionGroup>();
-  const identity = (name: string, uid: string | undefined) => JSON.stringify([name, uid || null]);
+  const identity = (historical: boolean, uid: string | undefined) =>
+    JSON.stringify([historical ? "historical" : "live", uid ?? null]);
   const byUid = new Map(Object.values(environments).map((s) => [s.uid, s]));
   for (const sessionItem of sessionItems) {
     const sessionId = sessionItem.metadata.sessionId;
-    const historical = sessionItem.historical === true;
-    const recordedEnvironment = historical ? summaryEnvironment(sessionItem.summary) : undefined;
-    const uid = sessionEnvironmentUid(sessionItem.session);
-    const environment = historical
-      ? undefined
-      : sessionItem.session
-        ? uid
-          ? (byUid.get(uid) ?? {
-              uid,
-              name: sessionItem.summary.environmentUid === uid ? (sessionItem.summary.environmentName ?? uid) : uid,
-            })
-          : { name: sessionItem.summary.environmentName ?? "", uid: undefined }
-        : summaryEnvironment(sessionItem.summary);
-    const environmentName = historical
-      ? recordedEnvironment?.name
-        ? `Historical · ${recordedEnvironment.name}`
-        : "Historical transcripts"
-      : (environment?.name ?? "");
-    const environmentUID = historical ? recordedEnvironment?.uid : environment?.uid;
-    const key = historical
-      ? JSON.stringify(["historical", recordedEnvironment?.name ?? null, recordedEnvironment?.uid || null])
-      : identity(environmentName, environmentUID);
     if (!includeArchived && sessionItem.metadata.archived && sessionId !== openSessionId) continue;
+    const historical = sessionItem.historical === true;
+    // A historical row keeps the Environment History recorded; a live Session follows its placement.
+    const uid =
+      (historical || !sessionItem.session
+        ? sessionItem.summary.environmentUid
+        : sessionEnvironmentUid(sessionItem.session)) || undefined;
+    const live = uid === undefined ? undefined : byUid.get(uid);
+    const name = live?.name ?? uid?.slice(0, 8) ?? "";
+    const key = identity(historical, uid);
     let group = groups.get(key);
     if (!group) {
       group = {
         identity: key,
-        environmentName,
-        environment:
-          !historical && environmentUID && environments[environmentName]?.uid === environmentUID
-            ? (environments[environmentName] ?? null)
-            : null,
+        environmentName: !historical ? name : uid ? `Historical · ${name}` : "Historical transcripts",
+        environment: historical ? null : (live ?? null),
         historical,
         sessionItems: [],
       };
@@ -75,10 +61,15 @@ export function groupSessions(
     group.sessionItems.push(sessionItem);
   }
   for (const environment of Object.values(environments)) {
-    const { name, uid } = environment;
-    const key = identity(name, uid);
+    const key = identity(false, environment.uid);
     if (!groups.has(key)) {
-      groups.set(key, { identity: key, environmentName: name, environment, historical: false, sessionItems: [] });
+      groups.set(key, {
+        identity: key,
+        environmentName: environment.name,
+        environment,
+        historical: false,
+        sessionItems: [],
+      });
     }
   }
   return [...groups.values()];

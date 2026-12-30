@@ -143,13 +143,13 @@ let favicon: HTMLLinkElement;
 type Inventory = EnvironmentDescriptor[] | null;
 
 const INVENTORY_IDENTITY_UID = "00000000-0000-4000-8000-000000000003";
+// The inventory's name for the composer fixture's Environment.
+const ENVIRONMENT_NAME = "composer-test";
 
 function inventoryEnvironment(scenario: "ready" | "suspended" = "ready", wakeOnSend = false): EnvironmentDescriptor {
   const uid = "20000000-0000-4000-8000-000000000001";
   const environment =
-    scenario === "ready"
-      ? readyEnvironment(SESSION.summary.environmentName!, uid)
-      : suspendedEnvironment(SESSION.summary.environmentName!, uid);
+    scenario === "ready" ? readyEnvironment(ENVIRONMENT_NAME, uid) : suspendedEnvironment(ENVIRONMENT_NAME, uid);
   environment.identityUid = INVENTORY_IDENTITY_UID;
   if (environment.kubernetesDiagnostics?.pod) environment.kubernetesDiagnostics.pod.uid = "test-pod-1";
   environment.configuration!.wakeOnSend = wakeOnSend;
@@ -946,7 +946,7 @@ it("allows drafting and offers resume for a fresh suspended Environment without 
   expect(resume).toBeDefined();
   await act(async () => resume?.click());
   expect(resumeEnvironment).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ name: SESSION.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
+    expect.objectContaining({ name: ENVIRONMENT_NAME, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
 
@@ -1126,20 +1126,20 @@ it("lists the Session's Environment and harness in the More menu", async () => {
   const container = await render();
   await act(async () => button(container, "More").click());
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain(SESSION.summary.environmentName!);
+  expect(menu?.textContent).toContain(ENVIRONMENT_NAME);
   expect(menu?.textContent).toContain("Claude");
 });
 
-it("shows the placement UID when History still names a previous Environment after handoff", async () => {
+it("follows the placement, not the Environment History recorded before a handoff", async () => {
   const session = sessionListFixture().session;
   sharedSession = {
     session,
-    summary: { environment: { name: "previous", uid: "20000000-0000-4000-8000-000000000002" } },
+    summary: { environment: { uid: "20000000-0000-4000-8000-000000000002" } },
   };
   environments = [readyEnvironment("previous", "20000000-0000-4000-8000-000000000002")];
   await sessionMenuItems();
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain(`Environment: ${COMMAND_TARGET.environmentUid}`);
+  expect(menu?.textContent).toContain(`Environment: ${COMMAND_TARGET.environmentUid.slice(0, 8)}`);
   expect(menu?.textContent).not.toContain("previous");
   expect(document.body.textContent).not.toContain("Autosuspend off");
 });
@@ -1177,13 +1177,14 @@ it("reloads a reserved handoff as a pinned same-target retry", async () => {
   expect(container.querySelector('[aria-label="Destination Environment"]')).toBeNull();
 });
 
-it("keeps the recorded name as text without linking to a same-name replacement", async () => {
+it("names a gone Environment by its short UID without linking to a same-name replacement", async () => {
   const replacement = inventoryEnvironment();
   replacement.uid = "20000000-0000-4000-8000-000000000002";
   environments = [replacement];
   const items = await sessionMenuItems();
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain("Environment: composer-test");
+  expect(menu?.textContent).toContain(`Environment: ${COMMAND_TARGET.environmentUid.slice(0, 8)}`);
+  expect(menu?.textContent).not.toContain(ENVIRONMENT_NAME);
   expect(menu?.querySelector('a[href*="/environments/"]')).toBeNull();
   expect(menuItem(items, "Identity LLM traces Langfuse")).toBeUndefined();
   expect(document.body.textContent).not.toContain("Autosuspend off");
@@ -1224,7 +1225,7 @@ it("offers to resume a suspended Environment, and only from a current inventory"
   const button = buttonIn(container, "Resume Environment");
   await act(async () => button?.click());
   expect(resumeEnvironment).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ name: SESSION.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
+    expect.objectContaining({ name: ENVIRONMENT_NAME, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
 

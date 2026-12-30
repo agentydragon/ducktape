@@ -95,7 +95,7 @@ visual("test_historical_session_row_and_read_only_detail", desktop, async (page,
   const row = sessionList.locator(".agentplane-sidebar-list-row.readonly").filter({ hasText: "Retained session" });
   await expect(row).toBeVisible();
   const group = row.locator("xpath=..");
-  await expect(group.locator(".agentplane-sidebar-list-group-name")).toHaveText("Historical · deleted-environment");
+  await expect(group.locator(".agentplane-sidebar-list-group-name")).toHaveText("Historical · de1e7ed0");
   await expect(group.locator(".agentplane-sidebar-list-state-icon[data-status='historical']")).toHaveCount(1);
   await expect(group.getByRole("link")).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Archive Retained session" })).toBeEnabled();

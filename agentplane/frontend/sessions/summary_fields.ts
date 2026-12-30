@@ -2,7 +2,7 @@ import { type SessionSummary, SessionSummarySchema } from "../../history_service
 
 // The same keys determine what the client requests and reads.
 const groups = {
-  common: ["lastTurnStatus", "projectionEpoch", "environmentName", "environmentUid", "attached"],
+  common: ["lastTurnStatus", "projectionEpoch", "environmentUid", "attached"],
   detailed: ["lastEventAt"],
   open: ["lastModelActivityAt", "idleSince"],
 } as const;

@@ -69,7 +69,8 @@ for (const { id, deleted, state, reason } of [
       },
       { state, reason: reason ?? null }
     );
-    const drawer = page.getByRole("dialog", { name: "Notifications · deleted-environment" });
+    // The deleted Environment has no name left, so the drawer shows its short UID.
+    const drawer = page.getByRole("dialog", { name: "Notifications · de1e7ed0" });
     const explanation = drawer.getByText("This Session's required Environment was deleted.");
     const delivery = state.toLowerCase().replaceAll("_", " ");
     const notice = drawer.getByText("Latest notice through 740: " + delivery, { exact: true });
