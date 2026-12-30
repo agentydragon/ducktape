@@ -32,6 +32,17 @@ def app(docs: Sequence[Document]) -> Document:
     return mounted_config_yaml(docs, "app", "app", APP_CONFIG_FILE_ENV)
 
 
+def preset_launch_sets(docs: Sequence[Document]) -> dict[str, list[str]]:
+    """Each App launch preset's name -> the PolicySets that the PolicyBindings of the Identity it acts as name."""
+    bound: dict[str, list[str]] = {}
+    for doc in docs:
+        if doc["kind"] == "PolicyBinding" and "identity" in doc["spec"]["forProvider"]["subject"]:
+            bound.setdefault(doc["spec"]["forProvider"]["subject"]["identity"]["name"], []).extend(
+                ref["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"]
+            )
+    return {preset["name"]: bound[preset["existing_identity"]] for preset in app(docs)["environment_preset_list"]}
+
+
 def central_sampler_json(docs: Sequence[Document]) -> str:
     return mounted_config_text(docs, "central-sampler", "central-sampler", central_sampler.CONFIG_FILE_ENV)
 

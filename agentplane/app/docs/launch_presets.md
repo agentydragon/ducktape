@@ -9,11 +9,12 @@ An operator can launch a useful agent without reconstructing its environment and
 hand, while retaining the existing free-form controls. Selecting a preset fills fields; it does not
 lock them or grant capabilities beyond the caller's authority.
 
-The first concrete preset is `public-coder`: a Codex runner Environment composing the `basic` and
-`github-agentydragon-agent` egress `PolicySet`s, a runner-owned workspace initialization script, and a Codex Session
-default. Staging also publishes `public-coder-ducktape` and
+The first concrete preset is `public-coder`: a Codex runner Environment acting as the `public-coder` Identity, whose
+binding names the `basic` and `github-agentydragon-agent` egress `PolicySet`s among others, a runner-owned workspace
+initialization script, and a Codex Session default. Staging also publishes `public-coder-ducktape` and
 `public-coder-ducktape-ssd`; the latter allocates its Volumes in the SSD pool while
-retaining the same GitHub write policy and Session setup.
+retaining the same Identity and Session setup. Each group of staging presets acts as one Identity (`public-coder`,
+`haku`, `finance-agent`), so a group's Sessions can send each other inbox messages without a grant.
 
 ## Split and ownership
 

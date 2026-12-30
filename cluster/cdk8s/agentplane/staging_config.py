@@ -5,6 +5,7 @@ model_catalog/catalog.py for the model-name scheme.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from google.protobuf.duration_pb2 import Duration
@@ -43,6 +44,7 @@ from cluster.cdk8s.agentplane.egress import (
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
     GITHUB_CLONE_POLICY,
     PACKAGES_POLICY,
+    PUBLIC_CODER_VISUALS_POLICY,
 )
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
@@ -80,6 +82,100 @@ def _launch_sets(preset: str, *, namespace: str) -> list[str]:
     ]
 
 
+@dataclass(frozen=True)
+class PresetIdentity:
+    """An Identity a group of launch presets acts as, and the PolicySets its binding names."""
+
+    name: str
+    description: str
+    policy_sets: list[str]
+
+
+_PUBLIC_CODER_IDENTITY = "public-coder"
+_HAKU_IDENTITY = "haku"
+_FINANCE_AGENT_IDENTITY = "finance-agent"
+
+
+def preset_identities(namespace: str) -> list[PresetIdentity]:
+    """One Identity per group of launch presets, so a group's Sessions send each other inbox messages without a grant.
+
+    Every binding starts with the defaults, so it shows all a launch grants: the baseline sets and the shared
+    diagnostics account (operator, 2026-11-12).
+    """
+    defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
+
+    def identity(name: str, description: str, policy_sets: list[str]) -> PresetIdentity:
+        return PresetIdentity(
+            name=name, description=description, policy_sets=list(dict.fromkeys([*defaults, *policy_sets]))
+        )
+
+    return [
+        identity(
+            _PUBLIC_CODER_IDENTITY,
+            "Agents launched from the public-coder presets.",
+            [
+                PACKAGES_POLICY,
+                GITHUB_AGENTYDRAGON_AGENT_POLICY,
+                GITHUB_CLONE_POLICY,
+                GITHUB_ACTIONS_LOGS_POLICY,
+                BUILDBUDDY_POLICY,
+                PUBLIC_CODER_VISUALS_POLICY,
+                GAFFER_CONTRIBUTE_POLICY,
+                COMMON_GITHUB_READ_SET,
+                GITHUB_IDENTITY_READS_SET,
+                SSH_READS_SET,
+                gaffer_archive.NAME,
+                # The reviewed egress and Action sets, including the write-capable agentydragon-agent GitHub token
+                # (operator, 2026-10-24).
+                SANDBOX_SELF_SET,
+                # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
+                *llm_route_sets.route_sets(),
+                *_launch_sets("public-coder", namespace=namespace),
+                DUCKTAPE_PR_FAILED_JOBS_SET,
+            ],
+        ),
+        # The haku and finance-agent Identities name staging's own credentials (haku: haku-gitlab, haku-mailbox;
+        # finance-agent: finance-agent-agentplane). haku-agent, the Identity Haku's own ServiceAccount acts as, stays
+        # separate: it does not rerun failed ducktape CI jobs.
+        identity(
+            _HAKU_IDENTITY,
+            "Agents launched from the haku preset.",
+            [
+                *HAKU_SHARED_CORE_POLICIES,
+                POSTSCANMAIL_READ_POLICY,
+                *HAKU_SHARED_GITHUB_POLICIES,
+                *HAKU_SHARED_ACTION_SETS,
+                DUCKTAPE_PR_FAILED_JOBS_SET,
+                *_launch_sets("haku", namespace=namespace),
+            ],
+        ),
+        identity(
+            _FINANCE_AGENT_IDENTITY,
+            "Agents launched from the finance-agent preset.",
+            [
+                PACKAGES_POLICY,
+                AIQUOTA_READ_POLICY,
+                FINANCE_AGENT_POLICY,
+                HEALTH_INSURANCE_READ_POLICY,
+                PLAID_POSTGRES_READ_POLICY,
+                GITHUB_AGENTYDRAGON_AGENT_POLICY,
+                GITHUB_CLONE_POLICY,
+                GITHUB_ACTIONS_LOGS_POLICY,
+                BUILDBUDDY_POLICY,
+                # Same GitHub read sets as public-coder: finance-agent forks/pushes/PRs ducktape through the same
+                # agentydragon-agent account. Gaffer branch and PR creation are the only additional auto-approved
+                # writes for this Identity; pushes and other changes remain gated.
+                COMMON_GITHUB_READ_SET,
+                GITHUB_IDENTITY_READS_SET,
+                SSH_READS_SET,
+                GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
+                *_launch_sets("finance-agent", namespace=namespace),
+                DUCKTAPE_PR_FAILED_JOBS_SET,
+            ],
+        ),
+    ]
+
+
 def config(
     *,
     namespace: str,
@@ -97,19 +193,7 @@ def config(
         connection_service_url=connection_service_url,
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
-        public_coder_policy_sets=[
-            GAFFER_CONTRIBUTE_POLICY,
-            COMMON_GITHUB_READ_SET,
-            GITHUB_IDENTITY_READS_SET,
-            SSH_READS_SET,
-            gaffer_archive.NAME,
-            # This preset explicitly grants its Environment Identity the reviewed egress and Action sets,
-            # including the write-capable agentydragon-agent GitHub token (operator, 2026-10-24).
-            SANDBOX_SELF_SET,
-            # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
-            *llm_route_sets.route_sets(),
-            *_launch_sets("public-coder", namespace=namespace),
-        ],
+        public_coder_identity=_PUBLIC_CODER_IDENTITY,
         thread_service_enabled=True,
         frontend_config=public_config_pb2.FrontendConfig(
             authored_threads=True,
@@ -129,8 +213,7 @@ def config(
             ),
         ),
     )
-    # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
-    # haku-gitlab, haku-mailbox; finance-agent: finance-agent-agentplane). Preset order here is the launch form's order.
+    # Preset order here is the launch form's order.
     #
     # Haku uses Basalt Muse through central Chat Completions.
     # TODO(#9121): consider switching Haku back to a Claude default after validating the
@@ -173,17 +256,7 @@ def config(
         environment_preset(
             name="haku",
             kubernetes_pod=PRESET_POD,
-            # These policies are what a *launch* is granted, independent of which
-            # Identity launches it.
-            policy_sets=[
-                *HAKU_SHARED_CORE_POLICIES,
-                POSTSCANMAIL_READ_POLICY,
-                *HAKU_SHARED_GITHUB_POLICIES,
-                *HAKU_SHARED_ACTION_SETS,
-                # Only the launched Environment gets to rerun failed ducktape CI jobs.
-                DUCKTAPE_PR_FAILED_JOBS_SET,
-                *_launch_sets("haku", namespace=namespace),
-            ],
+            existing_identity=_HAKU_IDENTITY,
             session_preset=_SESSION_PRESET_HAKU_CODEX,
             # Each new Session gets its own haku-state and ducktape checkout.
         )
@@ -204,30 +277,10 @@ def config(
         environment_preset(
             name="finance-agent",
             kubernetes_pod=PRESET_POD,
-            policy_sets=[
-                PACKAGES_POLICY,
-                AIQUOTA_READ_POLICY,
-                FINANCE_AGENT_POLICY,
-                HEALTH_INSURANCE_READ_POLICY,
-                PLAID_POSTGRES_READ_POLICY,
-                GITHUB_AGENTYDRAGON_AGENT_POLICY,
-                GITHUB_CLONE_POLICY,
-                GITHUB_ACTIONS_LOGS_POLICY,
-                BUILDBUDDY_POLICY,
-                # Same GitHub read sets as public-coder: finance-agent forks/pushes/PRs ducktape
-                # through the same agentydragon-agent account. Gaffer branch and PR creation are the only
-                # additional auto-approved writes for this preset; pushes and other changes remain gated.
-                COMMON_GITHUB_READ_SET,
-                GITHUB_IDENTITY_READS_SET,
-                SSH_READS_SET,
-                GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
-                *_launch_sets("finance-agent", namespace=namespace),
-            ],
+            existing_identity=_FINANCE_AGENT_IDENTITY,
             session_preset=_SESSION_PRESET_FINANCE_AGENT_CODEX,
         )
     )
-    for preset in ("public-coder", "finance-agent"):
-        environment_preset_named(cfg, preset).new_identity.policy_sets.append(DUCKTAPE_PR_FAILED_JOBS_SET)
     public_coder = environment_preset_named(cfg, "public-coder")
     ducktape_session = cfg.session_presets["public-coder-ducktape-codex"]
     ducktape_session.CopyFrom(cfg.session_presets[public_coder.session_preset])
@@ -252,11 +305,6 @@ def config(
     messenger.title = "Public coder / Threads / Central sampler"
     messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
     messenger.instructions += "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
-    # Every preset grants the defaults itself, so a preset shows all a launch of it grants: the
-    # baseline sets and the shared diagnostics account (operator, 2026-11-12).
-    defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
-    for launch in cfg.environment_preset_list:
-        launch.new_identity.policy_sets[:] = list(dict.fromkeys([*defaults, *launch.new_identity.policy_sets]))
     # A new staging Environment suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
     cfg.new_environment_defaults.CopyFrom(
         public_config_pb2.NewEnvironmentDefaults(wake_on_send=True, idle_suspend_after=Duration(seconds=15 * 60))
