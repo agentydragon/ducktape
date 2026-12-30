@@ -61,6 +61,7 @@ ts_library(
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/sessions:session_list",
         "//agentplane/frontend/threads:index",
+        "//agentplane/frontend/ui:icon_with_badges",
         "//agentplane/frontend/ui:icons",
         "//util/frontend:resize_handle",
         "//util/frontend/transcript:history_recorder_tools",
