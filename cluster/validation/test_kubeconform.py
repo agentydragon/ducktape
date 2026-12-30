@@ -1,4 +1,4 @@
-"""Schema-validate the generator's output with kubeconform, against pinned schemas."""
+"""Schema-validate the manifests Flux reads with kubeconform, against pinned schemas."""
 
 from __future__ import annotations
 
@@ -9,9 +9,38 @@ from pathlib import Path
 
 import pytest
 import pytest_bazel
+import yaml
 from python.runfiles import Runfiles
 
 from cluster.validation.kubeconform_schemas import CORE_LOCATION, CRD_LOCATION, write_schemas
+
+# Kustomize's own input files, which it consumes and never sends to the cluster.
+_KUSTOMIZE_CONFIG = ("kustomize.config.k8s.io/v1beta1/Kustomization", "kustomize.config.k8s.io/v1alpha1/Component")
+
+
+class _AnyTagLoader(yaml.SafeLoader):
+    """Loads application YAML with its own tags (Authentik blueprints' `!Find`) as plain data."""
+
+
+def _construct_untyped(loader: yaml.SafeLoader, _suffix: str, node: yaml.Node) -> object:
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    assert isinstance(node, yaml.ScalarNode)
+    return loader.construct_scalar(node)
+
+
+_AnyTagLoader.add_multi_constructor("!", _construct_untyped)
+
+
+def _is_manifest(path: Path) -> bool:
+    """Whether a YAML file holds a Kubernetes object: a document with `apiVersion` and `kind`.
+    Other YAML under the Flux source roots is application configuration."""
+    return any(
+        isinstance(document, dict) and "apiVersion" in document and "kind" in document
+        for document in yaml.load_all(path.read_text(), Loader=_AnyTagLoader)
+    )
 
 
 @pytest.fixture(scope="module")
@@ -30,11 +59,18 @@ def kubeconform(runfiles: Runfiles, tmp_path_factory: pytest.TempPathFactory) ->
         f"{schemas}/{CORE_LOCATION}",
         "-schema-location",
         f"{schemas}/{CRD_LOCATION}",
+        "-skip",
+        ",".join(_KUSTOMIZE_CONFIG),
     ]
 
 
-def test_generated_manifests_match_their_schemas(rendered_tree: Path, kubeconform: list[str | Path]) -> None:
-    manifests = sorted(rendered_tree.rglob("*.k8s.yaml"))
+def test_manifests_match_their_schemas(rendered_tree: Path, kubeconform: list[str | Path]) -> None:
+    manifests = sorted(
+        path
+        for pattern in ("*.yaml", "*.yml")
+        for path in rendered_tree.rglob(pattern)
+        if path.is_file() and _is_manifest(path)
+    )
     assert manifests
     result = subprocess.run(
         [*kubeconform, *manifests], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
