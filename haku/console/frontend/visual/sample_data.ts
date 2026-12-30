@@ -1,6 +1,6 @@
 import type { AgentListResponse, AgentView, DeploymentInfo } from "../schema";
 
-// Stable deployment metadata for the screenshot harness settings scene.
+// Stable deployment metadata for the Settings page.
 
 export const SAMPLE_DEPLOYMENT: DeploymentInfo = {
   server: {

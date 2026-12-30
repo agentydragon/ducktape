@@ -1,14 +1,13 @@
-// Full-page screenshot harness for Haku Console. The shell is rendered with mocked API data;
-// the test's request fence answers the real iframe request with a striped Haku UI document.
+// The Haku Console shell with mocked API data. The spec answers the iframe's request with `MOCK_HAKU_UI`.
 import { api } from "../client";
-import { createHarnessApi } from "./mock_api";
+import { createMockApi } from "./mock_api";
 
 import { QueryClientProvider } from "@tanstack/react-query";
 
 import { createConsoleQueryClient } from "../query";
 import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
 import { HakuUiEmbed } from "../haku_ui_embed";
@@ -17,7 +16,7 @@ import { ShellChrome, type ShellChromeProps } from "../shell_chrome";
 import { hakuTheme } from "../theme";
 import "../styles.css";
 
-api.use(createHarnessApi());
+api.use(createMockApi());
 
 const noop = () => {};
 const noopNavigate = (_view: ConsoleNavigationView) => {};
@@ -81,32 +80,24 @@ function SessionExpiringFixture() {
   );
 }
 
-function fixtureElement(fixture: string) {
-  switch (fixture) {
-    case "settings":
-      return <ConsoleFixture view="settings" />;
-    case "capability-request":
-      return <CapabilityRequestFixture />;
-    case "session-expiring":
-      return <SessionExpiringFixture />;
-    case "not-found":
-      return <ConsoleFixture view="notFound" />;
-    case "console":
-      return <ConsoleFixture view="embed" />;
-    default:
-      throw new Error(`Unknown Haku fixture ${fixture}`);
-  }
+/** Mounts `element` as `main.tsx` mounts the app. */
+function mount(element: ReactNode): void {
+  createRoot(document.getElementById("app")!).render(
+    <MantineProvider defaultColorScheme="auto" theme={hakuTheme}>
+      <Notifications position="top-right" />
+      <QueryClientProvider client={createConsoleQueryClient()}>{element}</QueryClientProvider>
+    </MantineProvider>
+  );
 }
 
-const fixture = (window as unknown as { __FIXTURE__?: string }).__FIXTURE__;
-if (!fixture) throw new Error("Missing Haku fixture");
-const colorScheme = (window as unknown as { __COLOR_SCHEME__?: "light" | "dark" }).__COLOR_SCHEME__ ?? "light";
-const container = document.getElementById("app");
-if (!container) throw new Error("missing #app");
-const client = createConsoleQueryClient();
-createRoot(container).render(
-  <MantineProvider forceColorScheme={colorScheme} theme={hakuTheme}>
-    <Notifications position="top-right" />
-    <QueryClientProvider client={client}>{fixtureElement(fixture)}</QueryClientProvider>
-  </MantineProvider>
-);
+const consoleFixture = {
+  mountConsole: (view: ConsoleView): void => mount(<ConsoleFixture view={view} />),
+  mountCapabilityRequests: (): void => mount(<CapabilityRequestFixture />),
+  mountSessionExpiring: (): void => mount(<SessionExpiringFixture />),
+};
+declare global {
+  interface Window {
+    hakuConsole: typeof consoleFixture;
+  }
+}
+window.hakuConsole = consoleFixture;

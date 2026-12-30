@@ -2,11 +2,11 @@
 import { beforeEach, expect, it } from "vitest";
 
 import { api, listAgents, updateAgentAccessProfile } from "./client";
-import { createHarnessApi } from "./harness/mock_api";
-import { DESKTOP_AGENT, SAMPLE_CATALOG } from "./harness/sample_data";
+import { createMockApi } from "./visual/mock_api";
+import { DESKTOP_AGENT, SAMPLE_CATALOG } from "./visual/sample_data";
 
 beforeEach(() => {
-  const harness = createHarnessApi();
+  const harness = createMockApi();
   api.use(harness);
   return () => api.eject(harness);
 });

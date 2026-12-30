@@ -1,4 +1,5 @@
-<!doctype html>
+/** Stands in for the framed Haku UI. Its stripes show any overlap between the shell and the frame. */
+export const MOCK_HAKU_UI = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -44,3 +45,4 @@
     </main>
   </body>
 </html>
+`;
