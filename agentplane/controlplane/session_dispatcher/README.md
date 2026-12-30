@@ -162,8 +162,9 @@ does not read History or deliver conversation content.
 
 ## Mailbox storage
 
-The Dispatcher reads and writes entries through the `mailbox_item` view. Its sender columns are
-`sender_environment_name` and `sender_environment_uid`.
+The Dispatcher reads and writes entries through the `mailbox_item` view. It identifies a message's
+sender by `sender_identity_uid` and `sender_environment_uid`; responses take the names from the
+process-local Identity and Environment views.
 
 The mailbox splits each entry into immutable bytes or text in `mailbox_content` and a
 `mailbox_delivery` with its Session, cursor, timestamp, subscription matches or sender metadata.
