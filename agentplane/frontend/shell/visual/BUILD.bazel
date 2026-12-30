@@ -12,7 +12,7 @@ typed_lint_sources(
 agentplane_ts_visual_test(
     suite = "dock",
     title = "dockable workspace",
-    deps = ["//agentplane/frontend/testing:app_fixtures"],
+    deps = ["//agentplane/frontend/testing:visual_app"],
 )
 
 agentplane_ts_visual_test(

@@ -1,8 +1,8 @@
-import * as fixtures from "../../testing/app_fixtures";
+import { mountApp } from "../../testing/visual_app";
 
 declare global {
   interface Window {
-    dockVisual: typeof fixtures;
+    dockVisual: { mountApp: typeof mountApp };
   }
 }
-window.dockVisual = fixtures;
+window.dockVisual = { mountApp };
