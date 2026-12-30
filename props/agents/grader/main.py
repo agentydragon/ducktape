@@ -28,6 +28,7 @@ from props.agents.grader.tools import (
     AddToClusterArgs,
     ClusterDetails,
     ClusterMemberInfo,
+    ClusterMemberSpec,
     ClusterSummary,
     CreateClusterArgs,
     DeleteClusterArgs,
@@ -124,6 +125,22 @@ class GraderState:
         logger.debug(f"Notification for {self.snapshot_slug}: {notification.operation} {notification.item.table}")
         self.notification_queue.append(notification)
         self.wake_event.set()
+
+
+def _add_cluster_members(
+    session: Any, snapshot_slug: SnapshotSlug, cluster_id: str, members: list[ClusterMemberSpec], grader_run_id: UUID
+) -> None:
+    for member in members:
+        session.add(
+            IssueClusterMember(
+                snapshot_slug=snapshot_slug,
+                cluster_id=cluster_id,
+                critique_run_id=member.run,
+                critique_issue_id=member.issue_id,
+                rationale=member.rationale,
+                grader_run_id=grader_run_id,
+            )
+        )
 
 
 def _create_grader_tools(grader_run_id: UUID, snapshot_slug: SnapshotSlug, state: GraderState, db: Database) -> list:
@@ -349,17 +366,7 @@ def _create_grader_tools(grader_run_id: UUID, snapshot_slug: SnapshotSlug, state
                 grader_run_id=grader_run_id,
             )
             session.add(cluster)
-            for member in args.members:
-                session.add(
-                    IssueClusterMember(
-                        snapshot_slug=snapshot_slug,
-                        cluster_id=args.cluster_id,
-                        critique_run_id=member.run,
-                        critique_issue_id=member.issue_id,
-                        rationale=member.rationale,
-                        grader_run_id=grader_run_id,
-                    )
-                )
+            _add_cluster_members(session, snapshot_slug, args.cluster_id, args.members, grader_run_id)
         return f"Created cluster '{args.cluster_id}' with {len(args.members)} members"
 
     def add_to_cluster(args: AddToClusterArgs) -> str:
@@ -370,17 +377,7 @@ def _create_grader_tools(grader_run_id: UUID, snapshot_slug: SnapshotSlug, state
             )
             if not cluster:
                 raise ValueError(f"Cluster not found: {args.cluster_id}")
-            for member in args.members:
-                session.add(
-                    IssueClusterMember(
-                        snapshot_slug=snapshot_slug,
-                        cluster_id=args.cluster_id,
-                        critique_run_id=member.run,
-                        critique_issue_id=member.issue_id,
-                        rationale=member.rationale,
-                        grader_run_id=grader_run_id,
-                    )
-                )
+            _add_cluster_members(session, snapshot_slug, args.cluster_id, args.members, grader_run_id)
         return f"Added {len(args.members)} members to cluster '{args.cluster_id}'"
 
     def remove_from_cluster(args: RemoveFromClusterArgs) -> str:

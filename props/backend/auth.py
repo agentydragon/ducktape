@@ -27,7 +27,7 @@ import base64
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import psycopg
@@ -127,6 +127,17 @@ def extract_agent_run_id_from_username(username: str) -> UUID | None:
         return None
 
 
+def _postgres_connect_kwargs(username: str, password: str, db_config: DatabaseConfig) -> dict[str, Any]:
+    return {
+        "host": db_config.host,
+        "port": db_config.port,
+        "dbname": db_config.database,
+        "user": username,
+        "password": password,
+        "connect_timeout": 5,
+    }
+
+
 def validate_postgres_credentials(username: str, password: str, db_config: DatabaseConfig) -> UUID | None:
     """Validate credentials against Postgres.
 
@@ -136,14 +147,7 @@ def validate_postgres_credentials(username: str, password: str, db_config: Datab
     agent_run_id = extract_agent_run_id_from_username(username)
 
     try:
-        with psycopg.connect(
-            host=db_config.host,
-            port=db_config.port,
-            dbname=db_config.database,
-            user=username,
-            password=password,
-            connect_timeout=5,
-        ):
+        with psycopg.connect(**_postgres_connect_kwargs(username, password, db_config)):
             pass
     except psycopg.OperationalError as e:
         logger.warning(f"Postgres auth failed for user {username}: {e}")
@@ -157,14 +161,7 @@ async def validate_postgres_credentials_async(username: str, password: str, db_c
     agent_run_id = extract_agent_run_id_from_username(username)
 
     try:
-        async with await psycopg.AsyncConnection.connect(
-            host=db_config.host,
-            port=db_config.port,
-            dbname=db_config.database,
-            user=username,
-            password=password,
-            connect_timeout=5,
-        ):
+        async with await psycopg.AsyncConnection.connect(**_postgres_connect_kwargs(username, password, db_config)):
             pass
     except psycopg.OperationalError as e:
         logger.warning(f"Postgres auth failed for user {username}: {e}")
