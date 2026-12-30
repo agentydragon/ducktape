@@ -85,7 +85,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 		return err
 	}
 	timeout := c.GetRequestTimeout().AsDuration()
-	reflectionRule, err := auth.AnySubject(subjects).AllowServiceCallers([]string{peertls.AppURI, peertls.ActionsURI})
+	reflectionRule, err := auth.AnySubject(subjects).AllowServiceCallers(auth.ReflectionCallers(c.GetServiceDelegation(), peertls.AppURI, peertls.ActionsURI))
 	if err != nil {
 		return err
 	}

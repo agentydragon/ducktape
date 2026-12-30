@@ -62,7 +62,8 @@ minting fresh values for fields you can't recover (i.e. rotate).
 - In-cluster VMs should forward guest logs to a destination the cluster already collects;
   see <docs/troubleshooting.md> § Loki for the KubeVirt path and query.
 - List configuration YAML in its consuming `configMapGenerator` and keep the `.yaml`
-  extension. Exclude application-specific YAML from kubeconform in `.pre-commit-config.yaml`.
+  extension. `//cluster/validation:test_kubeconform` schema-validates every YAML document with
+  `apiVersion` and `kind`; application YAML without them needs no exclusion.
 - A `HelmRepository`/`GitRepository` consumed by exactly one `HelmRelease` in the same
   component directory: put it first in `helmrelease.yaml` and list only that file in
   `kustomization.yaml`. Keep separate if reused, independently owned, or a consumer needs

@@ -1,7 +1,0 @@
-# Kubeconform reads these checked-in schemas directly from the repository, as configured in
-# .pre-commit-config.yaml. Keep this BUILD file to preserve the Bazel package boundary around
-# them so parent-package globs cannot absorb these files.
-#
-# infra.contrib.fluxcd.io/terraform_v1alpha2.json is the v1alpha2 openAPIV3Schema of
-# @tofu_controller_crd//file, shadowing the CRDs-catalog copy that lacks the
-# ExternalArtifact source kind; re-dump it when that release pin changes.

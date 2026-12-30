@@ -1,6 +1,6 @@
 # gazelle:resolve py flux_imagepolicy_crds //cluster/cdk8s/providers/flux:imagepolicy
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 cdk8s_import(
@@ -115,4 +115,9 @@ py_library(
     srcs = ["notification.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = ["//cluster/cdk8s/providers/flux:receiver"],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )

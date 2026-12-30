@@ -109,6 +109,7 @@ func (s *Service) QueryActionRequests(ctx context.Context, request *action_servi
 	filter := store.ListFilter{
 		States: states, IdempotencyKey: request.IdempotencyKey, CallerIdentityUIDs: request.CallerIdentityUids,
 		Group: request.Group, Name: request.Name, Limit: defaultListLimit,
+		Order: request.GetOrder(), ExcludePolicyAllowed: request.GetExcludePolicyAllowed(),
 	}
 	if request.Limit != nil {
 		filter.Limit = int(*request.Limit)

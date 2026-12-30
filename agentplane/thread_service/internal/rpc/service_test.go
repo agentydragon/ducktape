@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	pgtest "github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -20,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -71,7 +73,7 @@ func TestAuthoredThread(t *testing.T) {
 	changes := wakeups.NewHub(t, database.URL, store.ChangesChannel)
 	ids := identities{"coder": "uid", "other": "uid2"}
 	methods, err := Methods(workload{}, ids, &delegationconfig.ServiceDelegation{
-		Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+		DirectReads: proto.Bool(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +85,7 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	server := grpcmethods.ServeTLS(t, peertls.ThreadsURI, methods, func(g *grpc.Server) {
 		pb.RegisterThreadServiceServer(g, &Service{Store: store.New(db, ids.lookupUID), Changes: changes, Timeout: 5 * time.Second, Lease: time.Minute})
-	}, peertls.AppURI, peertls.ActionsURI)
+	}, peertls.AppURI, peertls.ActionsURI, peertls.CentralSamplerURI, peertls.MCPEdgeURI)
 	app := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.AppURI))
 	actions := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
 	agent := &identitypb.Identity{Name: "coder", Uid: "uid"}
@@ -92,6 +94,39 @@ func TestAuthoredThread(t *testing.T) {
 	create := &pb.CreateThreadRequest{ThreadId: id, Agent: agent}
 	if _, err := app.CreateThread(ctx, create); err != nil {
 		t.Fatal(err)
+	}
+	session := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: agent}, Provenance: &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}}}
+	connection := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: agent}, Provenance: &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{ConnectionId: uuid.NewString(), GrantId: uuid.NewString()}}}
+	for _, host := range []struct {
+		actor        string
+		valid, wrong *delegationpb.Delegation
+	}{{peertls.CentralSamplerURI, session, connection}, {peertls.MCPEdgeURI, connection, session}} {
+		client := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, host.actor))
+		delegated := func(d *delegationpb.Delegation) context.Context {
+			t.Helper()
+			raw, err := auth.MarshalDelegation(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, string(raw))
+		}
+		read := &pb.ReadThreadRequest{ThreadId: id}
+		if _, err := client.ReadThread(delegated(host.valid), read); err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []context.Context{ctx, asAgent, delegated(host.wrong)} {
+			if _, err := client.ReadThread(bad, read); err == nil {
+				t.Fatalf("%s accepted wrong provenance", host.actor)
+			}
+		}
+		foreign := proto.CloneOf(host.valid)
+		foreign.EffectiveCaller = &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: "uid2"}}
+		if _, err := client.ReadThread(delegated(foreign), read); err == nil {
+			t.Fatal("read another agent's thread")
+		}
+		if _, err := client.PostThreadMessage(delegated(host.valid), &pb.PostThreadMessageRequest{ThreadId: id, IdempotencyKey: uuid.NewString(), Body: "unexpected"}); err == nil {
+			t.Fatal("read grant allowed write")
+		}
 	}
 	if _, err := actions.CreateThread(asAgent, create); err == nil {
 		t.Fatal("delegated thread creation")

@@ -4,7 +4,7 @@
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
 # gazelle:resolve py cert_manager_issuer_crds //cluster/cdk8s/providers/cert_manager:issuer
 
-load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 load("//devinfra/python:defs.bzl", "py_library")
 
 cdk8s_import(
@@ -50,4 +50,9 @@ py_library(
     srcs = ["certificate.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [":certificate"],
+)
+
+imported_crds(
+    name = "crds",
+    visibility = ["//cluster/validation:__pkg__"],
 )
