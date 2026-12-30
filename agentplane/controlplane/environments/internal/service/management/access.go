@@ -37,7 +37,6 @@ type Access struct {
 	claims     *environmentclaims.Owner
 	records    Records
 	reader     *environmentreader.Reader
-	actor      Actor
 	// minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 	minimumIdleSuspend time.Duration
 }
@@ -55,36 +54,35 @@ type Records interface {
 // Actor is the service principal whose idempotent creation receipt is recorded.
 type Actor struct{ ServiceSPIFFEID string }
 
-// New creates access for a directly admitted service principal. records reads and writes the Environments;
-// identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
-// the Environments it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set.
+// New creates access to the Environments of namespace. records reads and writes the Environments; identities
+// resolves the live incarnation of Identities in namespace; claims holds the Identity claims of the Environments it
+// binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set. Callers authorize each mutation.
 func New(
-	namespace string, records Records, identities auth.IdentityUIDReader, claims *environmentclaims.Owner, actor Actor,
-	minimumIdleSuspend time.Duration,
+	namespace string, records Records, identities auth.IdentityUIDReader, claims *environmentclaims.Owner, minimumIdleSuspend time.Duration,
 ) (*Access, error) {
-	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" || minimumIdleSuspend <= 0 {
-		return nil, errors.New("Environment namespace, Environment records, Identity reader, Identity claims, service actor and a positive minimum idle suspend duration are required")
-	}
-	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
-		return nil, err
+	if namespace == "" || records == nil || identities == nil || claims == nil || minimumIdleSuspend <= 0 {
+		return nil, errors.New("Environment namespace, Environment records, Identity reader, Identity claims and a positive minimum idle suspend duration are required")
 	}
 	reader, err := environmentreader.New(namespace, records, identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Access{
-		namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor,
+		namespace: namespace, identities: identities, claims: claims, records: records, reader: reader,
 		minimumIdleSuspend: minimumIdleSuspend,
 	}, nil
 }
 
 // Create validates and creates a running Environment, applying the process defaults and recording an
-// immutable caller/request intent so an identical retry is idempotent.
-func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+// immutable creator/request intent so an identical retry by the same creator is idempotent.
+func (a *Access) Create(ctx context.Context, creator Actor, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+	if err := auth.ValidateServiceCallers([]string{creator.ServiceSPIFFEID}); err != nil {
+		return nil, err
+	}
 	if err := validateCreate(request, a.minimumIdleSuspend); err != nil {
 		return nil, err
 	}
-	if existing, err := a.retry(ctx, request); err != nil {
+	if existing, err := a.retry(ctx, creator, request); err != nil {
 		return nil, err
 	} else if existing != nil {
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
@@ -121,8 +119,8 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if err != nil {
 		return nil, err
 	}
-	if err := a.records.CreateWithReceipt(ctx, resource, a.actor.ServiceSPIFFEID, request); err != nil {
-		existing, retryErr := a.retry(ctx, request)
+	if err := a.records.CreateWithReceipt(ctx, resource, creator.ServiceSPIFFEID, request); err != nil {
+		existing, retryErr := a.retry(ctx, creator, request)
 		if retryErr != nil {
 			return nil, retryErr
 		}
@@ -397,9 +395,9 @@ func (a *Access) requireIdentity(ctx context.Context, name string) (auth.Identit
 	return auth.Identity{Name: name, UID: uid}, nil
 }
 
-// retry returns the Environment an earlier identical create by this caller made, nil when the name is free, and a
+// retry returns the Environment an earlier identical create by creator made, nil when the name is free, and a
 // conflict when the name is taken by anything else.
-func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentapi.Environment, error) {
+func (a *Access) retry(ctx context.Context, creator Actor, request *environmentpb.CreateEnvironmentRequest) (*environmentapi.Environment, error) {
 	name := request.GetName()
 	resource, err := a.read(ctx, name)
 	if err != nil {
@@ -412,7 +410,7 @@ func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnviron
 	if resource.DeletionTimestamp != nil {
 		return nil, &EnvironmentConflictError{Name: name}
 	}
-	matches, err := a.records.MatchesCreation(ctx, string(resource.UID), a.actor.ServiceSPIFFEID, request)
+	matches, err := a.records.MatchesCreation(ctx, string(resource.UID), creator.ServiceSPIFFEID, request)
 	if err != nil {
 		return nil, err
 	}

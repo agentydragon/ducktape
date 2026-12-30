@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
@@ -38,6 +39,13 @@ func (s *Manager) CheckStoragePoolRead(ctx context.Context, caller *identitypb.I
 
 func (s *Manager) CanRead(ctx context.Context, target *lifecycle.Target, caller, bound *identitypb.Identity) (bool, error) {
 	return s.policy.IdentityCanReadTarget(ctx, target, caller, bound)
+}
+
+// CheckGrant requires the caller to hold operation on the target.
+func (s *Manager) CheckGrant(
+	ctx context.Context, target *lifecycle.Target, caller *identitypb.Identity, operation resourcepb.EnvironmentAccess_Operation,
+) error {
+	return s.policy.CheckGrant(ctx, target, caller, operation)
 }
 
 func (s *Manager) Eligibility(ctx context.Context, target *lifecycle.Target) (*environmentlifecyclepb.ResumeEligibility, int64, error) {

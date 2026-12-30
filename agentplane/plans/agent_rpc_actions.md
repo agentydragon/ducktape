@@ -11,8 +11,8 @@ Remove candidates here as they land.
 
 ## P2: address narrower gaps when a caller needs them
 
-- Environments: review `SuspendEnvironment`, `SetEnvironmentIdleSuspend` and
-  `SetEnvironmentWakeOnSend` separately because other Sessions may share the target.
+- Environments: accept the suspend and configure operations in PolicyService writes and the Crossplane `PolicySet` once staging
+  pins images that read it.
 - Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
 - [Policy](../policy/api/policy_service.proto): annotate `CreatePolicySet` and `UpdatePolicySet` once the
   [schema generator](../action_service/internal/serviceexec/schema.go) handles map and `Struct` fields

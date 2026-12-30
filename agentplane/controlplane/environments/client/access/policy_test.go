@@ -234,12 +234,12 @@ func ruleWithOperations(operations []resourcepb.EnvironmentAccess_Operation, sel
 }
 
 func TestOperationsGrantOnlyTheirNamedCapability(t *testing.T) {
-	for _, operations := range [][]resourcepb.EnvironmentAccess_Operation{{resourcepb.EnvironmentAccess_OPERATION_READ}, {resourcepb.EnvironmentAccess_OPERATION_RESUME}, {resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, {resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, {resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}} {
+	for _, operations := range [][]resourcepb.EnvironmentAccess_Operation{{resourcepb.EnvironmentAccess_OPERATION_READ}, {resourcepb.EnvironmentAccess_OPERATION_RESUME}, {resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, {resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, {resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, {resourcepb.EnvironmentAccess_OPERATION_SUSPEND}, {resourcepb.EnvironmentAccess_OPERATION_CONFIGURE}, {resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, resourcepb.EnvironmentAccess_OPERATION_SUSPEND, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE}} {
 		t.Run(fmt.Sprint(operations), func(t *testing.T) {
 			index := indexFor(t, &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}})
 			index.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-set", Uid: testSetUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{ruleWithOperations(operations, &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}})}}})
 			target := environment("test-target", testTarget, testCaller)
-			for _, operation := range []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION} {
+			for _, operation := range []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, resourcepb.EnvironmentAccess_OPERATION_SUSPEND, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE} {
 				if got := Evaluate(index, caller(), operation, target) != Denied; got != slices.Contains(operations, operation) {
 					t.Fatalf("%v grants %s = %v", operations, operation, got)
 				}
