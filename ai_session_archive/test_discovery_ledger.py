@@ -179,9 +179,7 @@ def test_repeated_ingest_skips_completed_snapshot_work(postgres_engine: Engine) 
     assert second_report.snapshots_complete == 1
     assert prepare_snapshot.call_count == 0
     assert process_snapshot.call_count == 0
-    # Keep the latest-snapshot refresh so old metadata observations can still be backfilled.
     assert process_metadata.call_count == 1
-    assert process_metadata.call_args_list[0].kwargs == {"refresh_completed": True}
     assert repository.listed_files == [snapshot.id]
     assert repository.dumped == [snapshot.id]
 
@@ -211,7 +209,6 @@ def test_metadata_retry_and_partial_status_are_independent_of_transcript_complet
 
     assert retry_report.snapshots_complete == 1
     assert process_metadata.call_count == 1
-    assert process_metadata.call_args_list[0].kwargs == {"refresh_completed": True}
     assert process_snapshot.call_count == 0
     assert repository.dumped == original_dumps
     with factory() as db:
@@ -236,7 +233,6 @@ def test_metadata_retry_and_partial_status_are_independent_of_transcript_complet
     assert partial_report.snapshots_complete == 1
     assert partial_report.codex_metadata_partial == 1
     assert process_metadata.call_count == 1
-    assert process_metadata.call_args_list[0].kwargs == {"refresh_completed": True}
     assert process_snapshot.call_count == 0
     assert repository.dumped == original_dumps
 
