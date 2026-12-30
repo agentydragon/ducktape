@@ -150,9 +150,9 @@ message Settings {
   reserved keep_http_bodies_after_export, http_body_gc_batch_size, http_body_gc_interval_s, omit_http_body_capture,
     http_body_gc_interval, http_body_capture;
   string history_target = 21 [(buf.validate.field).string.min_len = 1];
-  reserved 3, 22 to 26;
+  reserved 3, 22 to 26, 28, 29;
   reserved history_token_file, gateway_token_file, gateway_target, gateway_tls, direct_executor_target,
-    direct_executor_insecure_localtest;
+    direct_executor_insecure_localtest, context_source_writes, event_block_v2_writes;
   // Where executor RPCs go.
   oneof executor {
     option (buf.validate.oneof).required = true;
@@ -163,10 +163,6 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
-  // CLEANUP(added 2026-12-30): Remove both fields, their cdk8s props and staging's values once staging runs a
-  //   Sampler image that always writes context sources and APB v1 blocks. The previous image needs them set.
-  bool context_source_writes = 28;
-  bool event_block_v2_writes = 29;
   // Journal every frame exchanged with the Code Mode host as a `javascript` boundary record.
   // Off records none; cell, tool and executor evidence is unaffected. Each `session/execute`
   // frame repeats the whole tool catalog (~0.8 MiB with staging's Actions), so turning this on
