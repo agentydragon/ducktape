@@ -23,8 +23,9 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from cluster.cdk8s import external_creds, namespaces, node_scheduling, public_web_pki
+from cluster.cdk8s import namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.flux import SOPS_DECRYPTION, Kustomization, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts

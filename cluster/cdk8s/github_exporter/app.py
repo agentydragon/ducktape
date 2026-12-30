@@ -26,8 +26,9 @@ from prometheus_operator_crds.com.coreos.monitoring import (
 )
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import ducktape_flux, external_creds
+from cluster.cdk8s import ducktape_flux
 from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import grafana_instance

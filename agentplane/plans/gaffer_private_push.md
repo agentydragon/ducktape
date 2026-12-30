@@ -26,7 +26,7 @@ without bypassing protection.
    the automation App key. Preserve CI and publishing. Test isolation
    without exposing live secrets.
 4. **Review other credentials.** Check actual reach of the shared bot PAT,
-   [approved consumers](../../cluster/cdk8s/external_creds.py) and
+   [approved consumers](../../cluster/cdk8s/external_creds/app.py) and
    [exporter](../../cluster/cdk8s/github_exporter/app.py). Keep the token
    out of broader Gaffer write paths. Review the
    [Finance exception](../../cluster/cdk8s/agentplane/actions_staging_policies.py)

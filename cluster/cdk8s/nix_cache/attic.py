@@ -22,10 +22,11 @@ from external_secrets_crds.io.external_secrets import (
 )
 from seaweed_bucket_crds.com.seaweedfs.seaweed import BucketSpecPlacement, BucketSpecQuota, BucketSpecQuotaSize
 
-from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling, public_web_pki
+from cluster.cdk8s import api_resource, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import copy_source_file
@@ -401,7 +402,7 @@ def _rotation(scope: Construct) -> None:
         scope, external_creds.READER_NAME, metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
     )
     # The rotator's GitHub PAT, copied from the canonical external-creds source
-    # (external_creds.py approves nix-cache as a consumer).
+    # (external_creds/app.py approves nix-cache as a consumer).
     ExternalSecret(
         scope,
         "github-pat",

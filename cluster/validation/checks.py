@@ -17,17 +17,9 @@ from cluster.validation.k8s import (
     SecretStoreResource,
 )
 
-# These inputs are intentionally stored without a deploy Kustomization reference:
-# Dreo is retained for future Home Assistant provisioning (see homeassistant/TODO.md);
-# the OpenClaw Telegram bot token is kept by owner decision after its consumers retired.
-_INTENTIONALLY_STORED_ONLY_FILES = {
-    Path("cluster/k8s/external-creds/dreo-account.sops.yaml"),
-    Path("cluster/k8s/external-creds/openclaw-telegram-bot-token.sops.yaml"),
-}
-
 
 def find_orphaned_files(cluster: ParsedCluster, repo_root: Path) -> list[str]:
-    """Find YAML files not referenced by any kustomization, except stored-only inputs."""
+    """Find YAML files not referenced by any kustomization."""
     referenced: set[Path] = set()
     for kust in cluster.kustomize_files.values():
         referenced.update(kust.all_referenced_files)
@@ -35,8 +27,6 @@ def find_orphaned_files(cluster: ParsedCluster, repo_root: Path) -> list[str]:
     errors = []
     for yaml_file in cluster.all_yaml_files:
         relative = yaml_file.relative_to(repo_root)
-        if relative in _INTENTIONALLY_STORED_ONLY_FILES:
-            continue
         if yaml_file not in referenced:
             errors.append(f"Orphaned file not referenced by any kustomization: {relative}")
     return errors

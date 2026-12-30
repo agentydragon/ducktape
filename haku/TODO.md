@@ -31,7 +31,7 @@
   before using time patterns. Add repository triage for open PRs, issues and review
   requests within existing access. Keep `gaffer-private` private. Document each
   source in `haku-state`. For new Google scopes check Airlock drift and re-consent.
-- Verify the [AnkiWeb mirror](../cluster/cdk8s/external_creds.py) in `haku-sandbox`.
+- Verify the [AnkiWeb mirror](../cluster/cdk8s/external_creds/app.py) in `haku-sandbox`.
   [A declaration in a parked runtime](runtime/x/managed_agent/self_hosted/deploy/ankiweb-credentials-eso.yaml)
   alone cannot establish delivery. Check for a full first upload to the dedicated
   account **before restarting** the worker. Confirm `/api/sync/status` leaves

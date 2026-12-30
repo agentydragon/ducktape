@@ -42,7 +42,7 @@ from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
 from constructs import Construct
 
-from cluster.cdk8s import cilium, external_creds
+from cluster.cdk8s import cilium
 from cluster.cdk8s.activitywatch import app as activitywatch
 from cluster.cdk8s.agentplane import gaffer_archive
 from cluster.cdk8s.agentplane.egress import HOME_ASSISTANT_HOST
@@ -56,6 +56,7 @@ from cluster.cdk8s.aiquota import AGENTPLANE_STAGING_BEARER
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.clickhouse import client as clickhouse
 from cluster.cdk8s.dashboard.endpoint import HOST as DASHBOARD_HOST, SERVICE as DASHBOARD, SPEND_READ_BEARER
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.haku import mailbox, mailbox_endpoint
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN

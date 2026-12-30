@@ -49,7 +49,6 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from cluster.cdk8s import (
     agent_access_profiles as access,
     disruption_budget,
-    external_creds,
     node_scheduling,
     pod_policy,
     public_web_pki,
@@ -57,6 +56,7 @@ from cluster.cdk8s import (
 )
 from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.haku import console_config, database
