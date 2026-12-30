@@ -56,7 +56,7 @@ func TestEachPrincipalReadsTheRequestsItMayAndEachSeesTheSameReceipt(t *testing.
 		"a service reader": {readerCertificate, idsOf(own, others)},
 		"an operator":      {s.operatorToken, idsOf(own, others)},
 	} {
-		listed, err := s.client.ListActionRequests(as(t, tc.token), &action_servicepb.ListActionRequestsRequest{})
+		listed, err := s.client.QueryActionRequests(as(t, tc.token), &action_servicepb.QueryActionRequestsRequest{})
 		if err != nil || !slices.Equal(requestIDs(listed.GetActionRequests()), tc.want) {
 			t.Errorf("%s lists %v, %v; want %v", name, requestIDs(listed.GetActionRequests()), err, tc.want)
 		}
@@ -117,7 +117,7 @@ func TestABearerTheServiceDoesNotAcceptIsRefusedWithoutSayingWhy(t *testing.T) {
 		"another issuer's token":              as(t, s.issuer.Token(t, map[string]any{"iss": "https://test-other-issuer.example/"})),
 		"an operator token for another party": as(t, s.issuer.Token(t, map[string]any{"azp": "test-other-party"})),
 	} {
-		_, err := s.client.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
+		_, err := s.client.QueryActionRequests(ctx, &action_servicepb.QueryActionRequestsRequest{})
 		wantCode(t, name, err, codes.Unauthenticated)
 		refusals = append(refusals, status.Convert(err).Message())
 	}
@@ -129,7 +129,7 @@ func TestABearerTheServiceDoesNotAcceptIsRefusedWithoutSayingWhy(t *testing.T) {
 func TestWorkloadSVIDRequiresItsLiveCredentialAndIdentityBinding(t *testing.T) {
 	s := serve(t)
 	read := func(certificate string) error {
-		_, err := s.client.ListActionRequests(as(t, certificate), &action_servicepb.ListActionRequestsRequest{})
+		_, err := s.client.QueryActionRequests(as(t, certificate), &action_servicepb.QueryActionRequestsRequest{})
 		return err
 	}
 	for _, certificate := range []string{callerCertificate, otherCertificate} {
@@ -141,7 +141,7 @@ func TestWorkloadSVIDRequiresItsLiveCredentialAndIdentityBinding(t *testing.T) {
 	wantCode(t, "Identity without a binding", read(callerCertificate), codes.Unauthenticated)
 	s.revokeCertificate(t, otherCertificate)
 	wantCode(t, "revoked workload credential", read(otherCertificate), codes.Unauthenticated)
-	if _, err := s.client.ListActionRequests(as(t, s.operatorToken), &action_servicepb.ListActionRequestsRequest{}); err != nil {
+	if _, err := s.client.QueryActionRequests(as(t, s.operatorToken), &action_servicepb.QueryActionRequestsRequest{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -151,7 +151,7 @@ func TestADrainingServiceRefusesEveryCall(t *testing.T) {
 	request := s.submit(t, s.caller, "test-pending")
 	s.gate.Drain()
 	for _, token := range []string{callerCertificate, readerCertificate, s.operatorToken} {
-		_, err := s.client.ListActionRequests(as(t, token), &action_servicepb.ListActionRequestsRequest{})
+		_, err := s.client.QueryActionRequests(as(t, token), &action_servicepb.QueryActionRequestsRequest{})
 		wantCode(t, "a read while draining", err, codes.Unavailable)
 	}
 	_, err := s.cancel(t, callerCertificate, request)
@@ -176,7 +176,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		var err error
 		methods := []string{
 			action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
-			action_servicepb.ActionService_ListActionRequests_FullMethodName,
+			action_servicepb.ActionService_QueryActionRequests_FullMethodName,
 			action_servicepb.ActionService_WatchActionPolicy_FullMethodName,
 		}
 		rules := make(auth.Methods, len(methods))
@@ -195,7 +195,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		sessionMethods := []string{
 			action_servicepb.ActionService_ListActionGroups_FullMethodName,
 			action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
-			action_servicepb.ActionService_ListActionRequests_FullMethodName,
+			action_servicepb.ActionService_QueryActionRequests_FullMethodName,
 			action_servicepb.ActionService_GetActionRequest_FullMethodName,
 			action_servicepb.ActionService_WatchActionRequest_FullMethodName,
 		}
@@ -258,14 +258,14 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if !proto.Equal(receipt.GetConnectionProvenance(), wantProvenance) || receipt.GetSessionProvenance() != nil {
 		t.Fatalf("receipt lost the admitting Connection provenance: %v", receipt)
 	}
-	listed, err := s.client.ListActionRequests(delegated(identityRef), &action_servicepb.ListActionRequestsRequest{})
+	listed, err := s.client.QueryActionRequests(delegated(identityRef), &action_servicepb.QueryActionRequestsRequest{})
 	if err != nil || len(listed.GetActionRequests()) != 1 {
 		t.Fatalf("Identity could not read its own request: response=%v err=%v", listed, err)
 	}
 	if !proto.Equal(listed.GetActionRequests()[0].GetDelegatingActor(), receipt.GetDelegatingActor()) || !proto.Equal(listed.GetActionRequests()[0].GetConnectionProvenance(), wantProvenance) {
 		t.Fatalf("listing did not retain the admitting actor and provenance: %v", listed)
 	}
-	_, err = s.client.ListActionRequests(as(t, edgeCertificate), &action_servicepb.ListActionRequestsRequest{})
+	_, err = s.client.QueryActionRequests(as(t, edgeCertificate), &action_servicepb.QueryActionRequestsRequest{})
 	wantCode(t, "delegator has no direct grant", err, codes.Unauthenticated)
 	_, err = s.client.SubmitActionRequest(metadata.AppendToOutgoingContext(delegated(identityRef), "authorization", "Bearer "+validKubernetesToken), request)
 	wantCode(t, "delegation plus Kubernetes bearer", err, codes.Unauthenticated)
@@ -356,7 +356,7 @@ func TestTheServicesOwnActionsReadAsTheRequestsCallerOrEveryRequest(t *testing.T
 	if err != nil || !slices.Equal(orderedIDs(queried.GetActionRequests()), []string{owned.ID.String()}) {
 		t.Fatalf("the caller's query through its Action: %v, %v; want its own request alone", queried, err)
 	}
-	_, err = s.client.ListActionRequests(delegated(actionsCertificate, asAction), &action_servicepb.ListActionRequestsRequest{})
+	_, err = s.client.GetActionRequest(delegated(actionsCertificate, asAction), &action_servicepb.GetActionRequestRequest{RequestId: owned.ID.String()})
 	wantCode(t, "an Action method the service did not grant itself", err, codes.Unauthenticated)
 	asConnection := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: caller},
@@ -370,7 +370,7 @@ func TestTheServicesOwnActionsReadAsTheRequestsCallerOrEveryRequest(t *testing.T
 	if want := []string{others.ID.String(), owned.ID.String()}; err != nil || !slices.Equal(orderedIDs(queried.GetActionRequests()), want) {
 		t.Fatalf("the service's own query as itself: %v, %v; want every request, %v", queried, err, want)
 	}
-	_, err = s.client.ListActionRequests(as(t, actionsCertificate), &action_servicepb.ListActionRequestsRequest{})
+	_, err = s.client.GetActionRequest(as(t, actionsCertificate), &action_servicepb.GetActionRequestRequest{RequestId: owned.ID.String()})
 	wantCode(t, "the service's own certificate as itself on a method it offers no Action for", err, codes.Unauthenticated)
 
 	// Its executor reflects this API to build the Actions it offers; reflection reads no request.

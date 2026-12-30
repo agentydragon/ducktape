@@ -34,7 +34,7 @@ class FakeActionService(action_service_pb2_grpc.ActionServiceServicer):
         self.policy = action_service_pb2.GetActionPolicyResponse()
         self.policy_watch_frames: asyncio.Queue[action_service_pb2.WatchActionPolicyResponse] = asyncio.Queue()
         self.policy_watch_cancelled = asyncio.Event()
-        self.requests = action_service_pb2.ListActionRequestsResponse()
+        self.requests = action_service_pb2.QueryActionRequestsResponse()
 
     def _record(self, method: str, request: Message, context: grpc.aio.ServicerContext) -> None:
         self.calls.append(ActionCall(method, request, _bearer(context)))
@@ -60,10 +60,10 @@ class FakeActionService(action_service_pb2_grpc.ActionServiceServicer):
             raise
 
     @override
-    async def ListActionRequests(
-        self, request: action_service_pb2.ListActionRequestsRequest, context: grpc.aio.ServicerContext
-    ) -> action_service_pb2.ListActionRequestsResponse:
-        self._record("ListActionRequests", request, context)
+    async def QueryActionRequests(
+        self, request: action_service_pb2.QueryActionRequestsRequest, context: grpc.aio.ServicerContext
+    ) -> action_service_pb2.QueryActionRequestsResponse:
+        self._record("QueryActionRequests", request, context)
         return self.requests
 
 

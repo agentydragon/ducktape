@@ -39,7 +39,7 @@ func TestErrorMappingAndDrainBoundary(t *testing.T) {
 		gotContext, gotError = ctx, err
 		return mapped
 	}})
-	unary := &grpc.UnaryServerInfo{FullMethod: action_servicepb.ActionService_ListActionRequests_FullMethodName}
+	unary := &grpc.UnaryServerInfo{FullMethod: action_servicepb.ActionService_QueryActionRequests_FullMethodName}
 	handler := func(ctx context.Context, _ any) (any, error) {
 		principal, ok := Admitted(ctx).Principal.(store.OperatorPrincipal)
 		if !ok || principal.Subject != testissuer.Subject || principal.Issuer != issuer.URL {
