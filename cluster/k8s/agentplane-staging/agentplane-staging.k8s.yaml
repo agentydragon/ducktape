@@ -7463,6 +7463,13 @@ data:
     yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those
     grants, ask for the `action_service` profile if the Action allows it, or ask the operator for a grant.
 
+    ## Change an Environment's Identity or a storage pool
+
+    `environments/SetEnvironmentIdentity` and the storage pool writes `environments/CreateStoragePool`,
+    `UpdateStoragePool` and `DeleteStoragePool` refuse your own Identity. Request them with the `action_service`
+    profile; an operator reviews each one. A pool the deployment declares through the Agentplane Crossplane provider
+    returns to its declaration after an update and comes back after a delete. To change one, ask the operator.
+
     ## Discover the tools and an existing target
 
     For MCP, call `tools/list` on the current connection and use the offered tools' current input

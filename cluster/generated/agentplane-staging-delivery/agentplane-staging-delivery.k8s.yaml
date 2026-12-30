@@ -644,6 +644,7 @@ data:
       environment_writer_timeout: 45s
       minimum_idle_suspend_after: 60s
       storage_pool_writers:
+        - spiffe://agentplane/actions
         - spiffe://agentplane/crossplane-provider-agentplane
       volume_managers:
         - spiffe://agentplane/actions
@@ -651,6 +652,8 @@ data:
       direct_creators:
         - spiffe://agentplane/actions
       service_deleters:
+        - spiffe://agentplane/actions
+      identity_binders:
         - spiffe://agentplane/actions
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
