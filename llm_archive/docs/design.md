@@ -105,7 +105,7 @@ PVC bound to the retained PV. CronJob suspended, [8 MB/s template](https://githu
 Manual Job `llm-archive/langfuse-archive-manual-20261225` started 16:19 UTC at 4 MB/s,
 90-day window, deletion enabled. Still running at inspection. The 21:40 UTC receipt for
 `langfuse-otel-2026-12-12` reports 13,430 objects and 56,686,146,398 bytes. No deletion
-receipt in the available log. [Legacy identity check](../PLAN.md#after-the-backlog).
+receipt in the available log.
 
 #### December 17
 
