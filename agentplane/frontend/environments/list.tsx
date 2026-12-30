@@ -14,6 +14,7 @@ import { create as createProto } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import {
   ActionIcon,
+  Badge,
   Button,
   Checkbox,
   Fieldset,
@@ -50,7 +51,7 @@ import { useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
-import { BindingExpiries } from "../identities/summary";
+import { EffectivePolicySets } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { createEnvironment, createVolume, type EnvironmentRef, launchEnvironment } from "./client";
 
@@ -409,18 +410,31 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
               {previewUid && policy.status && (
                 <Stack gap={4}>
                   <Text size="sm" fw={500}>
-                    Current bindings (read-only)
+                    Current policy sets (read-only)
                   </Text>
                   {policy.resources ? (
                     <LastSeen status={policy.status}>
-                      <BindingExpiries bindings={policy.resources.bindings} sets={policy.resources.sets} />
+                      <EffectivePolicySets
+                        identityName={identityName}
+                        bindings={policy.resources.bindings}
+                        sets={policy.resources.sets}
+                      />
                     </LastSeen>
                   ) : (
                     <Placeholder
                       waitingFor={policy.status.name}
                       since={policy.status.connection.since}
-                      shape="lines"
+                      shape="items"
                       count={1}
+                      item={() => (
+                        <Group gap="xs">
+                          {["6rem", "8rem", "5rem"].map((width) => (
+                            <SkeletonOf key={width} width={width}>
+                              <Badge />
+                            </SkeletonOf>
+                          ))}
+                        </Group>
+                      )}
                     />
                   )}
                   {fresh && shared.length > 0 && <Text size="sm">Also used by: {shared.join(", ")}</Text>}

@@ -235,4 +235,10 @@ visual("test_launch_with_existing_identity", "both", async (page, capture) => {
   await expect(page.getByRole("combobox", { name: "Policy sets" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveAttribute("placeholder", "test-coder-1");
   await capture({ target: page.locator("#app") });
+  const identity = page.getByRole("group", { name: "Identity", exact: true });
+  await expect(identity.getByRole("list", { name: "Effective policy sets" }).getByRole("listitem")).toHaveText([
+    "pypi",
+  ]);
+  await identity.scrollIntoViewIfNeeded();
+  await capture({ target: identity, checkpoint: "existing_identity_policy_sets" });
 });

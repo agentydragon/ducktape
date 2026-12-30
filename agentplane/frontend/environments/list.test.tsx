@@ -402,7 +402,8 @@ it("allows explicitly choosing a retained identity with its current grants", asy
   expect(input(container, "Policy sets")).toBeTruthy();
   await type(input(container, "Identity name"), "test-preset-1");
   expect(container.textContent).toContain("Uses this existing identity and its current grants.");
-  expect(container.textContent).toContain("existing-binding · existing-reader no expiry");
+  const sets = container.querySelector('[aria-label="Effective policy sets"]');
+  expect([...(sets?.querySelectorAll("li") ?? [])].map((item) => item.textContent)).toEqual(["existing-reader"]);
   const create = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED as never);
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment")!;
   await act(async () => button.click());

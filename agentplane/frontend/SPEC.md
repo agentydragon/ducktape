@@ -363,7 +363,7 @@ wrapping badges. A badge shows when the last binding expires and omits the count
 binding is permanent. Hover or focus previews the rules and the active bindings that provide
 the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
 in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
-the binding row shows the expiry. The Environment Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
+the binding row shows the expiry. The Identities list shows each Identity's policy set summary in a column. The Environment Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
 The Identity view revokes only the Identity's own grants, those labeled with its UID; Flux-applied
 bindings stay read-only.
 
@@ -374,8 +374,8 @@ Identity and policy watches as § Waiting and stale content says. A draft surviv
 An Environment launch suggests the first preset-derived name available for both an Environment and an Identity.
 The Identity field suggests the Environment name, adding a numeric suffix if a manually entered name is
 already an Identity. Choosing an existing Identity in that field creates only the Environment and leaves
-that Identity and its grants unchanged, including when the launch fails. Show its current bindings,
-referenced policy sets, expirations and other Environments using that UID read-only. Preset grants
+that Identity and its grants unchanged, including when the launch fails. Show the same policy set summary
+and the other Environments using that UID read-only. Preset grants
 apply only to a new Identity. A preset that names an Identity prefills that Identity instead, and its launch
 is refused while no Identity has that name; the form never creates one in its place. Launch and rebind requests
 carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the

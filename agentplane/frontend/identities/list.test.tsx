@@ -6,7 +6,12 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
-import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../policy/api/policy_service_pb";
+import {
+  IdentitySchema,
+  PolicyBindingSchema,
+  PolicySetSchema,
+  type Identity,
+} from "../../policy/api/policy_service_pb";
 import type { StreamStatus } from "../transport/stream_status";
 import { liveStream, streamOutage } from "../testing/stream_status";
 import { createAppQueryClient } from "../transport/query";
@@ -33,13 +38,17 @@ const standingGrant = create(PolicyBindingSchema, {
   },
 });
 
+const baseSet = create(PolicySetSchema, {
+  identity: { namespace: "fake-policies", name: "base-set", uid: "base-uid" },
+});
+
 type IdentityWatch = { identities: Identity[] | null; current: boolean; status: StreamStatus };
 const CURRENT_IDENTITIES: IdentityWatch = { identities, current: true, status: liveStream("Identities") };
 
 async function render(route: string, identityWatch = CURRENT_IDENTITIES): Promise<void> {
   mocks.identities.mockReturnValue(identityWatch);
   mocks.resources.mockReturnValue({
-    resources: { bindings: [standingGrant], sets: [] },
+    resources: { bindings: [standingGrant], sets: [baseSet] },
     current: true,
     status: liveStream("Policy bindings"),
   });
@@ -52,12 +61,30 @@ async function render(route: string, identityWatch = CURRENT_IDENTITIES): Promis
   );
 }
 function listed(): string[] {
-  return [...container.querySelectorAll("tbody tr td:first-child button")].map((item) => item.textContent ?? "");
+  return [...container.querySelectorAll("tbody tr td:first-child > div > button")].map(
+    (item) => item.textContent ?? ""
+  );
 }
 
 it("watches every identity's bindings in one stream", async () => {
   await render("/identities");
   expect(mocks.resources).toHaveBeenCalledWith({ case: "everyIdentity", value: true }, undefined);
+});
+
+it("shows the policy sets each identity's own bindings name", async () => {
+  await render("/identities");
+  const sets = (name: string) => {
+    const row = [...container.querySelectorAll("tbody tr")].find(
+      (candidate) => candidate.querySelector("td:first-child > div > button")?.textContent === name
+    );
+    if (!row) throw new Error(`Missing row ${name}`);
+    // The phone layout folds the same column under the name, so each row renders it twice.
+    return new Set(
+      [...row.querySelectorAll('[aria-label="Effective policy sets"] li')].map((item) => item.textContent)
+    );
+  };
+  expect(sets("referenced-identity")).toEqual(new Set(["base-set"]));
+  expect(sets("unreferenced-identity")).toEqual(new Set());
 });
 
 it.each([
