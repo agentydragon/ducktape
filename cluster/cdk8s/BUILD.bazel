@@ -2478,10 +2478,12 @@ py_library(
     srcs = ["agent_namespace_rbac.py"],
     deps = [
         ":agent_access_profiles",
+        ":artifact_generators",
         ":flux",
         ":generation",
         ":manifest_roots",
         ":namespace_access",
+        "//cluster/cdk8s/providers/source_watcher:artifactgenerator",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
     ],
