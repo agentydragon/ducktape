@@ -6,9 +6,6 @@ sqlc_go_library(
     srcs = ["journal_inventory.go"],
     # database/sql scans SQL NULL into []byte but not json.RawMessage.
     column_types = {
-        "sampler_conversation.environment_context": "[]byte",
-        "sampler_conversation.transcript_control": "[]byte",
-        "sampler_conversation.active_control": "[]byte",
         "sampler_intent.request_json": "[]byte",
         "sampler_intent.result_json": "[]byte",
         "sampler_interrupt.result_json": "[]byte",
