@@ -116,11 +116,12 @@ under alternative policies are still simulated.
 
 With authorized read access to replicas, run from the repo root. Use
 `psql` service configuration for the Session Dispatcher and Actions databases.
-The two exports use independent rolling windows. Keep the timing data private.
+The queries use independent rolling windows. Keep the results private.
 
 ```sh
 psql -XqAt -v ON_ERROR_STOP=1 -d session_dispatcher -f agentplane/x/inbox_delivery/arrival_gaps.sql |
   bazel run //agentplane/x/inbox_delivery:main_bin -- --gap-export
+psql -X -v ON_ERROR_STOP=1 -d session_dispatcher -f agentplane/x/inbox_delivery/notice_sources.sql
 psql -X -v ON_ERROR_STOP=1 -d actions -f agentplane/x/inbox_delivery/read_to_ack.sql
 ```
 
@@ -130,6 +131,19 @@ to offsets and repeats without the busiest mailbox. The columns `fewer`,
 `tied` and `more` count mailboxes by change in prompts versus debounce
 for the same worker. Compare both counts and p95. An immediate wake can
 split a burst even when the cooldown limits the peak prompt rate.
+
+[Notice sources](notice_sources.sql) ranks Sessions by prepared notice count.
+Rows 1–10 each describe one Session; row 11 combines the rest. Count deliveries
+through each notice's cursor, skipping those already acknowledged or covered
+by an earlier notice in the window. The first notice can include older backlog.
+Check `unmatched` before interpreting the split: the query expects today's
+notice text in the serialized command.
+
+CI means GitHub check runs, check suites, statuses and workflow runs identified
+by event key. Thread and direct message counts can overlap other sources.
+`behind` counts notices prepared before the previous range was fully acknowledged.
+`admitted` counts commands still in RUNNER_ADMITTED at query time; closing an
+Environment can change that state. Neither count tells us what the model read.
 
 [Read to ack](read_to_ack.sql) uses successful self-mailbox Actions. For
 each distinct last cursor returned beyond the acknowledged prefix, time
