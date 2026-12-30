@@ -1,7 +1,7 @@
 """Home Assistant's backup bucket, a tenant-local SeaweedFS `PrivateBucket`, and the ESO wiring
 that composes the Restic repository Secret.
 
-Hand-written beside the generated output: `credentials-secret.sops.yaml`.
+Hand-written beside this module: `credentials-secret.sops.yaml`, copied in by `namespace.py`.
 """
 
 from __future__ import annotations

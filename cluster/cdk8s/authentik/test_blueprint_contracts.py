@@ -9,7 +9,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 from python.runfiles import Runfiles
 
-_BLUEPRINTS_DIR = "ducktape/cluster/k8s/authentik/app/blueprints"
+_BLUEPRINTS_DIR = "ducktape/cluster/cdk8s/authentik/blueprints"
 
 
 class _BlueprintLoader(yaml.SafeLoader):

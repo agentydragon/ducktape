@@ -124,7 +124,7 @@ Single-user policy binding, operator-owned. Nobody but the signed-in operator re
 haku-ui, regardless of haku-state content — auth sits **in front of** the app, outside
 Haku's write scope.
 Source of truth: <../../cluster/cdk8s/authentik/proxy_routes.py>,
-<../../cluster/k8s/authentik/app/blueprints/haku-ui-sso.yaml>.
+<../../cluster/cdk8s/authentik/blueprints/haku-ui-sso.yaml>.
 
 ### Console iframe containment
 

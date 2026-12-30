@@ -46,5 +46,5 @@ resource "authentik_source_oauth" "google" {
 
 # The Google source is wired into the login UI via a blueprint patch on the
 # built-in `default-authentication-identification` stage — see
-# cluster/k8s/authentik/app/blueprints/users.yaml. No dedicated stage or
+# cluster/cdk8s/authentik/blueprints/users.yaml. No dedicated stage or
 # binding is needed here.
