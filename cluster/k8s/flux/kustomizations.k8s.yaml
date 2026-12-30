@@ -4694,8 +4694,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-activitywatch
     namespace: ducktape-flux
   wait: true
 ---
@@ -4715,8 +4715,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-agent-sandbox-system
     namespace: ducktape-flux
   wait: true
 ---
@@ -4736,8 +4736,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-agentplane-staging
     namespace: ducktape-flux
   wait: true
 ---
@@ -4757,8 +4757,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-airlock
     namespace: ducktape-flux
   wait: true
 ---
@@ -4778,8 +4778,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-authentik
     namespace: ducktape-flux
   wait: true
 ---
@@ -4799,8 +4799,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-cert-manager
     namespace: ducktape-flux
   wait: true
 ---
@@ -4820,8 +4820,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-cli-proxy-api
     namespace: ducktape-flux
   wait: true
 ---
@@ -4841,8 +4841,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-clickhouse
     namespace: ducktape-flux
   wait: true
 ---
@@ -4862,8 +4862,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-cnpg-system
     namespace: ducktape-flux
   wait: true
 ---
@@ -4883,8 +4883,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-external-dns
     namespace: ducktape-flux
   wait: true
 ---
@@ -4904,8 +4904,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-flux-system
     namespace: ducktape-flux
   wait: true
 ---
@@ -4925,8 +4925,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-gatus
     namespace: ducktape-flux
   wait: true
 ---
@@ -4946,8 +4946,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-grocy-sf
     namespace: ducktape-flux
   wait: true
 ---
@@ -4967,8 +4967,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-grocy-vallejo
     namespace: ducktape-flux
   wait: true
 ---
@@ -4988,8 +4988,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-ha-mcp
     namespace: ducktape-flux
   wait: true
 ---
@@ -5009,8 +5009,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-haku-gitlab-ci
     namespace: ducktape-flux
   wait: true
 ---
@@ -5030,8 +5030,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-kyverno
     namespace: ducktape-flux
   wait: true
 ---
@@ -5051,8 +5051,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-litellm
     namespace: ducktape-flux
   wait: true
 ---
@@ -5072,8 +5072,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-llm-archive
     namespace: ducktape-flux
   wait: true
 ---
@@ -5093,8 +5093,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-loki
     namespace: ducktape-flux
   wait: true
 ---
@@ -5114,8 +5114,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-monitoring
     namespace: ducktape-flux
   wait: true
 ---
@@ -5135,8 +5135,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-nix-cache
     namespace: ducktape-flux
   wait: true
 ---
@@ -5156,8 +5156,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-node-feature-discovery
     namespace: ducktape-flux
   wait: true
 ---
@@ -5177,8 +5177,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-nvidia-device-plugin
     namespace: ducktape-flux
   wait: true
 ---
@@ -5198,8 +5198,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-oci-cache
     namespace: ducktape-flux
   wait: true
 ---
@@ -5219,8 +5219,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-ollama
     namespace: ducktape-flux
   wait: true
 ---
@@ -5240,8 +5240,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-piraeus-datastore
     namespace: ducktape-flux
   wait: true
 ---
@@ -5261,8 +5261,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-proxmox-proxy
     namespace: ducktape-flux
   wait: true
 ---
@@ -5282,8 +5282,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-seaweedfs
     namespace: ducktape-flux
   wait: true
 ---
@@ -5303,8 +5303,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-study-casino
     namespace: ducktape-flux
   wait: true
 ---
@@ -5324,8 +5324,8 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-tana-mcp
     namespace: ducktape-flux
   wait: true
 ---
@@ -5345,7 +5345,7 @@ spec:
   prune: true
   retryInterval: 1m
   sourceRef:
-    kind: GitRepository
-    name: ducktape
+    kind: ExternalArtifact
+    name: agent-namespace-rbac-valkey-system
     namespace: ducktape-flux
   wait: true

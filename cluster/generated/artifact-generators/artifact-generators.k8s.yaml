@@ -907,6 +907,166 @@ spec:
           to: "@artifact/tf/gitops/home-switch/"
       name: tf-gitops-home-switch
       originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/activitywatch/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/activitywatch/"
+      name: agent-namespace-rbac-activitywatch
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/agent-sandbox-system/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/agent-sandbox-system/"
+      name: agent-namespace-rbac-agent-sandbox-system
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/agentplane-staging/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/agentplane-staging/"
+      name: agent-namespace-rbac-agentplane-staging
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/airlock/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/airlock/"
+      name: agent-namespace-rbac-airlock
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/authentik/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/authentik/"
+      name: agent-namespace-rbac-authentik
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/cert-manager/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/cert-manager/"
+      name: agent-namespace-rbac-cert-manager
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/cli-proxy-api/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/cli-proxy-api/"
+      name: agent-namespace-rbac-cli-proxy-api
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/clickhouse/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/clickhouse/"
+      name: agent-namespace-rbac-clickhouse
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/cnpg-system/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/cnpg-system/"
+      name: agent-namespace-rbac-cnpg-system
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/external-dns/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/external-dns/"
+      name: agent-namespace-rbac-external-dns
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/flux-system/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/flux-system/"
+      name: agent-namespace-rbac-flux-system
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/gatus/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/gatus/"
+      name: agent-namespace-rbac-gatus
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/grocy-sf/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/grocy-sf/"
+      name: agent-namespace-rbac-grocy-sf
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/grocy-vallejo/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/grocy-vallejo/"
+      name: agent-namespace-rbac-grocy-vallejo
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/ha-mcp/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/ha-mcp/"
+      name: agent-namespace-rbac-ha-mcp
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/haku-gitlab-ci/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/haku-gitlab-ci/"
+      name: agent-namespace-rbac-haku-gitlab-ci
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/kyverno/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/kyverno/"
+      name: agent-namespace-rbac-kyverno
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/litellm/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/litellm/"
+      name: agent-namespace-rbac-litellm
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/llm-archive/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/llm-archive/"
+      name: agent-namespace-rbac-llm-archive
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/loki/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/loki/"
+      name: agent-namespace-rbac-loki
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/monitoring/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/monitoring/"
+      name: agent-namespace-rbac-monitoring
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/nix-cache/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/nix-cache/"
+      name: agent-namespace-rbac-nix-cache
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/node-feature-discovery/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/node-feature-discovery/"
+      name: agent-namespace-rbac-node-feature-discovery
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/nvidia-device-plugin/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/nvidia-device-plugin/"
+      name: agent-namespace-rbac-nvidia-device-plugin
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/oci-cache/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/oci-cache/"
+      name: agent-namespace-rbac-oci-cache
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/ollama/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/ollama/"
+      name: agent-namespace-rbac-ollama
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/piraeus-datastore/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/piraeus-datastore/"
+      name: agent-namespace-rbac-piraeus-datastore
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/proxmox-proxy/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/proxmox-proxy/"
+      name: agent-namespace-rbac-proxmox-proxy
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/seaweedfs/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/seaweedfs/"
+      name: agent-namespace-rbac-seaweedfs
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/study-casino/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/study-casino/"
+      name: agent-namespace-rbac-study-casino
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/tana-mcp/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/tana-mcp/"
+      name: agent-namespace-rbac-tana-mcp
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agents/namespace-rbac/valkey-system/**"
+          to: "@artifact/cluster/generated/agents/namespace-rbac/valkey-system/"
+      name: agent-namespace-rbac-valkey-system
+      originRevision: "@repo"
   sources:
     - alias: repo
       kind: GitRepository

@@ -88,14 +88,6 @@ spec:
   interval: 30m
   ref:
     branch: rendered
-  sparseCheckout:
-    - cluster/k8s/
-    - cluster/generated/
-    - cluster/parked/
-    - secrets/shared/
-    - props/deploy/
-    - tf/gitops/
-  timeout: 5m
   url: https://github.com/agentydragon/ducktape.git
 ---
 apiVersion: rbac.authorization.k8s.io/v1
