@@ -75,7 +75,7 @@ Standing decisions and invariants: <decisions.md>.
       central cdk8s chart once the radio hardware is set up at the new place.
 - [ ] Repoint Talos containerd mirrors (`machine.registries.mirrors` in
       `terraform/main/infrastructure.tf`) at `oci-cache`; machine-config changes reboot nodes,
-      so use the maintenance procedure in <../k8s/oci-cache/README.md> § Node-level pull-through.
+      so use the maintenance procedure in <../cdk8s/oci_cache/README.md> § Node-level pull-through.
 
 - [ ] **Token availability after cluster reprovision**: `authentik-jwt-rotation` checks
       hourly but normally mints only when the stored token has 24 hours or less remaining

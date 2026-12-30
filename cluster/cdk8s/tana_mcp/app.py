@@ -4,9 +4,8 @@ Services, HTTPRoute, ServiceMonitor and PrometheusRule.
 
 The images' tags are the placeholder "unset"; the hand-written `image-pins/kustomization.yaml`
 overrides them at `kustomize build` time via Flux's image-automation markers
-(cluster/cdk8s/AGENTS.md § the `:tag` Setters marker). Also hand-written beside the generated
-output: `kustomization.yaml` (its configMapGenerator renders `nginx-auth-proxy.conf`) and the
-refresh-token SOPS Secret.
+(cluster/cdk8s/AGENTS.md § the `:tag` Setters marker). Hand-written beside this module:
+`nginx-auth-proxy.conf` and the refresh-token SOPS Secret.
 """
 
 from __future__ import annotations
@@ -26,9 +25,17 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 from cluster.cdk8s import namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_creds import app as external_creds
-from cluster.cdk8s.flux import SOPS_DECRYPTION, Kustomization, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s.flux import (
+    SOPS_DECRYPTION,
+    ConfigMapArgs,
+    GeneratorOptions,
+    Kustomization,
+    flux_kustomization,
+    flux_kustomization_depends_on_many,
+    write_kustomization,
+)
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.mcp_oauth_state import CONSUMER_SECRET, TANA, add_consumer_credentials
@@ -48,6 +55,7 @@ from cluster.cdk8s.vpa_policy import (
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/tana-mcp"
 _NAMESPACE = "tana-mcp"
 _FACADE_CONFIG_MAP = "facade-config"
+_NGINX_CONFIG_MAP = "tana-mcp-nginx-config"
 _NAME = "tana-mcp"
 _FACADE = "tana-mcp-facade"
 _RESIGNER = "tana-firebase-resigner"
@@ -158,9 +166,7 @@ def _tana_deployment(chart: Chart) -> None:
                         # this can stay an emptyDir.
                         k8s.Volume(name="tana-config", empty_dir=k8s.EmptyDirVolumeSource()),
                         # Rendered from nginx-auth-proxy.conf by the kustomization.yaml's configMapGenerator.
-                        k8s.Volume(
-                            name="nginx-config", config_map=k8s.ConfigMapVolumeSource(name="tana-mcp-nginx-config")
-                        ),
+                        k8s.Volume(name="nginx-config", config_map=k8s.ConfigMapVolumeSource(name=_NGINX_CONFIG_MAP)),
                     ],
                 ),
             ),
@@ -452,7 +458,19 @@ def chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
-    write_charts(root, OUTPUT_DIR, chart)
+    nginx_config = copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/tana_mcp/nginx-auth-proxy.conf")
+    write_kustomization(
+        root / OUTPUT_DIR,
+        resources=[
+            write_charts(root, OUTPUT_DIR, chart),
+            copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/tana_mcp/tana-firebase-refresh-token.sops.yaml"),
+        ],
+        components=["./image-pins"],
+        generator_options=GeneratorOptions(disable_name_suffix_hash=True),
+        config_map_generator=[
+            ConfigMapArgs(name=_NGINX_CONFIG_MAP, namespace=_NAMESPACE, files=[f"default.conf={nginx_config}"])
+        ],
+    )
 
 
 def tana_mcp(

@@ -147,10 +147,13 @@ tgarchive/backup/
 /cluster/k8s/agents/claude-sandbox-secrets/
 /cluster/k8s/agents/plaid-mcp/*
 !/cluster/k8s/agents/plaid-mcp/image-pins/
+/cluster/k8s/agents/tana-mcp/*
+!/cluster/k8s/agents/tana-mcp/image-pins/
 /cluster/k8s/aiquota/
 /cluster/k8s/att-gateway-exporter-secrets/
 /cluster/k8s/authentik/
-/cluster/k8s/buildbuddy-kvm-worker/kustomization.yaml
+/cluster/k8s/buildbuddy-executor/
+/cluster/k8s/buildbuddy-kvm-worker/
 /cluster/k8s/cli-proxy-api/*
 !/cluster/k8s/cli-proxy-api/image-pins/
 /cluster/k8s/clickhouse/
@@ -165,7 +168,7 @@ tgarchive/backup/
 /cluster/k8s/home-assistant/app/*
 !/cluster/k8s/home-assistant/app/image-pins/
 /cluster/k8s/home-switch/
-/cluster/k8s/host-firewall/kustomization.yaml
+/cluster/k8s/host-firewall/
 /cluster/k8s/langfuse/
 /cluster/k8s/litellm/app/kustomization.yaml
 /cluster/k8s/litellm/crossplane-keys/
@@ -178,6 +181,8 @@ tgarchive/backup/
 /cluster/k8s/nix-cache/*
 !/cluster/k8s/nix-cache/image-pins/
 /cluster/k8s/ntfy/
+/cluster/k8s/oci-cache/
+/cluster/k8s/seaweedfs/cluster/
 /cluster/k8s/seaweedfs/external-credentials/
 /cluster/k8s/session-backup/
 /cluster/k8s/ssh-mcp/*

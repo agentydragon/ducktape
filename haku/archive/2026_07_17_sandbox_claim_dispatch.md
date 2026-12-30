@@ -6,7 +6,7 @@ currently supported launcher. Kept for two constraints, in case warm-pool dispat
 again: the zone perimeter and the per-job-secret blocker.
 
 The idea: the dispatcher stamps a `SandboxClaim` against a per-zone `SandboxWarmPool` (the
-agent-sandbox controller, <../../cluster/k8s/agents/agent-sandbox/>) instead of a validator-gated
+agent-sandbox controller, <../../cluster/cdk8s/agent_sandbox.md>) instead of a validator-gated
 `Job` plus a per-job `Secret`. It buys warm starts (no image pull or pod scheduling per job),
 pause/resume (`Sandbox.spec.operatingMode: Suspended`) and deadline GC (`lifecycle.shutdownTime`).
 Worth pursuing only when warm-start latency or pause/resume becomes a felt need.

@@ -3,7 +3,7 @@
 **Retired and unwired from Flux.** This experiment built a non-root Codex image with
 Nix and ran it with a persistent workspace. Its Deployment lacked an OVH node
 selector and could be scheduled where its SeaweedFS volume could not attach.
-The newer workspace pattern is `cluster/k8s/agents/agent-sandbox/`.
+The `agent-sandbox` workspaces that followed it are also retired.
 
 The image source and `.#codex-pod-image` flake output remain, but evaluation fails:
 `default.nix` imports `codex-claude.nix` without its required `config` argument.

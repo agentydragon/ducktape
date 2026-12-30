@@ -33,7 +33,7 @@ locals {
   # Harbor proxy cache (deleted 2026-08-27), so every pull currently falls back
   # to the upstream endpoints; re-pointing the mirrors at oci-cache is deferred
   # because machine-config changes reboot nodes — see
-  # k8s/oci-cache/README.md § Node-level pull-through.
+  # cdk8s/oci_cache/README.md § Node-level pull-through.
   #
   # overridePath: the proxy cache serves images at /v2/<project>/<repo>/...,
   # so the endpoint path must replace containerd's default /v2/ prefix, not be

@@ -33,8 +33,8 @@ R0 starts from these source and deployment owners.
   proxy `127.0.0.1`. Retain HTTP `3128`, shared
   platform gRPC `3130`, CONNECT authorities and traffic semantics.
 - `cluster/cdk8s/{public_coder/egress.py,haku/ui_egress.py}` contain other “sidecar” terminology;
-  `cluster/generated/agents/agent-sandbox/controller/patches.k8s.yaml`,
-  `cluster/parked/public-coder-agent/app/` and `cluster/k8s/agents/agent-sandbox/README.md` contain
+  `cluster/generated/agents/agent-sandbox/controller/patches.k8s.yaml` and
+  `cluster/parked/public-coder-agent/app/` contain
   inactive/generated consumers. Determine ownership before changing them; do not rename unrelated
   Haku/mitmproxy components on a substring match.
   `cluster/cdk8s/monitoring/alloy.py` has prose about

@@ -19,7 +19,6 @@ from cluster.cdk8s import (
     attendant,
     attic_provider,
     budget_namespace,
-    buildbuddy_executor,
     buildbuddy_kvm_worker,
     buildbuddy_provider,
     buildbuddy_queue_observer,
@@ -72,7 +71,6 @@ from cluster.cdk8s import (
     seaweedfs_csi,
     session_archive,
     talos_cloud_controller_manager,
-    tana_mcp,
     terraform,
     tetragon,
     tofu_controller_release,
@@ -104,6 +102,7 @@ from cluster.cdk8s.authentik import (
     sso_providers,
     tf as authentik_tf,
 )
+from cluster.cdk8s.buildbuddy_executor import app as buildbuddy_executor
 from cluster.cdk8s.cdviz import (
     collector as cdviz_collector,
     dashboards as cdviz_dashboards,
@@ -232,6 +231,7 @@ from cluster.cdk8s.session_backup import app as session_backup_app
 from cluster.cdk8s.snapshot_controller import flux_kustomizations as snapshot_controller_flux_kustomizations
 from cluster.cdk8s.ssh_mcp import backend as ssh_mcp_backend, config as ssh_mcp_config, generation as ssh_mcp_generation
 from cluster.cdk8s.study_casino import app as study_casino_app
+from cluster.cdk8s.tana_mcp import app as tana_mcp
 from cluster.scripts import nebula_mesh
 from devinfra.bazel.workspace import get_build_workspace_directory
 
@@ -275,9 +275,16 @@ def generate_manifests(root: Path) -> None:
     flux_output.mkdir(parents=True, exist_ok=True)
     flux_app = App(outdir=str(flux_output))
     flux_chart = flux.kustomizations_chart(flux_app)
-    host_firewall_artifact = artifact("host-firewall", f"{HAND_WRITTEN_ROOT}/host-firewall")
+    host_firewall_dir = f"{HAND_WRITTEN_ROOT}/host-firewall"
+    host_firewall_artifact = artifact("host-firewall", host_firewall_dir)
     flux.flux_kustomization(
-        flux_chart, "host-firewall", write_directory(root, host_firewall_artifact, siblings=["canary.yaml"])
+        flux_chart,
+        "host-firewall",
+        write_directory(
+            root,
+            host_firewall_artifact,
+            siblings=[copy_source_file(root, host_firewall_dir, "cluster/cdk8s/host-firewall-canary.yaml")],
+        ),
     )
     agent_sandbox_controller_artifact = artifact("agent-sandbox-controller", agent_sandbox.CONTROLLER_DIR)
     flux.flux_kustomization(
@@ -502,7 +509,17 @@ def generate_manifests(root: Path) -> None:
     )
     buildbuddy_executor_artifact = artifact("buildbuddy-executor", buildbuddy_executor.OUTPUT_DIR)
     buildbuddy_executor_kustomization = buildbuddy_executor.buildbuddy_executor(
-        flux_chart, buildbuddy_executor_artifact, kubevirt_kustomization, kyverno_kustomization
+        flux_chart,
+        write_directory(
+            root,
+            buildbuddy_executor_artifact,
+            siblings=[
+                copy_source_file(root, buildbuddy_executor.OUTPUT_DIR, source)
+                for source in buildbuddy_executor.SOURCE_FILES
+            ],
+        ),
+        kubevirt_kustomization,
+        kyverno_kustomization,
     )
     kyverno_policies_artifact = artifact("kyverno-policies", kyverno_policies.OUTPUT_DIR)
     kyverno_policies_kustomization = flux.flux_kustomization(

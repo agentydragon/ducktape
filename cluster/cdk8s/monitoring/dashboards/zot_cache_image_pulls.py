@@ -265,7 +265,7 @@ def build_dashboard() -> dashboard.Dashboard:
         links=[
             HeaderLink(
                 title="Cache configuration and retention",
-                url="https://github.com/agentydragon/ducktape/blob/devel/cluster/k8s/oci-cache/README.md",
+                url="https://github.com/agentydragon/ducktape/blob/devel/cluster/cdk8s/oci_cache/README.md",
                 target_blank=True,
             ),
             HeaderLink(
