@@ -7,7 +7,7 @@ SELECT pr_state, head_sha, base_ref
             AND github_pr_state_current.pull_request_number = $4 AND github_pr_state_current.event = 'pull_request' AND entity_id = $4;
 
 -- name: SettledMergeability :one
-SELECT last_settled_mergeability,
+SELECT last_settled_mergeability, base_ref, base_sha, head_sha, state, mergeability_pending_since,
         CASE WHEN (base_ref, head_sha, state, mergeability) = (sqlc.arg(base_ref), sqlc.arg(head_sha), sqlc.arg(state), sqlc.arg(mergeability))
             THEN mergeability_recheck_attempt ELSE 0 END AS attempt,
         CASE WHEN (base_ref, head_sha, state) = (sqlc.arg(base_ref), sqlc.arg(head_sha), sqlc.arg(state)) THEN mergeability_head_rechecks ELSE 0 END AS head_rechecks

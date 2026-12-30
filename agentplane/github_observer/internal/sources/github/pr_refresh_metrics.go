@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	pendingPairsMetric            = "agentplane_github_observer_mergeability_pending"
+	oldestPendingMetric           = "agentplane_github_observer_mergeability_oldest_pending_seconds"
 	prRefreshOutstandingMetric    = "agentplane_github_observer_pr_refresh_outstanding"
 	prRefreshOldestSuccessMetric  = "agentplane_github_observer_pr_refresh_oldest_success_seconds"
 	prRefreshWithoutSuccessMetric = "agentplane_github_observer_pr_refresh_without_success"
@@ -50,6 +52,16 @@ func (p *Provider) RegisterPRRefreshMetrics(meter metric.Meter) (metric.Registra
 	if err != nil {
 		return nil, err
 	}
+	pending, err := meter.Int64ObservableGauge(pendingPairsMetric,
+		metric.WithDescription("Distinct actively followed open PR pairs awaiting their first conclusive mergeability result."))
+	if err != nil {
+		return nil, err
+	}
+	oldestPending, err := meter.Float64ObservableGauge(oldestPendingMetric,
+		metric.WithDescription("Age of the oldest actively followed open PR pair awaiting mergeability."), metric.WithUnit("s"))
+	if err != nil {
+		return nil, err
+	}
 	return meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
 		if lag, err := p.state.PRAPIBudgetLag(ctx, p.appID); err != nil {
 			slog.WarnContext(ctx, "cannot sample GitHub PR API budget lag", "error", err)
@@ -62,16 +74,20 @@ func (p *Provider) RegisterPRRefreshMetrics(meter metric.Meter) (metric.Registra
 			slog.WarnContext(ctx, "cannot sample GitHub PR refresh health", "error", err)
 			return nil
 		}
+		observer.ObserveInt64(pending, sample.PendingPairs)
+		if sample.PendingPairs > 0 {
+			observer.ObserveFloat64(oldestPending, sample.OldestPending.Seconds())
+		}
 		for _, resource := range prRefreshResources {
 			attributes := metric.WithAttributes(attribute.String("resource", resource))
-			observer.ObserveInt64(outstanding, sample[resource].Outstanding, attributes)
-			observer.ObserveInt64(withoutSuccess, sample[resource].WithoutSuccess, attributes)
-			if age := sample[resource].OldestSuccessAge; age != nil {
+			observer.ObserveInt64(outstanding, sample.Resources[resource].Outstanding, attributes)
+			observer.ObserveInt64(withoutSuccess, sample.Resources[resource].WithoutSuccess, attributes)
+			if age := sample.Resources[resource].OldestSuccessAge; age != nil {
 				observer.ObserveFloat64(oldestSuccess, age.Seconds(), attributes)
 			}
 		}
 		return nil
-	}, outstanding, oldestSuccess, withoutSuccess, budgetLag)
+	}, outstanding, oldestSuccess, withoutSuccess, budgetLag, pending, oldestPending)
 }
 
 func selectedPRResources(id uuid.UUID, encoded []byte) (map[githubmodel.EventName]bool, error) {

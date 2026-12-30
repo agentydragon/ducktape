@@ -1,6 +1,7 @@
 package github
 
 import (
+	"net/http"
 	"testing"
 
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API package defines the test App ID.
@@ -214,5 +215,73 @@ func lenGaugeDataPoints(data any) int {
 		return len(data.DataPoints)
 	default:
 		return -1
+	}
+}
+
+func TestMergeabilityLagFollowsThePairAcrossRetries(t *testing.T) {
+	reader := metrics.Global(t)
+	h := newHarness(t)
+	h.follow(pullRequestSource(7))
+	h.follow(pullRequestSource(7))
+	claim := h.claim()
+	commitPath := "/repos/owner/repo/git/commits/" + fixture.MergeCommitSHA
+	h.fake.Respond(commitPath, http.StatusOK, nil, fixture.MergeCommitBody(fixture.MergeCommitSHA, fixture.OtherBaseSHA, fixture.SHA))
+	h.reconcileAll(claim)
+
+	checkPending := func(count int64, minAge float64) {
+		t.Helper()
+		data := collectPRRefreshMetrics(t, h.provider)
+		points := data[pendingPairsMetric].Data.(metricdata.Gauge[int64]).DataPoints
+		if len(points) != 1 || points[0].Attributes.Len() != 0 || points[0].Value != count {
+			t.Fatalf("pending = %+v, want %d", points, count)
+		}
+		if count == 0 {
+			if lenGaugeDataPoints(data[oldestPendingMetric].Data) > 0 {
+				t.Fatal("reported age without a pending pair")
+			}
+			return
+		}
+		ages := data[oldestPendingMetric].Data.(metricdata.Gauge[float64]).DataPoints
+		if len(ages) != 1 || ages[0].Value < minAge {
+			t.Fatalf("oldest = %+v, want at least %g seconds", ages, minAge)
+		}
+	}
+	const lag = "agentplane_github_observer_mergeability_lag_seconds"
+	poll := func(head string) {
+		t.Helper()
+		h.ingest("pull_request", pullRequestPayload(head))
+		h.reconcileAll(claim)
+	}
+	age := func(seconds int) {
+		postgres.Exec(t, h.db, `UPDATE github_pull_request SET mergeability_pending_since = now() - $1 * interval '1 second'
+			WHERE repository_id = $2 AND number = 7`, seconds, baseRepository)
+	}
+	checkPending(1, 0)
+	age(600)
+	poll(fixture.SHA)
+	checkPending(1, 600)
+	// A head change supersedes the first wait. Neither stale proof completes a sample.
+	h.world.update(func(w *world) { w.head = fixture.OtherBaseSHA })
+	poll(fixture.OtherBaseSHA)
+	checkPending(1, 0)
+	if _, ok := metrics.Collect(t, reader)[lag]; ok {
+		t.Fatal("recorded a lag for a superseded pair or stale parents")
+	}
+	age(30)
+	h.restart()
+	h.fake.Restore(commitPath)
+	poll(fixture.OtherBaseSHA)
+	checkPending(0, 0)
+	poll(fixture.OtherBaseSHA)
+	points := metrics.Collect(t, reader)[lag].Data.(metricdata.Histogram[float64]).DataPoints
+	if len(points) != 1 || points[0].Attributes.Len() != 0 || points[0].Count != 1 || points[0].Sum < 30 || points[0].Sum >= 600 {
+		t.Fatalf("lag = %+v, want one completion of the second pair", points)
+	}
+	// A base-only move with immediate proof contributes a zero, even though the result did not change.
+	h.world.update(func(w *world) { w.base = fixture.SHA })
+	poll(fixture.OtherBaseSHA)
+	point := metrics.Collect(t, reader)[lag].Data.(metricdata.Histogram[float64]).DataPoints[0]
+	if point.Count != 2 || point.Sum != points[0].Sum {
+		t.Fatalf("after base change: %+v, want one additional zero", point)
 	}
 }
