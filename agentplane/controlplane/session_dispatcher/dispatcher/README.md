@@ -109,8 +109,11 @@ Pod replacement, and wake with deployed services.
   Identity. Revoking a grant never withdraws an accepted message. A service caller cannot send messages.
   Under the mailbox lock, a retry by sender UID and key returns the original attribution even
   from another Environment. No live lookup is needed to recover the receipt.
-- **Inbox notices**: after `mailbox_notice_quiet` without a new entry, or at most
-  `mailbox_notice_max_wait` after the oldest, the Dispatcher queues one `SubmitInput` naming the
+- **Inbox notices**: each class has a quiet window from its newest unannounced entry.
+  Only explicit `BATCHING_CLASS_BATCHABLE` observations use `mailbox_notice_batchable_quiet`;
+  other entries use `mailbox_notice_quiet`. The first delivery fixes the class. At the
+  earliest class deadline, or at most `mailbox_notice_max_wait` after the oldest pending
+  entry, the Dispatcher queues one `SubmitInput` naming the
   unacknowledged entries (`covered` advances in the same transaction). It is an ordinary command from the
   Dispatcher's own service identity, so wake follows `wakeOnSend` and Environments' `wake_service_callers`. The next
   notice waits until the previous one is runner-admitted, failed, cancelled or unknown; harness

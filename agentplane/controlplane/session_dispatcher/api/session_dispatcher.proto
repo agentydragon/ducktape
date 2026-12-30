@@ -855,11 +855,20 @@ message DecideProviderSubscriptionResponse {
   int64 cursor = 3;
 }
 
+// A scheduling hint for a newly delivered event. Dispatcher owns the durations.
+enum BatchingClass {
+  BATCHING_CLASS_UNSPECIFIED = 0;
+  BATCHING_CLASS_DEFAULT = 1;
+  BATCHING_CLASS_BATCHABLE = 2;
+}
+
 message DeliverProviderObservationRequest {
   string provider = 1; // github, actions or threads
   string source_event_key = 2; // Stable within provider. The subscription-decision: prefix is reserved.
   bytes payload = 3;
   repeated string subscription_ids = 4; // 1-100 distinct UUIDs. Dispatcher resolves the destinations.
+  // Only BATCHABLE opts into a longer quiet window. Retries keep the first delivery's class.
+  BatchingClass batching_class = 5;
 }
 
 message ProviderDelivery {

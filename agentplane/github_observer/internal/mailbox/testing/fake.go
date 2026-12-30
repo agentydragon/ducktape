@@ -23,6 +23,13 @@ type Fake struct {
 	AfterAppend func()
 }
 
+func (f *Fake) AppendObservation(ctx context.Context, r *dispatcherpb.DeliverProviderObservationRequest) error {
+	_, err := f.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{Event: &dispatcherpb.MailboxEvent{
+		Provider: r.Provider, SourceEventKey: r.SourceEventKey, SubscriptionIds: r.SubscriptionIds, Payload: r.Payload,
+	}})
+	return err
+}
+
 func (f *Fake) AppendMailboxEvent(_ context.Context, in *dispatcherpb.AppendMailboxEventRequest, _ ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

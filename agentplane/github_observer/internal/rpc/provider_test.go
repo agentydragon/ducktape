@@ -100,14 +100,14 @@ func (c *receiptClient) DeliverProviderObservation(_ context.Context, r *pb.Deli
 func TestObservationReceiptBeforeCheckpoint(t *testing.T) {
 	id := uuid.New()
 	c := new(receiptClient)
-	event := mailbox.Event{SubscriptionID: id, Provider: "actions", SourceEventKey: "request:1", Payload: []byte("event")}
+	event := mailbox.Event{SubscriptionID: id, Provider: "github", SourceEventKey: "check:1", Payload: []byte("event"), Batchable: true}
 	for _, outcome := range []pb.ProviderDelivery_Outcome{pb.ProviderDelivery_OUTCOME_PENDING, pb.ProviderDelivery_OUTCOME_DELIVERED, pb.ProviderDelivery_OUTCOME_CANCELLED} {
 		c.outcome = outcome
 		err := mailbox.Append(t.Context(), mailbox.Observations{Client: c}, event)
 		if (err != nil) != (outcome == pb.ProviderDelivery_OUTCOME_PENDING) {
 			t.Fatalf("receipt %s: %v", outcome, err)
 		}
-		if c.observed.SourceEventKey != event.SourceEventKey || c.observed.SubscriptionIds[0] != id.String() || string(c.observed.Payload) != "event" {
+		if c.observed.BatchingClass != pb.BatchingClass_BATCHING_CLASS_BATCHABLE || c.observed.SourceEventKey != event.SourceEventKey || c.observed.SubscriptionIds[0] != id.String() || string(c.observed.Payload) != "event" {
 			t.Fatal(c.observed)
 		}
 	}

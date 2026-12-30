@@ -148,7 +148,10 @@ func (s *Service) DeliverProviderObservation(ctx context.Context, request *dispa
 		}
 		seen[id] = true
 	}
-	deliveries, err := s.Store.DeliverProviderObservation(ctx, store.MailboxEvent{Provider: request.GetProvider(), SourceEventKey: key, Payload: request.GetPayload(), SubscriptionIDs: ids}, caller)
+	deliveries, err := s.Store.DeliverProviderObservation(ctx, store.MailboxEvent{
+		Provider: request.GetProvider(), SourceEventKey: key, Payload: request.GetPayload(), SubscriptionIDs: ids,
+		Batchable: request.GetBatchingClass() == dispatcherpb.BatchingClass_BATCHING_CLASS_BATCHABLE,
+	}, caller)
 	if err != nil {
 		return nil, apiError(err)
 	}

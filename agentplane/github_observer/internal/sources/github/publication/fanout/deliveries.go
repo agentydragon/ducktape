@@ -213,14 +213,17 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 	if allowed.current {
 		entries := make([]entry, 0, len(recording.Matched)+len(pending.entries))
 		for _, delivery := range recording.Matched {
-			entries = append(entries, entry{key: delivery.Event.SourceEventKey(), payload: delivery.Fact})
+			entries = append(entries, entry{
+				key: delivery.Event.SourceEventKey(), payload: delivery.Fact,
+				batchable: routineWebhook(delivery.Event.Event, delivery.Fact),
+			})
 		}
 		for i, e := range append(entries, pending.entries...) {
 			if err := mailbox.Append(ctx, c.mailbox, mailbox.Event{
 				Provider:       "github",
 				SourceEventKey: e.key,
 				SubscriptionID: recording.SubscriptionID,
-				Payload:        e.payload,
+				Payload:        e.payload, Batchable: e.batchable,
 			}); err != nil {
 				return sources.MailboxFailure(ctx, err)
 			}

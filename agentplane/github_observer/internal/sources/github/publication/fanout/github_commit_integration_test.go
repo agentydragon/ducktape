@@ -662,3 +662,32 @@ func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
 		t.Errorf("in-progress checks = %d, want unpolled attempt and rerun", n)
 	}
 }
+
+func TestOnlyRoutineCIOptsIntoBatching(t *testing.T) {
+	for _, tc := range []struct {
+		event     githubmodel.EventName
+		payload   string
+		batchable bool
+	}{
+		{githubmodel.EventCheckRun, `{"status":"in_progress"}`, true},
+		{githubmodel.EventCheckRun, `{"status":"completed","conclusion":"success"}`, true},
+		{githubmodel.EventCheckRun, `{"status":"completed","conclusion":"failure"}`, false},
+		{githubmodel.EventCheckRun, `{"status":"completed","conclusion":"action_required"}`, false},
+		{githubmodel.EventCheckRun, `{"status":"completed"}`, false},
+		{githubmodel.EventStatus, `{"state":"pending"}`, true},
+		{githubmodel.EventStatus, `{"state":"failure"}`, false},
+		{githubmodel.EventStatus, `{"state":"error"}`, false},
+		{githubmodel.EventPullRequest, `{"state":"success"}`, false},
+	} {
+		if got := newObservation(1, 2, string(tc.event), 3, json.RawMessage(tc.payload)).entry().batchable; got != tc.batchable {
+			t.Errorf("observation %s %s: batchable=%t", tc.event, tc.payload, got)
+		}
+		raw := tc.payload
+		if tc.event == githubmodel.EventCheckRun {
+			raw = `{"check_run":` + raw + "}"
+		}
+		if got := routineWebhook(tc.event, json.RawMessage(raw)); got != tc.batchable {
+			t.Errorf("webhook %s %s: batchable=%t", tc.event, raw, got)
+		}
+	}
+}

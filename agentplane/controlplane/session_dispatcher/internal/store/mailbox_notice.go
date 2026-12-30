@@ -14,22 +14,32 @@ import (
 
 // NoticeDebounce sets when unannounced entries are announced to the Session. Reads are never delayed.
 type NoticeDebounce struct {
-	// Quiet is the wait after the newest unannounced entry before a notice is prepared.
-	Quiet time.Duration
+	// Quiet and BatchableQuiet apply independently to the newest pending entry of each class.
+	Quiet          time.Duration
+	BatchableQuiet time.Duration
 	// MaxWait caps the wait from the oldest unannounced entry, however busy the mailbox is.
 	MaxWait time.Duration
 }
 
 func (d NoticeDebounce) validate() error {
-	if d.Quiet < 0 || d.MaxWait <= 0 {
+	if d.Quiet < 0 || d.BatchableQuiet < 0 || d.MaxWait <= 0 {
 		return errors.New("notice debounce needs a nonnegative quiet wait and a positive maximum wait")
 	}
 	return nil
 }
 
-// due is when entries first created at oldest and last created at newest become due for a notice.
-func (d NoticeDebounce) due(oldest, newest time.Time) time.Time {
-	return minTime(newest.Add(d.Quiet), oldest.Add(d.MaxWait))
+// Fold each class into a single mailbox deadline. The earliest class cap
+// is the cap from the oldest pending entry across both classes.
+func (d NoticeDebounce) deadline(current, oldest, newest time.Time, batchable bool) time.Time {
+	quiet := d.Quiet
+	if batchable {
+		quiet = d.BatchableQuiet
+	}
+	due := minTime(newest.Add(quiet), oldest.Add(d.MaxWait))
+	if current.IsZero() {
+		return due
+	}
+	return minTime(current, due)
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -69,17 +79,21 @@ func (s *Store) PrepareDueMailboxNotices(ctx context.Context, now time.Time, deb
 	if err != nil {
 		return time.Time{}, err
 	}
+	deadlines := make(map[string]time.Time)
+	for _, c := range candidates {
+		deadlines[c.SessionID] = debounce.deadline(deadlines[c.SessionID], c.Oldest, c.Newest, c.Batchable)
+	}
 	var next time.Time
 	var failures []error
-	for _, c := range candidates {
-		if due := debounce.due(c.Oldest, c.Newest); due.After(now) {
+	for sessionID, due := range deadlines {
+		if due.After(now) {
 			if next.IsZero() || due.Before(next) {
 				next = due
 			}
 			continue
 		}
-		if err := s.prepareMailboxNotice(ctx, c.SessionID, caller); err != nil {
-			failures = append(failures, fmt.Errorf("session %s: %w", c.SessionID, err))
+		if err := s.prepareMailboxNotice(ctx, sessionID, caller); err != nil {
+			failures = append(failures, fmt.Errorf("session %s: %w", sessionID, err))
 		}
 	}
 	return next, errors.Join(failures...)
@@ -220,7 +234,11 @@ func (s *Store) GetMailboxStatus(ctx context.Context, sessionID string, now time
 	if err != nil {
 		return nil, err
 	}
-	due := debounce.due(times.Oldest, times.Newest).UTC()
+	var due time.Time
+	for _, t := range times {
+		due = debounce.deadline(due, t.Oldest, t.Newest, t.Batchable)
+	}
+	due = due.UTC()
 	status.NoticeDueAt = &due
 	switch {
 	case notice != nil && !terminal(notice.State):

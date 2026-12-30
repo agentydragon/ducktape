@@ -116,8 +116,16 @@ message Settings {
   ];
   reserved 17;
   reserved mailbox_notice_quiet_seconds;
-  // Wait after the newest unannounced mailbox entry before a notice is prepared.
+  // Quiet period for default entries. The earliest class deadline covers all pending entries.
   google.protobuf.Duration mailbox_notice_quiet = 28 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {}
+      lte: {seconds: 3600}
+    }
+  ];
+  // Quiet period for entries explicitly marked batchable.
+  google.protobuf.Duration mailbox_notice_batchable_quiet = 41 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration = {
       gte: {}

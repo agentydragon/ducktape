@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	githubfilters "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
@@ -182,5 +183,44 @@ type githubObservation struct {
 }
 
 func (o githubObservation) entry() entry {
-	return entry{key: o.identity.SourceEventKey(), payload: o.payload}
+	return entry{key: o.identity.SourceEventKey(), payload: o.payload, batchable: routineCI(o.identity.Event, o.payload)}
+}
+
+// Webhook facts nest the run under the event name. Normalized observations
+// and commit statuses already carry the fields at the top level.
+func routineWebhook(event githubmodel.EventName, fact json.RawMessage) bool {
+	switch event {
+	case githubmodel.EventCheckRun, githubmodel.EventWorkflowRun, githubmodel.EventCheckSuite, githubmodel.EventWorkflowJob:
+		var body map[string]json.RawMessage
+		if json.Unmarshal(fact, &body) != nil {
+			return false
+		}
+		fact = body[string(event)]
+	}
+	return routineCI(event, fact)
+}
+
+// Only known progress and benign outcomes opt in. A new failure mode must
+// not silently inherit the longer wait.
+func routineCI(event githubmodel.EventName, payload json.RawMessage) bool {
+	switch event {
+	case githubmodel.EventStatus:
+		var status observation.CommitStatus
+		return json.Unmarshal(payload, &status) == nil && (status.State == observation.CommitStatusPending || status.State == observation.CommitStatusSuccess)
+	case githubmodel.EventCheckRun, githubmodel.EventWorkflowRun, githubmodel.EventCheckSuite, githubmodel.EventWorkflowJob:
+		var run observation.CheckRun
+		if json.Unmarshal(payload, &run) != nil || !run.Status.Valid() {
+			return false
+		}
+		if run.Status != observation.CheckRunCompleted {
+			return run.Conclusion == nil
+		}
+		if run.Conclusion != nil {
+			switch *run.Conclusion {
+			case "success", "neutral", "skipped":
+				return true
+			}
+		}
+	}
+	return false
 }
