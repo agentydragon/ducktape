@@ -46,7 +46,7 @@ func newAdminServer(
 	methods := auth.HealthMethods()
 	methods[egressrulespb.EgressRulesService_GetRules_FullMethodName] = auth.AnySubject(authentication)
 	// The Action Service reads reflection as itself to offer these APIs' Actions.
-	reflection, err := auth.AnySubject(authentication).AllowServiceCallers([]string{peertls.ActionsURI})
+	reflection, err := auth.AnySubject(authentication).AllowServiceCallers(auth.ReflectionCallers(c.settings.GetServiceDelegation(), peertls.ActionsURI))
 	if err != nil {
 		return nil, err
 	}
@@ -63,8 +63,7 @@ func newAdminServer(
 		service = admin.NewService(options)
 	}
 	if settings := c.settings.GetServiceDelegation(); settings != nil {
-		delegation := auth.ServiceDelegationFromConfig(settings, apis...)
-		if methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities); err != nil {
+		if methods, err = methods.WithConfiguredDelegation(settings, identities, apis...); err != nil {
 			return nil, fmt.Errorf("configure egress service delegation: %w", err)
 		}
 	}

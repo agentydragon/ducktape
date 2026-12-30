@@ -235,7 +235,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	methods[journalpb.JournalAuthorizationService_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
-	reflectionRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.ActionsURI})
+	reflectionRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(auth.ReflectionCallers(s.GetDispatcherServiceDelegation(), peertls.ActionsURI))
 	if err != nil {
 		return err
 	}
@@ -243,8 +243,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, controlRule))
 
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
-		delegation := auth.ServiceDelegationFromConfig(d, &dispatcherpb.SessionDispatcherService_ServiceDesc)
-		methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities)
+		methods, err = methods.WithConfiguredDelegation(d, identities, &dispatcherpb.SessionDispatcherService_ServiceDesc)
 		if err != nil {
 			return fmt.Errorf("configure service delegation: %w", err)
 		}

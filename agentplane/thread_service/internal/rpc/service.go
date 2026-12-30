@@ -59,8 +59,7 @@ func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader, d
 	if delegation == nil {
 		return m, nil
 	}
-	config := auth.ServiceDelegationFromConfig(delegation, &pb.ThreadService_ServiceDesc)
-	return m.WithServiceDelegation(config.Methods, config.Actors, identities)
+	return m.WithConfiguredDelegation(delegation, identities, &pb.ThreadService_ServiceDesc)
 }
 
 func caller(ctx context.Context) (store.Participant, error) {
@@ -78,7 +77,7 @@ func caller(ctx context.Context) (store.Participant, error) {
 	case auth.IdentityAdmission:
 		id = c.Caller.Identity
 	case auth.DelegatedServiceIdentityAdmission:
-		if c.Provenance.GetAction() == nil {
+		if !c.DirectRead && c.Provenance.GetAction() == nil {
 			return store.Participant{}, status.Error(codes.PermissionDenied, "action provenance required")
 		}
 		id = c.EffectiveCaller

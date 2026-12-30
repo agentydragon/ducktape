@@ -10,6 +10,8 @@ import "buf/validate/validate.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig";
 
 message ServiceDelegation {
+  // Admit Session and Connection delegation only on annotated unary reads.
+  bool direct_reads = 3;
   repeated ServiceDelegator actors = 1 [(buf.validate.field).repeated.min_items = 1];
   // Full gRPC method names the actors may call as an Identity, besides the receiving service's Action methods, which
   // it delegates without a listing.
