@@ -2297,6 +2297,7 @@ run_binary(
     mnemonic = "SynthesizeClusterManifests",
     out_dirs = ["synthesized_manifests"],
     tool = ":generate_manifests",
+    visibility = ["//cluster/rendered:__pkg__"],
 )
 
 py_test(
