@@ -17,7 +17,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/environmentcontext"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -173,7 +173,7 @@ func loadConversationContexts(ctx context.Context, tx *sql.Tx, conversation *Con
 			}
 			samplermetrics.TurnCheckpointLookup(ctx, source, false)
 		}
-		conversation.executionSnapshots = map[protocol.Context]*modelExecutionSnapshot{}
+		conversation.executionSnapshots = map[protocol.Context]*conversationstate.ExecutionSnapshot{}
 		conversation.storedContexts = map[protocol.Context]contextCheckpoint{}
 		var err error
 		conversation.Transcript, err = conversation.loadNativeContext(ctx, tx, store, conversation.transcriptContextID, conversation.transcriptControl, true)
@@ -181,7 +181,7 @@ func loadConversationContexts(ctx context.Context, tx *sql.Tx, conversation *Con
 			return err
 		}
 	}
-	if includeActive && conversation.ActiveContext == nil && len(conversation.activeControl) > 0 {
+	if includeActive && conversation.ActiveContext == nil && conversation.activeControl != nil {
 		var err error
 		conversation.ActiveContext, err = conversation.loadNativeContext(ctx, tx, store, conversation.activeContextID, conversation.activeControl, false)
 		return err
@@ -222,8 +222,8 @@ func fenceOwner(ctx context.Context, tx *sql.Tx, owner Owner) error {
 func scanConversation(row *lease.FencedRow) (*Conversation, error) {
 	var r sqlcdb.GetConversationRow
 	if err := row.Scan(&r.ID, &r.Generation, &r.Owner, &r.PendingIntentID, &r.PendingIntentKind, &r.Stopped, &r.ExecutorSession,
-		&r.TranscriptContextID, &r.ActiveContextID, &r.TranscriptControl, &r.ActiveControl, &r.Instructions, &r.ContextTokens,
-		&r.ExecutorShell, &r.EnvironmentContext, &r.Api, &r.CurrentAdoptionID); err != nil {
+		&r.TranscriptContextID, &r.ActiveContextID, &r.TranscriptControlProto, &r.ActiveControlProto, &r.Instructions, &r.ContextTokens,
+		&r.ExecutorShell, &r.EnvironmentContextProto, &r.Api, &r.CurrentAdoptionID); err != nil {
 		return nil, err
 	}
 	return conversationFrom(r)
@@ -232,8 +232,8 @@ func scanConversation(row *lease.FencedRow) (*Conversation, error) {
 // conversationFields are the columns of sqlcdb.GetConversationRow, in order.
 var conversationFields = []string{
 	"id", "generation", "owner", "pending_intent_id", "pending_intent_kind", "stopped",
-	"executor_session", "transcript_context_id", "active_context_id", "transcript_control", "active_control",
-	"instructions", "context_tokens", "executor_shell", "environment_context", "api", "current_adoption_id",
+	"executor_session", "transcript_context_id", "active_context_id", "transcript_control_proto", "active_control_proto",
+	"instructions", "context_tokens", "executor_shell", "environment_context_proto", "api", "current_adoption_id",
 }
 
 // conversationResult converts a row read with the columns of GetConversation.
@@ -250,11 +250,21 @@ func conversationFrom(row sqlcdb.GetConversationRow) (*Conversation, error) {
 		ExecutorSession: optionalString(row.ExecutorSession), Instructions: row.Instructions,
 		ExecutorShell: optionalString(row.ExecutorShell), API: protocol.APIStyle(row.Api),
 		currentAdoptionID: deref(row.CurrentAdoptionID), transcriptContextID: deref(row.TranscriptContextID),
-		activeContextID: deref(row.ActiveContextID), transcriptControl: row.TranscriptControl, activeControl: row.ActiveControl,
+		activeContextID: deref(row.ActiveContextID), transcriptControl: &conversationstate.ContextControl{},
 	}
-	if len(row.EnvironmentContext) != 0 {
-		conversation.EnvironmentContext = &environmentcontext.Context{}
-		if err := json.Unmarshal(row.EnvironmentContext, conversation.EnvironmentContext); err != nil {
+	if err := proto.Unmarshal(row.TranscriptControlProto, conversation.transcriptControl); err != nil {
+		return nil, err
+	}
+	// NULL means no active context; an empty control is stored as zero bytes.
+	if row.ActiveControlProto != nil {
+		conversation.activeControl = &conversationstate.ContextControl{}
+		if err := proto.Unmarshal(row.ActiveControlProto, conversation.activeControl); err != nil {
+			return nil, err
+		}
+	}
+	if row.EnvironmentContextProto != nil {
+		conversation.EnvironmentContext = &conversationstate.EnvironmentContext{}
+		if err := proto.Unmarshal(row.EnvironmentContextProto, conversation.EnvironmentContext); err != nil {
 			return nil, err
 		}
 	}

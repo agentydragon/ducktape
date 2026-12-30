@@ -1356,7 +1356,7 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 			if attempt.ProviderRequest == nil || attempt.ProviderRequest.SourceNativeContextID != current.nativeContextID() {
 				t.Fatalf("successor source context id=%+v, current=%s", attempt.ProviderRequest, current.nativeContextID())
 			}
-			control, err := current.contextControl(current.Context())
+			control, err := sourceControlPin(current.contextControl(current.Context()))
 			if err != nil || !sameJSONValue(attempt.ProviderRequest.SourceControl, control) {
 				t.Fatalf("successor source control differs from the post-notice context: err=%v", err)
 			}

@@ -91,7 +91,7 @@ func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, 
 		}
 		if policy != nil {
 			prepared.SourceNativeContextID = conversation.nativeContextID()
-			prepared.SourceControl, err = conversation.contextControl(conversation.Context())
+			prepared.SourceControl, err = sourceControlPin(conversation.contextControl(conversation.Context()))
 			if err != nil {
 				return "", err
 			}

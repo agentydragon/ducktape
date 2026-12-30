@@ -1,17 +1,18 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"sync/atomic"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 type turnCheckpointKey struct{}
@@ -316,8 +317,8 @@ func (conversation *Conversation) reuseNativeContexts(source *Conversation) bool
 		conversation.Owner == nil || source.Owner == nil || *conversation.Owner != *source.Owner ||
 		conversation.transcriptContextID != source.transcriptContextID || conversation.activeContextID != source.activeContextID ||
 		conversation.currentAdoptionID != source.currentAdoptionID ||
-		!sameContextControl(conversation.transcriptControl, source.transcriptControl) ||
-		!sameContextControl(conversation.activeControl, source.activeControl) ||
+		!proto.Equal(conversation.transcriptControl, source.transcriptControl) ||
+		!proto.Equal(conversation.activeControl, source.activeControl) ||
 		source.Transcript == nil || !source.hasContextCheckpoint(source.Transcript, source.transcriptContextID, source.transcriptControl) ||
 		!source.hasContextCheckpoint(source.ActiveContext, source.activeContextID, source.activeControl) {
 		return false
@@ -325,28 +326,24 @@ func (conversation *Conversation) reuseNativeContexts(source *Conversation) bool
 
 	// Each transaction owns its working copies so rollback leaves the cached contexts reusable.
 	conversation.storedContexts = make(map[protocol.Context]contextCheckpoint, len(source.storedContexts))
-	conversation.executionSnapshots = make(map[protocol.Context]*modelExecutionSnapshot, len(source.executionSnapshots))
+	conversation.executionSnapshots = make(map[protocol.Context]*conversationstate.ExecutionSnapshot, len(source.executionSnapshots))
 	conversation.boundary = source.boundary
 	conversation.Transcript = conversation.cloneCheckpointedContext(source, source.Transcript)
 	conversation.ActiveContext = conversation.cloneCheckpointedContext(source, source.ActiveContext)
 	return true
 }
 
-func (conversation *Conversation) hasContextCheckpoint(native protocol.Context, head string, control json.RawMessage) bool {
+func (conversation *Conversation) hasContextCheckpoint(native protocol.Context, head string, control *conversationstate.ContextControl) bool {
 	if native == nil {
-		return head == "" && len(control) == 0
+		return head == "" && control == nil
 	}
 	checkpoint, ok := conversation.storedContexts[native]
 	if !ok || checkpoint.Head != head || checkpoint.Count != native.RecordCount() {
 		return false
 	}
-	currentControl, err := conversation.checkpointControl(native, head)
-	if err == nil && sameContextControl(currentControl, control) {
-		return true
-	}
 	// A retained checkpoint may predate the settled-head proof.
-	currentControl, err = conversation.contextControl(native)
-	return err == nil && sameContextControl(currentControl, control)
+	return proto.Equal(conversation.checkpointControl(native, head), control) ||
+		proto.Equal(conversation.contextControl(native), control)
 }
 
 func (conversation *Conversation) cloneCheckpointedContext(source *Conversation, native protocol.Context) protocol.Context {
@@ -357,8 +354,4 @@ func (conversation *Conversation) cloneCheckpointedContext(source *Conversation,
 	conversation.storedContexts[clone] = source.storedContexts[native]
 	conversation.executionSnapshots[clone] = source.executionSnapshots[native]
 	return clone
-}
-
-func sameContextControl(left, right json.RawMessage) bool {
-	return bytes.Equal(left, right) || sameJSONValue(left, right)
 }
