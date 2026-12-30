@@ -48,7 +48,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default="agentydragon/ducktape")
     parser.add_argument("--since", required=True, help="UTC time, e.g. 2026-12-26T00:00:00Z")
-    parser.add_argument("--lone", type=int, default=3, help="most changed screenshots a target may have to count")
+    parser.add_argument("--lone", type=int, default=4, help="most changed screenshots a target may have to count")
     parser.add_argument("--top", type=int, default=60)
     args = parser.parse_args()
 

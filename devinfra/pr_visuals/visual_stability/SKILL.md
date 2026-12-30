@@ -20,7 +20,8 @@ fixes held.
 ## 2. Collect leads
 
 - **PRs.** `python3 scripts/pr_flips.py --since <UTC>` ranks screenshots that changed almost alone in their
-  target. Many are real UI changes: open both images before calling one unstable.
+  target. Many are real UI changes: open both images before calling one unstable. A renamed target
+  splits its count, and a test that always changes more than `--lone` screenshots at once is missed.
 - **devel.** Compare consecutive devel bundles, at the same URL with the devel commit. A digest that returns
   to an earlier value (A→B→A) is the strongest sign. Cancelled devel CI publishes no bundle.
 - **Weekly sweep.** `visual-determinism.yml` runs the fleet five times each Sunday. Its job log lists
