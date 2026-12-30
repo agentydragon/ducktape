@@ -22,7 +22,7 @@ def _names(docs: list[dict[str, Any]], kind: str) -> set[tuple[str, str]]:
     return {(doc["metadata"]["namespace"], doc["metadata"]["name"]) for doc in _of(docs, kind)}
 
 
-def test_flux_bindings_and_launches_name_rendered_policy_sets(staging_manifests: list[dict[str, Any]]) -> None:
+def test_flux_bindings_name_rendered_policy_sets(staging_manifests: list[dict[str, Any]]) -> None:
     policy_sets = _names(staging_manifests, "PolicySet")
     bindings = _of(staging_manifests, "PolicyBinding")
     assert bindings
@@ -34,11 +34,12 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(staging_manifests:
             binding["metadata"]
         )
 
-    config = mounted_settings.app(staging_manifests)
-    environments = mounted_settings.environments(staging_manifests)
-    namespace = environments["environment_service"]["policy_namespace"]
-    for spec in config["environment_preset_list"]:
-        assert {(namespace, name) for name in spec["new_identity"]["policy_sets"]} <= policy_sets, spec["name"]
+
+def test_launch_presets_act_as_rendered_identities(staging_manifests: list[dict[str, Any]]) -> None:
+    identities = _names(staging_manifests, "Identity")
+    namespace = mounted_settings.environments(staging_manifests)["environment_service"]["policy_namespace"]
+    for spec in mounted_settings.app(staging_manifests)["environment_preset_list"]:
+        assert (namespace, spec["existing_identity"]) in identities, spec["name"]
 
 
 def test_no_policy_set_carries_a_kubernetes_rule(staging_manifests: list[dict[str, Any]]) -> None:
@@ -150,9 +151,9 @@ def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list
             assert (account["namespace"], account["name"]) in accounts, name
             assert (name, rules) == (rule["credentialRef"]["name"], [rule])
             account_sets.add(name)
-    presets = mounted_settings.app(docs)["environment_preset_list"]
-    # Every preset grants the shared diagnostics account's use set.
-    assert all(account_sets & set(spec["new_identity"]["policy_sets"]) for spec in presets), presets
+    launches = mounted_settings.preset_launch_sets(docs)
+    # Every preset's Identity holds the shared diagnostics account's use set.
+    assert all(account_sets & set(sets) for sets in launches.values()), launches
 
 
 if __name__ == "__main__":

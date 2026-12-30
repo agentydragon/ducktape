@@ -27,10 +27,9 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.proto import database_pool_pb2, session_pb2
 
-# The names of the objects other modules create. `settings()` below grants the public-coder
-# preset its selected baseline and execution policies, so it refers to them; each comes from the
-# module that creates the policy answering to it, so a preset names a policy without repeating the
-# string. The Pod execution environment a preset launches on is the caller's: `settings()` takes its name.
+# The names of the objects other modules create, so settings name them without repeating the string. The Pod
+# execution environment a preset launches on and the Identity it acts as are the caller's: `settings()` takes their
+# names.
 from cluster.cdk8s.agentplane import (
     egress,
     history_service,
@@ -38,14 +37,6 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     threads,
     workload_tls,
-)
-from cluster.cdk8s.agentplane.egress import (
-    BUILDBUDDY_POLICY,
-    GITHUB_ACTIONS_LOGS_POLICY,
-    GITHUB_AGENTYDRAGON_AGENT_POLICY,
-    GITHUB_CLONE_POLICY,
-    PACKAGES_POLICY,
-    PUBLIC_CODER_VISUALS_POLICY,
 )
 from cluster.cdk8s.agentplane.model_selections import HarnessRoutes
 from model_catalog.catalog import Provider, Route
@@ -177,17 +168,10 @@ def session_preset(
 
 
 def environment_preset(
-    *,
-    name: str,
-    kubernetes_pod: environment_service_pb2.KubernetesPod,
-    session_preset: str,
-    policy_sets: list[str] | None = None,
+    *, name: str, kubernetes_pod: environment_service_pb2.KubernetesPod, session_preset: str, existing_identity: str
 ) -> public_config_pb2.EnvironmentPreset:
     return public_config_pb2.EnvironmentPreset(
-        name=name,
-        kubernetes_pod=kubernetes_pod,
-        new_identity=public_config_pb2.EnvironmentPreset.IdentityToCreate(policy_sets=policy_sets),
-        session_preset=session_preset,
+        name=name, kubernetes_pod=kubernetes_pod, existing_identity=existing_identity, session_preset=session_preset
     )
 
 
@@ -226,7 +210,7 @@ def settings(
     session_preset_codex_model: Route,
     connection_service_url: HttpEndpointUrl,
     action_federation: config_pb2.ActionFederation,
-    public_coder_policy_sets: list[str],
+    public_coder_identity: str,
     app_origin: str,
     oidc_issuer: str,
     frontend_config: public_config_pb2.FrontendConfig,
@@ -238,7 +222,7 @@ def settings(
         notice_page_size=100,
         models=runtime_catalog.models,
         # App-owned launch-form presets. The browser expands one into editable concrete
-        # backend, policy, and SessionSpec fields; neither an Environment record nor a
+        # backend, Identity, and SessionSpec fields; neither an Environment record nor a
         # runner receives a preset name.
         session_presets={
             _SESSION_PRESET_PUBLIC_CODER_CODEX: session_preset(
@@ -253,15 +237,7 @@ def settings(
             environment_preset(
                 name="public-coder",
                 kubernetes_pod=PRESET_POD,
-                policy_sets=[
-                    PACKAGES_POLICY,
-                    GITHUB_AGENTYDRAGON_AGENT_POLICY,
-                    GITHUB_CLONE_POLICY,
-                    GITHUB_ACTIONS_LOGS_POLICY,
-                    BUILDBUDDY_POLICY,
-                    PUBLIC_CODER_VISUALS_POLICY,
-                    *public_coder_policy_sets,
-                ],
+                existing_identity=public_coder_identity,
                 session_preset=_SESSION_PRESET_PUBLIC_CODER_CODEX,
             )
         ],
