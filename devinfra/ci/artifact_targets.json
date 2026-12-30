@@ -20,11 +20,6 @@
       "filename": "vm_interact-0.1.0-py3-none-any.whl",
       "release": "vm-interact"
     },
-    "ws": {
-      "target": "//devinfra/ws:ws_wheel",
-      "filename": "ducktape_ws-0.1.0-py3-none-any.whl",
-      "release": "ws"
-    },
     "bbr": {
       "target": "//devinfra/buildbuddy/bbr:bbr_wheel",
       "filename": "bbr-0.1.0-py3-none-any.whl",
@@ -120,10 +115,6 @@
       "nixPackage": true
     },
     "vm-interact": {
-      "nixPackage": true
-    },
-    "ws": {
-      "tests": "//devinfra/ws/...",
       "nixPackage": true
     },
     "bbr": {

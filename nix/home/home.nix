@@ -25,7 +25,6 @@ let
     gmail-archiver
     vm-interact
     workspace-gc
-    ws
     claude-hook
     claude-statusline
     gterm-theme
@@ -397,7 +396,6 @@ in
       gmail-archiver
       vm-interact
       workspace-gc
-      ws
       claude-hook
       claude-statusline
       bbapi
