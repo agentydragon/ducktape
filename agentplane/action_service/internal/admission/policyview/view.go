@@ -53,7 +53,6 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 		group, name, profileID string
 	}
 	candidates := sets.New[candidate]()
-	var callerIdentity bool
 	for _, bound := range resolved {
 		view.Bindings = append(view.Bindings, binding(bound, viewer))
 		// In the order the provider walks them: binding, then set, then rule.
@@ -63,10 +62,6 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 					Binding: bound.Binding.GetIdentity().GetName(), PolicySet: set.Name, Source: action_servicepb.PolicySource_POLICY_SOURCE_RULES,
 					Index: int32(numbered.Number), Policy: policy(numbered.Rule),
 				})
-				if _, ok := numbered.Rule.Kind.(policies.CallerIdentity); ok {
-					callerIdentity = true
-					continue
-				}
 				var profileID string
 				if numbered.Rule.ExecutionProfileID != nil {
 					profileID = *numbered.Rule.ExecutionProfileID
@@ -91,7 +86,7 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 	// Read the observed roster, without making network calls from policy reads. Admission approves a reflected group's
 	// Actions under its caller profile without a policy, so they are candidates whatever the bindings hold.
 	for group, definition := range actions.Groups() {
-		if definition.CallerProfileID == "" && !callerIdentity {
+		if definition.CallerProfileID == "" {
 			continue
 		}
 		observed := *definition
@@ -107,19 +102,9 @@ func View(index *informer.Index, subject reader.Identity, viewer Reader, actions
 			}
 			observed.ResolveDirectTools()
 		}
-		if definition.CallerProfileID != "" {
-			for name, action := range observed.Actions {
-				if _, hidden := observed.HiddenActions[name]; !hidden && slices.Contains(action.AllowedProfiles, definition.CallerProfileID) {
-					candidates.Insert(candidate{group, name, definition.CallerProfileID})
-				}
-			}
-			continue
-		}
-		for name, ids := range observed.ActionProfileOverrides {
-			for _, id := range ids {
-				if profile, ok := actions.Profile(id); ok && profile.GetMode() == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
-					candidates.Insert(candidate{group, name, id})
-				}
+		for name, action := range observed.Actions {
+			if _, hidden := observed.HiddenActions[name]; !hidden && slices.Contains(action.AllowedProfiles, definition.CallerProfileID) {
+				candidates.Insert(candidate{group, name, definition.CallerProfileID})
 			}
 		}
 	}
@@ -209,8 +194,6 @@ func policy(rule policies.Policy) *action_servicepb.Policy {
 	actions := groupActions(rule.Actions)
 	view := &action_servicepb.Policy{ExecutionProfileId: rule.ExecutionProfileID}
 	switch kind := rule.Kind.(type) {
-	case policies.CallerIdentity:
-		view.Kind = &action_servicepb.Policy_CallerIdentity{CallerIdentity: &action_servicepb.CallerIdentityPolicy{}}
 	case policies.ExactActions:
 		view.Kind = &action_servicepb.Policy_ExactActions{
 			ExactActions: &action_servicepb.ExactActionsPolicy{Actions: actions},

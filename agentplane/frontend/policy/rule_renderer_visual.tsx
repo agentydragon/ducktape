@@ -72,12 +72,6 @@ const groups: { name: string; rules: RuleExample[] }[] = [
         rule: create(GrantSchema, { permission: { case: "http", value: { hosts: ["*"] } } }),
       },
       {
-        title: "Caller identity",
-        rule: create(GrantSchema, {
-          permission: { case: "autoApprove", value: { evaluator: { case: "callerIdentity", value: {} } } },
-        }),
-      },
-      {
         title: "Exact Actions",
         rule: create(GrantSchema, {
           permission: {

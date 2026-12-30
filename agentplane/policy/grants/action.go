@@ -5,7 +5,6 @@ import (
 	"regexp"
 
 	pb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"google.golang.org/protobuf/proto"
 )
 
 var (
@@ -22,12 +21,6 @@ func CheckAction(in *pb.ActionPolicy) error {
 		return errors.New("unknown auto-approval constraints")
 	}
 	actions := in.GetActions()
-	if in.GetCallerIdentity() != nil {
-		if len(actions) != 0 || in.ExecutionProfileId != nil || !proto.Equal(in.GetCallerIdentity(), &pb.ActionPolicy_CallerIdentityMode{}) {
-			return errors.New("caller_identity accepts no constraints")
-		}
-		return nil
-	}
 	switch {
 	case len(actions) == 0:
 		return errors.New("actions lists no ActionGroup")

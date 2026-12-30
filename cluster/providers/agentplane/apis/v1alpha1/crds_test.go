@@ -189,7 +189,6 @@ func checkGrants(t *testing.T, a admission) {
 		object{"autoApprove": object{"actions": typed, "homeAssistantEntityControl": object{
 			"entities": object{"light.office": object{"services": []any{"turn_on", "turn_off"}}},
 		}}},
-		object{"autoApprove": object{"callerIdentity": object{}}},
 		object{"session": session},
 		object{"readStoragePoolInventory": object{}},
 		object{"llmRoute": object{"names": []any{"test-provider/test-shape/test-route"}}},
@@ -204,8 +203,6 @@ func checkGrants(t *testing.T, a admission) {
 		"legacy-action-array": {"autoApprove": object{"actions": object{"g": []any{"a"}}, "exactActions": object{}}},
 		"empty-names":         {"autoApprove": object{"actions": object{"g": object{"names": []any{}}}, "exactActions": object{}}},
 		"empty-entities":      {"autoApprove": object{"actions": typed, "homeAssistantEntityControl": object{}}},
-		"caller-actions":      {"autoApprove": object{"actions": typed, "callerIdentity": object{}}},
-		"caller-profile":      {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
 		"missing-actions":     {"autoApprove": object{"exactActions": object{}}},
 		"missing-evaluator":   {"autoApprove": object{"actions": typed}},
 		"no-routes":           {"llmRoute": object{"names": []any{}}},

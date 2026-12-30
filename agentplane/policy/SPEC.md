@@ -88,8 +88,7 @@ The `identity` and `allIdentities` fields are mutually exclusive, and explicit
 fields are reserved; a write that carries them is refused.
 Operator grants still require one Identity.
 
-The `auto_approve` evaluator `caller_identity` selects by resolved execution mode alone.
-It accepts no Action list or profile ID. Other evaluators require a nonempty Action list.
+Every `auto_approve` evaluator requires a nonempty Action list.
 An approval does not grant access to resources checked by the receiving service.
 
 Operator grants use `GrantIdentityPolicyBinding`. `writer_services` lists the exact service SPIFFE IDs allowed to write;

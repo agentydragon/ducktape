@@ -873,9 +873,7 @@ flowchart LR
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     SERVICE_CALLER_METHOD_MAP -. related service grants for both authorities .-> ACTION_GRPC_BRIDGE_THIN
     AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
-    OWN_IDENTITY_RPC_APPROVAL[Rollout: approve own-Identity Agentplane RPCs in code]
     OWN_IDENTITY_DIRECT_RPC_DESIGN[Decision, unscheduled: own-Identity RPCs without the Action Service]
-    OWN_IDENTITY_RPC_APPROVAL -. related per-RPC delegation lists .-> SERVICE_CALLER_METHOD_MAP
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -1084,19 +1082,6 @@ proceed independently of the bridge refactor.
 - **`AGENT_RPC_WATCH_HEALTH` · staging check.** As an inbox owner, use the
   [single-watch Action](../subscriptions/docs/agents/subscriptions.md) to read an active watch's
   `provider_status` after the provider reports. Verify that a different Identity cannot read it.
-
-#### `OWN_IDENTITY_RPC_APPROVAL` — approve own-Identity Agentplane RPCs in code
-
-**Rollout; operator, 2026-12-30.** Any agent may call any Agentplane RPC as itself without
-approval, and the called service authorizes it. The operator expects to keep that rule and would
-"make apply automatically via code so we don't have to manually whitelist those things RPC by rpc".
-The Action Service now approves a service group's Actions under its caller profile without a rule
-([execution profiles](../action_service/README.md#execution-profiles)), and receivers delegate
-their Action methods without a listing ([`ServiceDelegationFromConfig`](../identity/auth/service.go)).
-Remove the `callerIdentity` auto-approve evaluator once PolicyService stores no PolicySet that uses
-it.
-
-**Exit:** the `callerIdentity` evaluator is gone.
 
 #### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service
 
