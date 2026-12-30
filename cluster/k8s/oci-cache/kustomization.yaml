@@ -2,9 +2,10 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: oci-cache
 resources:
-  # cdk8s-generated (cluster/cdk8s/oci_cache/zot.py) -- see cluster/docs/cdk8s.md.
   - oci-cache.k8s.yaml
   - puller-credential.sops.yaml
+generatorOptions:
+  disableNameSuffixHash: true
 configMapGenerator:
   - name: oci-cache-zot-config
     files:
@@ -12,6 +13,3 @@ configMapGenerator:
   - name: oci-cache-public-auth-proxy
     files:
       - public-auth-proxy.conf
-generatorOptions:
-  # Stable names; Reloader (`autoReloadAll`, cluster/cdk8s/reloader.py) restarts Zot on config change.
-  disableNameSuffixHash: true
